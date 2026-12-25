@@ -160,8 +160,15 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
         m_wheelOpen = false;
         return in;
     }
+    // The weapon grid (hud/WeaponGrid) runs the selection itself: while it's
+    // up nothing fires or aims.
+    if (externalWheel) {
+        m_wheelOpen = gridOpen;
+        if (gridOpen)
+            return in;
+    }
     // The weapon wheel: hold Tab, move the mouse toward a weapon, let go.
-    if (window.isKeyDown(Key::Tab)) {
+    if (!externalWheel && window.isKeyDown(Key::Tab)) {
         if (!m_wheelOpen) {
             m_wheelOpen = true;
             m_wheelCursor = glm::vec2(0.0f);
@@ -182,7 +189,7 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
             in.select = m_wheelHover;
         return in;
     }
-    if (m_wheelOpen) {
+    if (m_wheelOpen && !externalWheel) {
         m_wheelOpen = false;
         if (m_wheelHover >= 0)
             in.select = m_wheelHover;
@@ -230,10 +237,23 @@ void CombatView::burst(const glm::vec3& p, const glm::vec3& n, const glm::vec3& 
     }
 }
 
+int CombatView::smokeColour(const glm::vec3& colour)
+{
+    for (size_t i = 0; i < m_smokeMeshes.size(); ++i)
+        if (glm::length(m_smokeMeshes[i].colour - colour) < 0.02f)
+            return int(i);
+    if (m_smokeMeshes.size() >= 16)
+        return 0;
+    m_smokeMeshes.push_back({colour, nullptr});
+    return int(m_smokeMeshes.size() - 1);
+}
+
 void CombatView::puff(const glm::vec3& p, const glm::vec3& n, int count, const glm::vec3& color, float size, float life)
 {
+    const int smoke = smokeColour(color);
     for (int i = 0; i < count && m_particles.size() < kMaxParticles; ++i) {
         Particle q;
+        q.smoke = smoke;
         q.position = p + n * 0.03f + randomDir() * 0.03f;
         q.velocity = (n * (0.4f + 0.9f * random()) + randomDir() * 0.35f) * 1.2f;
         q.color = color * (0.85f + 0.3f * random());
@@ -251,23 +271,75 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
     const float speed = glm::length(carVelocity);
     if (water <= 0.01f || speed < 3.0f || dt <= 0.0f)
         return;
-    // ~1.3 puffs per (m/s) per second at full water: a car at 70 km/h on a
-    // flooded road leaves a short grey plume behind each wheel.
-    float n = speed * water * 1.3f * dt;
+    // A wet road thrown up by a tyre (12-24 playtest: these were drawn as huge
+    // grey squares). Two parts, as on real roads: a fine mist that hangs in the
+    // air behind the wheel, faint (you see the road through it) and thicker the
+    // faster and wetter; and droplets flung off the tread in short streaks
+    // that fall back within a metre or two.
     const glm::vec3 back = -carVelocity / speed;
+    const int mist = smokeColour(glm::vec3(0.74f, 0.77f, 0.78f));
+    float n = speed * water * 0.9f * dt;
     while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
         if (n < 1.0f && random() > n)
             break;
         n -= 1.0f;
         Particle q;
-        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.1f, 0.0f) + randomDir() * 0.12f;
-        q.velocity = carVelocity * 0.35f + glm::vec3(0.0f, 1.0f + 1.6f * random(), 0.0f) + back * (0.5f + 0.06f * speed) + randomDir() * 0.7f;
-        q.color = glm::vec3(0.62f, 0.66f, 0.66f) * (0.85f + 0.3f * random());
-        q.size = 0.12f + 0.1f * random();
-        q.grow = 0.9f + 0.03f * speed;
-        q.maxLife = 0.6f + 0.7f * random();
-        q.gravity = 2.5f; // fine droplets: fall slowly, hang as mist
-        q.drag = 2.2f;
+        q.smoke = mist;
+        q.opacity = std::clamp(0.08f + 0.004f * speed, 0.08f, 0.22f) * (0.6f + 0.6f * water);
+        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.1f;
+        q.velocity = carVelocity * 0.45f + glm::vec3(0.0f, 0.5f + 0.8f * random(), 0.0f) + back * (0.4f + 0.04f * speed) + randomDir() * 0.5f;
+        q.color = glm::vec3(0.74f, 0.77f, 0.78f);
+        q.size = 0.08f + 0.06f * random();
+        q.grow = 0.45f + 0.012f * speed;
+        q.maxLife = 0.7f + 0.7f * random();
+        q.gravity = 0.4f; // the finest droplets hang as mist
+        q.drag = 2.6f;
+        m_particles.push_back(q);
+    }
+    float d = speed * water * 3.0f * dt;
+    while (d > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (d < 1.0f && random() > d)
+            break;
+        d -= 1.0f;
+        Particle q;
+        q.position = contact + back * 0.3f + glm::vec3(0.0f, 0.06f, 0.0f) + randomDir() * 0.08f;
+        q.velocity = carVelocity * 0.6f + glm::vec3(0.0f, 1.2f + 1.8f * random(), 0.0f) + back * (0.6f + 0.05f * speed) + randomDir() * 0.9f;
+        q.color = glm::vec3(0.78f, 0.82f, 0.84f) * (0.9f + 0.15f * random());
+        q.size = 0.004f + 0.004f * random();
+        q.stretch = 0.025f; // a drop: the streak it makes
+        q.maxLife = 0.35f + 0.35f * random();
+        q.gravity = 9.81f;
+        q.drag = 1.2f;
+        q.floor = contact.y;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::tyreSmoke(const glm::vec3& contact, const glm::vec3& carVelocity, float slip, float dt)
+{
+    if (slip < 4.0f || dt <= 0.0f)
+        return;
+    // Rubber heated past ~200 C by a tread scrubbing the road gives off a pale
+    // blue-grey smoke: from a few wisps in a hard brake to a cloud that hangs
+    // and rolls round the car in a long burnout.
+    const float hard = std::clamp((slip - 4.0f) / 16.0f, 0.0f, 1.0f);
+    const int smoke = smokeColour(glm::vec3(0.80f, 0.81f, 0.83f));
+    float n = (6.0f + 34.0f * hard) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.smoke = smoke;
+        q.opacity = 0.16f + 0.3f * hard;
+        q.position = contact + glm::vec3(0.0f, 0.1f, 0.0f) + randomDir() * 0.12f;
+        q.velocity = carVelocity * 0.25f + glm::vec3(0.0f, 0.35f + 0.5f * random(), 0.0f) + randomDir() * (0.5f + 0.6f * hard);
+        q.color = glm::vec3(0.80f, 0.81f, 0.83f);
+        q.size = 0.12f + 0.08f * random();
+        q.grow = 0.5f + 0.5f * hard;
+        q.maxLife = 1.6f + 1.8f * random() + 1.5f * hard;
+        q.gravity = -0.18f; // warm: it lifts a little as it spreads
+        q.drag = 1.8f;
         m_particles.push_back(q);
     }
 }
@@ -302,7 +374,8 @@ void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVeloci
                      glm::vec3(0.0f, 1.2f + 2.2f * random() + 0.25f * slip, 0.0f) + randomDir() * 0.6f;
         const float grime = random();
         q.color = glm::mix(glm::vec3(0.70f, 0.70f, 0.68f), glm::vec3(0.52f, 0.48f, 0.42f), grime) * (0.9f + 0.2f * random());
-        q.size = 0.012f + 0.028f * random() * random(); // mostly spatter, the odd clump
+        q.size = 0.008f + 0.016f * random() * random(); // mostly spatter, the odd clump
+        q.stretch = 0.012f; // drawn as the streak each lump makes, not a square
         q.grow = 0.0f;
         q.maxLife = 0.5f + 0.5f * random();
         q.gravity = 9.81f; // water and ice: it falls like it weighs something
@@ -323,9 +396,17 @@ void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVeloci
         q.velocity = carVelocity * 0.4f + back * fling * (0.4f + 0.5f * random()) +
                      glm::vec3(0.0f, 0.6f + 1.4f * random(), 0.0f) + randomDir() * 0.8f;
         q.color = glm::vec3(0.93f, 0.95f, 0.98f) * (0.9f + 0.1f * random());
-        // (Drawn as small solid specks until the renderer has soft sprites.)
-        q.size = 0.01f + 0.022f * random();
-        q.grow = 0.01f;
+        // Mostly a soft, faint powder cloud; one in four a fleck you can pick out.
+        if (random() < 0.75f) {
+            q.smoke = smokeColour(glm::vec3(0.94f, 0.96f, 0.99f));
+            q.opacity = 0.14f + 0.12f * std::clamp(slip / 10.0f, 0.0f, 1.0f);
+            q.size = 0.06f + 0.06f * random();
+            q.grow = 0.35f;
+        } else {
+            q.size = 0.004f + 0.006f * random();
+            q.stretch = 0.01f;
+            q.grow = 0.0f;
+        }
         q.maxLife = 0.6f + 0.8f * random();
         q.gravity = 1.6f; // powder: falls slowly, mostly blown along
         q.drag = 2.6f;
@@ -395,6 +476,38 @@ void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
         q.gravity = mist ? 2.0f : 9.81f;
         q.drag = core ? 0.2f : mist ? 2.2f : 0.9f;
         q.floor = stub.y + 0.02f;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::manholeSurge(const glm::vec3& hole, float strength, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // A column h high leaves at sqrt(2 g h): 0.3 m at 2.4 m/s, 1.5 m at 5.4 m/s. Wide
+    // and lumpy (the lid's gone, the water comes up the whole 60 cm hole), brown with
+    // what it's carried up, falling back on the water round it.
+    const float h = 0.25f + 1.3f * std::clamp(strength, 0.0f, 1.0f);
+    const float v0 = std::sqrt(2.0f * 9.81f * h);
+    float n = (120.0f + 260.0f * strength) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const glm::vec3 side = randomDir();
+        const glm::vec2 s2 = glm::normalize(glm::vec2(side.x, side.z) + glm::vec2(1e-4f, 0.0f));
+        const float r = 0.28f * std::sqrt(random());
+        Particle q;
+        q.position = hole + glm::vec3(s2.x * r, 0.02f, s2.y * r);
+        q.velocity = glm::vec3(s2.x, 0.0f, s2.y) * (0.4f + 1.4f * random() * (r / 0.28f)) + glm::vec3(0.0f, v0 * (0.55f + 0.45f * random()), 0.0f);
+        q.color = glm::mix(glm::vec3(0.36f, 0.30f, 0.22f), glm::vec3(0.70f, 0.70f, 0.66f), 0.35f * random());
+        q.size = 0.02f + 0.03f * random();
+        q.grow = 0.04f;
+        q.stretch = 0.03f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 9.81f;
+        q.drag = 0.6f;
+        q.floor = hole.y;
         m_particles.push_back(q);
     }
 }
@@ -670,7 +783,12 @@ void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
     m_flashFromCar = s.fromCar;
     m_flashCarPos = s.muzzle;
     m_flashCarDir = glm::normalize(s.end - s.muzzle);
-    puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, 2, glm::vec3(0.55f, 0.55f, 0.56f), 0.03f, 0.6f);
+    // One wisp per shot (a shotgun's pellets each come through here).
+    if (m_time - m_lastMuzzlePuff > 0.05f) {
+        puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, s.weapon == WeaponId::Shotgun ? 3 : 2, glm::vec3(0.62f, 0.62f, 0.63f),
+             s.weapon == WeaponId::Shotgun ? 0.045f : 0.03f, 0.8f);
+        m_lastMuzzlePuff = m_time;
+    }
     // A tracer streak racing out to where it landed.
     const glm::vec3 d = s.end - s.muzzle;
     const float dist = glm::length(d);
@@ -1062,10 +1180,27 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         const glm::vec3 up = glm::cross(right, fwd);
         std::vector<redline::Vertex>& verts = m_particleData.vertices;
         redline::Bounds bounds;
-        size_t q = 0;
+        size_t q = 0, puffs = 0;
         for (const Particle& p : m_particles) {
             if (q >= kMaxParticles)
                 break;
+            if (p.smoke >= 0 && size_t(p.smoke) < m_smokeMeshes.size()) {
+                // A soft wisp: thickest just after it leaves, thinning as it spreads.
+                if (puffs >= kMaxSmokePuffs || glm::length(p.position - viewPos) > 60.0f)
+                    continue;
+                SmokeColour& sc = m_smokeMeshes[size_t(p.smoke)];
+                if (!sc.mesh) {
+                    redline::MeshBuilder mb;
+                    mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.9f, 1.0f}, sc.colour, Material::Plain, 10, 7);
+                    sc.mesh = std::make_unique<redline::Mesh>(mb.data());
+                }
+                const float k = p.life / p.maxLife;
+                const float opacity = p.opacity * (1.0f - k) * (1.0f - k) * std::min(1.0f, p.life * 25.0f + 0.3f);
+                // The square's half-width was its size; a wisp is densest in the middle, so a bit wider.
+                out.push_back({sc.mesh.get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(opacity, 1.0f, 0.0f, 32.0f + 256.0f)});
+                ++puffs;
+                continue;
+            }
             const glm::vec3 c = p.position - viewPos;
             glm::vec3 a, b;
             const float speed = glm::length(p.velocity);
@@ -1237,8 +1372,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
         }
     }
 
-    // --- Weapon wheel ---
-    if (m_wheelOpen) {
+    // --- Weapon wheel (the old ring, when the grid isn't in charge) ---
+    if (m_wheelOpen && !externalWheel) {
         const float r0 = 105.0f * s, r1 = 290.0f * s;
         m_hud.disc(centre, r1 + 18.0f * s, Rgba::black(0.35f));
         const float segAngle = 2.0f * kPi / float(kWeaponCount);
@@ -1293,7 +1428,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     // --- Controls, for the first moments ---
     if (m_hintTime < 20.0f && onFoot && !m_wheelOpen) {
         const float a = std::min(1.0f, (20.0f - m_hintTime) / 3.0f) * 0.8f;
-        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPON WHEEL    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
+        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPONS    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
                            {40.0f * s, float(size.y) - 40.0f * s}, 20.0f * s, Rgba::white(a));
     }
 }

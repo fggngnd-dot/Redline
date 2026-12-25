@@ -22,6 +22,7 @@
 #include <glm/vec3.hpp>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace redline::physics {
@@ -61,6 +62,15 @@ struct Impact {
     float speed = 0.0f;         // how fast they were closing (m/s)
     glm::vec3 relativeVelocity{0.0f}; // a's velocity minus b's at the contact, just before the hit
     float massA = 0.0f, massB = 0.0f; // kg (0 = static or unknown)
+};
+
+// A car's floor running onto a ledge (the top edge of a kerb, a median, a step) this step: see
+// PhysicsWorld::setSoftUnderside. Jolt doesn't push back on it; the car does (Vehicle).
+struct Scrape {
+    JPH::BodyID body;          // the car
+    glm::vec3 point{0.0f};     // where the floor meets the edge (world)
+    glm::vec3 push{0.0f};      // which way the edge pushes the car (unit, world)
+    float depth = 0.0f;        // how far the floor is into it (m)
 };
 
 struct RayHit {
@@ -118,10 +128,10 @@ public:
     float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true) const;
 
     // Collisions since the last call where something heavier than
-    // `impactMinMass` (a car) hit anything at more than impactMinSpeed.
+    // `impactMinMass` (a car or a quad) hit anything at more than impactMinSpeed.
     // Cleared by the call. For crash damage and crash sounds.
     std::vector<Impact> takeImpacts();
-    float impactMinMass = 300.0f;  // kg
+    float impactMinMass = 200.0f;  // kg (a sport quad with its rider is ~270)
     float impactMinSpeed = 1.5f;   // m/s
 
     // Optional: may two bodies touch at `point`? Asked from Jolt's worker
@@ -131,6 +141,19 @@ public:
     // the neighbours' trim overhanging its lot.)
     std::function<bool(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point)> allowContact;
 
+    // A car's underside (`floorY`: the lowest point of its body, in its own frame). A rigid
+    // floor meeting a ledge at speed is a ski ramp: the convex hull's chamfered edge turns
+    // the car's speed into a climb at whatever rate it takes, and a 18 cm kerb at 180 km/h
+    // threw a car 8 m up (vvslov's playtest, 12-24). A real floor and bumper lip crush and
+    // scrape instead, and only the tyres climb. So while the floor slides over a ledge (low on
+    // the car, not pushing it down, the car moving along rather than falling onto it, not deep in) Jolt
+    // lets it through and records a Scrape; the car pushes back with a force its floor could
+    // take (Vehicle::applyScrapes). Call between steps only.
+    void setSoftUnderside(JPH::BodyID body, float floorY);
+    void clearSoftUnderside(JPH::BodyID body);
+    // The ledges `body` slid over during the last step.
+    void scrapesOf(JPH::BodyID body, std::vector<Scrape>& out) const;
+
     // Call after adding a lot of static bodies at once (e.g. at load time).
     void optimizeBroadPhase() { m_system->OptimizeBroadPhase(); }
 
@@ -138,6 +161,7 @@ private:
     struct Filters;
     class ImpactListener;
     std::unique_ptr<ImpactListener> m_impacts;
+    std::unordered_map<uint32_t, float> m_undersides; // body id -> its floor height (setSoftUnderside)
     std::unique_ptr<Filters> m_filters;
     std::unique_ptr<JPH::TempAllocatorImpl> m_tempAllocator;
     std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;

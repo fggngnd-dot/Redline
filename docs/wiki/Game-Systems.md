@@ -40,7 +40,7 @@ on [[Headless Checks|Headless-Checks]].
 | Folder | What it is | Page |
 | --- | --- | --- |
 | `CarModels`, `Cars`, `CarAudio`, `ChaseCamera`, `vehicles/`, `vehicles/softbody/` | Car models built in code, handling file, driving, in-car controls, soft-body crashes | [[Vehicles]] |
-| `bikes/` | Bicycles, share bikes and scooters | [[Vehicles]] |
+| `bikes/` | Bicycles, share bikes, scooters and motorbikes | [[Vehicles]] |
 | `water/` | Waves, boats, wakes, spray, swimming | [[Water and Wildlife|Water-and-Wildlife]] |
 | `wildlife/`, `hunting/` | Animals, birds, snakes, packs, hunting and pelts | [[Water and Wildlife|Water-and-Wildlife]] |
 

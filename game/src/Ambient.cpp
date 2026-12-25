@@ -422,6 +422,7 @@ void PedestrianSystem::endActivity(Pedestrian& p, bool drop)
     p.activityFor = 0.0f;
     p.activityBlend = 0.0f;
     p.seatHeight = -1.0f;
+    p.footrest = -1.0f;
     p.sitBlend = 0.0f;
     p.rising = 0.0f;
     p.facePoint = false;
@@ -462,6 +463,21 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
     for (const auto& p : m_people)
         if (p->scene)
             ++inScenes;
+    // Everyone out on the street, whatever brought them. When a scene breaks up its
+    // people stay on as walkers, so counting only those in scenes let a fresh one
+    // start every few seconds: in one spot for ten minutes the street filled up past
+    // three hundred (Monday night playtest). Walkers and scenes share one ceiling.
+    auto onStreet = [&] {
+        int n = 0;
+        for (const auto& p : m_people)
+            n += !p->seatedIn && !p->stationed && !p->keep ? 1 : 0;
+        return n;
+    };
+    // (A fight or a shot scatters a scene: its people run off and stop counting as in one,
+    // which is when this matters most.)
+    const int ceiling = std::max(budget, int(float(maxPeople) * busy)) + 8;
+    if (onStreet() >= ceiling)
+        return;
     const int reach = int(range * 0.85f / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     for (int attempt = 0; attempt < (initial ? 160 : 3) && inScenes < budget; ++attempt) {
@@ -494,6 +510,8 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
             for (const auto& p : m_people)
                 if (p->scene)
                     ++inScenes;
+            if (onStreet() >= ceiling)
+                break;
         }
     }
 }
@@ -1182,6 +1200,93 @@ bool PedestrianSystem::followLeader(Pedestrian& p, glm::vec2& want, float& faceY
 
 // ---- Poses ---------------------------------------------------------------------------
 
+// Sitting, the legs are placed here rather than taken from the clip: the sitting clips were made
+// for one seat height and one body, and on anyone else, or a stool or a bench, their knees and
+// shins twisted and folded (the trouser legs crumpling with them) and the feet tipped into the
+// floor. Thighs out over the seat, a little apart, knees bent, shins down, feet flat: on the floor
+// for a chair or a bench, on the footring for a high stool. Each leg is a two-bone reach from the
+// hip to where its ankle goes, worked out in the frame they face.
+//
+// Where the ankle goes comes from how real people sit (and is held to it by InteriorChecks' "seats
+// fit the people on them" for every seat height in the game, short and tall people alike): the shin
+// near enough upright under the knee, the feet a touch out in front, and the thigh taking up the
+// rest of the height, sloping down off a high seat, rising a little off a low one. On a chair the
+// knee comes out at 90-110 degrees, on a sofa or a lounge chair the feet go further out and it opens
+// to 110-130; on a stool the heels hook on its ring, which sits about 0.48 m under the seat as on real
+// ones (a counter stool's 0.19 m up, a bar stool's 0.27-0.32), so the knee bends about as at a chair
+// rather than folding up under them. The old placing hooked the heels at a fixed 0.32 m ring right
+// under the hips, which bent the knees to 55 degrees, "people sitting on chairs with scrunched up knees".
+float PedestrianSystem::footrestHeight(float seat)
+{
+    return seat > kStoolSeat ? std::clamp(seat - 0.48f, 0.18f, 0.34f) : 0.0f;
+}
+
+void PedestrianSystem::seatedLegs(const Pedestrian& p, HumanoidPose& pose) const
+{
+    const HumanoidRig& rig = rigOf(p);
+    std::array<BoneTransform, BoneCount> at;
+    rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), at);
+    const float ankleUp = rig.restJoint(FootL).y; // the ankle over the sole, standing
+    const bool stool = p.seatHeight > kStoolSeat;
+    const float rest = stool && p.footrest >= 0.0f ? p.footrest : footrestHeight(p.seatHeight);
+    auto rx = [](float a) { return glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)); };
+    auto ry = [](float a) { return glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)); };
+    const glm::quat pelvisInv = glm::inverse(pose.local[Pelvis]);
+    // A little each person's own: how far apart the knees are, how far out the feet.
+    const float own = float((uint32_t(p.seed) >> 5) % 100u) / 100.0f;
+    for (int side = 0; side < 2; ++side) {
+        const int thigh = side == 0 ? ThighL : ThighR, shin = side == 0 ? ShinL : ShinR, foot = side == 0 ? FootL : FootR;
+        const float lt = rig.boneLength(thigh), ls = rig.boneLength(shin);
+        const glm::vec3 hip = at[size_t(thigh)].position;
+        // The ankle over the floor or the ring (a hooked heel sits it lower over the bar than a flat foot).
+        const float up = rest + (stool ? ankleUp * 0.75f : ankleUp);
+        const float drop = hip.y - up;
+        // The shin's lean from upright (radians, + the ankle back under the knee): on a chair the feet a
+        // touch out in front, one leg a little more than the other; on a ring the heel a little back.
+        const float lean = stool ? 0.12f + 0.06f * own : -(0.06f + 0.12f * own) - (side == 0 ? 0.0f : 0.05f);
+        // The thigh's slope (radians, + down toward the knee) that leaves the shin at that lean; within
+        // what a hip does sitting: up to 0.25 rad above level off a low seat, 0.75 below off a high one.
+        const float sinT = std::clamp((drop - ls * std::cos(lean)) / lt, std::sin(-0.25f), std::sin(0.75f));
+        const float tilt = std::asin(sinT);
+        // A low seat: the thigh can't rise any further, so the feet go further out (the shin leans forward).
+        float shinLean = lean;
+        const float rest2 = (drop - lt * sinT) / ls;
+        if (rest2 < std::cos(lean) && rest2 > -1.0f)
+            shinLean = stool ? std::acos(std::min(rest2, 1.0f)) : -std::acos(std::min(rest2, 1.0f));
+        const float forward = lt * std::cos(tilt) - ls * std::sin(shinLean);
+        glm::vec2 h(0.0f, hip.y), a(forward, up); // (forward of the hip, up off the floor)
+        glm::vec2 d = a - h;
+        float len = glm::length(d);
+        const float lo = std::abs(lt - ls) + 0.02f, hi = (lt + ls) * 0.995f;
+        if (len > hi) { // can't reach (a short person on a tall stool): the foot hangs, toward it
+            d *= hi / len;
+            len = hi;
+        } else if (len < lo) {
+            d *= lo / std::max(len, 1e-4f);
+            len = lo;
+        }
+        const glm::vec2 dir = d / len;
+        // The knee on the upper, forward side of the line from hip to ankle.
+        const float cosA = std::clamp((lt * lt + len * len - ls * ls) / (2.0f * lt * len), -1.0f, 1.0f);
+        const float alpha = std::acos(cosA);
+        const glm::vec2 up90(-dir.y, dir.x); // dir turned toward up/forward
+        const glm::vec2 tdir = dir * std::cos(alpha) + up90 * std::sin(alpha) * (dir.x * up90.y - dir.y * up90.x > 0.0f ? 1.0f : -1.0f);
+        const glm::vec2 knee = tdir * lt;
+        const glm::vec2 sdir = glm::normalize(d - knee);
+        // A bone's rest direction is straight down; rx(angle) swings it forward for a negative angle.
+        auto pitchOf = [](glm::vec2 v) { return -std::atan2(v.x, -v.y); };
+        const float splay = (side == 0 ? 1.0f : -1.0f) * (0.10f + 0.08f * own);
+        const glm::quat T = ry(splay) * rx(pitchOf(tdir));
+        const glm::quat S = ry(splay) * rx(pitchOf(sdir));
+        const glm::quat F = ry(splay * 1.6f); // feet flat, toes turned out a touch more than the knees
+        pose.local[size_t(thigh)] = pelvisInv * T;
+        pose.local[size_t(shin)] = glm::inverse(T) * S;
+        // On a chair the foot lies flat on the floor; on a stool's ring the heel hooks on and the foot
+        // follows the shin back, the toes a touch up (flat there would bend the ankle past a real one).
+        pose.local[size_t(foot)] = stool ? rx(-0.12f) * ry(splay * 0.6f) : glm::inverse(S) * F;
+    }
+}
+
 void PedestrianSystem::ambientPose(Pedestrian& p, HumanoidPose& pose, float dt)
 {
     (void)dt;
@@ -1222,6 +1327,7 @@ void PedestrianSystem::ambientPose(Pedestrian& p, HumanoidPose& pose, float dt)
                     motion::sitAt(base, seed, p.seatHeight, scale, act);
                 if (!info.seated && p.activity != Activity::None)
                     motion::layerActivity(p.activity, p.activityTime, seed, act, 1.0f);
+                seatedLegs(p, act);
                 pose = act;
             }
             return;

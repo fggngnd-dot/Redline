@@ -51,6 +51,13 @@ jobs:
           restore-keys: assets-linux-
       - name: Configure
         run: cmake --preset unix-release
+        env:
+          # vvslov's vehicles from the private Redline-Vehicles (cmake/VehiclePacks.cmake), read with the repository
+          # secret REDLINE_PACKS_TOKEN (a fine-grained token: Contents read-only on Redline-Vehicles and
+          # Redline-Furniture). On Redline's own branches a missing pack fails this step, so the checks never run
+          # quietly on the old cars; a fork's pull request (no secrets) builds with them.
+          GH_TOKEN: ${{ secrets.REDLINE_PACKS_TOKEN }}
+          REDLINE_REQUIRE_VEHICLE_PACKS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
       - name: Build
         run: cmake --build out/build/unix-release --target RedlineSandbox RedlineTimeTravel
       - name: Draw this shard's shots

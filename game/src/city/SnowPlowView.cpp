@@ -312,20 +312,20 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
                                       half + 0.75f - age * (1.5f + a->speed * 0.25f));
                 const float size = 0.35f + age * (0.9f + 0.6f * jitter);
                 out.push_back({m_snowPuff.get(), glm::mat3(size), pos + rot * local,
-                               glm::vec4(0.55f * (1.0f - age) * k, 0.0f, 0.0f, 288.0f)});
+                               glm::vec4(0.55f * (1.0f - age) * k, 1.0f, 0.0f, 288.0f)});
             }
             for (int i = 0; i < 5; ++i) {
                 const float life = 0.9f;
                 const float age = std::fmod(time + float(i) * life / 5.0f, life) / life;
                 const glm::vec3 local(-0.6f + float(i) * 0.5f, 1.0f + age * 0.8f, half + 0.9f - age * 2.0f);
                 out.push_back({m_snowPuff.get(), glm::mat3(0.5f + age * 1.4f), pos + rot * local,
-                               glm::vec4(0.22f * (1.0f - age) * k * std::min(1.0f, a->speed / 10.0f), 0.0f, 0.0f, 288.0f)});
+                               glm::vec4(0.22f * (1.0f - age) * k * std::min(1.0f, a->speed / 10.0f), 1.0f, 0.0f, 288.0f)});
             }
         }
     }
 
-    // ---- Ban signs, on their streets all winter ----
-    {
+    // ---- Ban signs, on their streets all winter (today's city: snow routes came in the 1960s) ----
+    if (w.settings().year == 0) {
         const bool winter = overnightBanSeason(sim.weather().dayOfYear());
         const float signRange = 140.0f;
         for (int bz = w.blockZ(eye.y - signRange); bz <= w.blockZ(eye.y + signRange); ++bz)

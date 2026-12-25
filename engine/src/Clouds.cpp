@@ -333,7 +333,7 @@ float baseHeight(const glm::vec4& t) { return mixf(kLowestBase, kHighestBase, t.
 float thickness(const glm::vec4& t)
 {
     const float type = t.y;
-    const float thick = mixf(260.0f, 1500.0f, smooth(0.05f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
+    const float thick = mixf(260.0f, 2500.0f, smooth(0.05f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
     return std::min(thick, kHighestTop - baseHeight(t));
 }
 
@@ -383,41 +383,63 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     if (h <= 0.0f || h >= 1.0f)
         return 0.0f;
     const glm::vec2 q = glm::vec2(p.x, p.z) - sky.drift;
-    const glm::vec4 pl = placementNoise().sample(glm::vec3(q / kPlacementTile, 0.0f));
+    const glm::vec4 pl = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale), 0.0f));
     const float heaped = smooth(0.25f, 0.5f, type);
     const float cb = smooth(0.7f, 1.0f, type);
     const float pattern = mixf(pl.y, pl.x, heaped);
     // Fields of cloud and gaps between them, kilometres across.
-    const float coverHere = clamp01(cover + (pl.z - 0.5f) * 0.45f * (1.0f - cover));
-    // The pattern's top `cover` share stands as cloud (it is spread evenly over 0..1).
+    const float coverHere = clamp01(cover + (pl.z - 0.5f) * 1.2f * (1.0f - cover));
     // The pattern's top `cover` share stands as cloud (it is spread evenly over 0..1),
     // rising from the heap's edge to its middle: that slope makes the domes.
-    float cov = clamp01((pattern - 1.0f + coverHere) / 0.5f);
+    float cov = clamp01((pattern - 1.0f + coverHere) / mixf(0.85f, 0.5f, heaped));
     cov = std::max(cov, smooth(0.85f, 1.0f, cover));
     cov = std::max(cov, cb * smooth(0.3f, 0.8f, cover));
     // Heaps tower highest in the middle (rounded tops); stratus and storm towers fill the layer.
     const float hTop = mixf(1.0f, mixf(0.2f, 1.0f, std::pow(cov, 1.3f) * (0.55f + 0.45f * pl.z)), heaped * (1.0f - cb));
     // Decks and storms hang ragged bases (lumps a few hundred metres deep); fair cumulus keeps its flat base.
-    const float rag = pl.y * std::min(350.0f / thick, 0.3f) * (1.0f - heaped * (1.0f - cb));
+    const float rag = smooth(0.3f, 0.75f, pl.z) * std::min(220.0f / thick, 0.2f) * (1.0f - heaped * (1.0f - cb));
     const float profile = smooth(rag, rag + mixf(0.2f, 0.06f, heaped), h) * (1.0f - smooth(hTop * 0.45f, hTop, h));
     // The anvil: a storm tower spreads out flat against the top of the troposphere.
     const float anvil = cb * smooth(0.8f, 0.9f, h) * (1.0f - smooth(0.95f, 1.0f, h)) * 0.95f;
-    const float field = std::max(cov * profile, anvil);
+    // Heaps are domes: the higher up, the more cover it takes to still be cloud, so each heap
+    // narrows toward a rounded top, tallest where the cover runs deepest (the middle of a big
+    // field), and neighbouring heaps merge into one mass lower down. Full cover fills the layer.
+    const float fill = std::max(smooth(0.85f, 1.0f, cover), cb * smooth(0.3f, 0.8f, cover));
+    float depth = std::max((pattern - 1.0f + coverHere) * 3.5f, fill * 1.3f);
+    // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
+    const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
+    depth = std::max(depth, (pl2.x - 1.0f + cover * 0.6f) * 1.2f * heaped * (1.0f - cb));
+    // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
+    // Bases a little uneven from heap to heap (up to ~250 m), not all on one level.
+    const float lift = pl.y * 0.1f * heaped * (1.0f - cb);
+    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
+    // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
+    const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.0f, 0.04f, h) * heaped * (1.0f - cb) * 0.7f;
+    const float field = std::max(mixf(cov * profile, std::max(dome, bank), heaped), anvil);
     if (field <= 0.0f)
         return 0.0f;
     // The billows drift slower than the cloud fields carrying them, so clouds roll and change shape as they move.
     const glm::vec3 sq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / kShapeTile;
     const glm::vec4 s = shapeNoise().sample(sq);
     // Billows: Perlin-Worley for the big lumps, Worley at three sizes for the cauliflower.
-    const float billow = s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f;
-    const float edge = (1.0f - billow) * 0.9f;
-    float d = clamp01(remap(field, edge, edge + 0.25f, 0.0f, 1.0f));
+    // Heaps take their outline from the big lobes; decks keep the even mix.
+    float billow = mixf(s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f, s.x * 0.5f + s.y * 0.35f + s.z * 0.15f, heaped);
+    // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
+    const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
+    const float cauli = s2.y * 0.7f + s2.z * 0.3f;
+    billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped); // medium bulges, mostly on the tops
+    // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
+    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped);
+    float d = clamp01(remap(field, edge, edge + mixf(0.4f, 0.5f, heaped), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
         const glm::vec4 dn = detailNoise().sample(dq);
         const float df = dn.x * 0.625f + dn.y * 0.25f + dn.z * 0.125f;
         const float m = mixf(df, 1.0f - df, clamp01(h * 5.0f));
-        d = clamp01(remap(d, m * 0.65f, 1.0f, 0.0f, 1.0f));
+        // Fair cumulus tears into wisps along its underside.
+        // The smallest bumps stay faint and near the edges: half strength on heaps, gone inside the body.
+        const float tear = (0.3f + 0.4f * (1.0f - smooth(0.0f, 0.15f, h))) * (1.0f - smooth(0.35f, 0.8f, d));
+        d = clamp01(remap(d, m * mixf(0.65f, tear, heaped), 1.0f, 0.0f, 1.0f));
     }
     return d * mixf(0.55f, 1.0f, heaped) * (1.0f + 1.2f * w.w);
 }

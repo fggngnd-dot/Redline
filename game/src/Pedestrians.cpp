@@ -2,6 +2,7 @@
 #include <redline/Textures.h>
 
 #include "timetravel/PeriodClothes.h"
+#include "PeriodTraffic.h"
 #include "life/Life.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
@@ -680,7 +681,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         for (const auto& o : m_people)
             if (o->resident)
                 activeResidents.push_back(o->resident);
-    const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    const float busy = std::clamp((w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f)) * crowdBoost, 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
     // (People sitting in the traffic don't count: they come with their cars.)
     int seated = 0;
@@ -689,10 +690,10 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     auto onStreet = [&] { return int(m_people.size()) - seated; };
     if (onStreet() >= target)
         return;
-    const int reach = int(range / w.pitch());
+    const int reach = std::max(1, int(range / w.pitch())); // (at least the blocks round the one Teo is on)
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? (packed ? 3000 : 600) : packed ? 24 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
@@ -707,9 +708,16 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.corner = rng.chance(0.5f) ? (p.fromCorner + 1) % 4 : (p.fromCorner + 3) % 4;
         const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, p.fromCorner, p.inset);
         const glm::vec2 b = streets::sidewalkCorner(w, bx, bz, p.corner, p.inset);
-        const glm::vec2 at = glm::mix(a, b, rng.range(0.05f, 0.95f));
+        float along = rng.range(0.05f, 0.95f);
+        if (packed && rng.chance(0.45f)) { // thickest near the corners, where the streets cross
+            const float k = 0.05f + 0.3f * rng.unit() * rng.unit();
+            along = rng.chance(0.5f) ? k : 1.0f - k;
+        }
+        const glm::vec2 at = glm::mix(a, b, along);
         const float dist = glm::length(at - c);
         if (dist > range - 8.0f || dist < (initial ? 6.0f : 40.0f))
+            continue;
+        if (packed && !rng.chance(std::clamp(1.35f - dist / range, 0.3f, 1.0f))) // and thicker the nearer Teo
             continue;
         bool clear = true;
         for (const auto& o : m_people)
@@ -1079,6 +1087,9 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         return;
     // A gun shown at arm's length is one to grab, not to run from (fight/: brawlers wrestle it away).
     if (p.state == S::Fighting && d.kind == K::WeaponShown && dist < 2.5f)
+        return;
+    // A shot going off between their own hands (wrestling for a gun, fight/): they don't let go of it.
+    if (p.state == S::Fighting && d.kind == K::Gunshot && dist < 1.5f)
         return;
     if (p.state == S::Fighting)
         p.inFight = false;
@@ -1649,6 +1660,28 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         ++i;
     }
+    // Too many bodies: a long fight leaves everyone it knocks down lying near the player for
+    // good (the ambulances never get through at six stars), and each one costs a pose, a draw
+    // and the look-around checks every step. Keep the nearest maxBodies; the furthest go first.
+    {
+        std::vector<std::pair<float, uint32_t>> bodies;
+        for (const auto& pp : m_people) {
+            const Pedestrian& p = *pp;
+            if (p.state == S::Down && !p.stationed && !p.keep && !p.unit && !p.ragdoll && !p.seatedIn)
+                bodies.push_back({glm::length(glm::vec2(p.position.x, p.position.z) - c), p.id});
+        }
+        if (int(bodies.size()) > maxBodies) {
+            std::sort(bodies.begin(), bodies.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            bodies.resize(bodies.size() - size_t(std::max(0, maxBodies)));
+            for (const auto& [d, gone] : bodies) {
+                for (auto& o : m_people)
+                    if (o->follow == gone)
+                        o->follow = 0;
+                remove(gone);
+            }
+            m_bodiesCleared += int(bodies.size());
+        }
+    }
     // Umbrellas: up when it rains (for those who brought one), down when it stops; a few
     // people a second, so they don't all go up on the same frame.
     for (auto& pp : m_people) {
@@ -1983,7 +2016,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             faceYaw = yawToward(t - pos);
             faceSet = true;
             bool go = streets::walkSignal(w, p.crossLx, p.crossLz, p.crossRoadAlongX, time);
-            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz)) {
+            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz) && !periodStreetLife(w)) {
                 // No lights: wait for a gap in the traffic.
                 const glm::vec2 mid = (pos + t) * 0.5f;
                 for (const TrafficObstacle& car : cars)
@@ -2035,6 +2068,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     p.blendFrom = p.bones;
                     p.recoverBlend = 0.0f;
                     p.seatHeight = -1.0f;
+                    p.footrest = -1.0f;
                     p.activity = motion::Activity::None;
                     p.state = S::Walking;
                     p.stateTime = 0.0f;
@@ -2054,6 +2088,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     p.recoverBlend = 0.0f;
                 }
                 p.seatHeight = -1.0f;
+                p.footrest = -1.0f;
                 p.facePoint = false;
                 p.scene = 0;
                 if (keep) {

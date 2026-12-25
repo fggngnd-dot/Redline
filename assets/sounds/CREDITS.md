@@ -150,18 +150,23 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162515/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162518/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/inline4 | [21_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162521/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [Acceleration Sweep - 4062.wav](https://freesound.org/people/Chippy569/sounds/162499/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [17_ShortSweep_D6.wav](https://freesound.org/people/Chippy569/sounds/162501/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [17_MedSweep_D6.wav](https://freesound.org/people/Chippy569/sounds/162504/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline6 | [Toyota Altezza Lexus IS200 1G-FE from idle to accelerate to idle and turn off](https://freesound.org/people/qopsinonstudios/sounds/768641/) | qopsinonstudios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v6 | [Sports Car Idling - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754777/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v6 | [Sports Car Accelerating/Speeding Up Fast - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754775/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/v8 | [Chrysler Start and Idle (Exhaust perspective)](https://freesound.org/people/lonemonk/sounds/240671/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v10 | [Audi R8 Idling Reving Backfire.wav](https://freesound.org/people/Jonas_Jocys/sounds/457733/) | Jonas_Jocys | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v12 | [aston pull away.wav](https://freesound.org/people/tall.alex/sounds/73748/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| engines/v12 | [Aston fly by.wav](https://freesound.org/people/tall.alex/sounds/73747/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| engines/flat6 | [Porsche idle.aif](https://freesound.org/people/victormalloy/sounds/113216/) | victormalloy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/flat6 | [Porsche Exhaust.aif](https://freesound.org/people/victormalloy/sounds/113214/) | victormalloy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/bat_hit | [Bat Hit Against Wall.wav](https://freesound.org/people/Kane53126/sounds/257929/) | Kane53126 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/big_whoosh | [Stick-Swoosh Whoosh ](https://freesound.org/people/Hitrison/sounds/216675/) | Hitrison | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fight/knife | [Knife Stab.wav](https://freesound.org/people/Mixedupmoviestuff/sounds/179222/) | Mixedupmoviestuff | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -333,6 +338,21 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | scooters/motor | [Electric Scooter](https://freesound.org/people/IENBA/sounds/697379/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | scooters/kick | [Foot Scuff Hard Floor Gentle](https://freesound.org/people/d.n.audio.uk/sounds/461043/) | d.n.audio.uk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_inline4 | [hayabusa2.aif](https://freesound.org/people/Heigh-hoo/sounds/49327/) | Heigh-hoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_inline4 | [Suzuki1250BanditStart.wav](https://freesound.org/people/Sclolex/sounds/211667/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_twin | [XSR700 tickover loop.wav](https://freesound.org/people/richwise/sounds/432304/) | richwise | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_ltwin | [Ducati Monster 821 exhaust sound](https://freesound.org/people/rsn267/sounds/501550/) | rsn267 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_vtwin | [Harley Davidson RoadKing MCJ aftermarket pipes](https://freesound.org/people/valeriocn/sounds/869327/) | valeriocn | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_single | [Motorcycle_Yamaha_Tenere_250CC_Enduro_Idle.wav](https://freesound.org/people/Singular_Estudio/sounds/510231/) | Singular_Estudio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_twostroke | [MZ ETZ250 motorcycle two-stroke engine](https://freesound.org/people/Silbad/sounds/414263/) | Silbad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/moto_mini | [honda-monkey-sound-8](https://freesound.org/people/jonatantevaniemi/sounds/773003/) | jonatantevaniemi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_scooter | [moped-start-go-return-stop.WAV](https://freesound.org/people/ahnoj/sounds/127592/) | ahnoj | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/start | [Suzuki1250BanditStart.wav](https://freesound.org/people/Sclolex/sounds/211667/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/stop | [MotorCycle_turn_Off](https://freesound.org/people/pluralz/sounds/475815/) | pluralz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/stop | [MotorCycle_Turn_Off_2](https://freesound.org/people/pluralz/sounds/475817/) | pluralz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/horn | [13FMikovaA_jawa klakson.wav](https://freesound.org/people/13FPanska_Mikova_Adela/sounds/378336/) | 13FPanska_Mikova_Adela | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/horn | [13FMikovaA_simson klakson.wav](https://freesound.org/people/13FPanska_Mikova_Adela/sounds/378351/) | 13FPanska_Mikova_Adela | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/backfire | [Large backfiring motorbike passes by.](https://freesound.org/people/mudflea2/sounds/705363/) | mudflea2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/click | [Pool balls.wav](https://freesound.org/people/bsumusictech/sounds/62331/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -386,6 +406,25 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | weather/thunder_far, weather/thunder_near | [180727 Thunder, med rolling, rain, mono STRATFORD.flac](https://freesound.org/people/TRP/sounds/572432/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Dry storm thunders](https://freesound.org/people/fran_marenco/sounds/796529/) | fran_marenco | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Thunder in the tropical forest of Gran Sabana (Venezuela).](https://freesound.org/people/felix.blume/sounds/376828/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to the ground in forest #1](https://freesound.org/people/ozymandias37/sounds/867699/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to ground in forest #2](https://freesound.org/people/ozymandias37/sounds/867720/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Tall dead tree splintering then falling to ground with crashing Impact](https://freesound.org/people/ozymandias37/sounds/869103/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [Big Tree Fall in Forest](https://freesound.org/people/Kinoton/sounds/494071/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [A Tree Falling Down.wav](https://freesound.org/people/ecfike/sounds/139952/) | ecfike | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_near | [2010-01-05 Tornado siren test.flac](https://freesound.org/people/thaighaudio/sounds/121532/) | thaighaudio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_far | [Tornado Sirens - Tornado watch](https://freesound.org/people/Filmscore/sounds/825481/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_winddown | [Tornado Siren winding down.aiff](https://freesound.org/people/maurcs/sounds/118754/) | maurcs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/phone_alert | [Emergency Alert Tone.wav](https://freesound.org/people/deleted_user_8803593/sounds/490001/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tornado_rush | [Hail and small tornado](https://freesound.org/people/SoundLover16/sounds/331129/) | SoundLover16 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| weather/tornado_roar | [Cargo Train](https://freesound.org/people/Julian_Eftei/sounds/830061/) | Julian_Eftei | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_car | [Hail Storm.wav](https://freesound.org/people/AinzOoalGown041/sounds/594271/) | AinzOoalGown041 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_ground | [Hail Storm](https://freesound.org/people/codgold2/sounds/851610/) | codgold2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_window | [Heavy rain and hail spring storm hitting window.wav](https://freesound.org/people/nickmaysoundmusic/sounds/516087/) | nickmaysoundmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_street | [Storm Drain](https://freesound.org/people/martialway47/sounds/258187/) | martialway47 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_torrent | [Flooded river.wav](https://freesound.org/people/deleted_user_8803593/sounds/436576/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_gutter | [FIELD_LA Rain_Park_Water in gutter_01.wav](https://freesound.org/people/WilliamJMeyer/sounds/467181/) | WilliamJMeyer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/manhole_surge | [FX SaSc Heavy Water Splashes Canalisation Manhole Cover Splashing Close.wav](https://freesound.org/people/Profispiesser/sounds/583301/) | Profispiesser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_car_splash | [16_Car driving through burst water main on Wilton Way.MP3](https://freesound.org/people/bengomori/sounds/381698/) | bengomori | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

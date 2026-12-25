@@ -7,14 +7,23 @@
 // check failed. REDLINE_CAR=text runs only the models whose name contains it.
 
 #include "../game/src/CarModels.h"
+#include "../game/src/CarPacks.h"
 #include "../game/src/Cars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
+#include "../game/src/vehicles/softbody/DamageView.h"
+#include "../game/src/fx/ExplosionFx.h"
+#include <tuple>
+#include <set>
+#include <map>
+
+#include <redline/Mesh.h>
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -60,7 +69,7 @@ void holdPedals(struct Site& site, Car* car, float throttle, float brake, float 
 struct Site {
     PhysicsWorld world;
     std::unique_ptr<CarSystem> cars;
-    Site()
+    explicit Site(const std::vector<CarModelData>& with = models())
     {
         JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(500, 1, 500));
         world.addStatic(floor.GetPtr(), {0, -1, 0});
@@ -68,7 +77,7 @@ struct Site {
         world.addStatic(wall.GetPtr(), {1, 2, 0});
         JPH::RefConst<JPH::Shape> post = new JPH::BoxShape(JPH::Vec3(0.09f, 4, 0.09f));
         world.addStatic(post.GetPtr(), {-100, 4, 0});
-        cars = std::make_unique<CarSystem>(world, models());
+        cars = std::make_unique<CarSystem>(world, with);
     }
     void step(Car* driven)
     {
@@ -127,8 +136,17 @@ float cabinDistortion(const CarCrash& c)
 {
     const CarStructure& st = c.structure();
     float worst = 0.0f;
-    for (uint16_t i : st.core)
-        worst = std::max(worst, glm::length(c.view().pos[i] - st.lattice.nodes[i].rest));
+    uint16_t at = 0;
+    for (uint16_t i : st.core) {
+        const float d = glm::length(c.view().pos[i] - st.lattice.nodes[i].rest);
+        if (d > worst)
+            worst = d, at = i;
+    }
+    if (std::getenv("REDLINE_CORE_DEBUG")) {
+        const glm::vec3 r = st.lattice.nodes[at].rest, p = c.view().pos[at];
+        std::printf("    (worst core node %u: rest %.2f %.2f %.2f, now %.2f %.2f %.2f; nose z %.2f, %zu core nodes)\n", unsigned(at),
+                    double(r.x), double(r.y), double(r.z), double(p.x), double(p.y), double(p.z), double(st.zNose), st.core.size());
+    }
     return worst;
 }
 
@@ -152,6 +170,29 @@ int partsIn(const CarCrash& c, PartState s)
     return n;
 }
 
+// Meshes without a graphics card: each one remembers how many triangles it was made with.
+class CountingGpu final : public redline::GpuMesh {
+public:
+    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx)
+    {
+        s_live += t;
+        s_peak = std::max(s_peak, s_live);
+    }
+    ~CountingGpu() override { s_live -= triangles; }
+    static inline size_t s_live = 0, s_peak = 0; // triangles held on the "graphics card" now, and at most
+    void updateVertices(const redline::Vertex*, size_t) override {}
+    size_t triangles;
+    bool effect; // made before any car crashed: the damage view's engine block, steam, smoke and puddle
+};
+class CountingUploader final : public redline::MeshUploader {
+public:
+    std::unique_ptr<redline::GpuMesh> upload(const redline::MeshData& d, redline::MeshUsage) override
+    {
+        return std::make_unique<CountingGpu>(d.indices.size() / 3, effects);
+    }
+    bool effects = true;
+};
+
 // Into the wall, nose first, at `kmh`. Returns the car (still in the site).
 Car* wallCrash(Site& site, int model, float kmh)
 {
@@ -174,8 +215,8 @@ int main()
     const auto& cat = carCatalogue();
     for (size_t m = 0; m < cat.size(); ++m) {
         const std::string name = cat[m].make + " " + cat[m].model;
-        if (only && name.find(only) == std::string::npos)
-            continue;
+        if (cat[m].slug == "reserved" || (only && name.find(only) == std::string::npos))
+            continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
         Site site;
         Car* car = wallCrash(site, int(m), 56.0f);
         site.cars->finishCrashes();
@@ -198,8 +239,14 @@ int main()
         std::printf("%-26s %9.1f %9.1f %8.2f %8d %6d %6d %9.2f %8d\n", name.c_str(), double(crush * 100.0f),
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
-        const bool heavy = heavyLivery(cat[m].livery);
-        if (heavy) {
+        // (A box truck, a mover or a loader is a truck whatever its paint: vvslov's heavy trucks are heavyPack.)
+        const bool heavy = heavyLivery(cat[m].livery) || cat[m].heavyPack;
+        if (cat[m].powersport) {
+            // A quad, the trike or the side-by-side: a bumper, a rack and a tube frame up front, no cabin round the rider
+            // (who is thrown off: Simulation's crash ejection). The frame bends back a hand's width or more.
+            check(crush > 0.08f && crush < 0.7f, name + ": 56 km/h into a wall bends the front 8-70 cm", crush);
+            check(cabin < 0.3f, name + ": the frame under the seat mostly holds", cabin);
+        } else if (heavy) {
             check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {
@@ -210,7 +257,9 @@ int main()
         std::printf("    %-22s cabin intrusion %.0f cm, radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f\n", "",
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
-        check(c.engineHealth < 0.95f, name + ": the engine is hurt", c.engineHealth);
+        // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
+        // cab back 20 cm and leave the engine untouched under it.)
+        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
@@ -504,7 +553,10 @@ int main()
         std::printf("  70 km/h: hood %s\n", c.view().parts[size_t(hood)] == PartState::Shut ? "still shut" :
                                              c.view().parts[size_t(hood)] == PartState::Loose ? "popped" : "off");
         if (c.view().parts[size_t(hood)] == PartState::Loose) {
-            car->vehicle->teleport({-300.0f, 0.3f, -200.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
+            // (Within the crash system's swing range of its focus, the site's middle: loose panels swing only
+            // near the player. Out at -300, -200 the wind never reached it, and the check only passed when the
+            // crash itself had thrown the hood past 25 degrees.) Heading +Z, clear of the wall and the post.
+            car->vehicle->teleport({-40.0f, 0.3f, -30.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
             site.steps(car, 2);
             for (int i = 0; i < 90; ++i) {
                 site.launch(car, car->current.rotation * glm::vec3(0, 0, 100.0f / 3.6f));
@@ -530,6 +582,92 @@ int main()
         std::printf("  exploded: %d panels blown off, %zu pieces on the ground\n", gone, site.cars->crashes().debris().size());
         check(gone >= 3, "an exploding car blows its panels off", gone);
     }
+    // A street of cars going up: every piece that comes off stays lying there while anyone can see it
+    // (vvslov's 12-24 playtest: only 48 pieces were kept in the whole world, so blowing up a pile of
+    // cars made the oldest vanish in plain view). Out of sight, the oldest past the budget go.
+    {
+        Site site;
+        std::vector<Car*> row;
+        for (int i = 0; i < 14; ++i)
+            row.push_back(site.cars->spawn(i % 3, uint32_t(i), {-260.0f + float(i % 7) * 6.0f, 0.05f, 140.0f + float(i / 7) * 9.0f}, 0.0f));
+        site.steps(row.front(), 20);
+        for (Car* c : row)
+            site.cars->crashes().blast(*c, c->current.position, 9.0f, 16.0f, true);
+        site.steps(row.front(), 90);
+        site.cars->finishCrashes();
+        size_t blownOff = 0;
+        for (Car* c : row)
+            blownOff += c->crash ? size_t(partsIn(*c->crash, PartState::Gone)) : 0;
+        const size_t lying = site.cars->crashes().debris().size();
+        std::printf("  %zu cars blown up: %zu panels off, %zu pieces lying about (panels and wheels)\n", row.size(), blownOff, lying);
+        check(blownOff > 48, "a street of exploding cars throws more than the old 48-piece budget", double(blownOff));
+        check(lying >= blownOff, "... and every panel that came off is still there, in view", double(lying));
+        float lowest = 1e9f;
+        for (const softbody::Debris& d : site.cars->crashes().debris())
+            lowest = std::min(lowest, d.current.position.y);
+        check(lowest > -1.0f, "... lying on the ground, not through it (lowest, m)", lowest);
+        // The camera turns its back on the street, far away: the budget holds again.
+        site.cars->crashes().setView({-230.0f, 2.0f, 400.0f}, {0.0f, 0.0f, 1.0f});
+        site.step(row.front());
+        const size_t after = site.cars->crashes().debris().size();
+        check(after <= size_t(softbody::CrashSystem::kMaxDebris), "out of sight, the oldest past the budget are tidied away", double(after));
+        site.cars->crashes().setView({-230.0f, 2.0f, 120.0f}, {0.0f, 0.0f, 1.0f});
+        check(site.cars->crashes().inSight({-230.0f, 0.5f, 160.0f}) && !site.cars->crashes().inSight({-230.0f, 0.5f, 60.0f}),
+              "a piece ahead of the camera counts as seen, one well behind it doesn't", 1.0);
+    }
+    // The small stuff: a hard hit sprays glass, lamp lens and trim over the road, along the way the car
+    // was going but never on through the wall; an exploding car showers it all round. It lies where it lands.
+    {
+        Site site;
+        Car* car = wallCrash(site, 0, 70.0f);
+        site.steps(car, 300);
+        const auto& sh = site.cars->crashes().shards();
+        size_t lenses = 0, glass = 0, resting = 0, through = 0, onRoad = 0;
+        for (const softbody::Shard& s : sh) {
+            lenses += s.kind == softbody::ShardKind::HeadLens || s.kind == softbody::ShardKind::Amber ? 1 : 0;
+            glass += s.kind == softbody::ShardKind::Glass ? 1 : 0;
+            resting += s.resting ? 1 : 0;
+            through += s.position.x > 0.5f ? 1 : 0; // past the wall's face
+            onRoad += s.resting && std::abs(s.position.y) < 0.05f ? 1 : 0;
+        }
+        std::printf("  70 km/h into the wall: %zu bits (%zu headlamp lens, %zu glass), %zu lying still, %zu through the wall\n", sh.size(), lenses,
+                    glass, resting, through);
+        check(sh.size() >= 40 && lenses >= 5, "a hard hit nose first sprays lamp lens and bits over the road", double(sh.size()));
+        check(through == 0, "... none of it flies on through the wall", double(through));
+        check(resting == sh.size() && onRoad == sh.size(), "... and five seconds later it all lies still on the road (bits on it)", double(onRoad));
+        Site site2;
+        Car* boom = site2.cars->spawn(0, 1, {-250.0f, 0.05f, 80.0f}, 0.0f);
+        site2.steps(boom, 20);
+        site2.cars->crashes().blast(*boom, boom->current.position, 9.0f, 16.0f, true);
+        site2.steps(boom, 60);
+        float far = 0.0f;
+        for (const softbody::Shard& s : site2.cars->crashes().shards())
+            far = std::max(far, glm::length(glm::vec2(s.position.x - boom->current.position.x, s.position.z - boom->current.position.z)));
+        std::printf("  an exploding car: %zu bits, the furthest %.1f m off\n", site2.cars->crashes().shards().size(), double(far));
+        check(site2.cars->crashes().shards().size() >= 250 && far > 6.0f && far < 60.0f, "an exploding car showers glass and bits all round (bits)",
+              double(site2.cars->crashes().shards().size()));
+    }
+    // The blast's own burning pieces (fx, looks only): they land on the ground under a blast however high
+    // it is, and stay lying there once its smoke has cleared. (A car flung up by the blast before it went up
+    // 20 m in the air: the ground was looked for only 8 m down, and its pieces hung in the sky.)
+    {
+        CountingUploader uploader; // (the fx makes its meshes at start: no renderer here)
+        redline::setMeshUploader(&uploader);
+        sandbox::fx::ExplosionFx fx;
+        fx.add({0.0f, 20.0f, 0.0f}, 8.0f, 12.0f, 0.0f, 0.0f);
+        float highest = -1e9f;
+        for (const auto& b : fx.blasts())
+            for (const auto& d : b.debris)
+                highest = std::max(highest, sandbox::fx::ExplosionFx::debrisAt(b, d, 8.0f).y);
+        check(highest < 0.5f, "a blast 20 m up: its pieces come down to the ground (highest after 8 s, m)", highest);
+        fx.step(sandbox::fx::ExplosionFx::kLife + 1.0f);
+        check(fx.active() == 0 && fx.lying() >= 7, "... and lie there once its smoke has gone (pieces)", double(fx.lying()));
+        sandbox::fx::ExplosionFx sky;
+        sky.add({0.0f, 40.0f, 0.0f}, 8.0f, 12.0f, 40.0f - 300.0f, 0.0f); // nothing under it
+        sky.step(sandbox::fx::ExplosionFx::kLife + 1.0f);
+        check(sky.lying() == 0, "with no ground under it they fall out of sight, none left hanging", double(sky.lying()));
+    }
+    redline::setMeshUploader(nullptr);
     // Bullets into the tank: it leaks.
     {
         Site site;
@@ -604,9 +742,14 @@ int main()
     {
         Site site;
         std::vector<Car*> cars;
+        // Side by side, each in a lane as wide as itself plus a hand's width (the handed-over trucks are their
+        // real 2.5 m and more across, mirrors and all): all well inside the wall (z -24..24).
+        float laneZ = -23.0f;
         for (int i = 0; i < 20; ++i) {
-            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - cat[size_t(i % int(cat.size()))].length,
-                                                                         0.05f, -18.5f + float(i) * 1.95f}, 1.5707963f); // all well inside the wall (z -24..24)
+            const CarDesign& d = cat[size_t(i % int(cat.size()))];
+            const float z = laneZ + d.width * 0.5f + 0.1f;
+            laneZ += d.width + 0.2f;
+            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - d.length, 0.05f, z}, 1.5707963f);
             c->aiDriving = true; // coasting, no handbrake
             cars.push_back(c);
         }
@@ -637,6 +780,217 @@ int main()
                             cat[size_t(c->model)].model.c_str(), double(c->current.position.x),
                             double(c->vehicle->state().forwardSpeed * 3.6f));
         check(site.cars->crashes().crashesSolved() >= 20, "every car's crash was solved", site.cars->crashes().crashesSolved());
+    }
+
+    // Every model, crashed, keeps its own body: the damaged shell and panels the game draws are cut from that
+    // model's own light copy, every triangle of it, and nothing else. (vvslov 12-23: crashed new cars turned
+    // into another car's body.) The models are the game's own: supercars and heavy trucks read their light copy
+    // only when one appears (CarPacks.h), after the damage view has started cutting pieces at start-up.
+    std::printf("\nCrashed bodies:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        {
+            Site site(game);
+            DamageView view(game, site.cars->crashes());
+            uploader.effects = false;
+            int kept = 0, tried = 0;
+            std::string wrong;
+            for (size_t m = 0; m < cat.size(); ++m) {
+                const std::string name = cat[m].make + " " + cat[m].model;
+                if (only && name.find(only) == std::string::npos)
+                    continue;
+                if (cat[m].slug == "reserved")
+                    continue; // a number held for a set still to land: nothing to crash
+                Car* car = wallCrash(site, int(m), 56.0f);
+                site.cars->finishCrashes();
+                if (!car->crash) {
+                    site.cars->clear();
+                    continue;
+                }
+                ++tried;
+                std::vector<redline::MeshInstance> out;
+                const glm::vec3 at = car->current.position;
+                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out);
+                view.endFrame();
+                size_t drawn = 0;
+                for (const redline::MeshInstance& in : out)
+                    if (in.mesh && in.params.w != 32.0f) // (the glass: its own copy)
+                        if (const auto* g = dynamic_cast<const CountingGpu*>(in.mesh->gpu()); g && !g->effect)
+                            drawn += g->triangles;
+                // (A loose panel that has come off is no longer drawn on the car.)
+                size_t gone = 0;
+                const CarCrash& c = *car->crash;
+                const size_t own = game[m].body.indices.size() / 3;
+                for (size_t p = 0; p < c.view().parts.size(); ++p)
+                    if (c.view().parts[p] == PartState::Gone)
+                        gone = 1;
+                const bool ok = own > 0 && (gone ? drawn <= own && drawn > own / 2 : drawn == own);
+                kept += ok ? 1 : 0;
+                if (!ok)
+                    wrong += "\n    " + name + ": drew " + std::to_string(drawn) + " of its own " + std::to_string(own) + " triangles";
+                site.cars->clear();
+            }
+            check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
+        }
+        // Each separate bit of a car's mesh (trim, a hinge, a handle, a mirror, a badge) goes with one piece:
+        // nothing hangs half off a panel that came off. (vvslov 12-24: "things stay attached to the cars
+        // irregularly like a trim piece going over a door or a hinge".)
+        {
+            Site site(game);
+            size_t checked = 0, splitBits = 0, made = 0, moved = 0, cutTris = 0;
+            double cutMs = 0.0;
+            std::string worst;
+            for (size_t m = 0; m < cat.size(); ++m) {
+                const CarStructure& st = site.cars->crashes().structure(int(m));
+                const redline::MeshData& body = game[m].body;
+                if (st.parts.empty() || body.indices.empty())
+                    continue;
+                ++checked;
+                PieceStats stats;
+                const auto t0 = std::chrono::steady_clock::now();
+                const std::vector<int> piece = pieceOfTriangles(st, game[m].shape, body, false, &stats);
+                cutMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                cutTris += piece.size();
+                made += stats.bitsMadeWhole;
+                moved += stats.trianglesMoved;
+                // The bits, found again here: corners shared by position (to the half millimetre).
+                std::map<std::tuple<int, int, int>, int> corner;
+                std::vector<int> up;
+                auto find = [&](int i) { while (up[size_t(i)] != i) i = up[size_t(i)] = up[size_t(up[size_t(i)])]; return i; };
+                std::vector<int> at(body.vertices.size());
+                for (size_t v = 0; v < body.vertices.size(); ++v) {
+                    const glm::vec3 q = glm::round(body.vertices[v].position * 2000.0f);
+                    auto [it, fresh] = corner.try_emplace({int(q.x), int(q.y), int(q.z)}, int(up.size()));
+                    if (fresh)
+                        up.push_back(int(up.size()));
+                    at[v] = it->second;
+                }
+                for (size_t i = 0; i + 2 < body.indices.size(); i += 3)
+                    for (int k = 1; k < 3; ++k) {
+                        const int a = find(at[body.indices[i]]), b = find(at[body.indices[i + size_t(k)]]);
+                        up[size_t(std::max(a, b))] = std::min(a, b);
+                    }
+                std::map<int, std::pair<glm::vec3, glm::vec3>> box;
+                std::map<int, std::set<int>> pieces;
+                for (size_t t = 0; t < piece.size(); ++t) {
+                    const int r = find(at[body.indices[t * 3]]);
+                    auto& b = box.try_emplace(r, glm::vec3(1e9f), glm::vec3(-1e9f)).first->second;
+                    for (int k = 0; k < 3; ++k) {
+                        const glm::vec3 p = body.vertices[body.indices[t * 3 + size_t(k)]].position;
+                        b.first = glm::min(b.first, p);
+                        b.second = glm::max(b.second, p);
+                    }
+                    pieces[r].insert(piece[t]);
+                }
+                size_t here = 0;
+                for (const auto& [r, set] : pieces)
+                    if (set.size() > 1 && glm::length(box[r].second - box[r].first) < 0.6f)
+                        ++here;
+                splitBits += here;
+                if (here)
+                    worst += "\n    " + cat[m].make + " " + cat[m].model + ": " + std::to_string(here) + " small bits split";
+            }
+            std::printf("    %zu bits of trim, hinges and fittings now go whole with one piece (%zu triangles moved); cutting %zu triangles took %.0f ms\n",
+                        made, moved, cutTris, cutMs);
+            check(checked > 0 && splitBits == 0,
+                  "no small bit of a car (trim, hinge, handle, mirror) is split between a panel and the body (" + std::to_string(checked) + " models)" + worst,
+                  double(splitBits));
+        }
+        carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A pile of the new heavy trucks blown up at once. (vvslov 12-24: blowing up about eight of the new
+    // supercars closed the game.) Ten of them side by side go up together, every panel and piece flies,
+    // and the damage view cuts and draws every wreck; then the same again, to see nothing piles up.
+    std::printf("\nA pile of heavy trucks blown up at once:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        std::vector<int> heavy;
+        for (size_t m = 0; m < cat.size() && heavy.size() < 10; ++m)
+            if (cat[m].heavyPack && !cat[m].hidden && !game[m].body.indices.empty() && cat[m].length < 14.0f)
+                heavy.push_back(int(m));
+        check(heavy.size() >= 8, "eight or more heavy trucks to blow up", double(heavy.size()));
+        {
+            Site site(game);
+            DamageView view(game, site.cars->crashes());
+            uploader.effects = false;
+            size_t afterFirst = 0;
+            float worstMs = 0.0f;
+            bool drewAll = true;
+            for (int round = 0; round < 2; ++round) {
+                std::vector<Car*> pile;
+                for (size_t i = 0; i < heavy.size(); ++i)
+                    pile.push_back(site.cars->spawn(heavy[i], uint32_t(i), {-200.0f + float(i % 5) * 4.5f, 0.3f, 120.0f + float(i / 5) * 16.0f}, 0.0f));
+                site.steps(pile.front(), 30);
+                const glm::vec3 middle{-191.0f, 1.0f, 128.0f};
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, c->current.position + glm::vec3(0.0f, 0.4f, 0.0f), 9.0f, 16.0f, true);
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, middle, 18.0f, 10.0f, false);
+                for (int i = 0; i < 120; ++i) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    site.step(pile.front());
+                    if (i % 4 == 0) {
+                        std::vector<redline::MeshInstance> out;
+                        for (Car* c : pile)
+                            view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, middle + glm::vec3(0, 6, 30), 1.0f, out);
+                        view.endFrame();
+                        drewAll = drewAll && !out.empty();
+                    }
+                    worstMs = std::max(worstMs, float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
+                }
+                site.cars->finishCrashes();
+                int wrecked = 0;
+                for (Car* c : pile)
+                    wrecked += c->crash && partsIn(*c->crash, PartState::Gone) >= 2 ? 1 : 0;
+                std::printf("  round %d: %d of %zu blown apart, %zu pieces on the ground, %.1f M triangles held (peak %.1f M), worst step %.0f ms\n",
+                            round + 1, wrecked, pile.size(), site.cars->crashes().debris().size(), double(CountingGpu::s_live) / 1e6,
+                            double(CountingGpu::s_peak) / 1e6, double(worstMs));
+                if (round == 0) {
+                    check(wrecked >= int(pile.size()) - 1, "every truck in the pile blows apart", wrecked);
+                    check(drewAll, "every wreck is drawn while it burns", drewAll);
+                }
+                site.cars->clear();
+                view.endFrame();
+                if (round == 0)
+                    afterFirst = CountingGpu::s_live;
+            }
+            check(CountingGpu::s_live <= afterFirst + afterFirst / 4, "a second pile holds no more than the first (M triangles)",
+                  double(CountingGpu::s_live) / 1e6);
+            check(worstMs < 4000.0f, "no step stalls (worst ms)", worstMs);
+        }
+        carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A mesh pointer kept past its mesh's life is never drawn: the renderer asks meshAlive() first.
+    // (vvslov 12-23, twice: torn-off supercar wheels were drawn with the wheel mesh freed when the car's
+    // pack was read in or let go; the shadow pass read freed memory, then the GPU hung on it.)
+    std::printf("\nMeshes drawn after they were freed:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        const CarModelData model = buildCarModel(cat[0], true);
+        auto first = std::make_unique<redline::Mesh>(model.wheel);
+        const redline::Mesh* kept = first.get(); // what a list made at start-up holds
+        check(redline::meshAlive(kept), "a mesh is alive while it exists", 1.0);
+        first = std::make_unique<redline::Mesh>(model.wheel); // the model's meshes made again (a pack read in)
+        check(!redline::meshAlive(kept) || kept == first.get(), "the old one counts as gone once it is destroyed", 1.0);
+        check(redline::meshAlive(first.get()), "and its replacement is alive", 1.0);
+        check(!redline::meshAlive(nullptr), "no mesh is never alive", 1.0);
+        first.reset();
+        redline::setMeshUploader(nullptr);
     }
 
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);

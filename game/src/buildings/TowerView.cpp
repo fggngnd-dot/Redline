@@ -42,6 +42,11 @@ MeshData cabMesh(const TowerLayout& L, float side)
         mb.box(lo, hi, col, m, false);
     };
     boxS({-w, -0.16f, -d}, {w, 0.0f, d}, stone, Material::Interior);          // floor
+    // The sill across the running gap to the landing (TowerSystem's cabShape has it too), its
+    // grooved aluminium face, and a dark strip of the gap's shadow along its outer edge.
+    boxS({-L.doorWidth * 0.5f - 0.1f, -0.06f, d}, {L.doorWidth * 0.5f + 0.1f, 0.0f, d + 0.1f}, glm::vec3(0.55f, 0.55f, 0.53f), Material::Interior);
+    for (float g = d + 0.015f; g < d + 0.095f; g += 0.02f)
+        boxS({-L.doorWidth * 0.5f - 0.1f, 0.0f, g}, {L.doorWidth * 0.5f + 0.1f, 0.002f, g + 0.006f}, glm::vec3(0.3f), Material::Interior);
     boxS({-w, h, -d}, {w, h + 0.1f, d}, glm::vec3(0.3f), Material::Interior); // roof
     boxS({-w, 0.0f, -d}, {w, h, -d + t}, wood, Material::Interior);           // back: wood panels
     boxS({-w, 0.0f, -d}, {-w + t, h, d}, steel, Material::Metal);
@@ -86,11 +91,28 @@ TowerView::~TowerView() = default;
 
 void TowerView::loadHud() { m_hudReady = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf")); }
 
-void TowerView::draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
+void TowerView::draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
+                     std::vector<redline::LocalLight>* lights, float night)
 {
     if (!tower.present())
         return;
     const TowerLayout& L = tower.layout();
+    if (lights) { // the rooms' lamps: only near the eye (they light nothing seen from further)
+        auto near = [&](const std::vector<redline::LocalLight>& lamps, float power) {
+            if (power <= 0.01f)
+                return;
+            for (redline::LocalLight l : lamps) {
+                const glm::vec3 d = l.position - viewPos;
+                if (glm::dot(d, d) < 70.0f * 70.0f) {
+                    l.color *= power;
+                    lights->push_back(l);
+                }
+            }
+        };
+        near(L.lamps, 1.0f);
+        near(L.dayLamps, 1.0f - night);
+        near(L.nightLamps, night);
+    }
     const glm::vec2 c = L.frame.centre;
     const float flat = glm::length(glm::vec2(viewPos.x, viewPos.z) - c);
     if (flat > 900.0f + std::max(L.halfExtent.x, L.halfExtent.y))

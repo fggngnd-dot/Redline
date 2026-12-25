@@ -26,6 +26,7 @@ matches the game.
 | **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
 | **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
+| **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)
@@ -42,6 +43,7 @@ matches the game.
 | **F8** | Reflections on or off |
 | **F9** | Anti-aliasing on or off |
 | **F10** | Traffic and pedestrians on or off |
+| **F11** | Quicksave (rebindable). **Shift+F11** twice: load the quicksave. See [[Saving and Progress|Saving-and-Progress]] |
 
 F12 does nothing in the game on purpose: Windows turns it into a debugger break.
 
@@ -60,13 +62,14 @@ To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
 
 ## The dev menu
 
-**~** opens it while playing. **Q / E** switch tabs, arrows or the mouse pick, **Enter** presses,
+**~** opens it while playing. **Q / E** switch tabs (they wrap onto a second row when there are many), arrows or the mouse pick, **Enter** presses,
 **R** resets a value, **~** or **Esc** closes.
 
 | Tab | Useful things in it |
 | --- | --- |
-| **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here |
-| **SPAWN** | Cars (and put me in one), animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
+| **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here; the vehicle showroom and back |
+| **VEHICLES** | Every vehicle, one list per class (Compacts, Sedans & wagons, Sports cars, Muscle, Supercars, Classics, SUVs & off-road, Pickups, Emergency, Taxis & buses, City & service, Construction & work, Military, Semi trucks, Trailers, The Collection, Special...), each with its own spawn button; put me in the last pick on the road; drive a semi with a trailer; bicycles and scooters; boats off Navel Pier; the vehicle showroom (go there, go to one row, put every vehicle back, leave) |
+| **SPAWN** | Animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
 | **PLAYER** | God mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal, HUD test pattern, test hits |
 | **STORY** | Start any mission, new story, give up, autoplay a mission, reload mission files, forget story flags, autosave |
 | **WORLD** | Time of day and time scale, weather (thunderstorm on me, supercell...), wet streets, traffic / people / wildlife, blackouts and substations, neon wall here, freeze streaming |

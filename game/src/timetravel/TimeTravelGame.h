@@ -14,7 +14,9 @@
 #include "timetravel/HoverDrive.h"
 #include "timetravel/Purse.h"
 #include "timetravel/TimeCarParts.h"
+#include "timetravel/Newspaper.h"
 #include "timetravel/TimeCircuits.h"
+#include "timetravel/TownDeeds.h"
 
 #include <redline/Audio.h>
 #include <redline/Mesh.h>
@@ -56,9 +58,17 @@ public:
     uint32_t carId = 0;
     Date home; // the day a new game starts on
     void setAudio(redline::audio::AudioDevice* audio) { m_audio = audio; }
+    // What he has changed in the town, and the paper that reports it (N).
+    TownDeeds deeds;
+    NewspaperView paper;
+    FlagLookup flags; // the story's (set by main.cpp): events and sightings make the paper too
+    // Before anything has happened: nothing changed, and this morning's paper in his pocket.
+    void begin(const Date& start);
+    // The world is this date's now, streets and all.
+    void enterTown(Simulation& sim) { deeds.enter(sim, circuits.present); }
     // The dates, the fuel and what Teo is carrying, kept with the story's flags in a save.
-    void save(story::StoryState& flags) const;
-    void restore(const story::StoryState& flags);
+    void save(story::StoryState& out) const;
+    void restore(const story::StoryState& saved);
     static int carModel(); // its own (AEON), or a supercar standing in where that isn't in the catalogue
 
     int today() const; // YYYYMMDD, as Simulation::today has it
@@ -82,7 +92,7 @@ public:
     // The world has changed round the car.
     void arrived(bool newCity);
 
-    void draw(const Simulation& sim, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const;
+    void draw(const Simulation& sim, const glm::vec3& eye, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const;
     void drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 
     // The car as it is this frame, without its body (main.cpp draws that like any car's). False: it has no
@@ -122,6 +132,8 @@ private:
     bool m_carryingCore = false;
     std::string m_prompt, m_note;
     float m_noteTime = 0.0f;
+    std::string m_bulletin;      // what has just changed, across the top of the screen
+    float m_bulletinTime = 0.0f, m_readAgain = 0.0f;
     float m_hold = 0.0f;      // 0..1 of the way through taking or loading
     bool m_holdDone = false;  // let go before the next
     std::unordered_map<uint64_t, float> m_taken; // bin -> kilos gone from it, in this year

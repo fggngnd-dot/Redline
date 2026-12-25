@@ -10,6 +10,7 @@
 | **"Could not create a window with OpenGL 3.3"** | Update the graphics driver |
 | **The game window froze** | You probably started it with F5. Press **Shift+F5** in Visual Studio and start with **Ctrl+F5** |
 | **The game seems stuck in full screen** | **Alt+Tab** or **Ctrl+Alt+Del**: the game lets go of the mouse when it loses focus and is never "always on top" |
+| **The game seems not to start** | It takes a while to load (about a minute and a half on vvslov's PC). The loading screen shows the REDLINE logo, a needle and what is loading; the log lists each stage as `Loading: <what> (<percent>, <seconds> in)` |
 | **Slow first launch** | It is building the shader, pipeline and texture caches in `bin\cache`. Later launches read them back (56 s down to 3 s on the test machine) |
 | **Odd results after trying other texture sizes** | Delete `bin\cache`, or run once with `REDLINE_NO_CACHE=1` |
 | **DLSS isn't offered** | Streamline wasn't downloaded or the card isn't an RTX. The log line starting `DLSS:` says why. `REDLINE_NO_DLSS=1` never loads NVIDIA's DLLs |

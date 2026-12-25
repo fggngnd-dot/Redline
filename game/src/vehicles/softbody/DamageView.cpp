@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
@@ -84,13 +85,64 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
         mb.ellipsoid({0, 0, 0}, {0.42f, 0.006f, 0.42f}, {0.018f, 0.017f, 0.02f}, Material::Metal, 16, 3);
         m_puddle = std::make_unique<redline::Mesh>(mb.data());
     }
+    // Glass and bits: each a unit-sized piece the instance scales to the shard's size.
+    {
+        // A broken shard: an irregular four-sided slab, thin.
+        auto slab = [](MeshBuilder& mb, const glm::vec3& col, Material m, float thick, const glm::vec3& at, float turn, float tilt) {
+            const glm::vec2 c[4] = {{-0.5f, -0.28f}, {0.34f, -0.42f}, {0.46f, 0.3f}, {-0.22f, 0.44f}};
+            const glm::mat3 r = glm::mat3_cast(glm::angleAxis(turn, glm::vec3(0, 1, 0)) * glm::angleAxis(tilt, glm::vec3(1, 0, 0)));
+            glm::vec3 top[4], bot[4];
+            for (int i = 0; i < 4; ++i) {
+                top[i] = at + r * glm::vec3(c[i].x, thick * 0.5f, c[i].y);
+                bot[i] = at + r * glm::vec3(c[i].x, -thick * 0.5f, c[i].y);
+            }
+            mb.quad(top[0], top[3], top[2], top[1], col, m);
+            mb.quad(bot[0], bot[1], bot[2], bot[3], col, m);
+            for (int i = 0; i < 4; ++i) {
+                const int j = (i + 1) % 4;
+                mb.quad(bot[i], top[i], top[j], bot[j], col, m);
+            }
+        };
+        const glm::vec3 glass(0.52f, 0.66f, 0.6f);
+        for (size_t k = 0; k < size_t(ShardKind::Count); ++k) {
+            MeshBuilder mb;
+            switch (ShardKind(k)) {
+            case ShardKind::Glass:
+                // Tempered glass: a clump of ~1 cm pebbles (the instance's size is the clump's).
+                for (int i = 0; i < 6; ++i) {
+                    const glm::vec3 at(0.32f * std::cos(float(i) * 2.4f), 0.0f, 0.32f * std::sin(float(i) * 2.4f));
+                    const float e = 0.13f + 0.04f * float(i % 3);
+                    mb.box(at - glm::vec3(e, e * 0.7f, e), at + glm::vec3(e, e * 0.7f, e), glass, Material::CarGlass, false);
+                }
+                break;
+            case ShardKind::HeadLens: slab(mb, glm::vec3(0.78f, 0.8f, 0.82f), Material::CarGlass, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::TailLens: slab(mb, glm::vec3(0.55f, 0.03f, 0.02f), Material::Plain, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Amber: slab(mb, glm::vec3(0.78f, 0.34f, 0.02f), Material::Plain, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Plastic:
+                // Black grille and bumper plastic: a bent piece of slats.
+                slab(mb, glm::vec3(0.03f), Material::Plain, 0.1f, glm::vec3(0.0f), 0.0f, 0.0f);
+                slab(mb, glm::vec3(0.03f), Material::Plain, 0.1f, glm::vec3(0.3f, 0.1f, 0.1f), 0.5f, 0.6f);
+                break;
+            case ShardKind::Paint: slab(mb, glm::vec3(1.0f), Material::Paint, 0.04f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Metal:
+                slab(mb, glm::vec3(0.62f), Material::Metal, 0.05f, glm::vec3(0.0f), 0.0f, 0.0f);
+                slab(mb, glm::vec3(0.62f), Material::Metal, 0.05f, glm::vec3(0.35f, 0.15f, 0.0f), 0.2f, 0.9f);
+                break;
+            default: break;
+            }
+            m_shardMesh[k] = std::make_unique<redline::Mesh>(mb.data());
+        }
+    }
     m_splitLocks = std::make_unique<std::mutex[]>(models.size());
     m_prewarm = std::thread([this] {
         for (size_t m = 0; m < m_split.size(); ++m)
             for (int v : {0, 2, 1}) {
                 if (m_stopPrewarm)
                     return;
-                build(int(m), v, false); // one thread: the worker pool belongs to the main thread
+                // (A model read on demand is cut on the main thread at its first crash, once its mesh is in:
+                // CarPacks fills it in there, so this thread mustn't read it.)
+                if (!m_models[m].lazyPack)
+                    build(int(m), v, false); // one thread: the worker pool belongs to the main thread
             }
     });
 }
@@ -102,36 +154,64 @@ DamageView::~DamageView()
         m_prewarm.join();
 }
 
-void DamageView::build(int model, int variant, bool parallel)
-{
-    std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
-    Split& split = m_split[size_t(model)];
-    if (split.built[variant])
-        return;
-    std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
-    if (parallel)
-        scope.emplace("car damage: split");
-    split.built[variant] = true;
-    const CarModelData& md = m_models[size_t(model)];
-    const CarStructure& st = m_crashes.structure(model);
-    const MeshData& src = variantOf(md, variant);
-    const bool glass = variant == 1;
-    if (split.shell.size() < 3)
-        split.shell.resize(3);
-    if (split.parts.size() != st.parts.size())
-        split.parts.assign(st.parts.size(), std::vector<Piece>(3));
+namespace {
 
-    // Sort every triangle into the shell or a part.
-    const size_t pieces = st.parts.size() + 1;
-    std::vector<std::vector<uint32_t>> tris(pieces);
-    for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
+struct Islands {
+    std::vector<uint32_t> parent;
+    uint32_t find(uint32_t i)
+    {
+        while (parent[i] != i)
+            i = parent[i] = parent[parent[i]];
+        return i;
+    }
+    void join(uint32_t a, uint32_t b)
+    {
+        a = find(a);
+        b = find(b);
+        if (a != b)
+            parent[std::max(a, b)] = std::min(a, b);
+    }
+};
+
+// Where a part's panel is, along the car (and to which side), with a little room: a bit of mesh lying
+// wholly inside it may go with it.
+bool insideZone(const PartDef& p, const glm::vec3& lo, const glm::vec3& hi)
+{
+    constexpr float kRoom = 0.05f;
+    switch (p.kind) {
+    case PartKind::BumperFront:
+        return lo.z > p.zMin - kRoom;
+    case PartKind::BumperRear:
+        return hi.z < p.zMax + kRoom;
+    case PartKind::DoorFrontLeft:
+    case PartKind::DoorFrontRight:
+    case PartKind::DoorRearLeft:
+    case PartKind::DoorRearRight:
+        if ((p.side > 0 ? lo.x : -hi.x) < 0.2f)
+            return false;
+        [[fallthrough]];
+    default:
+        return lo.z > p.zMin - kRoom && hi.z < p.zMax + kRoom;
+    }
+}
+
+} // namespace
+
+std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape, const MeshData& src, bool glass, PieceStats* stats)
+{
+    const size_t triangles = src.indices.size() / 3;
+    std::vector<int> pieceOf(triangles, -1);
+    std::vector<float> area(triangles, 0.0f);
+    for (size_t t = 0; t < triangles; ++t) {
+        const size_t i = t * 3;
         const Vertex& a = src.vertices[src.indices[i]];
         const Vertex& b = src.vertices[src.indices[i + 1]];
         const Vertex& c = src.vertices[src.indices[i + 2]];
         const glm::vec3 centre = (a.position + b.position + c.position) / 3.0f + src.origin;
         glm::vec3 n = a.normal + b.normal + c.normal;
         n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
-        int part = st.partOf(md.shape, centre, n, glass);
+        area[t] = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
+        int part = st.partOf(shape, centre, n, glass);
         if (part >= 0) {
             // A door takes only triangles wholly inside its span: a long sliver of the sill whose
             // middle happens to fall in it would swing out with the door like a blade.
@@ -145,13 +225,147 @@ void DamageView::build(int model, int variant, bool parallel)
                     }
                 }
         }
-        tris[size_t(part + 1)].push_back(uint32_t(i));
+        pieceOf[t] = part;
+    }
+    if (st.parts.empty() || triangles == 0)
+        return pieceOf;
+
+    // The separate bits of mesh: triangles that share a corner (by position: the mesh splits its vertices
+    // at hard edges, which would cut a trim strip into its faces). Kept cheap (a flat hash, then arrays): it
+    // runs for every model at start-up, on one thread beside the game.
+    const size_t nv = src.vertices.size();
+    size_t cap = 16;
+    while (cap < nv * 2)
+        cap <<= 1;
+    std::vector<uint64_t> slotKey(cap, ~0ull);
+    std::vector<uint32_t> slotSpot(cap);
+    std::vector<uint32_t> spot(nv);
+    uint32_t spots = 0;
+    for (size_t v = 0; v < nv; ++v) {
+        const glm::vec3 q = glm::round(src.vertices[v].position * 2000.0f); // 0.5 mm
+        const uint64_t k = (uint64_t(uint32_t(int32_t(q.x)) & 0x1fffffu) << 42) | (uint64_t(uint32_t(int32_t(q.y)) & 0x1fffffu) << 21) |
+                           uint64_t(uint32_t(int32_t(q.z)) & 0x1fffffu);
+        size_t h = size_t((k * 0x9E3779B97F4A7C15ull) >> 20) & (cap - 1);
+        while (slotKey[h] != ~0ull && slotKey[h] != k)
+            h = (h + 1) & (cap - 1);
+        if (slotKey[h] == ~0ull) {
+            slotKey[h] = k;
+            slotSpot[h] = spots++;
+        }
+        spot[v] = slotSpot[h];
+    }
+    Islands is;
+    is.parent.resize(spots);
+    for (uint32_t i = 0; i < spots; ++i)
+        is.parent[i] = i;
+    for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
+        is.join(spot[src.indices[i]], spot[src.indices[i + 1]]);
+        is.join(spot[src.indices[i]], spot[src.indices[i + 2]]);
+    }
+    // Which bits are cut between pieces.
+    std::vector<uint32_t> bitOf(triangles);
+    std::vector<int> firstPiece(spots, -2);
+    std::vector<int> slot(spots, -1); // a mixed bit's place in `mixed`
+    for (size_t t = 0; t < triangles; ++t) {
+        const uint32_t r = is.find(spot[src.indices[t * 3]]);
+        bitOf[t] = r;
+        if (firstPiece[r] == -2)
+            firstPiece[r] = pieceOf[t];
+        else if (firstPiece[r] != pieceOf[t])
+            slot[r] = 0;
+    }
+    const size_t pieces = st.parts.size() + 1;
+    struct Mixed {
+        glm::vec3 lo{1e9f}, hi{-1e9f};
+        float total = 0.0f;
+    };
+    std::vector<Mixed> mixed;
+    std::vector<float> share; // pieces per mixed bit
+    for (uint32_t r = 0; r < spots; ++r)
+        if (slot[r] == 0) {
+            slot[r] = int(mixed.size());
+            mixed.emplace_back();
+        }
+    if (mixed.empty())
+        return pieceOf;
+    share.assign(mixed.size() * pieces, 0.0f);
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m < 0)
+            continue;
+        Mixed& bit = mixed[size_t(m)];
+        for (int k = 0; k < 3; ++k) {
+            const glm::vec3 p = src.vertices[src.indices[t * 3 + size_t(k)]].position + src.origin;
+            bit.lo = glm::min(bit.lo, p);
+            bit.hi = glm::max(bit.hi, p);
+        }
+        share[size_t(m) * pieces + size_t(pieceOf[t] + 1)] += area[t] + 1e-9f;
+        bit.total += area[t] + 1e-9f;
+    }
+    constexpr float kSmall = 0.6f; // m across: trim, hinges, handles, mirrors, badges, lamps
+    constexpr float kMost = 0.6f;  // a big bit goes whole to a part holding this much of it, inside its zone
+    std::vector<int> wholeTo(mixed.size(), -2);
+    for (size_t m = 0; m < mixed.size(); ++m) {
+        const float* sh = &share[m * pieces];
+        size_t best = 0;
+        for (size_t p = 1; p < pieces; ++p)
+            if (sh[p] > sh[best])
+                best = p;
+        const Mixed& bit = mixed[m];
+        if (glm::length(bit.hi - bit.lo) < kSmall ||
+            (best > 0 && sh[best] >= kMost * bit.total && insideZone(st.parts[best - 1], bit.lo, bit.hi))) {
+            wholeTo[m] = int(best) - 1;
+            if (stats)
+                ++stats->bitsMadeWhole;
+        }
+    }
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m >= 0 && wholeTo[size_t(m)] != -2 && pieceOf[t] != wholeTo[size_t(m)]) {
+            pieceOf[t] = wholeTo[size_t(m)];
+            if (stats)
+                ++stats->trianglesMoved;
+        }
+    }
+    return pieceOf;
+}
+
+void DamageView::build(int model, int variant, bool parallel)
+{
+    std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
+    Split& split = m_split[size_t(model)];
+    const CarModelData& md = m_models[size_t(model)];
+    // Cut again when the model's light copy has changed since (a supercar's read in, CarPacks.h), unless it has
+    // only been let go: the pieces cut from it still stand for the car.
+    if (split.built[variant] && (split.version[variant] == md.packVersion || variantOf(md, variant).empty()))
+        return;
+    std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
+    if (parallel)
+        scope.emplace("car damage: split");
+    split.built[variant] = true;
+    split.version[variant] = md.packVersion;
+    const CarStructure& st = m_crashes.structure(model);
+    const MeshData& src = variantOf(md, variant);
+    const bool glass = variant == 1;
+    if (split.shell.size() < 3)
+        split.shell.resize(3);
+    if (split.parts.size() != st.parts.size())
+        split.parts.assign(st.parts.size(), std::vector<Piece>(3));
+
+    // Sort every triangle into the shell or a part.
+    const size_t pieces = st.parts.size() + 1;
+    std::vector<std::vector<uint32_t>> tris(pieces);
+    {
+        const std::vector<int> pieceOf = pieceOfTriangles(st, md.shape, src, glass);
+        for (size_t t = 0; t < pieceOf.size(); ++t)
+            tris[size_t(pieceOf[t] + 1)].push_back(uint32_t(t * 3));
     }
     std::vector<int32_t> remap(src.vertices.size(), -1);
     for (size_t p = 0; p < pieces; ++p) {
         Piece& piece = p == 0 ? split.shell[size_t(variant)] : split.parts[p - 1][size_t(variant)];
         piece.glass = glass;
         MeshData& d = piece.data;
+        d = MeshData{}; // (cut again from a model's new mesh: none of the old pieces stay)
         d.origin = src.origin;
         std::fill(remap.begin(), remap.end(), -1);
         for (uint32_t t : tris[p])
@@ -313,6 +527,12 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
             continue;
         build(car.model, v);
         const Split& split = m_split[size_t(car.model)];
+        if (rest.version[v] != split.version[v]) {
+            rest.shell[v].reset(); // cut again from the model's new mesh (a supercar's, read in since)
+            for (auto& p : rest.parts)
+                p[size_t(v)].reset();
+            rest.version[v] = split.version[v];
+        }
         auto upload = [](const Piece& piece, std::unique_ptr<redline::Mesh>& mesh) {
             if (!mesh && !piece.data.indices.empty())
                 mesh = std::make_unique<redline::Mesh>(piece.data);
@@ -378,13 +598,31 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         cm.shattered.assign(st.parts.size(), false);
     }
     const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
+    // Due a re-bend this frame (all its variants together, so the glass keeps up with the body)?
+    const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && m_bendSpentMs < kBendBudgetMs;
+    bool bent = false;
     for (int v : variants) {
         if (v < 0)
             continue;
         build(car.model, v);
-        if (cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion || !cm.shell[v].mesh)
+        const int cut = m_split[size_t(car.model)].version[v];
+        if (cm.splitVersion[v] != cut) {
+            // Bent from other pieces (its model's mesh came in since): start these over from the new ones.
+            cm.shell[v] = {};
+            for (auto& p : cm.parts)
+                p[size_t(v)] = {};
+            cm.splitVersion[v] = cut;
+        }
+        const bool stale = cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
+        // (No mesh yet can't wait; otherwise the last shape stands a frame or two longer.)
+        if (!cm.shell[v].mesh || (stale && due)) {
             bend(car, cm, v);
+            m_bendSpentMs += m_lastBendMs;
+            bent = true;
+        }
     }
+    if (bent)
+        cm.bentAt = time;
     const glm::mat3 r = glm::mat3_cast(rot);
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     const int body = near ? 0 : 2;
@@ -491,6 +729,17 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
     }
     for (auto it = m_debris.begin(); it != m_debris.end();)
         it = it->second.seen ? std::next(it) : m_debris.erase(it);
+    // Glass and bits: tiny, so only near (one instanced mesh a kind keeps a big pile-up cheap).
+    for (const Shard& sh : m_crashes.shards()) {
+        const glm::vec3 d = sh.position - viewPos;
+        if (glm::dot(d, d) > 70.0f * 70.0f)
+            continue;
+        const redline::Mesh* m = m_shardMesh[size_t(sh.kind)].get();
+        if (!m)
+            continue;
+        const glm::vec4 params = sh.kind == ShardKind::Paint ? glm::vec4(sh.paint, 0.0f) : glm::vec4(0.0f);
+        out.push_back({m, glm::mat3_cast(sh.rotation) * glm::mat3(sh.size), sh.position, params});
+    }
     // Fuel on the road.
     for (const auto& c : cars) {
         if (!c->crash || c->crash->puddles.empty())
@@ -507,6 +756,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
 
 void DamageView::endFrame()
 {
+    m_bendSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {
             it = m_cars.erase(it);

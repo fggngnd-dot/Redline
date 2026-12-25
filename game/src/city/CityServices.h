@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iosfwd>
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -72,6 +73,7 @@ enum class CrewKind : uint8_t {
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
+    Transit,     // a city transit bus on its route (city/CityBuses.cpp): kneels and opens up at each stop
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -155,6 +157,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
@@ -204,6 +207,7 @@ struct Crew {
     std::vector<glm::vec2> coneSpots; // where they go
     int conesOut = 0;                 // how many of coneSpots are standing
     float patch = 0.0f;
+    float sinceFilled = 0.0f; // seconds since the hole was filled (a stalled pick-up gives up)
     glm::vec2 flagSpot{0.0f}, flagFace{0.0f};
 
     // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.
@@ -256,6 +260,10 @@ struct Crew {
     size_t busAt = 0;
     float stopArm = 0.0f;
     bool ambers = false, reds = false;
+    // Transit bus (the same stops): its front let down (0 up .. 1 kneeling), the doors (0 shut .. 1 open), the
+    // wheelchair ramp (0 in .. 1 out), and whether someone needs the ramp at this stop.
+    float kneel = 0.0f, doors = 0.0f, busRamp = 0.0f;
+    bool rampHere = false;
 
     // Landscapers: the yard (its lawn's corners, the house side and the street side), the mower
     // on it (where, which way, running?), and the trailer's ramp (0 up .. 1 down).
@@ -266,6 +274,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
@@ -491,10 +500,15 @@ public:
     const std::string& prompt() const { return m_prompt; }
     bool keysTaken() const { return !m_prompt.empty(); }
     const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
+    // Saves (save/GameSave.cpp "impound" section): "impound <model> <paint> <damage> <lot> <dayTowed>".
+    void saveImpound(std::ostream& out) const;
+    bool loadImpoundLine(const std::string& line);
+    void clearImpound() { m_impounded.clear(); }
     double clock() const { return m_clock; }
 
     // The last car the player drove (towed if they leave it on a sweeping-day block).
     void setPlayerCar(uint32_t carId) { m_playerCarId = carId; }
+    uint32_t playerCarId() const { return m_playerCarId; }
 
     // ---- Dev menu and tests ----
     // A garbage truck (with its crew) to the nearest served block to `near`, now. False if none in reach.
@@ -629,6 +643,11 @@ public:
     bool sendSchoolBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
     bool schoolBusHours() const;
     int busStopsMade() const { return m_busStops; }
+    // City transit buses (city/CityBuses.cpp): one on its route near `near` (false: no stop to make there, or
+    // no bus model); its hours (5 AM to 1 AM); stops made (kneeled, doors opened and shut).
+    bool sendTransitBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
+    bool transitHours() const;
+    int transitStopsMade() const { return m_transitStops; }
     int busDoors() const { return m_busDoors; } // the doors folding open (CityAudio)
     // ---- Landscapers ----
     // Weekdays 8 AM - 5 PM, a crew mows, edges and blows a house's front yard now and then.
@@ -792,6 +811,8 @@ private:
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void transitDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void stepTransit(const World& w, Crew& c, TrafficSystem& traffic, float dt);
     void snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
     void banDirector(const World& w, const CityInput& in, CarSystem& cars);
     void stepSnowPlow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, float dt);
@@ -823,6 +844,8 @@ private:
     bool blockDone(const World& w, int bx, int bz) const;
     void ticket(const World& w, const Car& car, bool playerCar, const char* why = "street cleaning", int amount = kStreetCleaningTicket);
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
+    // A handed-over truck's moving parts (its job controls) set from what its crew is doing.
+    static void workParts(const Crew& c, Car& car, float yaw);
 
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
@@ -855,6 +878,9 @@ private:
     int m_busRun = -1; // dayIndex * 2 + (afternoon)
     int m_busStops = 0, m_busDoors = 0;
     float m_busCooldown = 0.0f;
+    // Transit buses: the model, stops made, the wait before the next one.
+    int m_transitModel = -1, m_transitStops = 0;
+    float m_transitCooldown = 30.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
 public:

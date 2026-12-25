@@ -320,6 +320,7 @@ struct Pedestrian {
     uint32_t follow = 0;         // walking along beside this person (friends, a couple)
     float followSide = 0.75f;    // metres to the side of them (+ = their right)
     float seatHeight = -1.0f;    // sitting: the seat's top above their feet (< 0: not sitting)
+    float footrest = -1.0f;      // sitting on a stool: its footring's height (< 0: PedestrianSystem::footrestHeight)
     float sitBlend = 0.0f;       // 0 standing .. 1 down on the seat
     float rising = 0.0f;         // seconds left of getting up from a seat
     glm::vec2 faceTo{0.0f};      // Idle in a scene: the point they face
@@ -448,6 +449,11 @@ public:
     int rigCount() const { return int(m_rigs.size()); }
 
     int maxPeople = 120;
+    // How much fuller than the population table the sidewalks are (old Shy Town: a city that walked).
+    float crowdBoost = 1.0f;
+    // A walking city's crowd (old Shy Town): packed in round Teo rather than spread evenly over the blocks,
+    // thickest at the corners, and topped up faster.
+    bool packed = false;
     // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
     // them right there right now, and how full the sidewalks are comes from their days too.
     life::LifeSystem* life = nullptr;
@@ -464,6 +470,8 @@ public:
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed
+    int maxBodies = 20;   // people lying hurt (Down) kept around the player; the furthest beyond this are cleared away
+    int bodiesCleared() const { return m_bodiesCleared; }
 
     // Pushes people out of the way of someone walking through them (the player).
     void makeWay(const glm::vec3& who, float radius);
@@ -522,6 +530,12 @@ public:
     const std::vector<DroppedProp>& dropped() const { return m_dropped; }
     // What someone is holding, and the scene kinds (for tests and the HUD).
     static motion::Prop heldProp(const Pedestrian& p);
+    // Seated, the legs placed by code: thighs over the seat, feet flat on the floor or on a stool's footring.
+    void seatedLegs(const Pedestrian& p, redline::physics::HumanoidPose& pose) const;
+    // Seats above this (metres) are stools: the feet go on a ring rather than the floor.
+    static constexpr float kStoolSeat = 0.6f;
+    // How high the feet rest under a seat that height: the floor, or a stool's footring.
+    static float footrestHeight(float seat);
     static bool onFootCarry(const Pedestrian& p);
     struct AmbientStats {
         int scenes = 0, busy = 0, sitting = 0, withProps = 0, pairs = 0, dogs = 0, groups = 0, buskers = 0, workers = 0;
@@ -551,6 +565,12 @@ public:
         std::string line;
         float time = 0.0f;
     };
+    // Someone says this out loud now (a subtitle when Teo is near), whatever else is being said.
+    void remark(uint32_t id, const std::string& line)
+    {
+        if (Pedestrian* p = find(id))
+            say(*p, line, true);
+    }
     std::vector<Bark> takeBarks()
     {
         std::vector<Bark> b;
@@ -650,6 +670,7 @@ private:
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     int m_wentInside = 0;
+    int m_bodiesCleared = 0;
     int m_cameOut = 0;
     float m_nextDepartures = 0.0f;
     uint64_t m_rng = 99;

@@ -53,9 +53,16 @@ struct VehicleSettings {
     float frontTrack = 1.58f, rearTrack = 1.58f; // centre of left tyre to centre of right tyre
     float wheelRadius = 0.33f;
     float wheelWidth = 0.22f;
+    float rearWheelRadius = 0.0f, rearWheelWidth = 0.0f; // staggered rear wheels; 0 = the same as the front
     float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
+    // Droop past the spring's free length (m): a linear spring with no preload goes slack one sag below the
+    // ride height, so that is all the wheel could drop; a real wheel hangs further, on the damper's stop (its
+    // spring loose or on a helper). 0 = none. With it, a wheel follows the road down off the back of a bump
+    // instead of leaving it (a low car's front wheels were in the air for a sixth of a second after a
+    // parking-lot bump at 10 km/h).
+    float extraDroop = 0.0f;
     float rideHeight = 0.10f;             // how far the springs sit compressed at rest
     float frontSpringHz = 1.45f, rearSpringHz = 1.55f; // stiffness, as a bounce frequency
     float damping = 0.42f;                // 0..1 of critical damping
@@ -63,6 +70,16 @@ struct VehicleSettings {
     // (right for anything that carries only itself). A trailer's tandem carries only part of its
     // weight (the kingpin takes the rest), so its springs are rated for that.
     float frontWheelLoad = 0.0f, rearWheelLoad = 0.0f;
+    // Rate the springs for each axle's static share of the weight (from the centre of mass, by levers about the
+    // axles) when no loads are given. Without it Jolt rates them by the mass it sees at each wheel, which isn't
+    // the load they carry: a nose-heavy pickup's front sat 2 cm off its bump stops at rest. (The handed-over cars.)
+    bool axleLoadSprings = false;
+    // A nose (or whole-car) lift, as low supercars have: below liftKmh the springs carry the body this much
+    // higher (m, front and rear) for kerbs, ramps and speed bumps; past it they let it down to its own ride
+    // height. It moves at a lift's pace (~1.5 cm a second) and only while driven, so a parked car sits at its
+    // design height. 0 = none.
+    float liftFront = 0.0f, liftRear = 0.0f;
+    float liftKmh = 40.0f;
     // Air ride with a levelling valve on the rear axle (a tractor's drive tandem): the bags pump
     // up under the trailer's weight on the fifth wheel and the ride height comes back over a second or two.
     bool rearAirRide = false;
@@ -73,6 +90,12 @@ struct VehicleSettings {
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
+    // Roll-over mitigation (as a three-wheeler's stability system has): the front wheels never turn further than
+    // asks for more than this many g of turn at the speed it's going, so it can't be flicked onto its side. 0 = off.
+    float lateralLimitG = 0.0f;
+    // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
+    // runs straight, the back pair turns the other way for the same turn.
+    bool rearSteer = false;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel
@@ -86,16 +109,37 @@ struct VehicleSettings {
     float finalDrive = 3.42f;
     float shiftUpRpm = 5600.0f, shiftDownRpm = 2600.0f;
     float shiftTime = 0.22f;
+    // The crank, flywheel and clutch's turning inertia (kg m2). A car's ~0.25; a quad's or a bike's single or twin
+    // ~0.03: through a quad's short overall gearing (20+ : 1 in first) a car's flywheel would weigh it down like
+    // two tonnes more, and the engine's own drag (it scales with this) would eat most of its torque at the top.
+    float engineInertia = 0.25f;
     // How hard the clutch bites (Nm per rad/s of slip across it). 0 = a car's (12). Big diesels need
     // far more: a weak clutch can only pass their torque by slipping the engine up to its limiter.
     float clutchStrength = 0.0f;
     float dragCoefficient = 0.32f;        // aerodynamic drag (Cd)
     float frontalArea = 2.2f;             // m²
+    // Downforce: the lift coefficient times its area (Cl·A, m², 0 = none), pressing the car down with the
+    // square of speed like drag. downforceFront is the share on the front axle; the rest goes on the rear.
+    float downforceArea = 0.0f;
+    float downforceFront = 0.4f;
+    // How far apart a driven axle's two wheels may turn (fastest over slowest, Jolt's limited-slip ratio): 1.4 is
+    // a mild street limited-slip; a supercar's locking (electronic) differential is ~1.1, so a launch doesn't
+    // spin up the tyre that the engine's torque reaction lightens while the other one stands still.
+    float diffLock = 1.4f;
+    // Launch control (0 = the car has none): held at a standstill with brake and throttle both floored, the
+    // engine sits at this many rpm with the clutch open; let go of the brake and it drops the clutch, the
+    // traction control holding the driven tyres at their best slip. A car without it does a burnout instead.
+    float launchRpm = 0.0f;
 
     // A semi-trailer: no engine and no steering. Both "axles" are its tandem at
     // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
+    bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
+    bool stabilityControl = true; // brakes a wheel to pull the car straight when it slides sideways (off with the handbrake)
+    // Road-speed governor (m/s, 0 = none): fleet trucks are set at 105-115 km/h. The throttle fades
+    // over the last 3 km/h below it and is shut above it, as an engine computer does.
+    float governedSpeed = 0.0f;
 
     // Tyres: grip (friction coefficient) against slip, as points of a curve.
     // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
@@ -104,6 +148,10 @@ struct VehicleSettings {
     std::vector<glm::vec2> longitudinalGrip, lateralGrip;
     static std::vector<glm::vec2> defaultLongitudinalGrip();
     static std::vector<glm::vec2> defaultLateralGrip();
+    // Pacejka's Magic Formula, y = D sin(C atan(Bx - E(Bx - atan Bx))), sampled into a curve
+    // from 0 to xMax (dense near the peak, where it bends): B stiffness, C shape, D peak grip,
+    // E how it falls off past the peak.
+    static std::vector<glm::vec2> magicFormula(float B, float C, float D, float E, float xMax, int samples = 40);
 };
 
 // Crash damage that reaches the drivetrain and steering (game/src/vehicles/softbody).
@@ -180,6 +228,8 @@ struct VehicleState {
     float rpm = 0.0f;
     int gear = 0;              // -1 reverse, 0 neutral, 1.. forward gears
     float throttle = 0.0f;     // what the engine is actually being asked for (0..1)
+    float engineTorque = 0.0f; // Nm the engine makes at the crank now (its block feels the same twist back)
+    bool stability = false;    // stability control is braking a wheel to pull a slide straight (the dash light)
     bool braking = false;
     bool reversing = false;
     int wheelsOnGround = 0;
@@ -265,6 +315,8 @@ public:
     // positions and sizes, suspension travel and drive layout keep their old
     // values until the car is spawned again.
     void retune(const VehicleSettings& settings);
+    // A load put on or taken off (a dump truck tipping its gravel): the new mass and centre of mass, at once.
+    void setLoad(float mass, float centerOfMassHeight, float centerOfMassForward);
     // Torn off: the corner drops onto its hub, no grip, no drive, no brake.
     void detachWheel(int wheel);
     bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < 4 && m_detached[size_t(wheel)]; }
@@ -276,6 +328,7 @@ public:
     const VehicleState& state() const { return m_state; }
     const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
     const VehicleSettings& settings() const { return m_settings; }
+    float lift() const { return m_lift; } // the nose lift's share up (0 = down)
     JPH::BodyID body() const { return m_body; }
     // The wheels don't touch this body (a semi's tractor and trailer overlap at the fifth wheel:
     // the drive tyres would find the trailer's underside). Invalid ID: touch everything again.
@@ -299,10 +352,15 @@ private:
     std::array<TyreState, 4> m_tyres{};
     std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
     std::array<float, 4> m_tripCooldown{};
+    std::array<glm::vec3, 4> m_edges{};
+    std::array<float, 4> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
     std::vector<TyreEvent> m_tyreEvents;
     bool m_bulletproof = false;
     float m_lastDt = 1.0f / 60.0f;
+    std::vector<Scrape> m_scrapes; // (scratch for applyScrapes)
     float rimRadius() const;
+    // Before each step: the floor's push back off the ledges it slid over (PhysicsWorld::setSoftUnderside).
+    void applyScrapes();
     void burst(int wheel);
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);
@@ -315,14 +373,29 @@ private:
     std::vector<JPH::VehicleDifferentialSettings> m_baseDifferentials; // as built (one per driven axle)
     float m_baseTorque = 0.0f;
     float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
+    float m_clutch = 12.0f; // the clutch when engaged, wear and damage included (let go while braking at idle)
+    float m_peakLongSlip = 0.1f;      // the slip ratio at that peak
+    float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
+    float m_peakLatSlip = 6.0f;
+    float m_upshiftWait = 0.0f;
+    float m_lastBeta = 0.0f;          // sideslip last step (stability control)
+    bool m_launchHeld = false; // launch control holding the revs, waiting for the brake to come off
+    std::array<float, 4> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
+    std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
+    void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
+    bool m_rollingOn = false; // driven until now: left to roll on (park) rather than braked
     bool m_gearDown = false;
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).
     float m_rearLevel = 0.0f, m_rearPreload = 0.0f, m_levelClock = 0.0f, m_rearTarget = 0.0f;
     void levelAirRide(float dt);
+    void moveLift(float dt);
+    float m_lift = 0.0f;   // the lift's share, 0 (down) .. 1 (up)
+    std::array<float, 4> m_baseMaxLength{}; // each wheel's longest suspension with the lift down
+    std::array<float, 4> m_freeLength{};    // each wheel's spring free length, as a suspension length (lift down)
     void applyAntiRollBars();
 public:
     float airRidePreload() const { return m_rearPreload; }

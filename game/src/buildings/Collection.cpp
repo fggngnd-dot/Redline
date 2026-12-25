@@ -172,7 +172,7 @@ int catalogueIndex(const std::string& slug)
 {
     const auto& cat = carCatalogue();
     for (size_t i = 0; i < cat.size(); ++i)
-        if (slugOf(cat[i]) == slug)
+        if (slugOf(cat[i]) == slug && !cat[i].hidden)
             return int(i);
     return -1;
 }

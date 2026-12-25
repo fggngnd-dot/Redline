@@ -4,6 +4,7 @@
 // can later run on an online server (with no window at all) and on every
 // player's machine.
 
+#include "PeriodTraffic.h"
 #include "Cars.h"
 #include "CharacterMeshes.h"
 #include "Pedestrians.h"
@@ -39,6 +40,9 @@
 #include "weather/SnowTracks.h"
 #include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
+#include "weather/StormDamage.h"
+#include "weather/Hail.h"
+#include "weather/Floods.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
@@ -65,6 +69,7 @@ class Reputation;
 class RevengeDirector;
 class Memorials;
 struct Memorial;
+class FeudBook;
 }
 namespace investigation {
 class Cases;
@@ -101,7 +106,9 @@ struct SimInput : PlayerInput {
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
-    bool bikeBell = false;               // on a bike: ring the bell (H)
+    bool bikeBell = false;               // on a bike: ring the bell (H); on a motorbike, the horn
+    bool bikeGearUp = false, bikeGearDown = false; // on a motorbike: C / Z change gear yourself (it shifts itself too)
+    bool bikeSiren = false;              // on a police bike: G turns the lights and siren on or off
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
 };
 
@@ -186,6 +193,13 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Frees the RAM copies of the car meshes that only the graphics card needs once
+    // they're uploaded: wheels (front and rear), rims, flat tyres, calipers and the lighter near body
+    // (about 10 MB a car). Keeps body, glass and bodyFar (dents and snow caps are
+    // built from them). Returns the bytes freed. The one-model form is for a model
+    // uploaded later (loaded on first spawn); out of range does nothing.
+    size_t dropUploadedCarMeshes();
+    size_t dropUploadedCarMeshes(int model);
     // Reads the handling file (vehicles/Handling.h) into the models and
     // retunes every car in the world. Returns false if it couldn't be read;
     // `report` gets any problems in it, one per line. Done once at start-up.
@@ -248,6 +262,8 @@ public:
     // Who's come after him right now (pedestrian ids), and how many tries so far.
     const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
     int revengeTries() const { return m_revengeTries; }
+    // Off: nobody comes for Teo by themselves (checks that stage their own fights; the dev menu's trigger still works).
+    bool revengeEnabled = true;
     // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
     // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
     // Returns how many came (-1: nobody lives near enough to be mourned).
@@ -258,6 +274,24 @@ public:
     // many came (-1: no church to hold it at).
     int holdFuneral(uint32_t resident);
     const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
+    // Living city L13 (memory/Feuds.h): residents' own feuds (neighbours, exes, family, work).
+    // When two who are at odds meet in the street, it comes out: words, or blows. Saved.
+    memory::FeudBook& feuds() { return *m_feuds; }
+    const memory::FeudBook& feuds() const { return *m_feuds; }
+    // A feud coming out right now (pedestrian ids, 0 none) and how it's going.
+    struct FeudScene {
+        uint32_t a = 0, b = 0;        // who started it, and who they went for
+        uint32_t ra = 0, rb = 0;      // their resident ids
+        int kind = 0;                 // memory::Clash
+        int stage = 0;                // 0 walking over, 1 having it out, 2 over
+        float time = 0.0f;
+        int lines = 0;
+    };
+    const FeudScene& feudScene() const { return m_feudScene; }
+    int feudClashes() const { return m_feudClashes; }
+    // Tests and the dev menu: the two residents nearest Teo who are out in the street fall out
+    // now (`blows`: it comes to fists). False if there aren't two residents about.
+    bool stageFeud(bool blows);
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -300,6 +334,9 @@ public:
     uint32_t openIncident() { return newIncident(); }
     // A crime reported straight to the police (a bank's silent alarm).
     void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
+    // Something the game noticed that people nearby react to next step (a door being
+    // kicked in). A crime gets an incident (and the player's description) of its own.
+    void disturb(Disturbance d);
 
     // The emergency services: police, ambulances, fire engines (services/Services.h).
     EmergencyServices& services() { return *m_services; }
@@ -504,6 +541,27 @@ public:
     void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // Storm damage (weather/StormDamage.h): trees, poles and wires the wind brings down.
+    weather::StormDamage& stormDamage() { return *m_storm; }
+    const weather::StormDamage& stormDamage() const { return *m_storm; }
+    // Flash floods (SD4): the water lying round the player.
+    // (made on the first step: a game that starts paused, e.g. --menu pause, has none yet)
+    bool hasFloods() const { return m_floods != nullptr; }
+    weather::FloodField& floods() { return *m_floods; }
+    const weather::FloodField& floods() const { return *m_floods; }
+    // Cars whose engines drowned since the last call (sucked water in: hydrolock).
+    std::vector<uint32_t> takeDrownedEngines() { std::vector<uint32_t> v; v.swap(m_drownedEngines); return v; }
+    // How much of a car's cabin is full of water (0..1).
+    float carFlooded(uint32_t carId) const { const auto it = m_carFlooded.find(carId); return it == m_carFlooded.end() ? 0.0f : it->second; }
+    // What the storms did since the last call (sounds, sparks, messages).
+    std::vector<weather::StormEvent> takeStormEvents() { return std::exchange(m_stormEvents, {}); }
+    // Tornado touchdowns, warnings and sirens since the last call (the phone's alerts, the HUD, the sounds).
+    // Lightning: the player's key among strike targets (people are keyed by Pedestrian::id).
+    static constexpr uint64_t kPlayerStrikeKey = 0xFFFFFFFFFFull;
+    std::vector<weather::TornadoEvent> takeTornadoEvents() { return std::exchange(m_tornadoEvents, {}); }
+    bool stormDamageEnabled = true;
+    // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
+    void stormObstacles(std::vector<TrafficObstacle>& out) const;
     // The clouds you can fly through (weather/CloudSky.h): in cloud? can the spotter see the ground?
     weather::CloudSky& clouds() { return m_clouds; }
     const weather::CloudSky& clouds() const { return m_clouds; }
@@ -511,6 +569,12 @@ public:
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
     bool sheltered() const { return m_sheltered; }
+    // Is this spot indoors (a building's room the game knows: the towers' floors, the places)?
+    // Set by the game (main.cpp); with none, only a roof overhead counts (coveredAt).
+    std::function<bool(const glm::vec3&)> indoorsAt;
+    // Under cover: indoors, or a roof, a bridge, an awning overhead. No rain or snow reaches it,
+    // and nothing prints in snow there (footprints, a body's shape, tyres).
+    bool coveredAt(const glm::vec3& p) const;
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -562,6 +626,7 @@ public:
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
         bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        bool motos = false;       // motorbikes parked along the kerb on their stands (F3): no rail, no box, take one with F
         float spacing = 0.8f;     // m between bays
         glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
@@ -642,6 +707,35 @@ private:
     bool m_payphoneNear = false;
     float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
+    // Storm damage (weather/StormDamageSim.cpp): falls, their colliders, dark streets, live wires.
+    void stepStormDamage();
+    std::unique_ptr<weather::StormDamage> m_storm;
+    std::vector<weather::StormEvent> m_stormEvents;
+    std::unordered_map<uint32_t, JPH::BodyID> m_stormBodies; // fallen trees and poles lying in the way
+    std::vector<std::pair<glm::vec2, glm::vec2>> m_stormRebuilds;
+    float m_stormRebuildIn = 0.0f;
+    uint32_t m_stormOutages = 0;
+    float m_stormShock = 0.0f;
+    std::vector<weather::TornadoEvent> m_tornadoEvents;
+    // Hail (SD3): stones owed to each car (fractions), the cars whose dents changed, the top of each car model.
+    std::unordered_map<uint32_t, float> m_hailAcc;
+    std::unordered_set<uint32_t> m_hailDirty;
+    std::vector<weather::CarTop> m_carTops;
+    float m_hailFlush = 0.0f, m_hailOnMe = 0.0f, m_hailShockIn = 0.0f, m_hailGlassIn = 0.0f, m_tornadoBuildIn = 0.0f;
+    uint32_t m_hailRng = 0x4A11u;
+    std::unique_ptr<weather::FloodField> m_floods;
+    std::unique_ptr<water::WaterSampler> m_floodWater; // the sea, or a flood's water where it is deeper
+    std::unordered_map<uint32_t, float> m_carFlooded;
+    std::unordered_map<uint64_t, glm::vec4> m_floodBlocks;
+    std::vector<uint32_t> m_drownedEngines;
+    std::unordered_set<uint32_t> m_hydrolocked; // cars whose engines drowned (for good)
+    float m_floodMessIn = 0.0f;
+    void stepFloods();
+    std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
+    float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;
+    void stepTornadoes();
+    void stepLightning();
+    void stepHail();
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
@@ -660,7 +754,7 @@ private:
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
     void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
-    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    weather::TrackGround trackGroundAt(const glm::vec3& p, bool roofCheck = true) const; // (roofCheck false: indoors only, for the many tyres)
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
     std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
@@ -786,8 +880,12 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepMotoRider(Player::BikeRide& ride, bool snap);
+    // The player in their car's seat, or astride a quad or trike (CarModelData::Astride): hands on its bars.
+    void seatPlayerIn(const Car& car);
     void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    float m_motoFootDown = 0.0f; // a motorbike rider's left foot: 0 on the peg .. 1 down on the road
     std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
@@ -809,6 +907,7 @@ private:
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
+    float m_fightHealHour = -1.0f; // the hour fight bodies (cuts, swelling, ribs) last healed to
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
     std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)
@@ -859,6 +958,12 @@ private:
     std::unique_ptr<investigation::Cases> m_cases;
     std::unique_ptr<memory::RevengeDirector> m_revenge;
     std::unique_ptr<memory::Memorials> m_memorials;
+    std::unique_ptr<memory::FeudBook> m_feuds;
+    FeudScene m_feudScene;
+    int m_feudClashes = 0;
+    float m_feudLook = 0.0f;
+    void stepFeuds(double now, const glm::vec3& feet);
+    bool startFeudScene(Pedestrian& a, Pedestrian& b, int kind);
     std::vector<uint32_t> m_avengerPeds, m_mourners;
     uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
     float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
@@ -875,6 +980,7 @@ private:
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<PeriodMover> m_scratchMovers; // old Shy Town's traffic near Teo, as obstacles for the people
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
@@ -927,6 +1033,7 @@ private:
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
+    int m_bodyStreak = 0;          // fight hit streak already counted toward strength training
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     // What the player has been told about their car's crash damage (so each warning comes once).

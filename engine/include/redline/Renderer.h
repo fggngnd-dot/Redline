@@ -94,7 +94,11 @@ struct Environment {
     float cloudSun = -1.0f;
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    // Twilight (set by forSun): xyz the horizon direction the sun set toward, w how strong the
+    // warm band low over that horizon is (0 by day and in full night).
+    glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
+    float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
@@ -104,6 +108,10 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // Wetness W5: x water soaked into porous things (brick, concrete, wood, soil) 0..1, y drops
+    // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
+    // (Wind-driven rain on walls comes from rainFx.x and wind.)
+    glm::vec4 wetFx{0.0f, 0.0f, 0.0f, 0.7f};
     // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
     // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
     glm::vec4 summer{0.0f};
@@ -179,6 +187,9 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 4096 with 1024: z also carries the snow on its branches (trees thread).
+    // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
+    // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.
@@ -312,6 +323,27 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // The game's graphics memory Windows keeps in system RAM instead (Direct3D 12, DXGI's
+    // non-local segment): it grows when the card is over-committed and Windows demotes
+    // resources, and anything drawn from there is read over PCIe (much slower).
+    float gpuSystemMemoryMB = 0.0f;
+    // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
+    // memory reserved in geometry heaps and given out of them, upload memory
+    // still waiting for its copy, copies sent but not landed, and frames that
+    // drew a mesh before its copy landed (the GPU waited: should stay 0).
+    float streamHeapMB = 0.0f;
+    float streamUsedMB = 0.0f;
+    float streamDedicatedMB = 0.0f; // the part of streamUsedMB in resources of their own (too big for a heap)
+    float stagingMB = 0.0f;
+    uint32_t copiesInFlight = 0;
+    uint64_t copyWaits = 0;
+    // Direct3D 12 command recording (perf Q3): wall time from the first
+    // command to the last list closed, and how many lists the frame was sent
+    // as (the shadow cascades and the probe recorded on worker threads).
+    float recordMs = 0.0f;
+    uint32_t commandLists = 0;
+    bool parallelRecording = false;
+    bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
@@ -334,10 +366,15 @@ struct ScreenEffects {
     glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
     float tintAmount = 0.0f;
     float time = 0.0f;         // seconds, for anything that moves
+    // Impacts and menus (hud/ScreenMoments.h):
+    float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
+    float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
+    float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
-               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f || fringe > 0.0f ||
+               flash > 0.0f || backdrop > 0.0f;
     }
 };
 
@@ -366,6 +403,10 @@ public:
     // contrast-adaptive sharpening) fills the window. 1 = native.
     float renderScale = 1.0f;
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // Contrast-adaptive sharpening on DLSS's finished picture (Direct3D 12): 0 off .. 1 crisp.
+    // DLSS has none of its own any more, and far detail looks soft without it.
+    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare).
+    float dlssSharpness = 0.5f;
     // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
     // NVIDIA Streamline downloaded at configure time). While on it replaces
     // temporal AA, the resolution scale above and the sharpening upscaler: the
@@ -609,6 +650,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // True when this renderer keeps texture layer `cacheId` (TextureSetData::
+    // cacheIds) in a cache of its own and will load it itself: pass it to
+    // TextureLibrary::build so those pixels aren't read for nothing.
+    // Direct3D 12 with DirectStorage does; called from several threads.
+    virtual bool hasOwnTextureCache(const std::string& cacheId) const { (void)cacheId; return false; }
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller
@@ -742,6 +788,7 @@ protected:
         ClusterView view;
         bool main = false;
         bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
+        bool probe = false; // a scene-probe face: culled triangles come off RenderStats::probeTriangles
     };
     const ClusterPass* m_clusterPass = nullptr;
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws

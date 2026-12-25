@@ -46,6 +46,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uSunColor", env.sunColor);
     s.set("uSunIntensity", env.sunIntensity);
     s.set("uSkyZenith", env.skyZenith);
+    s.set("uTwilight", env.twilight);
     s.set("uSkyHorizon", env.skyHorizon);
     s.set("uGroundBounce", env.groundBounce);
     s.set("uExposure", env.exposure);
@@ -56,6 +57,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uRainFx", env.rainFx);
     s.set("uSnow", env.snow);
     s.set("uWinter", env.winter);
+    s.set("uWetFx", env.wetFx);
     s.set("uSeason", env.season);
     s.set("uSummer", env.summer);
     s.set("uAutumn", env.autumn);
@@ -133,9 +135,11 @@ GLMesh::~GLMesh()
 void GLMesh::updateVertices(const Vertex* vertices, size_t count)
 {
     m_packed.resize(count);
-    packVertices(vertices, count, m_packed.data());
+    packVerticesParallel(vertices, count, m_packed.data());
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data());
+    // Orphan the old store first: the GPU may still be drawing last frame's vertices from it, and writing into it
+    // in place makes the driver wait for that (or copy it). A fresh store of the same size is handed out at once.
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data(), GL_STREAM_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
@@ -395,12 +399,12 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudShader->set("uCloudMapInfo", glm::vec4(map.origin, map.extent, 1.0f / float(out.width)));
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
-    m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, 0.0f));
+    m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, env.cloudCirrus));
     static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
     m_cloudShader->set("uFullSize", glm::vec2(viewportSize));
-    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f)); // z: gap scraps (high quality)
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
     glViewport(0, 0, viewportSize.x, viewportSize.y);
@@ -896,7 +900,14 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     for (int f : probeFaces) {
         m_picked.clear();
         pickProbeDraws(f, camera.position, m_picked);
+        // Clusters: only the pieces of a mesh inside this face's 90-degree view (as Direct3D 12).
+        static const bool probeClusterCulling = std::getenv("REDLINE_NO_PROBE_CLUSTERS") == nullptr;
+        ClusterPass probeClusters;
+        probeClusters.view.frustum = Frustum(probeProjection() * glm::translate(probeView(f), -camera.position));
+        probeClusters.probe = true;
+        m_clusterPass = probeClusterCulling ? &probeClusters : nullptr;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
         probeEnds.push_back(m_batches.size());
     }
     if (!m_instanceVbo)
@@ -1113,6 +1124,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_skyShader->set("uInvViewProj", glm::inverse(faceViewProj));
             m_skyShader->set("uCameraPos", camera.position);
             m_skyShader->set("uTime", env.time);
+            m_skyShader->set("uFogDensity", env.fogDensity);
+            m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
             m_skyShader->set("uCloudPass", glm::vec4(0.0f)); // reflections keep the sky's own clouds
             glBindVertexArray(m_emptyVao);
             glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1163,6 +1176,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
     m_skyShader->set("uCameraPos", camera.position);
     m_skyShader->set("uTime", env.time);
+    m_skyShader->set("uFogDensity", env.fogDensity);
+    m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
     m_skyShader->set("uCloudPass", glm::vec4(volumetricClouds ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1456,7 +1471,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_tonemapShader->set("uFxA", glm::vec4(fx.blur, fx.doubleVision, fx.wobble, fx.vignette));
         m_tonemapShader->set("uFxB", glm::vec4(fx.desaturate, fx.hueShift, fx.pulse, fx.blackout));
         m_tonemapShader->set("uFxC", glm::vec4(fx.tint, fx.tintAmount));
-        m_tonemapShader->set("uFxD", glm::vec4(fx.time, 0.0f, 0.0f, 0.0f));
+        m_tonemapShader->set("uFxD", glm::vec4(fx.time, fx.fringe, fx.flash, fx.backdrop));
     }
     drawFullscreen();
     if (fxaa) {

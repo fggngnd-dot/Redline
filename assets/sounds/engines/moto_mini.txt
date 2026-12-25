@@ -1,0 +1,3 @@
+# moto_mini: real idle in engines/moto_mini_idle.flac; grains borrowed from moto_inline4, retuned x0.25
+idle 1500
+borrow moto_inline4 0.25

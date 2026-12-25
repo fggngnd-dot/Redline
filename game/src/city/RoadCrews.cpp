@@ -353,7 +353,25 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     c.phaseTime += dt;
     const size_t onJob = tendCrew(c, people, flat(a->position));
     c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
-    if (c.lostCrew > 45.0f || c.people.empty()) {
+    c.sinceFilled = c.patch >= 1.0f ? c.sinceFilled + dt : 0.0f;
+    // Picking six cones up takes a minute or so. Three minutes after the patch with cones still
+    // out, the job's stuck (a worker caught in a fight or a fire nearby, never calm long enough
+    // to finish): they throw the rest in the truck and go.
+    // A whole pothole takes them three or four minutes; seven and they call it a day either way.
+    const bool stalled = (c.sinceFilled > 180.0f && c.conesOut > 0) || c.phaseTime > 420.0f;
+    if (stalled) {
+        std::printf("[city] %s %u stalled (patch %.2f, %d cones out, %.0f s on the job), leaving:", crewName(c.kind), c.id, double(c.patch), c.conesOut,
+                    double(c.phaseTime));
+        for (size_t i = 0; i < c.people.size(); ++i)
+            if (const Pedestrian* p = people.find(c.people[i]))
+                std::printf(" [stage %d, state %d, scare %.0f s, hidden %d, %.0f m]", c.jobs[i].stage, int(p->state), p->sinceScare, int(p->hidden),
+                            glm::length(flat(p->position) - flat(a->position)));
+        std::printf("\n");
+        for (uint32_t id : c.people)
+            if (const Pedestrian* p = people.find(id); p && p->hidden)
+                people.remove(id); // already in the cab: they ride off with it
+    }
+    if (c.lostCrew > 45.0f || c.people.empty() || stalled) {
         // Nobody left to finish: the hole waits for another crew (the cones stay till then... no: they're collected).
         c.conesOut = 0;
         m_potholesClaimed.erase(c.potholeKey);
@@ -479,7 +497,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             doing(*p, Pedestrian::Action::None);
             // (A car parked tight behind the truck: shovel from as close as they can get,
             // the way the cone worker sets a cone down near a spot they can't reach.)
-            if (near(*p, hotBox, 0.6f) || (j.time > 15.0f && near(*p, hotBox, 3.5f))) {
+            // Boxed off from it altogether (a wreck or a dead car pushed up behind the truck): they
+            // reach in from wherever they've got to rather than stand there for good.
+            if (near(*p, hotBox, 0.6f) || (j.time > 15.0f && near(*p, hotBox, 3.5f)) || j.time > 30.0f) {
                 j.stage = Load;
                 j.time = 0.0f;
             }
@@ -542,7 +562,7 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             doing(*p, Pedestrian::Action::None);
             p->orders.hasFace = false;
             goTo(*p, door, 1.5f, 0.5f);
-            if (near(*p, door, 0.7f)) {
+            if (near(*p, door, 0.7f) || j.time > 40.0f) { // (as the cone worker: round the other side if the door's blocked)
                 p->hidden = true;
                 j.stage = PatchDone;
             }
@@ -679,10 +699,19 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
         }
     }
     if (c.phase == Crew::Phase::Driving) {
-        // (As the pothole crew: stuck close by for a long while, the officer walks from there.)
+        // (As the pothole crew: stuck close by for a long while, the officer walks from there.
+        // Sat in a jam a short walk off, they don't wait it out: the van's left in the lane with
+        // its lights going and they walk the rest.)
         c.phaseTime += dt;
-        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && owner && glm::length(flat(a->position) - flat(owner->position)) < 50.0f))
+        // Close by but going round and round (one-way streets, a turn it can't make, a closed
+        // lane) counts the same as sitting in a jam: a minute's walk off, they walk it.
+        const float ownerOff = owner ? glm::length(flat(a->position) - flat(owner->position)) : 1e9f;
+        c.jammed = a->speed < 1.5f || ownerOff < 60.0f ? c.jammed + dt : std::max(0.0f, c.jammed - dt * 0.5f); // (stop-and-go counts)
+        const bool jam = c.jammed > 40.0f && ownerOff < 60.0f;
+        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && ownerOff < 50.0f) && !jam)
             return;
+        std::printf("[city] %s %u: parked %.0f m from the dog after %.0f s (%s)\n", crewName(c.kind), c.id, double(ownerOff), double(c.phaseTime),
+                    a->arrived ? "there" : jam ? "close by but not getting there: walking it" : "stuck: walking it");
         a->hold = true;
         c.phase = Crew::Phase::Working;
         c.phaseTime = 0.0f;

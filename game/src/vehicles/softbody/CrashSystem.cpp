@@ -206,8 +206,14 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
                 stop.offset = std::min(stop.offset, glm::dot(stop.normal, L.nodes[stop.node].pos) - 0.012f);
                 stop.active = !L.nodes[stop.node].gone;
             }
-    if (hit.shiftToward && crush > 0.05f)
-        out.shift += -hit.normal * std::min(crush * 0.85f, 0.6f);
+    if (hit.shiftToward && crush > 0.05f) {
+        // Sideways only: a floor crushed on a kerb's edge doesn't pull the car down into the kerb
+        // (it did, and the solver threw it out of there metres into the air: vvslov's playtest,
+        // 12-24). The car settles on its wheels; only a wall's gap is closed.
+        glm::vec3 close = -hit.normal * std::min(crush * 0.85f, 0.6f);
+        close.y = 0.0f;
+        out.shift += close;
+    }
 }
 
 void CarCrash::clampFolds()
@@ -645,6 +651,18 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
     const glm::vec3 slide = vLocal - (-hit.normal) * glm::dot(vLocal, -hit.normal);
     hit.speed = along;
     hit.velocity = -hit.normal * along + slide * 0.25f;
+    // Glass and bits off the struck corner: the harder the hit, the more, once per crash (the other
+    // contact points of the same crash, and the resting contacts after it, add none).
+    {
+        CarCrash& cc = *car.crash;
+        if (along > 7.0f && (m_time - cc.shardsAt > 0.5f || along > cc.shardSpeed * 1.5f + 3.0f)) {
+            cc.shardsAt = m_time;
+            cc.shardSpeed = along;
+            const int count = int(std::clamp((along - 7.0f) * 4.0f, 6.0f, 90.0f));
+            const glm::vec3 carV = toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body()));
+            spray(car, point, normal * (-0.25f * along), carV, count, hit.point, glm::normalize(normal));
+        }
+    }
     auto& pending = car.crash->m_pending;
     // Several contacts in one crash: keep the hardest few.
     if (pending.size() >= 3) {
@@ -706,6 +724,10 @@ void CrashSystem::blast(Car& car, const glm::vec3& centre, float radius, float s
         car.vehicle->setEnginePower(0.0f);
         for (int w = 0; w < 4; ++w)
             car.vehicle->puncture(w);
+        // Every window and lamp goes: a shower of it, mostly up and out.
+        const glm::vec3 carV = toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body()));
+        const glm::vec3 mid = car.current.position + car.current.rotation * glm::vec3(0.0f, 0.9f, 0.0f);
+        spray(car, mid, glm::vec3(0.0f, 9.0f, 0.0f), carV, 260, glm::vec3(0.0f, 0.9f, 0.0f));
     } else {
         hit.point = inv * (centre - car.current.position);
         const float dist = glm::length(centre - car.current.position);
@@ -715,6 +737,12 @@ void CrashSystem::blast(Car& car, const glm::vec3& centre, float radius, float s
         hit.blastStrength = strength * falloff * 0.8f;
         if (hit.blastStrength < 3.0f)
             return;
+        // A blast nearby blows the glass in on the near side and out of the far.
+        const glm::vec3 away = car.current.position - centre;
+        const glm::vec3 dir = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 carV = toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body()));
+        spray(car, car.current.position + glm::vec3(0.0f, 0.9f, 0.0f), (dir + glm::vec3(0.0f, 0.5f, 0.0f)) * (hit.blastStrength * 0.6f), carV,
+              int(std::clamp(hit.blastStrength * 5.0f, 10.0f, 120.0f)), inv * (centre - car.current.position) * 0.3f);
     }
     c.m_pending.push_back(hit);
 }
@@ -744,8 +772,142 @@ void CrashSystem::finish(std::vector<std::unique_ptr<Car>>& cars)
     m_running.clear();
 }
 
+bool CrashSystem::inSight(const glm::vec3& p) const
+{
+    const glm::vec3 from = m_viewSet ? m_viewPos : m_focus;
+    const glm::vec3 d = p - from;
+    const float dist = glm::length(d);
+    if (dist < 25.0f)
+        return true; // round about you: you'd turn and see it gone
+    if (dist > kSightRange)
+        return false;
+    if (!m_viewSet || glm::length(m_viewDir) < 0.5f)
+        return true;
+    return glm::dot(d / dist, m_viewDir) > 0.25f; // ahead of the camera (a wide view, with room)
+}
+
+void CrashSystem::spray(Car& car, const glm::vec3& point, const glm::vec3& push, const glm::vec3& carVelocity, int count,
+                        const glm::vec3& where, const glm::vec3& blocked)
+{
+    if (count <= 0)
+        return;
+    // Where they come to rest: the ground under the spot (one look for the whole spray).
+    // (Looked for a little back from what it hit: straight down at a wall's face the ray can catch the wall.)
+    const glm::vec3 look = point - blocked * 0.8f;
+    const redline::physics::RayHit ground = m_physics.castRay(look + glm::vec3(0.0f, 0.5f, 0.0f), look - glm::vec3(0.0f, 60.0f, 0.0f), true);
+    const float groundY = ground.hit ? ground.point.y : point.y - 60.0f;
+    // What breaks here. Car frame: +z the nose; lamps at the ends, side glass and trim along the sides.
+    const CarDesign& d = carCatalogue()[std::min(size_t(car.model), carCatalogue().size() - 1)];
+    const float halfLength = std::max(d.length * 0.5f, 1.0f);
+    const bool front = where.z > halfLength * 0.55f, rear = where.z < -halfLength * 0.55f;
+    const bool all = where.y > 0.6f && std::abs(where.z) < 0.3f && std::abs(where.x) < 0.3f; // the car itself going up
+    const uint32_t seed = car.id * 7919u + uint32_t(m_shards.size()) * 31u + uint32_t(m_time * 997.0f);
+    const float pushLen = glm::length(push);
+    for (int i = 0; i < count; ++i) {
+        const uint32_t h = seed + uint32_t(i) * 2654435761u;
+        const float r = hash01(h, 1);
+        Shard s;
+        if (all)
+            s.kind = r < 0.5f ? ShardKind::Glass : r < 0.6f ? ShardKind::HeadLens : r < 0.68f ? ShardKind::TailLens : r < 0.72f ? ShardKind::Amber
+                     : r < 0.85f ? ShardKind::Plastic : r < 0.94f ? ShardKind::Paint : ShardKind::Metal;
+        else if (front)
+            s.kind = r < 0.3f ? ShardKind::HeadLens : r < 0.38f ? ShardKind::Amber : r < 0.62f ? ShardKind::Plastic : r < 0.8f ? ShardKind::Glass
+                     : r < 0.92f ? ShardKind::Paint : ShardKind::Metal;
+        else if (rear)
+            s.kind = r < 0.32f ? ShardKind::TailLens : r < 0.38f ? ShardKind::Amber : r < 0.62f ? ShardKind::Plastic : r < 0.82f ? ShardKind::Glass
+                     : r < 0.94f ? ShardKind::Paint : ShardKind::Metal;
+        else
+            s.kind = r < 0.62f ? ShardKind::Glass : r < 0.78f ? ShardKind::Plastic : r < 0.93f ? ShardKind::Paint : ShardKind::Metal;
+        // Tempered glass breaks into ~1 cm pebbles that fly as little clumps; lens and plastic in 3-12 cm shards.
+        s.size = s.kind == ShardKind::Glass ? 0.025f + 0.035f * hash01(h, 2) : 0.03f + 0.09f * hash01(h, 3) * hash01(h, 4);
+        const glm::vec3 jitter(hash01(h, 5) - 0.5f, hash01(h, 6) * 0.8f + 0.1f, hash01(h, 7) - 0.5f);
+        s.position = point + glm::vec3(jitter.x * 0.6f, (jitter.y - 0.5f) * 0.4f, jitter.z * 0.6f);
+        // The car's own speed (the debris field runs on past the impact the way the cars went), the
+        // hit's push, and a spread: lighter bits fly further off line.
+        const float spread = 1.5f + 0.35f * pushLen;
+        s.velocity = carVelocity * (0.55f + 0.4f * hash01(h, 8)) + push * (0.6f + 0.8f * hash01(h, 9)) +
+                     glm::vec3(jitter.x, jitter.y, jitter.z) * spread;
+        const float into = glm::dot(s.velocity, blocked);
+        if (into > 0.0f) // a wall or the other car is there: it bounces back off it instead
+            s.velocity -= blocked * (into * (1.25f + 0.3f * hash01(h, 15)));
+        s.spinAxis = glm::normalize(glm::vec3(hash01(h, 10) - 0.5f, hash01(h, 11) - 0.5f, hash01(h, 12) - 0.5f) + glm::vec3(1e-3f));
+        s.spin = 8.0f + 30.0f * hash01(h, 13);
+        s.rotation = glm::angleAxis(6.2831853f * hash01(h, 14), s.spinAxis);
+        s.groundY = groundY;
+        s.paint = car.paint.linear;
+        m_shards.push_back(s);
+    }
+    // Over budget: the oldest out of sight go, then (past the hard cap) the oldest anywhere.
+    if (int(m_shards.size()) > kMaxShards) {
+        const size_t over = m_shards.size() - size_t(kMaxShards);
+        size_t removed = 0;
+        auto out = std::remove_if(m_shards.begin(), m_shards.end(), [&](const Shard& s) {
+            if (removed >= over || inSight(s.position))
+                return false;
+            ++removed;
+            return true;
+        });
+        m_shards.erase(out, m_shards.end());
+        if (int(m_shards.size()) > kHardMaxShards)
+            m_shards.erase(m_shards.begin(), m_shards.begin() + std::ptrdiff_t(m_shards.size() - size_t(kHardMaxShards)));
+    }
+}
+
+void CrashSystem::stepShards(float dt)
+{
+    for (Shard& s : m_shards) {
+        s.age += dt;
+        if (s.resting)
+            continue;
+        s.velocity.y -= 9.81f * dt;
+        s.velocity *= 1.0f - std::min(dt * (s.kind == ShardKind::Glass ? 0.25f : 0.6f), 0.5f); // air: flat shards flutter
+        s.position += s.velocity * dt;
+        s.rotation = glm::normalize(glm::angleAxis(s.spin * dt, s.spinAxis) * s.rotation);
+        const float rest = s.groundY + 0.004f;
+        if (s.position.y <= rest) {
+            s.position.y = rest;
+            if (s.bounces < 1 && s.velocity.y < -2.0f) {
+                // One skip off the road, then it slides to a stop.
+                ++s.bounces;
+                s.velocity = glm::vec3(s.velocity.x * 0.45f, -s.velocity.y * 0.22f, s.velocity.z * 0.45f);
+                s.spin *= 0.5f;
+            } else {
+                s.resting = true;
+                s.velocity = glm::vec3(0.0f);
+                // Lying flat, its own way round.
+                const glm::vec3 f = s.rotation * glm::vec3(0, 0, 1);
+                s.rotation = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
+            }
+        }
+    }
+    // Fallen into nothing, or forgotten long since out of sight.
+    m_shards.erase(std::remove_if(m_shards.begin(), m_shards.end(),
+                                  [&](const Shard& s) { return s.position.y < s.groundY - 1.0f || (s.age > 600.0f && !inSight(s.position)); }),
+                   m_shards.end());
+}
+
+void CrashSystem::trimDebris()
+{
+    while (int(m_debris.size()) > kMaxDebris) {
+        size_t pick = m_debris.size();
+        for (size_t i = 0; i < m_debris.size(); ++i)
+            if (!inSight(m_debris[i].current.position)) {
+                pick = i; // the oldest out of sight
+                break;
+            }
+        if (pick == m_debris.size()) {
+            if (int(m_debris.size()) <= kHardMaxDebris)
+                return; // everything in view: keep it all for now
+            pick = 0;
+        }
+        m_physics.removeAndDestroy(m_debris[pick].body);
+        m_debris.erase(m_debris.begin() + std::ptrdiff_t(pick));
+    }
+}
+
 void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec3& focus, float dt)
 {
+    m_focus = focus;
     m_time += dt;
     // 1. Last step's jobs.
     finish(cars);
@@ -762,13 +924,16 @@ void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec
         JPH::Quat q;
         bi.GetPositionAndRotation(d.body, p, q);
         d.current = {toGlm(JPH::Vec3(p)), toGlm(q)};
-        if (d.age > 300.0f || d.current.position.y < -40.0f) {
+        // Fallen through the world, or long since forgotten out of sight.
+        if (d.current.position.y < -40.0f || (d.age > 600.0f && !inSight(d.current.position))) {
             m_physics.removeAndDestroy(d.body);
             m_debris.erase(m_debris.begin() + std::ptrdiff_t(i));
             continue;
         }
         ++i;
     }
+    trimDebris(); // the view moved: pieces kept while seen can go now
+    stepShards(dt);
 
     // 2. Who swings their loose panels this step: the nearest few.
     std::vector<std::pair<float, Car*>> swingers;
@@ -1054,10 +1219,9 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
                                          (2.0f + glm::length(fling) * 0.4f)));
     d.current = d.previous = {pos, rot};
     m_debris.push_back(std::move(d));
-    if (int(m_debris.size()) > kMaxDebris) {
-        m_physics.removeAndDestroy(m_debris.front().body);
-        m_debris.erase(m_debris.begin());
-    }
+    trimDebris();
+    // Tearing off, it sheds its clips, trim and chips of paint (and its window, a door's or the hatch's).
+    spray(car, pos, fling * 0.5f, base, 14 + int(glm::length(fling)), c0);
     redline::log::info(std::string("The ") + partName(def.kind) + " came off");
 }
 
@@ -1081,13 +1245,16 @@ void CrashSystem::spawnWheelDebris(Car& car, int wheel)
     JPH::BodyInterface& bi = m_physics.bodies();
     const glm::vec3 base = toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos))));
     const glm::vec3 outward = car.current.rotation * glm::vec3((wheel % 2) == 0 ? 1.0f : -1.0f, 0.3f, 0.0f);
-    bi.SetLinearVelocity(d.body, toJolt(base + outward * 2.5f));
+    const glm::vec3 v = base + outward * 2.5f;
+    bi.SetLinearVelocity(d.body, toJolt(v));
+    // Still turning at road speed as it tears away: it rolls off down the road, wobbles and falls over.
+    const glm::vec3 axle = rot * glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 roll = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(v.x, 0.0f, v.z)) / std::max(vs.wheelRadius, 0.2f);
+    bi.SetAngularVelocity(d.body, toJolt(axle * glm::dot(roll, axle)));
+    spray(car, pos, outward * 2.0f, base, 10, glm::inverse(car.current.rotation) * (pos - car.current.position));
     d.current = d.previous = {pos, rot};
     m_debris.push_back(std::move(d));
-    if (int(m_debris.size()) > kMaxDebris) {
-        m_physics.removeAndDestroy(m_debris.front().body);
-        m_debris.erase(m_debris.begin());
-    }
+    trimDebris();
     redline::log::info("A wheel was torn off");
 }
 

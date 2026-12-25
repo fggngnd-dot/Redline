@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -90,6 +90,13 @@ target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 add_executable(RedlineMissionChecks MissionChecks.cpp)
 target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
 
+# Saving and loading (save/): the file format and checksum, every system's
+# block, autosave rotation, backups, damaged saves falling back, the
+# background writer, old saves still loading, the whole game round-tripping.
+add_executable(RedlineSaveChecks SaveChecks.cpp)
+target_link_libraries(RedlineSaveChecks PRIVATE RedlineGame)
+target_compile_definitions(RedlineSaveChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
 # How the picture is developed: the filmic curve matches the old look by
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)
@@ -147,6 +154,17 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+add_executable(RedlineStormDamageChecks StormDamageChecks.cpp)
+target_link_libraries(RedlineStormDamageChecks PRIVATE RedlineGame)
+add_executable(RedlineTornadoChecks TornadoChecks.cpp)
+target_link_libraries(RedlineTornadoChecks PRIVATE RedlineGame)
+add_executable(RedlineLightningChecks LightningChecks.cpp)
+target_link_libraries(RedlineLightningChecks PRIVATE RedlineGame)
+add_executable(RedlineHailChecks HailChecks.cpp)
+target_link_libraries(RedlineHailChecks PRIVATE RedlineGame)
+# Storm damage SD4: flash floods (the water grid, drains, pumps, sewers; cars, wading).
+add_executable(RedlineFloodChecks FloodChecks.cpp)
+target_link_libraries(RedlineFloodChecks PRIVATE RedlineGame)
 # Volumetric clouds C1: the noise, the density, light through cloud, the
 # game's weather map and the gameplay questions (in cloud, sight, visibility).
 add_executable(RedlineCloudChecks CloudChecks.cpp)
@@ -210,6 +228,13 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# Generated interiors (interiors/): every Interior-tier building in Shy Town
+# gets a floor plan that passes the building rules (stairs, doors, a window in
+# every habitable room, every room reachable, flats complete), its windows line
+# up with the facade, the geometry builds, and the block census adds up.
+add_executable(RedlineInteriorChecks InteriorChecks.cpp)
+target_link_libraries(RedlineInteriorChecks PRIVATE RedlineGame)
+
 # The living city (life/): the census of residents and jobs, day plans that
 # follow the hour-by-hour working day, weekends, nights out to closing time,
 # game days, beaches by season, crowds by block and hour, and the people on
@@ -226,6 +251,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 # the revenge director, saves, memorials and vigils, avengers in the street, refused service.
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
+# Residents' own feuds (living city L13): who's at odds with whom from the census ties, heat,
+# words or blows, cooling off and making up, saves, and feuds coming out in the street.
+add_executable(RedlineFeudChecks FeudChecks.cpp)
+target_link_libraries(RedlineFeudChecks PRIVATE RedlineGame)
 
 # Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
 # leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
@@ -294,6 +324,33 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+
+# Hitch-free streaming (perf Q1): the range allocator behind the geometry heaps,
+# the video memory budget, copies that haven't landed never drawn, the chunk
+# cache, the detailed reach under pressure, speed-aware prefetch.
+add_executable(RedlineStreamingChecks StreamingChecks.cpp)
+target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
+add_executable(RedlineParallelChecks ParallelChecks.cpp)
+target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
+
+# CPU budgets per game system (perf round 2): busy scenes run headless, each
+# system's time per step held to tools/perf/sim_budget.json.
+add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
+target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
+
+# Streaming request lists (research doc "How Rockstar cuts across the map
+# instantly"): what a camera needs, far chunks loaded ahead by deadline, the
+# .srl file, recording, playing a montage of cross-map cuts, drift.
+add_executable(RedlineStreamRequestChecks StreamRequestChecks.cpp)
+target_link_libraries(RedlineStreamRequestChecks PRIVATE RedlineEngine)
+
+# The title montage on the real island: shots all over Kaskaw, cameras above
+# the ground, and every cut landing with its place loaded (stand-in builder as
+# slow as the real one), its streaming request list stable.
+add_executable(RedlineTitleMontageChecks TitleMontageChecks.cpp)
+target_link_libraries(RedlineTitleMontageChecks PRIVATE RedlineGame)
 # Random street events: every line has its voice slot and the recording script
 # lists them; the director's timing and odds; and each of the six events (purse
 # snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
@@ -309,6 +366,10 @@ target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
 # faints, with no phone in anybody's hand and no 2026 money in the till; today they film it.
 add_executable(RedlineEraChecks EraChecks.cpp)
 target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
+
+# What he changes in the past: the record of it, the town of every later year, and the newspaper that reports it.
+add_executable(RedlinePastChecks PastChecks.cpp)
+target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
 
 # The clothes of the past: both wardrobes load sound, and everyone in 1955 is
 # dressed from them for the weather, while today's crowd stays as it was.
@@ -328,3 +389,13 @@ target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
 # The island's night sky glow grid (for the clouds): lamps by fixture + windows.
 add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
+
+# Every vehicle has a class (CarDesign::vehicleClass): the dev menu's SPAWN lists are sorted by it.
+add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
+    ../game/src/vehicles/Handling.cpp)
+target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
+target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
+add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
+target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)

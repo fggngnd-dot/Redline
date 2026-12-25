@@ -36,6 +36,19 @@ glm::vec2 lightBarWash(float time, int unit, float darkness);
 // How far round a period car's beacon has turned (radians), each unit's its own.
 float beaconTurn(float time, int unit);
 
+struct TrafficAgent;
+struct Car;
+// A vehicle whose light bar is drawn: each unit the services have out, and any other car with a bar
+// whose driver switched its lights or beacons on (the player in a cruiser they took). `on`: flashing.
+struct BarredVehicle {
+    int model = 0;
+    uint32_t beat = 0; // each one flashes on its own beat
+    bool on = false;
+    const TrafficAgent* agent = nullptr; // a unit on the services' books (or null: `car` alone)
+    const Car* car = nullptr;            // the car, when it's one that drives on physics
+};
+std::vector<BarredVehicle> barredVehicles(const Simulation& sim);
+
 // Peak brightness of one side's wash at night (LocalLight colour scale) and its reach (m).
 constexpr float kLightBarWashPower = 22.0f;
 constexpr float kLightBarWashRadius = 20.0f;
@@ -59,6 +72,10 @@ public:
     // With subtitles on, the radio's words, the call log and what the police
     // know show on screen.
     bool subtitles = false;
+    // Off: the radio's words go to the shared subtitle stack (ui/Captions.h) instead of being drawn here.
+    bool drawSubtitles = true;
+    // Off: getting killed or arrested shows Redline's own full-screen moment (hud/DeathScreen.h), not a banner.
+    bool banners = true;
     // The radio's own words always show while the dispatcher has no recorded
     // voice (no synthetic voices: her calls are subtitles over real radio noise).
     bool radioSubtitles = true;
@@ -87,7 +104,7 @@ private:
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_dogMeshes;
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
-    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_smokeGrey, m_ember, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
     glm::vec3 m_pistolMuzzle{0.0f}, m_rifleMuzzle{0.0f};
     std::unique_ptr<redline::Mesh> m_rifle;
     struct Line {

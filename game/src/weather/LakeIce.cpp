@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <thread>
+#include <vector>
 
 namespace sandbox::weather {
 
@@ -637,7 +639,28 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
     pass.wind = windIn;
     pass.snow = snowIn;
     beginCells();
-    cellRange(pass, 0, m_waterCells.size());
+    // Each cell reads only last step's neighbours (m_prevH) and writes only itself, so the
+    // cells split across threads freely. settle() runs this ~220 times over the whole sheet
+    // at start-up in winter: 5.5 s on one core here, much more on vvslov's PC.
+    const size_t n = m_waterCells.size();
+    const size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
+    if (threads < 2 || n < 4096) {
+        cellRange(pass, 0, n);
+    } else {
+        std::vector<std::vector<float>> tiles(threads, std::vector<float>(m_tileChange.size(), 0.0f));
+        std::vector<float> changed(threads, 0.0f);
+        std::vector<std::thread> pool;
+        for (size_t t = 1; t < threads; ++t)
+            pool.emplace_back([&, t] { cellRange(pass, n * t / threads, n * (t + 1) / threads, tiles[t].data(), &changed[t]); });
+        cellRange(pass, 0, n / threads, tiles[0].data(), &changed[0]);
+        for (std::thread& th : pool)
+            th.join();
+        for (size_t t = 0; t < threads; ++t) { // (in a fixed order: the same sums every run)
+            for (size_t k = 0; k < m_tileChange.size(); ++k)
+                m_tileChange[k] += tiles[t][k];
+            m_changed += changed[t];
+        }
+    }
     finishCells();
 }
 
@@ -649,8 +672,12 @@ void LakeIce::beginCells()
         m_prevH[i] = m_cells[i].kind == Land ? -1.0f : m_cells[i].h;
 }
 
-void LakeIce::cellRange(const CellPass& pass, size_t begin, size_t end)
+void LakeIce::cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange, float* changedOut)
 {
+    if (!tileChange)
+        tileChange = m_tileChange.data();
+    if (!changedOut)
+        changedOut = &m_changed;
     const float sun = sunOnWater(pass.day);
     end = std::min(end, m_waterCells.size());
     float changed = 0.0f;
@@ -720,10 +747,10 @@ void LakeIce::cellRange(const CellPass& pass, size_t begin, size_t end)
             changed += delta;
             flipped = flipped || (solid0 != (c.h > kSolid));
             const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
-            m_tileChange[size_t(tile)] += delta;
+            tileChange[size_t(tile)] += delta;
         }
     (void)flipped;
-    m_changed += changed;
+    *changedOut += changed;
 }
 
 void LakeIce::finishCells()

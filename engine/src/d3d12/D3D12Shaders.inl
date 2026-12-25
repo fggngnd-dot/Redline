@@ -56,6 +56,7 @@ cbuffer FrameConstants : register(b0)
     float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+    float4 gWetFx;           // wetness W5: x porous things soaked 0..1, y drops on glass and paint 0..1, z evaporation mm/h, w humidity
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
     float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
     float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
@@ -82,10 +83,12 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
-    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
+    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound, z 1 = high cloud quality (gap scraps)
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
-    float4 gCloudGlow;       // rgb the city's light on the cloud base at night
+    float4 gCloudGlow;       // rgb the city's light on the cloud base at night, a cirrus amount
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
+    float4 gTwilight;        // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
+    float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -208,8 +211,14 @@ float3 lightAt(uint li, float3 rel, out float3 L)
 // Light `li` scattered toward the eye by the air along the ray dir * s
 // (camera-relative), a <= s <= b: the 1 / distance^2 integral in closed form
 // (no noise), with the light's reach and cone taken where the ray passes closest.
+// A room's lamp (LocalLight cosInner below -4): it lights indoor surfaces only,
+// and the street's lights only outdoor ones (walls don't stop local lights).
+bool indoorLamp(uint li) { return asfloat(gLights[li * 3u + 2u]).w < -4.0; }
+
 float3 lightHalo(uint li, float3 dir, float a, float b)
 {
+    if (indoorLamp(li))
+        return 0.0; // no glow in the street's haze from a lamp behind a wall
     float4 P = asfloat(gLights[li * 3u]);
     float4 C = asfloat(gLights[li * 3u + 1u]);
     if (C.w < -2.5)
@@ -275,6 +284,17 @@ float3 skyColor(float3 dir)
     sky *= lerp(float3(1.0, 1.0, 1.0), shape, (1.0 - 0.8 * gCloudCover) * saturate(gSunIntensity));
     float s = max(dot(dir, sd), 0.0);
     sky += gSunColor * pow(s, 64.0) * 0.4 * min(gSunIntensity, 1.0); // the moon: a much smaller glow
+    // Twilight: a thin warm band low over where the sun set, and opposite it the pink
+    // Belt of Venus over the Earth's blue-grey shadow; the deep blue above is the zenith colour.
+    float dusky = gTwilight.w * (1.0 - 0.85 * gCloudCover); // hidden under an overcast
+    if (dusky > 0.0) {
+        float2 hz = normalize(dir.xz + float2(1e-5, 0.0));
+        float toward = dot(hz, gTwilight.xz);
+        float low = exp(-up * 14.0) * (1.0 - down);
+        sky += float3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
+        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+        sky += float3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
+    }
     return sky;
 }
 
@@ -812,6 +832,81 @@ float2 rainRipples(float2 p, float time)
     return g;
 }
 
+// Wetness W5: water standing on glass and car paint (see the OpenGL copy,
+// paneDrops): beads, and runnels sliding down steep glass while it rains.
+// Returns the tilt in the pane's side/up directions (xy) and the water cover (z).
+float wrapMod(float x, float y) { return x - y * floor(x / y); }
+float3 paneDrops(float2 q, float amount, float running, float steep, float time, float cell)
+{
+    float3 r = 0.0;
+    float wiped = 0.0;
+    if (running > 0.0 && steep > 0.3) {
+        float laneW = cell * 4.5;
+        float lane = floor(q.x / laneW);
+        float hl = hash12(float2(lane, 19.3));
+        if (hl < running * steep) {
+            float period = 1.1 + 0.9 * hash12(float2(lane, 8.1));
+            float speed = (0.04 + 0.22 * hash12(float2(lane, 4.4))) * steep;
+            float t = time * speed / period + hl * 13.0;
+            float go = t + 0.11 * sin(t * 12.566 + hl * 9.0);
+            float y = (1.0 - frac(go)) * period;
+            float yl = wrapMod(q.y + hl * 3.7, period);
+            float xc = (lane + 0.5) * laneW + cell * 0.7 * sin(q.y * 6.0 + hl * 20.0);
+            float2 d = float2((q.x - xc) / (cell * 0.5), (yl - y) / (cell * 0.75));
+            float l = length(d);
+            if (l < 1.0) {
+                r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+                r.z = 1.0;
+            }
+            float above = yl - y;
+            if (above > 0.0 && above < 0.5 * period && abs(q.x - xc) < cell * 0.32) {
+                wiped = 1.0;
+                r.z = max(r.z, 0.5);
+            }
+        }
+    }
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float cs = cell * (k == 0 ? 1.0 : 0.55);
+        float2 g = q / cs + float(k) * float2(0.31, 0.57);
+        float2 c = floor(g);
+        float2 f = frac(g) - 0.5;
+        float h = hash12(c + float(k) * 41.0);
+        float2 o = (float2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.45;
+        float rad = (0.14 + 0.3 * hash12(c + 1.3)) * (0.45 + 0.55 * amount);
+        float2 d = (f - o) / rad;
+        d.y *= lerp(1.0, 0.8, steep);
+        float l = length(d);
+        bool here = h <= amount * (k == 0 ? 0.8 : 0.6) && wiped < 0.5;
+        if (here && l < 1.0 && r.z < 0.99) {
+            r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+            r.z = 1.0;
+        }
+    }
+    return r;
+}
+
+float3 waterOnPane(float3 objPos, float3 objN, float3 objUp, float3 N, float amount, float running, float time, float cell, float dist,
+                   out float cover)
+{
+    cover = 0.0;
+    float fadeOut = 1.0 - smoothstep(cell * 500.0, cell * 900.0, dist);
+    if (amount < 0.01 || fadeOut <= 0.0) return N;
+    float upness = dot(objN, objUp);
+    float steep = 1.0 - abs(upness);
+    float3 tO = objUp - objN * upness;
+    float3 tW = float3(0.0, 1.0, 0.0) - N * N.y;
+    if (dot(tO, tO) < 0.01) {
+        tO = abs(objN.x) < 0.9 ? cross(objN, float3(1.0, 0.0, 0.0)) : cross(objN, float3(0.0, 0.0, 1.0));
+        tW = abs(N.x) < 0.9 ? cross(N, float3(1.0, 0.0, 0.0)) : cross(N, float3(0.0, 0.0, 1.0));
+    }
+    tO = normalize(tO);
+    tW = normalize(tW);
+    float3 sO = cross(tO, objN), sW = cross(tW, N);
+    float3 d = paneDrops(float2(dot(objPos, sO), dot(objPos, tO)), amount, running, steep, time, cell);
+    cover = d.z * fadeOut;
+    return normalize(N + (sW * d.x + tW * d.y) * 0.45 * fadeOut);
+}
+
 // Lake and sea waves (water milestone 1): the game's own wave function
 // (game/src/water/Waves.cpp displacement()), evaluated the same way here so a
 // boat rides exactly the wave you see. gWaves: direction, k, amplitude, phase
@@ -1018,6 +1113,9 @@ struct LitVSOut
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
+    float3 objPos : OBJPOS;     // wetness W5: the point in the mesh's own space (drops stay on a moving car's glass)
+    float3 objNrm : OBJNORMAL;
+    nointerpolation float3 objUp : OBJUP; // world up, in the mesh's own space
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -1035,6 +1133,9 @@ LitVSOut LitVS(VSIn i)
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
+    o.objPos = i.pos;
+    o.objNrm = i.nrm.xyz;
+    o.objUp = i.inst1.xyz;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
@@ -1332,6 +1433,20 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // switches a light on or off; a stairwell column stays lit at night; lamps
 // run warm incandescent to cool fluorescent, with the odd flickering TV or
 // coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+// How much of a pixel the openings of a row of windows cover: a box filter over the
+// pulse train [e0, e1) of every unit cell, worked out exactly (the integral of the
+// pulses up to t is floor(t) * width + the part of this one so far). Far facades keep
+// their rows of windows (and, further still, their floors) as soft stripes instead of
+// sparkling between window and wall as the camera moves.
+float pulseCover(float x, float dx, float e0, float e1)
+{
+    dx = max(dx, 1e-4);
+    float a = x - dx * 0.5, b = x + dx * 0.5;
+    float ia = floor(a) * (e1 - e0) + clamp(frac(a) - e0, 0.0, e1 - e0);
+    float ib = floor(b) * (e1 - e0) + clamp(frac(b) - e0, 0.0, e1 - e0);
+    return clamp((ib - ia) / dx, 0.0, 1.0);
+}
+
 float4 windowLight(float building, float2 cell, float night, float t)
 {
     bool office = frac(building * 5.31) > 0.62;
@@ -1565,7 +1680,7 @@ static const bool kNoLocalLights = false;
 // energy but lowers the peak, which is what made glass and wet streets glare.
 static const float kLampRadius = 0.2;
 
-float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+float3 localLightsOf(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV, bool indoor)
 {
     float3 sum = 0.0;
     if (kNoLocalLights || gLightGrid.w < 0.5)
@@ -1574,6 +1689,8 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     for (uint k = 0; k < cl.y; ++k) {
         float3 L;
         uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
+        if (indoorLamp(li) != indoor)
+            continue;
         float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -1593,6 +1710,10 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
         sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
+}
+float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+{
+    return localLightsOf(rel, pixel, N, V, diffuseColor, f0, a, NdotV, false);
 }
 
 // How much power the grid gives this spot (0 blacked out .. 1 normal).
@@ -1699,6 +1820,13 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself.
+    float windowSeed = i.rawColor.r;
+    if (i.mat == MAT_WINDOW && windowSeed >= 8.0) {
+        if (dist < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (i.fade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -1848,7 +1976,10 @@ LitOut LitPS(LitVSOut i)
         }
         if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
             wallColor = lerp(wallColor, float3(0.62, 0.6, 0.55), 0.6 * detail); // the sill
-        float w = lerp(storefront ? 0.6 : 0.35, glass ? 1.0 : 0.0, detail);
+        // Past where single windows hold, the openings' real share of each pixel (rows and floors
+        // stay as stripes while they're a couple of pixels apart), never a flat 35% wash.
+        float cover = storefront ? 0.6 : pulseCover(cell.x, fw.x, wx0, wx1) * pulseCover(cell.y, fw.y, wy0, wy1);
+        float w = lerp(cover, glass ? 1.0 : 0.0, detail);
         albedo = lerp(wallColor, glassColor, w);
         roughness = lerp(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
@@ -1857,14 +1988,14 @@ LitOut LitPS(LitVSOut i)
         float4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, gNightLights, gTime);
         float3 lamp = wl.rgb;
         if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
-        else if (!window) lamp = float3(0.0, 0.0, 0.0);
+        else lamp *= lerp(cover, window ? 1.0 : 0.0, detail); // far away: lit by how much of the pixel is window
         emissive = lamp * lerp(0.05, 0.45, gNightLights);
         emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
         float lit;
-        float3 room = fakeRoom(P, V, N, i.uv, i.rawColor.r, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
+        float3 room = fakeRoom(P, V, N, i.uv, windowSeed, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
         albedo = float3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;
@@ -1886,6 +2017,40 @@ LitOut LitPS(LitVSOut i)
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
+    } else if (i.mat == MAT_WATER && (drawFlags(drawParams) & 16384u) != 0u) {
+        // Flood water (storm damage SD4): shallow, brown with silt and running. Colour r
+        // = silt (0 clear .. 1 thick brown), g = depth (m, to 1); uv = the flow (m/s).
+        float silt = saturate(i.rawColor.r);
+        float deep = saturate(i.rawColor.g);
+        float2 flow = i.uv;
+        float spd = length(flow);
+        float fade = 1.0 / (1.0 + dist * 0.012);
+        // Ripples carried along by the current: two copies a half cycle apart, each
+        // dragged downstream and faded out before it has gone far (a flow map).
+        float ph1 = frac(gTime * 0.35), ph2 = frac(gTime * 0.35 + 0.5);
+        float w1 = 1.0 - abs(ph1 * 2.0 - 1.0);
+        float2 g1 = waveGrad(P.xz * 0.8 - flow * ph1 * 2.2);
+        float2 g2 = waveGrad(P.xz * 0.8 - flow * ph2 * 2.2 + 13.7);
+        float2 g = lerp(g2, g1, w1) * (0.06 + 0.22 * min(spd, 2.5)) +
+                   waveGrad(P.xz * 0.21 + float2(gTime * 0.04, -gTime * 0.03)) * 0.05;
+        // Standing waves and boils where it runs fast and deep.
+        g += waveGrad(P.xz * 2.3 - flow * gTime * 0.6) * 0.12 * smoothstep(1.0, 3.0, spd) * fade;
+        N = normalize(float3(-g.x * fade, 1.0, -g.y * fade));
+        // Floodwater is opaque with what it carries: a few cm reads dark (the wet road under
+        // a skin of silt), from ~25 cm it's the khaki-brown of a river in spate.
+        float3 mud = lerp(float3(0.085, 0.075, 0.055), float3(0.230, 0.170, 0.095), silt);
+        albedo = lerp(float3(0.040, 0.037, 0.032), mud, smoothstep(0.03, 0.25, deep));
+        // Foam and scum in streaks along the current (stretched with it), denser in fast water.
+        float2 dir = spd > 0.05 ? flow / spd : float2(1.0, 0.0);
+        float2 fq = float2(dot(P.xz, dir) - gTime * spd * 0.9, dot(P.xz, float2(-dir.y, dir.x)));
+        float streak = valueNoise(float2(fq.x * 0.35, fq.y * 2.6)) * 0.65 + valueNoise(fq * float2(1.3, 6.0)) * 0.35;
+        float foam = smoothstep(0.62, 0.82, streak) * smoothstep(0.5, 2.2, spd) * (0.4 + 0.6 * silt);
+        albedo = lerp(albedo, float3(0.42, 0.38, 0.31), foam * 0.8);
+        roughness = lerp(0.03 + 0.04 * min(spd, 2.0), 0.6, foam);
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 0.45 * (1.0 - foam); // muddy water: the sky's glare at a low angle, not a lake's mirror
+        textured = false;
     } else if (i.mat == MAT_NEON) {
         // A neon tube (redline/Neon.h): the gas glows through the glass. Off, clear glass
         // (neon, argon) shows clear and a phosphor coat shows its chalky white; the
@@ -2205,11 +2370,20 @@ LitOut LitPS(LitVSOut i)
         } else {
             albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08); // large patches of newer and older tarmac
         }
-        // Puddles: low spots of a large-scale noise fill with water first.
-        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25 + gRainFx.z * 0.08) * gWetness;
+        // Wetness W5: puddles in the road's real low spots (see the OpenGL copy):
+        // the water level fills the relief from the deepest up and falls as it
+        // evaporates, each puddle shrinking to its own deepest point inside a damp rim.
+        float relief = valueNoise(P.xz * 0.27) * 0.5 + valueNoise(P.xz * 0.83 + 5.7) * 0.32 + valueNoise(P.xz * 3.1) * 0.18;
+        float lowMM = smoothstep(0.42, 0.92, relief) * 9.0;
+        float level = saturate(gRainFx.z) * 9.0 * smoothstep(0.975, 0.996, normalize(i.nrm).y);
+        float waterMM = lowMM - 9.0 + level;
+        float puddle = smoothstep(0.0, 0.5, waterMM) * step(0.02, level);
+        float damp = smoothstep(-2.5, 0.0, waterMM) * step(0.02, level);
+        wet = max(wet, max(puddle, damp * 0.85));
         // In a downpour the whole road runs with a film of water (Gallaway: ~0.8 mm at 50 mm/h).
         float film = smoothstep(0.08, 0.9, gRainFx.w) * gWetness;
         puddle = max(puddle, film * (0.25 + 0.3 * valueNoise(P.xz * 0.6)));
+        albedo *= lerp(1.0, 0.75, smoothstep(0.5, 4.0, waterMM) * puddle);
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
@@ -2264,6 +2438,10 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, 0.25, tar);
         }
     } else if (i.mat == MAT_RAIN) {
+        // The box of drops goes with the camera: none of it falls inside a lit room (a tower's
+        // floor, a place), however near the glass.
+        if (any(indoorLight(i.rel) > 0.0))
+            discard;
         albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
         textured = false;
@@ -2396,14 +2574,22 @@ LitOut LitPS(LitVSOut i)
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        // uv.x -1 - flake: a fixed colour (a police car's white doors), not tinted either, with its own flake.
         bool second = i.uv.x > 1.5;
-        float3 tint = !second && any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = second ? 0.0 : ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        bool fixedPaint = i.uv.x < -0.5;
+        float3 tint = (!second && !fixedPaint && any(drawParams.rgb > 0.0)) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = second ? 0.0 : fixedPaint ? saturate(-1.0 - i.uv.x) : (((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x));
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (i.uv.y < -0.5) { // a skin's inner face: body colour in a thin satin coat, no flake (see the GL twin)
+            flake = 0.0;
+            metal = 0.0;
+            roughness = 0.38;
+            mirror = 0.08;
+        }
         // Road grime, mud wash and wear (see the GL twin): uv.y where grime collects, draw flags
         // bits 13-15 how dirty, bits 22-23 how worn; all in the car's own frame.
         uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
@@ -2508,10 +2694,12 @@ LitOut LitPS(LitVSOut i)
             metal = 0.9;
             emissive = float3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1u) ? 10.0 : 0.0));
         } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking; blinks when it signals
-            albedo = float3(0.42, 0.01, 0.01);
+            // Off, a red lens still reads ruby by day: the chrome reflector behind it throws the daylight back.
+            albedo = float3(0.78, 0.035, 0.03);
+            mirror = 0.25;
             float brake = ((bits & 2u) && !sigOn) ? 7.0 : 0.0;
             float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
-            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 1.8 : 0.0));
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 3.0 : 0.0));
         } else if (i.uv.x < 2.5) { // reversing light
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
@@ -2519,6 +2707,20 @@ LitOut LitPS(LitVSOut i)
         } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
             emissive = float3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (i.uv.x >= 6.75 && i.uv.x < 7.75) { // a thin LED tail strip: kind 1, brighter per area (GL comment)
+            albedo = float3(0.78, 0.035, 0.03);
+            mirror = 0.25;
+            float brake = ((bits & 2u) && !sigOn) ? 14.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 14.0 : 0.0) : 0.0;
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 4.5 : 0.0));
+        } else if (i.uv.x >= 4.75 && i.uv.x < 5.75) { // a headlamp that's also the running light: lit with the ignition, brighter with the lights
+            emissive = albedo * (highBeam ? 15.0 : (bits & 1u) ? 10.0 : (bits & 4096u) ? 7.0 : 0.0);
+            albedo = float3(0.22, 0.22, 0.22) + albedo * 0.5;
+            metal = 0.3;
+        } else if (i.uv.x >= 7.75 && i.uv.x < 8.75) { // a truck's clearance / marker lamp (kind 8): its own colour, lit with the lights
+            emissive = albedo * ((bits & 1u) ? 6.0 : 0.0);
+            albedo = albedo * 0.6;
+            metal = 0.0;
         } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
             emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
             albedo = float3(0.006, 0.007, 0.008);
@@ -2532,7 +2734,7 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (i.mat == MAT_PLAIN && cg > 0.0 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) {
+        if (i.mat == MAT_PLAIN && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -2758,9 +2960,65 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
-        albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
-        roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+        // Wetness W5: every material wets and dries its own way (see the OpenGL copy).
+        bool sealed = i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_CARGLASS || i.mat == MAT_GLASS ||
+                      i.mat == MAT_WINDOW || i.mat == MAT_LAMP || i.mat == MAT_SIGN || i.mat == MAT_EMISSIVE ||
+                      i.mat == MAT_WATER || i.mat == MAT_ICE || i.mat == MAT_BLOOD || i.mat == MAT_RAIN || i.mat == MAT_NEON || pane;
+        bool sheltered = any(indoorLight(i.rel) > 0.0);
+        float soak = sheltered ? 0.0 : saturate(gWetFx.x);
+        if (sealed) {
+            float amount = sheltered ? 0.0 : saturate(max(gWetFx.y, smoothstep(0.1, 1.5, gRainFx.x)));
+            bool glassy = i.mat == MAT_CARGLASS || i.mat == MAT_GLASS || i.mat == MAT_WINDOW;
+            if (wall && i.mat != MAT_CARGLASS && i.mat != MAT_PAINT) {
+                float drive = saturate(-dot(N.xz, gWind.xy) / 6.5);
+                amount *= 0.15 + 0.85 * drive;
+            }
+            if ((glassy || i.mat == MAT_PAINT) && amount > 0.01 && dot(N, V) > 0.0) {
+                float running = smoothstep(0.3, 4.0, gRainFx.x) * (sheltered ? 0.0 : 1.0);
+                float cover;
+                float3 Nd = waterOnPane(i.objPos, normalize(i.objNrm), normalize(i.objUp), N, amount * (i.mat == MAT_PAINT ? 0.85 : 1.0),
+                                        running, gTime, i.mat == MAT_PAINT ? 0.009 : 0.014, dist, cover);
+                N = Nd;
+                roughness = lerp(roughness, 0.03, cover);
+                if (i.mat == MAT_PAINT) mirror = max(mirror, cover * 0.4);
+                roughness = lerp(roughness, max(roughness, 0.14), amount * smoothstep(5.0, 14.0, dist) * (glassy ? 1.0 : 0.4));
+            }
+            if (i.mat == MAT_METAL) roughness = lerp(roughness, roughness * 0.6, max(wet, amount));
+        } else {
+            float surf;
+            if (wall) {
+                float drive = saturate(-dot(N.xz, gWind.xy) / 6.5);
+                float streak = valueNoise(float2(across * 2.3, P.y * 0.12)) * 0.6 + valueNoise(float2(across * 9.0, P.y * 0.7)) * 0.4;
+                float rainNow = sheltered ? 0.0 : smoothstep(0.2, 8.0, gRainFx.x) * (0.12 + 0.88 * drive);
+                surf = saturate(max(rainNow, soak * (0.2 + 0.8 * drive)) * (0.45 + 0.75 * streak) - 0.05);
+                if (plant) surf *= 0.6;
+            } else {
+                float hi = valueNoise(P.xz * 1.7) * 0.55 + valueNoise(P.xz * 7.3) * 0.3 + valueNoise(P.xz * 0.23) * 0.15;
+                surf = smoothstep(hi - 0.12, hi + 0.12, wet * 1.3 - 0.15);
+                if (i.mat == MAT_ASPHALT) surf = max(surf, wet > 0.99 ? 1.0 : 0.0);
+            }
+            if (sheltered) surf = 0.0;
+            float inside = soak;
+            if (i.mat == MAT_CONCRETE) {
+                float2 tile = frac(P.xz / 2.0);
+                float joint = (!wall && (min(tile.x, 1.0 - tile.x) < 0.02 || min(tile.y, 1.0 - tile.y) < 0.02)) ? 1.0 : 0.0;
+                inside = soak * max(smoothstep(0.25, 0.75, valueNoise(P.xz * 0.8) * 0.7 + soak * 0.5), joint);
+            } else if (i.mat == MAT_ASPHALT) {
+                inside = soak * 0.3;
+            } else if (i.mat == MAT_TERRAIN || i.mat == MAT_ROCK || i.mat == MAT_FACADE || i.mat == MAT_PLAIN) {
+                inside = soak * smoothstep(0.2, 0.6, valueNoise(P.xz * 0.5 + P.y * 0.3) * 0.6 + soak * 0.6);
+            }
+            if (wall) inside = 0.0;
+            float dark = max(surf, inside * 0.85);
+            float k = i.mat == MAT_ASPHALT ? 0.55 : i.mat == MAT_CONCRETE ? 0.64 : i.mat == MAT_FACADE ? 0.6 :
+                      i.mat == MAT_TERRAIN ? 0.7 : (leaves || i.mat == MAT_FOLIAGE) ? 0.85 : i.mat == MAT_ROCK ? 0.62 : 0.68;
+            albedo *= lerp(1.0, k, dark);
+            float gloss = surf * (wall ? 0.6 : 1.0);
+            float rWet = i.mat == MAT_ASPHALT ? 0.12 : i.mat == MAT_CONCRETE ? 0.3 : plant ? 0.45 : wall ? 0.4 : 0.22;
+            roughness = lerp(roughness, min(roughness, rWet), gloss);
+            mirror = max(mirror, gloss * (wall ? 0.0 : (plant ? 0.03 : i.mat == MAT_ASPHALT ? 0.25 : 0.1)));
+            wet = gloss;
+        }
     }
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
@@ -2791,7 +3049,11 @@ LitOut LitPS(LitVSOut i)
     }
     float3 color;
     float3 ambientPart = 0.0;
-    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) : indoorLight(i.rel);
+    // Interior surfaces take the room's own light where the game has given the room one (see GL).
+    float3 volumeLight = indoorLight(i.rel);
+    float3 roomLight = i.mat == MAT_INTERIOR ? (any(volumeLight > 0.0) ? volumeLight * 1.05
+                                                : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) * lerp(1.0, 0.2, gNightLights))
+                                             : volumeLight;
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
@@ -2803,8 +3065,10 @@ LitOut LitPS(LitVSOut i)
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        color += localLightsOf(i.rel, i.svPos.xy, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
         if (i.mat == MAT_INTERIOR) {
-            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            float v = 0.9 + 0.15 * valueNoise(i.uv * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
             ambientPart *= v;
         }
@@ -2922,7 +3186,13 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors) reflectWeight = 0.0;
+    // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
+    // and the people on it); everything else indoors has none.
+    // Floors only (a polished ceiling or wall mirrored the room's dark upper half). The composite
+    // pass gives these screen-space reflections only: where the ray finds nothing on screen it
+    // keeps the floor's own colour (the scene probe outside knows nothing of the rooms, so it
+    // filled the miss with black: the ragged black patches on the PC, which DLSS spread).
+    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
@@ -2957,20 +3227,31 @@ LitOut LitPS(LitVSOut i)
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));
         float heat = saturate(drawParams.y);
-        float2 q = float2(P.x + P.z * 0.7, P.y * 1.6 - gTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
-        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35);
+        // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
+        float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
+        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
-        if (drawParams.y > 0.5) {
+        if (drawParams.y > 1.5) {
+            // Billowing smoke (y 2: fires, wrecks, blasts): see GLShaders.inl.
+            float3 sq = P * 0.9 - float3(0.15, 0.55, 0.1) * gTime;
+            float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
+            float body = nv * nv * (3.0 - 2.0 * nv);
+            float dens = saturate(body * (0.6 + 1.0 * billow) - 0.12);
+            paneAlpha = saturate(drawParams.x) * dens;
+            float up = N.y * 0.5 + 0.5;
+            color *= lerp(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
+            color += float3(1.0, 0.38, 0.09) * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+        } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
             float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
@@ -2987,9 +3268,13 @@ LitOut LitPS(LitVSOut i)
         color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
-            // Tinted car glass: the cabin shows through, darkened.
-            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
-            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+            // Tinted car glass: lets about 60% of the light through face-on, as real side glass
+            // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
+            // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
+            // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
+            paneAlpha = clamp((i.uv.x > 2.5 ? 0.58 : 0.36) + (i.uv.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;
     }
@@ -3013,7 +3298,7 @@ LitOut LitPS(LitVSOut i)
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
-    o.surface = float4(N, reflectWeight * (1.0 - fog));
+    o.surface = float4(N, reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0)); // negative: indoors, screen hits only
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
@@ -3039,11 +3324,14 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
     float3 B = cross(N, T);
-    float n0 = hash12(pixel + frac(gTime * 3.7) * 311.0);
-    float n1 = hash12(pixel.yx * 1.37 + frac(gTime * 2.3) * 191.0);
+    // Interleaved gradient noise, shifted every frame: neighbours take well spread rays, so TAA
+    // settles smooth (white noise left grain on bright surfaces).
+    float n0 = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034 + frac(gTime * 3.7));
+    float n1 = frac(52.9829189 * frac(dot(pixel.yx + 19.0, float2(0.06711056, 0.00583715))) + frac(gTime * 23.17) * 0.754878 + frac(gTime * 2.3));
     float reach = min(2.0 + dist * 0.05, 7.0);
     float3 start = rel + N * (0.03 + dist * 0.002);
     float3 gathered = 0.0;
+    float cap = 4.0 * max(dot(hemi, 0.3333), 0.02);
     [loop] for (int r = 0; r < 4; ++r) {
         float u = frac(n0 + r * 0.25), v = frac(n1 + r * 0.618);
         float rr = sqrt(u), a = v * 6.2831853;
@@ -3059,7 +3347,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             if (dd <= 0.0) continue;
             float behind = c.w - gNearPlane / dd;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                // Squash very bright hits: lone bright dots that TAA can't average away.
+                float3 hit = tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                gathered += hit / (1.0 + max(hit.r, max(hit.g, hit.b)) / cap);
                 break;
             }
         }
@@ -3097,6 +3387,23 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     return color - max(color - ambient, 0.0) * shade;
 }
 
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+float3 farSeaFill(float3 c, float3 dir, float3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    float3 water = lerp(gSkyHorizon * 0.12 + gGroundBounce * 0.05, skyColor(float3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = gFogFalloff;
+    float amount = gFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    float3 fog3 = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
+    float3 sea = lerp(water, skyColor(dir) * 0.95, fog3);
+    return lerp(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
+
 float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
@@ -3104,7 +3411,7 @@ float4 CompositeScene(FullscreenOut i)
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5);
+        float3 c = farSeaFill(volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5), dir, gCameraPos);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);
@@ -3121,14 +3428,16 @@ float4 CompositeScene(FullscreenOut i)
         color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
     }
     float4 surf = tSrc2.Load(px);
-    float weight = surf.w;
+    bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
+    float weight = abs(surf.w);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
         float dist = length(rel);
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
+        float3 refl = indoorFloor ? color / max(1.0 - weight, 0.25) // a miss: the floor as it was
+                                  : (gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R)); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -3159,6 +3468,10 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                // Indoors a polished floor is no mirror: what stands far off blurs out of it
+                // (and a long ray over thin things, a wall of letters, catches only bits of them).
+                if (indoorFloor)
+                    fade *= saturate(1.4 - hi / 9.0);
                 float3 hitColor = tSrc0.SampleLevel(sLinear, hitUV, 0).rgb;
                 refl = lerp(refl, hitColor, fade);
                 break;
@@ -3317,7 +3630,13 @@ float3 lensDirtAndGhosts(float2 uv, float3 bloom)
     [unroll] for (int k = 0; k < 3; ++k) {
         float2 g = frac(mirrored + toCentre * (0.45 + 0.35 * k));
         float w = pow(1.0 - saturate(length(0.5 - g) / 0.7071), 6.0);
-        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb / 6.0;
+        // A ghost is an out-of-focus image of the bright lights: a wide blur (see GLShaders.inl).
+        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb;
+        [unroll] for (int j = 0; j < 8; ++j) {
+            float a = j * 0.7854 + k;
+            s = min(s, tSrc1.SampleLevel(sLinear, g + float2(cos(a), sin(a) * 1.78) * 0.045, 0).rgb); // dimmest tap: only wide sources ghost (see GLShaders.inl)
+        }
+        s /= 6.0;
         ghosts += max(s - 1.5, 0.0) * w * (k == 1 ? float3(0.5, 0.7, 1.0) : float3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;
@@ -3546,11 +3865,35 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
     float t = gMeshRot2.x;
+    float3 fxD = gScreenFx.xyz; // fringe, flash, backdrop
     float3 c;
-    if (any(fxA != 0.0) || any(fxB != 0.0) || fxC.w > 0.0) {
+    if (any(fxA != 0.0) || any(fxB != 0.0) || fxC.w > 0.0 || any(fxD != 0.0)) {
         float2 uv = i.uv + fxA.z * 0.012 * float2(sin(t * 0.9 + i.uv.y * 6.0), cos(t * 0.7 + i.uv.x * 5.0));
         float2 px = gInvScreenSize;
         c = sceneAt(uv);
+        // Backdrop: a heavy blur behind a menu (two rings of taps, about 20 px at 1080p).
+        if (fxD.z > 0.0) {
+            float r = fxD.z * 20.0 / (gInvScreenSize.y * 1080.0);
+            float3 sum = c;
+            [unroll] for (int k = 0; k < 12; ++k) {
+                float a = k * 0.5235988;
+                float2 o = float2(cos(a), sin(a)) * px;
+                sum += sceneAt(uv + o * r) + sceneAt(uv + float2(-o.y, o.x) * r * 0.5);
+            }
+            c = sum / 25.0;
+        }
+        // Fringe: red and blue pulled apart and the picture smeared out from the centre.
+        if (fxD.x > 0.0) {
+            float2 dir = uv - 0.5;
+            float3 sum = 0.0;
+            [unroll] for (int k = 0; k < 6; ++k) {
+                float s = 1.0 - fxD.x * 0.045 * k / 5.0;
+                float2 u2 = 0.5 + dir * s;
+                float2 ca = dir * fxD.x * 0.018;
+                sum += float3(sceneAt(u2 - ca).r, sceneAt(u2).g, sceneAt(u2 + ca).b);
+            }
+            c = lerp(c, sum / 6.0, min(fxD.x * 2.0, 1.0));
+        }
         if (fxA.x > 0.0) {
             // Three rings of taps, 6 px wide per unit at 1080p (~3.3 = the 20 px behind the vehicle menu).
             float r = fxA.x * 6.0 * (1.0 / gInvScreenSize.y) / 1080.0;
@@ -3605,7 +3948,7 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;
     c = toneMapAndGrade(c);
-    if (fxA.w > 0.0 || any(fxB != 0.0) || fxC.w > 0.0) {
+    if (fxA.w > 0.0 || any(fxB != 0.0) || fxC.w > 0.0 || fxD.y > 0.0) {
         float edge = smoothstep(0.12, 0.55, length(d * float2(1.3, 1.0)));
         c = lerp(c, c * fxC.rgb, fxC.w);
         float l = luminance(c);
@@ -3618,6 +3961,8 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         c *= 1.0 - fxA.w * edge * 0.85;
         float beat = pow(max(sin(t * 7.5), 0.0), 8.0) + 0.6 * pow(max(sin(t * 7.5 - 0.9), 0.0), 8.0);
         c = lerp(c, float3(0.45, 0.0, 0.02), fxB.z * edge * (0.35 + 0.45 * beat));
+        // Flash: blown out toward a pale cyan-white (screen blend), stronger in the middle.
+        c = 1.0 - (1.0 - c) * (1.0 - fxD.y * float3(0.7, 0.97, 1.0) * (1.0 - 0.35 * edge));
         c *= 1.0 - fxB.w;
         c = saturate(c);
     }
@@ -3781,7 +4126,9 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     float motion = length((prevUv - i.uv) * gScreenSize);
     float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
     float3 result = lerp(taaSquash(current), taaRgb(history), keep);
-    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    // Give back only detail the history agrees with: per-frame noise (bounce rays) would stay as grain.
+    float agree = 1.0 - smoothstep(0.015, 0.06, length(taaSquash(current) - taaRgb(history)));
+    result = clamp(result + 0.25 * agree * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
     return float4(taaUnsquash(result), 1.0);
 }
 

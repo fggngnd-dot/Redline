@@ -4,17 +4,87 @@
 #include <glm/gtc/packing.hpp>
 #include <algorithm>
 #include <cmath>
+#include "redline/Parallel.h"
+#include <mutex>
+#include <shared_mutex>
 #include <stdexcept>
+#include <atomic>
+#include <unordered_set>
+#include "redline/Log.h"
 
 namespace redline {
 
 namespace {
 MeshUploader* g_uploader = nullptr;
+// Worker threads call prepare() under a shared lock; changing the uploader
+// takes it exclusively, so it waits for them.
+std::shared_mutex& uploaderLock()
+{
+    static std::shared_mutex m;
+    return m;
+}
 }
 
 UploadCounters g_uploads; // main thread only, like every Mesh
 
-void setMeshUploader(MeshUploader* uploader) { g_uploader = uploader; }
+namespace {
+std::mutex& liveLock()
+{
+    static std::mutex m;
+    return m;
+}
+std::unordered_set<const Mesh*>& liveMeshes()
+{
+    static std::unordered_set<const Mesh*> s;
+    return s;
+}
+std::atomic<uint64_t> g_drawnAfterFree{0};
+void addLive(const Mesh* m)
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    liveMeshes().insert(m);
+}
+} // namespace
+
+bool meshAlive(const Mesh* mesh)
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    return liveMeshes().count(mesh) != 0;
+}
+
+uint64_t meshesDrawnAfterFree() { return g_drawnAfterFree.load(); }
+
+void noteMeshDrawnAfterFree()
+{
+    if (g_drawnAfterFree.fetch_add(1) == 0)
+        log::error("A mesh was drawn after it had been destroyed (a pointer kept past its life): the draw was skipped. "
+                   "Report this with redline.log.");
+}
+
+void setMeshUploader(MeshUploader* uploader)
+{
+    std::unique_lock lock(uploaderLock());
+    g_uploader = uploader;
+}
+
+std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
+{
+    if (data.indices.empty())
+        return nullptr;
+    std::shared_lock lock(uploaderLock());
+    return g_uploader ? g_uploader->prepare(data) : nullptr;
+}
+
+void flushMeshUploads()
+{
+    if (g_uploader)
+        g_uploader->flushPrepared();
+}
+
+void packVerticesParallel(const Vertex* in, size_t count, GpuVertex* out)
+{
+    parallelFor(count, 4096, [&](size_t begin, size_t end, size_t) { packVertices(in + begin, end - begin, out + begin); });
+}
 
 UploadCounters takeUploadCounters()
 {
@@ -63,6 +133,7 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
+    addLive(this);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -72,6 +143,24 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
     }
 }
 
+Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
+    : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
+      m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
+      m_clusters(!m_skinned ? data.clusters : ClusterSet{})
+{
+    addLive(this);
+    if (!g_uploader)
+        throw std::logic_error("Create the renderer before making meshes");
+    if (data.indices.empty())
+        return;
+    if (prepared)
+        m_gpu = g_uploader->finish(std::move(prepared));
+    if (!m_gpu)
+        m_gpu = g_uploader->upload(data, MeshUsage::Static);
+    ++g_uploads.meshes;
+    g_uploads.bytes += data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
+}
+
 void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds)
 {
     if (m_gpu && vertices.size() == m_vertexCount)
@@ -79,6 +168,10 @@ void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bou
     m_bounds = bounds;
 }
 
-Mesh::~Mesh() = default;
+Mesh::~Mesh()
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    liveMeshes().erase(this);
+}
 
 } // namespace redline

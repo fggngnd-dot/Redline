@@ -763,6 +763,27 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
         // (The builders were tidied away; anyone else still out just walks off.)
         a->hold = false;
     }
+    // A truck with moving parts of its own (vvslov's handed-over models): its body, drum, crane follow the crew.
+    if (a && a->car && c.bring == construction::Haul) {
+        a->car->jobs["hoist"] = c.tip;
+        a->car->jobs["fill"] = c.loaded ? (c.marked || c.tip > 0.7f ? 0.0f : 1.0f)
+                                        : std::min(1.0f, float(c.loads) / float(kTruckLoads));
+    } else if (a && a->car && c.bring == construction::Pour) {
+        const bool pouring = c.chute > 0.9f && !c.marked;
+        a->car->jobs["chute"] = c.chute;
+        a->car->jobs["drum_rpm"] = pouring ? -12.0f : 3.0f;
+        if (c.marked)
+            a->car->jobs["fill"] = 0.0f;
+    } else if (a && a->car && c.bring == construction::Lift) {
+        // (The crew's slew is truck-local radians from the nose; the turret's 0 is the boom resting back
+        // over the deck, turning the other way.)
+        float slew = -(c.slew - 3.14159265f) / 6.2831853f;
+        slew -= std::round(slew);
+        a->car->jobs["outriggers"] = c.outriggers > 0.5f ? 1.0f : 0.0f;
+        a->car->jobs["boom"] = std::clamp(c.rise * 54.4f / 76.0f, 0.0f, 1.0f);
+        a->car->jobs["slew"] = slew;
+        a->car->jobs["reach"] = std::clamp((c.rise - 0.3f) / 0.7f, 0.0f, 1.0f) * 0.6f;
+    }
 }
 
 void CityServices::stepExcavators(const World& w, TrafficSystem& traffic, float dt)

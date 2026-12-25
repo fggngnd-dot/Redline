@@ -57,6 +57,14 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A city building as its facade draws it, for its real interior
+// (interiors/): its size, floors and where every window is. False if the
+// lot's building isn't one the interiors can fit (a glass tower, a shop,
+// a house, a yard, or a lot with no street side). `facing`: its front.
+namespace buildings { struct BuildingInfo; }
+namespace interiors { struct Shell; }
+bool interiorShell(const BlockPlan& block, const Lot& lot, float baseY, const buildings::BuildingInfo& info,
+                   interiors::Shell& shell, int& facing);
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights
@@ -140,5 +148,16 @@ void setLotRemoved(uint64_t lotSeed, bool removed);
 bool lotRemoved(uint64_t lotSeed);
 bool anyLotsRemoved();
 void clearRemovedLots();
+
+// A street, park or lakefront tree the city bakes into its chunks (storm
+// damage reads these to blow them down: weather/StormDamage).
+struct StreetTreeSite {
+    glm::vec3 base{0.0f};  // where the trunk meets the ground
+    uint64_t seed = 0;     // broadleafTree's seed: the same tree, built again lying down
+    float size = 1.0f;     // broadleafTree's size
+    uint64_t key = 0;      // treeKey(base)
+};
+// The near-detail street trees of block (bx, bz), exactly as its chunk builds them.
+void streetTreesForBlock(const World& world, int bx, int bz, std::vector<StreetTreeSite>& out);
 
 } // namespace sandbox

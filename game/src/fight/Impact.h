@@ -57,6 +57,20 @@ struct FightBody {
     float foldIn = -1.0f;     // seconds until a liver shot folds them (-1: not coming)
     int knockdowns = 0;       // this fight
     float lastHit = -100.0f;  // time of the last clean blow taken
+    // Damage that outlasts the fight (heals over game hours and days: heal()).
+    float swelling[2] = {0, 0}; // round each eye (0 left, 1 right): shut past 1
+    float cut[2] = {0, 0};      // a split over each eye: 1 fresh, heals to 0 over about a day
+    float bleed[2] = {0, 0};    // seconds of blood still running into that eye
+    float nose = 0.0f;          // broken past 1 (weeks): bleeds, breathing through the mouth
+    float ribs = 0.0f;          // cracked past 1 (weeks): body shots hurt far more, breath goes
+    // 0..1 how well they see out of that side (a shut eye or blood in it).
+    float sight(int side) const;
+    // Treated at the hospital: the swelling down until both eyes open, cuts closed, no bleeding.
+    void treatFace();
+    // 0..1 how well they breathe (a broken nose, cracked ribs): stamina comes back slower.
+    float breathing() const;
+    bool noseBroken() const { return nose >= 1.0f; }
+    bool ribsCracked() const { return ribs >= 1.0f; }
 
     // The guard's height and how much of a blow it soaks given arm damage, 0..1.
     float guardQuality() const;
@@ -108,6 +122,7 @@ struct Landing {
     float blocked = 0.0f;     // 0 clean .. 1 fully blocked (the guard soaked it)
     int blockingArm = 0;      // which forearm took it
     bool checked = false;     // a leg kick met a raised shin
+    int side = 0;             // head shots: which side of their face (0 left, 1 right)
 };
 
 struct BlowResult {
@@ -119,7 +134,16 @@ struct BlowResult {
     float rockedFor = 0.0f;   // seconds
     float staminaLoss = 0.0f;
     float balanceLoss = 0.0f;
+    // Lasting damage this blow did.
+    bool cutOpened = false;   // a fresh split over the eye
+    bool cutReopened = false; // an old one opened again
+    bool noseBroke = false;
+    bool ribsCracked = false;
+    bool eyeShut = false;     // swelled shut with this one
 };
+// Which side of the face a strike lands on: lead hands and feet land on the other
+// person's right (for two orthodox fighters), rear ones on the left; southpaws mirror it.
+int faceSide(MoveId move, bool attackerSouthpaw);
 
 // Applies a landed (or blocked) blow to `b`. `now` is the fight clock.
 BlowResult takeBlow(FightBody& b, const StrikeIn& in, const StrikeForce& f, const Landing& at, float now);

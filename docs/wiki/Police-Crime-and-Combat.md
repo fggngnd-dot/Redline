@@ -35,6 +35,14 @@
   the phone to 911 glows yellow, and an arrow points to whoever just hurt you (red for gunfire, yellow
   for fists, bats and bites). See `game/src/hud/Hud.h`.
 
+### The police in old Shy Town
+
+In the crime game's past (the hidden time car) the police answer by year (`services/Services.h`):
+before 1881 there were no patrol wagons, so a call brings two patrolmen running in on foot from about
+85 m away (`ServiceUnit::onFoot`), and there are no roadblocks or traffic stops. Dogs and the helicopter
+come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked in
+`tests/TimeTravelChecks.cpp` (the beat police check).
+
 ## Combat
 
 - **Weapons** (`combat/`): pistols, SMGs, rifles, shotguns, melee, thrown explosives, built in code at
@@ -42,13 +50,15 @@
   they do to the street, props, cars (holes, glass, tyres, fuel tanks) and people.
 - **Hand-to-hand** (`fight/`): martial-art styles with combos, kicks, knees, elbows, throws, clinches
   and the ground game; blows measured against real impact data decide what they do to the head, the
-  liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off.
+  liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off. An eye
+  swollen shut (or full of blood) shades that side of the screen with a soft fade until it heals,
+  about half a game day; the hospital treats it at once.
 - **Wounds** (`damage/`): where a person is hurt and how badly, bleeding, limping, crawling, bleeding
   out; ambulances can save them. **Gore** (`gore/`) is adjustable: off, reduced or full.
 - **Stealth** (`stealth/`): everyone with eyes has a detection meter that fills while they can see
   you doing something worth noticing; sneak, hide, take down from behind, avoid cameras, cut the power
   to a district.
-- **Wasted** holds on the aftermath, then the hospital and a bill.
+- **Wasted** holds on the aftermath, then the hospital (wounds stitched, face iced) and a bill.
 
 Checks: `RedlineServicesChecks`, `RedlinePursuitChecks`, `RedlineTrafficStopChecks`,
 `RedlineFightChecks`, `RedlineGoreChecks`, `RedlineStealthChecks`, `RedlineInvestigationChecks`.

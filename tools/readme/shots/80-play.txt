@@ -3,6 +3,8 @@ map-city | The full map over Shy Town | --map-at 4
 map-3d | The pause map in 3D: every building rises at its real height | --map-at 4 --map-3d --map-reveal --map-view 986 -531 1.6 --map-yaw 0.6
 map-night | The pause map's Night colours: Shy Town's towers with their windows lit | --map-at 4 --map-3d --map-reveal --map-theme night --map-view 986 -531 1.6 --map-yaw 0.6
 menu-main | The main menu over Shy Town at dusk | --menu main
+title-montage-mountains | The title montage cuts 14 km across Kaskaw at a time: Shy Town from the Ironback Mountains, loaded before the cut by its streaming request list | --menu title --title-at 77
+title-montage-town | The title montage out in the county: Deadbolt from the air, one straight cut from the next town | --menu title --title-at 61
 police-station | The 1st District police station | --place 5 --hour 12.5
 phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread --hour 12.5
 gear-wheel | Teo's equipment: binoculars, flashlight, masks, break-in tools and more | --gear-wheel 2 --gear-at 1 --hour 12.5

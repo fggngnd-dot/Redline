@@ -24,6 +24,10 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    include/redline/StreamRequests.h
+    include/redline/Parallel.h
+    include/redline/VideoMemoryBudget.h
+    include/redline/RangeAllocator.h
     src/Clouds.cpp
     src/Clusters.cpp
     src/Neon.cpp
@@ -48,6 +52,10 @@ add_library(RedlineEngine STATIC
     src/Textures.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
+    src/StreamRequests.cpp
+    src/Parallel.cpp
+    src/VideoMemoryBudget.cpp
+    src/ProcessMemory.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls
     include/redline/physics/CharacterController.h
     include/redline/physics/Coupling.h
@@ -104,6 +112,8 @@ if(WIN32 AND REDLINE_D3D12)
         src/d3d12/D3D12Renderer.cpp
         src/d3d12/D3D12Renderer.h
         src/d3d12/D3D12Shaders.inl
+        src/d3d12/GpuMemory.cpp
+        src/d3d12/GpuMemory.h
         src/d3d12/D3D12CloudShaders.inl
     )
     target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
@@ -115,6 +125,14 @@ if(WIN32 AND REDLINE_D3D12)
         target_sources(RedlineEngine PRIVATE src/d3d12/DxcCompiler.cpp src/d3d12/DxcCompiler.h)
         target_include_directories(RedlineEngine PRIVATE ${REDLINE_DXC_INCLUDE})
         target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_DXC)
+    endif()
+    # DirectStorage (texture cache straight into video memory, GDeflate on the GPU):
+    # fetched from NuGet (see cmake/DirectStorage.cmake), loaded at run time.
+    include(${CMAKE_SOURCE_DIR}/cmake/DirectStorage.cmake)
+    target_sources(RedlineEngine PRIVATE src/d3d12/DirectStorage.cpp src/d3d12/DirectStorage.h)
+    if(REDLINE_DIRECTSTORAGE_FOUND)
+        target_include_directories(RedlineEngine PRIVATE ${REDLINE_DIRECTSTORAGE_INCLUDE})
+        target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_DIRECTSTORAGE)
     endif()
     # DLSS: NVIDIA Streamline fetched from NVIDIA's GitHub (see cmake/Streamline.cmake).
     # Streamline.cpp always builds; without the SDK it says DLSS isn't available.

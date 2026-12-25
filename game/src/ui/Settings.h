@@ -27,6 +27,7 @@ struct GameSettings {
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
     int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
+    int clouds = 1;               // 0 low, 1 medium, 2 high: volumetric cloud quality (march steps 48 / 72 / 110, extra scraps on high)
     bool ambientOcclusion = true;
     bool reflections = true;
     float reflectionStrength = 1.0f; // 0.25 .. 1.5: how strongly glass, water, paint and wet streets mirror (1 = true to life)
@@ -58,7 +59,7 @@ struct GameSettings {
     bool monoAudio = false;
     float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
-    bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
+    bool scoreInPlay = false;  // (unused: no score plays in the game since the 12-24 playtest; kept so old settings files load)
     bool scoreOverRadio = false; // the score keeps playing (quieter) over a car radio that's on
     bool exploreMusic = false; // pieces of score while just walking or driving round (off: the city, the radio, headphones)
 

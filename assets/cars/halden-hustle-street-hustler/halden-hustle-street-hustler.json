@@ -1,0 +1,190 @@
+{
+ "id": "hustle-street",
+ "name": "Hustle Street Hustler",
+ "maker": "Halden",
+ "year": 1976,
+ "slug": "halden-hustle-street-hustler",
+ "length": 4.86,
+ "width": 1.84,
+ "height": 1.37,
+ "wheelbase": 2.82,
+ "frontOverhang": 0.92,
+ "frontTrack": 1.56,
+ "rearTrack": 1.44,
+ "wheelRadius": 0.325,
+ "rearWheelRadius": 0.385,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.17,
+ "rearTyreWidth": 0.33,
+ "clearance": 0.15,
+ "box": [
+  [
+   -0.9675,
+   0.042,
+   -2.958
+  ],
+  [
+   0.9675,
+   1.37,
+   2.4051
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.45,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.37,
+  0.86,
+  0.16
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.8726010131835937,
+    0.6,
+    0.6100000000000001
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.9053820071885336,
+    0.81
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.908859649122807,
+    -1.5699999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    0.86,
+    0.16
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5231775763069804,
+   1.2900000000000003
+  ],
+  "exhaust": [
+   0.0,
+   0.25,
+   0.9600000000000002
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.33000000000000007,
+    2.2411727905273438
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.33000000000000007,
+    2.2411727905273438
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.78,
+    0.16999999999999998,
+    0.9650000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.78,
+    0.16999999999999998,
+    0.9650000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.78,
+    0.16999999999999998,
+    -0.7049999999999996
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.78,
+    0.16999999999999998,
+    -0.7049999999999996
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 357607,
+   "glass": 26512,
+   "engine": 12974,
+   "exhaust": 4176,
+   "door_left": 31410,
+   "door_right": 31410,
+   "glass_door_left": 6680,
+   "glass_door_right": 6680,
+   "hood": 42800,
+   "trunk": 38254,
+   "steering": 3182,
+   "wheel_front": 36972,
+   "wheel_rear": 28314,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57959,
+   "glass": 14984,
+   "far": 10129,
+   "wheel_front": 5162,
+   "wheel_front_far": 696,
+   "wheel_rear": 3562,
+   "wheel_rear_far": 696,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 704993,
+ "movingParts": 17
+}

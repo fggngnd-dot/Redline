@@ -23,14 +23,26 @@ hardware drum machines count as real.
 - **Engines** are played from short grains of real engines recorded at known revs and load,
   crossfaded and retuned to the exact rpm, with each car's own idle underneath. The nearest cars in
   traffic each play their own model's sound.
+  Sounds, each from one real car through idle, pulling and coasting where recordings allow: inline four
+  (a Mercedes 190E on a dyno), V6 (a Honda 3.2 V6 driven hard and coasting), flat six (a Porsche), inline
+  six (a Toyota straight six's idle, revs from the Honda V6 until a recording of a straight six driving is
+  found), V8 (a Chrysler idle, and a hot-rod Studebaker V8 EQ'd to it for everything off idle), V10 (an
+  Audi R8), V12 (an Aston Martin DB9; also used for the W16 and flat twelves), big-rig diesel (a Mack) and
+  electric. `tools/sounds/build_sounds.py` reads each recording's revs by following its firing line, plays
+  sweeps back as steady notes, and EQs every layer toward the engine's own idle so the tone holds from
+  idle to the red line and back down. The grains play on from one another instead of starting at random,
+  so they don't beat. Big engines get weight on top of the
+  recording (a `body` line in `assets/sounds/engines/<name>.txt`: low boost, softened top, a little
+  saturation, and how loud they stay at idle), so a V8 or a diesel rumbles instead of buzzing.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone
   near you, animals that call as far as they carry outdoors, weather (rain by surface, on the car roof,
   at the window, thunder late by distance).
-- **The score** (`game/src/music/`): a music director picks the cue and intensity from what is
-  happening (sneaking, a fight, a chase, heat). There is **no ambient background music** in normal
-  free roam on purpose.
+- **The score** (`game/src/music/`): a music director that can pick a cue and intensity from what is
+  happening (sneaking, a fight, a chase, heat). It is **switched off in play** (vvslov, 12-24 playtest):
+  no background music at all, in free roam, chases or fights. Music comes only from car radios, places
+  in the world that play it, and the title song.
 - **Radio stations** (`game/src/radio/`): every station keeps its own clock running whether you listen or not, in
   your car, in shops and in passing traffic. Songs are in `assets/sounds/stations`, with their licences. The time
   travel game has its own dial for each year ([[The-World]]).

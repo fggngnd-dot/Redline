@@ -184,7 +184,7 @@ void Stealth::placeAround(const World& world, const glm::vec3& player, redline::
 {
     // Security cameras: once (they're few). Outside each hand-built place
     // (the bank gets two), and one on each substation's control house.
-    if (!m_camerasPlaced && world.springfield() && world.settings().year != 0 && world.settings().year < 1980)
+    if (!m_camerasPlaced && world.settings().year != 0 && world.settings().year < 1980)
         m_camerasPlaced = true; // nobody was filming the street yet
     if (!m_camerasPlaced) {
         m_camerasPlaced = true;
@@ -234,7 +234,7 @@ void Stealth::placeAround(const World& world, const glm::vec3& player, redline::
         m_placedAround = player;
         std::vector<Dumpster> wanted;
         const int cbx = world.blockX(player.x), cbz = world.blockZ(player.z);
-        const bool hadDumpsters = !world.springfield() || springfield::streetPropInYear(StreetPropKind::Dumpster, world.settings().year);
+        const bool hadDumpsters = springfield::streetPropInYear(StreetPropKind::Dumpster, world.settings().year);
         const float sw = world.settings().sidewalkWidth, k = world.settings().kerbHeight;
         for (int bz = cbz - 2; bz <= cbz + 2; ++bz)
             for (int bx = cbx - 2; bx <= cbx + 2; ++bx) {
