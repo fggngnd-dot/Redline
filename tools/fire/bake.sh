@@ -6,6 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 name=$1; work=$2; out=$3; shift 3
 for try in 1 2 3 4 5 6; do
   rm -rf "$work/$name"
+  mkdir -p "$work/$name/tmp"
+  export TMPDIR="$work/$name/tmp" # Blender's default fluid cache folder (see bake_fire.py)
   ${MANTA_SHIM:+env LD_PRELOAD=$MANTA_SHIM} blender -b --factory-startup --python "$here/bake_fire.py" -- "$name" "$work/$name" "$@" 2>&1 | grep "\[fire\]" && \
     ls "$work/$name/cache/data/density_"* > /dev/null 2>&1 && break
   echo "bake failed, retrying ($try)"

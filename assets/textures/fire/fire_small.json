@@ -1,0 +1,10 @@
+{
+ "name": "small",
+ "frames": 32,
+ "cols": 8,
+ "rows": 4,
+ "motion_range": 0.08,
+ "peak": 2.892728805541992,
+ "loop_start": 45,
+ "crop": 0.8
+}

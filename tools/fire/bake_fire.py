@@ -16,14 +16,14 @@ SIMS = {
                    burn=0.22, smoke=2.6, vort=0.32, flame_vort=0.9, warm=70),
     # Licks out of a window or a wheel arch: a slot-shaped source, a tall
     # tongue that sways and tears at its tip.
-    'licks': dict(width=1.5, res=136, emitter=('box', (0.9, 0.22, 0.08), 0.14), fuel=1.0, temp=1.4,
-                  burn=0.72, smoke=1.1, vort=0.38, flame_vort=1.2, warm=56),
+    'licks': dict(width=1.5, res=136, emitter=('box', (0.7, 0.22, 0.08), 0.14), fuel=2.6, temp=2.3,
+                  burn=0.24, smoke=1.1, vort=0.38, flame_vort=1.2, warm=56),
     # Small flames on the ground or round a melting tyre.
-    'small': dict(width=0.9, res=104, emitter=('disc', 0.26, 0.06), fuel=0.8, temp=1.1,
-                  burn=0.85, smoke=0.8, vort=0.3, flame_vort=1.0, warm=44),
+    'small': dict(width=0.9, res=104, emitter=('box', (0.42, 0.34, 0.07), 0.08), fuel=2.0, temp=1.9,
+                  burn=0.34, smoke=0.8, vort=0.3, flame_vort=1.0, warm=44),
     # Wisps torn off the top: a source that pulses, so flames break away.
-    'wisps': dict(width=1.3, res=120, emitter=('box', (0.55, 0.4, 0.1), 0.12), fuel=1.1, temp=1.3,
-                  burn=0.8, smoke=1.0, vort=0.45, flame_vort=1.4, warm=56, pulse=(9, 6)),
+    'wisps': dict(width=1.3, res=120, emitter=('box', (0.55, 0.4, 0.1), 0.12), fuel=2.6, temp=2.2,
+                  burn=0.28, smoke=1.0, vort=0.45, flame_vort=1.4, warm=56, pulse=(9, 6)),
 }
 LOOP = 32   # frames in the loop
 FADE = 12   # frames crossfaded at its end (render_flipbook.py)
@@ -68,6 +68,11 @@ d.dissolve_speed = 24 if name != 'engine' else 40  # frames: the soot thins fast
 d.use_noise = False  # (Blender 4.0's noise pass wrote empty grids here; the base grids are rendered with a light blur instead)
 d.noise_scale = 2
 d.noise_strength = 1.4
+# Changing a domain setting frees its cache, and the default folder of an unsaved
+# file is the temp folder itself: bake.sh points TMPDIR at a scratch folder of
+# its own (once, run without it, this emptied all of /tmp). Set the real
+# folder only after the settings (set first, the bake fails).
+assert os.environ.get('TMPDIR', '/tmp').rstrip('/') != '/tmp', 'run through bake.sh (TMPDIR)'
 d.cache_directory = os.path.join(out, 'cache')
 for sub in ('config', 'data', 'noise'):
     os.makedirs(os.path.join(d.cache_directory, sub), exist_ok=True)  # (the bake fails on a first run otherwise)
@@ -138,6 +143,12 @@ for fc in (f.id_data.animation_data.action.fcurves if f.id_data.animation_data e
 bpy.context.view_layer.objects.active = dom
 with bpy.context.temp_override(object=dom, active_object=dom):
     print('[fire] baking', name, flush=True)
+    for _ in range(3):  # the first evaluation of a fresh domain sometimes trips over a grid not made yet
+        try:
+            bpy.context.view_layer.update()
+            break
+        except SystemError as e:
+            print('[fire] (evaluating again:', e, ')', flush=True)
     bpy.ops.fluid.bake_data()
 
 print('[fire] baked', name, 'frames', first, last, 'loop starts at', S['warm'], flush=True)

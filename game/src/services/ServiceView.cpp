@@ -548,8 +548,8 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                              glm::vec3(0.0f), 0.9f, bright);
                         card(fx::FireSim::Small, src.at + f.rotation * glm::vec3(-0.6f, -0.1f, -0.15f), 0.75f + 0.5f * burn, ph + 21.1f, true,
                              glm::vec3(0.0f), 0.9f, bright);
-                        card(fx::FireSim::Wisps, src.at + glm::vec3(0.0f, 1.3f * s, 0.0f), 0.8f * s + 0.3f, ph + 9.9f, false, glm::vec3(0.0f),
-                             0.75f, bright * 0.9f);
+                        card(fx::FireSim::Wisps, src.at + f.rotation * glm::vec3(0.2f, 0.15f, 0.55f), 0.9f * s + 0.3f, ph + 9.9f, false,
+                             glm::vec3(0.0f), 0.8f, bright * 0.9f);
                         // Heat shimmer: the air over the fire wobbles what is behind it (params.y < 0).
                         {
                             glm::vec3 toCam = viewPos - src.at;
@@ -568,7 +568,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                         card(low ? fx::FireSim::Small : fx::FireSim::Licks, src.at, (low ? 1.1f : 0.9f) * (0.45f + 0.55f * sz), ph,
                              (sidx & 1) != 0, side * 0.3f, 0.9f, bright * (0.85f + 0.15f * sz));
                         if (sz > 0.6f && !low)
-                            card(fx::FireSim::Wisps, src.at + side * 0.25f + glm::vec3(0.0f, 0.9f * sz, 0.0f), 0.7f * sz, ph + 17.0f,
+                            card(fx::FireSim::Wisps, src.at + side * 0.15f, 0.7f * sz, ph + 17.0f,
                                  (sidx & 1) == 0, side * 0.35f, 0.7f, bright * 0.85f);
                     }
                 }
