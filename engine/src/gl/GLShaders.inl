@@ -3151,13 +3151,13 @@ void main()
         // the camera moves), rising faster than it spreads, in three octaves so a
         // tongue breaks into curling fingers and torn-off wisps at its edges.
         vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
         float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3171,11 +3171,18 @@ void main()
             vec3 sq = P * 0.9 - vec3(0.15, 0.55, 0.1) * uTime;
             float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
             float body = nv * nv * (3.0 - 2.0 * nv);
-            float dens = clamp(body * (0.6 + 1.0 * billow) - 0.12, 0.0, 1.0);
+            float dens = clamp(body * (0.45 + 1.4 * billow) - 0.1, 0.0, 1.0);
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * dens;
             float up = N.y * 0.5 + 0.5;
-            color *= mix(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
-            color += vec3(1.0, 0.38, 0.09) * max(vDrawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+            // Lit as soot, not as a surface: no sheen or sky reflection (that turned
+            // black smoke pale grey in sunlight), the sun wrapped round it, the sky
+            // from above, and the albedo kept so black smoke stays black.
+            vec3 smokeLit = indoors ? roomLight * 1.4
+                                    : uSunColor * uSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(dot(N, normalize(uSunDir)), 0.0)) * (0.55 + 0.45 * up)
+                                      + uSkyZenith * uAmbientIntensity * 0.6 * (0.45 + 0.55 * up);
+            color = albedo * smokeLit * (1.35 - 0.75 * billow * body); // the thick knots darker, thin edges catch the light
+            ambientPart = vec3(0.0);
+            color += vec3(1.0, 0.38, 0.09) * 0.3 * max(vDrawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
         } else if (vDrawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
