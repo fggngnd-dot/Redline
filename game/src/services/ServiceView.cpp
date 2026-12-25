@@ -436,9 +436,9 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         if (lights && burn > 0.02f && fireLights < 4 && glm::length(f.position - viewPos) < 150.0f) {
             redline::LocalLight glow;
             glow.position = f.position + glm::vec3(0.0f, 1.2f, 0.0f);
-            glow.radius = 9.0f + 7.0f * burn;
+            glow.radius = 7.0f + 5.0f * burn;
             const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
-            glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (60.0f + 120.0f * burn) * flick;
+            glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (22.0f + 48.0f * burn) * flick; // (was 60-180: at night it floodlit the street and its haze hid the smoke)
             lights->push_back(glow);
             ++fireLights;
         }
@@ -464,9 +464,9 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 const float wdt = big ? 0.6f + 0.7f * burn : 0.25f + 0.25f * burn;
                 glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
                 m[1] += lean * h; // the tip trails downwind
-                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(big ? 0.85f : 0.75f, (big ? 0.45f : 0.3f) + 0.3f * burn, (big ? 3.0f : 2.2f) + 2.5f * burn)});
+                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(big ? 0.85f : 0.75f, (big ? 0.34f : 0.22f) + 0.2f * burn, (big ? 2.0f : 1.5f) + 1.5f * burn)});
                 if (big || i % 2 == 0)
-                    out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.95f, (big ? 4.5f : 3.2f) + 3.0f * burn)});
+                    out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.72f, (big ? 2.8f : 2.0f) + 1.5f * burn)});
             }
             // Embers: flecks lifted by the heat, swirling up and winking out.
             const int embers = int(8.0f + 22.0f * burn);
