@@ -1614,7 +1614,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         b.DestBlendAlpha = D3D12_BLEND_ONE;
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
+        // REDLINE_NO_GLASS_PASS=1: no glass pass (to find what takes WARP down in CI's skyscraper-collapse).
+        if (const char* g = std::getenv("REDLINE_NO_GLASS_PASS"); g && *g && *g != '0')
+            m_glassPso.Reset();
+        else if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
         // The composite pass comes later and works on what stands behind the glass: it takes the shaded part of the
         // ambient light back out and adds bounce light and reflections. Those must be filtered by the glass too, or
@@ -1631,7 +1634,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         w.SrcBlendAlpha = D3D12_BLEND_ZERO;
         w.DestBlendAlpha = D3D12_BLEND_SRC_ALPHA;
         w.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA; // (the normal stays)
-        if (FAILED(createPipeline(d, m_glassDimPso, "Glass dimming pipeline")))
+        if (!m_glassPso || FAILED(createPipeline(d, m_glassDimPso, "Glass dimming pipeline")))
             m_glassDimPso.Reset();
     }
     // Full-screen passes.
@@ -3392,6 +3395,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 mipBias = std::strtof(mb, nullptr);
         }
         fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), float(m_firstSpareLayer)};
+        static const bool noSpare = [] { const char* v = std::getenv("REDLINE_NO_SPARE_LAYERS"); return v && *v && *v != '0'; }();
+        if (noSpare) // (diagnosis: every layer read from the main arrays)
+            fc.upscale.w = 1.0e6f;
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
@@ -3407,7 +3413,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {
-        const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
+        // REDLINE_NO_ROOM_LIGHTS=1: no lit rooms in the shaders (diagnosis, as above).
+        static const bool noRooms = [] { const char* v = std::getenv("REDLINE_NO_ROOM_LIGHTS"); return v && *v && *v != '0'; }();
+        const size_t n = noRooms ? 0 : std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
         for (size_t v = 0; v < n; ++v) {
             fc.indoorMin[v] = glm::vec4(indoorVolumes[v].box.min - camPos, 0.0f);
             fc.indoorMax[v] = glm::vec4(indoorVolumes[v].box.max - camPos, 0.0f);
