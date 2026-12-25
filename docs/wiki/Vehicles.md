@@ -184,6 +184,36 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
 
+## Motorbikes
+
+vvslov's Round 1 bikes set: 19 two-wheelers (sport bikes, nakeds, a café racer, an electric, tourers,
+adventure bikes, a supermoto, two motocross bikes, cruisers and the Rondine 150 scooter), each modelled
+part by part. `tools/bikes/convert_bike.py SRC KEY --slug SLUG` turns a model into three files in
+`assets/vehicles/<slug>/`: `<slug>.near.bikepack` (the full bike up close), `<slug>.bikepack` (three lighter
+copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how each piece moves).
+`bikes/BikePackView.cpp` draws them: the bars and fork turn about the steering head, the fork slides on
+its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
+gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
+gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
+top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. Without the packs (a clone that can't reach
+Redline-Vehicles) the older drawn motorbikes stand in.
+
+## Quads, the trike and the side-by-side
+
+The Ironwake Triad trike, the Tarrock Bandit 350 and Bandit 700R sport quads, the Tarrock Packhorse 570
+utility quad and the Tarrock Sidewinder Turbo side-by-side are cars to the game (catalogue numbers
+165-169, `addSmallVehicles` in `NewSetCars.cpp`), converted by `tools/cars/newset/small.py`. They're
+ridden astride (`CarDesign::astride`): the rider's hands stay on the grips as the bars turn, feet on the
+pegs or footboards. The trike's one front wheel stands for the physics' front pair. Their wishbones,
+trailing arms and camber links swing with their own wheel, a sport quad's swingarm follows its solid rear
+axle, and the engines use the motorbikes' recordings. `RedlineDrivingChecks` judges them by their own
+class (`CarDesign::powersport`): 0-80 km/h, a top speed between a utility quad's and a touring trike's,
+a steady half-g bend without lifting a wheel. A quad rolls well before a car would, as real ones do.
+Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSettings::lateralLimitG`: the trike
+0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
+lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
+
 ## Boats
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See

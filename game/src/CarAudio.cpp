@@ -223,6 +223,23 @@ std::shared_ptr<const EngineTable> engineTable(EngineSound sound)
     return slot;
 }
 
+std::shared_ptr<const EngineTable> engineTable(const std::string& name)
+{
+    static std::mutex mutex;
+    static std::map<std::string, std::shared_ptr<const EngineTable>> cache;
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& slot = cache[name];
+    if (!slot)
+        slot = loadTable(name);
+    return slot;
+}
+
+// A model's own engine recordings where it names them (CarDesign::engineTable), else its kind's.
+static std::shared_ptr<const EngineTable> engineTableOf(const CarDesign& d)
+{
+    return d.engineTable.empty() ? engineTable(d.sound) : engineTable(d.engineTable);
+}
+
 // ---------------------------------------------------------------------------
 // Engine
 
@@ -369,6 +386,25 @@ private:
     double m_idlePos = 0.0, m_idleRate = 48000.0;
 };
 
+EnginePlayer::EnginePlayer(redline::audio::AudioDevice& device, const std::string& table, bool electric, float redlineRpm, uint32_t seed)
+    : m_device(device), m_voice(std::make_shared<EngineVoice>(engineTable(table), electric, seed))
+{
+    m_voice->redline = redlineRpm;
+    m_voice->volume = 0.0f;
+    m_device.add(m_voice);
+}
+
+EnginePlayer::~EnginePlayer() { m_device.remove(m_voice.get()); }
+
+void EnginePlayer::set(float rpm, float load, float volume, float pan, float cutoffHz)
+{
+    m_voice->rpm = rpm;
+    m_voice->load = load;
+    m_voice->volume = volume;
+    m_voice->pan = pan;
+    m_voice->cutoffHz = cutoffHz;
+}
+
 // ---------------------------------------------------------------------------
 
 CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_bank(SoundBank::shared())
@@ -492,7 +528,7 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
                 continue;
             const CarDesign& design = carCatalogue()[size_t(a->model) % carCatalogue().size()];
             v->agent = a->id;
-            v->engine = std::make_shared<EngineVoice>(engineTable(design.sound), design.sound == EngineSound::Electric,
+            v->engine = std::make_shared<EngineVoice>(engineTableOf(design), design.sound == EngineSound::Electric,
                                                       a->id * 7919u + 3u);
             v->engine->redline = design.physics.redlineRpm;
             v->road = std::make_shared<LoopVoice>(m_bank.get("cars/road"), Bus::Effects, float(a->id % 7));
@@ -745,7 +781,7 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         }
         if (car) {
             const CarDesign& d = carCatalogue()[size_t(car->model)];
-            m_engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, ++m_seed);
+            m_engine = std::make_shared<EngineVoice>(engineTableOf(d), d.sound == EngineSound::Electric, ++m_seed);
             m_engine->redline = d.physics.redlineRpm;
             m_device.add(m_engine);
             m_engineLevel = car->controls.engineRunning() ? 1.0f : 0.0f;
@@ -941,7 +977,7 @@ bool renderCarAudioDemo(const std::string& path)
     }
     for (const CarDesign* car : cars) {
         const CarDesign& d = *car;
-        auto engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, 11u);
+        auto engine = std::make_shared<EngineVoice>(engineTableOf(d), d.sound == EngineSound::Electric, 11u);
         engine->redline = d.physics.redlineRpm;
         engine->volume = 0.9f;
         mixer.add(engine);
