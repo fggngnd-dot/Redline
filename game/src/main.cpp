@@ -871,6 +871,7 @@ struct Options {
     float openDoors = -1.0f; // --open-doors F: the car show's doors this far open (0..1), lids shut
     bool newSetRow = false;  // --new-set: the same show, of vvslov's handed-over cars (NewSetCars.h)
     int showOnly = -1;       // --show-only N: the car show holds only catalogue model N, out in the open
+    std::string showSlug;    // --show-slug S: the same, for the model with that slug (numbers move with the time car)
     int showPaint = -1;      // --show-paint N: the car show's cars in paint pick N
     glm::vec3 showColour{-1.0f}; // --show-colour R G B (sRGB 0..1): the car show's cars in this paint
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
@@ -1370,6 +1371,8 @@ Options parseOptions(int argc, char** argv)
             o.showLights = true;
         } else if (!std::strcmp(argv[i], "--show-only") && i + 1 < argc) {
             o.showOnly = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--show-slug") && i + 1 < argc) {
+            o.showSlug = argv[++i];
         } else if (!std::strcmp(argv[i], "--show-colour") && i + 3 < argc) {
             o.showColour.r = std::strtof(argv[++i], nullptr);
             o.showColour.g = std::strtof(argv[++i], nullptr);
@@ -1484,7 +1487,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--map-reveal")) {
             o.mapReveal = true;
         } else if (!std::strcmp(argv[i], "--map-theme") && i + 1 < argc) {
-            o.mapTheme = int(std::strtol(argv[++i], nullptr, 10));
+            const char* t = argv[++i]; // 0..2, or day / pale / night
+            o.mapTheme = !std::strcmp(t, "day") ? 0 : !std::strcmp(t, "pale") ? 1 : !std::strcmp(t, "night") ? 2 : int(std::strtol(t, nullptr, 10));
         } else if (!std::strcmp(argv[i], "--map-tab") && i + 1 < argc) {
             o.mapTab = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--map-yaw") && i + 1 < argc) {
@@ -5823,21 +5827,25 @@ int run(int argc, char** argv, bool timeTravel)
             if (opt.drive < 0)
                 sim.cars().clear();
         }
+        int showOnly = opt.showOnly;
+        for (size_t m = 0; m < sandbox::carCatalogue().size() && !opt.showSlug.empty(); ++m)
+            if (sandbox::carCatalogue()[m].slug == opt.showSlug)
+                showOnly = int(m);
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
             // (One model asked for by number shows whatever it is: an old drawn truck too, for side-by-sides.)
-            if (opt.showOnly < 0 && (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
+            if (showOnly < 0 && (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
                 continue;
-            if (opt.showOnly >= 0 && int(m) != opt.showOnly)
+            if (showOnly >= 0 && int(m) != showOnly)
                 continue;
             if (opt.oneOffRow) {
                 // A car show: backed up to the kerb at an angle, noses to the street.
                 const float z = kerb - 1.7f;
                 const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
-                const float zAt = opt.showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
+                const float zAt = showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
                 const redline::physics::RayHit hitAt = sim.physics().castRay({x, 3.0f, zAt}, {x, -1.0f, zAt});
                 if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
-                                                         yaw + (opt.showOnly >= 0 ? 0.0f : 0.95f))) {
+                                                         yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
                     car->keep = true;
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
@@ -9508,6 +9516,16 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        // The vehicle showroom's boats, up on their cradles (on show only: there's no water in there).
+        for (const auto& b : vehicleShowroom.boatsOnShow()) {
+            if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f || size_t(b.model) >= boatMeshes.size())
+                continue;
+            const glm::quat rot = glm::angleAxis(b.yaw, glm::vec3(0, 1, 0));
+            const BoatMeshSet& m = boatMeshes[size_t(b.model)];
+            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
+            instances.push_back({m.hull.get(), glm::mat3_cast(rot), b.position, gelcoat});
+            instances.push_back({m.engine.get(), glm::mat3_cast(rot), b.position + rot * m.pivot, gelcoat});
+        }
         drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
         // cranks and level pedals; and the share-bike docks ---
@@ -9982,7 +10000,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (tt && c->id == tt->carId) {
                 // The time car's own model: its doors, wheels, steering wheel, reactor and hover gear are separate parts.
                 const float dist = glm::length(pos - viewPos);
-                if (tt->drawParts(*c, pos, rot, params, blend, dist, instances)) {
+                if (tt->drawParts(*c, pos, rot, params, blend, dist, instances, opt.oneOffOpen)) {
                     if (c->crash)
                         bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                     auto none = c->wheels; // (drawCar still lights its lamps)
@@ -10407,6 +10425,8 @@ int run(int argc, char** argv, bool timeTravel)
             for (const auto& d : occupants->duvets())
                 if (glm::length(d.position - viewPos) < 30.0f && !unseen(d.position))
                     instances.push_back({duvetMeshes[size_t(d.style)].get(), d.basis, d.position});
+        if (collection)
+            collectionView.drawBackLots(*world.world, *collection, sim, story, sim.player().feet(), instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.

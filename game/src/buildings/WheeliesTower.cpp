@@ -358,14 +358,16 @@ TowerLayout makeLayout(const World& world)
         const float y = slabY(40);
         addFitting(L, FurnitureId::SofaChesterfield, -14.5f, y, -7.0f, h);
         addFitting(L, FurnitureId::ArmChair, -14.5f, y, -3.0f, h);
-        addFitting(L, FurnitureId::CoffeeTable, -16.0f, y, -5.0f, 0.0f);
+        addFitting(L, FurnitureId::ModernCoffeeTable, -16.0f, y, -5.0f, 0.0f); // (a carved teal one stood here)
         for (int i = 0; i < 5; ++i) {
             const float z = -9.0f + float(i) * 4.5f;
             addFitting(L, FurnitureId::OfficeDesk, -31.0f, y, z, -h);
             addFitting(L, FurnitureId::DiningChair, -32.3f, y, z, h);
             addFitting(L, FurnitureId::DeskLamp, -30.7f, y + 0.76f, z - 0.5f, -h);
-            addFitting(L, FurnitureId::Bookshelf, -21.5f, y, z, h);
         }
+        // The firm's books along the blind north wall (they stood loose in a row mid-floor).
+        for (int i = 0; i < 4; ++i)
+            addFitting(L, FurnitureId::Bookshelf, -30.0f + float(i) * 1.42f, y, -10.9f, 0.0f); // clear of the fern at -24
         addFitting(L, FurnitureId::PlantFern, -24.0f, y, -10.0f, 0.0f);
     }
     // 70: Triple Witching Trading: rows of desks.
@@ -709,7 +711,7 @@ Finish floorFinish(int which)
     switch (which) {
     case 0: return {sf.marble, glm::vec3(0.62f, 0.6f, 0.58f)};    // grey stone
     case 1: return {sf.wood, glm::vec3(0.5f, 0.56f, 0.7f)};       // oak boards (the wood sheet is orange: tinted cool to read as oak)
-    case 2: return {sf.linoleum, glm::vec3(0.36f, 0.38f, 0.42f)}; // carpet tile grey-blue
+    case 2: return {-1, glm::vec3(0.3f, 0.32f, 0.36f)}; // carpet tile grey-blue (the linoleum sheet read brown)
     default: return {surfaces().concrete, glm::vec3(0.6f, 0.61f, 0.64f)}; // the Skydeck: worn grey concrete-look floor
     }
 }
@@ -924,8 +926,8 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
                             uint32_t(p.floor * 31 + side * 7 + t.x * 3 + t.y));
                 boxL(c, {mn.x, y, mn.y}, {mx.x, y + 0.1f, mx.y}, glm::vec3(0.05f, 0.05f, 0.055f), Material::Interior);
             } else {
-                c.mb.texture = sf.plaster;
-                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol, Material::Interior);
+                c.mb.texture = -1; // painted plaster (the plaster sheet read as a brown stain)
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol * 0.95f, Material::Interior);
                 c.mb.texture = -1;
             }
         }

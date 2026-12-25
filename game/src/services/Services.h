@@ -591,6 +591,8 @@ private:
 
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
+    int m_policeSuvModel = -1; // the Trailmaster Pursuit beside the patrol sedan (findDetectiveModel), or -1
+    int m_policeMarshalModel = -1; // the Redfield Marshal, the third car on today's beat (findDetectiveModel), or -1
     int m_ladderModel = -1;      // the aerial (CarDesign::aerialLadder), when the game has one
     bool m_sendLadder = false;   // (dispatch: the unit sent is the aerial)
     // A unit's vehicle with working parts of its own (tools/cars/newset/service.py): its job controls follow the crew.
