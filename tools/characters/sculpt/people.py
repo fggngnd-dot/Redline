@@ -58,6 +58,8 @@ FACE = dict(
     muzzle=[((0, -62, 94), (28, 22, 24), (0, 0, 2.8))],
     mouth_back=[((0, -61, 94), (30, 14, 30), (0, 0, -2.4)), ((21, -62, 87), (12, 12, 20), (-0.6, 0, -2.1))],                                  # both lips and the line between them, set back and wrapped round the teeth
     mouth_back_low=[((0, -73.5, 95), (22, 6.5, 16), (0, 0, -2.4))],                                                                            # the lower one a little more
+    mouth_area=[((0, -64, 93), (33, 22, 32), (0, 0, -2.4)), ((23, -65, 86), (15, 17, 22), (-0.4, 0, -1.4))],                                  # all of it, with the skin round the lips: as full as before, further back
+    chin_back=[((0, -99, 88), (32, 22, 34), (0, 0.8, -2.4)), ((25, -96, 72), (20, 20, 26), (-0.4, 0.5, -1.3))],                                 # the chin and the jaw beside it, together: no dent, no point
     ears_out=[((80, 0, -14), (13, 36, 26), (3.6, 0, 0))],
     ears_big=[((79, 26, -14), (13, 18, 24), (0.6, 3.2, 0)), ((79, -24, -14), (12, 14, 20), (0, -3.0, 0))],
     # what weight and years do
@@ -68,7 +70,7 @@ FACE = dict(
     bags=[((29, -14.5, 89), (11, 4.5, 10), (0, -0.5, 1.2))],
 )
 EYE = np.array([31.7, 0.0, 76.0])
-BOLD, SOFT = 1.45, ("corners", "cheek_bone", "fat", "jowl", "sag", "lean", "bags", "nose_out", "nose_long", "ears_out", "mouth_back", "mouth_back_low")      # bones differ more than the first drafts did, or half the street looks related; what vvslov calls heavy stays mild
+BOLD, SOFT = 1.45, ("corners", "cheek_bone", "fat", "jowl", "sag", "lean", "bags", "nose_out", "nose_long", "ears_out", "mouth_back", "mouth_back_low", "mouth_area", "chin_back")      # bones differ more than the first drafts did, or half the street looks related; what vvslov calls heavy stays mild
 
 
 def pushes(V, spec, seam=None):
@@ -327,4 +329,5 @@ EXTRAS = dict(wen=dict(glasses=("round", JET), bag=("backpack", OLIVE)), otis=di
               samuel=dict(hat=("fedora", CHAR)), emily=dict(hat=("beanie", WINE), bag=("backpack", TAN)), ravi=dict(glasses=("square", JET)), grace=dict(bag=("crossbody", JET)), keisha=dict(glasses=("cat", JET)))
 for n_, k_ in EXTRAS.items(): PEOPLE[n_]["extras"] = k_
 for n_, k_ in SHOES.items(): PEOPLE[n_]["wear"]["shoes"] = k_
-for n_, k_ in MOUTH.items(): PEOPLE[n_]["face"].update(mouth_back=k_[0], mouth_back_low=k_[1])
+AREA = dict(otis=(0.73, 0.44, 2.74), wen=(1.03, 0, 3.69), marcus=(0.73, 0.28, 2.64), rosa=(0.82, 0, 2.77), dale=(0, 1.15, 3.42), imani=(0.77, 0, 3.47), jamal=(0.8, 0.68, 3.33), lucia=(0.95, 0, 3.48), viktor=(0.65, 0, 2.5), amara=(0.88, 0, 3.73), walter=(0.48, 0.37, 1.95), irene=(0.82, 0, 2.54), diego=(0.77, 0.35, 2.77), carmen=(0.86, 0, 3.08), earl=(0.75, 0.34, 2.92), nadia=(0.91, 0, 3.38), kofi=(0.59, 0.47, 2.34), joan=(1.24, 0, 4.37), mike=(0.7, 0.12, 2.4), tasha=(0.67, 0, 2.49), isaiah=(0.91, 0.55, 3.49), mei=(0.95, 0, 3.86), omar=(1.1, 0.59, 4.03), grace=(0.71, 0, 3.25), harold=(0, 0.71, 2.26), denise=(1.26, 0, 4.47), andre=(0.55, 0.29, 2.3), aaliyah=(0.84, 0, 3.87), hector=(1.01, 0.53, 3.66), sofia=(0.68, 0, 2.4), kenji=(0.66, 1.07, 3.46), ruth=(0.87, 0, 2.98), terrell=(0.87, 0.5, 3.27), zoe=(0.65, 0, 2.72), frank=(0.18, 1.31, 2.35), lorraine=(0.75, 0, 3.41), samuel=(0.29, 1.17, 1.3), emily=(1.03, 0, 3.93), ravi=(0.75, 0.36, 2.72), keisha=(0.64, 0, 2.77))      # and then the whole mouth and the chin, from vvslov's notes: lips just ahead of the upright line where the nose met the lip, chin behind it (area, more of the lower lip, chin)
+for n_, k_ in MOUTH.items(): a_ = AREA.get(n_, (0, 0, 0)); PEOPLE[n_]["face"].update(mouth_back=k_[0], mouth_back_low=k_[1] + a_[1], mouth_area=a_[0], chin_back=a_[2])
