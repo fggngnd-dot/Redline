@@ -9509,6 +9509,16 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        // The vehicle showroom's boats, up on their cradles (on show only: there's no water in there).
+        for (const auto& b : vehicleShowroom.boatsOnShow()) {
+            if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f || size_t(b.model) >= boatMeshes.size())
+                continue;
+            const glm::quat rot = glm::angleAxis(b.yaw, glm::vec3(0, 1, 0));
+            const BoatMeshSet& m = boatMeshes[size_t(b.model)];
+            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
+            instances.push_back({m.hull.get(), glm::mat3_cast(rot), b.position, gelcoat});
+            instances.push_back({m.engine.get(), glm::mat3_cast(rot), b.position + rot * m.pivot, gelcoat});
+        }
         drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
         // cranks and level pedals; and the share-bike docks ---
