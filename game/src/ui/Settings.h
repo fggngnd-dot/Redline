@@ -59,7 +59,7 @@ struct GameSettings {
     bool monoAudio = false;
     float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
-    bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
+    bool scoreInPlay = false;  // (unused: no score plays in the game since the 12-24 playtest; kept so old settings files load)
     bool scoreOverRadio = false; // the score keeps playing (quieter) over a car radio that's on
     bool exploreMusic = false; // pieces of score while just walking or driving round (off: the city, the radio, headphones)
 
