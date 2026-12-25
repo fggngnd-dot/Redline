@@ -1488,4 +1488,48 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
     return out;
 }
 
+ShadowStandIn shadowStandIn(const redline::MeshData& body, float heightMetres, float cellMetres)
+{
+    ShadowStandIn out;
+    if (body.vertices.empty())
+        return out;
+    const float unitsPerMetre = (body.bounds.max.y - body.bounds.min.y) / std::max(heightMetres, 0.1f);
+    const float cell = std::max(cellMetres * unitsPerMetre, 1e-6f);
+    std::unordered_map<uint64_t, uint32_t> clusterOf;
+    std::vector<uint32_t> remap(body.vertices.size(), UINT32_MAX);
+    for (size_t i = 0; i < body.vertices.size(); ++i) {
+        const redline::Vertex& v = body.vertices[i];
+        if (int(v.material + 0.5f) == int(redline::Material::Strands))
+            continue; // hair cards and lashes: ribbons of no width in a shadow map
+        const auto q = glm::ivec3(glm::floor((v.position - body.bounds.min) / cell));
+        const uint64_t key = uint64_t(q.x & 0xFFFFF) | (uint64_t(q.y & 0xFFFFF) << 20) | (uint64_t(q.z & 0xFFFFF) << 40);
+        auto [it, fresh] = clusterOf.emplace(key, uint32_t(out.source.size()));
+        if (fresh) {
+            out.source.push_back(uint32_t(i));
+            out.mesh.vertices.push_back(v);
+            out.mesh.bounds.include(v.position);
+        }
+        remap[i] = it->second;
+    }
+    std::unordered_set<uint64_t> seen;
+    for (size_t t = 0; t + 2 < body.indices.size(); t += 3) {
+        const uint32_t a = remap[body.indices[t]], b = remap[body.indices[t + 1]], c = remap[body.indices[t + 2]];
+        if (a == UINT32_MAX || b == UINT32_MAX || c == UINT32_MAX || a == b || b == c || a == c)
+            continue;
+        uint32_t k[3] = {a, b, c};
+        std::sort(k, k + 3);
+        if (!seen.insert((uint64_t(k[0]) << 42) ^ (uint64_t(k[1]) << 21) ^ uint64_t(k[2])).second)
+            continue;
+        out.mesh.indices.insert(out.mesh.indices.end(), {a, b, c});
+    }
+    return out;
+}
+
+void poseShadowStandIn(const ShadowStandIn& standIn, const std::vector<redline::Vertex>& skinned, std::vector<redline::Vertex>& out)
+{
+    out.resize(standIn.source.size());
+    for (size_t j = 0; j < standIn.source.size(); ++j)
+        out[j] = standIn.source[j] < skinned.size() ? skinned[standIn.source[j]] : standIn.mesh.vertices[j];
+}
+
 } // namespace sandbox

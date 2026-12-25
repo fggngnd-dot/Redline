@@ -31,12 +31,16 @@
 
 ## Characters
 
-- **Teo Marisol**, the one hero, is built in Blender headless by `tools/characters/build_character.py`
+- **Teo Marisol**, the one hero, plays in his sculpted body (`assets/characters/teo2`, below) by default.
+  `--player-pack teo` plays the older Teo, built in Blender headless by `tools/characters/build_character.py`
   from `teo.json` on the MakeHuman / MPFB base: his own shape, face and body maps, hair groom,
-  wardrobe garments with their own atlases, and tattoos. The outputs are committed in
+  wardrobe garments with their own atlases, and tattoos. That pack stays: street people wear its clothes
+  when the `street` wardrobe is missing. The outputs are committed in
   `assets/characters/teo/`, so the game never needs Blender. How to rebuild:
   [tools/characters/README.md](../../tools/characters/README.md).
-- **Teo's new body** (`--player-pack teo2`, beside the old one while it is refined) is sculpted from
+- **Teo's sculpted body** (`teo2`) has his clothes as part of his own mesh, so `--outfit`, changing
+  clothes and haircuts don't change him yet. Past the nearest shadow cascade his shadow comes from a
+  3.5 cm copy made of his own vertices. It is sculpted from
   nothing in Python (`tools/characters/sculpt/`), with no base model: head, body, skin maps, hair grown
   strand by strand, and garments. When a pose bunches his jacket up, folds rise across the cloth there
   and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His combed hair keeps its shape in a breeze; from about 5 m/s the wind gets under it and lifts it. His teeth and tongue carry how

@@ -2887,8 +2887,13 @@ int run(int argc, char** argv, bool timeTravel)
                 return false;
         return true;
     };
-    if (!opt.playerPack.empty()) {
-        if (const sandbox::CharacterPack* p = sandbox::characterPack(opt.playerPack); p && p->valid()) {
+    // Teo is the sculpted body (assets/characters/teo2, tools/characters/sculpt) unless --player-pack says
+    // otherwise; --player-pack teo plays the older MakeHuman-based Teo, and a clone without teo2 falls back to him.
+    const std::string playerPack = !opt.playerPack.empty()          ? opt.playerPack
+                                   : sandbox::characterPack("teo2") ? std::string("teo2")
+                                                                    : std::string();
+    if (!playerPack.empty()) {
+        if (const sandbox::CharacterPack* p = sandbox::characterPack(playerPack); p && p->valid()) {
             sandbox::CharacterLook look = sim.playerLook();
             look.pack = p->name;
             look.outfit.clear();
@@ -2899,7 +2904,7 @@ int run(int argc, char** argv, bool timeTravel)
             look.groom = true;
             sim.setPlayerLook(look);
         } else {
-            redline::log::warn("--player-pack " + opt.playerPack + ": no such character pack");
+            redline::log::warn("--player-pack " + playerPack + ": no such character pack");
         }
     }
     if (opt.runtimeBody) {
@@ -2931,11 +2936,18 @@ int run(int argc, char** argv, bool timeTravel)
         look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
         sim.setPlayerLook(look);
     }
+    sandbox::ShadowStandIn playerShadowStandIn;
+    std::unique_ptr<redline::Mesh> playerShadowMesh;
+    std::vector<redline::Vertex> playerShadowVertices;
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
                                    &playerClothRig, &playerFaceRig, &playerStrandSkin)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            // His shadow past the nearest cascade: a 3.5 cm copy made of his own vertices (no second skinning).
+            playerShadowStandIn = sandbox::shadowStandIn(humanSkin.bindPose, 1.8f, 0.035f);
+            if (!playerShadowStandIn.mesh.indices.empty())
+                playerShadowMesh = std::make_unique<redline::Mesh>(playerShadowStandIn.mesh, redline::MeshUsage::Dynamic);
             if (!playerStrandSkin.bindPose.indices.empty()) {
                 playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
                 // The strands are camera-facing ribbons: in a shadow map they'd be lines
@@ -2951,9 +2963,10 @@ int run(int argc, char** argv, bool timeTravel)
                 playerStrandNoShadow = std::make_unique<redline::Mesh>(redline::skinnedMeshData(none));
             }
             playerGrime.bind(humanSkin);
-            char msg[128];
-            std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
-                          humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
+            char msg[160];
+            std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones; far shadow %zu triangles",
+                          humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount),
+                          playerShadowStandIn.mesh.indices.size() / 3);
             redline::log::info(msg);
             if (playerFaceRig.valid())
                 redline::log::info("Player face: " + std::to_string(playerFaceRig.units.size()) + " expression units");
@@ -9240,6 +9253,11 @@ int run(int argc, char** argv, bool timeTravel)
                 humanMesh->trackMotion(); // his skin and clothes stay sharp as they move
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            if (playerShadowMesh) {
+                sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
+                playerShadowMesh->updateVertices(playerShadowVertices, bounds);
+                instances.back().shadowMesh = playerShadowMesh.get();
+            }
             drawLap("dl: Teo: pack + upload");
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.

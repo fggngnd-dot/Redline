@@ -87,6 +87,7 @@ ColdState expose(ColdInput in, float minutes, ColdState s = {})
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash still shows the section it was in
     std::printf("Breath you can see\n");
     {
         check(saturationVapour(0.0f) > 4.7f && saturationVapour(0.0f) < 5.0f, "saturation at 0 C is ~4.85 g/m^3",

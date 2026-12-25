@@ -93,4 +93,17 @@ void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshDat
 // clustering"). About a fifth of the triangles at 4 cm.
 redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, float heightMetres, float cellMetres);
 
+// A coarse copy of a body skinned on the CPU (the player), for his shadow in
+// the far cascades and the scene probe: every vertex is one of the body's own
+// (`source`), so each frame it is filled from the skinned vertices without
+// skinning again. Hair cards and strands are left out. Shape only: one cell
+// of `cellMetres` keeps one vertex, whatever cloth or bone it belongs to.
+struct ShadowStandIn {
+    redline::MeshData mesh;
+    std::vector<uint32_t> source; // mesh.vertices[j] is the body's vertex source[j]
+};
+ShadowStandIn shadowStandIn(const redline::MeshData& body, float heightMetres, float cellMetres);
+// Fills `out` (resized) with the stand-in's vertices taken from this frame's skinned body.
+void poseShadowStandIn(const ShadowStandIn& standIn, const std::vector<redline::Vertex>& skinned, std::vector<redline::Vertex>& out);
+
 } // namespace sandbox
