@@ -1,4 +1,5 @@
 #include "aircraft/Aircraft.h"
+#include "aircraft/Rotorcraft.h"
 
 #include <redline/Log.h>
 
@@ -93,6 +94,40 @@ std::vector<AircraftDesign> makeCatalogue()
             {H::Kind::Box, {0.0f, 2.47f, -8.35f}, {2.6f, 0.08f, 0.6f}, 0.0f, 0.0f, 0.0f},       // the T-tail
             {H::Kind::Box, {1.43f, 0.46f, -4.45f}, {0.5f, 0.5f, 0.8f}, 0.0f, 0.0f, 0.0f},       // the engines
             {H::Kind::Box, {-1.43f, 0.46f, -4.45f}, {0.5f, 0.5f, 0.8f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    {
+        AircraftDesign d;
+        d.slug = "orlo-lacewing";
+        d.name = "Orlo Rotorcraft Lacewing";
+        d.maker = "Orlo Rotorcraft";
+        d.model = "Lacewing";
+        d.kind = AircraftKind::Helicopter;
+        d.year = 2005;
+        d.flight = &lacewingFlight();
+        // The AW109's folding wheels: a castering nosewheel and two main legs, on short shock struts.
+        d.legs = {
+            {"nose_gear", "nose_wheel", {0.0f, -1.235f, 2.75f}, 0.19f, 0.16f, 0.25f, true, false},
+            {"main_gear_L", "main_wheel_", {1.0f, -1.21f, -0.79f}, 0.19f, 0.16f, 0.375f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.0f, -1.21f, -0.79f}, 0.19f, 0.16f, 0.375f, false, true},
+        };
+        // In by the cockpit door at the front left (the cabin's sliding doors open with it).
+        d.door = "door_front_L";
+        d.airstairs = false;
+        d.doorSill = {0.6f, -0.55f, 2.3f};
+        d.doorOutside = {1.6f, -1.2f, 2.2f};
+        d.doorWidth = 0.9f;
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_copilot";
+        d.insideLo = {-0.8f, -0.75f, -1.2f};
+        d.insideHi = {0.8f, 1.0f, 3.2f};
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, -0.05f, -1.2f}, {0.0f, -0.15f, 2.6f}, 0.78f, 0.62f, 0.0f}, // the cabin and nose
+            {H::Kind::Capsule, {0.0f, 0.35f, -1.6f}, {0.0f, 0.45f, -6.7f}, 0.5f, 0.15f, 0.0f},   // the tail boom
+            {H::Kind::Box, {0.0f, 0.75f, -6.55f}, {0.07f, 0.65f, 0.45f}, 0.0f, 0.0f, 0.0f},     // the fin
+            {H::Kind::Box, {0.0f, 1.15f, -0.4f}, {0.55f, 0.5f, 1.0f}, 0.0f, 0.0f, 0.0f},        // engines and mast
         };
         c.push_back(std::move(d));
     }
@@ -465,6 +500,14 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     // Trimmed for level flight: the elevator that holds this speed's angle of attack.
     const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
     const FlightSpec& f = d.flight ? *d.flight : solsticeFlight();
+    if (f.rotor.present) {
+        // A helicopter: rotor at flying speed, engines running, the collective near a hover's.
+        a->state.throttleLever = 1.0f;
+        a->state.n1.fill(1.0f);
+        a->state.rotorSpeed = 1.0f;
+        a->state.collective = hoverCollective(f, position.y);
+        return a;
+    }
     const float qS = 0.5f * airDensity(position.y) * speed * speed * f.wingArea;
     const float cl = f.mass * kG / std::max(qS, 1.0f);
     const float alpha = (cl - f.CL0) / f.CLalpha;
@@ -610,7 +653,16 @@ void AircraftSystem::beforePhysics(float dt, float time)
                 a.state.throttleLever = 0.0f;
             }
         }
-        stepControls(f, a.input, a.state, dt);
+        if (f.rotor.present) {
+            // A helicopter's engines run while someone flies it (the start is part of getting in).
+            if (a.piloted || a.pilot.flying())
+                a.state.throttleLever = 1.0f;
+            else if (a.state.onGround)
+                a.state.throttleLever = 0.0f; // shut down once it's parked
+            stepRotorControls(f, a.input, a.state, dt);
+        } else {
+            stepControls(f, a.input, a.state, dt);
+        }
         a.input.gear = a.input.parkingBrake = a.input.spoilers = false;
         a.input.flaps = 0;
         // The airstairs go when it moves and come back when it's parked with its brakes on.
@@ -622,7 +674,13 @@ void AircraftSystem::beforePhysics(float dt, float time)
             continue;
         }
         const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
-        const AeroForces af = aeroForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt);
+        if (f.rotor.present) {
+            const glm::vec3 hub = a.toWorld(f.rotor.hub);
+            a.state.hubAgl = groundHeight ? hub.y - groundHeight(hub.x, hub.z) : hub.y;
+        }
+        const AeroForces af = f.rotor.present
+                                  ? rotorForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt)
+                                  : aeroForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt);
         bi.AddForce(a.body, jv(af.force));
         bi.AddTorque(a.body, jv(af.torque));
         stepGear(a, d, dt);

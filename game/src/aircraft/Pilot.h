@@ -117,6 +117,12 @@ private:
     int m_taxiPoint = 0;
 
     void setPhase(PilotPhase p);
+    // A helicopter: lift off where it stands, fly the route low and slow, come to a hover over the arrival
+    // spot and settle onto it (Rotorcraft.h's controls: cyclic, collective, pedals).
+    void stepRotor(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground, float groundY,
+                   float agl, float dt, FlightInput& in);
+    glm::vec2 m_accelIntegral{0.0f};
+    float m_collectiveIntegral = 0.0f;
     void joinRoute(const Aircraft& a);
     // The inner loops: wings to a bank, nose to a pitch, levers to a speed.
     void bankTo(const Aircraft& a, float bank, float dt, FlightInput& in);

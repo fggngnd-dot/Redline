@@ -62,6 +62,12 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         }
         if (n == "mirror_ball")
             return a.mirrorBall;
+        if (n == "main_rotor_hub")
+            return s.rotorAngle;
+        if (n == "tail_rotor")
+            return s.tailRotorAngle;
+        if (starts("propeller_"))
+            return s.fanAngle[left ? 0 : 1];
         // Wheels: the leg they hang on.
         for (size_t k = 0; k < d.legs.size(); ++k) {
             const auto& leg = d.legs[k];
@@ -71,8 +77,26 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         }
         return 0.0f;
     }
+    if (p.kind == AirPiece::Kind::Path || p.kind == AirPiece::Kind::Slide) {
+        if (starts("cabin_door_") || n == "gondola_door")
+            return a.door;
+        if (n == "wheel_fork")
+            return 0.0f;
+        return 0.0f;
+    }
     if (p.kind != AirPiece::Kind::Turn)
         return 0.0f;
+    // Rotorcraft: the blades droop at rest and cone up with the thrust; the collective and cyclic sticks.
+    if (starts("main_blade_")) {
+        const float w = d.flight ? d.flight->mass * 9.81f : 1.0f;
+        return clampDeg(s.rotorSpeed < 0.4f ? p.lo * (1.0f - s.rotorSpeed / 0.4f) : 1.5f + 3.0f * s.thrust / w);
+    }
+    if (starts("collective_"))
+        return clampDeg(p.lo + (p.hi - p.lo) * s.collective);
+    if (starts("cyclic_"))
+        return clampDeg(-a.input.pitch * 8.0f);
+    if (starts("door_front_") || n == "boarding_ladder")
+        return a.door * lim;
     if (starts("aileron"))
         return -(left ? s.aileronL : s.aileronR) / 0.35f * 20.0f * kDeg; // (- = trailing edge down)
     if (starts("spoilers_"))
@@ -338,6 +362,12 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         const AirPiece& p = info->pieces[i];
         const float v = pieceValue(p, a, d);
         Xf local = p.kind == AirPiece::Kind::Slide ? Xf{{1, 0, 0, 0}, p.slide * v} : about(p.pivot, p.axis, v);
+        if (p.kind == AirPiece::Kind::Path && p.path.size() >= 2) {
+            // Along its points (a door out and then back along the side), v of the way.
+            const float at = std::clamp(v, 0.0f, 1.0f) * float(p.path.size() - 1);
+            const size_t k = std::min(size_t(at), p.path.size() - 2);
+            local = Xf{{1, 0, 0, 0}, glm::mix(p.path[k], p.path[k + 1], at - float(k))};
+        }
         xf[i] = p.parentIndex >= 0 ? solve(size_t(p.parentIndex)) * local : local;
         return xf[i];
     };

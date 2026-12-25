@@ -200,6 +200,7 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         aircraft::Waypoint wp;
     };
     std::vector<Stop> stops;
+    const aircraft::FlightSpec& spec = *m_aircraft->design(a).flight;
     for (const auto& t : towns) {
         aircraft::Waypoint wp;
         wp.at = t.centre;
@@ -207,6 +208,11 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         // Over the city high enough to clear Sentinel Tower's masts; low over the small towns to see them.
         wp.altitude = t.isCity ? 800.0f : 600.0f;
         wp.speed = 115.0f; // 225 kt: a sightseeing pace, flaps up
+        if (spec.tourHeight < 600.0f) {
+            // Helicopters and the airship: low over the towns, above the city's towers.
+            wp.altitude = t.isCity ? 700.0f : m_world->groundHeight(t.centre) + spec.tourHeight;
+            wp.speed = spec.cruiseSpeed;
+        }
         stops.push_back({std::atan2(t.centre.y - mid.y, t.centre.x - mid.x), wp});
     }
     std::sort(stops.begin(), stops.end(), [](const Stop& x, const Stop& y) { return x.angle < y.angle; });

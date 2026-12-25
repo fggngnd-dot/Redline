@@ -4303,7 +4303,8 @@ int run(int argc, char** argv, bool timeTravel)
                         const int model = models[size_t(devAircraftPick) % models.size()];
                         const glm::vec3 me = sim.player().feet();
                         sandbox::aircraft::Aircraft* a =
-                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(),
+                                                         std::min(130.0f, sandbox::aircraft::aircraftCatalogue()[size_t(model)].flight->cruiseSpeed));
                         if (a) {
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);

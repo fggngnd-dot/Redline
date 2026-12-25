@@ -58,6 +58,7 @@ constexpr int kMaxSlots = 4;
 // Levels against the other effects (each loop was levelled alike, see the builder script): the take-off
 // roar is the loudest thing in the game near a runway, the cabin far quieter than outside.
 constexpr float kIdleLevel = 0.55f, kRoarLevel = 1.25f;
+constexpr float kRotorLevel = 1.0f; // a helicopter close by (the recording is already loud)
 constexpr float kCabinTaxi = 0.42f, kCabinThrust = 0.95f, kCabinClimb = 0.7f, kCabinCruise = 0.45f;
 
 } // namespace
@@ -65,7 +66,8 @@ constexpr float kCabinTaxi = 0.42f, kCabinThrust = 0.95f, kCabinClimb = 0.7f, kC
 bool AircraftAudio::enginesRunning(const Aircraft& a)
 {
     // As the beacons: the engines turn once anyone has been at the controls or it's flying.
-    return a.piloted || a.pilot.engaged() || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f;
+    return a.piloted || a.pilot.engaged() || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f ||
+           a.state.rotorSpeed > 0.02f;
 }
 
 float AircraftAudio::meanN1(const Aircraft& a)
@@ -186,6 +188,24 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         const Aircraft& a = *h.a;
         Slot& s = m_slots[a.id];
         s.seen = true;
+        const FlightSpec* spec = fleet.design(a).flight;
+        if (spec && spec->rotor.present) {
+            // A helicopter: its rotor's beat and the turbines (a real recorded helicopter, the one the city's
+            // police and news helicopters use), from the hub, by the rotor's speed and how hard it pulls.
+            if (!s.idle)
+                s.idle = makeLoop(m_device, "cars/helicopter", float(a.id % 7u) * 1.3f);
+            const glm::vec3 hub = a.toWorld(spec->rotor.hub);
+            const glm::vec3 to = hub - listener;
+            const float d = glm::length(to);
+            const float pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
+            const float closing = h.d > 1.0f ? glm::dot(a.velocity, (listener - a.position) / h.d) : 0.0f;
+            const float rs = a.state.rotorSpeed;
+            const bool in = &a == inside;
+            const float gain = kRotorLevel * rs * rs * (0.65f + 0.5f * a.state.collective) * distanceGain(d, 60.0f) * (in ? 0.45f : 1.0f);
+            set(s.idle, paused ? 0.0f : gain, (0.5f + 0.5f * rs) * doppler(closing), in ? 0.0f : pan,
+                std::min(distanceCutoff(d), in ? 1400.0f : 20000.0f));
+            continue;
+        }
         if (!s.idle && !s.roar) {
             // Start each aircraft somewhere else in the loops so two don't beat together.
             const float offset = float(a.id % 7u) * 3.1f;
@@ -248,7 +268,8 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
     // The cabin, for the one the player is inside.
     m_mix = {};
     m_cabinGain = 0.0f;
-    if (inside && enginesRunning(*inside) && !inside->wrecked) {
+    const bool jetCabin = inside && !(fleet.design(*inside).flight && fleet.design(*inside).flight->rotor.present);
+    if (inside && jetCabin && enginesRunning(*inside) && !inside->wrecked) {
         const Aircraft& a = *inside;
         const float n1 = meanN1(a);
         m_mix = cabinMix(n1, a.state.onGround, a.sinceGround, a.speed(), a.state.reverse);

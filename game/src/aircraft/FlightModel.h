@@ -68,6 +68,25 @@ struct FlightSpec {
     float brakeMu = 0.42f;       // best braking with anti-skid on a dry runway (friction share of the load)
     float rollingMu = 0.015f;
     float tillerMax = 1.22f, pedalSteerMax = 0.12f; // nosewheel: 70 deg by the tiller, 7 deg by the pedals
+    // Typical speeds the crew's pilot cruises at and tours at (m/s), and the tour's height over the ground.
+    float cruiseSpeed = 115.0f, tourHeight = 600.0f;
+    // A helicopter's rotor (Rotorcraft.h): when `present`, it flies by the rotor, not by the wing above.
+    struct Rotor {
+        bool present = false;
+        glm::vec3 hub{0.0f};        // aircraft frame
+        float radius = 5.5f;        // m
+        float omega = 40.0f;        // rad/s at 100% rotor speed
+        float thrustShare = 1.55f;  // full collective's thrust over the weight, sea level, out of ground effect
+        float cyclicMax = 0.14f;    // rad the disc tilts at full cyclic
+        float hubStiffness = 30.0e3f; // N m per rad of disc tilt (the flapping hinges' offset)
+        float rollDamping = 15.0e3f, pitchDamping = 27.0e3f, yawDamping = 10.0e3f; // N m per rad/s
+        float pedalYaw = 12.0e3f;   // N m at full pedal (the tail rotor)
+        float blowback = 0.0015f;   // rad the disc flaps back per m/s through it (speed stability)
+        float climbLoss = 0.035f;   // thrust lost per m/s of climb through the disc (the inflow)
+        float flatPlate = 1.6f, verticalArea = 14.0f, sideArea = 9.0f; // m^2 of drag (times Cd) along each axis
+        float finYaw = 0.9f, stabPitch = 0.5f; // m^3: the fin's and the tailplane's turn into the airflow
+        float spinUp = 22.0f, spinDown = 40.0f; // s from stopped to flying speed and back
+    } rotor;
 };
 
 // The Solstice's numbers (Boeing 747-400 class).
@@ -121,6 +140,11 @@ struct FlightState {
     float alphaPrev = 0.0f;      // (for the rate of change of the angle of attack)
     bool stalled = false;
     bool overspeedFlaps = false, overspeedGear = false;
+    // Rotorcraft: the collective (0 down .. 1 up), the rotor's speed (0 stopped .. 1 flying), its blades' and the
+    // tail rotor's turn (radians), and the disc's tilt (forward and to the right, radians) for the view.
+    float collective = 0.0f, rotorSpeed = 0.0f, rotorAngle = 0.0f, tailRotorAngle = 0.0f;
+    float discForward = 0.0f, discRight = 0.0f, thrust = 0.0f;
+    float hubAgl = 100.0f;       // the hub's height over the ground (ground effect), set by the aircraft each step
 };
 
 // Moves the levers and everything they drive by one step.

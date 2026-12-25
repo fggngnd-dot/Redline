@@ -263,6 +263,18 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   walked through: **F** at its door climbs aboard into the pilot's seat; in the air **F** goes back to a
   cabin seat while the crew's pilot flies, and **F** in the cabin comes forward to the controls again;
   stopped on the ground **F** climbs out by the door. Every other key, the pilot and the tour work as above.
+- **Orlo Rotorcraft Lacewing**: a twin-turbine light helicopter (the class of an AW109) with a five-blade
+  11 m rotor, a tail rotor, retracting wheels and an eight-seat cabin. It flies by its own rotor model
+  (`aircraft/Rotorcraft.cpp`): the rotor comes up to speed over ~20 s once someone is at the controls; thrust
+  follows the collective, the air's density, climb inflow, translational lift past ~10 m/s and ground effect
+  near the ground; the cyclic tilts the disc (with blowback as it gathers speed) and the hub's stiffness and
+  the thrust's lever arm pitch and roll the fuselage; the pedals work the tail rotor, the fin weathervanes it
+  in forward flight. **Shift** / **Ctrl** raise and lower the collective (held), **W** / **S** / **A** / **D**
+  the cyclic, **Q** / **E** the pedals, **G** the wheels; boarding is as the Zephyrine's (**F** at its front
+  left door). The crew's pilot flies it too: it hovers up off the spot, flies the heli tour over the towns
+  at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
+  then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
+  recording as the city's helicopters), by rotor speed and collective, quieter from inside.
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
@@ -272,7 +284,10 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   centreline in the touchdown zone at under 3 m/s of sink and stops on the runway. The Zephyrine: parks level
   on its three legs with its door down, creeps and brakes, lifts off on flaps 8 inside 1.5 km at 105-145 kt,
   rolls 30-100 deg in a second, stalls clean at 100-140 kt, the pilot lands it the same way, and in the game
-  Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out.
+  Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out. The Lacewing:
+  parks level on three wheels with its rotor still and quiet, spins up in under 30 s, stays down with the
+  collective down and lifts off with it up, hovers on the spot, flies forward at 50+ m/s with its nose down,
+  rolls and turns on the pedals, and the crew's pilot flies its route and sets it down on the spot.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

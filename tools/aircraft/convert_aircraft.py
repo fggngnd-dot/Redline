@@ -273,7 +273,8 @@ def convert(src, key, slug, out_root, spec):
         lines.append("ground %.3f %.3f %.3f %.3f %.3f" % (gr.get("nose_up_deg", 0.0), gr["wheel_radius"], *mw))
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
-        ax = blender_to_game(p.get("axis", [0, 0, 1]))
+        axis = p.get("axis", [0, 0, 1])
+        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1])  # ("slide": no axis)
         lim = p.get("limits")
         parent = p.get("parent", "body")
         if lim == "spin":
@@ -304,6 +305,8 @@ def convert(src, key, slug, out_root, spec):
 # game frame) for the ones you walk through, and passages opened in the walking collision.
 SPECS = {
     "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
+    "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
+    "cumulus": {"name": "Kestren Aerospace Cumulus"},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.
