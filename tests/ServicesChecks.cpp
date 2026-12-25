@@ -330,11 +330,20 @@ int main()
     check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
     // (A trace of the ambulance every 20 s, printed if it never delivers: where it got to.)
     std::string trace;
+    const float traceFrom = sim.time();
     float nextTrace = 0.0f, traced = 0.0f;
-    took = run(sim, 600.0f, [&] { // help drives in from the station
-        traced += Simulation::kStep;
+    took = run(sim, 600.0f, [&] { // help drives in from the station (asked every half second)
+        traced = sim.time() - traceFrom;
         if (traced >= nextTrace) {
-            nextTrace += 20.0f;
+            nextTrace += traced < 60.0f ? 4.0f : 20.0f;
+            bool any = false;
+            for (const auto& u : sim.services().units())
+                any |= u->kind == UnitKind::Ambulance;
+            if (!any) {
+                char line[80];
+                std::snprintf(line, sizeof line, "    %5.0f s  no ambulance out\n", traced);
+                trace += line;
+            }
             for (const auto& u : sim.services().units()) {
                 if (u->kind != UnitKind::Ambulance)
                     continue;
