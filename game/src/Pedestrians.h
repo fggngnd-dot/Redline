@@ -320,6 +320,7 @@ struct Pedestrian {
     uint32_t follow = 0;         // walking along beside this person (friends, a couple)
     float followSide = 0.75f;    // metres to the side of them (+ = their right)
     float seatHeight = -1.0f;    // sitting: the seat's top above their feet (< 0: not sitting)
+    float footrest = -1.0f;      // sitting on a stool: its footring's height (< 0: PedestrianSystem::footrestHeight)
     uint8_t seatPose = 0;        // sitting, how they hold themselves over the clip: 0 as it is, 1 sat back in a
                                  // sofa or an armchair against its back, 2 sat up straight at a table or a desk
     float sitBlend = 0.0f;       // 0 standing .. 1 down on the seat
@@ -533,6 +534,10 @@ public:
     static motion::Prop heldProp(const Pedestrian& p);
     // Seated, the legs placed by code: thighs over the seat, feet flat on the floor or on a stool's footring.
     void seatedLegs(const Pedestrian& p, redline::physics::HumanoidPose& pose) const;
+    // Seats above this (metres) are stools: the feet go on a ring rather than the floor.
+    static constexpr float kStoolSeat = 0.6f;
+    // How high the feet rest under a seat that height: the floor, or a stool's footring.
+    static float footrestHeight(float seat);
     static bool onFootCarry(const Pedestrian& p);
     struct AmbientStats {
         int scenes = 0, busy = 0, sitting = 0, withProps = 0, pairs = 0, dogs = 0, groups = 0, buskers = 0, workers = 0;

@@ -961,14 +961,14 @@ public:
         for (int s : wallsFor(len + 0.4f, false)) {
             if (s == 0)
                 continue; // the street wall is glass
-            if (!wall(make(Fixture::Counter, len, 0.62f, 1.05f), s, pref == 0 ? 0.3f : 0.7f, off))
+            if (!wall(make(Fixture::Counter, len, 0.62f, kBarTop), s, pref == 0 ? 0.3f : 0.7f, off))
                 continue;
             const Piece c = out.back();
             const glm::vec2 f = c.front(), along{f.y, -f.x};
             const int n = std::max(1, int((len - 0.3f) / 0.65f));
             for (int k = 0; k < n; ++k) {
                 const float a = (float(k) + 0.5f) / float(n) - 0.5f;
-                at(make(stool), c.at + along * (a * len) + f * (c.size.y * 0.5f + 0.2f), c.facing ^ 1);
+                at(make(stool), c.at + along * (a * len) + f * (c.size.y * 0.5f + kBarStoolOut), c.facing ^ 1);
             }
             if (off > 0.5f) // the back-bar: shelves of bottles against the wall behind
                 wall(make(Fixture::WallShelf, len, 0.4f, 2.0f), s, pref == 0 ? 0.3f : 0.7f);

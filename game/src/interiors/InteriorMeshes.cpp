@@ -673,8 +673,20 @@ public:
         case Fixture::Counter: {
             const Finish body{e.panelWood >= 0 ? e.panelWood : sf.wood, glm::vec3(0.85f), Material::Interior};
             const Finish top{e.granite >= 0 ? e.granite : sf.marble, glm::vec3(1.0f), Material::Interior};
-            pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, h - 0.04f, body);
-            pbox(pc, -w * 0.5f - 0.03f, w * 0.5f + 0.03f, -0.02f, d + 0.04f, h - 0.04f, h, top);
+            if (std::abs(h - kBarTop) < 0.005f) {
+                // A bar: the front recessed under the top for the knees, a kick plate, a brass foot rail.
+                const float fr = d - kBarOverhang;
+                pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, fr, 0.0f, h - 0.04f, body);
+                pbox(pc, -w * 0.5f, w * 0.5f, fr, fr + 0.03f, 0.0f, 0.12f, Finish{-1, {0.08f, 0.07f, 0.06f}, Material::Interior});
+                const Finish rail{-1, {0.62f, 0.49f, 0.29f}, Material::Interior};
+                pbox(pc, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, fr + 0.13f, fr + 0.18f, 0.2f, 0.25f, rail);
+                for (float x = -w * 0.5f + 0.15f; x < w * 0.5f - 0.1f; x += 1.2f) // its brackets
+                    pbox(pc, x - 0.015f, x + 0.015f, fr, fr + 0.16f, 0.21f, 0.24f, rail);
+                pbox(pc, -w * 0.5f - 0.03f, w * 0.5f + 0.03f, -0.02f, d + 0.04f, h - 0.05f, h, top);
+            } else {
+                pbox(pc, -w * 0.5f, w * 0.5f, 0.0f, d, 0.0f, h - 0.04f, body);
+                pbox(pc, -w * 0.5f - 0.03f, w * 0.5f + 0.03f, -0.02f, d + 0.04f, h - 0.04f, h, top);
+            }
             // The till: a screen on a stand, a cash drawer, a card reader.
             pbox(pc, -0.25f, 0.15f, 0.1f, 0.45f, h, h + 0.1f, black);
             pbox(pc, -0.12f, 0.02f, 0.2f, 0.26f, h + 0.1f, h + 0.25f, black);

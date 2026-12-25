@@ -30,6 +30,13 @@
 
 namespace sandbox::interiors {
 
+// A bar's counter: 1.05 m high, its top 0.22 m out over a recessed front with a foot rail along it, so
+// the people on its stools have their knees under the top (real bars: 1.05-1.10 m, a 0.2-0.3 m overhang).
+constexpr float kBarTop = 1.05f, kBarOverhang = 0.22f;
+// How far its stools stand out from the top's edge (their middles): a seated person's knees reach about
+// 0.45 m forward of their hips, to the recessed front, and stool rings clear the foot rail.
+constexpr float kBarStoolOut = 0.28f;
+
 enum class Fixture : uint8_t {
     None,        // a catalogue model (Piece::model)
     KitchenRun,  // base cabinets, counter, sink, stove, fridge, wall cabinets along a wall

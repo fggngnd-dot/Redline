@@ -422,6 +422,7 @@ void PedestrianSystem::endActivity(Pedestrian& p, bool drop)
     p.activityFor = 0.0f;
     p.activityBlend = 0.0f;
     p.seatHeight = -1.0f;
+    p.footrest = -1.0f;
     p.sitBlend = 0.0f;
     p.rising = 0.0f;
     p.facePoint = false;
@@ -1205,14 +1206,29 @@ bool PedestrianSystem::followLeader(Pedestrian& p, glm::vec2& want, float& faceY
 // floor. Thighs out over the seat, a little apart, knees bent, shins down, feet flat: on the floor
 // for a chair or a bench, on the footring for a high stool. Each leg is a two-bone reach from the
 // hip to where its ankle goes, worked out in the frame they face.
+//
+// Where the ankle goes comes from how real people sit (and is held to it by InteriorChecks' "seats
+// fit the people on them" for every seat height in the game, short and tall people alike): the shin
+// near enough upright under the knee, the feet a touch out in front, and the thigh taking up the
+// rest of the height, sloping down off a high seat, rising a little off a low one. On a chair the
+// knee comes out at 90-110 degrees, on a sofa or a lounge chair the feet go further out and it opens
+// to 110-130; on a stool the heels hook on its ring, which sits about 0.48 m under the seat as on real
+// ones (a counter stool's 0.19 m up, a bar stool's 0.27-0.32), so the knee bends about as at a chair
+// rather than folding up under them. The old placing hooked the heels at a fixed 0.32 m ring right
+// under the hips, which bent the knees to 55 degrees, "people sitting on chairs with scrunched up knees".
+float PedestrianSystem::footrestHeight(float seat)
+{
+    return seat > kStoolSeat ? std::clamp(seat - 0.48f, 0.18f, 0.34f) : 0.0f;
+}
+
 void PedestrianSystem::seatedLegs(const Pedestrian& p, HumanoidPose& pose) const
 {
     const HumanoidRig& rig = rigOf(p);
-    const float s = rig.scale();
     std::array<BoneTransform, BoneCount> at;
     rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), at);
     const float ankleUp = rig.restJoint(FootL).y; // the ankle over the sole, standing
-    const bool stool = p.seatHeight > 0.65f;
+    const bool stool = p.seatHeight > kStoolSeat;
+    const float rest = stool && p.footrest >= 0.0f ? p.footrest : footrestHeight(p.seatHeight);
     auto rx = [](float a) { return glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)); };
     auto ry = [](float a) { return glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)); };
     const glm::quat pelvisInv = glm::inverse(pose.local[Pelvis]);
@@ -1222,19 +1238,23 @@ void PedestrianSystem::seatedLegs(const Pedestrian& p, HumanoidPose& pose) const
         const int thigh = side == 0 ? ThighL : ThighR, shin = side == 0 ? ShinL : ShinR, foot = side == 0 ? FootL : FootR;
         const float lt = rig.boneLength(thigh), ls = rig.boneLength(shin);
         const glm::vec3 hip = at[size_t(thigh)].position;
-        // Where the ankle goes, forward of the hip (z) and up off the floor (y).
-        float forward, up;
-        if (stool) {
-            // The heel hooked on the front of the footring (0.31 m up, 0.15 m round): the shin comes
-            // back in under the knee.
-            forward = 0.11f - hip.z;
-            up = 0.32f + ankleUp * 0.75f;
-        } else {
-            // Shins near enough straight down, the feet a touch out in front of the knees.
-            forward = lt * (0.98f + 0.14f * own);
-            up = ankleUp;
-        }
-        glm::vec2 h(0.0f, hip.y), a(forward, up); // (forward, up)
+        // The ankle over the floor or the ring (a hooked heel sits it lower over the bar than a flat foot).
+        const float up = rest + (stool ? ankleUp * 0.75f : ankleUp);
+        const float drop = hip.y - up;
+        // The shin's lean from upright (radians, + the ankle back under the knee): on a chair the feet a
+        // touch out in front, one leg a little more than the other; on a ring the heel a little back.
+        const float lean = stool ? 0.12f + 0.06f * own : -(0.06f + 0.12f * own) - (side == 0 ? 0.0f : 0.05f);
+        // The thigh's slope (radians, + down toward the knee) that leaves the shin at that lean; within
+        // what a hip does sitting: up to 0.25 rad above level off a low seat, 0.75 below off a high one.
+        const float sinT = std::clamp((drop - ls * std::cos(lean)) / lt, std::sin(-0.25f), std::sin(0.75f));
+        const float tilt = std::asin(sinT);
+        // A low seat: the thigh can't rise any further, so the feet go further out (the shin leans forward).
+        float shinLean = lean;
+        const float rest2 = (drop - lt * sinT) / ls;
+        if (rest2 < std::cos(lean) && rest2 > -1.0f)
+            shinLean = stool ? std::acos(std::min(rest2, 1.0f)) : -std::acos(std::min(rest2, 1.0f));
+        const float forward = lt * std::cos(tilt) - ls * std::sin(shinLean);
+        glm::vec2 h(0.0f, hip.y), a(forward, up); // (forward of the hip, up off the floor)
         glm::vec2 d = a - h;
         float len = glm::length(d);
         const float lo = std::abs(lt - ls) + 0.02f, hi = (lt + ls) * 0.995f;
@@ -1265,7 +1285,6 @@ void PedestrianSystem::seatedLegs(const Pedestrian& p, HumanoidPose& pose) const
         // follows the shin back, the toes a touch up (flat there would bend the ankle past a real one).
         pose.local[size_t(foot)] = stool ? rx(-0.12f) * ry(splay * 0.6f) : glm::inverse(S) * F;
     }
-    (void)s;
 }
 
 void PedestrianSystem::ambientPose(Pedestrian& p, HumanoidPose& pose, float dt)

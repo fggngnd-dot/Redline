@@ -8,7 +8,9 @@
 //   * standing in a home, a table is solid at its top and open underneath,
 //     also when it's turned;
 //   * E opens and shuts its drawers;
-//   * the save keeps pieces by name, also ones the catalogue hasn't got.
+//   * the save keeps pieces by name, also ones the catalogue hasn't got;
+//   * the catalogue's seat heights are the models' own, and its tables stand at a
+//     table's height over its chairs (when the model files are installed).
 //
 // Run RedlineFurnitureChecks; non-zero exit if any check failed.
 
@@ -16,7 +18,9 @@
 #include "World.h"
 #include "furniture/FurnitureStock.h"
 #include "furniture/FurnitureStream.h"
+#include "places/Furniture.h"
 #include "places/PlaceSystem.h"
+#include <redline/Textures.h>
 
 #include <cmath>
 #include <fstream>
@@ -435,6 +439,70 @@ int main()
               "it stands with the middle of its footprint where it was put");
         clearStock();
         check(furnitureCount() == before, "and can be taken out again");
+    }
+
+    std::printf("\nSeats and tables, measured off the models\n");
+    {
+        // Where people sit is the catalogue's seat height (furnitureSeat): it must be the model's own, or
+        // they float over the cushion or sink into it. Measured straight down through the front middle of
+        // the seat, where nothing stands over it, to the topmost surface. And a table stands at a table's
+        // height, 0.26-0.36 m over the chairs set at it (real ones: 0.27-0.31; a 1.0 m high table had
+        // people at cafe tables with the top at their chests).
+        redline::TextureLibrary lib;
+        const std::vector<redline::MeshData> models = loadFurnitureModels(lib);
+        auto topAt = [](const redline::MeshData& m, float x, float z) {
+            float best = -1.0f;
+            for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+                const glm::vec3 a = m.vertices[m.indices[i]].position + m.origin, b = m.vertices[m.indices[i + 1]].position + m.origin,
+                                c = m.vertices[m.indices[i + 2]].position + m.origin;
+                const float d = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+                if (std::abs(d) < 1e-12f)
+                    continue;
+                const float u = ((b.x - x) * (c.z - z) - (b.z - z) * (c.x - x)) / d, v = ((c.x - x) * (a.z - z) - (c.z - z) * (a.x - x)) / d;
+                if (u < 0.0f || v < 0.0f || u + v > 1.0f)
+                    continue;
+                best = std::max(best, u * a.y + v * b.y + (1.0f - u - v) * c.y);
+            }
+            return best;
+        };
+        int measured = 0, off = 0;
+        float worst = 0.0f;
+        for (int k = 0; k < kFurnitureCount; ++k) {
+            const FurnitureId id = FurnitureId(k);
+            const float seat = furnitureSeat(id);
+            if (seat < 0.0f || models[size_t(k)].vertices.size() < 64) // a seat, its file installed (not the box stand-in)
+                continue;
+            const redline::MeshData& m = models[size_t(k)];
+            const glm::vec3 lo = m.bounds.min + m.origin, hi = m.bounds.max + m.origin;
+            float sum = 0.0f;
+            int n = 0;
+            for (float fx : {-0.12f, 0.0f, 0.12f})
+                for (float fz : {0.05f, 0.18f}) {
+                    const float y = topAt(m, (lo.x + hi.x) * 0.5f + fx * (hi.x - lo.x), (lo.z + hi.z) * 0.5f + fz * (hi.z - lo.z));
+                    if (y > 0.0f) {
+                        sum += y;
+                        ++n;
+                    }
+                }
+            if (n == 0)
+                continue;
+            const float y = sum / float(n) - lo.y;
+            ++measured;
+            // The catalogue may sit a cushion's give (up to 4 cm) under the top; never above it.
+            const bool bad = seat > y + 0.015f || seat < y - 0.045f;
+            off += bad;
+            worst = std::max(worst, std::abs(seat - y));
+            std::printf("    %-28s seat %.2f m, its top %.2f m%s\n", furnitureInfo(id).name, double(seat), double(y), bad ? "  OFF" : "");
+        }
+        if (measured > 0) {
+            check(off == 0, "every catalogue seat is where the model's seat is: up to a cushion's give under its top (seats off)", off);
+            const float table = furnitureSize(FurnitureId::RoundTable).y, dining = furnitureSize(FurnitureId::DiningTable).y;
+            const float chair = furnitureSeat(FurnitureId::WoodenChair);
+            std::printf("    round table %.2f m, dining table %.2f m tall, chairs %.2f m\n", double(table), double(dining), double(chair));
+            check(table - chair > 0.26f && table - chair < 0.36f, "the round table stands 0.26-0.36 m over its chairs, not at their chests", table - chair);
+        } else {
+            std::printf("    (the model files aren't installed: nothing to measure)\n");
+        }
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll furniture checks passed\n", g_failures);

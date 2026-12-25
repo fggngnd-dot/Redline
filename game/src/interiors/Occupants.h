@@ -50,6 +50,7 @@ public:
         Spot::Kind kind = Spot::Kind::Stand;
         float seat = -1.0f;
         bool lounge = false;   // on a sofa or an armchair (sat back), not a chair at a table (sat up)
+        float footrest = -1.0f; // a stool's ring (Spot::footrest)
         int look = 0;
         bool asleep = false;
         bool together = false; // sitting with someone else in the room (they talk)

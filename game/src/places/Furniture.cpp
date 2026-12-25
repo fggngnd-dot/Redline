@@ -28,23 +28,31 @@ const std::vector<FurnitureInfo>& table()
                        int price, glm::vec3 size, float yaw = 0.0f, bool hangs = false) {
             v.push_back({id, name, gltf(model), std::move(nodes), cat, price, size, yaw, hangs});
         };
+        // Seats measured off each model (the top of the seat, a cushion as it gives a couple of centimetres
+        // under someone): FurnitureChecks holds these to the loaded files. Real seats for comparison: a
+        // dining chair 0.43-0.48 m (a 0.74-0.76 m table over it), a sofa 0.38-0.46, a lounge chair 0.35-0.40,
+        // a counter stool 0.61-0.69 (a 0.91 m counter), a bar stool 0.74-0.79 (a 1.05 m bar).
+        auto seat = [&](float h) { v.back().seat = h; };
         using F = FurnitureId;
-        add(F::Sofa, "Hadley three-seat sofa", "Sofa_01", {}, C::Seating, 1290, {1.6f, 0.8f, 0.7f});
-        add(F::SofaChesterfield, "Bramwell sofa", "sofa_02", {}, C::Seating, 1840, {1.8f, 0.7f, 0.8f});
-        add(F::SofaSectional, "Lakeshore sectional", "sofa_03", {}, C::Seating, 3450, {2.7f, 1.1f, 0.9f});
-        add(F::ArmChair, "Wingback armchair", "ArmChair_01", {}, C::Seating, 640, {0.85f, 1.07f, 0.8f});
-        add(F::ModernArmChair, "Studio armchair", "modern_arm_chair_01", {}, C::Seating, 890, {0.8f, 1.0f, 1.0f});
-        add(F::LoungeChair, "Mid-century lounge chair", "mid_century_lounge_chair", {}, C::Seating, 2150, {1.0f, 1.2f, 1.2f});
-        add(F::Ottoman, "Tufted ottoman", "Ottoman_01", {}, C::Seating, 310, {0.9f, 0.6f, 0.6f});
+        add(F::Sofa, "Hadley three-seat sofa", "Sofa_01", {}, C::Seating, 1290, {1.6f, 0.8f, 0.7f}); seat(0.36f);
+        add(F::SofaChesterfield, "Bramwell sofa", "sofa_02", {}, C::Seating, 1840, {1.8f, 0.7f, 0.8f}); seat(0.38f);
+        add(F::SofaSectional, "Lakeshore sectional", "sofa_03", {}, C::Seating, 3450, {2.7f, 1.1f, 0.9f}); seat(0.52f); // deep, thick cushions
+        add(F::ArmChair, "Wingback armchair", "ArmChair_01", {}, C::Seating, 640, {0.85f, 1.07f, 0.8f}); seat(0.47f);
+        add(F::ModernArmChair, "Studio armchair", "modern_arm_chair_01", {}, C::Seating, 890, {0.8f, 1.0f, 1.0f}); seat(0.51f); // a loose cushion over the seat
+        add(F::LoungeChair, "Mid-century lounge chair", "mid_century_lounge_chair", {}, C::Seating, 2150, {1.0f, 1.2f, 1.2f}); seat(0.39f); // a tilted shell, lower at the back
+        add(F::Ottoman, "Tufted ottoman", "Ottoman_01", {}, C::Seating, 310, {0.9f, 0.6f, 0.6f}); seat(0.58f);
         add(F::CoffeeTable, "Oak coffee table", "CoffeeTable_01", {}, C::Tables, 420, {1.5f, 0.5f, 1.0f});
         add(F::ModernCoffeeTable, "Slab coffee table", "modern_coffee_table_01", {}, C::Tables, 560, {0.6f, 0.4f, 1.2f});
         add(F::IndustrialTable, "Iron side table", "industrial_coffee_table", {}, C::Tables, 260, {0.8f, 0.76f, 0.64f});
         add(F::DiningTable, "Farmhouse dining table", "dining_table", {"dining_table"}, C::Tables, 1180, {2.2f, 0.9f, 1.4f});
-        add(F::DiningChair, "Dining chair", "dining_chair_02", {}, C::Seating, 180, {0.45f, 0.97f, 0.58f});
-        add(F::RoundTable, "Round bistro table", "round_wooden_table_01", {}, C::Tables, 390, {1.0f, 0.75f, 1.0f});
+        add(F::DiningChair, "Dining chair", "dining_chair_02", {}, C::Seating, 180, {0.45f, 0.97f, 0.58f}); seat(0.44f);
+        // (round_wooden_table_01 is a 1.0 m high pedestal table 1.4 m across, chest height to anyone on a
+        // chair: drawn at a dining table's 0.76 m, which makes it 1.05 m across, a round table for four.)
+        add(F::RoundTable, "Round pedestal table", "round_wooden_table_01", {}, C::Tables, 390, {1.05f, 0.76f, 1.05f});
+        v.back().toHeight = true;
         // (WoodenChair_01 is a 2.3 m gothic hall chair: scaled down to a kitchen chair it came out a
         // quarter metre across. The plain wooden dining chair stands in for it.)
-        add(F::WoodenChair, "Kitchen chair", "dining_chair_02", {}, C::Seating, 95, {0.45f, 0.97f, 0.58f});
+        add(F::WoodenChair, "Kitchen chair", "dining_chair_02", {}, C::Seating, 95, {0.45f, 0.97f, 0.58f}); seat(0.44f);
         add(F::Bed, "Carved queen bed", "GothicBed_01", {}, C::Beds, 2600, {1.5f, 1.5f, 2.05f});
         add(F::Nightstand, "Nightstand", "ClassicNightstand_01", {}, C::Beds, 240, {0.57f, 0.7f, 0.42f});
         add(F::Dresser, "Six-drawer dresser", "drawer_cabinet", {}, C::Storage, 720, {1.14f, 1.88f, 0.5f});
@@ -53,8 +61,8 @@ const std::vector<FurnitureInfo>& table()
         add(F::Bookshelf, "Bookshelf", "wooden_bookshelf_worn", {}, C::Storage, 380, {1.37f, 2.06f, 0.58f});
         add(F::SideTable, "Side table", "side_table_01", {}, C::Tables, 150, {0.55f, 0.55f, 0.45f});
         add(F::WallShelf, "Tall shelf", "Shelf_01", {}, C::Storage, 120, {1.0f, 2.08f, 0.26f});
-        add(F::BarStool, "Counter stool", "bar_chair_round_01", {}, C::Seating, 140, {0.5f, 0.75f, 0.5f});
-        add(F::MetalStool, "Shop stool", "metal_stool_01", {}, C::Garage, 70, {0.35f, 0.88f, 0.35f});
+        add(F::BarStool, "Counter stool", "bar_chair_round_01", {}, C::Seating, 140, {0.5f, 0.75f, 0.5f}); seat(0.67f); v.back().footrest = 0.19f;
+        add(F::MetalStool, "Shop stool", "metal_stool_01", {}, C::Garage, 70, {0.35f, 0.88f, 0.35f}); seat(0.85f); v.back().footrest = 0.20f; // a drafting stool, its lower ring
         add(F::SteelShelves, "Steel shelving", "steel_frame_shelves_01", {}, C::Garage, 210, {1.1f, 2.1f, 0.5f});
         add(F::ToolCart, "Rolling tool cart", "tool_cart", {}, C::Garage, 340, {1.27f, 0.96f, 0.75f});
         add(F::ToolChest, "Tool chest", "metal_tool_chest", {}, C::Garage, 160, {0.69f, 0.5f, 0.32f});
@@ -173,7 +181,9 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
             // catalogue height, scale it to that height.
             const glm::vec3 raw = data.bounds.max - data.bounds.min;
             float scale = 1.0f;
-            if (raw.y > 0.01f && (raw.y > f.size.y * 2.2f || raw.y < f.size.y / 2.2f)) {
+            if (f.toHeight && raw.y > 0.01f) {
+                scale = f.size.y / raw.y;
+            } else if (raw.y > 0.01f && (raw.y > f.size.y * 2.2f || raw.y < f.size.y / 2.2f)) {
                 scale = f.size.y / raw.y;
                 char note[160];
                 std::snprintf(note, sizeof note, "Furniture %s: %.2f m tall in its file, scaled to %.2f m", f.name,
@@ -227,6 +237,10 @@ glm::vec3 furnitureSize(FurnitureId id)
     const size_t k = size_t(int(id));
     return g_loaded[k] ? g_size[k] : table()[k].size;
 }
+
+float furnitureSeat(FurnitureId id) { return furnitureInfo(id).seat; }
+
+float furnitureFootrest(FurnitureId id) { return furnitureInfo(id).footrest; }
 
 float furnitureDrop(FurnitureId id) { return furnitureSize(id).y; }
 

@@ -74,6 +74,13 @@ struct FurnitureInfo {
     glm::vec3 size;       // metres (x wide, y tall, z deep), used until the model is loaded
     float yawOffset;      // radians: turns the model so its front faces +Z
     bool hangs = false;   // hangs from the ceiling (lamps)
+    // Where a person's seat bones go, sitting on it: the top of the seat (a cushion as it gives under
+    // them), measured off the model's own file. Below 0: not a seat.
+    float seat = -1.0f;
+    float footrest = -1.0f; // a stool's footring, its height (below 0: none)
+    // A model whose file is the right piece at the wrong size for its use (the round pedestal table is
+    // a 1.0 m high table): drawn scaled to the catalogue's height.
+    bool toHeight = false;
 };
 
 const FurnitureInfo& furnitureInfo(FurnitureId id);
@@ -99,6 +106,10 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
 // The model stands with its base centre at its position, its front toward +Z
 // before it is turned. Safe to call from any thread after loading.
 glm::vec3 furnitureSize(FurnitureId id);
+// The seat height of a piece to sit on (FurnitureInfo::seat; below 0: not a seat), the hand-built ones' from
+// their own seat points (interiors::handBuiltSeats).
+float furnitureSeat(FurnitureId id);
+float furnitureFootrest(FurnitureId id); // a stool's ring (below 0: none known)
 // Lowest point of a hanging model below its mount, ceiling to bottom (metres).
 float furnitureDrop(FurnitureId id);
 

@@ -65,6 +65,14 @@ colours, bridges, river walls and a lakeshore.
   (legs placed by code to the seat and the floor or a stool's footring), sleep under covers sized to its
   mattress, and open their wardrobes and drawers now and then; E opens the door or drawer Teo looks at
   (`interiors/PieceUse.cpp`).
+- **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
+  held to the files by FurnitureChecks; hand-built pieces carry their own seat points). Sitting, the
+  legs follow how real people sit: shins near upright, feet a touch forward, the thigh taking up the rest,
+  so knees come out at 85-130 degrees on everything from a bean bag to a drafting stool. On a stool the
+  heels go on its ring about 0.48 m under the seat. Bars are 1.05 m high, with the top running 0.22 m out
+  over a recessed front and a brass foot rail, and stools stand out far enough for the knees to go under.
+  InteriorChecks sits short, middling and tall people on every seat height in the game and checks their
+  knees, their feet and the clearance under a table.
 - **One style per home** (`HandBuilt.cpp` `styleFor`): each flat, and each hotel, office or warehouse as a
   whole, rolls one style (classic, glam, mid-century, modern, rustic or industrial) weighted by its use and
   upkeep, so a room looks furnished by one person. Pieces of that style come first, then near ones
