@@ -1408,7 +1408,7 @@ vec3 hairLobes(vec3 T, vec3 V, vec3 L, vec3 absorb, float rough, out vec3 scatte
     float th = sinI + sinO;
     vec3 S = vec3(0.0);
     // R
-    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))), 0.2));
+    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))), 0.045)); // (as Direct3D 12: at 0.2 dark hair went light grey on top in the sun)
     // TT
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
@@ -1900,6 +1900,7 @@ void main()
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;
+    float eyeOcc = 1.0; // an eye: how much of the sky its brow and lids leave the cornea
     float paintFlake = 0.0; // car paint: how metallic its flake (glints in the sun, below)
     vec3 emissive = vec3(0.0);
     float texAO = 1.0;
@@ -2669,7 +2670,10 @@ void main()
         roughness = 0.05;
         metal = 0.0;
         f0s = 0.025;
-        mirror = 0.6 * occ;
+        // The brow, lids and lashes hide most of the sky and street from the cornea: left at full strength the mirrored
+        // street lay over a dark iris and brown eyes read grey-green in the sun. What is left is the catchlight.
+        mirror = 0.6 * occ * occ * 0.3;
+        eyeOcc = occ * occ * 0.3;
         textured = false;
     } else if (fur) {
         // Each hair its own shade, tips catching a little more light than roots.
@@ -3365,9 +3369,11 @@ void main()
             // a little from the horizon), so even dark hair in shade shows its strands.
             vec3 sc;
             vec3 T = normalize(strandT);
-            ambient += (hairLobes(T, V, vec3(0.0, 1.0, 0.0), albedo, 0.5, sc) * uSkyZenith +
-                        hairLobes(T, V, normalize(vec3(V.x, 0.3, V.z)), albedo, 0.5, sc) * uSkyHorizon * 0.5) *
-                       uAmbientIntensity * ao * 1.6;
+            vec3 up, side;
+            vec3 sheen = hairLobes(T, V, vec3(0.0, 1.0, 0.0), albedo, 0.5, up) * uSkyZenith +
+                         hairLobes(T, V, normalize(vec3(V.x, 0.3, V.z)), albedo, 0.5, side) * uSkyHorizon * 0.5;
+            // ...and what gets in between the hairs comes out again in their own colour (as Direct3D 12).
+            ambient += (sheen * 0.4 * vStrand + (up * uSkyZenith + side * uSkyHorizon) * 8.0) * uAmbientIntensity * ao;
         }
         color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
@@ -3399,7 +3405,7 @@ void main()
         float F = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
         float mirrorWeight = clamp(mirror * F * uReflect, 0.0, 1.0);
         if (skinDetail) envSpec *= skinCavity * specOcclusion(NdotV, ao, roughness);
-        color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6 * uReflect;
+        color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * eyeOcc * (1.0 - mirrorWeight) * 0.6 * uReflect;
         ambientPart *= 1.0 - mirrorWeight;
     }
 

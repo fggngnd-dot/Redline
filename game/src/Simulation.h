@@ -1044,6 +1044,7 @@ private:
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
     bool m_ducking = false;
+    float m_driveLook = 0.0f; // the player's head at the wheel, eased into the turn (radians, + = left)
     std::vector<vehicles::ControlEvent> m_vehicleEvents; // the player's car (and the car left running)
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;

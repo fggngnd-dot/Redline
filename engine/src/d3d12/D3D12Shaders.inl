@@ -2045,6 +2045,7 @@ LitOut LitPS(LitVSOut i)
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float eyeOcc = 1.0;      // an eye: how much of the sky its brow and lids leave the cornea
     float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
@@ -2836,7 +2837,10 @@ LitOut LitPS(LitVSOut i)
         roughness = 0.05;
         metal = 0.0;
         f0s = 0.025;
-        mirror = 0.6 * occ;
+        // The brow, lids and lashes hide most of the sky and street from the cornea: left at full strength the mirrored
+        // street lay over a dark iris and brown eyes read grey-green in the sun. What is left is the catchlight.
+        mirror = 0.6 * occ * occ * 0.3;
+        eyeOcc = occ * occ * 0.3;
         textured = false;
     } else if (fur) {
         // Each hair its own shade, tips catching a little more light than roots.
@@ -3535,6 +3539,7 @@ LitOut LitPS(LitVSOut i)
     // Skin seen edge-on: the fine hairs and pores standing on it break the reflection up, and what it would mirror there is
     // mostly his own neck and ear. Left whole, the bright street drew pale streaks down his jaw and neck.
     if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV);
+    if (i.mat == MAT_EYE) envSpec3 *= eyeOcc;
     if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
