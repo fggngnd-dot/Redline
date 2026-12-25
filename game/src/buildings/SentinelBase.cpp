@@ -1960,8 +1960,17 @@ void museum(const Ctx& c, const Plan& p)
                 boxL(c, {x + o, y + 0.25f, z}, {x + o + 0.08f, y + 1.0f, z + 2.4f}, body, Material::Interior);        // below the windows
                 boxL(c, {x + o, y + 2.05f, z}, {x + o + 0.08f, y + h, z + 2.4f}, body, Material::Interior);        // above
                 boxL(c, {x + o, y + 1.0f, z}, {x + o + 0.08f, y + 2.05f, z + 0.35f}, body, Material::Interior);    // pier
-                boxL(c, {x + o + (x == x0 ? 0.09f : -0.02f), y + 1.05f, z + 0.4f}, {x + o + (x == x0 ? 0.1f : -0.01f), y + 2.0f, z + 2.35f},
-                     glm::vec3(0.5f, 0.6f, 0.75f), Material::Emissive); // the "window": the view going by
+                // The "window": dusk going by, a dim blue-grey glass with the street's lights drawn
+                // out into streaks (a flat bright pane read as a blown-out white hole).
+                const float gx0 = x + o + (x == x0 ? 0.09f : -0.02f), gx1 = gx0 + 0.01f;
+                boxL(c, {gx0, y + 1.05f, z + 0.4f}, {gx1, y + 2.0f, z + 2.35f}, glm::vec3(0.045f, 0.06f, 0.09f), Material::Emissive);
+                for (int k = 0; k < 4; ++k) {
+                    const float sy = y + 1.2f + 0.19f * float(k) + 0.05f * std::sin(z * 3.1f + float(k));
+                    const float s0 = z + 0.45f + 0.3f * std::fabs(std::sin(z * 1.7f + float(k) * 2.3f)), s1 = z + 2.3f - 0.4f * std::fabs(std::cos(z * 0.9f + float(k)));
+                    const glm::vec3 lit = k % 2 ? glm::vec3(0.4f, 0.3f, 0.18f) : glm::vec3(0.2f, 0.23f, 0.3f);
+                    for (float face : {-0.002f, 0.012f})
+                        boxL(c, {gx0 + face - 0.001f, sy, s0}, {gx0 + face, sy + 0.012f, s1}, lit, Material::Emissive);
+                }
             }
             boxL(c, {x + o, y + 1.0f, z1 - 0.35f}, {x + o + 0.08f, y + 2.05f, z1}, body, Material::Interior);
             boxL(c, {x + o - 0.01f, y + 0.6f, z0}, {x + o + 0.09f, y + 0.75f, z1}, blue, Material::Interior); // the stripe

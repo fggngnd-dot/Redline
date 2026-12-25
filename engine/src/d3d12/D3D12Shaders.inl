@@ -3319,7 +3319,8 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
     if (dist > 90.0 || gBounce.x <= 0.0)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
-    float3 albedo = ambientRaw / max(hemi, 1e-4);
+    // (Indoors the ambient is the room's light, not the sky's: see the OpenGL copy.)
+    float3 albedo = min(ambientRaw / max(hemi, (1e-4).xxx), float3(1.0, 1.0, 1.0));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
@@ -3354,7 +3355,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             }
         }
     }
-    return albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    float3 bounce = albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    // A bad value (a leaf card with no normal, say) must not reach the frame (see the OpenGL copy).
+    return (any(isnan(bounce)) || any(isinf(bounce))) ? float3(0.0, 0.0, 0.0) : min(bounce, (cap * 2.0).xxx);
 }
 
 // Contact shadows (look step 7): a short march toward the sun in screen
@@ -3425,7 +3428,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
-        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
+        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
