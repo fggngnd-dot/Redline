@@ -2619,7 +2619,35 @@ void main()
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
         // catches the sky and the lights. The vertex colour is the iris's.
         float occ;
-        albedo = eyeAlbedo(vUV, vAlbedo, occ);
+        if (textured) {
+            // His own painted iris (OwnBody.h), sunk behind the clear dome: the view
+            // ray bends into the eye (n 1.336) and lands on the iris plane, so it
+            // shifts as he looks round and the pupil sits in the depth of the eye.
+            vec2 e = vec2(vUV.x * 2.0 - 1.0, 1.0 - vUV.y * 2.0); // eyeball radii from the pupil
+            vec3 Ne = normalize(vNormal);
+            vec3 dp1 = dFdx(P), dp2 = dFdy(P);
+            vec2 du1 = dFdx(e), du2 = dFdy(e);
+            float det = du1.x * du2.y - du1.y * du2.x;
+            float r2 = dot(e, e);
+            if (abs(det) > 1e-14 && r2 < 0.30) {
+                vec3 X = (dp1 * du2.y - dp2 * du1.y) / det, Y = (dp2 * du1.x - dp1 * du2.x) / det;
+                X = normalize(X); Y = normalize(Y - X * dot(X, Y));
+                vec3 axis = normalize(cross(X, Y));
+                axis *= dot(axis, Ne) < 0.0 ? -1.0 : 1.0;
+                vec3 R = refract(-V, Ne, 1.0 / 1.336);
+                float deep = 0.24 * clamp(1.0 - r2 / 0.27, 0.0, 1.0); // how far the iris lies under the dome here
+                e += vec2(dot(R, X), dot(R, Y)) * (deep / max(-dot(R, axis), 0.35));
+            }
+            vec2 euv = vec2(e.x * 0.5 + 0.5, 0.5 - e.y * 0.5);
+            albedo = textureGrad(uAlbedoMaps, vec3(euv, float(vLayer)), dFdx(vUV), dFdy(vUV)).rgb;
+            vec2 q = vec2(vUV.x * 2.0 - 1.0, 1.0 - vUV.y * 2.0);
+            occ = 1.0 - 0.62 * smoothstep(-0.02, 0.50, q.y); // the upper lid and its lashes shade the top
+            occ *= 1.0 - 0.25 * smoothstep(0.55, 0.9, abs(q.x));
+            albedo *= occ;
+            N = Ne; // (a wet, smooth surface: no normal map)
+        } else {
+            albedo = eyeAlbedo(vUV, vAlbedo, occ);
+        }
         texAO = occ;
         roughness = 0.05;
         metal = 0.0;
@@ -3305,9 +3333,10 @@ void main()
             // that's open air, behind a lower lid or a lip it's under the brow
             // or the nose, which glowed orange at noon).
             float through = clamp(0.3 - NdotLraw, 0.0, 1.0);
-            vec3 tr = skinTransmittance(mix(2.6, 0.25, skinThin)) * skinThin;
+            vec3 tr = skinTransmittance(mix(2.6, 0.55, skinThin)) * skinThin * 0.15; // (an ear glows, it is not a lamp: as Direct3D 12)
             float farSide = sunShadowAt(P - Ngeo * 0.012);
-            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * clamp(1.4 * ao, 0.0, 1.0);
+            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * clamp(1.4 * ao, 0.0, 1.0) *
+                      smoothstep(0.24, 0.5, texAO); // (never on the inner side of a lip)
         }
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay a little warm (light bounces around inside them: red survives; stronger went orange under a jaw).
