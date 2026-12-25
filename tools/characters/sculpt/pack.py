@@ -217,7 +217,7 @@ def main():
                 h = flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3) * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
-    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.150 0.104 0.076"]
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.060 0.043 0.032"]
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))

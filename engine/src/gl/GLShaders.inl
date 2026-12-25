@@ -1408,7 +1408,7 @@ vec3 hairLobes(vec3 T, vec3 V, vec3 L, vec3 absorb, float rough, out vec3 scatte
     float th = sinI + sinO;
     vec3 S = vec3(0.0);
     // R
-    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))), 0.045)); // (as Direct3D 12: at 0.2 dark hair went light grey on top in the sun)
+    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))), 0.08)); // (at 0.2 dark hair went light grey on top in the sun; at 0.045 the glint on near-black hair was lost)
     // TT
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
@@ -1842,6 +1842,7 @@ void main()
     // A strand of hair (HairStrands.h): its direction came as the normal; the
     // surface is the round fibre seen side on (uv.x runs across it, -1..1).
     bool strandRibbon = vStrand > -0.5;
+    float strandShade = 1.0; // how far down in the hair this strand lies (light reaches the ones on top)
     if (strandRibbon) {
         strandT = N;
         vec3 B = cross(strandT, V);
@@ -1853,6 +1854,9 @@ void main()
         // little along its length, which spreads the glint into a broken band
         // of sparkle instead of one stripe (or none, on straight hanging hair).
         float own = fract(sin(dot(vRawColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        // Hair shades itself: most strands lie under others and see little of the sun or the sky, so a head of
+        // dark hair is dark strands with lit ones on top, not one even sheet (that read as a grey felt cap).
+        strandShade = own * own * (0.85 + 0.15 * sin(vUV.y * 9.0 + own * 31.0)); // 0 deep in, 1 on top (made a shade below)
         strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(vUV.y * 23.0 + own * 40.0)));
     }
     vec3 L = normalize(uSunDir);
@@ -3097,7 +3101,10 @@ void main()
     if (person && !ownWet) wet *= 0.4;
     // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
     // baked map says (no plastic sheen on a tee or a trainer).
-    if (person && vMaterial == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    // Woven cloth (cotton, denim, wool) is rough through and through, 0.75-0.9; only what the map
+    // bakes really smooth (leather, vinyl, a nylon shell) keeps a soft sheen. At 0.58 for everything a
+    // tee or a pair of jeans shone like spandex: the oily, slick look on the crowd.
+    if (person && vMaterial == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.5) : max(roughness, 0.78);
     if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
@@ -3225,6 +3232,8 @@ void main()
                                                : volumeLight;
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
+    // Light hair passes light on down between its strands, dark hair swallows it: blonde stays bright all through.
+    if (strandRibbon) strandShade = mix(mix(0.25, 0.7, clamp(max(albedo.r, max(albedo.g, albedo.b)) * 2.5, 0.0, 1.0)), 1.0, strandShade);
     if (indoors) {
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
         float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
@@ -3295,15 +3304,18 @@ void main()
         }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
-            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
-            spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
-                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.65) * F * NdotL;
+            // (The film is thin and broken up by the pores: a third of the light at most, and not mirror sharp.
+            // Weighted 0.55 on top of a full broad lobe, every face in the crowd looked oiled.)
+            float a1 = max(a * 0.7, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.25 +
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.75) * F * NdotL;
+            if (!skinDetail) spec *= specOcclusion(NdotV, ao, roughness); // (no pore map: at least its creases hold no highlight)
         }
         if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
         if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             vec3 sheenCol = mix(albedo, vec3(1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotL); // (see the D3D12 shader)
-            spec = spec * 0.4 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
+            spec = spec * 0.2 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
@@ -3322,8 +3334,8 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * vStrand;
-            diffuse = scatter;
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.30, 0.24, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade; // a thin glint on the strands on top
+            diffuse = scatter * strandShade;
         }
         if (fur) {
             // Fur: light wraps round and scatters through the coat (soft terminator,
@@ -3363,6 +3375,7 @@ void main()
         // Skin's creases stay a little warm (light bounces around inside them: red survives; stronger went orange under a jaw).
         vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.75, 0.92, 1.0)) : vec3(ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
+        if (strandRibbon) ao3 *= strandShade;
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
@@ -3373,17 +3386,25 @@ void main()
             vec3 sheen = hairLobes(T, V, vec3(0.0, 1.0, 0.0), albedo, 0.5, up) * uSkyZenith +
                          hairLobes(T, V, normalize(vec3(V.x, 0.3, V.z)), albedo, 0.5, side) * uSkyHorizon * 0.5;
             // ...and what gets in between the hairs comes out again in their own colour (as Direct3D 12).
-            ambient += (sheen * 0.4 * vStrand + (up * uSkyZenith + side * uSkyHorizon) * 8.0) * uAmbientIntensity * ao;
+            ambient += (sheen * 0.4 * vStrand + (up * uSkyZenith + side * uSkyHorizon) * 8.0) * uAmbientIntensity * ao * strandShade;
         }
-        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
+        // Hair under a street lamp: a fibre's own faint glint, not a broad grey shine off every strand
+        // (each lamp's highlight on dark hair read silver-white at night).
+        bool hairLit = strands || strandRibbon;
+        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, hairLit ? f0 * 0.3 : f0, hairLit ? max(a, 0.36) : a, NdotV) * ao3;
         ambientPart = ambient;
     }
 
     // Reflections: the scene probe (the streets and buildings around), or just the sky.
     if (!indoors) {
-        vec2 brdf = envBRDF(NdotV, roughness);
+        vec2 brdf = envBRDF(vMaterial == MAT_SKIN ? max(NdotV, 0.24) : NdotV, roughness);
         vec3 envSpec = f0 * brdf.x + brdf.y;
-        if (strandRibbon) envSpec = vec3(0.03); // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
+        // (as Direct3D 12) Cloth scatters what is around it and never shows it; no street mirrored inside a
+        // mouth; skin seen edge-on breaks the reflection up (it drew pale streaks down jaws and necks).
+        if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) envSpec *= 0.30;
+        if (vMaterial == MAT_SKIN) envSpec *= smoothstep(0.2, 0.5, texAO) * (1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV));
+        if (vMaterial == MAT_SKIN && !skinDetail) envSpec *= specOcclusion(NdotV, ao, roughness);
+        if (strandRibbon) envSpec = vec3(0.03) * strandShade; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
         vec3 R = reflect(-V, N);
         vec3 refl;
 #ifndef PROBE
