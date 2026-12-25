@@ -3229,13 +3229,15 @@ LitOut LitPS(LitVSOut i)
         float heat = saturate(drawParams.y);
         // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
         float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames carry how far up each point is in their vertex colour: see GLShaders.inl.
+        float tipH = i.albedo.b > 0.5 ? i.albedo.g : 0.3;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.

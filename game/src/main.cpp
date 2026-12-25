@@ -9982,7 +9982,7 @@ int run(int argc, char** argv, bool timeTravel)
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
             for (const sandbox::CarFire& f : sim.services().fires())
                 if (f.carId == c->id)
-                    burnt = std::max(burnt, std::clamp(f.burning / 50.0f, 0.0f, 1.0f));
+                    burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),

@@ -66,6 +66,9 @@ struct Dent {
     float depth = 0.0f;
     float radius = 0.0f;
     float shatter = 0.0f; // glass and lights within this distance break, however shallow the dent (a bullet)
+    // Fire (a car burning, EmergencyServices::updateFires): within this distance the paint blisters and chars
+    // in patches (soot black, grey ash, rust brown where it burnt hottest), the glass crazes and the lamps go.
+    float scorch = 0.0f;
 };
 
 // What one tyre is running on (winter S2, filled in by the simulation before

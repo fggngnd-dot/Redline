@@ -3151,13 +3151,17 @@ void main()
         // the camera moves), rising faster than it spreads, in three octaves so a
         // tongue breaks into curling fingers and torn-off wisps at its edges.
         vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames say in their vertex colour how far up each point is (blue 1
+        // marks them, green = 0 foot .. 1 tip): bright at the foot, cooling to deep orange
+        // and dull red up the tongue, dimmer and torn to rags at the tip.
+        float tipH = vAlbedo.b > 0.5 ? vAlbedo.g : 0.3;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);

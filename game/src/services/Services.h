@@ -34,6 +34,8 @@
 #include "PursuitTactics.h"
 #include "AirSupport.h"
 
+#include <algorithm>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -82,7 +84,27 @@ struct CarFire {
     bool exploded = false;
     float hosedAt = -1e9f;   // game time water was last on it (cools the tank: it won't go up)
     float sinceStart = 0.0f;
+    // The car it's in (updated every step), for the flames out of its arches, grille and windows.
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 carPosition{0.0f};
+    glm::vec3 halfExtents{1.0f, 0.75f, 2.2f}; // of the car's body box (CarModelData::halfExtents)
 };
+
+// Where a car fire spreads, in order (car frame, in half extents: x across, y up from the
+// ground, z forward): from the engine bay to the grille, the front wheel arches, through the
+// windscreen into the cabin, out of the side windows, over the roof, to the back. A real car
+// fire takes about 10-15 minutes to gut a car; this one is quicker, as games are.
+struct CarFireSpot {
+    glm::vec3 at;      // where (half extents)
+    glm::vec3 out;     // which way the flames come out
+    float start;       // seconds alight before it catches here
+    float grow;        // m/s the scorched patch spreads
+    float maxRadius;   // m
+    float flames;      // how big its flames get (0..1)
+};
+const std::vector<CarFireSpot>& carFireSpots();
+// How far that spot has caught (0 not yet .. 1 fully), `burning` seconds in.
+inline float carFireSpotStrength(const CarFireSpot& s, float burning) { return std::clamp((burning - s.start) / 8.0f, 0.0f, 1.0f); }
 
 // A building on fire (destruction/BuildingFire), as the fire department sees
 // it: the game hands these over every step (setStructureFires).
