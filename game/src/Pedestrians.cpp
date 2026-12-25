@@ -23,6 +23,14 @@ namespace sandbox {
 using namespace redline::physics;
 
 namespace {
+// Testing (REDLINE_STREET_ONLY=1): a street of nobody but the sculpted people; responders keep their uniforms.
+int streetOnly(int look, uint64_t seed)
+{
+    static const bool only = std::getenv("REDLINE_STREET_ONLY") != nullptr;
+    const auto& who = streetPeople();
+    return only && !who.empty() && look < kCivilianLooks ? who[size_t(seed % who.size())].look : look;
+}
+
 
 constexpr float kPi = 3.14159265f;
 constexpr int kMaxRagdolls = 10;
@@ -781,6 +789,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.look = pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size())));
         if (resident) {
             p.look = walker.who.look;
+            p.look = streetOnly(p.look, p.seed);
             p.resident = walker.who.id;
             p.passerBy = walker.passerBy;
             p.hasDest = walker.hasDest;
@@ -940,7 +949,7 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
                 std::swap(p.fromCorner, p.corner);
         }
         p.id = m_nextId++;
-        p.look = walker.who.look;
+        p.look = streetOnly(walker.who.look, p.seed);
         p.resident = walker.who.id;
         p.passerBy = false;
         p.hasDest = walker.hasDest;
@@ -1002,7 +1011,7 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.id = m_nextId++;
     p.seed = hashOf(p.id, 0x57AFFull);
     const auto& looks = pedLooks();
-    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(looks.size()) - 1), p.seed);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.position = feet;
     p.yaw = yaw;
@@ -1031,7 +1040,7 @@ Pedestrian* PedestrianSystem::spawnSeated(int look, uint32_t car, int seatIndex,
     p.id = m_nextId++;
     p.seed = hashOf(p.id, 0x5EA7ull);
     const auto& looks = pedLooks();
-    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(looks.size()) - 1), p.seed);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.state = Pedestrian::State::Seated;
     p.hidden = true;

@@ -409,7 +409,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
     if (moving)
         for (int g = 0; g < kHairGuides; ++g)
             out.inverseBind.push_back(out.inverseBind[size_t(Head)]);
-    auto grow = [&](const HairSet& h, redline::SkinnedMeshData& to, uint32_t want, bool swings) {
+    std::vector<glm::vec3> fewer; // a hair drawn with fewer points than it was grown with (the crowd)
+    auto grow = [&](const HairSet& h, redline::SkinnedMeshData& to, uint32_t want, bool swings, uint32_t most = 64) {
         const uint32_t n = std::min(want, h.hairs);
         if (n == 0)
             return;
@@ -419,6 +420,17 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (uint32_t i = 0; i < n; ++i) {
             const uint32_t k = uint32_t(uint64_t(i) * h.hairs / n);
             const glm::vec3* p = &h.position[size_t(k) * h.points];
+            uint32_t points = h.points;
+            if (most < points) {
+                fewer.resize(most);
+                for (uint32_t j = 0; j < most; ++j) {
+                    const float at = float(j) * float(h.points - 1) / float(most - 1);
+                    const uint32_t a = std::min(uint32_t(at), h.points - 2);
+                    fewer[j] = glm::mix(p[a], p[a + 1], at - float(a));
+                }
+                p = fewer.data();
+                points = most;
+            }
             // Each part of the head follows the guides a little its own way, changing smoothly from one place to the next:
             // in steps, neighbouring locks swung apart and a combed fringe split into teeth.
             const glm::vec3 at = p[0] / 24.0f, cell = glm::floor(at), in = at - cell, ease = in * in * (3.0f - 2.0f * in);
@@ -430,12 +442,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             }
             const float strand = glm::fract(float(k) * 0.61803f);
             const size_t first = to.bindPose.vertices.size();
-            addRibbon(to.bindPose, p, int(h.points), h.colour[k], width);
+            addRibbon(to.bindPose, p, int(points), h.colour[k], width);
             for (size_t v = first; v < to.bindPose.vertices.size(); ++v) {
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
@@ -464,6 +476,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             const bool onHead = h.name == "scalp";
             if (!onHead) { // on the face, which moves it: brows, lashes, stubble
                 const uint32_t first = uint32_t(out.bindPose.vertices.size());
+                if (lightHair && isStreetPack(pack.name)) { // in a crowd: nobody counts the hairs of a beard (and no face rig to keep in step with)
+                    grow(h, out, h.name == "stubble" ? 13000 : h.hairs, false, h.name == "stubble" ? 3 : 4);
+                    continue;
+                }
                 grow(h, out, h.hairs, false);
                 if (faceRig)
                     for (size_t u = 0; u < file->expressions.size(); ++u)
@@ -477,9 +493,9 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             else if (!lightHair)
                 grow(h, out, 4000, true); // no strand mesh to put them in: a few, wide
             else
-                grow(h, out, onSkull ? 22000 : 9000, true); // one of the street's people seen close
+                grow(h, out, onSkull ? (length < 0.008f ? 18000 : 13000) : h.points > 20 ? 7000 : 9000, true, onSkull ? (length < 0.008f ? 3 : 5) : h.points > 20 ? 13 : 8); // one of the street's people seen close
             if (lightHair)
-                grow(h, *lightHair, 1500, true);
+                grow(h, *lightHair, 1500, true, onSkull ? 3 : h.points > 20 ? 8 : 6);
         }
     if (hairRig && moving) {
         hairRig->guides = kHairGuides;

@@ -2,6 +2,7 @@
 #include "Random.h"
 #include "Weather.h"
 #include "HumanBody.h"
+#include "HumanDetail.h"
 
 #include <redline/Log.h>
 #include <redline/anim/Skeleton.h>
@@ -35,7 +36,12 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
         }
         if (bakeClothBones(look.cloth, look.full, look.clothBones))
             ++clothed;
-        look.light = simplifyBody(look.full, rig.height(), 0.045f);
+        // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
+        const bool sculpted = isStreetPack(l.look.pack);
+        look.light = simplifyBody(look.full, rig.height(), sculpted ? 0.032f : 0.045f);
+        if (sculpted)
+            redline::log::info("Street person " + l.look.pack + ": " + std::to_string(look.full.bindPose.indices.size() / 3) + " triangles up close, " +
+                               std::to_string((look.light.bindPose.indices.size() + lightHair.bindPose.indices.size()) / 3) + " further away");
         appendSkinned(look.light, lightHair);
         full += look.full.bindPose.indices.size() / 3;
         light += look.light.bindPose.indices.size() / 3;

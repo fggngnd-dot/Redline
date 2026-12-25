@@ -845,6 +845,7 @@ struct Options {
     int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
     int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
     float clock = 0.0f;
+    int pedLook = -1; // --ped-cam follows somebody with this look
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
     std::vector<std::string> say; // --say: lines he says (assets/voice/teo)
@@ -1584,6 +1585,8 @@ Options parseOptions(int argc, char** argv)
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
             o.pedCamHeight = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.pedLook = int(std::strtol(argv[++i], nullptr, 10)); // somebody with this look
         } else if (!std::strcmp(argv[i], "--wanted") && i + 1 < argc) {
             o.wanted = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--gear-all")) {
@@ -5063,6 +5066,8 @@ int run(int argc, char** argv)
                 float best = 1e30f;
                 for (const auto& p : sim.pedestrians().people()) {
                     float d = glm::length(p->position - sim.player().feet());
+                    if (opt.pedLook >= 0 && (p->look != opt.pedLook || p->state == S::WaitingToCross))
+                        continue;
                     if (p->state == S::WaitingToCross)
                         d *= 0.5f;
                     if (p->umbrella)
