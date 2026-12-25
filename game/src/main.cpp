@@ -54,6 +54,7 @@
 //   F8                reflections on/off (Direct3D 12)
 //   F9                anti-aliasing on/off (Direct3D 12)
 //   F10               traffic and people on/off
+//   F11               quicksave (Shift+F11 twice: load the quicksave); rebindable as "quicksave"
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
@@ -263,6 +264,10 @@
 #include "gear/GearView.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
+#include "save/GameSave.h"
+#include "save/SaveStore.h"
+#include "save/Completion.h"
+#include "save/StatsTracker.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 #include "NeonDemo.h"
@@ -3423,29 +3428,113 @@ int run(int argc, char** argv, bool timeTravel)
             return story.flags().empty() ? "Free roam" : "Story: just started";
         return "Story: " + last + (act > 0 ? " (Act " + std::to_string(act) + ")" : "") + " done";
     };
-    auto saveExtras = [&] {
-        sandbox::story::SaveExtras e;
-        e.timeOfDay = timeOfDay;
-        e.playSeconds = playSeconds;
-        e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
-        e.progress = storyProgress();
-        return e;
+    // Every system's part of a save (save/GameSave.h), the slots on disk and
+    // the background writer (save/SaveStore.h). Other systems add their own
+    // sections to `saves` (see save/SaveRegistry.h).
+    sandbox::save::SaveRegistry saves;
+    sandbox::save::SessionState saveSession;
+    sandbox::save::SaveWriter saveWriter; // (quitting waits for a save still being written)
+    {
+        sandbox::save::GameRefs refs;
+        refs.sim = &sim;
+        refs.places = [&places] { return places.get(); };
+        refs.story = &story;
+        refs.phone = &phone;
+        refs.session = &saveSession;
+        refs.seasons = &seasons;
+        sandbox::save::registerGameSections(saves, refs);
+        // The gig apps: ratings, earnings, streaks (gigs/GigBoard).
+        saves.addLines(
+            "gigs", 1, 1, [&gigs](std::ostream& f) { gigs.board.save(f); },
+            [&gigs](const std::string& l, int) { return gigs.board.loadLine(l); }, [&gigs] { gigs.board = {}; },
+            sandbox::save::order::People + 50);
+        // Valuables taken, the haul (valuables/LootSystem).
+        saves.addLines(
+            "loot", 1, 1, [&loot](std::ostream& f) { loot.save(f); },
+            [&loot](const std::string& l, int) { return loot.loadLine(l); }, [&loot] { loot.reset(); },
+            sandbox::save::order::Economy + 40);
+        // Teo's equipment (gear/GearKit): what he owns, charges, what he has on.
+        saves.addLines(
+            "gear", 1, 1,
+            [&gearSys](std::ostream& f) {
+                for (const std::string& l : gearSys.kit().save())
+                    f << l << "\n";
+            },
+            [&gearSys](const std::string& l, int) { return gearSys.kit().load(l); },
+            [&] {
+                giveStarterGear();
+                if (opt.gearAll)
+                    gearSys.kit().giveAll();
+            },
+            sandbox::save::order::Player - 10);
+    }
+    // Stats and the 100% checklist (save/Stats.h, save/Completion.h).
+    sandbox::save::StatsTracker statsTracker;
+    float completionRefreshIn = 0.0f;
+    auto refreshCompletionNow = [&] {
+        sandbox::save::CompletionSources src;
+        src.story = &story;
+        src.missions = missions.get();
+        src.places = places.get();
+        src.hunting = &sim.hunting();
+        sandbox::save::refreshCompletion(src);
     };
-    auto saveToSlot = [&](int slot) {
-        if (tt) {
+    // The whole game as a save file's text (fast: the writing happens on the writer's thread).
+    auto captureSave = [&] {
+        if (tt) { // the time car's year and purse ride in the story flags
             tt->purse.settle(places->cash());
             tt->save(story);
         }
-        return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
+        sandbox::save::stats().add("general.saves");
+        refreshCompletionNow();
+        saveSession.timeOfDay = timeOfDay;
+        saveSession.playSeconds = playSeconds;
+        ++saveSession.saveCount;
+        const std::string where =
+            placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
+        return sandbox::save::writeArchive(saves.capture(
+            sandbox::save::makeMeta(where, storyProgress(), saveSession, places ? places->cash() : 0), sandbox::save::buildName()));
     };
+    // Manual slots wait for the write (the menu says whether it worked); the
+    // autosave and quicksave are written in the background and toast when done.
+    // Each save's picture: the world without the HUD (renderer.captureFrame). The
+    // pause menu takes one as it opens (for saves from the menu); the quicksave
+    // and autosave ask for one and it's written a frame after them.
+    redline::image::Rgba pausePicture;
+    bool pictureWanted = false, pictureForPause = false, photoWanted = false;
+    std::vector<sandbox::save::SlotId> picturesFor;
+    auto requestPicture = [&] {
+        renderer.captureFrame = true;
+        pictureWanted = true;
+    };
+    auto saveToSlot = [&](sandbox::save::SlotId slot) {
+        std::string why;
+        const bool ok = saveWriter.writeNow(slot, captureSave(), &why, pausePicture);
+        if (!ok)
+            frontEnd.toast("COULDN'T SAVE: " + why);
+        return ok;
+    };
+    // Why saving isn't allowed right now ("" = it is): the pause menu, the quicksave, the timed autosave.
+    auto saveBlockedWhy = [&]() -> std::string {
+        if (missions && !missions->canSave())
+            return "CAN'T SAVE DURING A MISSION";
+        if (sim.services().wanted().stars() > 0)
+            return "CAN'T SAVE WITH THE POLICE AFTER YOU";
+        if (sim.wasted() || sim.busted())
+            return "CAN'T SAVE RIGHT NOW";
+        return "";
+    };
+    float lastAutosaveAt = 0.0f; // play time of the last autosave (the timed one waits 10 minutes after any)
+    double quickloadArmedUntil = -1.0;
     auto autosave = [&] {
         if (opt.ownHomes || (missions && !missions->canSave()))
             return false;
+        lastAutosaveAt = playSeconds;
         places->save(places->savePath); // (the free-roam file that's read at start-up)
-        const bool ok = saveToSlot(sandbox::story::kAutosaveSlot);
-        if (ok)
-            frontEnd.toast("AUTOSAVED");
-        return ok;
+        saveWriter.write(sandbox::save::autosaveSlot(0), captureSave());
+        picturesFor.push_back(sandbox::save::autosaveSlot(0));
+        requestPicture();
+        return true;
     };
     auto hookMissions = [&] {
         places->onPersist = autosave;
@@ -3948,42 +4037,57 @@ int run(int argc, char** argv, bool timeTravel)
         seasons.mode = seasonsBefore; // the calendar is the settings' again
         opt.date = dateBefore;
     };
-    auto loadSlot = [&](int slot) {
-        if (tt || !timeTravel) { // its year first: a save only says where in it Teo was
+    auto loadSlot = [&](sandbox::save::SlotId slot) {
+        saveWriter.flush(); // a save still being written lands first
+        sandbox::save::LoadedSave loaded;
+        if (!sandbox::save::loadSlotFile(slot, loaded))
+            return false;
+        // The time car's year first: a save only says where in it Teo was.
+        {
             sandbox::story::StoryState saved;
-            if (!sandbox::story::readFlags(sandbox::story::slotPath(slot), saved))
-                return false;
+            if (loaded.archive.isLegacy()) {
+                for (const std::string& line : loaded.archive.legacy)
+                    saved.loadLine(line);
+            } else if (const sandbox::save::Section* sec = loaded.archive.find("story")) {
+                for (const std::string& line : sec->lines)
+                    saved.loadLine(line);
+            }
             if (!timeTravel && saved.get("tt.present_day") == 0)
                 sleepTimeCar(); // saved before the car woke
             else if (!timeTravel && !tt)
                 wakeTimeCar(0);
-        }
-        if (tt) {
-            sandbox::story::StoryState saved;
-            sandbox::story::readFlags(sandbox::story::slotPath(slot), saved);
-            tt->restore(saved);
-            enterYear(eraOf(tt->circuits.present));
+            if (tt) {
+                tt->restore(saved);
+                enterYear(eraOf(tt->circuits.present));
+            }
         }
         missions->abandon(sim, story);
         missionVoice.stop();
-        sandbox::story::SaveExtras e;
-        if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
-            return false;
-        sim.applyConstructionLots();
+        const sandbox::save::LoadReport report = saves.apply(loaded.archive);
         if (tt)
             tt->placeCar(sim, sim.player().feet());
-        playSeconds = e.playSeconds;
-        timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+        statsTracker.reset();
+        completionRefreshIn = 0.0f;
+        playSeconds = saveSession.playSeconds;
+        timeOfDay = std::clamp(saveSession.timeOfDay, 0, int(TimeOfDay::Count) - 1);
         applyEnvironment();
         flying = false;
         faceCameraBehindPlayer();
         streamer.preload(sim.player().focus(), 400.0f);
+        if (loaded.fromBackup)
+            frontEnd.toast("THAT SAVE WAS DAMAGED: LOADED ITS BACKUP");
+        else if (!report.tooNew.empty())
+            frontEnd.toast("MADE BY A NEWER REDLINE: SOME PROGRESS IS KEPT BUT NOT SHOWN");
         return true;
     };
     auto newStory = [&] {
         missions->abandon(sim, story);
         missionVoice.stop();
-        story.clear();
+        saves.resetAll(); // every system back to a new game: money, homes, the world, the story
+        sim.applyConstructionLots();
+        saveSession = sandbox::save::SessionState{};
+        statsTracker.reset();
+        completionRefreshIn = 0.0f;
         playSeconds = 0.0f;
         flying = false;
         sleepTimeCar();
@@ -3998,18 +4102,27 @@ int run(int argc, char** argv, bool timeTravel)
     };
     {
         sandbox::ui::GameHooks hooks;
+        // The menu's rows are save::allSlots() in order: autosaves, quicksave, slots 1-12.
         hooks.slots = [] {
             std::vector<sandbox::ui::SaveSlotView> out;
-            for (int i = 0; i < sandbox::story::kSaveSlots; ++i) {
-                const sandbox::story::SlotSummary sum = sandbox::story::readSummary(i);
+            for (const sandbox::save::SlotId id : sandbox::save::allSlots()) {
+                const sandbox::save::SlotInfo sum = sandbox::save::readSlotInfo(id);
                 sandbox::ui::SaveSlotView v;
-                v.title = i == sandbox::story::kAutosaveSlot ? "AUTOSAVE" : "SLOT " + std::to_string(i);
+                v.title = sandbox::save::slotTitle(id);
                 v.exists = sum.exists;
+                v.readOnly = id.kind != sandbox::save::SlotKind::Manual; // the game's own (autosaves, quicksave)
                 if (sum.exists) {
+                    std::error_code ec;
+                    if (std::filesystem::exists(sandbox::save::thumbFile(id), ec))
+                        v.picture = sandbox::save::thumbFile(id);
                     std::string d = sum.place;
-                    for (const std::string& part : {sum.progress, sum.when, sandbox::story::playTimeText(sum.playSeconds)})
+                    for (const std::string& part : {sum.progress, sum.when, sandbox::save::playTimeText(sum.playSeconds)})
                         if (!part.empty())
                             d += (d.empty() ? "" : "  |  ") + part;
+                    if (sum.newer)
+                        d += "  |  NEWER VERSION";
+                    if (sum.damaged)
+                        d = sum.fromBackup ? "DAMAGED: LOADS ITS BACKUP  |  " + d : "DAMAGED: CAN'T BE LOADED";
                     for (char& ch : d)
                         ch = char(std::toupper(static_cast<unsigned char>(ch)));
                     v.detail = d;
@@ -4018,19 +4131,26 @@ int run(int argc, char** argv, bool timeTravel)
             }
             return out;
         };
-        hooks.save = [&](int slot) { return saveToSlot(slot); };
-        hooks.load = [&](int slot) { return loadSlot(slot); };
-        hooks.saveBlocked = [&]() -> std::string {
-            if (missions && !missions->canSave())
-                return "CAN'T SAVE DURING A MISSION";
-            if (sim.services().wanted().stars() > 0)
-                return "CAN'T SAVE WITH THE POLICE AFTER YOU";
-            if (sim.wasted() || sim.busted())
-                return "CAN'T SAVE RIGHT NOW";
-            return "";
+        auto slotAt = [](int row) {
+            const std::vector<sandbox::save::SlotId> all = sandbox::save::allSlots();
+            return all[size_t(std::clamp(row, 0, int(all.size()) - 1))];
         };
+        hooks.save = [&, slotAt](int row) { return saveToSlot(slotAt(row)); };
+        hooks.load = [&, slotAt](int row) { return loadSlot(slotAt(row)); };
+        hooks.picturesTaken = [&] { phoneView.forgetPictures(); };
+        hooks.deleteSave = [&, slotAt](int row) {
+            saveWriter.flush(); // nothing half-written behind the delete
+            return sandbox::save::deleteSlot(slotAt(row));
+        };
+        hooks.saveBlocked = saveBlockedWhy;
         hooks.newStory = [&] { newStory(); };
-        hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.continueSlot = [] {
+            const std::optional<sandbox::save::SlotId> newest = sandbox::save::newestSlot();
+            if (!newest)
+                return -1;
+            const std::vector<sandbox::save::SlotId> all = sandbox::save::allSlots();
+            return int(std::find(all.begin(), all.end(), *newest) - all.begin());
+        };
         hooks.jobs = [&] {
             std::vector<sandbox::ui::JobView> out;
             if (!missions)
@@ -6215,6 +6335,47 @@ int run(int argc, char** argv, bool timeTravel)
             }
             frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen() || (tt && (tt->keypadOpen() || tt->paper.open()))); // Esc closes the map, not into the pause menu
         }
+        // Saves: the quicksave (F11, rebindable: "quicksave"), the quickload
+        // (Shift+F11 twice), the timed autosave, and the background writer's news.
+        if (frontEnd.playing() && !mapUi->isOpen() && !opt.ownHomes) {
+            const bool shift = window.isKeyDown(redline::Key::LeftShift) || window.isKeyDown(redline::Key::RightShift);
+            if (window.wasKeyPressed(redline::Key::F11) && shift) {
+                if (!sandbox::save::readSlotInfo(sandbox::save::quickSlot()).exists) {
+                    frontEnd.toast("NO QUICKSAVE YET");
+                } else if (window.time() < quickloadArmedUntil) {
+                    quickloadArmedUntil = -1.0;
+                    if (loadSlot(sandbox::save::quickSlot()))
+                        frontEnd.toast("QUICKSAVE LOADED");
+                    else
+                        frontEnd.toast("COULDN'T LOAD THE QUICKSAVE");
+                } else {
+                    quickloadArmedUntil = window.time() + 3.0;
+                    frontEnd.toast("SHIFT+F11 AGAIN TO LOAD THE QUICKSAVE");
+                }
+            } else if (window.wasKeyPressed(redline::Key::F11)) {
+                const std::string why = saveBlockedWhy();
+                if (!why.empty()) {
+                    frontEnd.toast(why);
+                } else {
+                    saveWriter.write(sandbox::save::quickSlot(), captureSave());
+                    picturesFor.push_back(sandbox::save::quickSlot());
+                    requestPicture();
+                    lastAutosaveAt = playSeconds;
+                }
+            }
+            // Free roam autosaves every 10 minutes of play, when nothing's going on.
+            if (!testRun && playSeconds - lastAutosaveAt > 600.0f && saveBlockedWhy().empty() && !sim.playerCar() &&
+                !saveWriter.busy())
+                autosave();
+        }
+        for (const sandbox::save::SaveWriter::Done& d : saveWriter.takeDone()) {
+            if (!d.ok)
+                frontEnd.toast("COULDN'T SAVE: " + d.why);
+            else if (d.slot.kind == sandbox::save::SlotKind::Auto)
+                frontEnd.toast("AUTOSAVED");
+            else if (d.slot.kind == sandbox::save::SlotKind::Quick)
+                frontEnd.toast("QUICKSAVED");
+        }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
@@ -7590,8 +7751,10 @@ int run(int argc, char** argv, bool timeTravel)
                 phoneView.playSounds(phone, po);
                 phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
             }
-            if (po.takePhoto)
+            if (po.takePhoto) {
                 renderer.captureFrame = true; // this frame, without the HUD (saved below once it's drawn)
+                photoWanted = true;
+            }
             if (!po.deletePhoto.empty())
                 sandbox::phone::deletePhotoFiles(po.deletePhoto);
             for (const sandbox::phone::CallLine& l : po.say) {
@@ -7900,6 +8063,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (gearSys.takePhoto() && !renderer.captureFrame) {
                 renderer.captureFrame = true; // saved into the phone's gallery below, once drawn
                 gearPhoto = true;
+                photoWanted = true;
             }
             // The arms: holding it, raised to the eyes, pointed.
             const GearId held = kit.held();
@@ -7925,6 +8089,15 @@ int run(int argc, char** argv, bool timeTravel)
         }
         in.cameraYaw = follow.yawRadians();
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
+        {
+            // The pause menu just opened: a picture of the world for a save made from it.
+            static bool menuWasUp = false;
+            if (frontEnd.pausesGame() && !menuWasUp && frontEnd.inGame()) {
+                requestPicture();
+                pictureForPause = true;
+            }
+            menuWasUp = frontEnd.pausesGame();
+        }
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
@@ -8224,6 +8397,36 @@ int run(int argc, char** argv, bool timeTravel)
                 droppedBefore = sim.stepsDropped();
             }
             playSeconds += step;
+            {
+                // The stats page counts itself by watching (save/StatsTracker.h).
+                sandbox::save::StatsFrame sf;
+                sf.dt = step;
+                sf.flying = flying;
+                if (const sandbox::Car* car = sim.playerCar()) {
+                    sf.position = car->current.position;
+                    sf.inCar = true;
+                    const auto& cm = sandbox::carCatalogue()[size_t(car->model)];
+                    sf.vehicle = cm.make + " " + cm.model;
+                } else if (const sandbox::water::Boat* boat = sim.playerBoat()) {
+                    sf.position = boat->current.position;
+                    sf.onBoat = true;
+                    sf.vehicle = sim.boats().design(*boat).name;
+                } else {
+                    sf.position = sim.player().feet();
+                    sf.swimming = sim.player().swimming();
+                }
+                sf.stars = sim.services().wanted().stars();
+                sf.flatlined = sim.wasted();
+                sf.cuffed = sim.busted();
+                sf.cash = places ? places->cash() : 0;
+                sf.gameHours = sim.body().clock();
+                statsTracker.update(sf, sandbox::save::stats());
+                completionRefreshIn -= step;
+                if (completionRefreshIn <= 0.0f) {
+                    completionRefreshIn = 5.0f;
+                    refreshCompletionNow();
+                }
+            }
             if (tt) {
                 if (tt->update(sim, step, !flying && window.isKeyDown(redline::Key::T)))
                     jumpNow = true;
@@ -11524,8 +11727,29 @@ int run(int argc, char** argv, bool timeTravel)
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;
+            if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty() && pictureWanted) {
+                // A save's picture (the capture stays for a photo taken the same frame).
+                redline::image::Rgba frameNow;
+                frameNow.width = renderer.capture.width;
+                frameNow.height = renderer.capture.height;
+                frameNow.pixels = std::move(renderer.capture.rgba);
+                const redline::image::Rgba pic = sandbox::save::makeThumb(frameNow);
+                renderer.capture.rgba = std::move(frameNow.pixels);
+                if (pictureForPause)
+                    pausePicture = pic;
+                redline::log::info("Save picture taken (" + std::to_string(pic.width) + " x " + std::to_string(pic.height) + ")");
+                for (const sandbox::save::SlotId slot : picturesFor)
+                    saveWriter.writePicture(slot, pic);
+                picturesFor.clear();
+                pictureWanted = pictureForPause = false;
+                if (!photoWanted) {
+                    photosSaved = renderer.capture.serial;
+                    renderer.capture.rgba.clear();
+                }
+            }
             if (renderer.capture.serial != photosSaved && !renderer.capture.rgba.empty()) {
                 photosSaved = renderer.capture.serial;
+                photoWanted = false;
                 sandbox::phone::Photo p;
                 p.selfie = gearPhoto ? false : phone.camera().selfie;
                 p.filter = gearPhoto ? 0 : phone.camera().filter;

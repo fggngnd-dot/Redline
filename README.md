@@ -1140,6 +1140,18 @@ Any time:
 | F8 | Reflections on/off (Direct3D 12) |
 | F9 | Anti-aliasing on/off (Direct3D 12) |
 | F10 | Traffic and pedestrians on/off |
+| F11 | Quicksave (Shift+F11 twice loads it). Rebindable in Settings > Controls. |
+
+**Saving.** Saves live in `%APPDATA%\Redline\saves` (Windows) or
+`~/.config/redline/saves` (set `REDLINE_SAVE_DIR` to use another folder). The
+pause menu has twelve slots; the game keeps its last three autosaves (after
+missions, buying, sleeping, and every 10 minutes of free roam) and a
+quicksave. Every save holds the whole game, world changes included (blown-up
+buildings, fallen bridge spans, rebuilds, burnt gas stations, the weather,
+fines, the phone). Each system has its own block in the file with its own
+version, so saves survive game updates; a checksum catches damaged files, and
+a damaged save loads its backup instead (`slotN.bak`, or the autosave before
+it). Code: `game/src/save/`, checks: `RedlineSaveChecks`.
 
 The title bar shows frames per second, which **county and town** you're in,
 whether you're on foot, in the air or ragdolling (and how fast you're
