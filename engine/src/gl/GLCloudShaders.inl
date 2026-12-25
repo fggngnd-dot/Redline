@@ -174,18 +174,18 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
         float topH = mix(1.0, mix(0.5, 1.0, smoothstep(0.1, 0.8, pl3.b)), own);
         float hh = h / topH;
         // No flat bottoms: the underside is rounded like the top, thin edges curl up, and it bulges in lumps ~1 km across.
-        float lift = (0.02 + pl.g * 0.04 + pl3.g * 0.04 + pl2.r * 0.03) * own;
-        float belly = lift + 0.08;
+        float lift = (0.02 + pl.g * 0.04 + pl3.g * 0.09 + pl2.r * 0.03) * own;
+        float belly = lift + 0.16;
         float bulge = 0.0;
         if (own > 0.0 && h < belly) {
             vec4 bn = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 0.2 - uTime * 0.9, q.y + uCloudSky.y * 0.35) / 1700.0, lod);
-            bulge = (bn.r * 0.6 + bn.g * 0.4 - 0.6) * 0.24;
+            bulge = (bn.r * 0.6 + bn.g * 0.4 - 0.6) * 0.5;
         }
-        float under = max(belly - h - bulge, 0.0) / 0.08;
+        float under = max(belly - h - bulge, 0.0) / 0.16;
         // Each size its own height (about as tall as it is wide): smaller heaps stop lower, not thin spires.
         float body = max(min(dBig, mix(dBig, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh, max(dMid - hh * hh / 0.36, dSmall - hh * hh / 0.144));
         float underside = mix(1e3, depth - 1.3 * under * under * (1.0 + 0.5 * depth), own);
-        float dome = clamp(min(body, underside) * 0.8, 0.0, 1.0) * mix(smoothstep(rag, rag + 0.06, h), 1.0, own);
+        float dome = clamp(min(body, underside) * 0.8, 0.0, 1.3) * mix(smoothstep(rag, rag + 0.06, h), 1.0, own);
         float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.02 + 0.1 * pl3.g, 0.07 + 0.1 * pl3.g, h) * heaped * (1.0 - cb) * 0.7;
         // A storm's broad, flat, dark base merging into the cumulus round it (its tower is cloudTowerAt).
         float baseF = clamp(depth * 0.8, 0.0, 1.0) * (1.0 - smoothstep(250.0, 700.0, h * thick));
@@ -208,10 +208,10 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     if (heaped > 0.0 && lod < 3.5) {
         vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
         float cauli = s2.g * 0.7 + s2.b * 0.3;
-        billow = mix(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod))); // mostly on the tops
+        billow = mix(billow, cauli, (0.22 + 0.2 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod))); // mostly on the tops
     }
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp keeps the edges soft.
-    float edge = (1.0 - billow) * mix(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare); // a sheet fades out gently at its rim
+    float edge = (1.0 - billow) * mix(0.9, 1.5, heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare); // a sheet fades out gently at its rim
     return clamp(remapC(field, edge, edge + mix(mix(0.4, 0.5, heaped), 0.9, sheet), 0.0, 1.0), 0.0, 1.0);
 }
 
@@ -473,10 +473,19 @@ void main()
                 od *= kExtinction;
                 // Multiple scattering (Wrenninge's octaves): each bounce reaches deeper
                 // in, spread more evenly; it's what makes a cloud's heart white, not grey.
+                // Lobes: a lump's top sees the sky and the cloud's glow round it, the crease under the
+                // next lump doesn't. One look 80 m up (heaps only, within ~20 km) shades every
+                // cauliflower lobe over the whole face, not just its rim: it dims the sky light and the
+                // bounced light (the second and third scattering octaves), not the direct sun.
+                float lobe = 1.0;
+                if (w.g > 0.25 && w.g < 0.7 && t < 20000.0) {
+                    float up = cloudDensityAt(p + vec3(0.0, 80.0, 0.0), lod + 0.5, false) * 80.0 * kExtinction;
+                    lobe = mix(0.45, 1.0, exp(-up * 0.8));
+                }
                 float lum = 0.0, a = 1.0, b = 1.0, c = 1.0;
                 for (int o = 0; o < 3; ++o) {
                     float ph = mix(hgPhase(cosA, 0.8 * c), hgPhase(cosA, -0.3 * c), 0.25);
-                    lum += a * exp(-od * b) * ph;
+                    lum += a * exp(-od * b) * ph * (o == 0 ? 1.0 : lobe);
                     a *= 0.5; b *= 0.55; c *= 0.5; // less light deep inside: darker cores
                 }
                 // Powder: a cloud's thin edges facing the sun are darker than its body.
@@ -488,6 +497,7 @@ void main()
                 vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
                 // Deep inside, less sky gets in either: the heart of a heap goes grey-blue, not cream.
                 amb *= mix(0.45, 1.0, exp(-od * 0.35));
+                amb *= lobe;
                 // A cloud's shade is lit by the sky and by light bounced off the cloud round it: a neutral
                 // grey, not the sky's own blue (that made a storm's shaded side look see-through).
                 amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))), 0.55);

@@ -2,6 +2,7 @@
 // CPU copy of the shaders' density. See redline/Clouds.h.
 #include "redline/Clouds.h"
 
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include "redline/DiskCache.h"
 #include "redline/Log.h"
@@ -437,6 +438,10 @@ static float anvilAt(const Sky& sky, glm::vec3 p)
 }
 
 // Keep in step with cloudDensityAt in GLShaders.inl and D3D12Shaders.inl.
+// Round 2 of the natural shapes (see density): how far a heap's underside curls up (share of the
+// layer), how much it bulges, how dense a heap's heart may run, the cauliflower over the whole face
+// and how deep the billows bite into a heap. The GL and D3D12 copies hold the same numbers.
+constexpr float kBelly = 0.16f, kBulge = 0.5f, kDomeMax = 1.3f, kCauliA = 0.22f, kEdgeHeap = 1.5f;
 float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
 {
     const glm::vec4 w = map.sample({p.x, p.z});
@@ -518,23 +523,23 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         // belly (lift + 0.08 of the layer, ~200 m) it takes more depth the lower you go, so thin edges curl
         // up and only the heart hangs low, and the heart's depth is eased (never reaching the layer's
         // floor, which would cut a ruler line). Bases sit at different heights heap to heap.
-        const float lift = (0.02f + pl.y * 0.04f + pl3.y * 0.04f + pl2.x * 0.03f) * own;
-        const float belly = lift + 0.08f;
+        const float lift = (0.02f + pl.y * 0.04f + pl3.y * 0.09f + pl2.x * 0.03f) * own;
+        const float belly = lift + kBelly;
         // The underside bulges in lumps a kilometre or two across, hanging down rather than hollowed out (the billow noise, only looked up
         // under a heap's belly), so even a big heap's heart hangs down in rounded swells, not a floor.
         float bulge = 0.0f;
         if (own > 0.0f && h < belly) {
             const glm::vec3 bq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 0.2f - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / 1700.0f;
             const glm::vec4 bn = shapeNoise().sample(bq);
-            bulge = (bn.x * 0.6f + bn.y * 0.4f - 0.6f) * 0.24f;
+            bulge = (bn.x * 0.6f + bn.y * 0.4f - 0.6f) * kBulge;
         }
-        const float under = std::max(belly - h - bulge, 0.0f) / 0.08f;
+        const float under = std::max(belly - h - bulge, 0.0f) / kBelly;
         // Each size its own height: a cloud grows about as tall as it is wide, so the smaller heaps
         // stop lower (0.6 and 0.38 of a big one's height) instead of standing up as thin spires.
         const float body = std::max(std::min(dBig, mixf(dBig, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh,
                                     std::max(dMid - hh * hh / 0.36f, dSmall - hh * hh / 0.144f));
         const float underside = mixf(1e3f, depth - 1.3f * under * under * (1.0f + 0.5f * depth), own); // > 0 above the rounded underside
-        const float dome = clamp01(std::min(body, underside) * 0.8f) * mixf(smooth(rag, rag + 0.06f, h), 1.0f, own);
+        const float dome = std::clamp(std::min(body, underside) * 0.8f, 0.0f, kDomeMax) * mixf(smooth(rag, rag + 0.06f, h), 1.0f, own);
         // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
         const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.02f + 0.1f * pl3.y, 0.07f + 0.1f * pl3.y, h) * heaped * (1.0f - cb) * 0.7f;
         // A storm's broad, flat, dark base merging into the cumulus round it (its tower is towerAt).
@@ -559,9 +564,9 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
     const float cauli = s2.y * 0.7f + s2.z * 0.3f;
-    billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped * (1.0f - 0.6f * towerShare)); // medium bulges, mostly on the tops
+    billow = mixf(billow, cauli, (kCauliA + 0.2f * smooth(0.3f, 0.8f, h)) * heaped * (1.0f - 0.6f * towerShare)); // medium bulges, mostly on the tops
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
-    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped) * (1.0f - 0.85f * sheet) * (1.0f - 0.5f * towerShare);
+    const float edge = (1.0f - billow) * mixf(0.9f, kEdgeHeap, heaped) * (1.0f - 0.85f * sheet) * (1.0f - 0.5f * towerShare);
     float d = clamp01(remap(field, edge, edge + mixf(mixf(0.4f, 0.5f, heaped), 0.9f, sheet), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
