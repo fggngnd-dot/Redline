@@ -155,6 +155,14 @@ BodyLod makeBodyLod(redline::SkinnedMeshData& body, ClothRig* cloth, FaceRig* fa
         }
         for (auto& [v, patch] : cloth->creased)
             remap(v);
+        for (ClothRig::Hem& h : cloth->hem) {
+            remap(h.vertex);
+            remap(h.under);
+        }
+        for (auto& [zip, jacket] : cloth->sewn) {
+            remap(zip);
+            remap(jacket);
+        }
     }
     if (face) {
         for (FaceRig::Unit& u : face->units) {

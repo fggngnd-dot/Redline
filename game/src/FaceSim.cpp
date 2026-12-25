@@ -145,6 +145,8 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         add("eyebrows-right-up", sm * 0.12f);
     }
 
+    if (in.content > 0.0f && !in.out)
+        add("mouth-corner-puller", in.content * (1.0f - std::max({a, f, p})) * (1.0f - std::clamp(in.smile, 0.0f, 1.0f)));
     // At rest: drifting brows, a half smile now and then.
     const float calm = in.line ? 0.0f : (1.0f - a) * (1.0f - f) * (1.0f - p) * (1.0f - s.puff);
     if (calm > 0.0f) {
@@ -195,7 +197,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     }
     if (in.out)
         blink = 1.0f;
-    both("eye-left-closure", "eye-right-closure", std::max(blink, 0.42f * s.lidsDown));
+    both("eye-left-closure", "eye-right-closure", std::max(blink, std::min(1.0f, in.lids + 0.42f * s.lidsDown)));
     if (in.out)
         add("mouth-open", 0.25f);
 

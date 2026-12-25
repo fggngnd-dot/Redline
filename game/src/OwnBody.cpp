@@ -208,6 +208,27 @@ constexpr float kStrandHalfWidth = 0.11f; // mm: what |uv.x| = 1 draws (D3D12Sha
 
 } // namespace
 
+namespace {
+std::map<std::string, redline::MeshData>& lensStore()
+{
+    static std::map<std::string, redline::MeshData> store;
+    return store;
+}
+} // namespace
+
+const redline::MeshData* ownLenses(const std::string& pack)
+{
+    const auto it = lensStore().find(pack);
+    return it == lensStore().end() || it->second.indices.empty() ? nullptr : &it->second;
+}
+
+redline::MeshInstance lensInstance(const redline::Mesh& lens, const glm::mat4& head, const glm::vec3& anchor)
+{
+    redline::MeshInstance inst{&lens, glm::mat3(head), anchor + glm::vec3(head[3])};
+    inst.params = {0.0f, 0.0f, 0.0f, 32.0f}; // see-through glass
+    return inst;
+}
+
 bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const CharacterPack& pack, redline::SkinnedMeshData& out,
                  std::string* error, redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
                  redline::SkinnedMeshData* strands)
@@ -244,7 +265,26 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (const Expression& e : file->expressions)
             faceRig->units.push_back({e.name, {}, {}});
     }
+    std::vector<std::pair<uint32_t, uint32_t>> jacket, zips, inner, trousers, shoes; // vertex ranges, to keep the jacket outside
+    redline::MeshData lenses;
     for (const Part& part : file->parts) {
+        if (part.name.rfind("lens/", 0) == 0) { // glasses' clear lenses: drawn by themselves, after everything solid
+            const uint32_t base = uint32_t(lenses.vertices.size());
+            for (uint32_t i = 0; i < part.vertices; ++i) {
+                const FileVertex& s = file->vertices[part.firstVertex + i];
+                redline::Vertex v;
+                v.position = {s.p[0], s.p[1], s.p[2]};
+                v.normal = {s.n[0], s.n[1], s.n[2]};
+                v.uv = {s.uv[0], s.uv[1]};
+                v.color = glm::vec3(0.02f);
+                v.material = float(redline::Material::Glass);
+                v.layer = -1.0f;
+                lenses.vertices.push_back(v);
+            }
+            for (uint32_t t = 0; t < part.triangles * 3; ++t)
+                lenses.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
+            continue;
+        }
         redline::Material material = redline::Material::Skin;
         const bool cloth = part.name.rfind("cloth:", 0) == 0;
         const std::string layerName = part.name.substr(0, part.name.find('/')); // "cloth:shoes/shoes.L" wears the shoes' texture
@@ -309,15 +349,35 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 g->verts.emplace_back(base + i, l);
             }
         }
+        if (zip)
+            zips.emplace_back(base, part.vertices);
+        else if (layerName == "cloth:bomber")
+            jacket.emplace_back(base, part.vertices);
+        else if (layerName == "cloth:jeans" || layerName == "cloth:tee")
+            inner.emplace_back(base, part.vertices);
+        if (layerName == "cloth:jeans")
+            trousers.emplace_back(base, part.vertices);
+        else if (layerName == "cloth:shoes")
+            shoes.emplace_back(base, part.vertices);
         if (clothRig && layerName == "cloth:bomber")
             findFolds(out.bindPose.vertices, base, part.vertices, *clothRig);
         for (uint32_t t = 0; t < part.triangles * 3; ++t)
             out.bindPose.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
     }
+    for (redline::Vertex& v : lenses.vertices) { // into the head bone's space
+        v.position = glm::vec3(out.inverseBind[Head] * glm::vec4(v.position, 1.0f));
+        v.normal = glm::normalize(glm::mat3(out.inverseBind[Head]) * v.normal);
+        lenses.bounds.include(v.position);
+    }
+    lensStore()[pack.name] = std::move(lenses);
     if (faceRig)
         for (size_t u = 0; u < file->expressions.size(); ++u)
             for (const auto& [i, by] : file->expressions[u].skin)
                 faceRig->units[u].offsets.emplace_back(placed[i], by);
+    if (clothRig && !jacket.empty() && !inner.empty() && characterBuild(pack.name).clearHem)
+        findHem(out, jacket, zips, inner, *clothRig);
+    if (clothRig && characterBuild(pack.name).clearHem)
+        findLegHems(out, trousers, shoes, *clothRig);
     if (clothRig) {
         std::sort(guides.begin(), guides.end(), [](const Guide& a, const Guide& b) { return a.tipW > b.tipW; });
         for (const Guide& a : guides) {
@@ -353,8 +413,9 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         b = (a + 1) % kHairGuides;
         f = s - std::floor(s);
     };
+    const bool onSkull = scalp && scalp->radius / kStrandHalfWidth < 0.35f && characterBuild(pack.name).heldHair;
     const int firstGuide = int(out.inverseBind.size());
-    const bool moving = scalp && scalp->hairs > 0 && (hairRig || lightHair);
+    const bool moving = scalp && scalp->hairs > 0 && (hairRig || lightHair) && !characterBuild(pack.name).heldHair;
     if (scalp && scalp->hairs > 0) {
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (uint32_t i = 0; i < scalp->hairs; ++i) {
@@ -393,14 +454,28 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
     if (moving)
         for (int g = 0; g < kHairGuides; ++g)
             out.inverseBind.push_back(out.inverseBind[size_t(Head)]);
-    auto grow = [&](const HairSet& h, redline::SkinnedMeshData& to, uint32_t want, bool swings) {
+    std::vector<glm::vec3> fewer; // a hair drawn with fewer points than it was grown with (the crowd)
+    auto grow = [&](const HairSet& h, redline::SkinnedMeshData& to, uint32_t want, bool swings, uint32_t most = 64) {
         const uint32_t n = std::min(want, h.hairs);
         if (n == 0)
             return;
-        const float width = h.radius / kStrandHalfWidth * std::sqrt(float(h.hairs) / float(n)); // fewer hairs: each a little wider
+        float width = h.radius / kStrandHalfWidth * std::sqrt(float(h.hairs) / float(n)); // fewer hairs: each a little wider
+        if (onSkull)
+            width = std::min(width, 0.345f); // cropped hair stays fine: the scalp is painted under it, and wider it would shine like long hair (D3D12Shaders.inl)
         for (uint32_t i = 0; i < n; ++i) {
             const uint32_t k = uint32_t(uint64_t(i) * h.hairs / n);
             const glm::vec3* p = &h.position[size_t(k) * h.points];
+            uint32_t points = h.points;
+            if (most < points) {
+                fewer.resize(most);
+                for (uint32_t j = 0; j < most; ++j) {
+                    const float at = float(j) * float(h.points - 1) / float(most - 1);
+                    const uint32_t a = std::min(uint32_t(at), h.points - 2);
+                    fewer[j] = glm::mix(p[a], p[a + 1], at - float(a));
+                }
+                p = fewer.data();
+                points = most;
+            }
             // Each part of the head follows the guides a little its own way, changing smoothly from one place to the next:
             // in steps, neighbouring locks swung apart and a combed fringe split into teeth.
             const glm::vec3 at = p[0] / 24.0f, cell = glm::floor(at), in = at - cell, ease = in * in * (3.0f - 2.0f * in);
@@ -412,12 +487,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             }
             const float strand = glm::fract(float(k) * 0.61803f);
             const size_t first = to.bindPose.vertices.size();
-            addRibbon(to.bindPose, p, int(h.points), h.colour[k], width);
+            addRibbon(to.bindPose, p, int(points), h.colour[k], width);
             for (size_t v = first; v < to.bindPose.vertices.size(); ++v) {
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
@@ -446,6 +521,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             const bool onHead = h.name == "scalp";
             if (!onHead) { // on the face, which moves it: brows, lashes, stubble
                 const uint32_t first = uint32_t(out.bindPose.vertices.size());
+                if (lightHair && isStreetPack(pack.name)) { // in a crowd: nobody counts the hairs of a beard (and no face rig to keep in step with)
+                    grow(h, out, h.name == "stubble" ? 13000 : h.hairs, false, h.name == "stubble" ? 3 : 4);
+                    continue;
+                }
                 grow(h, out, h.hairs, false);
                 if (faceRig)
                     for (size_t u = 0; u < file->expressions.size(); ++u)
@@ -458,8 +537,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 grow(h, *strands, uint32_t(look.strands), true);
             else if (!lightHair)
                 grow(h, out, 4000, true); // no strand mesh to put them in: a few, wide
+            else
+                grow(h, out, onSkull ? (length < 0.008f ? 18000 : 13000) : h.points > 20 ? 7000 : 9000, true, onSkull ? (length < 0.008f ? 3 : 5) : h.points > 20 ? 13 : 8); // one of the street's people seen close
             if (lightHair)
-                grow(h, *lightHair, 1500, true);
+                grow(h, *lightHair, 1500, true, onSkull ? 3 : h.points > 20 ? 8 : 6);
         }
     if (hairRig && moving) {
         hairRig->guides = kHairGuides;

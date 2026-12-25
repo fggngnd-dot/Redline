@@ -20,6 +20,7 @@ using namespace redline::physics;
 namespace {
 
 constexpr float kPi = 3.14159265f;
+constexpr float kStrideHeight = 1.78f; // the height of the rig the captured strides fit (HumanoidRig)
 
 // Movement, tuned to feel like a person rather than a floating camera.
 constexpr float kWalkSpeed = 1.5f;     // m/s, a stroll
@@ -738,9 +739,21 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // How the walk looks: a limp, drunk weaving, or the everyday walk.
     // Crouched (stealth): the motion-captured crouch walk.
     const motion::Gait upright = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
-                               : body.stagger > 0.4f ? motion::Gait::Drunk : motion::Gait::Normal;
+                               : body.stagger > 0.4f ? motion::Gait::Drunk : stroll;
     m_loco.gait = m_crouched ? motion::Gait::Crouch : upright;
-    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed, m_loco), 2.0f * kPi);
+    float advance = strideAdvance(speed * dt, speed, m_loco);
+    constexpr float kLadySteady = 0.65f; // how much of her legs is the everyday walk's (below), whose stride they then keep
+    if (m_loco.gait == motion::Gait::Lady && motion::available()) {
+        LocomotionState plain = m_loco;
+        plain.gait = motion::Gait::Normal;
+        const float everyday = strideAdvance(speed * dt, speed, plain);
+        if (advance > 0.0f && everyday > 0.0f)
+            advance = 1.0f / glm::mix(1.0f / advance, 1.0f / everyday, kLadySteady);
+    }
+    // Shorter legs sweep less ground at a run than the capture's: quicker steps, or her feet slip forward under her. (The walk is already in step.)
+    if (const float legs = m_rig.height() / kStrideHeight; legs < 0.99f && !m_crouched)
+        advance *= glm::mix(1.0f, 1.0f / legs, std::clamp((speed - 2.0f) / 1.0f, 0.0f, 1.0f));
+    m_loco.phase = std::fmod(m_loco.phase + advance, 2.0f * kPi);
     m_loco.grounded = nowGrounded;
     m_loco.verticalSpeed = actual.y;
     m_loco.time = m_time;
@@ -758,6 +771,19 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = locomotionPose(low);
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+        if (stroll == motion::Gait::Lady && up.gait == stroll && m_crouchBlend < 0.99f && motion::available()) {
+            // The "graceful lady" capture struts, one arm flung wide: legs, hips and back come from it, the arms mostly the everyday walk's (same phase).
+            LocomotionState plain = up;
+            plain.gait = motion::Gait::Normal;
+            const redline::physics::HumanoidPose calm = locomotionPose(plain);
+            for (const int b : {redline::physics::UpperArmL, redline::physics::ForeArmL, redline::physics::UpperArmR, redline::physics::ForeArmR})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], calm.local[size_t(b)], 0.85f * (1.0f - m_crouchBlend));
+            // Its feet are also dragged some 15 cm sideways while they carry her; the everyday walk's stay put. Mostly that one's legs, the strut left in the hips.
+            const float steady = kLadySteady * (1.0f - m_crouchBlend);
+            for (const int b : {redline::physics::Pelvis, redline::physics::ThighL, redline::physics::ShinL, redline::physics::FootL, redline::physics::ThighR, redline::physics::ShinR, redline::physics::FootR})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], calm.local[size_t(b)], steady);
+            pose.pelvisOffset = glm::mix(pose.pelvisOffset, calm.pelvisOffset, steady);
+        }
         m_settle.halflife = 0.13f;
         m_settle.update(pose, dt);
         // Coming round, he looks where he's going first, and his shoulders follow his head.
@@ -871,7 +897,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             {
                 const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
                 const float side = std::tanh(4.0f * std::sin(m_time * 0.28f + 0.4f)) * m_atEase;
-                const float roll = 0.070f * side, lean = 0.032f * side;
+                const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f); // wider hips under narrower shoulders: more of it shows
+                const float roll = (0.070f + 0.026f * slight) * side, lean = 0.032f * side;
                 const auto before = [&](int b, float a, const glm::vec3& axis) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, axis) * pose.local[size_t(b)]); };
                 pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
                 before(Spine, -1.45f * roll, Z);
@@ -889,7 +916,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     before(left ? FootL : FootR, lean, Z);
                     if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0) {
                         before(left ? UpperArmL : UpperArmR, 0.09f * loose - 0.03f * m_atEase, X); // the arm on the loose side hangs further back, its elbow softer
-                        before(left ? ForeArmL : ForeArmR, -0.20f * loose, X);
+                        before(left ? ForeArmL : ForeArmR, -(0.20f + 0.05f * slight) * loose, X);
                         before(left ? UpperArmL : UpperArmR, (left ? 0.075f : -0.075f) * m_atEase, Z); // far enough out that the curled fingers rest on the thigh, not in it
                     }
                 }
@@ -926,6 +953,24 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 const float back = 0.07f - 0.05f * (left ? legs : -legs);
                 upper = glm::normalize(glm::angleAxis((left ? -0.12f : 0.12f) * m_walkTall, Z) * glm::angleAxis(back * loose, X) * upper);
                 fore = glm::normalize(glm::slerp(fore, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.35f * loose));
+                if (stroll == motion::Gait::Lady) { // the everyday walk's arms are uneven, one flung ahead and one dead still: hers swing alike, each with the other side's leg
+                    const float fwd = 0.42f * (left ? legs : -legs) - 0.04f;
+                    upper = glm::normalize(glm::slerp(upper, glm::angleAxis(left ? 0.05f : -0.05f, Z) * glm::angleAxis(-fwd, X), 0.65f * loose));
+                    fore = glm::normalize(glm::slerp(fore, glm::angleAxis(-0.20f - 0.45f * std::max(fwd, 0.0f), X), 0.55f * loose));
+                }
+            }
+            // On a slighter build the walk shows in the hips: the one over the standing leg rides up, and the spine evens it out.
+            if (const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f); slight > 0.0f) {
+                const float rate = dt > 0.0f ? std::clamp((legs - m_legsWere) / dt / 3.0f, -1.0f, 1.0f) : 0.0f; // + = the left leg carries
+                m_legsWere = legs;
+                m_hipSway += (rate - m_hipSway) * std::min(1.0f, dt * 12.0f);
+                const float roll = (stroll == motion::Gait::Lady ? 0.025f : 0.060f) * m_hipSway * slight * m_walkTall; // (that capture's hips move by themselves)
+                const auto before = [&](int b, float a) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, Z) * pose.local[size_t(b)]); };
+                pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
+                before(ThighL, -roll);
+                before(ThighR, -roll);
+                before(Spine, -1.25f * roll);
+                before(Head, 0.25f * roll);
             }
             // A hand never passes through his hip: where it would swing in too close, the whole arm hangs that much wider.
             std::array<BoneTransform, BoneCount> now;
@@ -946,6 +991,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.5f * loose * std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f), Y));
             }
         }
+        // Narrower shoulders over wider hips: the elbows rest in at the waist and the forearms angle out past the hips.
+        if (const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f) * std::max(m_atEase, m_walkTall) * (1.0f - m_say);
+            slight > 0.01f && !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
+            for (const bool left : {true, false}) {
+                const glm::vec3 Z(0.0f, 0.0f, left ? 1.0f : -1.0f);
+                glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                glm::quat& fore = pose.local[left ? ForeArmL : ForeArmR];
+                upper = glm::normalize(glm::angleAxis(-0.105f * slight, Z) * upper);
+                fore = glm::normalize(glm::angleAxis(0.150f * slight, glm::inverse(upper) * Z) * fore);
+            }
         // Running with empty hands: the captured arms fold their hands together over the belly, palms down. His stay
         // each on its own side, and the thumbs come up.
         const bool empty = !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0;

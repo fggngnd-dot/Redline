@@ -26,8 +26,15 @@ namespace sandbox {
 
 using namespace redline::physics;
 
-namespace {
+// Testing (REDLINE_STREET_ONLY=1): a street of nobody but the sculpted people; responders keep their uniforms.
+int streetOnly(int look, uint64_t seed)
+{
+    static const bool only = std::getenv("REDLINE_STREET_ONLY") != nullptr;
+    const auto& who = streetPeople();
+    return only && !who.empty() && look < kCivilianLooks ? who[size_t(seed % who.size())].look : look;
+}
 
+namespace {
 constexpr float kPi = 3.14159265f;
 constexpr int kMaxRagdolls = 10;
 
@@ -394,6 +401,24 @@ const std::vector<PedLook>& pedLooks()
             out.push_back(l);
         }
         addResponderLooks(out);
+        // Those with a sculpt of their own (crowd.txt) come as they were made: face, build, hair and clothes.
+        int rig = int(sizeof(kRigHeights) / sizeof(kRigHeights[0]));
+        for (const StreetPerson& s : streetPeople()) {
+            const int own = rig++; // PedestrianSystem builds one skeleton for each, in this order
+            const CharacterPack* pack = characterPack(s.pack);
+            if (s.look < 0 || s.look >= int(out.size()) || !pack || pack->bodyFile.empty())
+                continue;
+            PedLook& l = out[size_t(s.look)];
+            l.female = s.female;
+            l.older = s.older;
+            l.rig = own;
+            l.look = CharacterLook{};
+            l.look.pack = s.pack;
+            l.look.female = s.female;
+            l.look.groom = true;
+            l.look.wearsJacket = s.style == 'o'; // (nothing here is drawn: lookStyle() reads it)
+            l.look.shorts = s.style == 's';
+        }
         return out;
     }();
     return looks;
@@ -514,6 +539,8 @@ static void dressForWeatherFields(PedLook& l, DressTier tier, uint64_t seed, boo
 
 void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 {
+    if (!l.look.pack.empty())
+        return; // sculpted in their own clothes
     dressForWeatherFields(l, tier, seed, uniform);
     dressInWardrobe(l.look); // the real garments follow what they now wear
 }
@@ -537,6 +564,10 @@ PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
 {
     for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
         m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+    for (const StreetPerson& s : streetPeople()) {
+        const CharacterBuild b = characterBuild(s.pack);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
+    }
 }
 
 PedestrianSystem::~PedestrianSystem() { clear(); }
@@ -778,9 +809,10 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         if (life && !resident)
             continue;
         p.id = m_nextId++;
-        p.look = pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size())));
+        p.look = streetOnly(pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size()))), p.seed);
         if (resident) {
             p.look = walker.who.look;
+            p.look = streetOnly(p.look, p.seed);
             p.resident = walker.who.id;
             p.passerBy = walker.passerBy;
             p.hasDest = walker.hasDest;
@@ -940,7 +972,7 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
                 std::swap(p.fromCorner, p.corner);
         }
         p.id = m_nextId++;
-        p.look = walker.who.look;
+        p.look = streetOnly(walker.who.look, p.seed);
         p.resident = walker.who.id;
         p.passerBy = false;
         p.hasDest = walker.hasDest;
@@ -1002,7 +1034,7 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.id = m_nextId++;
     p.seed = hashOf(p.id, 0x57AFFull);
     const auto& looks = pedLooks();
-    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(looks.size()) - 1), p.seed);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.position = feet;
     p.yaw = yaw;
@@ -1031,7 +1063,7 @@ Pedestrian* PedestrianSystem::spawnSeated(int look, uint32_t car, int seatIndex,
     p.id = m_nextId++;
     p.seed = hashOf(p.id, 0x5EA7ull);
     const auto& looks = pedLooks();
-    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(looks.size()) - 1), p.seed);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.state = Pedestrian::State::Seated;
     p.hidden = true;
@@ -1071,7 +1103,7 @@ void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const
     Pedestrian& p = *person;
     p.id = m_nextId++;
     p.seed = hashOf(m_rng++, 777);
-    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(pedLooks().size()) - 1), p.seed);
     p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
     p.position = {feet.x, groundY(w, {feet.x, feet.z}), feet.z};
     p.inset = 2.8f;
@@ -2845,7 +2877,7 @@ Pedestrian* PedestrianSystem::spawnResponder(const World& w, Pedestrian::Role ro
     Pedestrian& p = *person;
     p.id = m_nextId++;
     p.seed = hashOf(m_rng++, 9110);
-    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(pedLooks().size()) - 1), p.seed);
     p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
     p.role = role;
     p.unit = unit;

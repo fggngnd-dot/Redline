@@ -56,6 +56,7 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+    motion::Gait stroll = motion::Gait::Normal; // the walk of whoever is being played (motion/Motion.h)
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
     // Lying there: get up as soon as he's still enough (as the get-up key does), e.g. once he's out from under someone.
@@ -262,6 +263,7 @@ private:
     float m_nod = 0.0f;      // eased `sayStress`
     float m_say = 0.0f;      // 0..1: eased `saying`
     float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
+    float m_hipSway = 0.0f, m_legsWere = 0.0f; // a slighter build's walk: the hip over the standing leg rides up
     float m_jogging = 0.0f;  // 0..1: running with empty hands
     float m_turnSpeed = 0.0f; // rad/s: how fast he is coming round to the way he's going
     float m_turnLeft = 0.0f;  // radians still to go (his head leads)

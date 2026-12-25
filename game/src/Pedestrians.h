@@ -126,6 +126,8 @@ struct PedLook {
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();
+// Testing (REDLINE_STREET_ONLY=1): swaps an everyday look for one of the sculpted people's. Otherwise returns it as it is.
+int streetOnly(int look, uint64_t seed);
 
 // Winter S6: how warmly Kaskaw dresses. People go by the wind chill (the "feels
 // like" temperature): 0 warm (shorts weather) .. 4 bitter (long coats, hats,

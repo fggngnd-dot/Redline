@@ -1,3 +1,4 @@
 *.rmc binary
 *.bat text eol=crlf
 tests/data/saves/*.sav binary
+tools/characters/sculpt/build.sh text eol=lf

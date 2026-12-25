@@ -134,14 +134,14 @@ const HumanoidBoneInfo& humanoidBone(int bone) { return kBones[bone]; }
 
 float HumanoidRig::boneMass(int bone) const { return kBones[bone].mass * (m_mass / referenceMass()); }
 
-HumanoidRig::HumanoidRig(float heightMetres, float massKg)
-    : m_height(heightMetres), m_scale(heightMetres / kReferenceHeight), m_mass(massKg)
+HumanoidRig::HumanoidRig(float heightMetres, float massKg, float shoulders)
+    : m_height(heightMetres), m_scale(heightMetres / kReferenceHeight), m_mass(massKg), m_shoulders(shoulders)
 {
     initializePhysics();
     // Rest-pose joints, parents first (the table is ordered that way).
     for (int b = 0; b < BoneCount; ++b) {
         const HumanoidBoneInfo& info = kBones[b];
-        m_restJoints[size_t(b)] = (info.parent < 0 ? glm::vec3(0.0f) : m_restJoints[size_t(info.parent)]) + info.offset * m_scale;
+        m_restJoints[size_t(b)] = (info.parent < 0 ? glm::vec3(0.0f) : m_restJoints[size_t(info.parent)]) + restOffset(b);
     }
 
     m_skeleton = new JPH::Skeleton;

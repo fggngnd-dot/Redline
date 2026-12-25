@@ -371,7 +371,8 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
     }
 }
 
-Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
+Simulation::Simulation(std::shared_ptr<const World> world, float playerHeight, float playerMass, float playerShoulders)
+    : m_world(std::move(world)), m_rig(playerHeight, playerMass, playerShoulders)
 {
     m_physics = std::make_unique<PhysicsWorld>();
     // Made here, not on the first step: the HUD, the flood view and the sounds read it

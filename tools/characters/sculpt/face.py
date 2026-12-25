@@ -11,6 +11,7 @@ import numpy as np
 import head
 from field import normals, spline
 from groom import between, smooth
+from person import FACE_B, FACE_C, FACE_G, WHO, WOMAN
 
 HINGE = np.array([0.0, -20.0, 4.0])                                     # the jaw's axis, just before the ear holes
 
@@ -93,19 +94,28 @@ def mouth(name, P):
         d = P[:, 1] - lip_line(x); by = 0.95 * np.clip((26.6 - x) / 1.4, 0, 1) * smooth(4.2 - np.abs(d), 0, 3.0) * smooth(P[:, 2], 70, 76) * (x < 26)
         # at rest they also settle back against the teeth, a touch thinner, with the corners drawn out: lips that only meet stand out in a pout
         rest = lips * np.exp(-(d / 11) ** 2) * smooth(25 - x, 0, 13) * out
-        settle = (rest * np.where(d < 0, 2.9, 2.3))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * 0.22)[:, None] * [0, -1.0, 0]
-        settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.0, 0.7, -2.3)) + pull(q, (35.5, -62, 80), (6.5, 10, 14), (0, 0, 2.0)))
+        settle = (rest * (np.where(d < 0, 2.2, 1.5) if FACE_G else np.where(d < 0, 2.9, 2.3)))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * (0.07 if FACE_G else 0.22))[:, None] * [0, -1.0, 0]
+        if FACE_B: settle += both(P, lambda q: pull(q, (27, -64, 88), (16, 11, 22), (1.6, 0.3, -0.3) if FACE_C else (1.6, 0.9, -1.0)))       # what follows was fitted to Teo's cheeks: on hers it raised a pad past the corners
+        else: settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.0, 0.7, -2.3)) + pull(q, (35.5, -62, 80), (6.5, 10, 14), (0, 0, 2.0)))
         # one even slope from the corner to the cheek (fitted, under 2 mm): the hollow there caught a hard shadow in side light
-        for ex, ey, dz in ((26, -61, -0.7), (26, -68, -0.4), (31, -54, 0.45), (31, -61, 0.3), (31, -68, 1.1), (31, -75, 0.5), (36, -61, -0.4), (36, -68, -0.45), (41, -75, -0.4)):
+        for ex, ey, dz in () if FACE_B else ((26, -61, -0.7), (26, -68, -0.4), (31, -54, 0.45), (31, -61, 0.3), (31, -68, 1.1), (31, -75, 0.5), (36, -61, -0.4), (36, -68, -0.45), (41, -75, -0.4)):
             settle += both(P, lambda q: pull(q, (ex, ey, 92 - (ex - 24) * 0.95), (5.5, 6.5, 16), (0, 0, dz)))
         return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0] + settle
-    if name == "mouth-corners-closed": return mouth("mouth-closed", P) * smooth(x, 18.5, 23.5)[:, None]        # what of that stays when the mouth opens
+    if name == "mouth-corners-closed":                                                        # what of that stays when the mouth opens
+        D = mouth("mouth-closed", P) * smooth(x, 18.5, 23.5)[:, None]
+        if WOMAN: D[:, 1] += lips * J * np.interp(x, [0, 4, 8, 12, 16, 20, 24], [0.2, -0.2, -0.7, -1.1, -0.9, -0.3, 0])      # parted, the lower lip is one even curve: the dip that fits the upper lip's bow lets go
+        return D
     if name == "mouth-open":                                                                 # the corners go half way: the lips draw an oval between them
         t = (1 - corner) * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
-        return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, -0.8, 0]
+        D = turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, -0.8, 0]
+        if WOMAN: D[:, 1] += lips * J * np.interp(x, [0, 5, 10, 16, 20, 25], [0.9, 0, -1.4, -2.0, -1.6, 0])                # and hangs like a U: it fell in a straight line from the corner to a point in the middle
+        return D
     if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
-    if name == "mouth-corner-puller":
-        return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
+    if FACE_G and name == "mouth-corner-puller":                                              # her smile: the pull spreads into the cheek, which lifts as one round shape, with no groove beside the mouth
+        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (1.6, 5.2, -1.6)) + pull(q, (38, -32, 78), (20, 17, 26), (0.5, 3.4, 1.9)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.0, 0.5)))        # small, and up more than out: twice this, and drawn wide, looked uncanny
+    if FACE_G and name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (24, 19, 27), (5.0, -0.4, -2.9))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
+    if name == "mouth-corner-puller":                                                          # a street person's smile is smaller still: a big one looks uncanny
+        return (0.6 if WHO else 1.0) * both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
     if name == "mouth-elevation": return (lips * (1 - J) * smooth(24 - x, 0, 12))[:, None] * [0, 3.2, 0.4] + both(P, lambda q: pull(q, (17, -44, 95), (9, 9, 12), (0.4, 2.0, 0)))
     if name == "mouth-depression": return both(P, lambda q: pull(q, (27, -65, 88), (13, 12, 20), (0.6, -4.6, -0.6))) + (lips * corner * J)[:, None] * [0, -1.2, 0]
     if name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (17, 13, 22), (6.0, -0.6, -4.4))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
@@ -210,6 +220,6 @@ def teeth():
     d, T = blob(24, 13); V = d * [15.5, 4.6, 21] + [0, -70.6, 62]; V[:, 1] -= 1.6 * np.exp(-(V[:, 0] / 3.0) ** 2) * (d[:, 1] > 0); out.append((V, T, np.tile([0.62, 0.30, 0.28], (len(V), 1)), 1)); lean.append(np.zeros((len(V), 3)))
     VV, TT, CC, LL, n = [], [], [], [], 0
     for v, t, c, l in out: VV.append(v); TT.append(t + n); CC.append(c); LL.append(np.full(len(v), l)); n += len(v)
-    VV, TT = np.vstack(VV), np.vstack(TT); deep = np.clip((VV[:, 2] - 48) / 32, 0.10, 1)[:, None]                                              # the mouth is dark further in
+    VV, TT = np.vstack(VV), np.vstack(TT); deep = np.clip((VV[:, 2] - 48) / 32, 0.30 if WOMAN else 0.10, 1)[:, None]                                              # the mouth is dark further in
     N = normals(VV, TT) + 1.4 * np.vstack(lean); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9                                        # a row of teeth takes the light as one curve
     return VV, N, TT, np.vstack(CC) * deep ** 0.7, np.concatenate(LL).astype(float)

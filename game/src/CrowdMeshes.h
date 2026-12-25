@@ -58,6 +58,7 @@ public:
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
     float drawDistance = 140.0f;
+    float lensDistance = 14.0f;    // the clear lenses of glasses are drawn this close
     float handDistance = 30.0f;    // fingers posed (grips) this close; further out, hands at rest
 
     size_t triangles(bool detailed) const;
@@ -80,6 +81,7 @@ private:
         ClothRig cloth;         // the loose parts of their garments
         ClothBones clothBones;  // ...as skin bones of both bodies
         std::unique_ptr<redline::Mesh> fullGpu, lightGpu; // shared GPU-skinned copies (made on first use)
+        std::unique_ptr<redline::Mesh> lensGpu; // the clear lenses of their glasses (OwnBody.h), or null
     };
     struct Slot {
         bool detailed = false;
