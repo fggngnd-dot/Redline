@@ -11281,6 +11281,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // The lake and sea's waves (water/): the same ones boats and swimmers ride.
                 sandbox::water::WaterSystem& wtr = sim.water();
                 sim.setWaterFocus(viewPos);
+                sim.cars().setView(viewPos, placeIn.viewDir); // wrecks and their pieces go only out of sight
                 if (seaPending) {
                     seaPending = false;
                     const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
@@ -11532,9 +11533,12 @@ int run(int argc, char** argv, bool timeTravel)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                // The ground its pieces land on, however high the blast (a car flung up by the one before it
+                // goes up in the air: an 8 m ray found nothing there, and its pieces "landed" 0.6 m under it,
+                // hanging in the sky). Nothing under it at all: they fall out of sight.
                 const redline::physics::RayHit ground =
-                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
-                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));
+                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 300.0f, 0.0f), true);
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()));
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }

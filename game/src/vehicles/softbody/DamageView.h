@@ -119,6 +119,7 @@ private:
     std::vector<RestMeshes> m_rest;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
+    std::unique_ptr<redline::Mesh> m_shardMesh[size_t(ShardKind::Count)]; // glass and bits on the road (one unit-sized mesh a kind)
     float m_lastBendMs = 0.0f;
     // Re-bending a car is ~1-3 ms. A wreck that keeps getting knocked (lying on rubble,
     // in a pile of other wrecks, burning) changed its shape every frame and was bent every

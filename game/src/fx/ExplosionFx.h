@@ -50,7 +50,7 @@ public:
     size_t active() const { return m_blasts.size(); }
     size_t scorches() const { return m_scorches.size(); }
 
-    static constexpr size_t kMaxBlasts = 16;
+    static constexpr size_t kMaxBlasts = 40; // a pile-up's chain of 20-30 blasts keeps all its pieces
     static constexpr size_t kMaxScorches = 24;
     static constexpr float kLife = 12.0f;       // seconds a blast is drawn (smoke last)
     static constexpr float kScorchLife = 240.0f;
@@ -71,6 +71,14 @@ public:
         glm::vec3 at{0.0f};
         float radius = 3.0f, born = 0.0f, yaw = 0.0f;
     };
+    // A blast's piece that has landed, left lying once the blast's smoke has gone (a wreck stays a wreck).
+    struct Lying {
+        glm::vec3 at{0.0f};
+        glm::mat3 shape{1.0f};
+        float born = 0.0f;
+    };
+    static constexpr size_t kMaxLying = 400;
+    size_t lying() const { return m_lying.size(); }
     const std::vector<Blast>& blasts() const { return m_blasts; }
     // Where a piece of debris is `t` seconds after its blast (it lands and stops on the ground).
     static glm::vec3 debrisAt(const Blast& b, const Debris& d, float t);
@@ -79,7 +87,9 @@ private:
     std::unique_ptr<redline::Mesh> m_puff, m_smoke, m_spark, m_chunk, m_scorch;
     std::vector<Blast> m_blasts;
     std::vector<Scorch> m_scorches;
+    std::vector<Lying> m_lying;
     uint32_t m_count = 0;
+    void layDown(const Blast& b); // its landed pieces into m_lying
 };
 
 } // namespace sandbox::fx
