@@ -1,0 +1,262 @@
+#include "aircraft/FlightModel.h"
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox::aircraft {
+
+namespace {
+
+constexpr float kKt = 0.514444f; // m/s per knot
+
+float approach(float v, float target, float rate)
+{
+    return v < target ? std::min(target, v + rate) : std::max(target, v - rate);
+}
+
+float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The high-lift numbers at a flap angle between detents.
+FlightSpec::Detent detentAt(const FlightSpec& spec, float degrees)
+{
+    const auto& d = spec.detents;
+    if (d.empty())
+        return {};
+    if (degrees <= float(d.front().degrees))
+        return d.front();
+    for (size_t i = 1; i < d.size(); ++i)
+        if (degrees <= float(d[i].degrees)) {
+            const float t = (degrees - float(d[i - 1].degrees)) / float(std::max(1, d[i].degrees - d[i - 1].degrees));
+            FlightSpec::Detent r;
+            r.degrees = int(degrees);
+            r.dCL = d[i - 1].dCL + (d[i].dCL - d[i - 1].dCL) * t;
+            r.dCD = d[i - 1].dCD + (d[i].dCD - d[i - 1].dCD) * t;
+            r.CLmax = d[i - 1].CLmax + (d[i].CLmax - d[i - 1].CLmax) * t;
+            r.dCm = d[i - 1].dCm + (d[i].dCm - d[i - 1].dCm) * t;
+            return r;
+        }
+    return d.back();
+}
+
+} // namespace
+
+const FlightSpec& solsticeFlight()
+{
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        // Detents: flap angle, lift and drag added, the wing's max lift, pitch (flaps make it pitch down), and
+        // the placard speeds of the 747-400 (flaps 1: 280 kt, 5: 260, 10: 240, 20: 230, 25: 205, 30: 180).
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.45f, 0.0f, 999.0f},
+            {1, 0.10f, 0.002f, 1.65f, -0.010f, 280.0f * kKt},  // slats out with flaps 1
+            {5, 0.26f, 0.006f, 1.90f, -0.025f, 260.0f * kKt},
+            {10, 0.40f, 0.011f, 2.05f, -0.040f, 240.0f * kKt},
+            {20, 0.60f, 0.020f, 2.25f, -0.060f, 230.0f * kKt},
+            {25, 0.74f, 0.034f, 2.40f, -0.075f, 205.0f * kKt},
+            {30, 0.88f, 0.050f, 2.52f, -0.090f, 180.0f * kKt},
+        };
+        return f;
+    }();
+    return s;
+}
+
+float airDensity(float altitude)
+{
+    const float h = std::clamp(altitude, -500.0f, 20000.0f);
+    if (h <= 11000.0f)
+        return 1.225f * std::pow(1.0f - 2.25577e-5f * h, 4.25588f);
+    return 0.36392f * std::exp(-(h - 11000.0f) / 6341.6f);
+}
+
+float speedOfSound(float altitude)
+{
+    const float t = 288.15f - 0.0065f * std::clamp(altitude, -500.0f, 11000.0f);
+    return std::sqrt(1.4f * 287.05f * t);
+}
+
+void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s, float dt)
+{
+    // Thrust levers: held keys move them (a full sweep in about 2.5 s), or straight to idle / take-off.
+    s.throttleLever = std::clamp(s.throttleLever + in.throttle * dt * 0.4f, 0.0f, 1.0f);
+    if (in.throttleIdle)
+        s.throttleLever = 0.0f;
+    if (in.throttleFull)
+        s.throttleLever = 1.0f;
+    // Reverse: only on the ground, levers at idle; the sleeves take about 2 s to travel.
+    const bool wantReverse = in.reverse && s.onGround && s.throttleLever < 0.05f;
+    s.reverse = approach(s.reverse, wantReverse ? 1.0f : 0.0f, dt / 2.0f);
+    // Engines spool toward the lever (slower in reverse while the sleeves move).
+    for (int e = 0; e < spec.engines && e < 4; ++e) {
+        const float target = s.reverse > 0.9f && in.reverse ? 0.85f : s.reverse > 0.05f ? 0.0f : s.throttleLever;
+        const float rate = dt / (target > s.n1[size_t(e)] ? spec.spoolUp : spec.spoolDown);
+        // A jet's spool is slow off idle and quick near the top: an S-shaped run, here as a rate that grows.
+        s.n1[size_t(e)] = approach(s.n1[size_t(e)], target, rate * (0.55f + 0.9f * s.n1[size_t(e)]));
+        s.fanAngle[size_t(e)] = std::fmod(s.fanAngle[size_t(e)] + dt * (22.0f + 300.0f * s.n1[size_t(e)]), 6.2831853f);
+    }
+    // Flaps: a detent per press; the flaps run at about 1.5 deg/s (flaps 0-30 in 20-odd s, as a 747's do).
+    if (in.flaps != 0 && !spec.detents.empty())
+        s.flapLever = std::clamp(s.flapLever + in.flaps, 0, int(spec.detents.size()) - 1);
+    int lever = s.flapLever;
+    // Load relief: too fast for the setting, the flaps come up a notch until it slows.
+    s.overspeedFlaps = false;
+    while (lever > 0 && s.airspeed > spec.detents[size_t(lever)].maxSpeed) {
+        --lever;
+        s.overspeedFlaps = true;
+    }
+    const float flapTarget = spec.detents.empty() ? 0.0f : float(spec.detents[size_t(lever)].degrees);
+    s.flapDegrees = approach(s.flapDegrees, flapTarget, dt * 1.5f);
+    s.slats = approach(s.slats, lever > 0 ? 1.0f : 0.0f, dt / 8.0f);
+    // Gear: not up on the ground (the squat switch); doors open, legs travel ~10 s, doors close.
+    if (in.gear && !(s.onGround && s.gearLeverDown))
+        s.gearLeverDown = !s.gearLeverDown;
+    s.overspeedGear = s.airspeed > spec.gearMaxSpeed && s.gear > 0.01f;
+    const float want = s.gearLeverDown ? 1.0f : 0.0f;
+    if (std::abs(s.gear - want) > 1e-4f) {
+        s.gearDoors = approach(s.gearDoors, 1.0f, dt / 2.0f);
+        if (s.gearDoors >= 1.0f)
+            s.gear = approach(s.gear, want, dt / 9.0f);
+    } else {
+        s.gearDoors = approach(s.gearDoors, 0.0f, dt / 2.0f); // shut behind the legs, up or down
+    }
+    // Speed brake / ground spoilers.
+    if (in.spoilers) {
+        if (s.onGround)
+            s.groundSpoilersArmed = !s.groundSpoilersArmed;
+        else
+            s.speedBrake = !s.speedBrake;
+    }
+    float spoilerTarget = s.speedBrake ? 0.5f : 0.0f; // in flight the lever's flight detent: about half travel
+    if (s.onGround && s.groundSpoilersArmed && s.throttleLever < 0.1f && s.airspeed > 20.0f)
+        spoilerTarget = 1.0f; // touchdown with the levers back: all of them up
+    s.spoilers = approach(s.spoilers, spoilerTarget, dt / 1.2f);
+    // Primary controls: hydraulics move the surfaces at about 40 deg/s.
+    const float rate = dt * 0.7f;
+    // (Stored the usual way: trailing edge down positive, so pulling back is negative.)
+    s.elevator = approach(s.elevator, -std::clamp(in.pitch, -1.0f, 1.0f) * spec.elevatorMax, rate);
+    const float roll = std::clamp(in.roll, -1.0f, 1.0f);
+    s.aileronL = approach(s.aileronL, roll * spec.aileronMax, rate);
+    s.aileronR = approach(s.aileronR, -roll * spec.aileronMax, rate);
+    s.spoilerRollL = approach(s.spoilerRollL, std::max(0.0f, -roll - 0.1f) / 0.9f, rate * 2.0f);
+    s.spoilerRollR = approach(s.spoilerRollR, std::max(0.0f, roll - 0.1f) / 0.9f, rate * 2.0f);
+    s.rudder = approach(s.rudder, std::clamp(in.yaw, -1.0f, 1.0f) * spec.rudderMax, rate);
+    // Nosewheel: the tiller at taxi speeds, the pedals' few degrees faster than that.
+    const float tillerShare = 1.0f - smooth(8.0f, 30.0f, s.airspeed);
+    const float steer = in.tiller * spec.tillerMax * tillerShare + std::clamp(in.yaw, -1.0f, 1.0f) * spec.pedalSteerMax;
+    s.nosewheel = approach(s.nosewheel, s.gear > 0.99f ? steer : 0.0f, dt * 0.8f);
+    if (in.parkingBrake)
+        s.parkingBrake = !s.parkingBrake;
+    s.brakes = std::max(std::clamp(in.brakes, 0.0f, 1.0f), s.parkingBrake ? 1.0f : 0.0f);
+}
+
+float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, float altitude)
+{
+    const float rho = airDensity(altitude);
+    const float mach = airspeed / speedOfSound(altitude);
+    // Lapse with density and speed for a high-bypass turbofan: a common fit, T/T0 = sigma^0.7 (1 - 0.45 M + 0.2 M^2)
+    // ... roughly 0.25 of take-off thrust at a Mach 0.85 cruise at 35,000 ft, as the real engines give.
+    const float lapse = std::pow(rho / 1.225f, 0.7f) * std::max(0.2f, 1.0f - 0.45f * mach + 0.2f * mach * mach);
+    float total = 0.0f;
+    for (int e = 0; e < spec.engines && e < 4; ++e) {
+        const float n = s.n1[size_t(e)];
+        const float share = spec.idleShare + (1.0f - spec.idleShare) * n * n * (0.6f + 0.4f * n) / 1.0f;
+        float t = spec.thrust * lapse * share;
+        if (s.reverse > 0.05f)
+            t = -spec.thrust * spec.reverseShare * s.reverse * n * lapse + spec.thrust * spec.idleShare * (1.0f - s.reverse);
+        total += t;
+    }
+    return total;
+}
+
+AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& rot, const glm::vec3& velocity,
+                      const glm::vec3& angularVelocity, const glm::vec3& wind, float altitude, float dt)
+{
+    AeroForces out;
+    const glm::quat inv = glm::inverse(rot);
+    const glm::vec3 va = inv * (velocity - wind);
+    const glm::vec3 wa = inv * angularVelocity;
+    // Body axes: x forward, y right, z down.
+    const float u = va.z, vR = -va.x, wD = -va.y;
+    const float p = wa.z, q = -wa.x, r = -wa.y;
+    const float V = std::sqrt(u * u + vR * vR + wD * wD);
+    const float rho = airDensity(altitude);
+    s.airspeed = V;
+    s.mach = V / speedOfSound(altitude);
+    const float thrust = totalThrust(spec, s, V, altitude);
+    glm::vec3 fBody(thrust, 0.0f, 0.0f), mBody(0.0f);
+    if (V > 1.0f) {
+        const float alpha = std::atan2(wD, std::max(std::abs(u), 1e-3f) * (u < 0.0f ? -1.0f : 1.0f));
+        const float beta = std::asin(std::clamp(vR / V, -1.0f, 1.0f));
+        float alphaDot = dt > 0.0f ? (alpha - s.alphaPrev) / dt : 0.0f;
+        alphaDot = std::clamp(alphaDot, -1.0f, 1.0f);
+        s.alphaPrev = alpha;
+        s.alpha = alpha;
+        s.beta = beta;
+        const float qbar = 0.5f * rho * V * V;
+        const float S = spec.wingArea, b = spec.span, c = spec.chord;
+        const float cV = c / (2.0f * V), bV = b / (2.0f * V);
+        const FlightSpec::Detent hl = detentAt(spec, s.flapDegrees);
+        const float base = spec.CL0 + hl.dCL;
+        const float clMax = hl.CLmax, clMin = -0.9f;
+        // Lift from the angle of attack, with the stall: past max lift it falls off over ~10 deg, and far past
+        // it the wing is a flat plate (lift 1.1 sin 2a).
+        const float aStall = (clMax - base) / spec.CLalpha, aNeg = (clMin - base) / spec.CLalpha;
+        float clA = base + spec.CLalpha * alpha;
+        s.stalled = alpha > aStall;
+        if (alpha > aStall)
+            clA = clMax * (1.0f - 0.45f * smooth(0.0f, 0.18f, alpha - aStall));
+        else if (alpha < aNeg)
+            clA = clMin * (1.0f - 0.45f * smooth(0.0f, 0.18f, aNeg - alpha));
+        const float plate = 1.1f * std::sin(2.0f * alpha);
+        const float far = smooth(0.45f, 0.75f, std::abs(alpha));
+        clA = clA * (1.0f - far) + plate * far;
+        const float elev = s.elevator + s.pitchTrim;
+        float CL = clA + spec.CLde * elev + (spec.CLq * q + spec.CLadot * alphaDot) * cV + spec.spoilerCL * s.spoilers;
+        // Drag: parasite + induced + the high lift, gear and spoilers, sideslip, the stalled wing, and the
+        // transonic rise past Mach 0.84.
+        const float stallDrag = 1.7f * std::sin(alpha) * std::sin(alpha) * smooth(0.0f, 0.3f, std::abs(alpha) - aStall * 0.8f);
+        const float machDrag = s.mach > 0.84f ? 1.5f * (s.mach - 0.84f) * (s.mach - 0.84f) * 10.0f : 0.0f;
+        float CD = spec.CD0 + hl.dCD + spec.gearCD * s.gear + spec.gearCD * 0.4f * s.gearDoors + spec.spoilerCD * s.spoilers +
+                   spec.inducedK * CL * CL + 0.35f * beta * beta + stallDrag + machDrag;
+        const float CY = spec.CYbeta * beta - spec.CYdr * s.rudder;
+        const float aileron = (s.aileronL - s.aileronR) * 0.5f; // + roll right
+        float Cl = spec.Clbeta * beta + (spec.Clp * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
+                   spec.Cldr * s.rudder + spec.rollSpoilerCl * (s.spoilerRollR - s.spoilerRollL);
+        // A stalled wing loses its roll damping (one wing drops).
+        if (s.stalled)
+            Cl += 0.02f * std::sin(alpha * 37.0f + beta * 11.0f);
+        float Cm = spec.Cm0 + hl.dCm + spec.Cmalpha * alpha + spec.Cmde * elev + (spec.Cmq * q + spec.Cmadot * alphaDot) * cV +
+                   0.04f * s.spoilers;
+        if (alpha > aStall)
+            Cm -= 0.6f * (alpha - aStall); // a swept wing's stall: the tail is still flying, the nose drops
+        const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
+                         (-spec.Cndr) * s.rudder;
+        const float L = qbar * S * CL, D = qbar * S * CD;
+        s.lift = L;
+        const float ca = std::cos(alpha), sa = std::sin(alpha), cb = std::cos(beta);
+        // Wind axes to body: drag against the airflow, lift square to it in the plane of symmetry.
+        fBody.x += -D * ca * cb + L * sa;
+        fBody.y += qbar * S * CY - D * std::sin(beta);
+        fBody.z += -D * sa * cb - L * ca;
+        mBody = {qbar * S * b * Cl, qbar * S * c * Cm, qbar * S * b * Cn};
+    } else {
+        s.alpha = s.beta = 0.0f;
+        s.lift = 0.0f;
+        s.stalled = false;
+    }
+    // The thrust line runs below the centre of mass: thrust pitches the nose up a little.
+    mBody.y += thrust * spec.centreOfMass.y;
+    // Body axes back to the aircraft frame (x left, y up, z forward), then to the world.
+    const glm::vec3 fA(-fBody.y, -fBody.z, fBody.x);
+    const glm::vec3 mA(-mBody.y, -mBody.z, mBody.x);
+    out.force = rot * fA;
+    out.torque = rot * mA;
+    return out;
+}
+
+} // namespace sandbox::aircraft

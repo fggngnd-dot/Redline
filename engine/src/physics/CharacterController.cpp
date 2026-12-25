@@ -80,9 +80,14 @@ void CharacterController::update(float dt, const glm::vec3& velocity)
     ext.mStickToFloorStepDown = JPH::Vec3(0, -0.5f, 0);
     ext.mWalkStairsStepUp = JPH::Vec3(0, m_settings.stepHeight, 0);
     const JPH::PhysicsSystem& sys = m_world.system();
+    struct Skip final : JPH::BodyFilter {
+        const std::vector<JPH::BodyID>& ids;
+        explicit Skip(const std::vector<JPH::BodyID>& i) : ids(i) {}
+        bool ShouldCollide(const JPH::BodyID& id) const override { return std::find(ids.begin(), ids.end(), id) == ids.end(); }
+    } skip(m_ignored);
     m_character->ExtendedUpdate(dt, sys.GetGravity(), ext,
                                 sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
-                                sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
+                                sys.GetDefaultLayerFilter(Layers::Character), skip, {}, m_world.tempAllocator());
 }
 
 glm::vec3 CharacterController::position() const { return toGlm(m_character->GetPosition()); }
@@ -112,12 +117,22 @@ void CharacterController::teleport(const glm::vec3& feet)
                                  sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
 }
 
+void CharacterController::shift(const glm::vec3& feet)
+{
+    m_character->SetPosition(toJolt(feet));
+}
+
 void CharacterController::setVelocity(const glm::vec3& v) { m_character->SetLinearVelocity(toJolt(v)); }
 
 void CharacterController::park(const glm::vec3& near)
 {
     m_character->SetPosition(toJolt(near - glm::vec3(0.0f, 60.0f, 0.0f)));
     m_character->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
+JPH::BodyID CharacterController::innerBody() const
+{
+    return m_character ? m_character->GetInnerBodyID() : JPH::BodyID();
 }
 
 } // namespace redline::physics

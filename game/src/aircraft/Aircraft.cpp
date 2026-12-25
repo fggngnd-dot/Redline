@@ -1,0 +1,687 @@
+#include "aircraft/Aircraft.h"
+
+#include <redline/Log.h>
+
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox::aircraft {
+
+using redline::physics::toGlm;
+using redline::physics::toJolt;
+namespace Layers = redline::physics::Layers;
+
+namespace {
+
+constexpr float kG = 9.81f;
+constexpr float kStaticSquash = 0.22f; // m each leg sinks under its share of the weight at rest
+
+std::vector<AircraftDesign> makeCatalogue()
+{
+    std::vector<AircraftDesign> c;
+    {
+        AircraftDesign d;
+        d.slug = "kestren-solstice";
+        d.name = "Kestren Aerospace Solstice";
+        d.maker = "Kestren Aerospace";
+        d.model = "Solstice";
+        d.kind = AircraftKind::Airliner;
+        d.year = 1989;
+        d.flight = &solsticeFlight();
+        // The 747's gear: a two-wheel nose leg, two four-wheel wing gear bogies and two four-wheel body gear
+        // bogies (93% of the weight on the mains). Axles from the pack's pieces (bogie centres).
+        d.legs = {
+            {"nose_gear", "nose_wheels", {0.0f, -4.63f, 27.43f}, 0.62f, 0.45f, 0.07f, true, false},
+            {"wing_gear_L", "wing_gear_", {5.50f, -4.63f, 5.03f}, 0.62f, 0.50f, 0.2325f, false, true},
+            {"wing_gear_R", "wing_gear_", {-5.50f, -4.63f, 5.03f}, 0.62f, 0.50f, 0.2325f, false, true},
+            {"body_gear_L", "body_gear_", {1.92f, -4.63f, 0.13f}, 0.62f, 0.50f, 0.2325f, false, true},
+            {"body_gear_R", "body_gear_", {-1.92f, -4.63f, 0.13f}, 0.62f, 0.50f, 0.2325f, false, true},
+        };
+        d.doorSill = {2.35f, -0.445f, 28.18f};
+        d.doorOutside = {3.95f, -0.445f, 28.18f};
+        d.doorWidth = 1.1f;
+        c.push_back(std::move(d));
+    }
+    return c;
+}
+
+JPH::Vec3 jv(const glm::vec3& v) { return toJolt(v); }
+
+// Airstairs: a platform at the sill and a flight down to the ground, square off the fuselage (stair frame: +X
+// away from the aircraft, +Y up, origin at the sill's outer edge on the floor's height).
+constexpr float kStairWidth = AircraftSystem::kStairWidth, kPlatform = AircraftSystem::kStairPlatform,
+                kRise = AircraftSystem::kStairStep, kTread = AircraftSystem::kStairTread;
+
+} // namespace
+
+const std::vector<AircraftDesign>& aircraftCatalogue()
+{
+    static const std::vector<AircraftDesign> c = makeCatalogue();
+    return c;
+}
+
+int findAircraft(const std::string& s)
+{
+    const auto& c = aircraftCatalogue();
+    for (size_t i = 0; i < c.size(); ++i)
+        if (c[i].slug == s || c[i].name == s || c[i].model == s)
+            return int(i);
+    char* end = nullptr;
+    const long n = std::strtol(s.c_str(), &end, 10);
+    if (end && *end == '\0' && n >= 0 && size_t(n) < c.size())
+        return int(n);
+    return -1;
+}
+
+bool aircraftAvailable(int model)
+{
+    const auto& c = aircraftCatalogue();
+    return model >= 0 && size_t(model) < c.size() && airPackInfo(c[size_t(model)].slug) != nullptr;
+}
+
+glm::mat4 Aircraft::transform() const { return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation); }
+
+float Aircraft::speed() const { return glm::length(velocity); }
+
+AircraftSystem::AircraftSystem(redline::physics::PhysicsWorld& physics) : m_physics(physics)
+{
+    // The airstairs: a platform and a ramp under the steps (people walk up a smooth slope; the steps are drawn),
+    // with a rail on each side.
+    JPH::StaticCompoundShapeSettings s;
+    const float h = kStairRise; // up to the sill (the Solstice's)
+    const float run = h / kRise * kTread;
+    s.AddShape(JPH::Vec3(kPlatform * 0.5f, -0.06f, 0.0f), JPH::Quat::sIdentity(),
+               new JPH::BoxShape(JPH::Vec3(kPlatform * 0.5f, 0.06f, kStairWidth * 0.5f)));
+    const float slope = std::atan2(h, run), len = std::sqrt(h * h + run * run);
+    const JPH::Quat tilt = JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), -slope);
+    s.AddShape(JPH::Vec3(kPlatform + run * 0.5f, -h * 0.5f - kRise * 0.5f - 0.07f, 0.0f), tilt, // (top along the treads' middles)
+               new JPH::BoxShape(JPH::Vec3(len * 0.5f, 0.06f, kStairWidth * 0.5f)));
+    for (int side = -1; side <= 1; side += 2) {
+        s.AddShape(JPH::Vec3(kPlatform + run * 0.5f, -h * 0.5f + 0.9f, side * (kStairWidth * 0.5f + 0.03f)), tilt,
+                   new JPH::BoxShape(JPH::Vec3(len * 0.5f, 0.55f, 0.03f)));
+        s.AddShape(JPH::Vec3(kPlatform * 0.5f, 0.5f, side * (kStairWidth * 0.5f + 0.03f)), JPH::Quat::sIdentity(),
+                   new JPH::BoxShape(JPH::Vec3(kPlatform * 0.5f, 0.55f, 0.03f)));
+    }
+    auto r = s.Create();
+    if (r.IsValid())
+        m_stairShape = r.Get();
+    m_doorShape = new JPH::BoxShape(JPH::Vec3(0.08f, 1.0f, 0.6f));
+}
+
+AircraftSystem::~AircraftSystem() { clear(); }
+
+void AircraftSystem::clear()
+{
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (auto& a : m_aircraft)
+        for (JPH::BodyID id : {a->body, a->cabin, a->doorBlock, a->stairs})
+            if (!id.IsInvalid()) {
+                bi.RemoveBody(id);
+                bi.DestroyBody(id);
+            }
+    m_aircraft.clear();
+}
+
+void AircraftSystem::remove(uint32_t id)
+{
+    for (auto it = m_aircraft.begin(); it != m_aircraft.end(); ++it)
+        if ((*it)->id == id) {
+            JPH::BodyInterface& bi = m_physics.bodies();
+            for (JPH::BodyID b : {(*it)->body, (*it)->cabin, (*it)->doorBlock, (*it)->stairs})
+                if (!b.IsInvalid()) {
+                    bi.RemoveBody(b);
+                    bi.DestroyBody(b);
+                }
+            m_aircraft.erase(it);
+            return;
+        }
+}
+
+Aircraft* AircraftSystem::find(uint32_t id)
+{
+    for (auto& a : m_aircraft)
+        if (a->id == id)
+            return a.get();
+    return nullptr;
+}
+
+const Aircraft* AircraftSystem::find(uint32_t id) const
+{
+    for (const auto& a : m_aircraft)
+        if (a->id == id)
+            return a.get();
+    return nullptr;
+}
+
+const AirPackInfo* AircraftSystem::info(const Aircraft& a) const { return airPackInfo(design(a).slug); }
+
+uint32_t AircraftSystem::cabinOf(JPH::BodyID body) const
+{
+    if (body.IsInvalid())
+        return 0;
+    for (const auto& a : m_aircraft)
+        if (a->cabin == body || a->doorBlock == body)
+            return a->id;
+    return 0;
+}
+
+bool AircraftSystem::isHull(JPH::BodyID body) const
+{
+    for (const auto& a : m_aircraft)
+        if (a->body == body)
+            return true;
+    return false;
+}
+
+bool AircraftSystem::insideCabin(const Aircraft& a, const glm::vec3& world, float margin) const
+{
+    const AirPackInfo* i = info(a);
+    if (!i || !i->hasCabin)
+        return false;
+    const glm::vec3 l = a.toLocal(world);
+    return std::abs(l.x) < i->cabinHalfWidth - 0.15f + margin && l.y > i->cabinLoY - 0.6f - margin &&
+           l.y < i->cabinHiY + margin && l.z > i->cabinLoZ - margin && l.z < i->cabinHiZ + margin;
+}
+
+glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) const
+{
+    const AirPackInfo* i = info(a);
+    const glm::vec3* p = i ? i->point(seat) : nullptr;
+    return a.toWorld(p ? *p : glm::vec3(0.0f));
+}
+
+glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) const
+{
+    const AirPackInfo* i = info(a);
+    const glm::vec3* p = i ? i->point(seat) : nullptr;
+    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them.
+    return a.toWorld((p ? *p : glm::vec3(0.0f)) + glm::vec3(0.0f, -0.68f, -0.08f));
+}
+
+// Each aircraft's own collision group: its hull (0), cabin (1), door blocker (2), stairs (3) and whoever rides in
+// it (4: the walking capsule's rigid copy) never touch one another.
+JPH::GroupFilterTable* AircraftSystem::groupTable()
+{
+    static JPH::Ref<JPH::GroupFilterTable> table = [] {
+        JPH::Ref<JPH::GroupFilterTable> t = new JPH::GroupFilterTable(5);
+        for (int i = 0; i < 5; ++i)
+            for (int j = i + 1; j < 5; ++j)
+                t->DisableCollision(JPH::CollisionGroup::SubGroupID(i), JPH::CollisionGroup::SubGroupID(j));
+        return t;
+    }();
+    return table.GetPtr();
+}
+
+JPH::CollisionGroup AircraftSystem::riderGroup(const Aircraft& a) const
+{
+    return JPH::CollisionGroup(groupTable(), JPH::CollisionGroup::GroupID(a.id), 4);
+}
+
+JPH::RefConst<JPH::Shape> AircraftSystem::hullShape(const AircraftDesign& d, const AirPackInfo& info)
+{
+    // A few convex pieces, close to the outside: the fuselage, the upper deck's hump, both wings (swept), the
+    // tailplane, the fin and the engines. Only for hitting things: the gear holds it up.
+    JPH::StaticCompoundShapeSettings s;
+    // The barrel from the nose back to where the underside starts sweeping up to the tail (z -15: in front of
+    // that a fat capsule; behind it a tapering one along the upswept belly, so the tail clears the runway at
+    // rotation the way the real one does, about 10 degrees nose up on squashed oleos).
+    const float r = 3.15f;
+    const float frontZ = info.boundsHi.z - 2.0f, sweepZ = -15.0f;
+    s.AddShape(JPH::Vec3(0.0f, 0.0f, (frontZ + sweepZ) * 0.5f), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 1.5707963f),
+               new JPH::CapsuleShape(std::max(1.0f, (frontZ - sweepZ) * 0.5f - r), r));
+    {
+        const glm::vec3 from(0.0f, 0.0f, sweepZ), to(0.0f, 1.4f, std::max(info.boundsLo.z + 3.0f, -32.0f));
+        const glm::vec3 axis = to - from;
+        const float half = glm::length(axis) * 0.5f;
+        const float tilt = std::atan2(axis.z, axis.y); // +Y turned about X onto the axis
+        s.AddShape(jv((from + to) * 0.5f), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), tilt),
+                   JPH::TaperedCapsuleShapeSettings(half, 1.2f, r).Create().Get());
+    }
+    s.AddShape(JPH::Vec3(0.0f, 2.6f, 22.0f), JPH::Quat::sIdentity(), new JPH::BoxShape(JPH::Vec3(2.2f, 1.6f, 7.5f)));
+    const float span = std::max(info.boundsHi.x, -info.boundsLo.x);
+    for (int side = -1; side <= 1; side += 2) {
+        // A 747's wing: 37.5 deg of sweep, root chord ~14 m, tip ~4 m; one box along the quarter-chord line.
+        const float sweep = 0.6545f;
+        const JPH::Quat q = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), side * sweep);
+        const float half = (span - 3.0f) * 0.5f / std::cos(sweep);
+        const float cx = side * (3.0f + (span - 3.0f) * 0.5f);
+        s.AddShape(JPH::Vec3(cx, -1.4f, 2.0f - (span - 3.0f) * 0.5f * std::tan(sweep)), q,
+                   new JPH::BoxShape(JPH::Vec3(half, 0.45f, 2.6f)));
+        s.AddShape(JPH::Vec3(side * 8.5f, -0.4f, -31.0f), q, new JPH::BoxShape(JPH::Vec3(6.5f, 0.25f, 2.0f)));
+    }
+    s.AddShape(JPH::Vec3(0.0f, 8.0f, -31.0f), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), -0.6f),
+               new JPH::BoxShape(JPH::Vec3(0.35f, 5.0f, 3.0f)));
+    if (const AirPiece* none = nullptr; none == nullptr)
+        for (const AirPiece& p : info.pieces)
+            if (p.name.rfind("engine_fan_", 0) == 0)
+                s.AddShape(jv(p.pivot + glm::vec3(0.0f, 0.0f, -2.2f)), JPH::Quat::sIdentity(),
+                           new JPH::BoxShape(JPH::Vec3(1.35f, 1.35f, 2.6f)));
+    auto made = s.Create();
+    if (!made.IsValid())
+        return new JPH::BoxShape(JPH::Vec3(3.0f, 3.0f, 30.0f));
+    // The centre of mass where the aircraft's is (not the pieces' middle).
+    JPH::RefConst<JPH::Shape> shape = made.Get();
+    const glm::vec3 com = toGlm(shape->GetCenterOfMass());
+    const glm::vec3 want = d.flight ? d.flight->centreOfMass : glm::vec3(0.0f);
+    JPH::OffsetCenterOfMassShapeSettings off(jv(want - com), shape);
+    auto o = off.Create();
+    return o.IsValid() ? o.Get() : shape;
+}
+
+Aircraft* AircraftSystem::add(int model, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& velocity)
+{
+    if (!aircraftAvailable(model))
+        return nullptr;
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const AirPackInfo* inf = airPackInfo(d.slug);
+    const FlightSpec& f = d.flight ? *d.flight : solsticeFlight();
+    auto a = std::make_unique<Aircraft>();
+    a->id = m_nextId++;
+    a->model = model;
+    a->position = a->previousPosition = position;
+    a->rotation = a->previousRotation = rotation;
+    a->velocity = velocity;
+    a->legs.resize(d.legs.size());
+    JPH::BodyCreationSettings s(hullShape(d, *inf), jv(position), toJolt(rotation), JPH::EMotionType::Dynamic, Layers::Moving);
+    s.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+    s.mMassPropertiesOverride.mMass = f.mass;
+    // Inertia about the aircraft frame's axes: x (left) is pitch, y (up) is yaw, z (nose) is roll.
+    s.mMassPropertiesOverride.mInertia = JPH::Mat44::sScale(JPH::Vec3(f.inertia.y, f.inertia.z, f.inertia.x));
+    s.mMassPropertiesOverride.mInertia.SetColumn4(3, JPH::Vec4(0, 0, 0, 1));
+    s.mLinearDamping = 0.0f;
+    s.mAngularDamping = 0.0f;
+    s.mMaxLinearVelocity = 450.0f;
+    s.mFriction = 0.5f;
+    s.mRestitution = 0.05f;
+    s.mGravityFactor = 1.0f;
+    s.mAllowSleeping = false;
+    s.mMotionQuality = JPH::EMotionQuality::LinearCast; // fast: no tunnelling through a building at 250 m/s
+    s.mLinearVelocity = jv(velocity);
+    s.mUserData = uint64_t(f.mass * 1000.0f);
+    // Its own group: the hull never touches its own cabin, door or stairs.
+    s.mCollisionGroup = JPH::CollisionGroup(groupTable(), JPH::CollisionGroup::GroupID(a->id), 0);
+    a->body = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
+    a->state.n1.fill(0.0f);
+    Aircraft* out = a.get();
+    m_aircraft.push_back(std::move(a));
+    return out;
+}
+
+Aircraft* AircraftSystem::spawnParked(int model, const glm::vec3& ground, float yaw)
+{
+    if (!aircraftAvailable(model))
+        return nullptr;
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const AirPackInfo* inf = airPackInfo(d.slug);
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 at = ground + glm::vec3(0.0f, inf->originAboveGround() - kStaticSquash, 0.0f);
+    Aircraft* a = add(model, at, rot, glm::vec3(0.0f));
+    if (!a)
+        return nullptr;
+    a->state.onGround = true;
+    a->state.parkingBrake = true;
+    a->state.gear = 1.0f;
+    a->state.gearLeverDown = true;
+    a->doorWanted = true;
+    a->door = 1.0f;
+    a->stairsAt = 1.0f;
+    for (auto& l : a->legs) {
+        l.compression = kStaticSquash;
+        l.touching = true;
+    }
+    return a;
+}
+
+Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, float yaw, float speed)
+{
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    Aircraft* a = add(model, position, rot, rot * glm::vec3(0.0f, 0.0f, speed));
+    if (!a)
+        return nullptr;
+    a->state.onGround = false;
+    a->state.parkingBrake = false;
+    a->state.gear = 0.0f;
+    a->state.gearLeverDown = false;
+    a->state.throttleLever = 0.72f;
+    a->state.n1.fill(0.72f);
+    a->state.airspeed = speed;
+    a->doorWanted = false;
+    a->door = 0.0f;
+    a->stairsAt = 0.0f;
+    // Trimmed for level flight: the elevator that holds this speed's angle of attack.
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const FlightSpec& f = d.flight ? *d.flight : solsticeFlight();
+    const float qS = 0.5f * airDensity(position.y) * speed * speed * f.wingArea;
+    const float cl = f.mass * kG / std::max(qS, 1.0f);
+    const float alpha = (cl - f.CL0) / f.CLalpha;
+    a->state.pitchTrim = std::clamp(-(f.Cm0 + f.Cmalpha * alpha) / f.Cmde, -0.3f, 0.3f);
+    // Its nose at that angle of attack, so it doesn't start by sinking.
+    const glm::quat pitched = rot * glm::angleAxis(-alpha, glm::vec3(1.0f, 0.0f, 0.0f));
+    a->rotation = a->previousRotation = pitched;
+    m_physics.bodies().SetRotation(a->body, toJolt(pitched), JPH::EActivation::Activate);
+    return a;
+}
+
+void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
+{
+    const FlightSpec& f = d.flight ? *d.flight : solsticeFlight();
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 com = toGlm(bi.GetCenterOfMassPosition(a.body));
+    const glm::vec3 up = a.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+    bool any = false;
+    float worstSink = 0.0f;
+    for (size_t k = 0; k < d.legs.size(); ++k) {
+        const AircraftDesign::Leg& leg = d.legs[k];
+        Aircraft::LegState& ls = a.legs[k];
+        ls.touching = false;
+        if (a.state.gear < 0.98f) { // folding or up: nothing to stand on
+            ls.compression = 0.0f;
+            ls.wheelSpeed *= std::exp(-dt * 0.8f);
+            ls.wheelAngle += ls.wheelSpeed * dt;
+            continue;
+        }
+        const glm::vec3 top = a.toWorld(leg.axle + glm::vec3(0.0f, leg.travel, 0.0f));
+        const float reach = leg.travel + leg.radius;
+        const glm::vec3 bottom = top - up * reach;
+        // The ground: the solid world under the wheel, or the terrain where its collision isn't loaded.
+        float hitY = -1e9f;
+        glm::vec3 normal(0.0f, 1.0f, 0.0f);
+        const redline::physics::RayHit h = m_physics.castRay(top + up * 0.5f, bottom - up * 0.05f);
+        if (h.hit) {
+            hitY = h.point.y;
+            normal = h.normal;
+        } else if (groundHeight) {
+            hitY = groundHeight(bottom.x, bottom.z);
+        }
+        // How far the leg is squashed (along the leg).
+        const float upDot = std::max(0.2f, up.y);
+        const float gap = (bottom.y - hitY) / upDot;
+        const float before = ls.compression;
+        ls.compression = std::clamp(-gap, 0.0f, leg.travel + 0.15f);
+        if (ls.compression <= 0.0f) {
+            ls.wheelSpeed *= std::exp(-dt * 0.15f);
+            ls.wheelAngle += ls.wheelSpeed * dt;
+            continue;
+        }
+        ls.touching = true;
+        any = true;
+        const glm::vec3 contact = bottom + up * ls.compression;
+        ls.contact = contact;
+        // Oleo strut: spring plus a damper that's stiffer on the way in (oil through the orifice).
+        const float share = leg.share * f.mass;
+        const float spring = share * kG / kStaticSquash;
+        const float c = 2.0f * 0.55f * std::sqrt(spring * share);
+        const float rate = (ls.compression - before) / dt;
+        if (rate > 0.0f && a.sinceGround > 0.5f)
+            worstSink = std::max(worstSink, rate);
+        float N = spring * ls.compression + c * rate * (rate > 0.0f ? 1.3f : 0.6f);
+        if (ls.compression > leg.travel) // bottomed out: the stop
+            N += spring * 12.0f * (ls.compression - leg.travel);
+        N = std::max(0.0f, N);
+        const glm::vec3 r = contact - com;
+        const glm::vec3 v = a.velocity + glm::cross(a.angularVelocity, r);
+        glm::vec3 n = glm::normalize(normal);
+        // The wheel's own heading on the ground.
+        float steer = leg.steers ? a.state.nosewheel : 0.0f;
+        const glm::vec3 nose = a.rotation * glm::vec3(-std::sin(steer), 0.0f, std::cos(steer));
+        glm::vec3 fwd = nose - n * glm::dot(nose, n);
+        if (glm::length(fwd) < 1e-3f)
+            fwd = a.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        fwd = glm::normalize(fwd);
+        const glm::vec3 side = glm::normalize(glm::cross(n, fwd));
+        const float vl = glm::dot(v, fwd), vs = glm::dot(v, side);
+        // Rolling and braking (anti-skid holds the best friction); near a stop the brakes hold it still.
+        const float brake = leg.brakes ? a.state.brakes : 0.0f;
+        const float mu = f.rollingMu + brake * f.brakeMu;
+        float Fl = -mu * N * std::tanh(vl / 0.4f);
+        if (std::abs(vl) < 0.4f && brake > 0.5f)
+            Fl = std::clamp(-vl * share / dt * 0.5f, -f.brakeMu * N, f.brakeMu * N);
+        // Side grip: the tyres' cornering force grows with the slip angle and saturates at ~0.75 of the load.
+        const float slip = std::atan2(vs, std::abs(vl) + 0.8f);
+        float Fs = -0.75f * N * std::tanh(slip * 7.0f);
+        if (std::abs(vl) < 1.0f) // creeping: just stop it sliding sideways
+            Fs = std::clamp(-vs * share / dt * 0.3f, -0.75f * N, 0.75f * N);
+        // Stopped with the brakes on: the tyre's patch stays where it is (static friction, a stiff spring and
+        // damper on where it stopped, up to what the brakes and the rubber can hold).
+        if (brake > 0.5f && std::abs(vl) < 0.05f && std::abs(vs) < 0.05f) {
+            if (!ls.held)
+                ls.holdAt = contact;
+            ls.held = true;
+        } else if (brake <= 0.5f || std::abs(vl) > 0.3f) {
+            ls.held = false;
+        }
+        if (ls.held) {
+            const glm::vec3 off = contact - ls.holdAt;
+            if (glm::length(off) > 0.08f) { // it's been dragged: the tyre lets go
+                ls.held = false;
+            } else {
+                const float kHold = share * 40.0f, cHold = 2.0f * share * std::sqrt(40.0f);
+                Fl = std::clamp(-kHold * glm::dot(off, fwd) - cHold * vl, -(f.brakeMu + f.rollingMu) * N, (f.brakeMu + f.rollingMu) * N);
+                Fs = std::clamp(-kHold * glm::dot(off, side) - cHold * vs, -0.75f * N, 0.75f * N);
+            }
+        }
+        const glm::vec3 F = n * N + fwd * Fl + side * Fs;
+        bi.AddForce(a.body, jv(F), JPH::RVec3(jv(contact)));
+        ls.wheelSpeed = vl / leg.radius;
+        ls.wheelAngle = std::fmod(ls.wheelAngle + ls.wheelSpeed * dt, 6.2831853f);
+    }
+    if (any && a.sinceGround > 0.5f)
+        a.touchdownSink = worstSink;
+    a.state.onGround = any;
+    a.sinceGround = any ? 0.0f : a.sinceGround + dt;
+}
+
+void AircraftSystem::beforePhysics(float dt, float time)
+{
+    (void)time;
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (auto& ap : m_aircraft) {
+        Aircraft& a = *ap;
+        const AircraftDesign& d = design(a);
+        const FlightSpec& f = d.flight ? *d.flight : solsticeFlight();
+        if (a.body.IsInvalid())
+            continue;
+        a.previousPosition = a.position;
+        a.previousRotation = a.rotation;
+        if (!a.piloted) {
+            // Left alone: hands off the controls. On the ground the levers come back and the brakes go on once
+            // it's slow; in the air the thrust stays where it was set (it flies on, trimmed, a while).
+            a.input = FlightInput{};
+            if (a.state.onGround) {
+                if (a.speed() < 2.0f && !a.state.parkingBrake)
+                    a.input.parkingBrake = true;
+                a.state.throttleLever = 0.0f;
+            }
+        }
+        stepControls(f, a.input, a.state, dt);
+        a.input.gear = a.input.parkingBrake = a.input.spoilers = false;
+        a.input.flaps = 0;
+        // The airstairs go when it moves and come back when it's parked with its brakes on.
+        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !a.piloted;
+        a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !a.piloted);
+        if (a.wrecked) {
+            a.state.throttleLever = 0.0f;
+            continue;
+        }
+        const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
+        const AeroForces af = aeroForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt);
+        bi.AddForce(a.body, jv(af.force));
+        bi.AddTorque(a.body, jv(af.torque));
+        stepGear(a, d, dt);
+        a.partyTime += dt;
+        a.mirrorBall = std::fmod(a.mirrorBall + dt * 0.9f, 6.2831853f);
+        a.door = std::clamp(a.door + (a.doorWanted ? dt : -dt) / 5.0f, 0.0f, 1.0f);
+    }
+}
+
+std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
+{
+    std::vector<Carry> out;
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (auto& ap : m_aircraft) {
+        Aircraft& a = *ap;
+        if (a.body.IsInvalid())
+            continue;
+        JPH::RVec3 p;
+        JPH::Quat q;
+        bi.GetPositionAndRotation(a.body, p, q);
+        a.position = toGlm(JPH::Vec3(p));
+        a.rotation = glm::normalize(toGlm(q));
+        a.velocity = toGlm(bi.GetLinearVelocity(a.body));
+        a.angularVelocity = toGlm(bi.GetAngularVelocity(a.body));
+        // Load factor: lift over weight.
+        const float g = a.state.lift / (std::max(1.0f, design(a).flight ? design(a).flight->mass : 1.0f) * kG);
+        a.maxG = std::max(g, a.maxG * std::exp(-dt * 0.5f));
+        Carry c;
+        c.aircraft = a.id;
+        c.move = a.transform() * glm::inverse(glm::translate(glm::mat4(1.0f), a.previousPosition) * glm::mat4_cast(a.previousRotation));
+        const glm::vec3 f0 = a.previousRotation * glm::vec3(0, 0, 1), f1 = a.rotation * glm::vec3(0, 0, 1);
+        c.yaw = std::atan2(f1.x, f1.z) - std::atan2(f0.x, f0.z);
+        if (c.yaw > 3.14159265f)
+            c.yaw -= 6.2831853f;
+        if (c.yaw < -3.14159265f)
+            c.yaw += 6.2831853f;
+        out.push_back(c);
+        placeCabin(a);
+        placeStairs(a, dt);
+    }
+    return out;
+}
+
+std::shared_future<JPH::RefConst<JPH::Shape>> AircraftSystem::cabinShape(int model)
+{
+    for (const CabinShape& c : m_cabinShapes)
+        if (c.model == model)
+            return c.shape;
+    const std::string slug = aircraftCatalogue()[size_t(model)].slug;
+    CabinShape c;
+    c.model = model;
+    c.shape = std::async(std::launch::async, [slug]() -> JPH::RefConst<JPH::Shape> {
+                  const auto pack = readAirPack(slug, true);
+                  for (const auto& e : pack) {
+                      if (e.first != "collide@0")
+                          continue;
+                      JPH::VertexList verts;
+                      verts.reserve(e.second.vertices.size());
+                      for (const redline::Vertex& v : e.second.vertices)
+                          verts.push_back(JPH::Float3(v.position.x, v.position.y, v.position.z));
+                      JPH::IndexedTriangleList tris;
+                      tris.reserve(e.second.indices.size() / 3);
+                      for (size_t i = 0; i + 2 < e.second.indices.size(); i += 3)
+                          tris.push_back(JPH::IndexedTriangle(e.second.indices[i], e.second.indices[i + 1], e.second.indices[i + 2], 0));
+                      JPH::MeshShapeSettings s(std::move(verts), std::move(tris));
+                      auto r = s.Create();
+                      if (r.IsValid())
+                          return r.Get();
+                      redline::log::warn("Cabin collision for " + slug + ": " + std::string(r.GetError().c_str()));
+                  }
+                  return nullptr;
+              }).share();
+    m_cabinShapes.push_back(c);
+    return c.shape;
+}
+
+bool AircraftSystem::ensureCabin(Aircraft& a)
+{
+    if (!a.cabin.IsInvalid())
+        return true;
+    const AirPackInfo* inf = info(a);
+    if (!inf || !inf->hasCabin)
+        return false;
+    cabinShape(a.model).wait();
+    prepareCabins(a.position);
+    return !a.cabin.IsInvalid();
+}
+
+void AircraftSystem::prepareCabins(const glm::vec3& p)
+{
+    for (auto& ap : m_aircraft) {
+        Aircraft& a = *ap;
+        const AirPackInfo* inf = info(a);
+        if (!inf || !inf->hasCabin || !a.cabin.IsInvalid())
+            continue;
+        if (glm::length(a.position - p) > 260.0f)
+            continue;
+        auto f = cabinShape(a.model);
+        if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            continue;
+        JPH::RefConst<JPH::Shape> shape = f.get();
+        if (!shape)
+            continue;
+        JPH::BodyCreationSettings s(shape, jv(a.position), toJolt(a.rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+        s.mFriction = 0.9f;
+        s.mCollisionGroup = JPH::CollisionGroup(m_physics.bodies().GetCollisionGroup(a.body).GetGroupFilter(),
+                                                JPH::CollisionGroup::GroupID(a.id), 1);
+        a.cabin = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
+        JPH::BodyCreationSettings b(m_doorShape, jv(a.position), toJolt(a.rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+        b.mCollisionGroup = JPH::CollisionGroup(s.mCollisionGroup.GetGroupFilter(), JPH::CollisionGroup::GroupID(a.id), 2);
+        a.doorBlock = m_physics.bodies().CreateAndAddBody(b, JPH::EActivation::Activate);
+        a.cabinReady = true;
+        placeCabin(a);
+    }
+}
+
+void AircraftSystem::placeCabin(Aircraft& a)
+{
+    if (a.cabin.IsInvalid())
+        return;
+    JPH::BodyInterface& bi = m_physics.bodies();
+    bi.SetPositionAndRotation(a.cabin, JPH::RVec3(jv(a.position)), toJolt(a.rotation), JPH::EActivation::DontActivate);
+    // The doorway is open only while the door is (nearly) open.
+    const AircraftDesign& d = design(a);
+    const glm::vec3 doorAt = d.doorSill + glm::vec3(0.62f, 1.0f, 0.0f);
+    const glm::vec3 w = a.door > 0.85f ? a.position + glm::vec3(0.0f, -500.0f, 0.0f) : a.toWorld(doorAt);
+    bi.SetPositionAndRotation(a.doorBlock, JPH::RVec3(jv(w)), toJolt(a.rotation), JPH::EActivation::DontActivate);
+}
+
+float AircraftSystem::stairs(const Aircraft& a, glm::vec3& at, glm::quat& q) const
+{
+    // Square off the door, level, its top at the sill.
+    const AircraftDesign& d = design(a);
+    at = a.toWorld(d.doorOutside);
+    const glm::vec3 out3 = a.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+    const float yaw = std::atan2(-out3.z, out3.x); // turns the stair frame's +X onto `out`
+    q = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    return a.stairsAt;
+}
+
+void AircraftSystem::placeStairs(Aircraft& a, float dt)
+{
+    const bool want = a.doorWanted && a.state.onGround && a.speed() < 0.3f;
+    // The stair truck drives up and away (here: it simply comes and goes, about 6 s).
+    a.stairsAt = std::clamp(a.stairsAt + (want ? dt : -dt) / 6.0f, 0.0f, 1.0f);
+    JPH::BodyInterface& bi = m_physics.bodies();
+    if (a.stairsAt < 0.999f) {
+        if (!a.stairs.IsInvalid()) {
+            bi.RemoveBody(a.stairs);
+            bi.DestroyBody(a.stairs);
+            a.stairs = JPH::BodyID();
+        }
+        return;
+    }
+    if (!m_stairShape)
+        return;
+    glm::vec3 top;
+    glm::quat q;
+    stairs(a, top, q);
+    if (a.stairs.IsInvalid()) {
+        JPH::BodyCreationSettings s(m_stairShape, jv(top), toJolt(q), JPH::EMotionType::Static, Layers::Static);
+        s.mFriction = 0.9f;
+        a.stairs = bi.CreateAndAddBody(s, JPH::EActivation::DontActivate);
+    }
+}
+
+} // namespace sandbox::aircraft
