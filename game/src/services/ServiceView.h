@@ -104,7 +104,7 @@ private:
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_dogMeshes;
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
-    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_smokeGrey, m_ember, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
     glm::vec3 m_pistolMuzzle{0.0f}, m_rifleMuzzle{0.0f};
     std::unique_ptr<redline::Mesh> m_rifle;
     struct Line {

@@ -196,6 +196,8 @@ public:
     uint32_t start(Simulation& sim, Kind kind, const EncounterInput& in, float now, uint64_t seed = 0);
     // The dev menu's "skip the wait": no gap, no cooldowns.
     void resetCooldowns();
+    // A new game (the save registry's reset): how they've gone so far forgotten.
+    void clearTally() { m_tally = Tally{}; }
 
     const std::vector<Encounter>& live() const { return m_live; }
     Encounter* find(uint32_t id);

@@ -200,6 +200,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.footrest = s.spot.footrest;
                 p.look = r.look;
                 p.asleep = asleep;
                 p.bed = s.piece;
@@ -230,6 +231,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.footrest = s.spot.footrest;
                 p.look = r.look;
                 p.what = "on shift at " + (s.place.empty() ? std::string(life::occupationName(r.job)) : s.place);
                 m_present.push_back(p);
@@ -250,6 +252,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.footrest = s.spot.footrest;
                 p.look = standInLook(h);
                 p.what = "minding " + (s.place.empty() ? std::string("the shop") : s.place);
                 m_present.push_back(p);
@@ -287,6 +290,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.footrest = s.spot.footrest;
                 p.look = standInLook(h >> 8);
                 p.customer = true;
                 p.business = s.business;
@@ -328,6 +332,7 @@ void Occupants::sync(PedestrianSystem& people)
             // A fright (a gun, a shot, a punch): from here on they're the street crowd's.
             p->stationed = false;
             p->seatHeight = -1.0f;
+            p->footrest = -1.0f;
             p->activity = motion::Activity::None;
             m_shaken.insert(it->first);
             ++m_stats.letGo;
@@ -371,6 +376,7 @@ void Occupants::sync(PedestrianSystem& people)
         }
         if (q.seat >= 0.0f && !q.asleep) {
             p->seatHeight = q.seat;
+            p->footrest = q.footrest;
             p->sitBlend = 1.0f;
         }
         if (a != motion::Activity::None && (q.seat < 0.0f || motion::activityInfo(a).seated || motion::activityInfo(a).walkable)) {
