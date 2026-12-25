@@ -45,6 +45,7 @@ add_library(RedlineEngine STATIC
     src/MeshBuilder.cpp
     src/Model.cpp
     src/Overlay.cpp
+    src/Parallel.cpp
     src/Profiler.cpp
     src/Occlusion.cpp
     src/Skinning.cpp
@@ -53,7 +54,6 @@ add_library(RedlineEngine STATIC
     src/Window.cpp
     src/WorldStreamer.cpp
     src/StreamRequests.cpp
-    src/Parallel.cpp
     src/VideoMemoryBudget.cpp
     src/ProcessMemory.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls
@@ -153,7 +153,9 @@ if(WIN32)
 endif()
 
 target_include_directories(RedlineEngine PUBLIC include)
-target_include_directories(RedlineEngine PRIVATE ${miniaudio_SOURCE_DIR})
+# miniaudio: plays sound (WASAPI on Windows, ALSA/PulseAudio on Linux, Core Audio on macOS). One header, public
+# domain, kept in the repo (third_party/miniaudio, see its README); src/audio/miniaudio.c builds it.
+target_include_directories(RedlineEngine PRIVATE third_party/miniaudio)
 if(MSVC)
     set_source_files_properties(src/audio/miniaudio.c PROPERTIES COMPILE_OPTIONS "/W0")
 else()

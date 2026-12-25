@@ -2,6 +2,8 @@
 # headless checks in tests/ can run the same simulation without a window.
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
+    src/OwnBody.cpp
+    src/HairStrands.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading
     # Cinematic camera: a virtual operator on a real rig with a real lens
@@ -271,6 +273,8 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/VoiceFace.cpp
+    src/SkinDetail.cpp
     src/CharacterGrime.cpp
     src/Tattoos.cpp
     src/HumanDetail.cpp
@@ -313,6 +317,17 @@ add_library(RedlineGame STATIC
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
     src/water/BoatDeck.h
+    src/aircraft/Aircraft.cpp
+    src/aircraft/Aircraft.h
+    src/aircraft/AircraftAudio.cpp
+    src/aircraft/AircraftAudio.h
+    src/aircraft/AircraftPacks.cpp
+    src/aircraft/AircraftPacks.h
+    src/aircraft/AircraftSim.cpp
+    src/aircraft/AircraftView.cpp
+    src/aircraft/AircraftView.h
+    src/aircraft/FlightModel.cpp
+    src/aircraft/FlightModel.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshKit.cpp

@@ -2118,10 +2118,27 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
             return !a->wounds.dead;
         return a->wounds.bleedRate() > b->wounds.bleedRate();
     });
+    // Someone shot is still going down (reeling, or a ragdoll for a few seconds before they lie still): they
+    // count as living casualties waiting for a crew, so the dead beside them don't take the ambulances first.
+    // (The dead go down at once, the living 2-16 s later: the first calls went to the bodies and the
+    // wounded bled out waiting.)
+    std::vector<const Pedestrian*> stillGoingDown;
+    for (const auto& pp : people.people())
+        if (!pp->hidden && !pp->wounds.dead && pp->wounds.hurt() &&
+            (pp->state == Pedestrian::State::Ragdoll || pp->state == Pedestrian::State::Down) &&
+            std::find(m_patients.begin(), m_patients.end(), pp->id) == m_patients.end())
+            stillGoingDown.push_back(pp.get());
     for (Pedestrian* pp : order) {
         const Pedestrian& p = *pp;
         if (std::find(m_patients.begin(), m_patients.end(), p.id) != m_patients.end())
             continue;
+        if (p.wounds.dead) {
+            bool living = false;
+            for (const Pedestrian* q : stillGoingDown)
+                living |= flatDistance(q->position, p.position) < 30.0f;
+            if (living)
+                continue; // (their turn comes once the living have crews)
+        }
         auto it = m_downSince.find(p.id);
         if (it == m_downSince.end()) {
             m_downSince[p.id] = time;

@@ -163,6 +163,11 @@ static void oneOffFrame(const CarDesign& d, CarModelData& out)
         for (float x : {h.x, -h.x})
             out.seats.push_back({x, h.y + 0.01f, d.rearSeatZ});
     out.exhausts = d.tailpipes;
+    // A light car from before the crash-test era (a 1970s hatch, a kei truck) had thin-gauge crumple zones. The built-in
+    // structure never builds a car weaker than a 900 kg one (CarStructure: strength floor 0.6), so without this an
+    // 800 kg Collection car folds less than a family saloon.
+    if (d.physics.mass < 900.0f && d.year < 2000)
+        out.crumpleStrength *= 0.6f;
 }
 
 bool lazyOneOffModel(const CarDesign& d, CarModelData& out)
@@ -457,6 +462,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
                 p.pivot = right ? glm::vec3(-h.pivot.x, h.pivot.y, h.pivot.z) : h.pivot;
                 p.axis = glm::normalize(right ? glm::vec3(h.axis.x, -h.axis.y, -h.axis.z) : h.axis);
                 p.degrees = h.degrees;
+                p.slide = right ? glm::vec3(-h.slide.x, h.slide.y, h.slide.z) : h.slide;
                 found = true;
             }
         if (!found)
@@ -565,6 +571,11 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
                 const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(angle, p.axis));
                 r = rot * turn;
                 at = pos + rot * (p.pivot - turn * p.pivot);
+            }
+            if (p.door >= 0 && p.door < 4 && glm::dot(p.slide, p.slide) > 0.0f) {
+                // A sliding door: out off its seal over the first third, then back along its rails.
+                const float t = std::clamp(open, 0.0f, 1.0f);
+                at = pos + rot * (p.slide * glm::vec3(std::min(1.0f, t * 3.0f), 1.0f, std::max(0.0f, (t - 0.2f) / 0.8f)));
             }
             out.push_back({p.mesh.get(), r, at, p.glass ? glassParams : params});
             if (!p.glass) {

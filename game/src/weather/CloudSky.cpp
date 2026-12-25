@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace sandbox::weather {
 
@@ -32,7 +33,69 @@ float CloudSky::cirrusAmount(float time, float storms, float coverHere)
     return c * (1.0f - 0.8f * std::clamp((coverHere - 0.7f) / 0.3f, 0.0f, 1.0f)); // hidden above an overcast
 }
 
-constexpr float kCityGlow = 0.006f; // tuned by eye on the night skyline shot (lower since the darker night exposure)
+float CloudSky::cloudSunFor(float sunAbove, const redline::Environment& env)
+{
+    // By night the "sun" is the moon (its phase is already in sunAbove). A low moon shines
+    // through far more air, dimmed and reddened, so clouds lit by a just-risen moon shouldn't
+    // glow pale against the dark sky: its light on the clouds goes with its height.
+    const float night = std::clamp(env.nightLights, 0.0f, 1.0f);
+    const float high = std::clamp((env.sunDirection.y - 0.05f) / 0.55f, 0.0f, 1.0f);
+    return sunAbove * (1.0f - night + night * 0.6f * (0.3f + 0.7f * high * high * (3.0f - 2.0f * high)));
+}
+
+float CloudSky::bankAmount(float time, float sunHeight, float coverHere)
+{
+    // Some days only (a slow swell, out of step with the cirrus one): roughly one evening in three.
+    const float swell = 0.5f + 0.35f * std::sin(time * 3.1e-5f + 2.2f) + 0.15f * std::sin(time * 1.1e-5f + 0.4f);
+    const float day = std::clamp((swell - 0.62f) * 4.0f, 0.0f, 1.0f);
+    // While the sun is low (from ~15 degrees up to just after it sets).
+    auto smooth = [](float a, float b, float x) {
+        const float k = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return k * k * (3.0f - 2.0f * k);
+    };
+    const float low = smooth(-0.06f, 0.0f, sunHeight) * (1.0f - smooth(0.18f, 0.3f, sunHeight));
+    // Fair days only: under an overcast or a storm there is nothing to see them against.
+    return day * low * (1.0f - smooth(0.5f, 0.8f, coverHere));
+}
+
+uint32_t CloudSky::withLowDeck(uint32_t texel, float deck)
+{
+    if (deck <= 0.0f)
+        return texel;
+    using namespace redline::clouds;
+    float cover = float(texel & 255u) / 255.0f, type = float((texel >> 8) & 255u) / 255.0f;
+    float base = float((texel >> 16) & 255u) / 255.0f;
+    const float water = float((texel >> 24) & 255u) / 255.0f;
+    if (water > 0.3f)
+        return texel; // a storm keeps its own look
+    cover = cover + (0.97f - cover) * deck;
+    type = type + (0.04f - type) * deck; // a flat deck ~200 m deep, thinning out from ~130 m: the towers stand out of it
+    base = base * (1.0f - deck); // as low as cloud goes (kLowestBase, 40 m): over the low-rise roofs
+    return packTexel(cover, type, base, water);
+}
+
+uint32_t CloudSky::withBanks(uint32_t texel, glm::vec2 p, float halfSize, float banks)
+{
+    if (banks <= 0.0f)
+        return texel;
+    using namespace redline::clouds;
+    float cover = float(texel & 255u) / 255.0f, type = float((texel >> 8) & 255u) / 255.0f;
+    float base = float((texel >> 16) & 255u) / 255.0f;
+    const float water = float((texel >> 24) & 255u) / 255.0f;
+    if (water > 0.3f)
+        return texel; // a storm keeps its own look
+    // Round the island, past the coast: low on the horizon from anywhere in town.
+    const float r = glm::length(p);
+    const float w = banks * std::clamp((r - 0.7f * halfSize) / (0.35f * halfSize), 0.0f, 1.0f);
+    if (w <= 0.0f)
+        return texel;
+    cover = std::max(cover, cover + (0.8f - cover) * w);
+    type = std::max(type, type + (0.62f - type) * w); // towering cumulus, not anvils
+    base = base + ((700.0f - kLowestBase) / (kHighestBase - kLowestBase) - base) * w;
+    return packTexel(cover, type, base, water);
+}
+
+constexpr float kCityGlow = 0.003f; // tuned by eye on the night skyline shot (lower since the darker night exposure)
 
 void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec3 camera, float halfSize, float dt, float time, float sunAbove,
                       redline::Renderer& renderer, redline::Environment& env)
@@ -42,11 +105,16 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     glm::vec2 aloft = glm::vec2(here.wind.x, here.wind.z) * 2.0f;
     if (glm::length(aloft) < 3.0f)
         aloft = glm::vec2(4.0f, 0.6f);
+    m_aloft = aloft;
     m_sky.drift += aloft * std::clamp(dt, 0.0f, 0.25f);
     m_sky.drift = glm::mod(m_sky.drift + 1.0e6f, redline::clouds::kPlacementTile * 64.0f) - 1.0e6f; // stays precise
     m_sky.time = time;
     env.cloudDrift = m_sky.drift;
-    env.cloudSun = sunAbove;
+    m_sky.aloft = glm::length(aloft) > 0.1f ? glm::normalize(aloft) : glm::vec2(1.0f, 0.0f);
+    for (int i = 0; i < 4; ++i)
+        env.cloudStorms[i] = m_sky.storms[i];
+    env.cloudAloft = m_sky.aloft;
+    env.cloudSun = cloudSunFor(sunAbove, env);
     // Night: the city's street and window light (warm sodium mixed with white LED) bounces off
     // the cloud base. Snow on the ground bounces far more of it back up: measured overcast
     // skyglow over a snowy suburb was ~33x the snowless overcast, and warmer (2600 K -> 2300 K;
@@ -75,6 +143,8 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
             }
         env.cloudCirrus = cirrusAmount(m_sky.time, storms, here.cloudCover);
     }
+    m_lowDeck = forcedLowDeck >= 0.0f ? std::clamp(forcedLowDeck, 0.0f, 1.0f) : 0.0f;
+    m_banks = forcedBanks >= 0.0f ? std::clamp(forcedBanks, 0.0f, 1.0f) : bankAmount(m_sky.time, sunAbove > 0.0f ? env.sunDirection.y : -1.0f, here.cloudCover);
 
     if (!renderer.volumetricClouds && m_map.valid())
         return; // keep answering questions with the last map; nothing to draw
@@ -92,14 +162,14 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
         const float z = m_building.origin.y + (float(m_nextRow) + 0.5f) * cell;
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, z);
-            const uint32_t t = texelFor(wx.at(p));
+            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(m_nextRow) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     }
     if (m_nextRow >= kMapSize) {
         m_map = m_building;
-        m_range = m_map.heightRange();
         m_nextRow = 0;
+        findStorms(); // also sets m_range
         renderer.setCloudMap(m_map);
     }
 }
@@ -115,12 +185,12 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
     for (int z = 0; z < kMapSize; ++z)
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, m_building.origin.y + (float(z) + 0.5f) * cell);
-            const uint32_t t = texelFor(wx.at(p));
+            const uint32_t t = withBanks(withLowDeck(texelFor(wx.at(p)), m_lowDeck), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(z) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     m_map = m_building;
-    m_range = m_map.heightRange();
     m_nextRow = 0;
+    findStorms(); // also sets m_range
 }
 
 void CloudSky::clear(redline::Renderer& renderer)
@@ -162,6 +232,98 @@ float CloudSky::sightDistance(glm::vec3 p) const
         return 1.0e9f;
     // Meteorological sight: 3 / extinction (light down to 5%).
     return 3.0f / (d * redline::clouds::kExtinction);
+}
+
+void LensWater::update(float density, float speed, float dt)
+{
+    const float wetting = std::clamp(density / 0.15f, 0.0f, 1.0f); // even a cloud's thin skin wets the glass
+    if (wetting > 0.0f)
+        water += (wetting - water) * (1.0f - std::exp(-dt / 1.5f));
+    else
+        water -= water * (1.0f - std::exp(-dt / (speed > 30.0f ? 3.0f : 8.0f))); // the slipstream clears it faster
+    water = std::clamp(water, 0.0f, 1.0f);
+    streak = std::clamp(speed / 70.0f, 0.0f, 1.0f);
+}
+
+float cloudBuffet(float density, float speed)
+{
+    if (density <= 0.0f || speed < 8.0f)
+        return 0.0f;
+    const float inCloud = std::clamp(density / 0.4f, 0.0f, 1.0f);
+    const float fast = std::clamp((speed - 8.0f) / 60.0f, 0.0f, 1.0f);
+    return (0.06f + 0.3f * inCloud) * (0.4f + 0.6f * fast);
+}
+
+void CloudSky::findStorms()
+{
+    // Storm towers are the cumulonimbus texels (type near 1). Clump them greedily: the strongest
+    // texel left, everything storm-like within 4 km of it is that storm; up to four storms.
+    for (glm::vec4& s : m_sky.storms)
+        s = glm::vec4(0.0f);
+    if (!m_map.valid()) {
+        m_range = m_map.heightRange();
+        return;
+    }
+    const int n = m_map.size;
+    const float cell = m_map.extent / float(n);
+    std::vector<float> cb(size_t(n) * n, 0.0f);
+    for (int i = 0; i < n * n; ++i) {
+        const uint8_t* t = &m_map.rgba[size_t(i) * 4];
+        const float type = float(t[1]) / 255.0f;
+        cb[size_t(i)] = t[0] > 2 ? std::clamp((type - 0.7f) / 0.3f, 0.0f, 1.0f) : 0.0f;
+    }
+    const int reach = int(std::ceil(4000.0f / cell));
+    for (int k = 0; k < 4; ++k) {
+        int best = -1;
+        for (int i = 0; i < n * n; ++i)
+            if (cb[size_t(i)] > 0.5f && (best < 0 || cb[size_t(i)] > cb[size_t(best)]))
+                best = i;
+        if (best < 0)
+            break;
+        const int bx = best % n, bz = best / n;
+        glm::vec2 sum(0.0f);
+        float weight = 0.0f, strength = 0.0f;
+        for (int z = std::max(bz - reach, 0); z <= std::min(bz + reach, n - 1); ++z)
+            for (int x = std::max(bx - reach, 0); x <= std::min(bx + reach, n - 1); ++x) {
+                float& c = cb[size_t(z) * n + x];
+                if (c <= 0.2f)
+                    continue;
+                sum += glm::vec2(float(x), float(z)) * c;
+                weight += c;
+                strength = std::max(strength, c);
+                c = 0.0f;
+            }
+        const glm::vec2 centre = m_map.origin + (sum / weight + 0.5f) * cell;
+        // A mature storm's tower is about as wide as it is tall: 4.5-6.5 km in radius however
+        // small its core in the map.
+        const float tower = std::clamp(std::sqrt(weight * cell * cell / 3.14159f) * 2.0f, 4500.0f, 6500.0f);
+        // Its base is broad and flat, level with the cumulus round it (they condense at the same
+        // height) or a little lower under the updraft: not a plug hanging below them. Take the
+        // ordinary cloud base in a ring round the storm, then flatten every texel under it to that.
+        const int cx = int((centre.x - m_map.origin.x) / cell), cz = int((centre.y - m_map.origin.y) / cell);
+        const int outer = int(std::ceil((tower + 4000.0f) / cell)), inner = int(std::ceil((tower + 1000.0f) / cell));
+        std::vector<float> ring;
+        for (int z = std::max(cz - outer, 0); z <= std::min(cz + outer, n - 1); ++z)
+            for (int x = std::max(cx - outer, 0); x <= std::min(cx + outer, n - 1); ++x) {
+                const int d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+                const uint8_t* t = &m_map.rgba[(size_t(z) * n + x) * 4];
+                if (d2 > inner * inner && d2 <= outer * outer && t[0] > 20 && t[1] < 180)
+                    ring.push_back(float(t[2]));
+            }
+        const float coreBase = float(m_map.rgba[(size_t(std::clamp(cz, 0, n - 1)) * n + std::clamp(cx, 0, n - 1)) * 4 + 2]);
+        float flat = coreBase;
+        if (!ring.empty()) {
+            std::nth_element(ring.begin(), ring.begin() + ring.size() / 2, ring.end());
+            flat = std::clamp(ring[ring.size() / 2] - 15.0f, coreBase, 140.0f); // ~150 m lower, at most ~1.45 km up
+        }
+        for (int z = std::max(cz - inner, 0); z <= std::min(cz + inner, n - 1); ++z)
+            for (int x = std::max(cx - inner, 0); x <= std::min(cx + inner, n - 1); ++x)
+                if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= inner * inner)
+                    m_map.rgba[(size_t(z) * n + x) * 4 + 2] = uint8_t(flat);
+        const float base = redline::clouds::kLowestBase + (redline::clouds::kHighestBase - redline::clouds::kLowestBase) * flat / 255.0f;
+        m_sky.storms[k] = glm::vec4(centre, tower, std::floor(base) + std::min(strength, 0.999f));
+    }
+    m_range = m_map.heightRange();
 }
 
 } // namespace sandbox::weather

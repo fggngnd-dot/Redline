@@ -16,6 +16,7 @@ def nightmayor():
         bumper(c.lone, c.tub, .44, .055, .035, .035, front=False, fine=f); lamps(c, [(.80, .66, .062), (.62, .66, .062)], False, TAIL, deep=.04, bz=.012); lamps(c, [(.44, .66, .040)], False, REV, deep=.03)
         c.side_line([(1.35, .27), (4.0, .27)], .030, .007); P, N = c.tprobe.line(c.tprobe.side, [(z, .40) for z in np.linspace(c.z(1.45), c.z(3.95), 40)]); [bolt(h, P[i], N[i], .006, STEEL) for i in range(0, 40, 3)]  # the armour's fixings
     def after(c):
+        c.fender_name("NIGHT MAYOR")
         p = c.lone
         for s in (-1, 1): P, n = c.tprobe.down(.86 * s, float(c.z(.45))); flag(p, P, s, (.05, .07, .16))
         P, n = c.tprobe.front(0, .72); prism(p, fillet([(0, -.05), (.04, -.01), (.035, .04), (-.035, .04), (-.04, -.01)], .006, 3), P, Xl, Yu, .009, GOLD, .002); text(p, "M", .045, P + (0, .002, .0098), Xl, Yu, BLK, .0005)
@@ -186,7 +187,7 @@ def taxi():
             d = c.parts[nm]
             for s, y_, z_ in (("TANGLE", .66, .085), ("CAB CO.", .565, .065), ("7X42", .47, .060)): c.sign(nm, s, z_, zz, y_, BLK)
         c.sign("door_rear", "RATES 65c", .050, 3.32, .62, BLK)
-        script(p, c.tprobe, c.tprobe.back, (0, .84), "Checkered", .055, CHR); P, n = c.tprobe.back(0, .64); plate(p, P + n * .012, n, num="T 7X42", bg=(.95, .78, .16), fg=(.05, .05, .05))
+        script(p, c.tprobe, c.tprobe.back, (0, .84), "Checkered", .055, CHR); P, n = c.tprobe.back(0, .685); plate(p, P + n * .012, n, num="T 7X42", bg=(.95, .78, .16), fg=(.05, .05, .05))
         # the meter
         o = np.array([-.02, .985, .50]); box(p, o, (.085, .060, .050), DARK, None, .010); box(p, o - (0, -.008, .0505), (.072, .026, .001), BLK); text(p, "$1,847,312.40", .0195, o + (0, .008, -.0520), -Xl, Yu, look(EMIT, (1., .32, .06)), 0); text(p, "FARE", .011, o + (0, -.032, -.0508), -Xl, Yu, CREAM, .0004); tube(p, catmull([o + (-.085, .0, 0), o + (-.12, .02, 0), o + (-.12, .09, 0)], 5), .005, CHR, 8); prism(p, fillet([(-.03, -.018), (.03, -.018), (.03, .018), (-.03, .018)], .004, 3), o + (-.12, .11, -.002), Xl, Yu, .004, RED, .001)
         w = .66; z = -.36; prism(c.glass, fillet([(-w, .84), (w, .84), (.56, 1.42), (-.56, 1.42)], .03, 4), (0, 0, z), Xl, Yu, .006, GLS); [tube(p, [(-w, k, z), (w, k, z)], .010, CHR, 10) for k in (.84,)]; box(p, (0, .90, z - .01), (.10, .03, .012), CHR, None, .004)

@@ -1,0 +1,184 @@
+{
+ "id": "garland-stepvan",
+ "name": "Step Van",
+ "maker": "Garland",
+ "year": 1985,
+ "slug": "garland-step-van",
+ "length": 6.4,
+ "width": 2.3,
+ "height": 2.78,
+ "wheelbase": 3.81,
+ "frontOverhang": 0.98,
+ "frontTrack": 1.86,
+ "rearTrack": 1.7,
+ "wheelRadius": 0.385,
+ "rearWheelRadius": 0.385,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.24,
+ "box": [
+  [
+   -1.9744,
+   0.2279,
+   -3.232
+  ],
+  [
+   1.2663,
+   3.43,
+   3.2197
+  ]
+ ],
+ "driverHips": [
+  0.44,
+  1.02,
+  0.3
+ ],
+ "steeringWheel": [
+  0.44,
+  1.4,
+  0.62
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    1.1527705297446145,
+    0.6,
+    2.3599018932770894
+   ],
+   "axis": [
+    -0.002187653964296893,
+    -0.9999976070822032,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    1.1845343531484835,
+    2.6286570621890792
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.44,
+    1.4,
+    0.62
+   ],
+   "axis": [
+    0.0,
+    0.848048096156426,
+    -0.5299192642332049
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7614605785473593,
+   2.6500000000000004
+  ],
+  "exhaust": [
+   0.0,
+   0.33999999999999997,
+   1.6700000000000002
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.44000000000000006,
+    -3.149998664855957
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.44000000000000006,
+    -3.1499998569488525
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    1.0099999999999998,
+    0.26,
+    1.6150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -1.0099999999999998,
+    0.26,
+    1.6150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    1.0099999999999998,
+    0.26,
+    -0.9849999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -1.0099999999999998,
+    0.26,
+    -0.9849999999999999
+   ]
+  },
+  {
+   "name": "hitch",
+   "at": [
+    0.0,
+    0.52,
+    -3.35
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 650442,
+   "glass": 19340,
+   "engine": 13822,
+   "exhaust": 4176,
+   "door_left": 32702,
+   "door_right": 32829,
+   "glass_door_left": 5856,
+   "glass_door_right": 5856,
+   "hood": 6776,
+   "steering": 2784,
+   "wheel_front": 33889,
+   "wheel_rear": 33889,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 60994,
+   "glass": 19240,
+   "far": 5395,
+   "wheel_front": 4314,
+   "wheel_front_far": 697,
+   "wheel_rear": 4314,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 915883,
+ "movingParts": 16
+}

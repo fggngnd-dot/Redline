@@ -45,6 +45,7 @@
 #include "weather/Floods.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
+#include "aircraft/Aircraft.h"
 #include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -110,6 +111,7 @@ struct SimInput : PlayerInput {
     bool bikeGearUp = false, bikeGearDown = false; // on a motorbike: C / Z change gear yourself (it shifts itself too)
     bool bikeSiren = false;              // on a police bike: G turns the lights and siren on or off
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
+    aircraft::FlightInput flight;        // in an aircraft's captain's seat: the controls (AircraftSim.cpp)
 };
 
 // Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
@@ -639,6 +641,27 @@ public:
     struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
     const std::vector<NumberedBikeEvent>& bikeEvents() const { return m_bikeEvents; }
     bool bikeDocksEnabled = true;
+
+    // Aircraft (fleet F6 on, aircraft/Aircraft.h): parked, flown by the player, walked through.
+    aircraft::AircraftSystem& aircraft() { return *m_aircraft; }
+    const aircraft::AircraftSystem& aircraft() const { return *m_aircraft; }
+    // The one the player is flying (in its captain's seat), sitting in, or walking about in (null: none).
+    const aircraft::Aircraft* playerAircraft() const { return m_aircraft->find(m_pilotAircraft); }
+    aircraft::Aircraft* playerAircraft() { return m_aircraft->find(m_pilotAircraft); }
+    const aircraft::Aircraft* seatAircraft() const { return m_aircraft->find(m_seatAircraft); }
+    const aircraft::Aircraft* cabinAircraft() const { return m_aircraft->find(m_cabinAircraft); }
+    const std::string& aircraftSeat() const { return m_seatName; }
+    // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
+    // the model's pack isn't here.
+    aircraft::Aircraft* parkAircraft(int model, glm::vec2 ground, float yaw);
+    // In the captain's seat of this aircraft, wherever the player was.
+    void putPlayerInCockpit(aircraft::Aircraft& a);
+    // Sat down in a named seat ("seat_lounge") of this aircraft, wherever the player was.
+    void seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& seat);
+    // Standing in its cabin at a point (aircraft frame).
+    void standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw);
+    // "F: take the captain's seat", or empty.
+    const std::string& aircraftPrompt() const { return m_aircraftPrompt; }
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
@@ -871,6 +894,13 @@ private:
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
+    std::unique_ptr<aircraft::AircraftSystem> m_aircraft;
+    uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
+    std::string m_seatName, m_aircraftPrompt;
+    void stepAircraftBefore(const SimInput& input);
+    void stepAircraftAfter();
+    bool aircraftGetInOrOut(); // true: F was for an aircraft
+    void standUpInAircraft();
     std::unique_ptr<bikes::BikeSystem> m_bikes;
     bikes::Bike* m_playerBike = nullptr;
     std::vector<BikeDock> m_bikeDocks;

@@ -34,6 +34,14 @@ hardware drum machines count as real.
   so they don't beat. Big engines get weight on top of the
   recording (a `body` line in `assets/sounds/engines/<name>.txt`: low boost, softened top, a little
   saturation, and how loud they stay at idle), so a V8 or a diesel rumbles instead of buzzing.
+- **Aircraft** (`game/src/aircraft/AircraftAudio.cpp`, cut by `tools/sounds/build_aircraft_sounds.py`):
+  outside, a real 737's turbofan whine at idle and taxi thrust and a real airliner's take-off roar,
+  crossfaded and retuned by the engines' spool, placed at the nearest engine (the roar louder behind
+  it), Doppler-shifted as it passes and heard up to 4 km away. A parked airliner nobody has started is
+  quiet. Inside the cabin (from a seat, or walking about) real cabin recordings play by phase: a 767
+  taxiing, at take-off thrust and climbing, a 747-400 in cruise, the reversers on the rollout, and an
+  A321's touchdown when the wheels come down after a flight; the outside is heard only faintly through
+  the hull.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone
@@ -51,6 +59,10 @@ hardware drum machines count as real.
   for them.
 - **Voices**: lines are written with a voice slot and a recording script (`assets/voice/`, `docs/voice/`)
   for real actors to record. Missing takes show as subtitles.
+- **Teo's lines** have his mouth matched to the recording. Record the line, then
+  `blender -b --factory-startup -P tools/voice/mouths.py -- take take.wav "The words he says." assets/voice/teo`
+  writes the take and a `.mouth` file that says when each sound is made. Whenever a mission or a call has him say
+  those words, the take plays and his lips follow (`game/src/VoiceFace.cpp`). Try one with `--say "The words he says."`.
 
 ## Adding a sound
 

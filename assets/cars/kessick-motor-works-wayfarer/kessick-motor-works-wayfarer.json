@@ -1,0 +1,184 @@
+{
+ "id": "kessick-wayfarer",
+ "name": "Wayfarer",
+ "maker": "Kessick Motor Works",
+ "year": 1973,
+ "slug": "kessick-motor-works-wayfarer",
+ "length": 5.46,
+ "width": 2.0,
+ "height": 1.84,
+ "wheelbase": 3.33,
+ "frontOverhang": 0.9,
+ "frontTrack": 1.65,
+ "rearTrack": 1.64,
+ "wheelRadius": 0.38,
+ "rearWheelRadius": 0.38,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.21,
+ "box": [
+  [
+   -1.0673,
+   0.2017,
+   -2.9672
+  ],
+  [
+   1.0397,
+   2.8854,
+   2.7159
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.8,
+  0.2
+ ],
+ "steeringWheel": [
+  0.38,
+  1.1,
+  0.46
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    1.0008726076343877,
+    0.6,
+    1.1316991308718294
+   ],
+   "axis": [
+    0.0384701733046499,
+    -0.9992597488971074,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    1.0839975068417758,
+    1.2188879038327698
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    1.1,
+    0.46
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.6367704115161791,
+   1.75
+  ],
+  "exhaust": [
+   0.0,
+   0.31,
+   1.28
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.4600000000000001,
+    2.6018881797790527
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.4600000000000001,
+    2.601888656616211
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.22999999999999998,
+    1.2300000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.22999999999999998,
+    1.2300000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.22999999999999998,
+    -0.9000000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.22999999999999998,
+    -0.9000000000000001
+   ]
+  },
+  {
+   "name": "hitch",
+   "at": [
+    0.0,
+    0.515,
+    -2.86
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 348725,
+   "glass": 23936,
+   "engine": 13269,
+   "exhaust": 4176,
+   "door_left": 34315,
+   "door_right": 34243,
+   "glass_door_left": 5488,
+   "glass_door_right": 5488,
+   "hood": 28066,
+   "steering": 2773,
+   "wheel_front": 34011,
+   "wheel_rear": 34011,
+   "brake_front": 3184,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58233,
+   "glass": 15432,
+   "far": 3852,
+   "wheel_front": 4314,
+   "wheel_front_far": 697,
+   "wheel_rear": 4314,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 645763,
+ "movingParts": 16
+}
