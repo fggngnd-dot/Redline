@@ -208,6 +208,11 @@ target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 add_executable(RedlineBikeChecks BikeChecks.cpp)
 target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
 
+# Aircraft (fleet A1): the Solstice airliner parks, taxis, takes off inside
+# a 3.25 km runway, holds cruise hands off, rolls, yaws and stalls like a 747.
+add_executable(RedlineAircraftChecks AircraftChecks.cpp)
+target_link_libraries(RedlineAircraftChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
@@ -408,3 +413,8 @@ target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR=
 # The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
 add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
 target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
+
+# Not a check: writes every vehicle in the game as JSON for the wiki's vehicle catalogue (tools/wiki/build_wiki.py).
+# The Linux CI job runs it on main and passes the file to the Wiki workflow.
+add_executable(RedlineVehicleList VehicleList.cpp)
+target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)

@@ -45,14 +45,9 @@ FetchContent_Declare(JoltPhysics
     SOURCE_SUBDIR Build
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
-# miniaudio: plays sound (WASAPI on Windows, ALSA/PulseAudio on Linux, Core Audio on macOS).
-# One header, public domain. Only the header is downloaded; engine/src/audio/miniaudio.c builds it.
-FetchContent_Declare(miniaudio
-    URL https://raw.githubusercontent.com/mackron/miniaudio/0.11.22/miniaudio.h
-    URL_HASH SHA256=9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410
-    DOWNLOAD_NO_EXTRACT TRUE)
+# miniaudio (sound output) is not downloaded: its one header is kept in engine/third_party/miniaudio/.
 
-FetchContent_MakeAvailable(glfw glm JoltPhysics miniaudio)
+FetchContent_MakeAvailable(glfw glm JoltPhysics)
 
 set(GLM_INCLUDE_ROOT ${CMAKE_BINARY_DIR}/_deps/glm-headers)
 if(NOT EXISTS ${GLM_INCLUDE_ROOT}/glm/glm.hpp)

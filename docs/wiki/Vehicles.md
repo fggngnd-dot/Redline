@@ -12,8 +12,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
   `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
   mud on the tyres).
-- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 24 cars from 1926 to
-  2019, each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
+- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 48 cars from 1926 to
+  2024 (the second 24 are each make's family, a car an era: Garland, Calloway, Halden, Kessick, Holloway,
+  Sorano, Voltaic and Packwood keep their make's three cues from generation to generation), each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
   hood, trunk, wheel, brake and the steering wheel a separate piece on its own hinge. A light copy (a 58k
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
@@ -270,6 +271,44 @@ Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSett
 0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
 lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
 
+## Aircraft
+
+`game/src/aircraft/`. The first is vvslov's **Kestren Aerospace Solstice**, a four-engine wide-body airliner
+(the class of a 747-400) with a party lounge on its upper deck: a lit dance floor that changes to the
+beat, a mirror ball, a bar and low seats. `tools/aircraft/convert_aircraft.py SRC KEY --slug SLUG` turns a
+handed-over model into `assets/vehicles/<slug>/`: `<slug>.near.airpack` (the full model, its dance-floor tiles
+split out, and `collide@0`, the cabin you walk in), `<slug>.airpack` (three lighter copies), `<slug>.air` (how
+each piece moves, the seats and lamps, the cabin's box, the painted skins) and the livery's own colour,
+normal and ORM textures (2048 px, real texture layers, not baked to vertex colours).
+
+- **Flight** (`aircraft/FlightModel.cpp`): stability derivatives for a 747 from NASA CR-2144 (the numbers
+  JSBSim and FlightGear use): lift, drag and pitching moment with the angle of attack and its rate, the
+  elevator, pitch rate; side force, roll and yaw from sideslip, roll and yaw rate, ailerons, flight spoilers
+  and rudder. Flap detents 1, 5, 10, 20, 25 and 30 with their placard speeds, slats, a stall that drops the
+  nose, Mach drag past 0.84, the ISA atmosphere and four engines that spool in about 5 s, with reversers.
+- **Gear**: five legs (nose, two wing gear, two body gear) as oleo springs and dampers, brakes with
+  anti-skid, tyres that grip sideways, the nosewheel tiller and pedal steering; the gear and its doors fold
+  in sequence. Parked with the brake set a tyre's patch is held where it stopped.
+- **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
+  it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
+  airstairs roll up to door 1L when it's parked with the brake on.
+- **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
+  touchdown and reversers); see [[Audio]].
+- **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
+  roll (and the tiller while taxiing), **Q** / **E** rudder, **Shift** / **Ctrl** thrust up and down (held),
+  **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
+  (on the ground: arms the ground spoilers), **R** held: reverse thrust. **F** stands up again (the pilot
+  only once it's stopped, or in the air to walk back).
+- `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
+  20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
+  holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
+  a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
+  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off.
+- Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
+  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
+  (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
+  `--flight-throttle F`, `--flight-flaps N`.
+
 ## Boats
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
@@ -303,6 +342,13 @@ own `tools/cars/check_wheels.py`) using the car's steering lock and suspension t
 Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust` at its front hanger: both are
 separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
 where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
+
+Then run `check_swing.py`: it swings every door, hood and trunk through its whole opening in steps and fails
+the car if any part goes more than 8 mm into the body, the glass, the engine or another panel, and it checks
+that a driver's head clears the roof and glass by 20 mm and the torso clears the steering wheel. The builder
+already puts each door on a two-hinge axis that leans with the skin, cuts the far edge's inner layers back on
+the arc they sweep (a real door's angled shut face), and hangs hoods and trunks so their hinge lip lifts clear;
+the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` renders the engine bay with the hood up.
 
 ## Adding a car
 

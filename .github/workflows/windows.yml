@@ -302,6 +302,9 @@ jobs:
   linux:
     name: Linux (GCC, OpenGL)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write  # starts the Wiki workflow once the vehicle list is up (main only)
     # 90 was hit on 12-25 (PR 319: 90.6 min, every check passed). The headless checks grew from 48 to 61 min
     # in a day; RedlineMissionChecks alone takes ~47 min and sets the length of the 4-at-a-time stage.
     timeout-minutes: 120
@@ -329,6 +332,27 @@ jobs:
           REDLINE_REQUIRE_VEHICLE_PACKS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
       - name: Build
         run: cmake --build out/build/unix-release
+      - name: Vehicle list for the wiki
+        # Every vehicle in the game, as the game itself lists them (tests/VehicleList.cpp), for the wiki's
+        # vehicle catalogue: uploaded, then (on main) the Wiki workflow is started to publish it
+        # (tools/wiki/build_wiki.py). A pull request's list can be published by hand to try it:
+        # Actions > Wiki > Run workflow, with its branch as "vehicle list from".
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          cd out/build/unix-release/bin
+          ./RedlineVehicleList vehicles.json
+      - name: Upload the vehicle list
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vehicle-list
+          path: out/build/unix-release/bin/vehicles.json
+          retention-days: 30
+      - name: Publish it on the wiki (main only)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run wiki.yml --ref main -R "$GITHUB_REPOSITORY" || echo "::warning::couldn't start the Wiki workflow; it picks the list up on its next run"
       - name: Headless checks
         # Timing-sensitive checks alone, then the rest one per core (the
         # runner has 4): about 50 minutes one by one, ~15-20 this way.

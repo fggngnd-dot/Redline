@@ -262,7 +262,7 @@ int main()
                 seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
-        check(oneOffs == 24, "all 24 one-off cars have their own models", oneOffs);
+        check(oneOffs == 48, "all 48 one-off cars have their own models", oneOffs);
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }
@@ -278,8 +278,11 @@ int main()
             continue; // no engine: trailers are driven behind a tractor below (Semis)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
         // (A box truck, a mover, a parcel van or a refuse loader is a truck whatever its paint: vvslov's heavy trucks
-        // and vans are heavyPack.)
-        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack;
+        // and vans are heavyPack. A Collection one-off over 3.5 t, the motorhome or the step van, is judged as one too.)
+        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f);
+        // A Collection minicar (the bubble car, the first small hatch, the kei truck): under 900 kg on a small
+        // engine. Real ones: a 1957 bubble car tops out near 90 km/h, a kei truck takes 20-25 s to 100.
+        const bool minicar = d.oneOff && s.mass < 900.0f && s.engineTorque < 110.0f;
         // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
         // (A period racer among the supercars, the 1970 flat-12 endurance car, is as quick as its real one: it's
         // judged as a supercar, not by its day.)
@@ -345,6 +348,9 @@ int main()
             } else if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
+            } else if (minicar) {
+                check(zeroTo100 < 0.0f || (zeroTo100 > 8.0f && zeroTo100 < 45.0f), name + ": 0-100 km/h in a minicar's time (if it gets there)", zeroTo100);
+                check(top > 85.0f && top < 180.0f, name + ": believable top speed for a minicar", top);
             } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
                 check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);

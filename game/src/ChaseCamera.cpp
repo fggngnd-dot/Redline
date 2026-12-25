@@ -61,7 +61,9 @@ void ChaseCamera::update(const redline::Window& window, float dt, const glm::vec
         }
     }
     m_lookTimer = holdLook ? 0.0f : m_lookTimer + dt;
-    distance = std::clamp(distance - window.scrollDelta() * 0.6f, carSize.x * 0.6f + 1.5f, 22.0f);
+    // (Something bigger than any road vehicle, an airliner, gets room to see all of it.)
+    const float farthest = carSize.x > 30.0f ? carSize.x * 1.5f : 22.0f;
+    distance = std::clamp(distance - window.scrollDelta() * 0.6f, carSize.x * 0.6f + 1.5f, farthest);
 
     // Swing back behind the car: along where it points, leaning a little
     // toward where it's actually going when it slides.
