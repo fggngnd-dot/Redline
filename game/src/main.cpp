@@ -4319,25 +4319,27 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
                                       }
                                   });
-                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge; a small one: sat in it). F takes a seat.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
                                           const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
                                           const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
-                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          if (sim.aircraft().walkable(*a))
+                                              sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          else // (too low to stand in: sat in the cabin)
+                                              sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, sat in the cabin while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -5644,7 +5646,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }

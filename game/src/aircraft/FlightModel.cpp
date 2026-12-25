@@ -66,6 +66,76 @@ const FlightSpec& solsticeFlight()
     return s;
 }
 
+const FlightSpec& zephyrineFlight()
+{
+    // The Zephyrine was studied from the Learjet 45: 28.95 m^2 of wing on a 14.58 m span, 9,752 kg at most,
+    // two 3,500 lbf (15.6 kN) TFE731-20 turbofans. Its stability and control derivatives are the Learjet 24's
+    // (Roskam, "Airplane Flight Dynamics", as the UIUC/FlightGear linear model quotes them), the nearest
+    // published set for this shape of aeroplane; the inertias are the 24's scaled to the 45's size and
+    // weight (an estimate). Flaps 8, 20 and 40 with their placards (250, 200, 150 kt); Vref about 125 kt.
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 28.95f;
+        f.span = 14.58f;
+        f.chord = 2.1f;
+        f.mass = 8500.0f; // a light landing weight with four aboard
+        f.inertia = {62.0e3f, 105.0e3f, 160.0e3f};
+        f.inertiaXZ = 4.0e3f;
+        f.centreOfMass = {0.0f, 0.0f, -0.88f}; // 8% of the weight on the nosewheel
+        f.CL0 = 0.13f;
+        f.CLalpha = 5.84f;
+        f.CLq = 4.7f;
+        f.CLadot = 2.2f;
+        f.CLde = 0.46f;
+        f.CLmax = 1.25f;
+        f.CD0 = 0.0216f;
+        f.inducedK = 0.054f; // aspect ratio 7.3, span efficiency 0.8
+        f.Cm0 = 0.05f;
+        f.Cmalpha = -0.64f;
+        f.Cmq = -15.5f;
+        f.Cmadot = -6.7f;
+        f.Cmde = -1.24f;
+        f.CYbeta = -0.73f;
+        f.CYdr = 0.14f;
+        f.Clbeta = -0.11f;
+        f.Clp = -0.45f;
+        f.Clr = 0.16f;
+        f.Clda = 0.12f; // (the 24's 0.178 rolled it at 110 deg/s here; 0.12 gives the 45's ~70 deg/s, an estimate)
+        f.Cldr = 0.019f;
+        f.rollSpoilerCl = 0.0f; // ailerons only in roll (its spoilers are speed brakes and lift dumpers)
+        f.Cnbeta = 0.127f;
+        f.Cnp = -0.008f;
+        f.Cnr = -0.2f;
+        f.Cnda = 0.0f;
+        f.Cndr = -0.074f;
+        f.elevatorMax = 0.26f; // 15 deg
+        f.aileronMax = 0.35f;  // 20 deg
+        f.rudderMax = 0.44f;   // 25 deg
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.25f, 0.0f, 999.0f},
+            {8, 0.20f, 0.006f, 1.45f, -0.020f, 250.0f * kKt},
+            {20, 0.42f, 0.020f, 1.65f, -0.045f, 200.0f * kKt},
+            {40, 0.68f, 0.060f, 1.92f, -0.080f, 150.0f * kKt},
+        };
+        f.gearCD = 0.020f;
+        f.gearMaxSpeed = 200.0f * kKt;
+        f.spoilerCL = -0.50f;
+        f.spoilerCD = 0.080f;
+        f.engines = 2;
+        f.thrust = 15570.0f;
+        f.idleShare = 0.05f;
+        f.reverseShare = 0.35f;
+        f.spoolUp = 5.0f;
+        f.spoolDown = 3.0f;
+        f.brakeMu = 0.42f;
+        f.rollingMu = 0.015f;
+        f.tillerMax = 1.05f; // 60 deg
+        f.pedalSteerMax = 0.14f;
+        return f;
+    }();
+    return s;
+}
+
 float airDensity(float altitude)
 {
     const float h = std::clamp(altitude, -500.0f, 20000.0f);

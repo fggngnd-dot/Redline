@@ -668,6 +668,10 @@ public:
     void askPilot(aircraft::Aircraft& a);
     // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
     aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
+    // Out of a small aircraft's door onto the ground (one you can't stand up in).
+    void climbOutOfAircraft(aircraft::Aircraft& a);
+    // The parked small aircraft whose door the player stands at (F climbs aboard), or null.
+    aircraft::Aircraft* aircraftToBoard();
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }

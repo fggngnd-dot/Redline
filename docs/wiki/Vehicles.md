@@ -254,15 +254,28 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
   (on the ground: arms the ground spoilers), **R** held: reverse thrust. **F** stands up again (the pilot
   only once it's stopped, or in the air to walk back).
+- **Kestren Aerospace Zephyrine**: an eight-seat business jet (the class of a Learjet 45), two turbofans on
+  the tail and a T-tail. Its numbers are the Learjet's: 28.95 m^2 of wing, flaps 8, 20 and 40 (placards 250,
+  200 and 150 kt), two 15.6 kN engines, and the stability derivatives Roskam gives for the Learjet 24 (roll
+  power eased to a 45's ~70 deg/s). Three legs, a hull of its own pieces (`AircraftDesign::hull`) and a
+  two-part door at the front left whose lower half folds down onto the ground as its steps (no stair truck:
+  `airstairs = false`). The cabin is 1.5 m high inside, too low to stand up in, so it's sat in rather than
+  walked through: **F** at its door climbs aboard into the pilot's seat; in the air **F** goes back to a
+  cabin seat while the crew's pilot flies, and **F** in the cabin comes forward to the controls again;
+  stopped on the ground **F** climbs out by the door. Every other key, the pilot and the tour work as above.
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
   a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
   at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off; the crew's
   pilot takes off, flies a route in order, gives the controls to Teo and takes them back, and lands on the
-  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway.
+  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway. The Zephyrine: parks level
+  on its three legs with its door down, creeps and brakes, lifts off on flaps 8 inside 1.5 km at 105-145 kt,
+  rolls 30-100 deg in a second, stalls clean at 100-140 kt, the pilot lands it the same way, and in the game
+  Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
-  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
+  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
+  `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
   `--flight-throttle F`, `--flight-flaps N`, `--aircraft-pilot` (the crew's pilot flies the tour).
 

@@ -303,6 +303,7 @@ def convert(src, key, slug, out_root, spec):
 # Per aircraft: the game's name and the cabin's walkable inside (half width, floor-to-ceiling range, length range;
 # game frame) for the ones you walk through, and passages opened in the walking collision.
 SPECS = {
+    "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.

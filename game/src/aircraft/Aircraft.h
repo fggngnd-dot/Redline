@@ -59,8 +59,24 @@ struct AircraftDesign {
     std::vector<Leg> legs;
     std::string door = "door_L1";      // the boarding door (front left)
     glm::vec3 doorSill{0.0f};          // where you step in (aircraft frame, on the floor just inside)
-    glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame)
+    glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
+                                       // stand on the ground to climb aboard (the door's own steps)
     float doorWidth = 1.1f;
+    bool airstairs = true;             // a stair truck comes to the door when it's parked (the airliners)
+    // The seats at the controls (the pack's seat points).
+    std::string captainSeat = "seat_captain", firstOfficerSeat = "seat_first_officer";
+    // Where a cabin you can't stand up in is (aircraft frame): there you hear it from inside. (A cabin you walk
+    // in has its own box in the pack.)
+    glm::vec3 insideLo{0.0f}, insideHi{0.0f};
+    // The hull for hitting things, a few convex pieces close to the outside (aircraft frame). Empty: the
+    // airliner's own (hullShape).
+    struct HullPart {
+        enum class Kind { Box, Capsule } kind = Kind::Box;
+        glm::vec3 a{0.0f}, b{0.0f};    // box: centre and half size; capsule: the ends of its axis
+        float r0 = 0.5f, r1 = 0.5f;    // capsule: radius at a and at b (a tapered one when they differ)
+        float yaw = 0.0f;              // box: turned about the aircraft's up (+ the leading edge forward on +X)
+    };
+    std::vector<HullPart> hull;
 };
 
 const std::vector<AircraftDesign>& aircraftCatalogue();
@@ -155,6 +171,12 @@ public:
     bool isHull(JPH::BodyID body) const;
     // Inside the cabin's walkable box? (aircraft frame point)
     bool insideCabin(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Inside its fuselage, where its cabin is heard from: the cabin you walk in, or the seats of a small one.
+    bool insideHull(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Can you walk about inside (it has a cabin to stand in), or only sit in its seats?
+    bool walkable(const Aircraft& a) const;
+    // The best seat to ride in as a passenger (the lounge, first class, or any seat away from the controls).
+    std::string passengerSeat(const Aircraft& a) const;
     // A seat's eye point (world) by its point name ("seat_captain"), and where its occupant's hips go.
     glm::vec3 seatEye(const Aircraft& a, const std::string& seat) const;
     glm::vec3 seatHips(const Aircraft& a, const std::string& seat) const;

@@ -170,7 +170,7 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         const Aircraft& a = *up;
         // Inside: the camera within its cabin (looking from a seat or walking about), not a chase camera
         // outside with the player at the controls.
-        if (a.id == aboard && fleet.insideCabin(a, listener, 0.6f))
+        if (a.id == aboard && fleet.insideHull(a, listener, 0.6f))
             inside = &a;
         if (!enginesRunning(a) || a.wrecked)
             continue;

@@ -79,15 +79,19 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
     if (starts("slats"))
         return s.slats * lim;
-    if (starts("flap_"))
-        return std::clamp(s.flapDegrees / 30.0f, 0.0f, 1.0f) * lim;
+    if (starts("flap_")) {
+        const float full = d.flight && !d.flight->detents.empty() ? float(d.flight->detents.back().degrees) : 30.0f;
+        return std::clamp(s.flapDegrees / std::max(1.0f, full), 0.0f, 1.0f) * lim;
+    }
+    if (starts("spoiler_")) // (one panel a wing)
+        return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
     if (starts("elevator"))
         return clampDeg(-(s.elevator + s.pitchTrim) / kDeg); // (+ = trailing edge up)
     if (n == "tailplane")
         return 0.0f;
     if (starts("rudder"))
         return clampDeg(-s.rudder / 0.35f * 30.0f);
-    if (n == "nose_gear_steering")
+    if (n == "nose_gear_steering" || n == "nose_fork")
         return clampDeg(-s.nosewheel / kDeg);
     if (ends("_gear_L") || ends("_gear_R") || n == "nose_gear")
         return (1.0f - s.gear) * lim;
@@ -112,6 +116,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return a.door * p.lo * kDeg;
     if (n == "door_L1")
         return a.door * p.hi * kDeg;
+    if (n == "door_upper" || n == "door_lower") // the business jet's two-part door: up, and down onto its steps
+        return a.door * lim;
     return 0.0f; // cargo door, cowls, wipers: shut and parked
 }
 

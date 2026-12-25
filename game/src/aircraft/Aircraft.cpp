@@ -55,6 +55,47 @@ std::vector<AircraftDesign> makeCatalogue()
         d.doorWidth = 1.1f;
         c.push_back(std::move(d));
     }
+    {
+        AircraftDesign d;
+        d.slug = "kestren-zephyrine";
+        d.name = "Kestren Aerospace Zephyrine";
+        d.maker = "Kestren Aerospace";
+        d.model = "Zephyrine";
+        d.kind = AircraftKind::Jet;
+        d.year = 1998;
+        d.flight = &zephyrineFlight();
+        // The Learjet 45's gear: a single steerable nosewheel and two-wheel trailing-link main legs (92% of the
+        // weight on the mains). Axles from the pack's pieces.
+        d.legs = {
+            {"nose_gear", "nose_wheel", {0.0f, -1.475f, 6.18f}, 0.22f, 0.24f, 0.08f, true, false},
+            {"main_gear_L", "main_wheels_", {1.425f, -1.425f, -1.5f}, 0.27f, 0.30f, 0.46f, false, true},
+            {"main_gear_R", "main_wheels_", {-1.425f, -1.425f, -1.5f}, 0.27f, 0.30f, 0.46f, false, true},
+        };
+        // The two-part door at the front left: the upper half swings up, the lower one down onto the ground
+        // with its own three steps.
+        d.door = "door_lower";
+        d.airstairs = false;
+        d.doorSill = {0.45f, -0.6f, 3.84f};
+        d.doorOutside = {1.9f, -1.6f, 3.84f};
+        d.doorWidth = 0.6f;
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_copilot";
+        // Its cabin is 1.5 m high inside (you stoop in a Learjet): sat in, not walked through.
+        d.insideLo = {-0.78f, -0.95f, -2.6f};
+        d.insideHi = {0.78f, 0.95f, 6.3f};
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, 0.0f, -4.9f}, {0.0f, -0.05f, 7.45f}, 0.9f, 0.9f, 0.0f},  // the barrel and nose
+            {H::Kind::Capsule, {0.0f, 0.05f, -4.9f}, {0.0f, 0.55f, -8.75f}, 0.85f, 0.28f, 0.0f}, // the tail cone, swept up
+            {H::Kind::Box, {4.25f, -0.62f, -1.25f}, {3.4f, 0.14f, 0.85f}, 0.0f, 0.0f, 0.227f},   // wings: 13 deg of sweep
+            {H::Kind::Box, {-4.25f, -0.62f, -1.25f}, {3.4f, 0.14f, 0.85f}, 0.0f, 0.0f, -0.227f},
+            {H::Kind::Box, {0.0f, 1.55f, -7.8f}, {0.12f, 0.95f, 0.85f}, 0.0f, 0.0f, 0.0f},      // the fin
+            {H::Kind::Box, {0.0f, 2.47f, -8.35f}, {2.6f, 0.08f, 0.6f}, 0.0f, 0.0f, 0.0f},       // the T-tail
+            {H::Kind::Box, {1.43f, 0.46f, -4.45f}, {0.5f, 0.5f, 0.8f}, 0.0f, 0.0f, 0.0f},       // the engines
+            {H::Kind::Box, {-1.43f, 0.46f, -4.45f}, {0.5f, 0.5f, 0.8f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
     return c;
 }
 
@@ -196,6 +237,37 @@ bool AircraftSystem::insideCabin(const Aircraft& a, const glm::vec3& world, floa
            l.y < i->cabinHiY + margin && l.z > i->cabinLoZ - margin && l.z < i->cabinHiZ + margin;
 }
 
+bool AircraftSystem::walkable(const Aircraft& a) const
+{
+    const AirPackInfo* i = info(a);
+    return i && i->hasCabin;
+}
+
+std::string AircraftSystem::passengerSeat(const Aircraft& a) const
+{
+    const AirPackInfo* i = info(a);
+    if (!i)
+        return design(a).captainSeat;
+    for (const char* best : {"seat_lounge", "seat_first", "seat_cabin_front"})
+        if (i->point(best))
+            return best;
+    for (const auto& [name, p] : i->points)
+        if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat)
+            return name;
+    return design(a).captainSeat;
+}
+
+bool AircraftSystem::insideHull(const Aircraft& a, const glm::vec3& world, float margin) const
+{
+    if (walkable(a))
+        return insideCabin(a, world, margin);
+    const AircraftDesign& d = design(a);
+    const glm::vec3 l = a.toLocal(world);
+    return d.insideHi.z > d.insideLo.z && l.x > d.insideLo.x - margin && l.x < d.insideHi.x + margin &&
+           l.y > d.insideLo.y - margin && l.y < d.insideHi.y + margin && l.z > d.insideLo.z - margin &&
+           l.z < d.insideHi.z + margin;
+}
+
 glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) const
 {
     const AirPackInfo* i = info(a);
@@ -235,6 +307,35 @@ JPH::RefConst<JPH::Shape> AircraftSystem::hullShape(const AircraftDesign& d, con
     // A few convex pieces, close to the outside: the fuselage, the upper deck's hump, both wings (swept), the
     // tailplane, the fin and the engines. Only for hitting things: the gear holds it up.
     JPH::StaticCompoundShapeSettings s;
+    if (!d.hull.empty()) {
+        // The design's own pieces.
+        for (const AircraftDesign::HullPart& p : d.hull) {
+            if (p.kind == AircraftDesign::HullPart::Kind::Box) {
+                s.AddShape(jv(p.a), JPH::Quat::sRotation(JPH::Vec3::sAxisY(), p.yaw), new JPH::BoxShape(jv(p.b)));
+                continue;
+            }
+            const glm::vec3 axis = p.b - p.a;
+            const float half = std::max(0.05f, glm::length(axis) * 0.5f);
+            // Jolt's capsules run along +Y (a tapered one: top radius at +Y): turn +Y onto the axis.
+            const glm::vec3 dir = glm::normalize(axis);
+            const glm::vec3 y(0.0f, 1.0f, 0.0f);
+            const glm::vec3 c = glm::cross(y, dir);
+            const float cl = glm::length(c);
+            const JPH::Quat q = cl < 1e-5f ? (dir.y > 0.0f ? JPH::Quat::sIdentity() : JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 3.14159265f))
+                                           : JPH::Quat::sRotation(jv(c / cl), std::atan2(cl, glm::dot(y, dir)));
+            if (std::abs(p.r0 - p.r1) < 1e-3f)
+                s.AddShape(jv((p.a + p.b) * 0.5f), q, new JPH::CapsuleShape(std::max(0.05f, half - 0.0f), p.r0));
+            else
+                s.AddShape(jv((p.a + p.b) * 0.5f), q, JPH::TaperedCapsuleShapeSettings(half, p.r1, p.r0).Create().Get());
+        }
+        auto made = s.Create();
+        JPH::RefConst<JPH::Shape> shape = made.IsValid() ? made.Get() : JPH::RefConst<JPH::Shape>(new JPH::BoxShape(JPH::Vec3(1.0f, 1.0f, 6.0f)));
+        const glm::vec3 com = toGlm(shape->GetCenterOfMass());
+        const glm::vec3 want = d.flight ? d.flight->centreOfMass : glm::vec3(0.0f);
+        JPH::OffsetCenterOfMassShapeSettings off(jv(want - com), shape);
+        auto o = off.Create();
+        return o.IsValid() ? o.Get() : shape;
+    }
     // The barrel from the nose back to where the underside starts sweeping up to the tail (z -15: in front of
     // that a fat capsule; behind it a tapering one along the upswept belly, so the tail clears the runway at
     // rotation the way the real one does, about 10 degrees nose up on squashed oleos).
@@ -337,7 +438,7 @@ Aircraft* AircraftSystem::spawnParked(int model, const glm::vec3& ground, float 
     a->state.gearLeverDown = true;
     a->doorWanted = true;
     a->door = 1.0f;
-    a->stairsAt = 1.0f;
+    a->stairsAt = d.airstairs ? 1.0f : 0.0f;
     for (auto& l : a->legs) {
         l.compression = kStaticSquash;
         l.touching = true;
@@ -664,7 +765,7 @@ float AircraftSystem::stairs(const Aircraft& a, glm::vec3& at, glm::quat& q) con
 
 void AircraftSystem::placeStairs(Aircraft& a, float dt)
 {
-    const bool want = a.doorWanted && a.state.onGround && a.speed() < 0.3f;
+    const bool want = design(a).airstairs && a.doorWanted && a.state.onGround && a.speed() < 0.3f;
     // The stair truck drives up and away (here: it simply comes and goes, about 6 s).
     a.stairsAt = std::clamp(a.stairsAt + (want ? dt : -dt) / 6.0f, 0.0f, 1.0f);
     JPH::BodyInterface& bi = m_physics.bodies();

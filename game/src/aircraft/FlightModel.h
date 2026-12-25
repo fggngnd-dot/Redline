@@ -72,6 +72,8 @@ struct FlightSpec {
 
 // The Solstice's numbers (Boeing 747-400 class).
 const FlightSpec& solsticeFlight();
+// The Zephyrine's (Learjet 45 class).
+const FlightSpec& zephyrineFlight();
 
 // What the pilot asks for this step (each -1..1 unless said).
 struct FlightInput {
