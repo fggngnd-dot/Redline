@@ -297,7 +297,7 @@ def main():
             if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), INK((0.045, 0.030, 0.024), "beard"), 0.24, size)
             strokes(img, idx, tree, lift(hairs["scalp"][0][:, [0, 1] if WOMAN else [0, 1, 2]]), INK((0.026, 0.016, 0.011), "hair"), 0.22, size)
             strokes(img, idx, tree, lift(hairs["brow"][0][:, :3]), INK((0.035, 0.021, 0.014), "hair"), 0.10 if WOMAN else 0.22, size)
-        k.write(a[3], name, img, tn, shade, rough)
+        k.write(a[3], name, img, tn, shade, rough, 0.9 * np.clip(paint.cover, 0, 1) if name in ("face", "scalp") and WHO and WHO["hair"]["style"] in ("coils", "crop") and WHO["hair"]["grey"] < 0.3 else 0.0)      # roots under standing hair take no glare from the sun: marked as metal, near-black reflects near nothing
         print("%-6s %.0f s, tilt mean %.2f, ao %.2f..%.2f" % (name, time.time() - t0, np.degrees(np.arccos(tn[:, 2])).mean(), shade.min(), shade.max()), flush=True)
 
 

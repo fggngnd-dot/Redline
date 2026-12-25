@@ -196,10 +196,10 @@ def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
     _, i, inv = np.unique(np.round(V, 3), axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); F = inv[T]; ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2]); T, F = T[ok], F[ok]
     me = bpy.data.meshes.new("t"); me.from_pydata(V[i].tolist(), [], F.tolist()); assert len(me.polygons) == len(F); l = me.uv_layers.new(name="uv"); l.data.foreach_set("uv", np.asarray(uv, np.float32)[T].ravel())
     o = bpy.data.objects.new("t", me); bpy.context.scene.collection.objects.link(o); m = o.modifiers.new("d", "DECIMATE"); m.ratio = share
-    if cloth:                                                                                 # but not the edges anybody sees: neck and hems
-        X = V[i]; neck_ = np.where((X[:, 1] > 1440) & (np.abs(X[:, 0]) < 135) | (X[:, 1] < X[:, 1].min() + 70) & (X[:, 1].min() > 700), 0.85, 0.0); g = o.vertex_groups.new(name="keep")
-        for lv in (0.85, 0.0): g.add(np.where(neck_ == lv)[0].tolist(), 1 - lv, "REPLACE")
-        m.vertex_group = "keep"; m.vertex_group_factor = 4.0
+    if cloth:                                                                                 # but not the texture's seams (a plaid would tear there), nor the edges anybody sees: neck and hems
+        X = V[i]; neck_ = np.where((X[:, 1] > 1440) & (np.abs(X[:, 0]) < 135) | (X[:, 1] < X[:, 1].min() + 70) & (X[:, 1].min() > 700), 0.85, 0.0); two = np.unique(np.column_stack([inv, np.round(np.asarray(uv) * 8192)]), axis=0)[:, 0].astype(int); neck_[np.bincount(two, minlength=len(i)) > 1] = 0.98; g = o.vertex_groups.new(name="keep")
+        for lv in (0.98, 0.85, 0.0): g.add(np.where(neck_ == lv)[0].tolist(), 1 - lv, "REPLACE")
+        m.vertex_group = "keep"; m.vertex_group_factor = 8.0
     m.use_collapse_triangulate = True; bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier="d"); me = o.data
     P = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get("co", P); P = P.reshape(-1, 3); t = np.empty(len(me.loops), np.int32); me.loops.foreach_get("vertex_index", t); t = t.reshape(-1, 3); q = np.empty(len(t) * 6, np.float32); me.uv_layers[0].data.foreach_get("uv", q); q = q.reshape(-1, 2); bpy.data.objects.remove(o)
     u, first, back = np.unique(np.column_stack([t.reshape(-1), np.round(q * 16384).astype(np.int64)]), axis=0, return_index=True, return_inverse=True); at = u[:, 0]; P = P[at].astype(float); q = q[first]; t = back.reshape(-1, 3)
@@ -214,6 +214,28 @@ GARMENTS = ("hoodie", "shirt", "flannel", "polo", "crew", "sweater", "blouse", "
 THIN = {"skin:scalp": 0.55, "skin:body": 0.35, "skin:limbs": 0.40, "skin:hands": 0.55, "mouth": 0.5, "laces": 0.25, "shoes": 0.33, "jeans": 0.36, "collar": 1.0, "hood": 0.6, "string": 1.0, "button": 1.0}      # what each of a street person's pieces keeps
 
 
+def covered(P, V, F, margin=48):
+    """Which points lie under the cloth V, F, further than margin from any of its edges."""
+    e = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1); u, n = np.unique(e, axis=0, return_counts=True); rim = np.unique(u[n == 1]); d, i = cKDTree(V).query(P); N = normals(V, F)
+    return (d < 60) & (((V[i] - P) * N[i]).sum(1) > -9) & (cKDTree(V[rim]).query(P)[0] > margin + d)
+
+
+def eased(V, T, turns=14):
+    """Where the drape folded over on itself tighter than cloth can, the crease let out: points whose triangles disagree about which way is out go halfway to their neighbours."""
+    from scipy.sparse import coo_matrix, diags
+    _, i, inv = np.unique(np.round(V, 3), axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1); P = V[i].astype(float); F = inv[T]; F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); e = np.vstack([e, e[:, ::-1]]); A = coo_matrix((np.ones(len(e)), e.T), (len(P), len(P))).tocsr(); A.data[:] = 1; A = diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    at = np.r_[F[:, 0], F[:, 1], F[:, 2]]
+    for _ in range(turns):
+        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-9); vn = np.zeros_like(P); np.add.at(vn, at, np.tile(fn, (3, 1)))
+        flat = np.linalg.norm(vn, axis=1) / np.maximum(np.bincount(at, minlength=len(P)), 1); bad = np.clip((0.93 - flat) / 0.12, 0, 1)[:, None]; bad = np.maximum(bad, 0.7 * (A @ bad)); P += 0.5 * bad * (A @ P - P)
+    # then the last small ripples pressed out, edges left alone, without shrinking (Taubin): thinned, each would become a flat facet that shadows itself
+    es = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1); u, n = np.unique(es, axis=0, return_counts=True); free = np.ones(len(P)); free[np.unique(u[n == 1])] = 0
+    for _ in range(12):
+        for k in (0.55, -0.57): P += k * free[:, None] * (A @ P - P)
+    return P[inv]
+
+
 SHARED = "kit-women" if WOMAN else "kit-men"                         # one set of body and cloth textures for everybody of the same base
 
 
@@ -221,6 +243,8 @@ def dressed(cl, V, T, folder):
     """The outfit one of the street's people wears: trousers and trainers from the base's own wardrobe, the rest from kit.py, each piece dyed."""
     wear = WHO["wear"]; calm = lambda c: (np.mean(c) + 0.78 * (np.array(c) - np.mean(c))) * 0.70; dye = lambda c, pale: (calm(c) / pale) ** (1 / 2.2); out = dict(names=[], textures=[]); c = V[T].mean(1)             # noqa: E731
     hid = cl["hidden"] & (c[:, 1] < 960) & (np.abs(c[:, 0]) < 260); legs, tone = wear["legs"]; J = dict(cl["jeans"].item()); up = np.zeros(len(J["v"]), bool)
+    over = [np.load(os.path.join(folder, g + ".npz"), allow_pickle=True) for g, _ in wear["top"] if g == "cardigan"]; over = (over[0]["shell_v"], over[0]["shell_f"]) if over else None
+    if over is not None: J["t"] = J["t"][~covered(J["v"], *over)[J["t"]].all(1)]
     for g, col in wear["top"]:
         k = np.load(os.path.join(folder, g.replace("flannel", "shirt") + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + 58) & (g != "cardigan")
         for n in k["names"]:
@@ -228,6 +252,8 @@ def dressed(cl, V, T, folder):
             if n[:6] == "button": q["col"] = q["col"] * np.array(wear.get("buttons", (0.80, 0.78, 0.74)))
             elif n[:6] == "string": q["col"] = q["col"] * dye(wear.get("strings", (0.55, 0.54, 0.51)), 1.0)
             elif g != "flannel": q["col"] = q["col"] * dye(col, 0.56)
+            q["v"] = eased(q["v"], q["t"]) if q["layer"] else q["v"]; q["loose"] = np.asarray(q["loose"]) * 0.0      # close-fitting: the hem goes with the hips
+            if g == "crew" and over is not None: q["t"] = q["t"][~covered(q["v"], *over)[q["t"]].all(1)]          # under a cardigan only what shows is kept, so nothing can come through it
             out[g + "." + str(n)] = q; out["names"].append(g + "." + str(n))
         out["textures"].append(g)
     J["t"] = J["t"][~up[J["t"]].any(1)]; J["layer"] = legs; J["col"] = J["col"] * dye(tone, 0.56 if legs != "jeans" else 1.0); out["jeans"] = J
@@ -248,7 +274,7 @@ def main():
     V = neck(V); N = own if WOMAN else normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
     if WHO:
-        h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * 0.55 + [0.006, 0.004, 0.003]
+        h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * (0.55 if sum(h) < 0.15 else 0.95) + [0.006, 0.004, 0.003]
         WHO_HAIR = (("scalp", h, 0.16), ("brow", tuple(bw), 0.15), ("lash", (0.012, 0.009, 0.008) if sum(h) < 0.35 else (0.05, 0.03, 0.022), 0.05)) + (() if WOMAN or WHO.get("beard", {}).get("kind") == "none" else (("stubble", b, 0.2),))
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
@@ -256,7 +282,7 @@ def main():
         nonlocal nv
         if WHO:
             key = name.split("/")[-1].split(".")[1 if "." in name and name.split("/")[-1].split(".")[0] in GARMENTS else 0] if "/" in name else name
-            V, N, uv, W, T, col, loose = thinner(V, N, uv, W, T, col, loose, THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.42 if "/" in name else 1), name[:6] == "cloth:")
+            V, N, uv, W, T, col, loose = thinner(V, N, uv, W, T, col, loose, THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.70 if "/" in name else 1), name[:6] == "cloth:")
         bi, bw = four(W); n = len(V)
         if FACE_E: V, N = shoulders(V, N, W)
         if SHAPE: V, N = SHAPE.carry(V, N)

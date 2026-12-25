@@ -116,7 +116,8 @@ def poplin(k, X, info, uvmm, L, g):
 
 def flannel(k, X, info, uvmm, L, g):
     """The same shirt in brushed check: a deep red ground crossed by near-black, with a thin pale line."""
-    c, h, r = poplin(k, X, info, uvmm, L, g); P, Q, u, v, fuzz, big = base(k, X, uvmm); a, b = (np.where(np.abs(((q % 62) / 62) - 0.5) < 0.24, 1.0, 0.0) for q in (u, v)); thin = np.maximum(np.abs((u + 31) % 62 - 31) < 1.4, np.abs((v + 31) % 62 - 31) < 1.4)
+    c, h, r = poplin(k, X, info, uvmm, L, g); P, Q, u, v, fuzz, big = base(k, X, uvmm); slv = on_sleeve(P); l, f, o = arm(P); u = np.where(slv, l, u); v = np.where(slv, np.arctan2(f, o) * 62 * 6 / TAU, v)      # round the sleeve in one piece, meeting itself under the arm
+    a, b = (np.where(np.abs(((q % 62) / 62) - 0.5) < 0.24, 1.0, 0.0) for q in (u, v)); thin = np.maximum(np.abs((u + 31) % 62 - 31) < 1.4, np.abs((v + 31) % 62 - 31) < 1.4)
     twill = 0.5 + 0.5 * np.sin((u + v) * TAU / 1.7); dark = np.where(twill > 0.5, a, b) * 0.55 + (a + b) * 0.225; col = np.float32([0.30, 0.040, 0.032]) * (1 - dark[:, None]) + np.float32([0.018, 0.018, 0.024]) * dark[:, None]
     col = mix(col, (0.42, 0.36, 0.26), 0.55 * thin); return col * (c / 0.62 * (0.85 + 0.3 * fuzz))[:, None], h + 0.08 * fuzz, r + 0.08
 
@@ -132,7 +133,7 @@ def fleece(k, X, info, uvmm, L, g):
 def wool(k, X, info, uvmm, L, g):
     """A chunky hand knit: rows of plaited stitches, a cable down each side of the front."""
     P, Q, u, v, fuzz, big = base(k, X, uvmm); on, rib = ribs(P, L, g, 6.0); slv = on_sleeve(P); edge = (L.r < 26) & ~(slv & (g["band"] == 0)) if g["band"] == 0 else (L.r < 22) & ~slv & (P[:, 1] > 1300)
-    a = (u / 5.2) % 1 - 0.5; stitch_ = np.abs(np.sin((v / 4.0 + 0.9 * np.abs(a)) * TAU / 2)) ** 0.6 * np.cos(a * TAU / 2) ** 0.7; plait = np.exp(-((np.abs(u - 0) % 74 - 37) / 13) ** 2) * ~slv; twist = 0.5 + 0.5 * np.sin(v * TAU / 34 + np.sign((np.abs(u) % 74) - 37) * 1.6)
+    a = (u / 5.2) % 1 - 0.5; stitch_ = np.abs(np.sin((v / 4.0 + 0.9 * np.abs(a)) * TAU / 2)) ** 0.6 * np.cos(a * TAU / 2) ** 0.7; plait = np.exp(-((np.abs(u - 0) % 74 - 37) / 13) ** 2) * ~slv; twist = 0.5 + 0.5 * np.sin(v * TAU / 34 + np.tanh(((np.abs(u) % 74) - 37) / 3.5) * 1.6)
     r2 = np.cos(L.ra * TAU / 6.0); r2 = np.sign(r2) * np.abs(r2) ** 0.6; h = 0.75 * stitch_ + 0.25 * fuzz + 1.4 * plait * twist; h = np.where(on, 1.0 * rib + 0.2 * fuzz, h); h = np.where(edge & ~on, 1.0 * r2 + 0.3 + 0.2 * fuzz, h)
     c = 0.58 * (0.93 + 0.12 * big) * (0.80 + 0.20 * stitch_ + 0.14 * (fuzz - 0.5)) * folds(info, k); c = np.where(on, 0.56 * (0.86 + 0.14 * rib), c); return np.where(edge & ~on, 0.56 * (0.86 + 0.14 * r2), c), h - 0.8 * groove(L.s, 1.6), 0.93 - 0.03 * fuzz
 

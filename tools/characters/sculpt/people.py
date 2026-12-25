@@ -39,6 +39,11 @@ FACE = dict(
     brow_high=[((32, 17, 88), (22, 10, 18), (0, 2.2, 0))],
     forehead=[((0, 48, 98), (52, 26, 34), (0, 0, 3.0))],
     face_wide=[((68, -14, 24), (30, 60, 56), (3.0, 0, 0))],
+    face_long=[((0, -118, 58), (78, 42, 90), (0, -4.6, 0)), ((0, -66, 84), (62, 26, 60), (0, -1.7, 0)), ((0, 74, 70), (70, 36, 80), (0, 2.2, 0))],      # long and narrow or short and round: what tells people apart from across the street
+    jaw_square=[((55, -72, 14), (20, 24, 34), (3.4, -2.4, 0)), ((30, -100, 70), (18, 16, 30), (2.4, -0.6, 0))],
+    temples=[((62, 26, 48), (18, 30, 34), (2.6, 0, 1.2))],
+    nose_tip=[((0, -30, 113), (10, 9, 10), (0, 0, 1.6)), ((5, -31, 110), (6, 7, 8), (1.1, -0.4, 0))],                                             # a round, soft tip; - a fine one
+    philtrum=[((0, -64, 94), (30, 18, 26), (0, -2.0, 0))],
     mouth_low=[((0, -65, 92), (32, 17, 26), (0, -2.4, 0))],
     muzzle=[((0, -62, 94), (28, 22, 24), (0, 0, 2.8))],
     ears_out=[((80, 0, -14), (13, 36, 26), (3.6, 0, 0))],
@@ -51,12 +56,14 @@ FACE = dict(
     bags=[((29, -14.5, 89), (11, 4.5, 10), (0, -0.5, 1.2))],
 )
 EYE = np.array([31.7, 0.0, 76.0])
+BOLD, SOFT = 1.45, ("corners", "cheek_bone", "fat", "jowl", "sag", "lean", "bags", "nose_out", "nose_long", "ears_out")      # bones differ more than the first drafts did, or half the street looks related; what vvslov calls heavy stays mild
 
 
 def pushes(V, spec):
     """The face's sliders, all laid on the unbent sculpt at once."""
     out = V.copy()
     for name, much in spec.items():
+        much = much * (1.0 if name in SOFT else BOLD)
         for at, reach, move in FACE.get(name, ()):
             for s in ((1,) if at[0] == 0 else (1, -1)):
                 q = (V - np.array(at, float) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1] * much)
@@ -66,7 +73,7 @@ def pushes(V, spec):
 def eyes(V, spec, ball=False):
     """Moves, tilts and opens the eyes. Ball, lids and lashes go together: only `open` slides the lids over the ball, which
     stays as round as it was (ball=True: these points are the eyeball's own)."""
-    apart, tilt, wide, fold = (spec.get(k, 0.0) for k in ("eyes_apart", "eyes_tilt", "eyes_open", "eyes_fold"))
+    apart, tilt, wide, fold = (spec.get(k, 0.0) * by for k, by in (("eyes_apart", 1.6), ("eyes_tilt", 1.3), ("eyes_open", 1.25), ("eyes_fold", 1.0)))
     out = V.copy()
     for s in (1, -1):
         d = V - EYE * [s, 1, 1]; r = np.linalg.norm(d, axis=1); near = np.exp(-(r / 27) ** 4)
@@ -117,7 +124,7 @@ class Shape:
         self.y, self.wide, self.front, self.back = y, wide, front, back
         self.leg = fat * f([.03, .05, .09, .12, .14, .17, .20, .21]) + mus * f([.02, .03, .07, .05, .03, .07, .09, .08]) + g("legs") * f([.02, .06, .10, .09, .08, .11, .14, .14]); self.ly = f([90, 170, 340, 440, 505, 600, 720, 860])
         self.arm = fat * f([.24, .24, .20, .13, .10, .03, 0]) + mus * f([.13, .15, .11, .08, .08, .02, 0]) + g("arms") * f([.10, .10, .10, .08, .08, .04, 0]); self.al = f([20, 90, 200, 300, 380, 520, 560])
-        self.shoulder = g("shoulders") * 13.0 + 5.0 * mus + 4.0 * max(fat, 0); self.neck = 0.07 * fat + 0.07 * mus + 0.06 * g("neck"); self.bust = g("bust")
+        self.shoulder = g("shoulders") * 13.0 + 5.0 * mus + 4.0 * max(fat, 0); self.neck = 0.07 * fat + 0.07 * mus + 0.06 * g("neck"); self.bust = g("bust"); self.head = g("head")
 
     def move(self, P):
         from scipy.interpolate import PchipInterpolator as Even
@@ -143,7 +150,9 @@ class Shape:
         axd = carry + across * ka * B.N[0]; ayd = across * ka * B.N[1]; azd = ahead * ka
         dx = dx * (1 - onarm) + axd * onarm; dz = dz * (1 - onarm) + azd * onarm; dy = ayd * onarm
         nk = smooth(y, 1475, 1525) * (1 - smooth(y, 1585, 1625)) * (1 - smooth(ax, 85, 130)); dx = dx + ax * self.neck * nk * 1.6; dz = dz + (z + 14) * self.neck * nk * 1.6
-        return (P + np.column_stack([s * dx, dy, dz])).reshape(shape)
+        out = P + np.column_stack([s * dx, dy, dz])
+        if self.head: out += self.head * smooth(y, 1520, 1610)[:, None] * (1 - smooth(ax, 100, 150))[:, None] * (P - [0, 1575, -14])                       # short people's heads are bigger for their height
+        return out.reshape(shape)
 
     def carry(self, V, N):
         """Points and their normals through the field."""
@@ -171,22 +180,22 @@ PEOPLE = {
     # brow: (inner ends up mm, arch up mm, thickness)
     # The first six: as unlike each other, and unlike Teo and Mara, as six neighbours are.
     "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=(0.35, 0.26, 0.20)), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
-                 face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.5, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
+                 face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.8, face_long=-0.6, nose_tip=0.9, temples=-0.4, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
                  body=dict(fat=0.75, belly=0.65, shoulders=0.4, neck=0.6), hair=dict(style="coils", length=5, recede=0.75, colour=DARK, grey=0.80), beard=dict(kind="full", length=5.5, grey=0.9)),
     "wen": dict(base="mara", wear=dict(top=[("sweater", (0.62, 0.53, 0.40))], legs=("jeans", (0.75, 0.80, 0.90))), age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(-0.4, 0.2, 0.9), iris=(0.040, 0.020, 0.011),
-                face=dict(eyes_fold=1.9, eyes_open=-0.25, eyes_tilt=1.7, bridge=-1.7, bridge_wide=0.7, nose_wide=0.5, nose_out=-1.1, nose_long=-0.5, corners=1.3, brow_out=-0.9, brow_high=0.5, cheek_full=1.0, face_wide=1.3, chin_long=-0.9, jaw_wide=-0.5, chin_wide=-0.4, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2),
+                face=dict(eyes_fold=1.9, eyes_open=-0.45, eyes_tilt=1.7, bridge=-1.7, bridge_wide=0.7, nose_wide=0.5, nose_out=-1.1, nose_long=-0.5, corners=1.3, brow_out=-0.9, brow_high=0.5, cheek_full=1.0, face_wide=1.3, chin_long=-0.9, jaw_wide=-0.5, chin_wide=-0.4, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2, face_long=-0.8, nose_tip=0.3, jaw_square=-0.5),
                 body=dict(fat=-0.28, hips=-0.4, bust=-0.4), hair=dict(style="bob", drop=-72, tuck=1.0, colour=BLACK, wave=0.12, grey=0)),
     "marcus": dict(base="teo", wear=dict(top=[("hoodie", (0.055, 0.060, 0.070))], legs=("jeans", (0.55, 0.55, 0.60))), age=23, height=1.87, kg=80, skin=tone(.93, .2), iris=(0.026, 0.012, 0.007),
-                   face=dict(nose_wide=1.0, bridge=-0.4, bridge_wide=0.3, lip_up=1.1, lip_low=1.0, mouth_wide=0.4, lean=0.45, jaw_wide=-0.6, chin_long=0.35, chin_wide=-0.3, face_wide=-0.4, forehead=0.5, muzzle=0.8, eyes_open=0.25, eyes_tilt=0.4, brow_out=-0.7, eyes_apart=0.3, corners=0.8),
+                   face=dict(nose_wide=1.0, bridge=-0.4, bridge_wide=0.3, lip_up=1.1, lip_low=1.0, mouth_wide=0.4, lean=0.45, jaw_wide=-0.6, chin_long=0.35, chin_wide=-0.3, face_wide=-0.4, forehead=0.5, muzzle=0.8, eyes_open=0.25, eyes_tilt=0.4, brow_out=-0.7, eyes_apart=0.6, corners=0.8, face_long=1.0, jaw_square=-0.6, temples=-0.6, nose_tip=0.4),
                    body=dict(fat=-0.30, muscle=0.35, shoulders=0.35), hair=dict(style="coils", length=24, fade=1.0, colour=BLACK, grey=0), beard=dict(kind="none")),
     "rosa": dict(base="mara", wear=dict(top=[("crew", (0.60, 0.57, 0.52)), ("cardigan", (0.16, 0.055, 0.070))], legs=("chinos", (0.050, 0.055, 0.080))), age=56, height=1.58, kg=76, skin=tone(.40, .5), brow=(-0.4, 0.4, 1.0), iris=(0.045, 0.022, 0.012),
-                 face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.7, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.1, eyes_tilt=0.6, brow_out=0.2, brow_high=0.5, ears_big=0.4),
+                 face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.7, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.75, eyes_tilt=0.6, brow_out=0.2, brow_high=0.5, ears_big=0.4, face_long=-0.2, nose_tip=0.8, philtrum=0.7, eyes_apart=-0.6),
                  body=dict(fat=0.95, belly=0.35, hips=0.5, bust=0.7), hair=dict(style="bun", colour=DARK, grey=0.38)),
     "dale": dict(base="teo", wear=dict(top=[("flannel", (1, 1, 1))], legs=("jeans", (1, 1, 1)), shoes=(0.42, 0.27, 0.16)), age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.085, 0.105, 0.115),
-                 face=dict(nose_long=0.4, nose_out=0.5, nose_wide=0.1, bridge=0.5, lip_up=-0.8, lip_low=-0.5, fat=0.30, jaw_wide=0.7, chin_wide=0.7, chin_out=0.3, brow_out=0.7, brow_high=-0.4, face_wide=0.4, eyes_open=-0.2, eyes_apart=-0.4, forehead=0.4, bags=0.3, ears_out=0.6, corners=0.6),
+                 face=dict(nose_long=0.4, nose_out=0.5, nose_wide=0.1, bridge=0.5, lip_up=-0.8, lip_low=-0.5, fat=0.30, jaw_wide=0.7, chin_wide=0.7, chin_out=0.3, brow_out=0.7, brow_high=-0.4, face_wide=0.4, eyes_open=-0.2, eyes_apart=-0.4, forehead=0.4, bags=0.3, ears_out=0.6, corners=0.6, jaw_square=1.0, face_long=0.3, philtrum=0.4, nose_tip=-0.4),
                  body=dict(fat=0.42, belly=0.30, muscle=0.4, shoulders=0.5, arms=0.4), hair=dict(style="crop", length=5, recede=0.5, colour=(0.105, 0.058, 0.035), grey=0.02), beard=dict(kind="full", length=13, colour=(0.115, 0.062, 0.036), grey=0.03)),
     "imani": dict(base="mara", wear=dict(top=[("crew", (0.46, 0.25, 0.045))], legs=("jeans", (1, 1, 1))), age=33, height=1.74, kg=66, skin=tone(.66, .5), brow=(-0.3, 0.7, 1.0), iris=(0.040, 0.019, 0.010),
-                  face=dict(nose_wide=1.1, bridge=-0.5, nose_up=0.3, lip_up=0.75, lip_low=0.8, mouth_wide=0.5, cheek_bone=0.4, face_wide=0.2, chin_long=0.2, forehead=0.5, eyes_open=0.15, eyes_tilt=1.2, eyes_apart=0.3, muzzle=0.4, corners=1.3),
+                  face=dict(nose_wide=1.1, bridge=-0.5, nose_up=0.3, lip_up=0.75, lip_low=0.8, mouth_wide=0.5, cheek_bone=0.4, face_wide=0.2, chin_long=0.2, forehead=0.5, eyes_open=0.15, eyes_tilt=1.2, eyes_apart=0.3, muzzle=0.4, corners=1.3, face_long=0.9, jaw_square=-0.7, temples=-0.4, nose_tip=0.7, jaw_wide=-0.4),
                   body=dict(fat=0.12, hips=0.6, muscle=0.2, bust=0.2), hair=dict(style="curls", length=92, colour=(0.030, 0.018, 0.013), grey=0)),
 }
 
@@ -202,7 +211,7 @@ LOOKS = dict(
     latin=dict(nose_wide=0.5, bridge=0.0, lip_low=0.3, face_wide=0.4, cheek_full=0.3),
     european=dict(nose_wide=-0.2, bridge=0.4, lip_up=-0.35, lip_low=-0.25, nose_long=0.2))
 DICE = dict(nose_wide=.45, nose_long=.6, nose_out=.5, nose_up=.45, bridge=.5, bridge_wide=.4, lip_up=.4, lip_low=.4, mouth_wide=.6, jaw_wide=.55, jaw_low=.4, chin_long=.55, chin_out=.45, chin_wide=.5, cheek_full=.45, brow_out=.45, brow_high=.45,
-            forehead=.45, face_wide=.65, mouth_low=.4, muzzle=.3, ears_out=.4, ears_big=.4, eyes_apart=.55, eyes_tilt=.5, eyes_open=.22)
+            face_long=.75, jaw_square=.6, temples=.5, nose_tip=.55, philtrum=.5, forehead=.45, face_wide=.75, mouth_low=.4, muzzle=.3, ears_out=.4, ears_big=.4, eyes_apart=.55, eyes_tilt=.5, eyes_open=.22)
 IRIS = dict(brown=(0.035, 0.017, 0.009), dark=(0.026, 0.012, 0.007), hazel=(0.075, 0.055, 0.022), blue=(0.085, 0.105, 0.115), green=(0.060, 0.075, 0.045))
 
 
@@ -272,3 +281,8 @@ for n_, *row in (
     ("keisha", "mara", "african", 36, 1.60, 61, .80, .3, dict(style="locs", locs=1, length=110, colour=CHESTNUT), top("sweater", SAND, "jeans", BLACKJ)),
 ): PEOPLE[n_] = street(n_, *row)
 
+for who_ in PEOPLE.values():                                                   # head height by sex and stature (ANSUR II means): the base sculpts' heads are right at 1.80 m and 1.76 m
+    tall = who_["height"] * 1000; real = 218 + 0.06 * (tall - 1629) if who_["base"] == "mara" else 232 + 0.06 * (tall - 1756); who_["body"].setdefault("head", float(np.clip(real / (231 / 1800 * tall) - 1, 0, 0.055) + 0.022))
+    if who_["base"] == "mara":                                                 # Mara is an athlete: most women's shoulders and upper arms are narrower than hers
+        b_ = who_["body"]; b_["shoulders"] = b_.get("shoulders", 0.0) - 0.75; b_["arms"] = b_.get("arms", 0.0) - 0.8
+    else: who_["body"]["shoulders"] = who_["body"].get("shoulders", 0.0) - 0.35
