@@ -708,7 +708,7 @@ Finish floorFinish(int which)
     const Surfaces& sf = surfaces();
     switch (which) {
     case 0: return {sf.marble, glm::vec3(0.62f, 0.6f, 0.58f)};    // grey stone
-    case 1: return {sf.wood, glm::vec3(0.75f, 0.62f, 0.5f)};      // oak boards
+    case 1: return {sf.wood, glm::vec3(0.5f, 0.56f, 0.7f)};       // oak boards (the wood sheet is orange: tinted cool to read as oak)
     case 2: return {sf.linoleum, glm::vec3(0.36f, 0.38f, 0.42f)}; // carpet tile grey-blue
     default: return {surfaces().concrete, glm::vec3(0.6f, 0.61f, 0.64f)}; // the Skydeck: worn grey concrete-look floor
     }
@@ -832,6 +832,9 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
     const std::vector<Rect> slabHoles = holesAt(banks, p.floor, false);
     const std::vector<Rect> ceilHoles = holesAt(banks, p.floor, true);
     const glm::vec3 wallCol = p.floor == 103 ? glm::vec3(0.2f) : glm::vec3(0.86f, 0.84f, 0.8f);
+    // The sky lobbies (33, 66) are the street lobby's upstairs copies: the same polished marble
+    // squares underfoot and travertine on their blind walls, not an office plate's mosaic and paint.
+    const bool stoneLobby = p.floor == 1 || p.floor == 33 || p.floor == 66;
     for (const glm::ivec2& t : p.tubes) {
         const glm::vec2 lo = tubeMin(t.x, t.y);
         const Rect r{lo.x, lo.y, lo.x + kTube, lo.y + kTube};
@@ -858,7 +861,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
                             verts[k].color = fin.color * mottle(lp.x, lp.z);
                         }
                     }
-        } else if (p.floor == 1) {
+        } else if (stoneLobby) {
             // The lobby floor: polished marble in 4 ft squares on the tube's own grid, each slab
             // cut from its own part of the block and a shade off its neighbours, fine dark joints
             // between (the setting bed showing). Polished, so the room shows in it.
@@ -894,7 +897,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y - 0.3f, glm::vec3(0.5f), Material::Interior, true);
         cells.clear();
         subtractRects(r, ceilHoles, cells);
-        c.mb.texture = p.floor == 103 || p.floor <= 1 ? -1 : sf.ceiling; // the lobby's is smooth plaster
+        c.mb.texture = -1; // smooth plaster everywhere (the tile sheet read as brown leather overhead)
         for (const Rect& cell : cells)
             floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y + p.ceil, p.floor == 103 ? glm::vec3(0.16f) : glm::vec3(0.9f),
                       Material::Interior, true);
@@ -911,9 +914,20 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             sideLine(t.x, t.y, side, a, b);
             const glm::vec2 in = -glm::vec2(kOut[side].x, kOut[side].z) * 0.2f;
             const glm::vec2 mn = glm::min(a, b + in), mx = glm::max(a, b + in);
-            c.mb.texture = sf.plaster;
-            boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol, Material::Interior);
-            c.mb.texture = -1;
+            if (stoneLobby && p.floor != 1) {
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, glm::vec3(0.35f, 0.33f, 0.3f), Material::Interior);
+                const glm::vec3 inN = -kOut[side];
+                // Its face toward the room, in book-matched travertine slabs over a dark steel base.
+                const glm::vec2 fa = a + glm::vec2(inN.x, inN.z) * 0.201f, fb = b + glm::vec2(inN.x, inN.z) * 0.201f;
+                const bool flip = glm::dot(glm::vec3(fb.x - fa.x, 0.0f, fb.y - fa.y), glm::cross(inN, glm::vec3(0, 1, 0))) < 0.0f;
+                stonePanels(c, flip ? fb : fa, flip ? fa : fb, y + 0.1f, y + p.ceil, inN, glm::vec3(0.86f, 0.84f, 0.8f), sf.travertine, 1.22f, 2.4f,
+                            uint32_t(p.floor * 31 + side * 7 + t.x * 3 + t.y));
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + 0.1f, mx.y}, glm::vec3(0.05f, 0.05f, 0.055f), Material::Interior);
+            } else {
+                c.mb.texture = sf.plaster;
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol, Material::Interior);
+                c.mb.texture = -1;
+            }
         }
         // Columns on the tube lines (the bundled tube's own frame shows inside).
         for (int side : {2, 3}) {
