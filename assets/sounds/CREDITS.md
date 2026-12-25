@@ -338,6 +338,21 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | scooters/motor | [Electric Scooter](https://freesound.org/people/IENBA/sounds/697379/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | scooters/kick | [Foot Scuff Hard Floor Gentle](https://freesound.org/people/d.n.audio.uk/sounds/461043/) | d.n.audio.uk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_inline4 | [hayabusa2.aif](https://freesound.org/people/Heigh-hoo/sounds/49327/) | Heigh-hoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_inline4 | [Suzuki1250BanditStart.wav](https://freesound.org/people/Sclolex/sounds/211667/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_twin | [XSR700 tickover loop.wav](https://freesound.org/people/richwise/sounds/432304/) | richwise | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_ltwin | [Ducati Monster 821 exhaust sound](https://freesound.org/people/rsn267/sounds/501550/) | rsn267 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_vtwin | [Harley Davidson RoadKing MCJ aftermarket pipes](https://freesound.org/people/valeriocn/sounds/869327/) | valeriocn | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_single | [Motorcycle_Yamaha_Tenere_250CC_Enduro_Idle.wav](https://freesound.org/people/Singular_Estudio/sounds/510231/) | Singular_Estudio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_twostroke | [MZ ETZ250 motorcycle two-stroke engine](https://freesound.org/people/Silbad/sounds/414263/) | Silbad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/moto_mini | [honda-monkey-sound-8](https://freesound.org/people/jonatantevaniemi/sounds/773003/) | jonatantevaniemi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/moto_scooter | [moped-start-go-return-stop.WAV](https://freesound.org/people/ahnoj/sounds/127592/) | ahnoj | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/start | [Suzuki1250BanditStart.wav](https://freesound.org/people/Sclolex/sounds/211667/) | Sclolex | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/stop | [MotorCycle_turn_Off](https://freesound.org/people/pluralz/sounds/475815/) | pluralz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/stop | [MotorCycle_Turn_Off_2](https://freesound.org/people/pluralz/sounds/475817/) | pluralz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/horn | [13FMikovaA_jawa klakson.wav](https://freesound.org/people/13FPanska_Mikova_Adela/sounds/378336/) | 13FPanska_Mikova_Adela | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/horn | [13FMikovaA_simson klakson.wav](https://freesound.org/people/13FPanska_Mikova_Adela/sounds/378351/) | 13FPanska_Mikova_Adela | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| motos/backfire | [Large backfiring motorbike passes by.](https://freesound.org/people/mudflea2/sounds/705363/) | mudflea2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | pool/click | [Pool balls.wav](https://freesound.org/people/bsumusictech/sounds/62331/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

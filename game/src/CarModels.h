@@ -208,6 +208,9 @@ struct CarDesign {
     // Driving
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
+    // Its engine's recordings by name (assets/sounds/engines/<name>: a quad's single, a trike's V-twin, the bikes'
+    // own tables), in place of `sound`'s. Empty: `sound`'s.
+    std::string engineTable;
     int cylinders = 4;
 
     // Semis. Tractor: where the fifth wheel's pivot is (z, from the car's middle) and how high its
@@ -236,6 +239,11 @@ struct CarDesign {
     // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
     // memory at start, for cars that are each only a small share of traffic.
     bool lazyLight = false;
+    // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
+    bool astride = false;
+    // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
+    // tops out near 100-120 km/h and would roll in a turn a car takes flat).
+    bool powersport = false;
     // A van or truck that works the city's streets (vvslov's city service set: NewSetCars.h addCityServiceVehicles):
     // now and then one in everyday traffic (parcel vans, trades vans, box trucks, movers, buses).
     bool commercial = false;
@@ -384,6 +392,16 @@ struct CarModelData {
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
     std::vector<LightPiece> lightPieces;
+    // A trike's one front wheel (its physics front pair stands at the middle, track ~0): drawn once, between them.
+    bool singleFront = false;
+    // Ridden astride (CarDesign::astride; NewSetCars.cpp works it out from the pack's pieces): car frame at rest.
+    struct Astride {
+        bool on = false;
+        glm::vec3 gripL{0.0f}, gripR{0.0f};      // the middle of each hand grip
+        glm::vec3 footL{0.0f}, footR{0.0f};      // the balls of the feet (on the pegs or the footboards)
+        glm::vec3 steerPivot{0.0f}, steerAxis{0.0f, 1.0f, 0.0f}; // the bars turn about the head stock, one to one
+        float crouch = 0.25f;                    // how far the rider leans toward the bars (Player::BikeRide)
+    } astride;
 };
 
 // Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/
