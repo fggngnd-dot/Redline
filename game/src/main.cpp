@@ -63,6 +63,7 @@
 #include "timetravel/PeriodClothes.h"
 #include "timetravel/TimeCarEgg.h"
 #include "PeriodHarbour.h"
+#include "showroom/VehicleShowroom.h"
 #include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
@@ -501,6 +502,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
 //   --one-offs                 a car show: The Collection's one-off cars, parked at an angle
+//   --vehicle-showroom [ROW]   start in the vehicle showroom (every vehicle, off the map), at that row if named
 //   --open-up                  ... with every door, hood and trunk open
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
@@ -857,6 +859,8 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
+    bool vehicleShowroom = false; // --vehicle-showroom [ROW]
+    std::string vehicleShowroomRow;
     bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
     bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
     float openDoors = -1.0f; // --open-doors F: the car show's doors this far open (0..1), lids shut
@@ -1347,6 +1351,10 @@ Options parseOptions(int argc, char** argv)
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
             o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
+        } else if (!std::strcmp(argv[i], "--vehicle-showroom")) {
+            o.vehicleShowroom = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.vehicleShowroomRow = argv[++i];
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--one-offs")) {
@@ -2529,6 +2537,9 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::timetravel::TimeCarEgg timeCarEgg; // the crime game's hidden time car, until it wakes
     sandbox::PeriodTraffic periodTraffic;       // old Shy Town's streetcars, motor cars and horses
     sandbox::PeriodHarbour periodHarbour;       // and its lakefront before the fire: piers and schooners
+    sandbox::showroom::VehicleShowroom vehicleShowroom; // the dev test hall with every vehicle in it (off the map)
+    glm::vec3 showroomReturn{0.0f};             // where the player was before going in
+    bool showroomReturnSet = false;
     LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
     if (opt.interior >= 0 && !opt.interiorUpkeep.empty()) {
         // Before anything is built: the --interior building in the condition asked for.
@@ -3728,6 +3739,7 @@ int run(int argc, char** argv, bool timeTravel)
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     std::vector<int> devClassPick;       // dev menu VEHICLES: the pick on each class's list (by VehicleClass)
     int devBikePick = 0, devBoatPick = 0; // and on the bikes' and boats' lists
+    int devShowroomRow = 0;               // the vehicle showroom's row to go to
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
     auto playerAhead = [&](float d) {
         const float y = sim.player().yaw();
@@ -4092,6 +4104,34 @@ int run(int argc, char** argv, bool timeTravel)
     }
     {
         sandbox::ui::DevMenu& dev = frontEnd.dev();
+        // The vehicle showroom (showroom/VehicleShowroom.h): a hall off the map with every vehicle in it.
+        // Going in opens it (and remembers where you were); leaving, or teleporting anywhere else, closes it.
+        auto enterShowroom = [&](const std::string& row) {
+            if (!vehicleShowroom.isOpen()) {
+                showroomReturn = sim.player().feet();
+                showroomReturnSet = true;
+            }
+            const int n = vehicleShowroom.open(sim);
+            glm::vec3 at = vehicleShowroom.entrance();
+            float yaw = vehicleShowroom.entranceYaw();
+            if (!row.empty())
+                vehicleShowroom.rowSpot(row, at, yaw);
+            flying = false;
+            sim.spawnPlayer(at, yaw);
+            faceCameraBehindPlayer();
+            frontEnd.dev().notify(row.empty() ? "In the vehicle showroom: " + std::to_string(n) + " vehicles" : "Showroom: " + row);
+        };
+        auto leaveShowroom = [&] {
+            if (!vehicleShowroom.isOpen())
+                return;
+            glm::vec3 back = showroomReturn;
+            if (!showroomReturnSet) {
+                glm::vec3 target;
+                world.world->findSpawn(back, target);
+            }
+            vehicleShowroom.close(sim);
+            teleport({back.x, back.z}, "where you were");
+        };
         // World: places.
         {
             std::vector<std::string> towns, sights;
@@ -4131,6 +4171,10 @@ int run(int argc, char** argv, bool timeTravel)
                 world.world->findSpawn(pos, target);
                 teleport({pos.x, pos.z}, "the start");
             });
+            dev.addHeader("TELEPORT", "VEHICLE SHOWROOM");
+            dev.addButton("TELEPORT", "Go to the vehicle showroom", "A hall off the map with every vehicle in the game, row by row by class, all drivable.",
+                          [&, enterShowroom] { enterShowroom(""); });
+            dev.addButton("TELEPORT", "Leave the showroom", "Back to where you were before you went in.", [&, leaveShowroom] { leaveShowroom(); });
             dev.addButton("TELEPORT", "Fly camera here", "Same as V: fly around, V again to land.", [&] {
                 flying = true;
                 camera.position = follow.position();
@@ -4152,6 +4196,25 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + vehicleName(model));
             };
+            dev.addHeader("VEHICLES", "SHOWROOM");
+            dev.addButton("VEHICLES", "Go to the showroom", "A hall off the map with every vehicle in the game, row by row by class, all drivable.",
+                          [&, enterShowroom] { enterShowroom(""); });
+            {
+                std::vector<std::string> rows;
+                for (const sandbox::showroom::ShowroomRow& r : sandbox::showroom::layoutShowroom().rows)
+                    if (rows.empty() || r.name.find(" (") == std::string::npos)
+                        rows.push_back(r.name);
+                dev.addChoice("VEHICLES", "Showroom row", "", rows, [&] { return devShowroomRow; }, [&](int v) { devShowroomRow = v; });
+                dev.addButton("VEHICLES", "Go to that row", "In the showroom, in front of that row.", [&, rows, enterShowroom] {
+                    if (!rows.empty())
+                        enterShowroom(rows[size_t(devShowroomRow) % rows.size()]);
+                });
+            }
+            dev.addButton("VEHICLES", "Put every showroom vehicle back", "As new and in its place (driven off, crashed or burnt out).", [&] {
+                const int n = vehicleShowroom.reset(sim);
+                frontEnd.dev().notify(vehicleShowroom.isOpen() ? std::to_string(n) + " vehicles back in place" : "The showroom isn't open");
+            });
+            dev.addButton("VEHICLES", "Leave the showroom", "Back to where you were before you went in.", [&, leaveShowroom] { leaveShowroom(); });
             dev.addHeader("VEHICLES", "ANY CLASS");
             dev.addButton("VEHICLES", "Put me in it, on the road", "The last vehicle picked or spawned below, at the wheel in the nearest lane.", [&] {
                 float yaw = 0.0f;
@@ -5612,6 +5675,18 @@ int run(int argc, char** argv, bool timeTravel)
         flying = opt.hasCamera && opt.showroom; // (a car show with --camera: the camera stays where it was put)
         redline::log::info("Driving model " + std::to_string(model) + " from " + std::to_string(at.x) + " " + std::to_string(at.y) + " " +
                            std::to_string(at.z) + ", heading " + std::to_string(glm::degrees(yaw)) + " deg");
+    }
+    if (opt.vehicleShowroom) {
+        const int n = vehicleShowroom.open(sim);
+        glm::vec3 at = vehicleShowroom.entrance();
+        float yaw = vehicleShowroom.entranceYaw();
+        if (!opt.vehicleShowroomRow.empty() && !vehicleShowroom.rowSpot(opt.vehicleShowroomRow, at, yaw))
+            redline::log::warn("--vehicle-showroom: no row called '" + opt.vehicleShowroomRow + "'");
+        sim.spawnPlayer(at, yaw);
+        faceCameraBehindPlayer();
+        const glm::vec3 o = vehicleShowroom.origin(), size = vehicleShowroom.layout().size;
+        std::printf("[redline] vehicle showroom: %d vehicles in %zu rows, hall %.0f x %.0f x %.0f m at %.0f %.0f %.0f\n", n,
+                    vehicleShowroom.layout().rows.size(), double(size.x), double(size.y), double(size.z), double(o.x), double(o.y), double(o.z));
     }
     if (opt.showroom) {
         // Every model in a row along the kerb, nose to tail.
@@ -10190,6 +10265,11 @@ int run(int argc, char** argv, bool timeTravel)
 
 
         renderer.indoorVolumes.clear();
+        // The vehicle showroom (dev): closed again once the player is anywhere else (teleported out), else its hall,
+        // lamps and room light.
+        if (vehicleShowroom.isOpen() && !vehicleShowroom.contains(sim.player().focus()))
+            vehicleShowroom.close(sim);
+        vehicleShowroom.draw(viewPos, instances, renderer.localLights, renderer.indoorVolumes);
         {
             // Every room near the camera (the towers' floors and lift cars, the places' rooms, the
             // generated interiors), nearest first, into the renderer's slots (a couple are kept for
@@ -11358,6 +11438,10 @@ int run(int argc, char** argv, bool timeTravel)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
+                if (vehicleShowroom.contains(viewPos)) { // indoors: no rain or snow falling in the vehicle showroom
+                    frameEnv.rain = 0.0f;
+                    frameEnv.snow = glm::vec4(0.0f);
+                }
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,

@@ -235,6 +235,21 @@ lane change at 110 km/h on a dry road neither tips nor spins them; the driving c
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
 [[Water and Wildlife|Water-and-Wildlife]].
 
+## The vehicle showroom
+
+A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
+`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable.
+It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
+away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
+VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
+showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
+
+The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
+Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
+so big trucks, RVs and aircraft fit. Boats are not in it (they need water). Code:
+`game/src/showroom/VehicleShowroom.*`; `RedlineShowroomChecks` checks that every vehicle has a place,
+nothing overlaps and the hall opens and closes cleanly.
+
 ## Adding a one-off
 
 Write its spec in `tools/cars/oneoffs/specs_*.py` and its driving numbers in `catalogue.py`, build it with
