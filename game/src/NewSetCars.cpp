@@ -30,8 +30,8 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     // The heavy trucks' drivers (heavy.py).
     if (word == "steerslide")
         return PieceDriver::SteerSlide;
-    if (word == "spin:engine" || word == "spin:drive" || word == "spin:wheel") {
-        which = word == "spin:drive" ? 1 : word == "spin:wheel" ? 2 : 0;
+    if (word == "spin:engine" || word == "spin:drive" || word == "spin:wheel" || word == "spin:track_L" || word == "spin:track_R") {
+        which = word == "spin:drive" ? 1 : word == "spin:wheel" ? 2 : word == "spin:track_L" ? 3 : word == "spin:track_R" ? 4 : 0;
         return PieceDriver::Spin;
     }
     if (word.rfind("beam:", 0) == 0) {
@@ -109,6 +109,7 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
         d.physics.mass = s.mass;
     d.tandemSpread = s.tandem;
     d.kingpinInset = s.kingpin;
+    d.trackLength = s.trackLength;
     glm::vec3 at;
     if (point("fifth_wheel_kingpin", at)) {
         // The tractor: the kingpin's place on the fifth wheel's plate.
@@ -238,6 +239,10 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         }
         else if (key == "rear_steer")
             out.rearSteer = true;
+        else if (key == "tracked")
+            out.tracked = true;
+        else if (key == "track_length")
+            in >> out.trackLength;
         else if (key == "kneel")
             in >> out.kneel;
         else if (key == "work") {
@@ -1021,6 +1026,7 @@ bool applyNewSetCar(CarDesign& d)
     }
     d.physics.maxSteerDegrees = s.lock;
     d.physics.rearSteer = s.rearSteer;
+    d.physics.tracked = s.tracked;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.

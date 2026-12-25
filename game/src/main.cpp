@@ -11394,6 +11394,8 @@ int run(int argc, char** argv, bool timeTravel)
                     pose.engineTurn = c->engineTurn;
                     pose.driveTurn = c->driveTurn;
                     pose.wheelTurn = c->wheelTurn;
+                    pose.trackTurn = c->trackTurn;
+                    pose.trackRun = c->trackRun;
                     heavyPose = &carPose;
                 }
                 if (opt.oneOffOpen) {

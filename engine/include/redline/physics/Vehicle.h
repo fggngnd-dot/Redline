@@ -138,6 +138,11 @@ struct VehicleSettings {
     // A full trailer on a drawbar (the airport's power cart): it stands on its own two axles and its front axle
     // turns on a turntable, free like a castor: Vehicle::tow points it the way that axle is moving.
     bool dolly = false;
+    // On tracks (a tank, a tracked carrier): the four physics wheels are its first and last road wheels, none of
+    // them steers, and it turns by skid steering: the steering slows one track and drives the other, swinging the
+    // hull on its tracks (on the spot when stopped), its tracks sliding sideways over the ground as it does.
+    bool tracked = false;
+    float pivotDegreesPerSecond = 32.0f; // how fast it can turn on the spot (a tank's neutral or pivot turn)
     bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
     bool stabilityControl = true; // brakes a wheel to pull the car straight when it slides sideways (off with the handbrake)
     // Road-speed governor (m/s, 0 = none): fleet trucks are set at 105-115 km/h. The throttle fades
@@ -228,6 +233,7 @@ struct VehicleState {
     glm::quat rotation{1, 0, 0, 0};
     glm::vec3 velocity{0.0f};
     float forwardSpeed = 0.0f; // m/s along the car's nose (negative backing up)
+    float yawRate = 0.0f;      // rad/s about the body's up (+ swings the nose to the left)
     float rpm = 0.0f;
     int gear = 0;              // -1 reverse, 0 neutral, 1.. forward gears
     float throttle = 0.0f;     // what the engine is actually being asked for (0..1)

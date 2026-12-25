@@ -25,6 +25,8 @@ struct NewSetSpec {
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
+    bool tracked = false;              // on tracks: skid steered (VehicleSettings::tracked)
+    float trackLength = 0.0f;          // once round its loop of shoes (m)
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)

@@ -84,6 +84,8 @@ struct OneOffPose {
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
     // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
     const std::vector<float>* use = nullptr;
+    std::array<float, 2> trackTurn{};    // on tracks: each side's road wheels (left, right), wrapped
+    std::array<float, 2> trackRun{};     // and how far round its loop each side's shoes have run (0..1)
 };
 
 // Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]

@@ -5579,6 +5579,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
     out.scissorDoors = d.scissorDoors;
     out.kingpinInset = d.kingpinInset;
+    out.trackLength = d.trackLength;
     out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
     // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
     // (Where the cabin's back row is: CarModels' interior, the same test.)

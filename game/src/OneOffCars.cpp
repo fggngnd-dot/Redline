@@ -447,7 +447,13 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
     case PieceDriver::Use:
         return q.degrees * share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Spin:
-        return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
+    {
+        // A tank's sprocket, idler and rollers turn with their own track, faster the smaller they are (degrees =
+        // the road wheel's radius over theirs, in eighths; 1 for every other spinning piece).
+        const float turn = q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn
+                         : q.which == 3 ? pose.trackTurn[0] : q.which == 4 ? pose.trackTurn[1] : pose.engineTurn;
+        return std::fmod(turn * (q.which >= 3 && q.degrees != 0.0f ? q.degrees : 1.0f), 360.0f);
+    }
     case PieceDriver::Beam: {
         // A trailing arm: its pair of wheels risen d metres at its reach r turns it atan(d / r).
         const size_t a = size_t(q.which & 2);
@@ -495,6 +501,8 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     // A fork's slider (a trike's): up its stanchions as its wheel rises, the wheel's rise over the slide's own.
     case PieceDriver::Arm:
         return std::clamp(pose.travel[size_t(q.which & 3)] / std::max(q.slide * std::max(q.axis.y, 0.3f), 1e-3f), -0.6f, 1.2f);
+    // A track's shoe: round the loop with its track (its path's rows go once round, back to where it rests).
+    case PieceDriver::Spin: return q.which == 3 || q.which == 4 ? pose.trackRun[size_t(q.which - 3)] : 0.0f;
     default: return 0.0f;
     }
 }

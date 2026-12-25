@@ -229,6 +229,7 @@ struct CarDesign {
     // The front wheels steer about a kingpin this far inboard of the wheel's centre (an army truck's geared hubs set
     // the wheel ~20 cm out from its pin): drawn swinging round it, as the model's tie rods and arms expect.
     float kingpinInset = 0.0f;
+    float trackLength = 0.0f;   // on tracks: once round the loop of shoes (m), which the shoes run round
     float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
     bool duals = false;         // twin tyres on the driven/trailer axles
     // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
@@ -412,6 +413,7 @@ struct CarModelData {
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     float kingpinInset = 0.0f;           // CarDesign::kingpinInset
+    float trackLength = 0.0f;            // CarDesign::trackLength
     bool duals = false;
     float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
     glm::vec3 tankCentre{0.0f};

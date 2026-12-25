@@ -187,7 +187,7 @@ constexpr float kAirDensity = 1.225f; // kg/m³
 // on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
 float steerLimit(const VehicleSettings& s, bool front)
 {
-    if ((s.trailer && !(s.dolly && front)) || front == s.rearSteer)
+    if ((s.trailer && !(s.dolly && front)) || s.tracked || front == s.rearSteer)
         return 0.0f;
     return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
 }
@@ -424,6 +424,10 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // cornering grip under a little throttle.
         longFriction = std::max(longFriction, m_driveFriction[wheel]);
         float lateral = 1.0f;
+        // Tracks being steered slide sideways over the ground (the hull swings on them): their grip across
+        // eases as the steering goes on, about a third of it at full lock.
+        if (m_settings.tracked)
+            lateral = 1.0f - 0.65f * std::clamp(std::abs(m_steer), 0.0f, 1.0f);
         const bool abs = m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f;
         // Locked: turning much slower than the road goes by (not spinning faster: wheelspin is left to Jolt's curves).
         const float roadSpeed = std::abs(m_state.forwardSpeed);
@@ -1510,7 +1514,22 @@ void Vehicle::drive(const DriverInput& in, float dt)
                 ++down;
                 road += m_surface[size_t(i)].grip;
             }
-        if (m_settings.stabilityControl && handbrake == 0.0f && local.z > 8.0f && down >= 3 && !m_settings.trailer) {
+        if (m_settings.tracked && down >= 2) {
+            // Skid steering: the steering asks for a turn rate (a pivot turn on the spot, gentler with speed,
+            // backwards the other way as a tank's does), the tracks give it as a twist on the hull, as much as
+            // the ground lets them; the slowed track takes some of the speed.
+            const float w = toGlm(bi.GetAngularVelocity(m_body)).y;
+            const float pace = glm::radians(m_settings.pivotDegreesPerSecond) / (1.0f + std::abs(local.z) / 6.0f);
+            const float want = -m_steer * pace * (local.z < -0.5f ? -1.0f : 1.0f);
+            const float L = std::max(m_settings.wheelbase, 1.0f), W = std::max(m_settings.frontTrack, 1.0f);
+            const float izz = m_settings.mass * (L * L + W * W) / 12.0f;
+            const float most = 0.55f * m_settings.mass * 9.81f * std::max(road / float(down), 0.2f) * L * 0.25f;
+            const float twist = std::clamp(izz * 6.0f * (want - w), -most, most);
+            bi.AddTorque(m_body, toJolt(rot * glm::vec3(0.0f, twist, 0.0f)));
+            if (forward > 0.0f)
+                forward *= 1.0f - 0.25f * std::abs(m_steer);
+            m_state.stability = false;
+        } else if (m_settings.stabilityControl && handbrake == 0.0f && local.z > 8.0f && down >= 3 && !m_settings.trailer) {
             road /= float(down);
             // A tight turn at town speeds runs at a bigger angle without sliding: allow more there.
             const float allowed = glm::radians(3.5f + 8.0f * std::clamp((16.0f - local.z) / 8.0f, 0.0f, 1.0f));
@@ -1541,7 +1560,7 @@ void Vehicle::drive(const DriverInput& in, float dt)
     if (forward == 0.0f && brake == 0.0f && handbrake == 0.0f)
         engineBraking();
     // Nobody touching anything when almost stopped: hold the car (no creeping).
-    if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
+    if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f && !(m_settings.tracked && std::abs(m_steer) > 0.2f))
         brake = 0.3f;
     m_controller->SetDriverInput(forward, m_steer, brake, handbrake);
     if (launch) {
@@ -1602,6 +1621,7 @@ void Vehicle::afterPhysics()
     m_state.velocity = toGlm(bi.GetLinearVelocity(m_body));
     const glm::vec3 fwd = m_state.rotation * glm::vec3(0, 0, 1);
     m_state.forwardSpeed = glm::dot(m_state.velocity, fwd);
+    m_state.yawRate = glm::dot(toGlm(bi.GetAngularVelocity(m_body)), m_state.rotation * glm::vec3(0, 1, 0));
     m_state.rpm = m_controller->GetEngine().GetCurrentRPM();
     m_state.gear = m_controller->GetTransmission().GetCurrentGear();
     m_state.reversing = m_state.gear < 0;

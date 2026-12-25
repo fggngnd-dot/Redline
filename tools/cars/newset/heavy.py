@@ -32,8 +32,9 @@ from glb import Glb  # noqa: E402
 def physics_axles(r):
     """(front, back, tandem spread, lift axle or None): the axles the game's four physics wheels stand for."""
     ax = r["axles"]
-    if r.get("towed"):
-        return ax[0], ax[-1], 0.0, None  # (a tri-axle's outer two: the middle one is drawn on its own arm)
+    if r.get("towed") or r.get("tracked"):
+        # (a tri-axle's outer two: the middle one is drawn on its own arm; on tracks, the first and last road wheels)
+        return ax[0], ax[-1], 0.0, None
     front = next(a for a in ax if a["steering_lock_deg"] > 0)
     driven = [a for a in ax if a is not front and not a.get("liftable")]
     lift = next((a for a in ax if a.get("liftable")), None)
@@ -512,7 +513,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
         "travel": min(min(a["bump"] for a in r["axles"]), r["suspension_travel"]),
         "mass": r.get("mass_kg", 0), "load": r.get("load_mass_kg", 0), "towed": towed, "tandem": tandem,
         "hitch": r.get("hitch", 0), "single_axle": bool(r.get("single_axle")),
-        "kingpin": float(r.get("kingpin_inset", 0.0)),
+        "kingpin": float(r.get("kingpin_inset", 0.0)), "tracked": bool(r.get("tracked")),
         # (front only when nothing behind is driven: the Pathway 26's front drive, its back tandem rolling free)
         "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) and not front["driven"] or towed else
                  "front" if front["driven"] and not any(a["driven"] for a in r["axles"] if a is not front) else "all",
@@ -546,6 +547,8 @@ def write_heavy_parts(path, i):
         L.append("tandem %.5g" % i["tandem"])
     if i.get("kingpin"):
         L.append("kingpin %.5g" % i["kingpin"])
+    if i.get("tracked"):
+        L.append("tracked 1")
     for a in i["all_axles"]:
         # Every real axle, for the record (and the lift axle the game raises): name z track radius width twin spacing lock driven lift
         L.append("axle %s %.5g %.5g %.5g %.5g %d %.5g %.5g %d %d" % (a["name"], a["z"], a["track"], a["tyre_radius"], a["tyre_width"],
