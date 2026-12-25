@@ -22,7 +22,6 @@ namespace sandbox {
 
 using namespace redline::physics;
 
-namespace {
 // Testing (REDLINE_STREET_ONLY=1): a street of nobody but the sculpted people; responders keep their uniforms.
 int streetOnly(int look, uint64_t seed)
 {
@@ -31,7 +30,7 @@ int streetOnly(int look, uint64_t seed)
     return only && !who.empty() && look < kCivilianLooks ? who[size_t(seed % who.size())].look : look;
 }
 
-
+namespace {
 constexpr float kPi = 3.14159265f;
 constexpr int kMaxRagdolls = 10;
 
@@ -786,7 +785,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         if (life && !resident)
             continue;
         p.id = m_nextId++;
-        p.look = pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size())));
+        p.look = streetOnly(pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size()))), p.seed);
         if (resident) {
             p.look = walker.who.look;
             p.look = streetOnly(p.look, p.seed);
