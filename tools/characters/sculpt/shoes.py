@@ -1,7 +1,7 @@
 """Teo's trainers: a cupsole, a leather upper of overlapping panels, padded
 collar, tongue and real laces, sculpted as one distance field.
 
-    python shoes.py out.npz [grid mm]        (left shoe; the right is its mirror)
+    python shoes.py out.npz [grid mm [old.npz]]        (left shoe; the right is its mirror; with old.npz only the laces are made anew)
 """
 import sys
 
@@ -105,13 +105,12 @@ def laces(V, F):
         if k == 0: strand([on(-w, z, 0.2), on(-w * 0.5, z, 2.0), on(0, z, 2.6), on(w * 0.5, z, 2.0), on(w, z, 0.2)])
         else:
             for s, up in ((1, 2.2), (-1, 4.6)): strand([on(-s * half(rows[k - 1]), rows[k - 1], 0.2), on(-s * w * 0.4, z * 0.4 + rows[k - 1] * 0.6, up), on(s * w * 0.4, z * 0.7 + rows[k - 1] * 0.3, up), on(s * w, z, 0.2)])
-    z = 27; o, n = on(0, z, 6.5)                                                            # the bow
-    ball = lambda *q: (o + np.array(q, float), np.array([0, 1.0, 0.3]))                    # noqa: E731
-    strand([on(-17, 34, 0.5), ball(-7, -1, 4), ball(0, 0, 0), ball(7, 1, -2)]); strand([on(17, 34, 0.5), ball(7, 0, 4), ball(0, 2, 0), ball(-7, 1, -2)])
+    # the bow, pressed flat on the tongue: trousers lie over it, and one that stood up came through them
+    strand([on(-17, 34, 0.5), on(-7, 33, 3.5), on(0, 32, 3.5), on(6, 31, 2.5)]); strand([on(17, 34, 0.5), on(7, 33, 3.5), on(0, 32, 5), on(-6, 31, 2.5)])
     for s in (1, -1):
-        strand([ball(0, 1, 0), ball(s * 12, 4, 5), ball(s * 27, -2, 11), ball(s * 33, -9, 17), ball(s * 27, -8, 22), ball(s * 13, 1, 13), ball(0, 1, 2)])
-        strand([ball(0, 0, 1), ball(s * 9, 1, 13), ball(s * 17, -5, 27), ball(s * 27, -14, 36), ball(s * 33, -24, 38)])
-    strand([ball(-4.5, -2, 1), ball(-2, 4, 2), ball(2, 4, 2), ball(4.5, -2, 1)], 3.4)
+        strand([on(0, 32, 3), on(s * 9, 35, 3), on(s * 19, 41, 2), on(s * 24, 49, 1.5), on(s * 19, 54, 2), on(s * 9, 45, 3.5), on(0, 34, 3)])
+        strand([on(0, 33, 3), on(s * 5, 42, 4.5), on(s * 9, 53, 4.5), on(s * 14, 64, 3), on(s * 20, 71, 1.5)])
+    strand([on(-4.5, 32, 2), on(-2, 33, 4.5), on(2, 33, 4.5), on(4.5, 32, 2)], 3.0)
     n0, VV, FF = 0, [], []
     for v, f in out: VV.append(v); FF.append(f + n0); n0 += len(v)
     VV, FF = np.vstack(VV), np.vstack(FF)
@@ -120,6 +119,6 @@ def laces(V, F):
 
 
 if __name__ == "__main__":
-    h = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
-    V, F = build(h); LV, LF = laces(V, F); print("shoe", len(V), "vertices, laces", len(LV))
+    h = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0; old = np.load(sys.argv[3]) if len(sys.argv) > 3 else None      # a third name: that shoe, laced anew
+    V, F = build(h) if old is None else (old["shoe_v"], old["shoe_f"]); LV, LF = laces(V, F); print("shoe", len(V), "vertices, laces", len(LV))
     np.savez(sys.argv[1], shoe_v=V, shoe_f=F, lace_v=LV, lace_f=LF)
