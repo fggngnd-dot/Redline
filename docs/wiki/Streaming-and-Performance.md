@@ -32,6 +32,10 @@ The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two thi
   is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
   of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
   frame.
+- **Wheels cast a plain drum.** A car wheel's shadow comes from a 64-triangle drum of its size, not
+  the wheel itself (the far wheel alone is about 1,400 triangles, the near one 35,000): spokes, treads
+  and lettering never show in a shadow, and most of it falls under the car. This also holds for
+  OpenGL's single shadow map.
 
 ## Reflection probe
 
