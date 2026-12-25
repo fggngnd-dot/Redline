@@ -49,7 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
-    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength
+    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength, w: the first spare texture layer
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
     float4 gStorm;           // weather here: x storm severity, y towering cloud, z stratus deck, w lightning flash
@@ -79,7 +79,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w the first spare texture layer
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w water on the lens (lensDrops)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
@@ -89,6 +89,8 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     float4 gTwilight;        // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
+    float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
+    float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -116,7 +118,7 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
-// The spare layers (from layer gUpscale.w on: textures loaded while the game runs), in arrays of their own.
+// The spare layers (from layer gBounce.w on: textures loaded while the game runs), in arrays of their own.
 // Only a mesh's own texture can be one, so only the main surface lookup and the shadows' cut-outs ask.
 Texture2DArray tSpareAlbedo : register(t10);
 Texture2DArray tSpareNormal : register(t11);
@@ -1206,7 +1208,7 @@ void ShadowPS(ShadowVSOut i)
     if (i.cutout >= 0 && gIndoorInfo.y > 0.5) {
         float2 uv = i.uv * gLayers[i.cutout].uvScale;
         float shape;
-        [branch] if (i.cutout >= int(gUpscale.w)) shape = tSpareArm.Sample(sAniso, float3(uv, i.cutout - int(gUpscale.w))).r;
+        [branch] if (i.cutout >= int(gBounce.w)) shape = tSpareArm.Sample(sAniso, float3(uv, i.cutout - int(gBounce.w))).r;
         else shape = tArm.Sample(sAniso, float3(uv, i.cutout)).r;
         if (shape < 0.5) discard;
     }
@@ -2205,8 +2207,8 @@ LitOut LitPS(LitVSOut i)
         float2 tuv = i.uv * lp.uvScale;
         float3 a, arm; // a: BC1 sRGB, already linear here
         float2 nxy;
-        [branch] if (i.layer >= int(gUpscale.w)) {
-            float3 tc = float3(tuv, i.layer - int(gUpscale.w));
+        [branch] if (i.layer >= int(gBounce.w)) {
+            float3 tc = float3(tuv, i.layer - int(gBounce.w));
             a = tSpareAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
             nxy = tSpareNormal.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
             arm = tSpareArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
@@ -2256,8 +2258,8 @@ LitOut LitPS(LitVSOut i)
                 // A lash or brow hair is narrower than a pixel up close: thicken each
                 // strand with its own blurred coverage (a mip up), so
                 // the row reads as hairs in a soft band rather than scattered dots.
-                float soft = i.layer >= int(gUpscale.w)
-                                 ? tSpareArm.SampleBias(sAniso, float3(tuv, i.layer - int(gUpscale.w)), gUpscale.x + 1.0).r
+                float soft = i.layer >= int(gBounce.w)
+                                 ? tSpareArm.SampleBias(sAniso, float3(tuv, i.layer - int(gBounce.w)), gUpscale.x + 1.0).r
                                  : tArm.SampleBias(sAniso, float3(tuv, i.layer), gUpscale.x + 1.0).r;
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
@@ -4511,6 +4513,35 @@ float localBase(float2 uv, float here, float blend)
     return sum / max(wsum, 1e-5);
 }
 
+// Water on the lens or windscreen (clouds C4; ScreenEffects::lensWater): beads of water that
+// cling and, the faster you go (lensStreak), run back across the glass in streaks. Each drop is
+// a tiny lens: the picture through it upside down and pulled in, with a darker rim.
+float lensHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float2 lensDrops(float2 uv, float aspect, float t, float water, float streak, float upY, out float rim)
+{
+    rim = 0.0;
+    float2 offs = float2(0.0, 0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float size = layer == 0 ? 0.05 : 0.024;
+        float stretch = 1.0 + streak * 3.0;
+        float2 p = float2(uv.x * aspect, uv.y * upY) / size;
+        p.y = p.y / stretch - t * streak * (layer == 0 ? 2.5 : 4.0); // run "up" the screen: back over the glass
+        float2 cell = floor(p), f = frac(p) - 0.5;
+        float h = lensHash(cell + float(layer) * 17.0);
+        if (h > water * (layer == 0 ? 0.32 : 0.45)) continue;
+        float2 c = (float2(lensHash(cell + 3.1), lensHash(cell + 7.7)) - 0.5) * 0.45;
+        float r = lerp(0.12, 0.28, lensHash(cell + 11.3));
+        float2 d = f - c;
+        float dist = length(d) / r;
+        if (dist < 1.0) {
+            float bulge = sqrt(1.0 - dist * dist);
+            offs += -d * size * 2.2 * bulge * float2(1.0 / aspect, stretch * upY);
+            rim = max(rim, smoothstep(0.8, 1.0, dist) * (0.6 + 0.4 * d.y / max(length(d), 1e-4) * sign(upY))); // darker on one side: lit from above
+        }
+    }
+    return offs;
+}
+
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
@@ -4577,6 +4608,15 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
             if (gCamera.w > 0.0)
                 c += lensDirtAndGhosts(i.uv, bloom);
         }
+    }
+    // Water on the lens (gUpscale.w: water 0..1, plus 2 x streak 0..63 packed above it; see lensDrops).
+    if (gUpscale.w > 0.0) {
+        float streakCode = floor(gUpscale.w * 0.5);
+        float water = gUpscale.w - streakCode * 2.0;
+        float rim;
+        float2 o = lensDrops(i.uv, gInvScreenSize.y / gInvScreenSize.x, t, water, streakCode / 63.0, -1.0, rim);
+        if (any(o != 0.0) || rim > 0.0)
+            c = sceneAt(i.uv + o) * (1.0 - 0.22 * rim) + 0.015 * (1.0 - rim);
     }
     // Local exposure (Renderer::localExposure): gMeshRot2.y highlight contrast
     // (0 = off), .z shadow contrast, .w middle grey (log2) without auto
