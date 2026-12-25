@@ -11,6 +11,7 @@
 #include "wildlife/Wildlife.h"
 
 #include <array>
+#include <iosfwd>
 #include <cstdint>
 #include <deque>
 #include <glm/vec3.hpp>
@@ -85,6 +86,7 @@ public:
     void setCash(int dollars) { m_cash = dollars; } // one wallet: the game keeps this in step with PlaceSystem's
     bool licence() const { return m_licence; }
     void giveLicence() { m_licence = true; }
+    void takeLicence() { m_licence = false; } // (a load from a save made before it was bought)
     const std::vector<Pelt>& pelts() const { return m_pelts; }
 
     // Health (animals bite).
@@ -131,6 +133,12 @@ public:
     bool senseOn() const { return m_sense; }
 
     void say(const std::string& text, bool important = false);
+
+    // Save lines (save/GameSave.cpp "hunting" section): pelts carried, kills
+    // by species, legendary animals taken and known. "hunt ..." lines.
+    void save(std::ostream& out) const;
+    bool loadLine(const std::string& line);
+    void clearProgress(); // a new game's hunter (the licence is the player section's)
 
 private:
     float m_calendarDay = -1.0f; // setCalendarDay

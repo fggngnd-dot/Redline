@@ -3229,13 +3229,13 @@ LitOut LitPS(LitVSOut i)
         float heat = saturate(drawParams.y);
         // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
         float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
         float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
@@ -3246,11 +3246,17 @@ LitOut LitPS(LitVSOut i)
             float3 sq = P * 0.9 - float3(0.15, 0.55, 0.1) * gTime;
             float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
             float body = nv * nv * (3.0 - 2.0 * nv);
-            float dens = saturate(body * (0.6 + 1.0 * billow) - 0.12);
+            float dens = saturate(body * (0.45 + 1.4 * billow) - 0.1);
             paneAlpha = saturate(drawParams.x) * dens;
             float up = N.y * 0.5 + 0.5;
-            color *= lerp(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
-            color += float3(1.0, 0.38, 0.09) * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+            // Lit as soot, not as a surface: see GLShaders.inl.
+            float3 smokeLit = indoors ? roomLight * 1.4
+                                      : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(dot(N, L), 0.0)) * (0.55 + 0.45 * up)
+                                        + gSkyZenith * gAmbientIntensity * 0.6 * (0.45 + 0.55 * up);
+            color = albedo * smokeLit * (1.35 - 0.75 * billow * body); // the thick knots darker, thin edges catch the light
+            ambientPart = float3(0.0, 0.0, 0.0);
+            reflectWeight = 0.0;
+            color += float3(1.0, 0.38, 0.09) * 0.3 * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
@@ -3319,7 +3325,8 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
     if (dist > 90.0 || gBounce.x <= 0.0)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
-    float3 albedo = ambientRaw / max(hemi, 1e-4);
+    // (Indoors the ambient is the room's light, not the sky's: see the OpenGL copy.)
+    float3 albedo = min(ambientRaw / max(hemi, (1e-4).xxx), float3(1.0, 1.0, 1.0));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
@@ -3354,7 +3361,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             }
         }
     }
-    return albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    float3 bounce = albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    // A bad value (a leaf card with no normal, say) must not reach the frame (see the OpenGL copy).
+    return (any(isnan(bounce)) || any(isinf(bounce))) ? float3(0.0, 0.0, 0.0) : min(bounce, (cap * 2.0).xxx);
 }
 
 // Contact shadows (look step 7): a short march toward the sun in screen
@@ -3425,7 +3434,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
-        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
+        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)

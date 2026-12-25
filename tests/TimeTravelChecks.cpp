@@ -32,6 +32,8 @@
 #include "timetravel/TimeCarEgg.h"
 #include "timetravel/TimeTravelGame.h"
 
+#include <redline/Textures.h>
+
 #include <vector>
 #include <array>
 #include <algorithm>
@@ -904,6 +906,9 @@ void model()
     check(std::abs(d.length - s.length) < 0.01f && std::abs(d.width - s.width) < 0.01f && std::abs(d.roofHeight - s.height) < 0.01f, "the same size there");
     check(std::abs(d.wheelbase - (s.frontAxleZ - s.rearAxleZ)) < 0.01f, "the same wheelbase", d.wheelbase);
     const CarModelData m = buildCarModel(d);
+    // (vvslov's rebuilt Hourglass opens its hood; the first AEON, drawn where the Hourglass's pack isn't here, has none.)
+    check((s.hood.degrees > 30.0f || !redline::fileExists(redline::assetPath("vehicles/aeon/aeon.json"))) && s.hatch.degrees > 30.0f && s.doorLeft.degrees > 30.0f,
+          "its doors, hood and reactor lid open", s.hood.degrees);
     check(m.body.indices.size() > 300000, "its own body", double(m.body.indices.size() / 3));
     float lowest = 1e9f, flattest = 1.0f, out = 0.0f;
     const float height = HoverDrive::kHoverHeight;
@@ -1143,7 +1148,8 @@ void carChecks()
         worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
         std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
         const bool truck = d.bed;
-        bool inside = m.seats.size() == (truck ? 2u : 4u);
+        // (A bench seat in the back sits three: vvslov's handed-over 1950s cars have five seats.)
+        bool inside = truck ? m.seats.size() == 2u : m.seats.size() == 4u || (d.piecePack && m.seats.size() == 5u);
         for (const glm::vec3& s : m.seats)
             inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
         seated += inside;
@@ -1161,7 +1167,7 @@ void carChecks()
           "today's in today's town, and today's where there is no old one yet");
     int beacons = 0, onDuty = 0, sirens = 0;
     for (const CarDesign& d : list) {
-        if (d.duty == Livery::None)
+        if (d.duty == Livery::None || d.madeFrom == 0) // (today's handed-over police SUV is on duty too, with its own lamps)
             continue;
         ++onDuty;
         const CarModelData m = buildCarModel(d);

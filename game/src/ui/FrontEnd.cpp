@@ -5,6 +5,7 @@
 #include "World.h"
 
 #include <redline/Acoustics.h>
+#include <redline/Image.h>
 #include <redline/Log.h>
 #include <redline/Textures.h>
 
@@ -160,12 +161,16 @@ void FrontEnd::openSaves(bool saving)
     m_jobsList = false;
     m_savesReturn = m_screen == Screen::Confirm ? m_confirmReturn : m_screen;
     m_saveEntries.clear();
+    m_saveDelete.clear();
+    m_savePictures.clear();
+    m_pictureShown.clear(); // (the phone may have used the picture image since; a save may have a new one)
+    m_hasPicture = false;
     const std::vector<SaveSlotView> slots = m_hooks.slots();
     for (size_t i = 0; i < slots.size(); ++i) {
         const SaveSlotView& v = slots[i];
         const int slot = int(i);
-        if (saving && slot == 0)
-            continue; // the autosave is the game's own
+        if (saving && v.readOnly)
+            continue; // the autosaves and the quicksave are the game's own
         Entry e{v.title, v.exists ? v.detail : "EMPTY", saving || v.exists, {}};
         if (saving) {
             e.action = [this, slot, exists = v.exists, title = v.title] {
@@ -196,6 +201,23 @@ void FrontEnd::openSaves(bool saving)
             };
         }
         m_saveEntries.push_back(std::move(e));
+        std::function<void()> del;
+        if (v.exists && m_hooks.deleteSave)
+            del = [this, slot, title = v.title] {
+                const size_t row = m_saveSel;
+                confirm("DELETE " + title + "?", "It's gone for good, backup and all.", [this, slot, row] {
+                    const Screen back = m_savesReturn;
+                    const bool ok = m_hooks.deleteSave(slot);
+                    toast(ok ? "SAVE DELETED" : "COULDN'T DELETE THAT SAVE");
+                    say(ok ? "Save deleted." : "Couldn't delete that save.", true);
+                    openSaves(m_saving);
+                    m_savesReturn = back;
+                    if (row < m_saveEntries.size() && m_saveEntries[row].enabled)
+                        m_saveSel = row;
+                });
+            };
+        m_saveDelete.push_back(std::move(del));
+        m_savePictures.push_back(v.exists ? v.picture : std::string());
     }
     m_saveSel = 0;
     for (size_t i = 0; i < m_saveEntries.size(); ++i)
@@ -992,6 +1014,12 @@ void FrontEnd::update(float dt)
         break;
     case Screen::Saves:
         updateMenu(in, m_saveEntries, m_saveSel);
+        if (!m_jobsList && m_screen == Screen::Saves && m_saveSel < m_saveDelete.size() && m_saveDelete[m_saveSel] &&
+            (m_window.rawPressed(in::key(Key::Delete)) || m_window.rawPressed(in::pad(in::PadX)))) {
+            m_sound.play(UiSound::Confirm);
+            m_saveDelete[m_saveSel]();
+            break;
+        }
         if (in.back && m_screen == Screen::Saves) {
             m_sound.play(UiSound::Back);
             go(m_savesReturn);
@@ -1669,6 +1697,24 @@ void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
         drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", m_pauseGame ? "Back" : "Resume"}, {"~", "Dev menu (in game)"}});
 }
 
+void FrontEnd::uploadSavePicture(redline::Renderer& renderer)
+{
+    // One picture at a time in the overlay's picture image (the phone's photos
+    // use it too: it rebuilds its own when it next shows them).
+    const std::string want = !m_jobsList && m_saveSel < m_savePictures.size() ? m_savePictures[m_saveSel] : std::string();
+    if (want.empty() || want == m_pictureShown)
+        return;
+    m_pictureShown = want;
+    const redline::image::Rgba pic = redline::image::read(want);
+    m_hasPicture = !pic.empty();
+    if (!m_hasPicture)
+        return;
+    const redline::image::Rgba fitted = redline::image::fit(pic, 512, 288);
+    renderer.setOverlayPictures(fitted.width, fitted.height, fitted.pixels);
+    if (m_hooks.picturesTaken)
+        m_hooks.picturesTaken();
+}
+
 void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
 {
     c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.8f : 0.5f));
@@ -1677,15 +1723,55 @@ void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
     c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
     c.setFont(textFont());
     c.shadowedText(m_jobsList ? "Gig apps on Teo's phone. Pick one and the job starts right away."
-                   : m_saving ? "Pick a slot. The autosave keeps itself up to date after missions and when you sleep."
+                   : m_saving ? "Pick a slot. The autosaves keep themselves up to date; F11 quicksaves anywhere you can save."
                             : "Pick a save to carry on from.",
                    {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
-    drawMenu(c, size, s, m_saveEntries, m_saveSel, {150.0f * s, 400.0f * s}, 44.0f * s);
-    pointerMenu(m_saveEntries, m_saveSel, 400.0f * s, 44.0f * s, s);
+    // Autosaves, quicksave and twelve slots don't fit on one screen: show a
+    // window of rows that follows the selection.
+    const float rowH = 44.0f * s * 1.38f;
+    const size_t fits = size_t(std::max(3.0f, std::floor((size.y - 400.0f * s - 140.0f * s) / rowH) + 1.0f));
+    const size_t count = m_saveEntries.size();
+    if (count <= fits) {
+        m_saveFirst = 0;
+    } else {
+        if (m_saveSel < m_saveFirst)
+            m_saveFirst = m_saveSel;
+        if (m_saveSel >= m_saveFirst + fits)
+            m_saveFirst = m_saveSel + 1 - fits;
+        m_saveFirst = std::min(m_saveFirst, count - fits);
+    }
+    const size_t shown = std::min(fits, count - std::min(m_saveFirst, count));
+    std::vector<Entry> window(m_saveEntries.begin() + long(m_saveFirst), m_saveEntries.begin() + long(m_saveFirst + shown));
+    size_t sel = m_saveSel - std::min(m_saveSel, m_saveFirst);
+    drawMenu(c, size, s, window, sel, {150.0f * s, 400.0f * s}, 44.0f * s);
+    if (pointerMenu(window, sel, 400.0f * s, 44.0f * s, s))
+        return; // a row was clicked: its action may have rebuilt the list
+    m_saveSel = m_saveFirst + std::min(sel, shown ? shown - 1 : 0);
+    c.setFont(textFont());
+    if (m_saveFirst > 0)
+        c.shadowedText("MORE ABOVE", {150.0f * s, 400.0f * s - rowH * 0.95f}, 17.0f * s, theme::text(0.55f));
+    if (m_saveFirst + shown < count)
+        c.shadowedText(std::to_string(count - m_saveFirst - shown) + " MORE BELOW", {150.0f * s, 400.0f * s + rowH * float(shown) - 6.0f * s},
+                       17.0f * s, theme::text(0.55f));
+    // The selected save's picture: the moment it was saved.
+    if (!m_jobsList && m_hasPicture && m_saveSel < m_savePictures.size() && m_savePictures[m_saveSel] == m_pictureShown) {
+        const float w = std::min(size.x * 0.36f, 760.0f * s), h = w * 9.0f / 16.0f;
+        const glm::vec2 at(size.x - 110.0f * s - w, 330.0f * s);
+        c.rect(at - glm::vec2(4.0f * s), glm::vec2(w, h) + glm::vec2(8.0f * s), Rgba::black(0.55f));
+        c.picture(at, {w, h}, {0.0f, 0.0f}, {1.0f, 1.0f});
+        c.rect({at.x, at.y + h + 4.0f * s}, {w, 5.0f * s}, theme::red());
+        c.setFont(theme::kTitleFont);
+        c.shadowedText(m_saveEntries[m_saveSel].label, {at.x, at.y + h + 56.0f * s}, 44.0f * s, theme::text());
+        c.setFont(textFont());
+        c.shadowedText(m_saveEntries[m_saveSel].tag, {at.x, at.y + h + 88.0f * s}, 19.0f * s, theme::text(0.8f));
+    }
+    const bool canDelete = !m_jobsList && m_saveSel < m_saveDelete.size() && m_saveDelete[m_saveSel];
     if (m_in.usingPad)
-        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}});
+        drawFooter(c, size, s, canDelete ? std::vector<std::pair<std::string, std::string>>{{"A", "Select"}, {"X", "Delete"}, {"B", "Back"}}
+                                         : std::vector<std::pair<std::string, std::string>>{{"A", "Select"}, {"B", "Back"}});
     else
-        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Back"}});
+        drawFooter(c, size, s, canDelete ? std::vector<std::pair<std::string, std::string>>{{"ENTER", "Select"}, {"DEL", "Delete"}, {"ESC", "Back"}}
+                                         : std::vector<std::pair<std::string, std::string>>{{"ENTER", "Select"}, {"ESC", "Back"}});
 }
 
 void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn)
@@ -1778,6 +1864,7 @@ void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn
         if (!m_inGame) {
             drawBackdropShade(c, size, s);
         }
+        uploadSavePicture(renderer);
         drawSaves(c, size, s);
         break;
     case Screen::Playing: break;

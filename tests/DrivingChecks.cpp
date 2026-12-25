@@ -145,6 +145,8 @@ struct Run {
 
 int main()
 {
+    // The catalogue the game drives: with the time car and the period cars it brings (main.cpp adds them at start).
+    sandbox::addTimeCarToCatalogue();
     // REDLINE_CAR=text: only the models whose name contains it.
     const char* only = std::getenv("REDLINE_CAR");
     // The cars as the game has them: built-in values, their tyres, then the handling file.
@@ -152,7 +154,21 @@ int main()
     for (const sandbox::CarDesign& d : sandbox::carCatalogue())
         models.push_back(sandbox::buildCarModel(d));
     sandbox::fitBuiltInTyres(models);
-    const std::vector<sandbox::CarModelData> builtIn = models;
+    // (The driving values only: each car's meshes stay with `models`. Whole copies of 165 cars' packs, three of them
+    // in the handling checks below, ran a 15 GB machine out of memory.)
+    const auto drivingOnly = [](const std::vector<sandbox::CarModelData>& from) {
+        std::vector<sandbox::CarModelData> to;
+        to.reserve(from.size());
+        for (const sandbox::CarModelData& m : from) {
+            to.push_back(m);
+            sandbox::CarModelData& c = to.back();
+            for (redline::MeshData* mesh : {&c.body, &c.bodyFar, &c.bodyMid, &c.glass, &c.wheel, &c.wheelFar, &c.caliper, &c.wheelRear,
+                                            &c.wheelRearFar, &c.caliperRear, &c.wheelRim, &c.wheelRimFar, &c.tyreFlat, &c.tyreFlatFar})
+                *mesh = redline::MeshData{};
+        }
+        return to;
+    };
+    const std::vector<sandbox::CarModelData> builtIn = drivingOnly(models);
     std::string handlingText;
     if (const std::string path = sandbox::handlingPath(); !path.empty()) {
         std::ifstream f(path, std::ios::binary);
@@ -194,7 +210,10 @@ int main()
             const float shy = d.powersport ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
             check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
                   double(b.max.x));
-            check(b.max.y < d.roofHeight + 0.1f + kitHeight && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
+            // (A car of the past carries its aerial: a whip on the fender, a service car's radio whip up to a metre over
+            // the roof.)
+            const float aerial = d.duty != sandbox::Livery::None ? 1.0f : d.madeFrom > 0 ? 0.3f : 0.0f;
+            check(b.max.y < d.roofHeight + 0.1f + kitHeight + aerial && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
             check((!m.glass.empty() || d.openCockpit) && m.bodyFar.indices.size() / 3 < 12000 && m.bodyMid.indices.size() < m.body.indices.size(),
                   (name + ": glass, a lighter mid body and a far body under 12k triangles").c_str(), double(m.bodyFar.indices.size() / 3));
             bool seated = true;
@@ -267,7 +286,9 @@ int main()
         // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
         // (A period racer among the supercars, the 1970 flat-12 endurance car, is as quick as its real one: it's
         // judged as a supercar, not by its day.)
-        const bool vintage = d.year > 0 && d.year < 1975 && !(d.exotic && d.year > 1960);
+        // (The time travel town's period cars give their day as the years they were sold in.)
+        const int dayOf = d.year > 0 ? d.year : d.madeFrom;
+        const bool vintage = dayOf > 0 && dayOf < 1975 && !(d.exotic && dayOf > 1960);
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;

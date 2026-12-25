@@ -6,6 +6,7 @@
 #include "World.h"
 #include "bikes/Bikes.h"
 #include "showroom/VehicleShowroom.h"
+#include "water/Boats.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,14 +35,26 @@ int main()
         if (!d.hidden && d.slug != "reserved")
             ++cars;
     const size_t bikes = bikes::bikeCatalogue().size();
-    check(lay.slots.size() == cars + bikes, "a place for every vehicle (catalogue + bikes)", double(lay.slots.size()));
+    const size_t boats = water::boatCatalogue().size();
+    check(lay.slots.size() == cars + bikes + boats, "a place for every vehicle (catalogue + bikes + boats)", double(lay.slots.size()));
     // Footprints (x across, z along: every place faces down the hall) apart, and inside the walls.
     struct Box { float x0, x1, z0, z1; };
     std::vector<Box> boxes;
     bool inside = true;
     for (const showroom::ShowroomSlot& s : lay.slots) {
         float len, wid;
-        if (s.bike) {
+        float cx = 0.0f, cz = 0.0f; // the footprint's middle, from the slot's origin
+        if (s.boat) {
+            const showroom::ShowroomLayout::BoatSize& b = lay.boatSizes[size_t(s.model)];
+            len = b.length;
+            wid = b.width;
+            cx = -b.centre.x;
+            cz = -b.centre.y;
+            // Up on the cradle: the keel on its top, the whole boat under the roof.
+            // Its keel on its cradle, nothing of it through the floor, and the whole boat under the roof.
+            inside = inside && std::abs(s.position.y + std::min(b.keelAt[0], b.keelAt[1]) - showroom::VehicleShowroom::kCradle) < 0.01f &&
+                     s.position.y + b.keel > 0.05f && s.position.y + b.top < lay.size.y - 1.0f;
+        } else if (s.bike) {
             const bikes::BikeDesign& d = bikes::bikeCatalogue()[size_t(s.model)];
             len = d.wheelbase + d.frontRadius + d.rearRadius;
             wid = d.barWidth;
@@ -49,7 +62,8 @@ int main()
             len = cat[size_t(s.model)].length;
             wid = cat[size_t(s.model)].width;
         }
-        const Box b{s.position.x - wid * 0.5f, s.position.x + wid * 0.5f, s.position.z - len * 0.5f, s.position.z + len * 0.5f};
+        const float mx = s.position.x + cx, mz = s.position.z + cz;
+        const Box b{mx - wid * 0.5f, mx + wid * 0.5f, mz - len * 0.5f, mz + len * 0.5f};
         inside = inside && b.x0 > 1.0f && b.z0 > 1.0f && b.x1 < lay.size.x - 1.0f && b.z1 < lay.size.z - 1.0f;
         boxes.push_back(b);
     }
@@ -61,6 +75,8 @@ int main()
     check(overlaps == 0, "no two vehicles' places overlap (with half a metre to spare between)", overlaps);
     check(inside, "every place is inside the walls, a metre clear", 0.0);
     std::printf("hall %.0f x %.0f x %.0f m, %zu rows\n", double(lay.size.x), double(lay.size.y), double(lay.size.z), lay.rows.size());
+    for (const showroom::ShowroomRow& r : lay.rows)
+        std::printf("  %-28s %2zu  x %5.1f..%5.1f  z %5.1f..%5.1f\n", r.name.c_str(), r.count, double(r.x0), double(r.x1), double(r.z0), double(r.z1));
 
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
@@ -84,7 +100,7 @@ int main()
             continue;
         float best = 1e9f;
         for (const showroom::ShowroomSlot& s : lay.slots)
-            if (!s.bike)
+            if (!s.bike && !s.boat)
                 best = std::min(best, glm::length(glm::vec2(c->current.position.x - room.origin().x - s.position.x,
                                                             c->current.position.z - room.origin().z - s.position.z)));
         worst = std::max(worst, best);
@@ -95,6 +111,7 @@ int main()
     check(room.contains(sim.player().focus()), "the player is still in the hall (standing on its floor)", double(sim.player().feet().y - room.origin().y));
     const int again = room.reset(sim);
     check(again == n, "put back: the same vehicles again", again);
+    check(room.boatsOnShow().size() == boats, "every boat on show on its cradle", double(room.boatsOnShow().size()));
     room.close(sim);
     check(sim.cars().cars().size() <= carsBefore + 1, "closed: its cars are gone", double(sim.cars().cars().size()));
     std::printf(failures ? "ShowroomChecks: %d FAILED\n" : "ShowroomChecks: all passed\n", failures);

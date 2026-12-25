@@ -295,6 +295,22 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     }
 }
 
+// The point share s (0..1) of the way along a track, by distance (a sliding door's: out, then back).
+static glm::vec3 pathAt(const std::vector<glm::vec3>& path, float s)
+{
+    float total = 0.0f;
+    for (size_t i = 1; i < path.size(); ++i)
+        total += glm::length(path[i] - path[i - 1]);
+    float left = std::clamp(s, 0.0f, 1.0f) * total;
+    for (size_t i = 1; i < path.size(); ++i) {
+        const float len = glm::length(path[i] - path[i - 1]);
+        if (left <= len && len > 1e-6f)
+            return glm::mix(path[i - 1], path[i], left / len);
+        left -= len;
+    }
+    return path.back();
+}
+
 void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<glm::mat3>& partTurn, std::vector<glm::vec3>& partShift)
 {
     const size_t n = data.parts.size();
@@ -367,7 +383,8 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
             turn = glm::mat3_cast(glm::angleAxis(roll, q.axis));
         } else if (q.slide > 0.0f && q.driver != PieceDriver::Fixed) {
             // A piece that slides instead of turning: a drag link with the steering, landing legs, ram stages.
-            shift = q.axis * (q.slide * slideShare(data, q, pose));
+            const float s = slideShare(data, q, pose);
+            shift = q.path.size() >= 2 ? pathAt(q.path, s) : q.axis * (q.slide * s);
         } else if (std::abs(deg) > 1e-4f) {
             turn = glm::mat3_cast(glm::angleAxis(glm::radians(deg), q.axis));
             // A door that swings up eases out sideways off the body over the first 18% of its travel.

@@ -152,6 +152,9 @@ struct PiecePart {
     glm::vec3 stretchDir{0.0f}, stretchCentre{0.0f}; // (the point it stretches from, car frame at rest)
     std::vector<glm::vec2> stretch;
     float ease = 0.0f;            // a door that swings up: how far it first moves out sideways (+x, metres), over the first 18%
+    // A sliding piece's track (car frame offsets from where it sits shut, the first 0): a sliding door steps out
+    // before it runs back along the body. It follows the track by distance; empty = straight along the axis.
+    std::vector<glm::vec3> path;
     // A piece moved by a track instead (a roll-up door's slats, a sliding door's pop-out then slide, a ram that
     // follows what it lifts): rows in equal steps of its control from shut to open, each a move (x, y, z metres,
     // car frame) and a turn about +x through the pivot (degrees). The city service set's files give them.
@@ -228,9 +231,16 @@ struct CarDesign {
     // A supercar or hypercar (vvslov's supercars: NewSetCars.h addSupercars): rare in traffic, and only seen
     // driving through the wealthy districts (The Mile, The Ring, Gold Shore, Linden Park, Beverly Chills).
     bool exotic = false;
+    // How hard the crumple zones are to fold (CarModelData::crumpleStrength); 0 = by body style. A very light car
+    // (a kei car, a hot rod) folds as far as a normal one only with softer zones: it brings less energy into the wall.
+    float crumple = 0.0f;
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;
+    // Its light copy is read when one is about to appear, like a supercar's (CarPacks.h): the later handed-over
+    // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
+    // memory at start, for cars that are each only a small share of traffic.
+    bool lazyLight = false;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
