@@ -1,0 +1,173 @@
+{
+  "name": "street",
+  "about": "Shy Town's street wardrobe: the garments the city's people wear (refitted to each body and dyed per person). Built on an average body; no skin of its own (build_character.py --shape-only).",
+  "targets": {
+    "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0,
+    "macrodetails/caucasian-male-young": 0.34,
+    "macrodetails/african-male-young": 0.33,
+    "macrodetails/asian-male-young": 0.33
+  },
+  "wardrobe": [
+    {
+      "name": "jeans",
+      "kind": "jeans",
+      "colour": [
+        0.2,
+        0.27,
+        0.42
+      ],
+      "ease": 0.004,
+      "leg_ease": 0.022,
+      "mass": 0.45,
+      "stiff": 40,
+      "bend": 4.0,
+      "thick": 0.0022,
+      "atlas": "bottom",
+      "over": []
+    },
+    {
+      "name": "chinos",
+      "kind": "jeans",
+      "colour": [
+        0.78,
+        0.76,
+        0.72
+      ],
+      "ease": 0.004,
+      "leg_ease": 0.018,
+      "mass": 0.45,
+      "stiff": 40,
+      "bend": 4.0,
+      "thick": 0.0022,
+      "atlas": "bottom",
+      "fabric": "twill",
+      "over": []
+    },
+    {
+      "name": "shorts",
+      "kind": "jeans",
+      "colour": [
+        0.78,
+        0.76,
+        0.72
+      ],
+      "ease": 0.004,
+      "leg_ease": 0.016,
+      "mass": 0.45,
+      "stiff": 40,
+      "bend": 4.0,
+      "thick": 0.0022,
+      "atlas": "bottom",
+      "fabric": "twill",
+      "hem_at": "knee",
+      "over": []
+    },
+    {
+      "name": "tee",
+      "kind": "tee",
+      "colour": [
+        0.86,
+        0.86,
+        0.84
+      ],
+      "ease": 0.007,
+      "sleeve": 0.45,
+      "drop": 0.07,
+      "mass": 0.15,
+      "stiff": 15,
+      "bend": 0.3,
+      "thick": 0.0012,
+      "atlas": "top",
+      "over": []
+    },
+    {
+      "name": "longsleeve",
+      "kind": "tee",
+      "colour": [
+        0.84,
+        0.84,
+        0.82
+      ],
+      "ease": 0.007,
+      "sleeve": 0.97,
+      "drop": 0.07,
+      "mass": 0.15,
+      "stiff": 15,
+      "bend": 0.3,
+      "thick": 0.0012,
+      "atlas": "top",
+      "over": []
+    },
+    {
+      "name": "shirt",
+      "kind": "tee",
+      "colour": [
+        0.86,
+        0.86,
+        0.86
+      ],
+      "ease": 0.01,
+      "sleeve": 0.97,
+      "drop": 0.12,
+      "mass": 0.15,
+      "stiff": 15,
+      "bend": 0.3,
+      "thick": 0.0012,
+      "atlas": "top",
+      "fabric": "poplin",
+      "over": []
+    },
+    {
+      "name": "sweatshirt",
+      "kind": "bomber",
+      "colour": [
+        0.8,
+        0.8,
+        0.79
+      ],
+      "ease": 0.012,
+      "opening": 0.0,
+      "mass": 0.4,
+      "stiff": 25,
+      "bend": 3.0,
+      "thick": 0.003,
+      "atlas": "top",
+      "fabric": "fleece",
+      "collar": 0.016,
+      "over": []
+    },
+    {
+      "name": "bomber",
+      "kind": "bomber",
+      "colour": [
+        0.13,
+        0.13,
+        0.14
+      ],
+      "ease": 0.016,
+      "opening": 0.07,
+      "mass": 0.6,
+      "stiff": 60,
+      "bend": 12.0,
+      "thick": 0.0035,
+      "atlas": "top",
+      "over": [
+        "tee"
+      ]
+    },
+    {
+      "name": "trainers",
+      "kind": "trainers",
+      "colour": [
+        0.92,
+        0.92,
+        0.9
+      ],
+      "ease": 0.014,
+      "subdivide": 0,
+      "thick": 0.0015,
+      "atlas": "bottom",
+      "over": []
+    }
+  ]
+}

@@ -22,6 +22,8 @@
 #include "WorldMeshes.h"
 #include "map/MapFog.h"
 #include "map/MapUi.h"
+#include "save/Completion.h"
+#include "save/Stats.h"
 
 #include <algorithm>
 #include <cmath>
@@ -333,8 +335,20 @@ int main()
         out.clear();
         ui.draw(out, screen, live, false);
         check(ui.tab() == 1 && (!font || !out.empty()), "Tab opens the BRIEF page and it draws (vertices)", double(out.size()));
+        // PROGRESS: the 100% checklist and the stats (empty sources: the page still draws its stats).
+        sandbox::save::refreshCompletion({});
+        sandbox::save::stats().add("general.saves");
         ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
-        check(ui.tab() == 0, "Tab again: back to the map", double(ui.tab()));
+        out.clear();
+        ui.draw(out, screen, live, false);
+        check(ui.tab() == 2 && (!font || !out.empty()), "Tab again opens PROGRESS and it draws (vertices)", double(out.size()));
+        MapInput none;
+        ui.update(world, live, nullptr, none, screen, 1.0f / 60.0f);
+        out.clear();
+        ui.draw(out, screen, live, false);
+        check(!font || !out.empty(), "PROGRESS draws a second frame (vertices)", double(out.size()));
+        ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
+        check(ui.tab() == 0, "Tab a third time: back to the map", double(ui.tab()));
     }
 
     // The tilted view: a screen point back to the ground it shows, and back again.

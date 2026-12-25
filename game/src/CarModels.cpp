@@ -287,6 +287,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     patrol.physics.finalDrive = 3.73f;
     patrol.sound = EngineSound::V8;
     patrol.cylinders = 8;
+    // Its body (assets/cars/garland-crestway-patrol) is drawn 5.084 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    patrol.frontOverhang += 0.5f * (5.084f - patrol.length);
+    patrol.length = 5.084f;
     patrol.vehicleClass = VehicleClass::Emergency;
     list.push_back(patrol);
 
@@ -298,6 +302,11 @@ void addPeriodCars(std::vector<CarDesign>& list)
     oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
     oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
     oldPatrol.physics.mass = 1540.0f;
+    // Its body (assets/cars/garland-fleetway-patrol) is drawn 5.122 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    oldPatrol.frontOverhang += 0.5f * (5.122f - oldPatrol.length);
+    oldPatrol.length = 5.122f;
+    oldPatrol.width = 1.845f; // its body, 1.85 m over the fenders at the widest point
     oldPatrol.vehicleClass = VehicleClass::Emergency;
     list.push_back(oldPatrol);
 
@@ -312,6 +321,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     ambulance.paints = {{0.86f, 0.86f, 0.83f}};
     ambulance.metallicShare = 0.0f;
     ambulance.physics.mass = 1700.0f;
+    // Its body (assets/cars/garland-crestway-ambulance) is drawn 5.122 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    ambulance.frontOverhang += 0.5f * (5.122f - ambulance.length);
+    ambulance.length = 5.122f;
     ambulance.vehicleClass = VehicleClass::Emergency;
     list.push_back(ambulance);
 
@@ -388,6 +401,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     squad.physics.centerOfMassHeight = 0.72f;
     squad.physics.brakeTorque = 1100.0f; // drums on all four wheels, new that year
     squad.cylinders = 8;
+    // Its body (assets/cars/halden-eight-police) is drawn 4.662 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    squad.frontOverhang += 0.5f * (4.662f - squad.length);
+    squad.length = 4.662f;
     squad.vehicleClass = VehicleClass::Emergency;
     list.push_back(squad);
 }
@@ -1409,18 +1426,28 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
+    addRealisticCars(list); // vvslov's realistic set (NewSetCars.h): after the city cars
+    addTrueToLifeCars(list); // vvslov's true-to-life cars (NewSetCars.h): numbers 133-152
     // Ten- and twelve-cylinder cars (and the W16 and flat-twelves, nearest a V12) play their own real V10
     // and V12 recordings rather than a V8's.
-    for (CarDesign& d : list) {
-        if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
-            continue;
-        if (d.cylinders == 10)
-            d.sound = EngineSound::V10;
-        else if (d.cylinders >= 12)
-            d.sound = EngineSound::V12;
-    }
+    const auto bigEngines = [&list](size_t from) {
+        for (size_t k = from; k < list.size(); ++k) {
+            CarDesign& d = list[k];
+            if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
+                continue;
+            if (d.cylinders == 10)
+                d.sound = EngineSound::V10;
+            else if (d.cylinders >= 12)
+                d.sound = EngineSound::V12;
+        }
+    };
+    bigEngines(0);
     addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
-    addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): after the supercars
+    addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): numbers 170-179
+    const size_t luxury = list.size();
+    addLuxuryCars(list);          // vvslov's luxury pack (NewSetCars.h): numbers 220-239
+    bigEngines(luxury);
     return list;
 }
 
@@ -3665,7 +3692,11 @@ void orientAll(MeshData& m) { fixWinding(m, 0); }
 } // namespace
 
 void addTimeCarToCatalogue() { g_timeCar = true; }
-bool everydayCar(const CarDesign& d) { return d.livery == Livery::None && d.madeFrom == 0 && d.slug != "aeon"; }
+bool everydayCar(const CarDesign& d)
+{
+    // (duty: a modern car in service, such as the Trailmaster Pursuit, isn't for sale or civilian traffic either.)
+    return d.livery == Livery::None && d.duty == Livery::None && d.madeFrom == 0 && d.slug != "aeon";
+}
 
 int periodCarModel(int year, float r)
 {
@@ -5322,6 +5353,8 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
     out.cabinStrength = d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? 1.2f : 1.0f;
     out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
+    if (d.crumple > 0.0f)
+        out.crumpleStrength = d.crumple;
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
@@ -5482,7 +5515,15 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (d.oneOff || d.piecePack) {
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
         // about to appear (CarPacks.h).
-        loadPiecePackModel(d, out, (d.exotic || d.heavyPack) && lazyPacks);
+        loadPiecePackModel(d, out, (d.exotic || d.heavyPack || d.lazyLight) && lazyPacks);
+        if (out.lazyPack)
+            // (Its light copy comes in with the first one about to appear: until then nothing of it is drawn, so
+            // the everyday body built above for its frame goes, as CarPacks lets a resident one go. Kept, the 64
+            // lazy models' stand-in bodies took about 0.7 GB of memory and as much on the software renderer.)
+            for (redline::MeshData* m : {&out.body, &out.glass, &out.bodyMid, &out.bodyFar, &out.wheel, &out.wheelFar, &out.wheelRear,
+                                         &out.wheelRearFar, &out.wheelRim, &out.wheelRimFar, &out.tyreFlat, &out.tyreFlatFar,
+                                         &out.caliper, &out.caliperRear})
+                *m = redline::MeshData{};
     } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
     }
@@ -5631,13 +5672,20 @@ std::string carDesignJson(const CarDesign& d)
 
 bool loadCarPack(const std::string& slug, CarModelData& out)
 {
-    // The shared mesh pack reader (MeshPack.h): RLCARPK2 for cars.
-    const std::string path = redline::assetPath("cars/" + slug + "/" + slug + ".carpack");
-    if (!redline::fileExists(path))
-        return false;
+    // The shared mesh pack reader (MeshPack.h): RLCARPK2 for cars. A pack out of Redline-Vehicles first (the rebuilt
+    // time car, vvslov's Hourglass); a handed-over car's light pack there is the piece packs' kind (RLCARPK3, read by
+    // NewSetCars), so then the one in assets/cars.
     MeshData body, glass, mid, far;
-    for (auto& [name, m] : meshpack::readMeshPack(path, "RLCARPK2"))
-        (name == "body" ? body : name == "glass" ? glass : name == "mid" ? mid : name == "far" ? far : m) = std::move(m);
+    for (const std::string& path : {vehicleAssetPath(slug + "/" + slug + ".carpack"), redline::assetPath("cars/" + slug + "/" + slug + ".carpack")}) {
+        char magic[8] = {};
+        if (!std::ifstream(path, std::ios::binary).read(magic, 8) || std::memcmp(magic, "RLCARPK2", 8) != 0)
+            continue;
+        body = glass = mid = far = MeshData();
+        for (auto& [name, m] : meshpack::readMeshPack(path, "RLCARPK2"))
+            (name == "body" ? body : name == "glass" ? glass : name == "mid" ? mid : name == "far" ? far : m) = std::move(m);
+        if (!body.empty() && !far.empty())
+            break;
+    }
     if (body.empty() || far.empty())
         return false;
     out.body = std::move(body);

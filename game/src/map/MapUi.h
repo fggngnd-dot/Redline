@@ -147,8 +147,8 @@ public:
     // The BRIEF page's log (the game adds each mission line, hint and objective as it comes up).
     void addBrief(BriefKind kind, const std::string& speaker, const std::string& text, float hour);
     const std::vector<BriefEntry>& brief() const { return m_brief; }
-    // The page shown: 0 MAP, 1 BRIEF.
-    void setTab(int tab) { m_tab = tab; m_briefScroll = 0.0f; }
+    // The page shown: 0 MAP, 1 BRIEF, 2 PROGRESS.
+    void setTab(int tab) { m_tab = tab; m_briefScroll = 0.0f; m_progScroll = 0.0f; }
     int tab() const { return m_tab; }
     // Markers dropped with X (world x, z).
     const std::vector<glm::vec2>& markers() const { return m_markers; }
@@ -223,6 +223,8 @@ private:
     void drawWaypointPin(glm::vec2 c, float size);
     void drawCard(const Layout& l, const MapLive& live);
     void drawBrief(const Layout& l);
+    void drawProgress(const Layout& l);
+    void updateProgress(const Layout& l, const MapInput& in, bool pressed);
     bool updateTabs(const Layout& l, const MapInput& in, bool pressed); // true: the click was taken
     bool shown(const MapPlace& p) const;
     void wrapText(const std::string& text, glm::vec2 at, float width, float size, redline::Rgba col, float lineGap,
@@ -281,6 +283,11 @@ private:
     std::vector<BriefEntry> m_brief;
     int m_briefFilter = 0, m_briefHover = -1; // 0 all, 1 dialogue, 2 help, 3 objectives
     float m_briefScroll = 0.0f, m_briefMax = 0.0f;
+    // PROGRESS: the category picked on the left (the last row is STATS), the item under the cursor.
+    int m_progSel = 0, m_progHover = -1, m_progItemHover = -1;
+    float m_progScroll = 0.0f, m_progMax = 0.0f;
+    std::vector<std::pair<glm::vec2, glm::vec2>> m_progItemRects; // (top left, size) of each drawn item with a place
+    std::vector<glm::vec2> m_progItemPlaces;
     int m_hoverMarker = -1;
     std::string m_hoverText;        // the hover card's words
     glm::vec2 m_hoverAt{0.0f};

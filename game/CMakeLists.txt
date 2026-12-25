@@ -2,6 +2,8 @@
 # headless checks in tests/ can run the same simulation without a window.
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
+    src/OwnBody.cpp
+    src/HairStrands.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading
     # Cinematic camera: a virtual operator on a real rig with a real lens
@@ -269,6 +271,8 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/VoiceFace.cpp
+    src/SkinDetail.cpp
     src/CharacterGrime.cpp
     src/Tattoos.cpp
     src/HumanDetail.cpp
@@ -805,7 +809,8 @@ target_link_libraries(RedlineTimeTravel PRIVATE RedlineMain)
 
 foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
     if(MSVC)
-        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
+        # /bigobj: main.cpp has grown past the 65,279 sections a normal COFF object holds (C1128 since PR 329)
+        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8 /bigobj)
     else()
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()

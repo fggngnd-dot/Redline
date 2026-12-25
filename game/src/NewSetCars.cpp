@@ -1,6 +1,7 @@
 #include "NewSetCars.h"
 
 #include <cstring>
+#include <utility>
 
 #include "OneOffCars.h"
 
@@ -191,6 +192,7 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         return false;
     std::vector<std::string> parents, aims;
     std::map<std::string, float> eases;
+    std::map<std::string, std::vector<glm::vec3>> paths;
     std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
@@ -262,6 +264,25 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             float v = 0.0f;
             in >> name >> v;
             eases[name] = v;
+        } else if (key == "path") {
+            // Two kinds share the key. path NAME  x y z deg  x y z deg ...: rows in equal steps of the piece's
+            // control, shut to open (service.py, heavy.py). path NAME  x y z  x y z ...: a sliding door's way
+            // points from shut, the first 0 0 0, followed by distance (convert.py; three points, nine numbers).
+            // A count that splits into threes but not fours is the second kind.
+            std::string name;
+            in >> name;
+            std::vector<float> v;
+            for (float x; in >> x;)
+                v.push_back(x);
+            if (v.size() % 3 == 0 && v.size() % 4 != 0) {
+                std::vector<glm::vec3>& way = paths[name];
+                for (size_t k = 0; k + 2 < v.size(); k += 3)
+                    way.emplace_back(v[k], v[k + 1], v[k + 2]);
+            } else {
+                auto& rows = tracks[name];
+                for (size_t k = 0; k + 3 < v.size(); k += 4)
+                    rows.emplace_back(v[k], v[k + 1], v[k + 2], v[k + 3]);
+            }
         } else if (key == "stretch") {
             // stretch NAME CONTROL cx cy cz dx dy dz  c0 s0 c1 s1 ...: a tarp, a heap of load (from its centre).
             std::string name;
@@ -273,14 +294,6 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             while (in >> t.x >> t.y)
                 st.table.push_back(t);
             stretches[name] = std::move(st);
-        } else if (key == "path") {
-            // path NAME  x y z deg  x y z deg ...: a piece moved along rows (shut to open, equal steps).
-            std::string name;
-            in >> name;
-            glm::vec4 r;
-            auto& rows = tracks[name];
-            while (in >> r.x >> r.y >> r.z >> r.w)
-                rows.push_back(r);
         } else if (key == "wheel" || key == "seat" || key == "point") {
             std::string name;
             in >> name;
@@ -320,9 +333,12 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
-    for (PiecePart& p : out.parts)
+    for (PiecePart& p : out.parts) {
+        if (const auto it = paths.find(p.name); it != paths.end() && it->second.size() >= 2)
+            p.path = it->second;
         if (const auto it = tracks.find(p.name); it != tracks.end())
             p.track = it->second;
+    }
     for (PiecePart& p : out.parts)
         if (const auto it = stretches.find(p.name); it != stretches.end()) {
             int which = 0;
@@ -676,6 +692,274 @@ bool applyNewSetCar(CarDesign& d)
     if (s.heavy)
         applyHeavy(d, s);
     return true;
+}
+
+void addCityCars(std::vector<CarDesign>& list)
+{
+    struct Entry { const char* make; const char* model; const char* slug; const char* base; int year; bool police; };
+    static const Entry entries[] = {
+        // (Each starts from the everyday car it is built on, for its engine, sound and colours; its own files then
+        // give it its size, axles, seats and pieces.)
+        {"Checkered", "Metro Cab", "checkered-metro-cab", "toyoyo-calmly", 1978, false},
+        {"Hoshida", "Serene Hybrid Cab", "hoshida-serene-hybrid-cab", "toyoyo-calmly", 0, false},
+        {"Hoshida", "Haven Access Cab", "hoshida-haven-access-cab", "toyoyo-calmly", 0, false},
+        {"Garland", "Trailmaster Pursuit", "garland-trailmaster-pursuit", "fraud-exploiter", 0, true},
+        // From the realistic set: a modern limousine, handed over as "Regent Sovereign" and renamed (vvslov's pick
+        // 12-23: the 1954 car keeps that name). Built on the modern saloon, not the 1954 car: that one is only in the
+        // list with the time car, so the limo came out different in the game and in the checks.
+        {"Regent", "Laureate", "regent-laureate", "toyoyo-calmly", 2018, false},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        for (const CarDesign& b : list)
+            if (b.slug == e.base)
+                d = b;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        if (e.year)
+            d.year = e.year;
+        d.piecePack = false;
+        // (A copy keeps its source's class: set it again. Cabs are Transit, the patrol SUV Emergency, the limousine Luxury.)
+        d.vehicleClass = e.police ? VehicleClass::Emergency : d.slug == "regent-laureate" ? VehicleClass::Luxury : VehicleClass::Transit;
+        if (e.police)
+            d.duty = Livery::Police;
+        // Read when one is about to appear (CarDesign::lazyLight), except the patrol SUV, which turns up any time.
+        d.lazyLight = !e.police;
+        if (d.slug == "regent-laureate") { // a V12 (no V12 sound yet: the V8's, with its own cylinder count)
+            d.sound = EngineSound::V8;
+            d.cylinders = 12;
+            d.style = BodyStyle::Sedan;
+        }
+        // Without its pack (no access to Redline-Vehicles) it stays in the list, so every number after it holds.
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        list.push_back(d);
+    }
+}
+
+void addRealisticCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        BodyStyle style;
+        EngineSound sound;
+        int cylinders;
+        DriveLayout drive;
+        bool twoDoors, rearSeat, exotic;
+    };
+    // (Years from the handoff's badges; engines from the class each car was sized from. No V10 or V12 sound yet:
+    // the V8's, with its own cylinder count.)
+    static const Entry entries[] = {
+        {"Ashcombe", "Vesper GT8", "ashcombe-vesper-gt8", 2014, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+        {"Valdoro", "Kestrel V10", "valdoro-kestrel-v10", 2012, BodyStyle::Coupe, EngineSound::V8, 10, DriveLayout::RearWheel, true, false, true},
+        {"Falke", "6R", "falke-6r", 2022, BodyStyle::Coupe, EngineSound::Flat6, 6, DriveLayout::RearWheel, true, true, false},
+        {"Kazehara", "Kensei", "kazehara-ronin-gtr-6", 1995, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false},
+        {"Redfield", "Mustero 68", "redfield-mustero-68", 1968, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Harlan", "Hexen WB", "harlan-hexen-wb", 2016, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Montresca", "Volpe HF4", "montresca-volpe-hf4", 1988, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::AllWheel, false, true, false},
+        {"Hartwin", "Baron S8", "hartwin-baron-s8", 2020, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Voltra", "E-One", "voltra-e-one", 2022, BodyStyle::Coupe, EngineSound::Electric, 0, DriveLayout::AllWheel, true, false, true},
+        {"Serafino", "V12", "serafino-v12", 2014, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::RearWheel, true, false, true},
+        {"Redfield", "Dustwolf R", "redfield-dustwolf-r", 2020, BodyStyle::Pickup, EngineSound::V6, 6, DriveLayout::AllWheel, false, true, false},
+        {"Nordlund", "Kodiak 4x4", "nordlund-kodiak-4x4", 2019, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Valdoro", "Tauron SV", "valdoro-tauron-sv", 2022, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Corliss", "La Reina 64", "corliss-la-reina-64", 1964, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false},
+        {"Redfield", "Coyle 32", "redfield-coyle-32", 1932, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Kazehara", "Kitsune D-Spec", "kazehara-kitsune-d-spec", 1998, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false},
+        {"Minato", "Pixel 660", "minato-pixel-660", 1995, BodyStyle::Coupe, EngineSound::Inline4, 3, DriveLayout::RearWheel, true, false, false},
+        {"Minato", "Zephyr R", "minato-zephyr-r", 2015, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false},
+        {"Valdoro", "Cuneo 512", "valdoro-cuneo-512", 1985, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::RearWheel, true, false, true},
+        {"Nordlund", "Boreal RS Estate", "nordlund-boreal-rs-estate", 2020, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Harlan", "Nomad Boogie", "harlan-nomad-boogie", 1976, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false},
+        {"Ashcombe", "Apex GT3-R", "ashcombe-apex-gt3-r", 2016, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+        {"Redfield", "Stormhawk 66", "redfield-stormhawk-66", 1966, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = e.style;
+        d.twoDoors = e.twoDoors;
+        d.hasRearSeat = e.rearSeat;
+        d.exotic = e.exotic;
+        d.sound = e.sound;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        // Its class in the dev menu (project files redline/vehicles/vehicle-classes.md). The ones flagged exotic
+        // (the lazy supercar packs) sit with the supercars, whatever their age.
+        static const std::pair<const char*, VehicleClass> classes[] = {
+            {"falke-6r", VehicleClass::Sports}, {"kazehara-ronin-gtr-6", VehicleClass::Sports},
+            {"montresca-volpe-hf4", VehicleClass::Sports}, {"kazehara-kitsune-d-spec", VehicleClass::Sports},
+            {"minato-zephyr-r", VehicleClass::Sports}, {"redfield-mustero-68", VehicleClass::Muscle},
+            {"harlan-hexen-wb", VehicleClass::Muscle}, {"hartwin-baron-s8", VehicleClass::Sedan},
+            {"nordlund-boreal-rs-estate", VehicleClass::Sedan}, {"minato-pixel-660", VehicleClass::Compact},
+            {"redfield-dustwolf-r", VehicleClass::Pickup}, {"nordlund-kodiak-4x4", VehicleClass::OffRoad},
+            {"valdoro-tauron-sv", VehicleClass::OffRoad}, {"corliss-la-reina-64", VehicleClass::Classic},
+            {"redfield-coyle-32", VehicleClass::Classic}, {"harlan-nomad-boogie", VehicleClass::Van},
+        };
+        d.vehicleClass = e.exotic ? VehicleClass::Supercar : VehicleClass::None;
+        for (const auto& [slug, c] : classes)
+            if (d.slug == slug)
+                d.vehicleClass = c;
+        // The handed-over colour first (applyNewSetCar), then plain everyday colours.
+        d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
+        d.metallicShare = 0.6f;
+        // The two lightest (720 kg and 1050 kg) take softer crumple zones (CarDesign::crumple; handling.py matches).
+        if (d.slug == "minato-pixel-660")
+            d.crumple = 0.8f;
+        else if (d.slug == "redfield-coyle-32")
+            d.crumple = 0.65f;
+        d.lazyLight = true; // (read when one is about to appear: CarDesign::lazyLight)
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        list.push_back(d);
+    }
+}
+
+// A catalogue number held for a block that hasn't landed yet: a hidden copy of entry 0 that is never spawned
+// (slug "reserved", the checks skip it). Numbers are positions, so a block that lands early pads up to its start.
+static CarDesign reservedEntry(const std::vector<CarDesign>& list)
+{
+    CarDesign r = list.front();
+    r.slug = "reserved";
+    r.model = "Reserved";
+    r.hidden = true;
+    r.share = 0.0f;
+    r.duty = Livery::None;
+    // No packs of its own: a copy of entry 0 would read the Serene's light copy into memory and onto the GPU once for
+    // every held number (67 of them before the luxury block, about 2 GB with the software renderer).
+    r.piecePack = false;
+    r.lazyLight = false;
+    return r;
+}
+
+// Puts a design at catalogue number `at`: over a held number if one is there, else at the end once the list is
+// padded up to it.
+static void putAt(std::vector<CarDesign>& list, size_t at, const CarDesign& d)
+{
+    while (list.size() < at)
+        list.push_back(reservedEntry(list));
+    if (list.size() == at)
+        list.push_back(d);
+    else if (list[at].slug == "reserved")
+        list[at] = d;
+    else
+        list.push_back(d); // (taken: never happens while blocks keep to redline-car-numbers.md)
+}
+
+namespace {
+
+// One handed-over car of a numbered block: its names, year, body, engine and drive.
+struct HandedOver {
+    const char* make;
+    const char* model;
+    const char* slug;
+    int year;
+    BodyStyle style;
+    EngineSound sound;
+    int cylinders;
+    redline::physics::DriveLayout drive;
+    bool twoDoors, rearSeat, exotic;
+    VehicleClass vehicleClass;
+};
+
+// Puts a block of handed-over cars at catalogue numbers from `at` on.
+template <size_t N>
+void addBlock(std::vector<CarDesign>& list, const HandedOver (&entries)[N], size_t at)
+{
+    for (const HandedOver& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = e.style;
+        d.twoDoors = e.twoDoors;
+        d.hasRearSeat = e.rearSeat;
+        d.exotic = e.exotic;
+        d.sound = e.sound;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        d.vehicleClass = e.vehicleClass;
+        d.lazyLight = true; // (read when one is about to appear: CarDesign::lazyLight)
+        if (d.slug == "redfield-marshal") {
+            d.duty = Livery::Police; // modelled as a police car (light bar, lettering): on the beat, not civilian traffic
+            d.lazyLight = false;     // (a patrol car turns up any time: kept in, like the other patrol cars)
+        }
+        // The handed-over colour first (applyNewSetCar), then plain colours of their day.
+        d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
+        d.metallicShare = e.year < 1975 ? 0.2f : 0.6f;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        putAt(list, at++, d);
+    }
+}
+
+} // namespace
+
+void addTrueToLifeCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    static const HandedOver entries[] = {
+        {"Hartwin", "Baron 3S", "hartwin-baron-3s", 1988, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Minato", "Hayate RE-T", "minato-hayate-re-t", 1995, BodyStyle::Coupe, EngineSound::Inline4, 2, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Kazehara", "Suzaku 240", "kazehara-suzaku-240", 1970, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Kazehara", "Kitsune 86", "kazehara-kitsune-86", 1986, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Kazehara", "Tanuki 22", "kazehara-tanuki-22", 1998, BodyStyle::Coupe, EngineSound::Flat6, 4, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Pembrey", "Wren", "pembrey-wren", 1965, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Classic},
+        {"Lindau", "Eins", "lindau-eins", 1963, BodyStyle::Coupe, EngineSound::Flat6, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Redfield", "Marshal", "redfield-marshal", 2008, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Emergency},
+        {"Boreal", "Kort", "boreal-kort", 1984, BodyStyle::Coupe, EngineSound::Inline6, 5, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "La Reina 57", "corliss-la-reina-57", 1957, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Corliss", "Argent", "corliss-argent", 1981, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Falke", "F2", "falke-f2", 1967, BodyStyle::Coupe, EngineSound::Flat6, 6, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Kazehara", "Ronin GTR-6", "kazehara-ronin-gtr-6-89", 1989, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "Rampart Turbo", "corliss-rampart-turbo", 1987, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Bastille", "corliss-bastille", 1969, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Harlan", "Hexen 440", "harlan-hexen-440", 1970, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Halyard", "corliss-halyard", 1963, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Valdoro", "Falcata", "valdoro-falcata", 1987, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true, VehicleClass::Supercar},
+        {"Valdoro", "Branchia", "valdoro-branchia", 1984, BodyStyle::Coupe, EngineSound::Flat6, 12, DriveLayout::RearWheel, true, false, true, VehicleClass::Supercar},
+        {"Ashcombe", "Vesper Six", "ashcombe-vesper-six", 1961, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+    };
+    addBlock(list, entries, 133);
+}
+
+void addLuxuryCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's luxury pack (made-up makes and names, each studied from a real car), catalogue numbers 220-239.
+    // No V12 or straight-eight sound yet: the nearest one we have, with the car's own cylinder count.
+    static const HandedOver entries[] = {
+        {"Regent", "Sovereign I", "regent-sovereign-i", 1931, BodyStyle::Sedan, EngineSound::Inline6, 6, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Corliss", "Grand Eight", "corliss-grand-eight", 1932, BodyStyle::Coupe, EngineSound::Inline6, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Luxury},
+        {"Regent", "Merrow", "regent-merrow", 1956, BodyStyle::Sedan, EngineSound::Inline6, 6, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Corliss", "Imperatrice", "corliss-imperatrice", 1959, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Luxury},
+        {"Regent", "Sovereign V", "regent-sovereign-v", 1962, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Hartwin", "Kanzler 63", "hartwin-kanzler-63", 1963, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Ashcombe", "Merrivale", "ashcombe-merrivale", 1986, BodyStyle::Sedan, EngineSound::V8, 12, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Kazehara", "Shirane", "kazehara-shirane", 1991, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Corliss", "Grand Avenue", "corliss-grand-avenue", 1998, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Regent", "Marquise", "regent-marquise", 2006, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::AllWheel, true, true, false, VehicleClass::Luxury},
+        {"Montresca", "Senatore", "montresca-senatore", 2016, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Kazehara", "Miyabi", "kazehara-miyabi", 2018, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Ashcombe", "Moorland II", "ashcombe-moorland-ii", 2020, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false, VehicleClass::Luxury},
+        {"Regent", "Highmoor", "regent-highmoor", 2022, BodyStyle::SUV, EngineSound::V8, 12, DriveLayout::AllWheel, false, true, false, VehicleClass::Luxury},
+        {"Regent", "Tidewater", "regent-tidewater", 2023, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::RearWheel, true, false, false, VehicleClass::Luxury},
+        {"Corliss", "Paramount", "corliss-paramount", 2023, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false, VehicleClass::Luxury},
+        {"Regent", "Nocturne", "regent-nocturne", 2024, BodyStyle::Coupe, EngineSound::Electric, 0, DriveLayout::AllWheel, true, true, false, VehicleClass::Luxury},
+        {"Hartwin", "Kanzler S12", "hartwin-kanzler-s12", 2024, BodyStyle::Sedan, EngineSound::V8, 12, DriveLayout::AllWheel, false, true, false, VehicleClass::Luxury},
+        {"Hartwin", "Salon", "hartwin-salon", 2024, BodyStyle::SUV, EngineSound::Diesel, 4, DriveLayout::RearWheel, false, true, false, VehicleClass::Luxury},
+        {"Voltra", "Lumen", "voltra-lumen", 2025, BodyStyle::Sedan, EngineSound::Electric, 0, DriveLayout::AllWheel, false, true, false, VehicleClass::Luxury},
+    };
+    addBlock(list, entries, 220);
 }
 
 } // namespace sandbox

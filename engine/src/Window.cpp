@@ -170,7 +170,7 @@ std::string codeName(int code)
 }
 } // namespace input
 
-Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL)
+Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL), m_visible(settings.visible)
 {
     if (g_windowCount == 0) {
         glfwSetErrorCallback(onGlfwError);
@@ -191,6 +191,11 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Direct3D 12 makes its own swap chain
     }
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    if (!settings.visible) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
 
     m_windowedSize = {settings.width, settings.height};
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
@@ -560,6 +565,8 @@ std::vector<DisplayMode> Window::displayModes() const
 
 void Window::setWindowMode(WindowMode mode, int width, int height)
 {
+    if (!m_visible)
+        return; // changing monitors would put a hidden window on the screen
     GLFWmonitor* current = glfwGetWindowMonitor(m_window);
     if (!current && m_mode == WindowMode::Windowed) {
         // Remember where the window was, to go back there.

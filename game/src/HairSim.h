@@ -29,6 +29,7 @@ struct HairState {
     glm::vec3 headPos{0.0f}, headVel{0.0f};
     float mess = 0.0f;  // 0 neat .. 1 a mess (eases off over a few minutes)
     float wet = 0.0f;   // follows the weather, dries slowly
+    float time = 0.0f;  // seconds simulated: the gusts' clock
     bool started = false;
 };
 

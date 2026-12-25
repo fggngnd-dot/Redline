@@ -63,11 +63,50 @@ public:
     // One map texel from the weather at a place (also used by tests).
     static uint32_t texelFor(const WeatherHere& w);
 
+    // Evening (and morning) banks: on some fair days, while the sun is low, heavy banks
+    // of towering cumulus build low over the water and the country round the island, a
+    // wall of cloud behind the skyline lit gold by the low sun. 0 none .. 1 full.
+    // From the time (s, which days), the sun's height (sine) and the cover overhead.
+    // The light on the cloud tops (Environment::cloudSun) from the sun's strength above the
+    // weather; by night the moon's, lower the lower it is.
+    static float cloudSunFor(float sunAbove, const redline::Environment& env);
+    static float bankAmount(float time, float sunHeight, float coverHere);
+    // A texel with the banks added at world xz p (`halfSize` = the island's half size).
+    static uint32_t withBanks(uint32_t texel, glm::vec2 p, float halfSize, float banks);
+    // --cloud-banks A: force the banks (A >= 0) instead of the weather choosing.
+    float forcedBanks = -1.0f;
+    float banks() const { return m_banks; }
+    // A low stratus deck over the whole map (C3: the deck that wraps the skyline, tower tops
+    // poking out above it): base 40 m, thinning out from ~130 m. Snow brings its own from the weather;
+    // --low-deck A forces this one (A >= 0).
+    static uint32_t withLowDeck(uint32_t texel, float deck);
+    float forcedLowDeck = -1.0f;
+
 private:
     redline::clouds::CloudMap m_map, m_building;
     redline::clouds::Sky m_sky;
     glm::vec2 m_range{0.0f};
     int m_nextRow = 0;
+    float m_banks = 0.0f;
+    float m_lowDeck = 0.0f;
+    glm::vec2 m_aloft{4.0f, 0.6f}; // the wind aloft (m/s): anvils stream out downwind
+    // Storm towers in the map (cumulonimbus texels clumped, up to four) -> m_sky.storms, the anvils.
+    void findStorms();
 };
+
+// Water on the lens or windscreen while flying through cloud (clouds C4). Cloud droplets
+// gather on the glass in a second or two inside a cloud, then run off or dry over ~8 s in
+// clear air; the faster you go, the more they streak back. Pure: tested.
+struct LensWater {
+    float water = 0.0f;  // 0..1 how many drops (ScreenEffects::lensWater)
+    float streak = 0.0f; // 0..1 how fast they run (ScreenEffects::lensStreak)
+    // density: the cloud where the camera is (CloudSky::densityAt), speed in m/s.
+    void update(float density, float speed, float dt);
+};
+
+// How hard the air buffets you inside a cloud (clouds C4): a camera shake amount 0..~0.4 for
+// CameraTrauma::sustain. Cumulus are full of updrafts: light chop in a thin edge, moderate
+// in a heap's heart, worse the faster you fly through it; none in clear air or at a walk.
+float cloudBuffet(float density, float speed);
 
 } // namespace sandbox::weather

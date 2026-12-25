@@ -7,6 +7,7 @@
 #include "Simulation.h"
 #include "Weather.h"
 #include "World.h"
+#include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
 #include "places/PlaceSystem.h"
 #include "services/Services.h"
@@ -1171,7 +1172,8 @@ void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener,
     for (const auto* v : {&m_hailCar, &m_hailGround, &m_hailWindow})
         if (*v)
             (*v)->pitch = 0.9f + 0.2f * smooth(10.0f, 50.0f, here.hail);
-    set(m_stormWind, smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, cutoff);
+    set(m_stormWind, std::max(smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, m_cloudRush * 0.8f),
+        m_cloudRush > 0.05f ? std::min(cutoff, 2400.0f) : cutoff); // in cloud: a dull roar of air going by
     tornadoSounds(sim, listener, right, through, cutoff);
     floodSounds(sim, listener, right, (indoors ? 0.25f : 1.0f) * through, cutoff, rate);
     // Thunder: each flash's crack and roll reaches us at the speed of sound.
@@ -1246,7 +1248,19 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     }
     const weather::WeatherHere wxHere = sim.weather().at(listener);
     const SeasonSounds season = seasonSoundsFor(sim.weather().dayOfYear(), wxHere.temperature, hour, wxHere.rainRate);
-    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw, season);
+    AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw, season);
+    {
+        // Flying through cloud (clouds C4): the world below goes dull and distant, and the air
+        // rushes past (the storm-wind recording, dulled), louder the faster you go.
+        const float cloud = std::clamp(sim.clouds().densityAt(listener) / 0.25f, 0.0f, 1.0f);
+        const float moved = glm::length(listener - m_lastListener); // a jump (time travel, a state crossing) isn't speed
+        const float speed = m_hasLastListener && moved < 500.0f ? std::min(moved / std::max(dt, 1e-3f), 300.0f) : 0.0f;
+        m_lastListener = listener;
+        m_hasLastListener = true;
+        const float target = cloud * (0.35f + 0.65f * std::clamp(speed / 70.0f, 0.0f, 1.0f));
+        m_cloudRush += (target - m_cloudRush) * std::min(dt / 0.6f, 1.0f); // eases in and out over ~half a second
+        mix.muffle = std::min(mix.muffle, 1.0f - 0.5f * std::clamp(m_cloudRush * 1.5f, 0.0f, 1.0f));
+    }
     // A frozen lake talks: the sheet cracks as it contracts in the cold and
     // the crack runs off across it with a deep, ringing boom (sound travels
     // fast and far through the ice). Most as the air chills in the evening
