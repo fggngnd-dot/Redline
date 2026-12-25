@@ -1,3 +1,19 @@
-# flat6: real idle in engines/flat6_idle.flac; grains borrowed from inline4, retuned x1.5
-idle 900
-borrow inline4 1.5
+# flat6: grain windows in engines/flat6.flac. start_s length_s rpm load(1 on, 0 off)
+idle 1180
+body 5 -3 1.4 0.65
+point 4.4449 0.1401 1012 0
+point 4.5850 0.1413 1196 0
+point 4.7263 0.2819 1379 0
+point 5.0082 0.2818 1614 0
+point 5.2901 0.4788 1982 0
+point 5.7688 0.4806 2316 0
+point 6.2495 0.2802 2956 0
+point 6.5296 0.2801 3589 0
+point 0.0000 0.8002 998 1
+point 0.8002 0.2801 1313 1
+point 1.0803 0.4807 1629 1
+point 1.5610 0.8012 2049 1
+point 2.3622 0.8017 2470 1
+point 3.1640 0.4806 2917 1
+point 3.6446 0.8003 3464 1
+point 6.5296 0.2801 3589 1

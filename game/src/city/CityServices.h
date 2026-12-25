@@ -2,14 +2,14 @@
 // Shy Town's city services: the crews that keep the city running, out on
 // the streets around the player like the police and the paramedics.
 //
-//   * Streets & Sanitization garbage trucks work their weekly routes from
+//   * Streets & Sanitation garbage trucks work their weekly routes from
 //     5 AM: a driver and two laborers riding the back step, who hop off at
 //     each stop, wheel the black carts from the kerb to the truck, hook them
 //     on the tipper, and wheel them back empty.
 //   * Street sweepers brush the kerb lane of each side of a street on its
 //     day (orange "no parking" signs the day before). The Dept. of
 //     Fine-ance's parking aides walk the block writing $60 tickets, and
-//     Untied Road Towing hauls the cars still there off to the city impound,
+//     Calder Road Towing hauls the cars still there off to the city impound,
 //     yours included: pay the tow and storage at the impound to get it back.
 //   * Snow Command (winter S4): when it snows, Streets & San's plow-spreaders
 //     work the streets round the clock, salting ahead of the snow and
@@ -57,22 +57,23 @@ struct GroundWater;
 namespace sandbox::city {
 
 enum class CrewKind : uint8_t {
-    Garbage,     // Streets & Sanitization packer + two laborers
+    Garbage,     // Streets & Sanitation packer + two laborers
     Sweeper,     // a street sweeper on its route
     ParkingAide, // writing tickets on foot along a sweeping-day block
-    Tow,         // Untied Road Towing's rollback, after one car
+    Tow,         // Calder Road Towing's rollback, after one car
     Pothole,     // Dept. of Transportation: a hot-patch truck and two workers, cones and a flagger
-    AnimalControl, // Animal Scare & Control: a kennel van and an officer, for a dog left on its own
-    LineCrew,    // ComEdy Electric: a bucket truck, a lineman up the pole and a groundman
-    Rodent,      // Bureau of Rodent Relations: a pickup and a baiter, for a block with rats
+    AnimalControl, // Animal Care & Control: a kennel van and an officer, for a dog left on its own
+    LineCrew,    // Lakeshore Electric: a bucket truck, a lineman up the pole and a groundman
+    Rodent,      // Bureau of Rodent Control: a pickup and a baiter, for a block with rats
     Construction, // a building site's trucks and trades: dump truck, mixer, boom truck, builders' pickup
     Coroner,     // the Crook County Medical Examiner: a removal van and two investigators, for a body
-    Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
+    Mail,        // the U.S. Mail: a delivery truck and its carrier, walking a block's houses
     SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
+    Transit,     // a city transit bus on its route (city/CityBuses.cpp): kneels and opens up at each stop
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -89,13 +90,13 @@ const char* vendorName(VendorKind k);
 
 // The city's TV news (city/NewsCrews.cpp): four stations, each with live trucks; one helicopter.
 enum class NewsStation : uint8_t {
-    Wgnope9,     // WGN-ope Channel 9 (the station on the map): navy and white, a red pinstripe
-    Eyewitless7, // Eyewitless News 7: white, a big red 7 on a blue tile
-    NBSee5,      // NBSee 5: white, a fan of six coloured stripes, a gold 5
-    Faux32,      // FAUX 32: black over red, the white numerals; a satellite truck (no mast)
+    Wgnope9,     // Channel 9 Shy Town (the station on the map): navy and white, a red pinstripe
+    Eyewitless7, // Action News 7: white, a big red 7 on a blue tile
+    NBSee5,      // News 5: white, a fan of six coloured stripes, a gold 5
+    Faux32,      // KTV 32: black over red, the white numerals; a satellite truck (no mast)
     Count
 };
-const char* stationName(NewsStation s); // "WGN-ope Channel 9"
+const char* stationName(NewsStation s); // "Channel 9 Shy Town"
 const char* stationShort(NewsStation s); // "Channel 9"
 
 // Something newsworthy, as the game hands it over every step (Simulation::stepCity): an open
@@ -156,6 +157,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
@@ -205,6 +207,7 @@ struct Crew {
     std::vector<glm::vec2> coneSpots; // where they go
     int conesOut = 0;                 // how many of coneSpots are standing
     float patch = 0.0f;
+    float sinceFilled = 0.0f; // seconds since the hole was filled (a stalled pick-up gives up)
     glm::vec2 flagSpot{0.0f}, flagFace{0.0f};
 
     // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.
@@ -257,6 +260,10 @@ struct Crew {
     size_t busAt = 0;
     float stopArm = 0.0f;
     bool ambers = false, reds = false;
+    // Transit bus (the same stops): its front let down (0 up .. 1 kneeling), the doors (0 shut .. 1 open), the
+    // wheelchair ramp (0 in .. 1 out), and whether someone needs the ramp at this stop.
+    float kneel = 0.0f, doors = 0.0f, busRamp = 0.0f;
+    bool rampHere = false;
 
     // Landscapers: the yard (its lawn's corners, the house side and the street side), the mower
     // on it (where, which way, running?), and the trailer's ramp (0 up .. 1 down).
@@ -267,6 +274,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
@@ -309,6 +317,8 @@ struct Crew {
     glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
     float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
     int liveShots = 0, brollAt = 0;
+    float markBlocked = 0.0f; // seconds the reporter's been kept off the mark with everything else ready
+    int markMoves = 0;        // how often they've picked a new spot since the last live shot
     bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
     bool playerOnAir = false; // the player's walked into this live shot
 };
@@ -486,7 +496,7 @@ public:
     const CartLive* cartLive(uint64_t id) const;
     bool ticketed(uint32_t carId) const { return m_tickets.count(carId) != 0; }
     bool swept(const World& world, const Face& f) const; // swept today already
-    // The impound prompt ("E: pay $175 and take your Toyoyo Calmly"), or empty.
+    // The impound prompt ("E: pay $175 and take your Hoshida Serene"), or empty.
     const std::string& prompt() const { return m_prompt; }
     bool keysTaken() const { return !m_prompt.empty(); }
     const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
@@ -551,7 +561,7 @@ public:
     // A line crew to the nearest street pole to `near` (booked or not). False if none in reach.
     bool sendLineCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
     int lineJobsDone() const { return m_lineJobsDone; }
-    // ---- Rats and the Bureau of Rodent Relations ----
+    // ---- Rats and the Bureau of Rodent Control ----
     // The rat burrows on a block (beside its garbage carts) and how ratty it is (0..1).
     const std::vector<glm::vec2>& ratBurrows(const World& w, int bx, int bz) const;
     float rattiness(const World& w, int bx, int bz) const;
@@ -633,6 +643,11 @@ public:
     bool sendSchoolBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
     bool schoolBusHours() const;
     int busStopsMade() const { return m_busStops; }
+    // City transit buses (city/CityBuses.cpp): one on its route near `near` (false: no stop to make there, or
+    // no bus model); its hours (5 AM to 1 AM); stops made (kneeled, doors opened and shut).
+    bool sendTransitBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
+    bool transitHours() const;
+    int transitStopsMade() const { return m_transitStops; }
     int busDoors() const { return m_busDoors; } // the doors folding open (CityAudio)
     // ---- Landscapers ----
     // Weekdays 8 AM - 5 PM, a crew mows, edges and blows a house's front yard now and then.
@@ -696,6 +711,8 @@ public:
     bool sendVendor(const World& world, TrafficSystem& traffic, PedestrianSystem& people, VendorKind kind, glm::vec2 near);
     // Is it this vendor's time and weather? (hour 0..24, weekday 0 Monday, degrees C, rain mm/h.)
     static bool vendorOut(VendorKind kind, float hour, int weekday, float temperature, float rain);
+    // Did anyone sell this on the street in that year? (0 = today.)
+    static bool vendorInYear(VendorKind kind, int year);
     int vendorSales() const { return m_vendorSales; }   // to people on the street
     int playerPurchases() const { return m_playerPurchases; }
     int bellRings() const { return m_bellRings; }       // a paletero's bells (CityAudio)
@@ -705,7 +722,7 @@ public:
         const char* label = "";
         int price = 0;
     };
-    static std::vector<VendorItem> vendorMenu(VendorKind kind);
+    static std::vector<VendorItem> vendorMenu(VendorKind kind, int year = 0);
 
     // ---- The news ----
     // A live truck from one of the stations parks back from a big story (a building fire, shots
@@ -794,6 +811,8 @@ private:
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void transitDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void stepTransit(const World& w, Crew& c, TrafficSystem& traffic, float dt);
     void snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
     void banDirector(const World& w, const CityInput& in, CarSystem& cars);
     void stepSnowPlow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, float dt);
@@ -825,6 +844,8 @@ private:
     bool blockDone(const World& w, int bx, int bz) const;
     void ticket(const World& w, const Car& car, bool playerCar, const char* why = "street cleaning", int amount = kStreetCleaningTicket);
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
+    // A handed-over truck's moving parts (its job controls) set from what its crew is doing.
+    static void workParts(const Crew& c, Car& car, float yaw);
 
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
@@ -857,6 +878,9 @@ private:
     int m_busRun = -1; // dayIndex * 2 + (afternoon)
     int m_busStops = 0, m_busDoors = 0;
     float m_busCooldown = 0.0f;
+    // Transit buses: the model, stops made, the wait before the next one.
+    int m_transitModel = -1, m_transitStops = 0;
+    float m_transitCooldown = 30.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
 public:

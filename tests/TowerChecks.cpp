@@ -1,4 +1,4 @@
-// Headless checks of Wheelie's Tower (no window):
+// Headless checks of Sentinel Tower (no window):
 //
 //   * the lift motion: the Skydeck express takes about a minute to the top,
 //     never past 8.1 m/s, 1 m/s2 or 1.2 m/s3, and stops level without overshoot;
@@ -18,7 +18,10 @@
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
+#include "buildings/SentinelBase.h"
 #include "buildings/MarinaPity.h"
+#include "buildings/ClassicTowers.h"
+#include "interiors/TheLean.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
 #include "CarModels.h"
@@ -115,24 +118,22 @@ int main()
     const World& w = *world;
 
     // --- The tower ---
-    std::printf("Wheelie's Tower:\n");
+    std::printf("Sentinel Tower:\n");
     const LandmarkPlacement* site = wheeliesPlacement(w);
     check(site != nullptr, "the tower has a site", site ? 1 : 0);
     if (!site)
         return 1;
     const TowerLayout& L = wheeliesLayout(w);
     const glm::vec2 size = site->max - site->min;
+    std::printf("  (tower centre %.1f %.1f, street %.2f)\n", L.frame.centre.x, L.frame.centre.y, L.frame.base);
     check(size.x > kHalfBase * 2.0f + 30.0f && size.y > kHalfBase * 2.0f + 30.0f, "the site holds the base and a plaza (m)", size.x);
     check(tubeFloors(1, 1) == kTopFloor && tubeFloors(1, 0) == kTopFloor, "the twin top tubes reach floor 108", tubeFloors(1, 1));
-    int heights[9], distinct = 0;
-    for (int i = 0; i < 9; ++i) {
-        heights[i] = tubeFloors(i / 3, i % 3);
-        bool seen = false;
-        for (int k = 0; k < i; ++k)
-            seen = seen || heights[k] == heights[i];
-        distinct += seen ? 0 : 1;
-    }
-    check(distinct >= 5, "its own stepped silhouette: tubes stop at many heights", distinct);
+    // The real bundled tube's setbacks: NW + SE stop at 50, NE + SW at 66, N, E, S at 90.
+    const int real[3][3] = {{50, 90, 66}, {108, 108, 90}, {66, 90, 50}};
+    int match = 0;
+    for (int i = 0; i < 9; ++i)
+        match += tubeFloors(i / 3, i % 3) == real[i / 3][i % 3] ? 1 : 0;
+    check(match == 9, "the real tower's setbacks: 50, 66, 90, 108", match);
     check(L.banks.size() == 4 && L.shafts.size() == 6, "four lift banks, six cars", double(L.shafts.size()));
     check(L.ledge.size() == 5, "five Ledge boxes", double(L.ledge.size()));
     const float deck = L.frame.floorY(103);
@@ -145,6 +146,9 @@ int main()
     check(glass > 40, "window glass is solid", glass);
     check(towerFloorAt(w, {L.frame.centre.x, deck + 0.1f, L.frame.centre.y}) == 103, "floor lookup: the Skydeck", 103);
     check(towerFloorAt(w, {L.frame.centre.x + 200.0f, 1.0f, L.frame.centre.y}) == 0, "floor lookup: outside", 0);
+    const glm::vec3 lift = L.frame.local(-5.1f, kLL2 + 0.1f, 0.5f);
+    check(towerFloorAt(w, lift) == kFloorLL2, "floor lookup: the Skydeck experience, two levels down", towerFloorAt(w, lift));
+    check(L.banks[0].floors.front() == kFloorLL2, "the Skydeck express starts underground", L.banks[0].floors.front());
 
     // --- Riding up ---
     std::printf("Riding the Skydeck express:\n");
@@ -152,6 +156,14 @@ int main()
     Simulation sim(world);
     TowerSystem tower(w, sim.physics(), &L);
     sim.beforePhysicsStep = [&tower](float s) { tower.step(s); };
+    // Indoors (no snow falls, no prints in it): the Skydeck and the lobby are, the plaza is not.
+    sim.indoorsAt = [&tower](const glm::vec3& p) { return tower.inRoom(p); };
+    {
+        const glm::vec3 deckFloor{L.frame.centre.x, deck + 0.05f, L.frame.centre.y};
+        check(tower.inRoom(deckFloor), "indoors: standing on the Skydeck's floor", 1);
+        check(!tower.inRoom({L.frame.centre.x + 200.0f, 0.1f, L.frame.centre.y}), "not indoors: the street", 0);
+        check(sim.coveredAt(deckFloor), "no snow to print on the Skydeck's floor", 1);
+    }
     const int sky = tower.shaftOf(0, 0);
     check(sky >= 0, "the Skydeck express has its car", sky);
     tower.placeCarAt(sky, 0);
@@ -212,10 +224,10 @@ int main()
     check(std::abs(sim.player().feet().y - start.floor.y) < 0.4f, "holding E skips to the museum floor (m off)",
           sim.player().feet().y - start.floor.y);
 
-    // --- Marina Pity ---
-    std::printf("Marina Pity:\n");
+    // --- Marina Towers ---
+    std::printf("Marina Towers:\n");
     const LandmarkPlacement* mp = marinaPlacement(w);
-    check(mp != nullptr, "Marina Pity has its site", mp ? 1 : 0);
+    check(mp != nullptr, "Marina Towers has its site", mp ? 1 : 0);
     if (mp) {
         const TowerLayout& M = marinaLayout(w);
         std::printf("  (site centre %.1f %.1f, %.0f x %.0f m)\n", M.frame.centre.x, M.frame.centre.y, mp->max.x - mp->min.x,
@@ -283,6 +295,68 @@ int main()
     }
 
 
+    // --- The classic towers (interiors I9): ride to the top, walk out onto the floor ---
+    for (LandmarkId id : {LandmarkId::HandcuffTower, LandmarkId::TribulationTower, LandmarkId::WrigglyBuilding}) {
+        const LandmarkPlacement* site = classicPlacement(w, id);
+        check(site != nullptr, "a classic tower has its site", site ? 1 : 0);
+        if (!site)
+            continue;
+        std::printf("%s:\n", site->name.c_str());
+        const TowerLayout& C = classicLayout(w, id);
+        const ClassicSpec& spec = classicSpec(id);
+        check(C.banks.size() == 1 && int(C.shafts.size()) == spec.cars, "its lift bank and cars", double(C.shafts.size()));
+        check(C.glassSolids.size() > 20, "its windows are solid", double(C.glassSolids.size()));
+        Simulation cs(world);
+        TowerSystem ct(w, cs.physics(), &C);
+        cs.beforePhysicsStep = [&ct](float s) { ct.step(s); };
+        const int car = 0;
+        ct.placeCarAt(car, 0);
+        cs.spawnPlayer(ct.cab(car).floor + glm::vec3(0.0f, 0.05f, -0.3f), 0.0f);
+        run(cs, ct, idle, {}, 1.0f);
+        check(ct.riding() == car, "Teo is in the car at the lobby", ct.riding());
+        const auto& stops = ct.bank(0).stops();
+        const int last = int(stops.size()) - 1;
+        for (int k = 0; k < 40; ++k) {
+            if (ct.prompt().find(stops[size_t(last)].label) != std::string::npos)
+                break;
+            TowerInput pick;
+            pick.browse = 1;
+            run(cs, ct, idle, pick, Simulation::kStep);
+        }
+        run(cs, ct, idle, go, Simulation::kStep);
+        float t = 0.0f;
+        for (; t < 200.0f && !(ct.cab(car).door > 0.95f && t > 3.0f); t += Simulation::kStep)
+            run(cs, ct, idle, {}, Simulation::kStep);
+        const float topY = stops[size_t(last)].y;
+        std::printf("  up to %s (%.1f m) in %.0f s\n", stops[size_t(last)].label.c_str(), double(topY - C.frame.base), double(t));
+        check(std::abs(cs.player().feet().y - topY) < 0.3f, "rode to the top storey (m off)", cs.player().feet().y - topY);
+        const glm::vec3 cab = ct.cab(car).floor;
+        walkTo(cs, ct, cab + glm::vec3(0.0f, 0.0f, 3.5f), 4.0f);
+        const glm::vec3 f = cs.player().feet();
+        check(f.z > cab.z + 2.5f && std::abs(f.y - topY) < 0.3f, "walked out of the lift onto the floor (m out)", f.z - cab.z);
+        if (id == LandmarkId::HandcuffTower) {
+            // Handcuff 94 and the Lean: down a floor, to the east windows, tip out.
+            interiors::TheLean lean(w);
+            lean.setPhysics(&cs.physics());
+            check(lean.present(), "Handcuff 94 has the Lean", lean.present() ? 1 : 0);
+            const float obsY = stops[2].y;
+            cs.spawnPlayer({C.frame.centre.x + spec.storeys[2].hi0.x - 2.0f, obsY + 0.05f, C.frame.centre.y}, 0.0f);
+            cs.beforePhysicsStep = [&ct, &lean](float s) { ct.step(s); lean.step(s); };
+            run(cs, ct, idle, {}, 0.5f);
+            lean.update(cs.player().feet(), false);
+            check(!lean.prompt().empty(), "standing at the east windows offers the Lean", lean.prompt().empty() ? 0 : 1);
+            lean.update(cs.player().feet(), true);
+            run(cs, ct, idle, {}, 7.0f);
+            check(std::abs(lean.angle() - 0.5236f) < 0.01f, "the windows tip out 30 degrees (rad)", lean.angle());
+            walkTo(cs, ct, {C.frame.centre.x + spec.storeys[2].hi0.x + 3.0f, obsY, C.frame.centre.y}, 3.0f);
+            const glm::vec3 g = cs.player().feet();
+            check(std::abs(g.y - obsY) < 0.3f && g.x < C.frame.centre.x + spec.storeys[2].hi0.x + 0.3f,
+                  "leaning on the glass, still inside (m past the face)", g.x - (C.frame.centre.x + spec.storeys[2].hi0.x));
+            run(cs, ct, idle, {}, 14.0f);
+            check(lean.angle() < 0.001f && !lean.riding(), "and it brings you back in", lean.angle());
+        }
+    }
+
     std::printf("The Collection:\n");
     if (marinaPlacement(w)) {
         const auto& list = collection();
@@ -307,9 +381,18 @@ int main()
         check(ids.size() == list.size() && plaques.size() == list.size(), "each its own name and plaque", double(ids.size()));
         check(bays.size() == list.size(), "each its own bay", double(bays.size()));
         check(models == int(list.size()), "every car's slug names a catalogue model", models);
-        check(slugOf("Hondon't", "Civic Duty") == "hondont-civic-duty" && slugOf("Porch", "912 Carrion") == "porch-912-carrion" &&
-                  slugOf("Fraud", "F-1500") == "fraud-f-1500",
+        check(slugOf("Sorano", "Pace") == "sorano-pace" && slugOf("Albrecht", "920 Kestrel") == "albrecht-920-kestrel" &&
+                  slugOf("Garland", "G-1500") == "garland-g-1500",
               "slugs follow the cars thread's rule", 1);
+        // A model keeps the id it was first given when its shown name changes (the 12-21 plain-names sweep).
+        {
+            const auto& cat = carCatalogue();
+            bool kept = false;
+            for (const CarDesign& d : cat)
+                kept |= d.make == "Garland" && d.model == "G-1500" && slugOf(d) == "fraud-f-1500";
+            check(kept && catalogueIndex("hondont-civic-duty") >= 0 && catalogueIndex("porch-912-carrion") >= 0,
+                  "renamed models keep their ids (asset folders, saves)", 1);
+        }
         check(hides == int(list.size()) && onStreet == hides, "every car waits at a kerb on a street", onStreet);
         int apart = 0;
         for (size_t i = 0; i < spots.size(); ++i) {
@@ -333,7 +416,7 @@ int main()
                   "the dust cover is the car's shape, down to the ground (m tall)", hi.y);
         }
 
-        // Find one: it's waiting at its kerb; drive it into Marina Pity.
+        // Find one: it's waiting at its kerb; drive it into Marina Towers.
         Simulation::deterministic = true;
         Simulation cs(world);
         story::StoryState st;
@@ -370,7 +453,7 @@ int main()
             const glm::vec3 in(street.x, w.groundHeight(street) + 0.9f, street.y);
             wild->vehicle->teleport(in, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
             tick(1.5f);
-            check(collectionFound(st, first), "driven into Marina Pity: it's in The Collection", collectionFound(st, first) ? 1 : 0);
+            check(collectionFound(st, first), "driven into Marina Towers: it's in The Collection", collectionFound(st, first) ? 1 : 0);
             check(!said.empty() && said.back().find(first.name) != std::string::npos, "and you're told so", said.size());
             if (!said.empty())
                 std::printf("    \"%s\"\n", said.back().c_str());

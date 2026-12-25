@@ -48,49 +48,49 @@ std::vector<OneOff> makeCollection()
         {"lakefront-special", "LAKEFRONT SPECIAL  1957", "Lakefront Special", "Kessick Motor Works", 1957,
          "The only car Kessick ever built by hand: a show car that drove Lake Shore Thrive at the opening of the bridge.",
          kSaloon, 0x8FC4C9, false, 742.0f, 520.0f},
-        {"night-mayor", "THE NIGHT MAYOR  1968", "The Night Mayor", "Dodgy Special Vehicles", 1968,
+        {"night-mayor", "THE NIGHT MAYOR  1968", "The Night Mayor", "Halden Special Vehicles", 1968,
          "Armoured for a mayor who never lost an election and never explained the trunk. Bulletproof to the hubcaps.",
          kMuscle, 0x1B1B1D, false, 560.0f, 655.0f},
-        {"stockyard-bull", "STOCKYARD BULL  1972", "Stockyard Bull", "Fraud Truck Division", 1972,
+        {"stockyard-bull", "STOCKYARD BULL  1972", "Stockyard Bull", "Garland Truck Division", 1972,
          "A packing-house pickup with a V8 from a fire engine. It pulled a loaded reefer trailer out of the river in '79.",
          kTruck, 0x7A1F14, false, 430.0f, 880.0f},
         {"blew-island", "BLEW ISLAND RUNNER  1931", "Blew Island Runner", "Packwood", 1931,
          "A bootlegger's sedan with a false floor for forty cases. The tommy-gun holes are original and stay unfilled.",
          kSedan, 0x1F2A44, false, 520.0f, 1010.0f},
-        {"northern-ghost", "NORTHERN GHOST  1988", "Northern Ghost", "Tezla Prototype Shop", 1988,
+        {"northern-ghost", "NORTHERN GHOST  1988", "Northern Ghost", "Voltaic Prototype Shop", 1988,
          "An electric car thirty years early: it ran on a trunk of forklift batteries and went 41 miles. Silent as snow.",
          kElectric, 0xE8ECEF, true, 300.0f, 300.0f},
-        {"hustle-street", "HUSTLE STREET HUSTLER  1976", "Hustle Street Hustler", "Dodgy", 1976,
+        {"hustle-street", "HUSTLE STREET HUSTLER  1976", "Hustle Street Hustler", "Halden", 1976,
          "Won the last legal drag night on Hustle Street before the city paved over the strip. Still on its race tyres.",
          kMuscle, 0xF2A900, false, 470.0f, 560.0f},
-        {"ward-boss", "THE WARD BOSS  1955", "The Ward Boss", "Cadillax", 1955,
+        {"ward-boss", "THE WARD BOSS  1955", "The Ward Boss", "Calloway", 1955,
          "Thirty years of a 14th Ward alderman's Sundays. Every pothole on his route got filled; the car never needed to know.",
          kSaloon, 0x2F3B2A, true, 650.0f, 760.0f},
         {"marcade-flyer", "MARCADE FLYER  1964", "Marcade Flyer", "Holloway Coachworks", 1964,
          "Holloway's answer to the Widowmaker: lighter, lower and only slightly less lethal. One of two; the other is in the lake.",
          kCoupe, 0xB0262D, false, 820.0f, 620.0f},
-        {"snowbird", "THE SNOWBIRD  1979", "The Snowbird", "Fraud", 1979,
+        {"snowbird", "THE SNOWBIRD  1979", "The Snowbird", "Garland", 1979,
          "Ran plough duty on Lake Shore Thrive through the blizzard of '79 with a blade bolted to the bumper. Kept as is.",
          kSuv, 0xD8D3C4, false, 700.0f, 300.0f},
         {"pullmine-parlor", "PULLMINE PARLOR  1926", "Pullmine Parlor", "Pullmine Car Co.", 1926,
          "A railroad builder's touring car, panelled inside like one of his sleeping cars. The clock in the dash still runs.",
          kSaloon, 0x3B1E1A, false, 600.0f, 1180.0f},
-        {"corner-kid", "CORNER KID  1993", "Corner Kid", "Hondon't", 1993,
+        {"corner-kid", "CORNER KID  1993", "Corner Kid", "Sorano", 1993,
          "A neighbourhood build with every part donated by a different garage. The kid who built it now owns six of them.",
          kCompact, 0x5B2A86, true, 455.0f, 470.0f},
-        {"gilt-coast", "GILT COAST CABRIOLET  1959", "Gilt Coast Cabriolet", "Cadillax", 1959,
+        {"gilt-coast", "GILT COAST CABRIOLET  1959", "Gilt Coast Cabriolet", "Calloway", 1959,
          "Parked outside the Ambassadeur every night for a decade. Nobody ever saw who drove it home.",
          kSaloon, 0xC9A14A, true, 690.0f, 410.0f},
-        {"fireball", "THE FIREBALL  1970", "The Fireball", "Dodgy Special Vehicles", 1970,
+        {"fireball", "THE FIREBALL  1970", "The Fireball", "Halden Special Vehicles", 1970,
          "Built to run the Midweigh oval, banned after one season for being 'unsporting'. The rule book still says so.",
          kMuscle, 0xE04E1A, false, 360.0f, 1100.0f},
         {"pemberton-bespoke", "PEMBERTON BESPOKE  2019", "Pemberton Bespoke", "Pemberton Motor Company", 2019,
          "Sterling Pemberton's vanity car, gold-leafed by hand. He has never driven it more than one block.",
          kCoupe, 0xD4AF37, true, 590.0f, 600.0f},
-        {"south-shoar", "SOUTH SHOAR SLEEPER  1984", "South Shoar Sleeper", "Toyoyo", 1984,
+        {"south-shoar", "SOUTH SHOAR SLEEPER  1984", "South Shoar Sleeper", "Hoshida", 1984,
          "Looks like your uncle's sedan; runs eleven-second quarters. Its owner raced it to work and back for twenty years.",
          kSedan, 0x6E6E68, false, 860.0f, 980.0f},
-        {"orifice-courier", "OLD POST COURIER  1948", "Old Post Courier", "Fraud", 1948,
+        {"orifice-courier", "OLD POST COURIER  1948", "Old Post Courier", "Garland", 1948,
          "Carried the city's registered mail from the Old Post Orifice. Its strongbox was never opened, and is still locked.",
          kTruck, 0x24452F, false, 520.0f, 720.0f},
         {"lincoln-ghost", "LINKIN' PARK GHOST  1966", "Linkin' Park Ghost", "Lincolnshire", 1966,
@@ -105,13 +105,13 @@ std::vector<OneOff> makeCollection()
         {"riverboat", "RIVERBOAT  1962", "Riverboat", "Kessick Motor Works", 1962,
          "An amphibious car that crossed the Kessick on its first test and sank on its second. Recovered, dried, never tried again.",
          kSuv, 0x2C6E8F, false, 790.0f, 560.0f},
-        {"ironside", "IRONSIDE  1981", "Ironside", "Fraud Special Vehicle Ops", 1981,
+        {"ironside", "IRONSIDE  1981", "Ironside", "Garland Special Vehicle Ops", 1981,
          "A police interceptor that chased the same getaway driver for three years. She retired; it didn't.",
          kMuscle, 0x0F0F10, false, 400.0f, 640.0f},
-        {"millennial", "THE MILLENNIAL  2000", "The Millennial", "Tezla", 2000,
+        {"millennial", "THE MILLENNIAL  2000", "The Millennial", "Voltaic", 2000,
          "Unveiled at midnight on New Year's 2000 in Millennial Park, a year before the park opened. Never sold.",
          kElectric, 0xA8B4C0, true, 720.0f, 640.0f},
-        {"last-run", "LAST RUN  1999", "Last Run", "Hondon't", 1999,
+        {"last-run", "LAST RUN  1999", "Last Run", "Sorano", 1999,
          "The final car off the line before the Calamity plant closed. Every worker signed the underside of the hood.",
          kCompact, 0xB7B9BD, true, 900.0f, 1250.0f},
     };
@@ -166,13 +166,13 @@ std::string slugOf(const std::string& make, const std::string& model)
     return out;
 }
 
-std::string slugOf(const CarDesign& design) { return slugOf(design.make, design.model); }
+std::string slugOf(const CarDesign& design) { return design.slug.empty() ? slugOf(design.make, design.model) : design.slug; }
 
 int catalogueIndex(const std::string& slug)
 {
     const auto& cat = carCatalogue();
     for (size_t i = 0; i < cat.size(); ++i)
-        if (slugOf(cat[i]) == slug)
+        if (slugOf(cat[i]) == slug && !cat[i].hidden)
             return int(i);
     return -1;
 }
@@ -199,7 +199,7 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
 
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
 {
-    const glm::vec2 p = shytown::toWorld(car.hideout, world.origin());
+    const glm::vec2 p = world.fromDraft(car.hideout);
     const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
     const float kerbSide = world.roadWidth() * 0.5f - 1.25f;
     for (int r = 0; r <= 4; ++r)
@@ -258,6 +258,8 @@ int CollectionSystem::nearBay(const glm::vec3& p) const
 {
     int best = -1;
     float bestD = 4.5f;
+    if (!marinaPlacement(m_world))
+        return best;
     for (size_t i = 0; i < m_bays.size(); ++i) {
         if (std::abs(p.y - m_bays[i].y) > 2.4f)
             continue;

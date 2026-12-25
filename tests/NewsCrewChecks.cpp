@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <string>
@@ -147,7 +148,7 @@ int main()
         for (int s = 0; s < int(NewsStation::Count); ++s)
             named = named && std::string(stationName(NewsStation(s))).size() > 4 && std::string(stationShort(NewsStation(s))).size() > 3;
         check(named, "the stations have names", named);
-        check(std::string(stationName(NewsStation::Wgnope9)) == "WGN-ope Channel 9", "Channel 9 is the station on the map", 1);
+        check(std::string(stationName(NewsStation::Wgnope9)) == "Channel 9 Shy Town", "Channel 9 is the station on the map", 1);
         const redline::MeshData heli = heli::newsBody({0.9f, 0.9f, 0.9f}, {0.1f, 0.1f, 0.4f}, {0.8f, 0.1f, 0.1f});
         check(heli.vertices.size() > 2000, "the news helicopter's body with its camera ball", double(heli.vertices.size()));
     }
@@ -159,6 +160,11 @@ int main()
     CityServices& city = sim.city();
     sim.cityEnabled = true;
     city.scheduledRuns = false; // (only what each scene sends)
+    // The crews' scenes alone: no street fights starting round Teo (on Windows one knocked him down and
+    // got him taken to hospital mid-scene), and Teo can't be killed by whatever else comes by.
+    sim.fightEnabled = false;
+    sim.revengeEnabled = false;
+    sim.godMode = true;
     // Daytime, so the streets are busy.
     {
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
@@ -266,7 +272,74 @@ int main()
         check(story, "the story's on the station's feed, with you in it", story);
     }
 
-    std::printf("FAUX 32's satellite truck:\n");
+    std::printf("The truck's shoved onto the reporter's mark between shots: they find another spot:\n");
+    freshScene(sim);
+    {
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        // NEWS_SHIFT=N (a soak): this scene on the Nth house block after the usual one, to try it on other streets.
+        const char* shift = std::getenv("NEWS_SHIFT");
+        findHouseBlock(w, {me.x, me.z}, bx, bz, shift ? std::atoi(shift) : 0);
+        const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.2f);
+        sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+        run(sim, 2.0f);
+        const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f);
+        city.sendNewsVan(w, sim.traffic(), sim.pedestrians(), {mid.x, w.groundHeight(mid), mid.y}, "a house on fire", 0, 0);
+        const Crew* c = newsCrew(city);
+        const uint32_t id = c ? c->id : 0;
+        bool shoved = false, again = false;
+        std::string ended = "still at it after 8 minutes";
+        run(sim, 480.0f, [&] {
+            const Crew* v = crewById(city, id);
+            if (!v || (v->phase == Crew::Phase::Leaving)) {
+                ended = !v ? "the crew was gone" : "the crew packed up after " + std::to_string(v->liveShots) + " live shot(s)";
+                if (v)
+                    for (uint32_t pid : v->people)
+                        if (const Pedestrian* p = sim.pedestrians().find(pid))
+                            ended += ", one " + std::string(p->state == Pedestrian::State::Idle ? "standing" : "not idle") + " at " +
+                                     std::to_string(int(glm::length(glm::vec2(p->position.x, p->position.z) - v->reporterSpot))) + " m from the mark";
+                        else
+                            ended += ", one gone";
+                return true;
+            }
+            if (!shoved && v->liveShots == 1 && v->liveTime < 0.0f)
+                if (const TrafficAgent* a = sim.traffic().findAgent(v->agent); a && a->car) {
+                    // Between shots the reporter waits a step or two from the mark. Dropping the truck on top of
+                    // them would knock them down and end the crew's day, which is another scene (a crash into
+                    // the crew). So first everyone standing where the truck will land steps back onto the
+                    // sidewalk, away from the road, and then the truck lands on the mark as a crash leaves it.
+                    const glm::vec2 truckAt{a->car->current.position.x, a->car->current.position.z};
+                    const glm::vec2 kerbTo = v->reporterSpot - truckAt;
+                    const glm::vec2 along = glm::length(v->reporterSpot - v->cameraSpot) > 0.1f
+                                                ? glm::normalize(v->reporterSpot - v->cameraSpot)
+                                                : glm::vec2(1.0f, 0.0f);
+                    glm::vec2 away{-along.y, along.x};
+                    if (glm::dot(away, kerbTo) < 0.0f)
+                        away = -away;
+                    const float clear = a->halfLength + 1.2f;
+                    for (uint32_t pid : v->people)
+                        if (Pedestrian* p = sim.pedestrians().find(pid)) {
+                            const glm::vec2 at{p->position.x, p->position.z};
+                            const glm::vec2 rel = at - v->reporterSpot;
+                            if (std::fabs(glm::dot(rel, along)) < clear && std::fabs(glm::dot(rel, away)) < 1.9f) {
+                                const glm::vec2 to = at + away * (2.0f - glm::dot(rel, away));
+                                p->position = {to.x, p->position.y, to.y};
+                            }
+                        }
+                    a->car->vehicle->teleport({v->reporterSpot.x, a->car->current.position.y + 0.2f, v->reporterSpot.y},
+                                              a->car->current.rotation);
+                    shoved = true;
+                }
+            again = again || v->liveShots >= 2;
+            return again;
+        });
+        check(shoved, "the truck on the mark after the first live shot", shoved);
+        if (!again)
+            std::printf("    (%s; Teo at %.0f %.0f)\n", ended.c_str(), double(sim.player().feet().x), double(sim.player().feet().z));
+        check(again, "they moved along the sidewalk and went live again", again);
+    }
+
+    std::printf("KTV 32's satellite truck:\n");
     freshScene(sim);
     {
         int bx = 0, bz = 0;
@@ -344,6 +417,10 @@ int main()
         check(h.phase == NewsChopper::Phase::Orbit, "up and circling the chase by itself", took);
         float lowest = 1e9f, widest = 0.0f, rotor = 0.0f;
         bool sees = false;
+        // The police lose you: you duck down out of the officers' sight (they may be right there by now:
+        // how soon the first car arrives decides whether they still had eyes on you when the helicopter
+        // came over, and with that whether this check ran at all). The camera up above still has you.
+        sim.player().hide(sim.player().feet(), sim.player().yaw());
         run(sim, 60.0f, [&] {
             const glm::vec3 p = city.newsChopper().position;
             lowest = std::min(lowest, p.y - w.groundHeight({p.x, p.z}));

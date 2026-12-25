@@ -62,6 +62,24 @@ int newestSlot()
     return best;
 }
 
+bool readFlags(const std::string& path, StoryState& story)
+{
+    std::string text;
+    if (!save::readFileText(path, text))
+        return false;
+    save::Archive a;
+    if (save::readArchive(text, a) != save::ReadStatus::Ok)
+        return false;
+    if (a.isLegacy()) {
+        for (const std::string& line : a.legacy)
+            story.loadLine(line);
+    } else if (const save::Section* sec = a.find("story")) {
+        for (const std::string& line : sec->lines)
+            story.loadLine(line);
+    }
+    return true;
+}
+
 std::string playTimeText(float seconds) { return save::playTimeText(seconds); }
 
 bool writeSave(std::ostream& out, const Simulation& sim, const PlaceSystem& places, const StoryState& story,

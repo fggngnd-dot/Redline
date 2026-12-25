@@ -57,6 +57,8 @@ public:
     void knockDown(const glm::vec3& push);
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
+    // Lying there: get up as soon as he's still enough (as the get-up key does), e.g. once he's out from under someone.
+    void getUpSoon() { m_wantsUp = true; }
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
@@ -121,6 +123,7 @@ public:
         glm::vec3 handL{0.0f}, handR{0.0f}, footL{0.0f}, footR{0.0f};
         float crouch = 0.2f;
         float standing = 0.0f;
+        float hipTip = 0.0f;  // radians the pelvis rolls forward too (a sport rider leans from the hips, not only the back)
         float upright = 0.0f; // 1 = stood bolt upright on a scooter's deck (the body hardly tips toward the bars)
         float lookYaw = 0.0f; // the head turned toward where the camera looks (radians, relative to the bike)
     };

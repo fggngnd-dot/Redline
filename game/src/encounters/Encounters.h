@@ -51,6 +51,11 @@ enum class Kind : uint8_t {
     Collapse,    // someone drops on the sidewalk
     Breakdown,   // a dead car and a driver who needs a lift
     FootChase,   // an officer chasing a runner past Teo
+    Shoplifter,  // a runner out of a shop door, arms full, the clerk shouting
+    DrunkRide,   // a drunk at closing time who needs a ride home
+    LostTourist, // a tourist who can't find the landmark they came for
+    CarFire,     // a crashed car burning with the driver still in it
+    Valet,       // a busy valet hands Teo someone else's keys
     Count
 };
 constexpr int kKinds = int(Kind::Count);
@@ -82,7 +87,7 @@ float kindWeight(Kind k, int district, float hour, float rain, bool driving);
 // Something dropped or taken: a handbag, a wallet, a phone. On the ground
 // (held == false) or in Teo's hands.
 struct Loot {
-    enum class Item : uint8_t { Handbag, Wallet, Phone } item = Item::Handbag;
+    enum class Item : uint8_t { Handbag, Wallet, Phone, Goods, Camera } item = Item::Handbag;
     uint32_t encounter = 0;
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
@@ -140,6 +145,9 @@ struct Encounter {
     uint32_t agent = 0;     // TrafficAgent::id (carjack)
     uint32_t loot = 0;      // index + 1 into loot()
     glm::vec2 goal{0.0f};   // where someone is headed (a gas station, the jacker's getaway)
+    bool route = false;     // the map routes Teo to `goal` (a ride, a walk he's leading)
+    float reach = 0.0f;     // how close to `goal` counts as there (a landmark's size)
+    float apart = 0.0f;     // seconds Teo has been too far from the person following him
     uint32_t incident = 0;
     bool teoInvolved = false; // Teo did something (stepped in, came close, took something)
     bool teoNear = false;     // within earshot at some point
@@ -230,6 +238,18 @@ private:
     bool startCollapse(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
     bool startBreakdown(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
     bool startFootChase(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    // (EncountersMore.cpp)
+    bool startShoplifter(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    bool startDrunkRide(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    bool startLostTourist(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    bool startCarFire(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    bool startValet(Simulation& sim, Encounter& e, const EncounterInput& in, uint64_t seed);
+    void stepDrunkRide(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);
+    void stepLostTourist(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);
+    void stepCarFire(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);
+    void stepValet(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);
+    // A parked car 'minD'..'maxD' from Teo (ahead of the camera if it can): a breakdown, a fire, a valet's.
+    Car* pickParkedCar(Simulation& sim, const EncounterInput& in, float minD, float maxD, uint64_t seed);
 
     void stepPurseSnatch(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);
     void stepMugging(Simulation& sim, Encounter& e, const EncounterInput& in, float dt);

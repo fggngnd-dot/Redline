@@ -1,0 +1,42 @@
+# Overdue on Everything: written by tools/music/songs/southside/overdue.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Overdue on Everything"
+artist = "Lil Late Fee"
+station = "southside"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.4
+loudness = -13.5
+
+[track."Drum Machine"]
+program = "@rd6_kit"
+gain = 0.0
+eq = [["highshelf", 6000, -7.0, 0.7], ["lowpass", 13000, 0, 0.7]]
+room = 0.08
+compress = [-22.0, 3.0]
+
+[track."Hats"]
+program = "@rd6_kit"
+gain = -11.0
+eq = [["highshelf", 6000, -4.0, 0.7], ["lowpass", 13000, 0, 0.7]]
+pan = -0.1
+room = 0.08
+
+[track."808"]
+program = "@roland808"
+gain = 0.5
+compress = [-18.0, 3.0]
+
+[track."Pad"]
+program = "@juno6_open_pad"
+gain = -7.0
+room = 0.3
+width = 1.3
+
+[track."Bells"]
+program = "@vsco_glock"
+gain = -6.0
+pan = 0.2
+room = 0.35

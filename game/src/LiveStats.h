@@ -40,6 +40,17 @@ struct LiveWorldStats {
     float stressSeconds = 0.0f;
     uint32_t meshesUploaded = 0; // meshes put on the GPU during this second (first-use work)
     float uploadMegabytes = 0.0f;
+    // World streaming (WorldStreamer): chunks near you with nothing drawn now,
+    // frames that had any (since start), the worst main-thread upload this
+    // second, layers waiting for their copy, the chunk cache, the detailed
+    // level's reach (1 = full; less under video memory pressure), speed.
+    size_t streamHoles = 0;
+    size_t streamHoleFrames = 0;
+    float streamUploadWorstMs = 0.0f;
+    size_t streamWaitingCopies = 0;
+    float streamCacheMB = 0.0f;
+    float streamDetailScale = 1.0f;
+    float speedKmh = 0.0f;
 };
 
 class LiveStats {

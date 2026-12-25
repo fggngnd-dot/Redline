@@ -38,6 +38,8 @@ struct SlotSummary {
 SlotSummary readSummary(int slot);
 // The newest slot that exists (-1: none).
 int newestSlot();
+// Only the story's flags out of a save, nothing changed in the game (false: no such save).
+bool readFlags(const std::string& path, StoryState& story);
 // "1 h 12 min".
 std::string playTimeText(float seconds);
 

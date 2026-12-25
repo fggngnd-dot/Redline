@@ -11,32 +11,170 @@
 #include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 namespace redline::physics {
 
+std::vector<glm::vec2> VehicleSettings::magicFormula(float B, float C, float D, float E, float xMax, int samples)
+{
+    std::vector<glm::vec2> out;
+    samples = std::max(samples, 4);
+    for (int i = 0; i <= samples; ++i) {
+        const float t = float(i) / float(samples);
+        const float x = xMax * std::pow(t, 1.8f); // most points over the rise and the peak
+        const float bx = B * x;
+        out.emplace_back(x, D * std::sin(C * std::atan(bx - E * (bx - std::atan(bx)))));
+    }
+    return out;
+}
+
 std::vector<glm::vec2> VehicleSettings::defaultLongitudinalGrip()
 {
-    // Peaks at a little slip (about 8%), then falls off; locked up: a little less grip (the tyres squeal).
-    return {{0.0f, 0.0f}, {0.08f, 1.15f}, {0.25f, 1.05f}, {1.0f, 0.95f}};
+    // A street tyre (fitted to the old hand-made curve): peaks near 10% slip at 1.17, a locked
+    // wheel slides at 0.96 (the tyres squeal).
+    return magicFormula(13.67f, 1.417f, 1.168f, -1.55f, 1.0f);
 }
 
 std::vector<glm::vec2> VehicleSettings::defaultLateralGrip()
 {
-    return {{0.0f, 0.0f}, {5.0f, 1.12f}, {12.0f, 1.0f}, {30.0f, 0.82f}, {90.0f, 0.75f}};
+    // Peaks near 6 degrees at 1.14, falls to 0.75 sliding sideways.
+    return magicFormula(0.1919f, 1.569f, 1.138f, -1.402f, 90.0f);
 }
 
 namespace {
-// A curve from the settings (or the default tyre); returns its highest grip.
-float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, const std::vector<glm::vec2>& fallback)
+
+// The wheels' road finder (a cylinder or sphere cast, as below), with one change for a tyre that
+// meets the corner of a step (a kerb's edge, head on). The cast reports that corner with a normal
+// leaning back toward the car, wherever the cylinder's rim happens to touch it. Jolt pushes the
+// suspension (and its rigid bump stop) along that normal and runs the tread's grip along the
+// slope it makes, so at speed the tyre drives the car up the corner like a ski jump: a 18 cm
+// kerb at 180 km/h threw cars metres into the air (vvslov's playtest, 12-24). A real tyre
+// squashes over the corner and the wheel climbs on its spring. So on a corner (the cast's normal
+// far from the face it touched: a ramp's own face agrees with it, and is left alone):
+//  - the push is along the face the tyre stands on (the kerb's top), or straight up the
+//    suspension when that face is the kerb's side;
+//  - the climb reaches the spring no faster than kClimb (the wheel's own mass and the tyre take
+//    the rest for the hundredths of a second it lasts) and past the bump stop the sidewall gives
+//    first; landings and dips are left alone, as the body coming down onto the road explains them;
+//  - the corner's normal is kept for Vehicle::updateTyres (the jolt on the tyre, and its damage).
+class StepAwareTester final : public JPH::VehicleCollisionTester {
+public:
+    // `squash`: how far each tyre's sidewall gives before the rim meets the corner (m).
+    StepAwareTester(JPH::Ref<JPH::VehicleCollisionTester> inner, std::array<glm::vec3, 4>& edges, const std::array<float, 4>& squash, const float& dt)
+        : JPH::VehicleCollisionTester(inner->GetObjectLayer()), m_inner(std::move(inner)), m_edges(edges), m_squash(squash), m_dt(dt) {}
+    bool Collide(JPH::PhysicsSystem& system, const JPH::VehicleConstraint& vc, JPH::uint wheel, JPH::RVec3Arg origin, JPH::Vec3Arg direction,
+                 const JPH::BodyID& self, JPH::Body*& body, JPH::SubShapeID& sub, JPH::RVec3& position, JPH::Vec3& normal, float& length) const override
+    {
+        bool hit = m_inner->Collide(system, vc, wheel, origin, direction, self, body, sub, position, normal, length);
+        // The city's kerbs are shells (a face and a top, nothing inside). Fast, a tyre passes the
+        // face between two steps and its cast starts under the top, which it can't see from
+        // below: the car would drop into the kerb. So look again from a little higher: a top that
+        // the wheel has got under is a step it has run onto.
+        bool under = false;
+        const JPH::Vec3 v = vc.GetVehicleBody()->GetPointVelocity(origin);
+        if (wheel < 4 && (m_behind[wheel] || (v - v.Dot(direction.Normalized()) * direction.Normalized()).LengthSq() > kSlow * kSlow)) {
+            JPH::Body* b2 = nullptr;
+            JPH::SubShapeID s2;
+            JPH::RVec3 p2;
+            JPH::Vec3 n2;
+            float l2 = 0.0f;
+            const JPH::Vec3 d = direction.Normalized();
+            if (m_inner->Collide(system, vc, wheel, origin - kLookUp * d, direction, self, b2, s2, p2, n2, l2) &&
+                (!hit || l2 - kLookUp < length - 0.02f) && n2.Dot(-d) > kCorner) {
+                hit = under = true;
+                body = b2;
+                sub = s2;
+                position = p2;
+                normal = n2;
+                length = std::max(0.0f, l2 - kLookUp);
+            }
+        }
+        if (!hit) {
+            if (wheel < 4)
+                m_had[wheel] = m_behind[wheel] = false;
+            return false;
+        }
+        if (under)
+            m_behind[wheel] = true;
+        if (wheel < 4)
+            onStep(vc, wheel, origin, direction, *body, sub, position, normal, length);
+        return true;
+    }
+    void PredictContactProperties(JPH::PhysicsSystem& system, const JPH::VehicleConstraint& vc, JPH::uint wheel, JPH::RVec3Arg origin,
+                                  JPH::Vec3Arg direction, const JPH::BodyID& self, JPH::Body*& body, JPH::SubShapeID& sub,
+                                  JPH::RVec3& position, JPH::Vec3& normal, float& length) const override
+    {
+        m_inner->PredictContactProperties(system, vc, wheel, origin, direction, self, body, sub, position, normal, length);
+    }
+
+private:
+    static constexpr float kCorner = 0.9903f; // cos 8 degrees: the cast's normal that far from the face is a corner
+    static constexpr float kStep = 0.05f;     // m: the road coming up this much in one step, unexplained, is a step
+    static constexpr float kLookUp = 0.3f;    // m: how far above its usual start a wheel looks for a step it has run under
+    static constexpr float kClimb = 2.5f;     // m/s: how fast a step can shove a wheel up into its arch
+    static constexpr float kSlow = 6.0f;      // m/s (about 22 km/h): slower than this a step is left to Jolt
+    void onStep(const JPH::VehicleConstraint& vc, JPH::uint wheel, JPH::RVec3Arg origin, JPH::Vec3Arg direction, const JPH::Body& body,
+                const JPH::SubShapeID& sub, JPH::RVec3Arg position, JPH::Vec3& normal, float& length) const
+    {
+        const JPH::Vec3 up = -direction.Normalized();
+        const JPH::Vec3 face = body.GetWorldSpaceSurfaceNormal(sub, position);
+        const float stop = vc.GetWheel(wheel)->GetSettings()->mSuspensionMinLength;
+        const float dt = std::clamp(m_dt, 1e-4f, 0.1f);
+        const float descend = std::max(0.0f, vc.GetVehicleBody()->GetPointVelocity(origin).Dot(-up));
+        const bool level = face.Dot(up) > kCorner;
+        JPH::Vec3 along = vc.GetVehicleBody()->GetPointVelocity(origin);
+        along -= along.Dot(up) * up;
+        // Slow, a tyre rolls up a kerb or a parking bump on its own: Jolt's contact is right then.
+        const bool fast = along.LengthSq() > kSlow * kSlow;
+        if (!fast && !m_behind[wheel]) {
+            m_last[wheel] = length;
+            m_had[wheel] = true;
+            return;
+        }
+        if (normal.Dot(face) < kCorner && normal.Dot(up) < kCorner) {
+            m_edges[wheel] = toGlm(normal); // on the corner
+            normal = level ? face : up;
+            m_behind[wheel] = true;
+        } else if (m_had[wheel] && level && m_last[wheel] - length - descend * dt > kStep) {
+            m_behind[wheel] = true; // already on the top of it: the road came up all at once
+            if (along.LengthSq() > 1.0f)
+                m_edges[wheel] = toGlm((up - along.Normalized()).Normalized()); // (a corner facing the way it came from)
+        }
+        if (m_behind[wheel]) {
+            const float road = length; // where the road really is
+            if (length < stop)
+                length = std::min(stop, length + m_squash[wheel]);
+            const float most = m_had[wheel] ? m_last[wheel] - (descend + kClimb) * dt : length;
+            // (Never shoved past the bump stop either: Jolt's stop is rigid.)
+            length = std::max(length, std::max(most, stop));
+            if (road >= most && road >= stop)
+                m_behind[wheel] = false; // caught up with the road
+        }
+        m_last[wheel] = length;
+        m_had[wheel] = true;
+    }
+    JPH::Ref<JPH::VehicleCollisionTester> m_inner;
+    std::array<glm::vec3, 4>& m_edges;
+    const std::array<float, 4>& m_squash;
+    const float& m_dt; // the vehicle's last step
+    mutable std::array<float, 4> m_last{}; // the suspension length each wheel was given last step
+    mutable std::array<bool, 4> m_had{};   // it had a contact last step
+    mutable std::array<bool, 4> m_behind{}; // climbing a step's corner, still below the road
+};
+// A curve from the settings (or the default tyre); returns its highest grip (and where it is).
+float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, const std::vector<glm::vec2>& fallback,
+               float* peakAt = nullptr)
 {
     const std::vector<glm::vec2>& p = points.size() >= 2 ? points : fallback;
     curve.Clear();
     float peak = 0.0f;
     for (const glm::vec2& q : p) {
         curve.AddPoint(q.x, q.y);
+        if (q.y > peak && peakAt)
+            *peakAt = q.x;
         peak = std::max(peak, q.y);
     }
     return peak;
@@ -44,6 +182,15 @@ float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, co
 
 constexpr float kPi = 3.14159265f;
 constexpr float kAirDensity = 1.225f; // kg/m³
+
+// A wheel's steering lock (radians; Jolt turns every wheel by its own lock times the input): the front pair's, or
+// on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
+float steerLimit(const VehicleSettings& s, bool front)
+{
+    if (s.trailer || front == s.rearSteer)
+        return 0.0f;
+    return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
+}
 
 // The body's collision shape: a convex hull around the outline, with the
 // centre of mass moved down and forward to where the heavy parts are.
@@ -79,6 +226,19 @@ JPH::RefConst<JPH::Shape> makeBodyShape(const VehicleSettings& s)
     }
     const JPH::Vec3 wanted(0.0f, s.centerOfMassHeight, s.axleCenter + s.centerOfMassForward);
     return JPH::OffsetCenterOfMassShapeSettings(wanted - hull->GetCenterOfMass(), hull).Create().Get();
+}
+
+// The lowest point of the body in its own frame (PhysicsWorld::setSoftUnderside).
+float floorOf(const VehicleSettings& s)
+{
+    float y = 1e9f;
+    for (const glm::vec3& p : s.hullPoints)
+        y = std::min(y, p.y);
+    if (s.hullPoints.size() < 4)
+        y = 0.30f; // the stand-in box (makeBodyShape)
+    for (const auto& [centre, half] : s.extraBoxes)
+        y = std::min(y, centre.y - std::max(half.y, 0.06f));
+    return y;
 }
 
 // The suspension spring: rated by frequency against the body's own weight, or, when the wheel's
@@ -117,12 +277,18 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     bs.mMotionQuality = JPH::EMotionQuality::LinearCast; // no tunnelling through walls at 200 km/h
     bs.mUserData = uint64_t(s.mass * 1000.0f);           // grams: characters feel how heavy a hit was
     m_body = m_world.bodies().CreateAndAddBody(bs, JPH::EActivation::Activate); // settles onto its springs, then sleeps
+    m_world.setSoftUnderside(m_body, floorOf(s));
 
     // --- Wheels ---
     JPH::VehicleConstraintSettings vc;
     vc.mUp = JPH::Vec3::sAxisY();
     vc.mForward = JPH::Vec3::sAxisZ();
     vc.mMaxPitchRollAngle = std::clamp(s.maxPitchRollDegrees, 5.0f, 180.0f) * kPi / 180.0f; // 180: cars can roll over
+    if (s.axleLoadSprings && s.frontWheelLoad <= 0.0f && s.rearWheelLoad <= 0.0f && s.wheelbase > 0.5f && !s.trailer) {
+        const float front = std::clamp(0.5f + s.centerOfMassForward / s.wheelbase, 0.2f, 0.8f);
+        m_settings.frontWheelLoad = s.mass * front * 0.5f;
+        m_settings.rearWheelLoad = s.mass * (1.0f - front) * 0.5f;
+    }
     const float minLength = 0.06f;
     const float maxLength = minLength + s.suspensionTravel;
     for (int i = 0; i < 4; ++i) {
@@ -132,22 +298,42 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // sits at the right height (centre at y = radius) when parked.
         const float sag = 9.81f / ((2.0f * kPi * hz) * (2.0f * kPi * hz));
         const float restLength = std::clamp(maxLength - sag, minLength + 0.02f, maxLength - 0.01f);
+        // Springs rated per axle (axleLoadSprings): the travel is the bump plus the softer axle's sag, so the
+        // stiffer axle (less sag) would have more bump than its arch was fitted for; its stop comes down to match.
+        float axleMin = minLength;
+        if (s.axleLoadSprings) {
+            const float softHz = std::min(s.frontSpringHz, s.rearSpringHz);
+            const float softSag = 9.81f / ((2.0f * kPi * softHz) * (2.0f * kPi * softHz));
+            axleMin = std::clamp(minLength + (softSag - sag), minLength, restLength - 0.01f);
+        }
         const float track = front ? s.frontTrack : s.rearTrack;
+        const float radius = !front && s.rearWheelRadius > 0.0f ? s.rearWheelRadius : s.wheelRadius;
+        const float width = !front && s.rearWheelWidth > 0.0f ? s.rearWheelWidth : s.wheelWidth;
         JPH::Ref<JPH::WheelSettingsWV> w = new JPH::WheelSettingsWV;
-        w->mPosition = JPH::Vec3((left ? 0.5f : -0.5f) * track, s.wheelRadius + restLength,
+        w->mPosition = JPH::Vec3((left ? 0.5f : -0.5f) * track, radius + restLength,
                                  s.axleCenter + (front ? 0.5f : -0.5f) * s.wheelbase);
         w->mSuspensionDirection = JPH::Vec3(0, -1, 0);
         w->mSteeringAxis = JPH::Vec3(0, 1, 0);
         w->mWheelUp = JPH::Vec3(0, 1, 0);
         w->mWheelForward = JPH::Vec3(0, 0, 1);
-        w->mSuspensionMinLength = minLength;
+        w->mSuspensionMinLength = axleMin;
         w->mSuspensionMaxLength = maxLength;
         setSpring(*w, s, front);
+        if (s.extraDroop != 0.0f && !(!front && s.rearAirRide)) {
+            // Longer travel below, the spring as it was at every length it pushes at: a negative preload
+            // the length of the extra, so it pushes nothing over that last stretch (Jolt's suspension
+            // only ever pushes). Jolt asserts a wheel's preload isn't negative when it builds the wheel, so
+            // it is set after (as the air ride sets its own). A negative extra is a droop strap: the wheel
+            // stops short of the spring's free length (where a tight arch leaves no more room), the spring
+            // preloaded by the same so the car still sits at its height; never past 3 cm below rest.
+            const float extra = std::max(s.extraDroop, -(maxLength - restLength - 0.03f));
+            w->mSuspensionMaxLength = maxLength + extra; // the preload goes on once the constraint is built (below)
+        }
         if (!front && s.rearAirRide)
             m_rearTarget = m_rearLevel = restLength;
-        w->mRadius = s.wheelRadius;
-        w->mWidth = s.wheelWidth;
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mRadius = radius;
+        w->mWidth = width;
+        w->mMaxSteerAngle = steerLimit(s, front);
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
         // A ~20 kg wheel and tyre on a car; a heavy truck's are far heavier (a 22.5 in steel wheel and
@@ -155,14 +341,16 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // spins up faster than the 60 Hz solver can grip it back, and a 9.6 t plow sat in first,
         // its rear wheels a blur, crawling (found by the winter thread).
         const float wheelMass = std::max(s.wheelMass, s.mass / 120.0f);
-        w->mInertia = 0.5f * wheelMass * s.wheelRadius * s.wheelRadius;
+        w->mInertia = 0.5f * wheelMass * radius * radius;
         m_wheelSettings[size_t(i)] = w.GetPtr();
+        m_baseMaxLength[size_t(i)] = w->mSuspensionMaxLength;
+        m_freeLength[size_t(i)] = maxLength;
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
-        m_fullRadius[size_t(i)] = s.wheelRadius;
+        m_fullRadius[size_t(i)] = radius;
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
-        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
-        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip(), &m_peakLongSlip);
+        m_peakLateral = setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip(), &m_peakLatSlip);
         vc.mWheels.push_back(JPH::Ref<JPH::WheelSettings>(w.GetPtr()));
     }
     // No Jolt anti-roll bars: Jolt feeds a bar's push into the suspension constraint as a velocity
@@ -176,7 +364,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mEngine.mMaxTorque = s.engineTorque;
     cs->mEngine.mMinRPM = s.idleRpm;
     cs->mEngine.mMaxRPM = s.redlineRpm;
-    cs->mEngine.mInertia = 0.25f;
+    cs->mEngine.mInertia = s.engineInertia;
     cs->mEngine.mAngularDamping = 0.15f;
     cs->mEngine.mNormalizedTorque.Clear(); // a typical petrol engine: weak at idle, peak in the middle, fading at the top
     cs->mEngine.mNormalizedTorque.AddPoint(0.0f, 0.65f);
@@ -194,13 +382,14 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mTransmission.mSwitchTime = s.shiftTime;
     cs->mTransmission.mClutchReleaseTime = 0.25f;
     cs->mTransmission.mSwitchLatency = 0.4f;
-    cs->mTransmission.mClutchStrength = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    m_clutch = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    cs->mTransmission.mClutchStrength = m_clutch;
     auto axle = [&](int l, int r, float share) {
         JPH::VehicleDifferentialSettings d;
         d.mLeftWheel = l;
         d.mRightWheel = r;
         d.mDifferentialRatio = s.finalDrive;
-        d.mLimitedSlipRatio = 1.4f;
+        d.mLimitedSlipRatio = std::max(1.01f, s.diffLock);
         d.mEngineTorqueRatio = share;
         cs->mDifferentials.push_back(d);
     };
@@ -214,17 +403,26 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         axle(2, 3, 0.6f);
         break;
     }
-    cs->mDifferentialLimitedSlipRatio = 1.4f;
+    cs->mDifferentialLimitedSlipRatio = std::max(1.01f, s.diffLock);
     vc.mController = cs;
 
     JPH::BodyLockWrite lock(m_world.system().GetBodyLockInterface(), m_body);
     m_constraint = new JPH::VehicleConstraint(lock.GetBody(), vc);
     m_controller = static_cast<JPH::WheeledVehicleController*>(m_constraint->GetController());
+    if (s.extraDroop != 0.0f)
+        for (int i = 0; i < 4; ++i)
+            if ((i < 2 || !s.rearAirRide) && m_wheelSettings[size_t(i)])
+                m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_freeLength[size_t(i)] - m_baseMaxLength[size_t(i)];
     // Tyre grip per axle, and a handbrake that lets the rear step out (for drifts and handbrake turns).
     m_controller->SetTireMaxImpulseCallback([this](JPH::uint wheel, float& outLong, float& outLat, float suspension,
-                                                   float longFriction, float latFriction, float longSlip, float latSlip, float) {
+                                                   float longFriction, float latFriction, float longSlip, float latSlip, float dt) {
         const bool front = wheel < 2;
         float grip = front ? m_settings.frontGrip : m_settings.rearGrip;
+        // Grip at the slip the engine has just turned the wheel to (see the post-step callback
+        // below). The slip itself stays Jolt's for the friction ellipse: this step's figure, read
+        // before the tyre has pulled the wheel back, overstates it and cost every driven tyre
+        // cornering grip under a little throttle.
+        longFriction = std::max(longFriction, m_driveFriction[wheel]);
         float lateral = 1.0f;
         const bool abs = m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f;
         // Locked: turning much slower than the road goes by (not spinning faster: wheelspin is left to Jolt's curves).
@@ -269,12 +467,77 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             break;
         }
         }
+        // Near a standstill the slips are divided by almost nothing, so they flick between 0 and
+        // huge from one step to the next and the car shivers at rest. Below ~1.5 m/s, a tyre that
+        // isn't spinning is treated as stuck to the road: its peak grip, whatever the slip says.
+        const float crawl = std::clamp(glm::length(m_state.velocity) / 1.5f, 0.0f, 1.0f);
+        if (crawl < 1.0f) {
+            latFriction = glm::mix(m_peakLateral, latFriction, crawl);
+            if (rimSpeed < 1.5f)
+                longFriction = glm::mix(m_peakLongitudinal, longFriction, crawl);
+        }
+        // Combined slip (the friction ellipse): a tyre has one budget of grip. Braking or spinning
+        // it hard leaves less to corner with, so heavy braking into a bend washes the front out and
+        // power in a slide pushes the tail wider. Measured against each curve's peak slip: inside
+        // the peaks both are free, past them cornering gets the share of the budget that the
+        // direction the contact patch slips in leaves it. (Braking and drive keep theirs: Jolt
+        // solves them first, and cutting them while the tyre slides sideways only fed back into
+        // more wheelspin.)
+        float latShare = 1.0f;
+        if (lateral >= 1.0f && crawl > 0.0f) { // (a locked wheel is handled above)
+            // (Past its peak a spinning or locked tyre's own curve already falls away; it doesn't
+            // take ever more from cornering. Anti-lock holds it at the peak anyway.)
+            const float sx = std::min(longSlip / std::max(m_peakLongSlip, 0.01f), 1.0f);
+            const float sy = std::min(glm::degrees(std::abs(latSlip)) / std::max(m_peakLatSlip, 0.5f), 1.5f);
+            const float total = std::sqrt(sx * sx + sy * sy);
+            if (total > 0.7f) {
+                const float t = glm::smoothstep(0.7f, 1.3f, total) * crawl;
+                latShare = glm::mix(1.0f, std::max(sy / total, 0.6f), t);
+            }
+        }
+        // Load sensitivity: a tyre pressed down harder grips a little less per newton (rubber
+        // doesn't scale), so the outside tyres in a bend give less than the inside ones lose and
+        // weight transfer costs grip: why a car with stiff roll understeers.
+        float load = 1.0f;
+        if (dt > 0.0f && m_settings.mass > 0.0f) {
+            const float fz = suspension / dt, fz0 = m_settings.mass * 9.81f * 0.25f;
+            if (fz > 1.0f)
+                load = std::clamp(std::pow(fz / fz0, -0.1f), 0.88f, 1.1f);
+        }
+        longTyre *= load;
+        latTyre *= latShare * load;
         // What the road is like under it (wet, snow, slush, ice).
         grip *= m_surface[wheel].grip;
         if (m_detached[wheel])
             grip = 0.0f;   // nothing there: the hub drags on the road
         outLong = longFriction * suspension * grip * longTyre;
+        m_gripForce[wheel] = dt > 0.0f ? m_peakLongitudinal * suspension / dt * grip * longTyre : 0.0f; // for traction control
         outLat = latFriction * suspension * grip * lateral * latTyre;
+    });
+    // Jolt reads the slip (and so the grip) off each wheel's speed from before this step's engine
+    // torque went in. Last step's grip had just pulled a driven wheel back to road speed, so the
+    // slip it saw was ~0 and so was the grip: the engine spun the wheel up unopposed, the next step
+    // gripped, the one after didn't... Under power the tyres pulled on every other step only, and
+    // every car got to 100 about half as hard as it should. This runs once the engine has turned
+    // the wheels (and before the tyres are solved): the grip they have at that slip, if more.
+    m_constraint->SetPostStepCallback([this](JPH::VehicleConstraint& c, const JPH::PhysicsStepListenerContext&) {
+        const bool footBrake = m_controller->GetBrakeInput() > 0.0f;
+        const JPH::Body* body = c.GetVehicleBody();
+        for (JPH::uint i = 0; i < c.GetWheels().size() && i < 4; ++i) {
+            m_driveFriction[i] = 0.0f;
+            const JPH::Wheel* w = c.GetWheel(i);
+            if (footBrake || !w->HasContact())
+                continue;
+            const JPH::Vec3 rel = body->GetPointVelocity(w->GetContactPosition()) - w->GetContactPointVelocity();
+            const float road = rel.Dot(w->GetContactLongitudinal());
+            const float rim = w->GetAngularVelocity() * w->GetSettings()->mRadius;
+            if (std::abs(rim) <= std::abs(road) || rim * road < 0.0f)
+                continue; // only a tread running ahead of the road, the way it goes: driving
+            const float slip = std::abs(rim - road) / std::max(std::abs(road), 1e-3f);
+            const float mu = static_cast<const JPH::WheelSettingsWV*>(w->GetSettings())->mLongitudinalFriction.GetValue(slip);
+            if (std::isfinite(mu))
+                m_driveFriction[i] = mu;
+        }
     });
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
@@ -286,12 +549,16 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     // potholes, not through them). Heavy trucks use a sphere cast as wide as the tread: with
     // their heavy wheels the cylinder cast now and then reports a contact above the axle and
     // throws the truck in the air (found on the semis, vehicle V2).
+    JPH::Ref<JPH::VehicleCollisionTester> cast;
     if (s.wheelMass > 60.0f)
-        m_tester = new JPH::VehicleCollisionTesterCastSphere(Layers::Moving, 0.5f * s.wheelWidth);
+        cast = new JPH::VehicleCollisionTesterCastSphere(Layers::Moving, 0.5f * s.wheelWidth);
     else
-        m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
+        cast = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
     m_wheelFilter.self = m_body;
-    m_tester->SetBodyFilter(&m_wheelFilter);
+    cast->SetBodyFilter(&m_wheelFilter);
+    for (int i = 0; i < 4; ++i)
+        m_squash[size_t(i)] = m_wheelSettings[size_t(i)] ? 0.7f * std::max(0.0f, m_wheelSettings[size_t(i)]->mRadius - rimRadius()) : 0.0f;
+    m_tester = new StepAwareTester(cast, m_edges, m_squash, m_lastDt);
     m_constraint->SetVehicleCollisionTester(m_tester);
     m_world.system().AddConstraint(m_constraint);
     m_world.system().AddStepListener(m_constraint);
@@ -302,6 +569,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
 
 Vehicle::~Vehicle()
 {
+    m_world.clearSoftUnderside(m_body);
     m_world.system().RemoveStepListener(m_constraint);
     m_world.system().RemoveConstraint(m_constraint);
     m_constraint = nullptr;
@@ -415,6 +683,11 @@ void Vehicle::setWheelSurface(int wheel, const WheelSurface& surface)
     m_surface[size_t(wheel)] = s;
 }
 
+// A tyre run square into a kerb's corner: faster than this (m/s into it) it pinches and leaks,
+// and faster again it bursts (a 18 cm kerb: about 60 and 90 km/h).
+constexpr float kKerbPinch = 16.0f;
+constexpr float kKerbBurst = 25.0f;
+
 void Vehicle::updateTyres(float dt)
 {
     JPH::BodyInterface& bi = m_world.bodies();
@@ -520,6 +793,35 @@ void Vehicle::updateTyres(float dt)
             }
         }
 
+        // Head on into a step's corner (the wheel tester saw it): the jolt goes through the tyre,
+        // and hard enough it pinches the tube-less sidewall on the rim or pops it off the bead.
+        if (glm::dot(m_edges[size_t(i)], m_edges[size_t(i)]) > 0.0f) {
+            glm::vec3 n = m_edges[size_t(i)];
+            m_edges[size_t(i)] = glm::vec3(0.0f);
+            n.y = 0.0f;
+            if (glm::length(n) > 0.05f && ws.onGround && m_tripCooldown[size_t(i)] <= 0.0f) {
+                n = glm::normalize(n);
+                const glm::vec3 pv = toGlm(bi.GetPointVelocity(m_body, JPH::RVec3(toJolt(ws.position))));
+                const float into = -glm::dot(pv, n);
+                if (into > 4.0f) {
+                    m_tripCooldown[size_t(i)] = 0.35f;
+                    TyreEvent e;
+                    e.kind = TyreEventKind::KerbTrip;
+                    e.wheel = i;
+                    e.position = ws.contactPoint;
+                    e.velocity = pv;
+                    e.strength = into;
+                    m_tyreEvents.push_back(e);
+                    if (t.condition == TyreCondition::Inflated && !m_bulletproof) {
+                        if (into > kKerbBurst)
+                            burst(i);
+                        else if (into > kKerbPinch)
+                            t.condition = TyreCondition::Leaking;
+                    }
+                }
+            }
+        }
+
         // Tripped: sliding sideways into a kerb (or any low step), the tyre
         // stops dead at road level while the body carries on above it, so the
         // car rolls over the kerb. A wall that reaches up to the body isn't a
@@ -580,6 +882,32 @@ void Vehicle::setHull(const std::vector<glm::vec3>& points)
     if (!shape)
         return;
     m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
+    m_world.setSoftUnderside(m_body, floorOf(s)); // (a crushed floor may hang lower)
+}
+
+void Vehicle::setLoad(float mass, float centerOfMassHeight, float centerOfMassForward)
+{
+    if (mass <= 0.0f)
+        return;
+    VehicleSettings s = m_settings;
+    s.mass = mass;
+    s.centerOfMassHeight = centerOfMassHeight;
+    s.centerOfMassForward = centerOfMassForward;
+    JPH::RefConst<JPH::Shape> shape = makeBodyShape(s);
+    if (!shape)
+        return;
+    JPH::BodyInterface& bi = m_world.bodies();
+    bi.SetShape(m_body, shape, false, JPH::EActivation::Activate);
+    {
+        JPH::BodyLockWrite lock(m_world.system().GetBodyLockInterface(), m_body);
+        if (lock.Succeeded()) {
+            JPH::MassProperties mp = shape->GetMassProperties();
+            mp.ScaleToMass(mass);
+            lock.GetBody().GetMotionProperties()->SetMassProperties(JPH::EAllowedDOFs::All, mp);
+            lock.GetBody().SetUserData(uint64_t(mass * 1000.0f));
+        }
+    }
+    m_settings = s;
 }
 
 void Vehicle::retune(const VehicleSettings& in)
@@ -597,6 +925,8 @@ void Vehicle::retune(const VehicleSettings& in)
     s.rearTrack = m_settings.rearTrack;
     s.wheelRadius = m_settings.wheelRadius;
     s.wheelWidth = m_settings.wheelWidth;
+    s.rearWheelRadius = m_settings.rearWheelRadius;
+    s.rearWheelWidth = m_settings.rearWheelWidth;
     s.wheelMass = m_settings.wheelMass;
     s.suspensionTravel = m_settings.suspensionTravel;
     s.rideHeight = m_settings.rideHeight;
@@ -635,13 +965,13 @@ void Vehicle::retune(const VehicleSettings& in)
             continue;
         const bool front = i < 2;
         setSpring(*w, s, front);
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = steerLimit(s, front);
         if (!m_detached[size_t(i)]) {
             w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
             w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque;
         }
-        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
-        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip(), &m_peakLongSlip);
+        m_peakLateral = setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip(), &m_peakLatSlip);
     }
     applyDrivetrain();
     m_world.bodies().ActivateBody(m_body);
@@ -684,7 +1014,8 @@ void Vehicle::applyDrivetrain()
     // A cooked clutch slips: the engine flares, the car barely pulls.
     const bool noDrive = driveLost();
     const float clutch = m_settings.clutchStrength > 0.0f ? m_settings.clutchStrength : 12.0f;
-    t.mClutchStrength = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    m_clutch = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    t.mClutchStrength = m_clutch;
     // Broken shafts: only the axles still joined to the gearbox are driven
     // (their shares of the torque scaled back up to the whole of it).
     auto& diffs = m_controller->GetDifferentials();
@@ -705,9 +1036,9 @@ void Vehicle::applyDrivetrain()
     if (diffs.size() == 1)
         diffs.front().mEngineTorqueRatio = 1.0f;
     // A bent rack: less lock either way (a trailer has none).
-    for (int i = 0; i < 2 && !m_settings.trailer; ++i)
+    for (int i = 0; i < 4 && !m_settings.trailer; ++i)
         if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
-            w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
+            w->mMaxSteerAngle = steerLimit(m_settings, i < 2) * std::clamp(d.steering, 0.2f, 1.0f);
 }
 
 void Vehicle::setEnginePower(float fraction)
@@ -750,8 +1081,22 @@ void Vehicle::rollWheelsAt(float forwardSpeed)
     }
 }
 
+void Vehicle::gearFor(float forwardSpeed)
+{
+    JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    if (forwardSpeed < 1.0f || t.mGearRatios.empty())
+        return;
+    const float drive = forwardSpeed / m_settings.wheelRadius * m_settings.finalDrive * 60.0f / (2.0f * kPi);
+    int gear = 1;
+    while (gear < int(t.mGearRatios.size()) && drive * t.mGearRatios[size_t(gear - 1)] > 0.8f * m_settings.shiftUpRpm)
+        ++gear;
+    t.Set(gear, 1.0f);
+    m_controller->GetEngine().SetCurrentRPM(drive * t.mGearRatios[size_t(gear - 1)]);
+}
+
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
 {
+    m_rollingOn = false; // put down standing still
     JPH::BodyInterface& bi = m_world.bodies();
     bi.SetPositionAndRotation(m_body, toJolt(position), toJolt(rotation), JPH::EActivation::Activate);
     bi.SetLinearAndAngularVelocity(m_body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
@@ -770,6 +1115,46 @@ void Vehicle::lowerLandingGear(bool down)
         half.y += 0.5f * m_settings.landingGearReach;
     }
     m_world.bodies().SetShape(m_body, makeBodyShape(s), false, JPH::EActivation::Activate);
+}
+
+void Vehicle::applyScrapes()
+{
+    m_scrapes.clear();
+    m_world.scrapesOf(m_body, m_scrapes);
+    if (m_scrapes.empty())
+        return;
+    // The floor and the bumper's lip, pushed into the ledge: they bear the car's weight on a
+    // couple of centimetres of give, but more than about twice its weight crushes them (pressed
+    // steel, plastic and the crossmember behind) rather than lifting the car. Whatever the ledge
+    // pushes, it drags back too: steel and plastic scraping over concrete.
+    constexpr float kGive = 0.025f;  // m sunk under the car's own weight
+    constexpr float kCrush = 2.2f;   // the most the floor passes on, in the car's weight
+    constexpr float kScrape = 0.5f;  // sliding friction of the floor on concrete
+    const float weight = m_settings.mass * 9.81f;
+    JPH::BodyInterface& bi = m_world.bodies();
+    glm::vec3 at{0.0f}, push{0.0f};
+    float depth = 0.0f;
+    for (const Scrape& sc : m_scrapes) {
+        at += sc.point;
+        push += sc.push;
+        depth = std::max(depth, sc.depth);
+    }
+    at /= float(m_scrapes.size());
+    if (glm::length(push) < 1e-4f)
+        return;
+    push = glm::normalize(push);
+    const glm::vec3 v = toGlm(bi.GetPointVelocity(m_body, JPH::RVec3(toJolt(at))));
+    const float closing = -glm::dot(v, push);
+    const float k = weight / kGive;
+    const float c = 2.0f * 0.7f * std::sqrt(k * m_settings.mass); // well damped: it crushes, it doesn't bounce
+    const float n = std::clamp(k * depth + c * closing, 0.0f, kCrush * weight);
+    glm::vec3 slide = v - push * glm::dot(v, push);
+    const float sv = glm::length(slide);
+    glm::vec3 f = push * n;
+    if (sv > 1e-3f)
+        f -= slide / sv * std::min(kScrape * n, m_settings.mass * sv / std::max(m_lastDt, 1e-3f) * 0.5f);
+    bi.ActivateBody(m_body);
+    bi.AddForce(m_body, toJolt(f), JPH::RVec3(toJolt(at)));
 }
 
 void Vehicle::applyAntiRollBars()
@@ -851,13 +1236,55 @@ void Vehicle::levelAirRide(float dt)
     m_world.bodies().ActivateBody(m_body);
 }
 
+void Vehicle::moveLift(float dt)
+{
+    const float most = std::max(m_settings.liftFront, m_settings.liftRear);
+    if (most <= 0.0f || dt <= 0.0f)
+        return;
+    const float kmh = std::abs(m_state.forwardSpeed) * 3.6f;
+    float target = m_lift;
+    if (kmh > m_settings.liftKmh)
+        target = 0.0f;                 // up to speed: down to its own height
+    else if (kmh > 1.0f && kmh < m_settings.liftKmh - 10.0f)
+        target = 1.0f;                 // creeping about town: up
+    const float step = 0.015f / most * dt; // ~1.5 cm a second
+    const float lift = m_lift + std::clamp(target - m_lift, -step, step);
+    if (lift == m_lift)
+        return;
+    m_lift = lift;
+    for (int i = 0; i < 4; ++i) {
+        if (i >= 2 && m_settings.rearAirRide)
+            continue;
+        // The whole travel moves down with the lift (the body rides that much higher on the same spring and
+        // damper), so the wheel hangs as far below the lifted body as below the lowered one.
+        const float up = (i < 2 ? m_settings.liftFront : m_settings.liftRear) * m_lift;
+        m_wheelSettings[size_t(i)]->mSuspensionMaxLength = m_baseMaxLength[size_t(i)] + up;
+        m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_freeLength[size_t(i)] - m_baseMaxLength[size_t(i)];
+    }
+    m_world.bodies().ActivateBody(m_body);
+}
+
 void Vehicle::park()
 {
     m_parked = true;
     levelAirRide(m_lastDt);
     m_steer = 0.0f;
-    m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f);
+    // Nobody at the wheel of a car that was moving (the driver thrown out, or jumped): it rolls on
+    // in gear with its brakes off, slowed by the engine and the road, until it has all but stopped.
+    // Pulling the handbrake there locked the back wheels at speed and spun it round.
+    if (m_rollingOn && std::abs(m_state.forwardSpeed) < 1.0f)
+        m_rollingOn = false;
+    m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, m_rollingOn ? 0.0f : 1.0f);
+    if (m_rollingOn) {
+        JPH::BodyInterface& bi = m_world.bodies();
+        const glm::vec3 v = toGlm(bi.GetLinearVelocity(m_body));
+        const float vv = glm::length(v);
+        if (vv > 1.0f)
+            bi.AddForce(m_body, toJolt(-v * (0.5f * kAirDensity * m_settings.dragCoefficient * m_settings.frontalArea * vv)));
+        engineBraking();
+    }
     updateTyres(m_lastDt);
+    applyScrapes();
     applyAntiRollBars();
 }
 
@@ -867,6 +1294,7 @@ void Vehicle::tow(const Vehicle& tractor, float dt)
 {
     m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
     updateTyres(m_lastDt);
+    applyScrapes();
     applyAntiRollBars();
     levelAirRide(m_lastDt);
     m_steer = 0.0f;
@@ -891,15 +1319,43 @@ void Vehicle::tow(const Vehicle& tractor, float dt)
     }
 }
 
+void Vehicle::engineBraking()
+{
+    if (m_state.forwardSpeed < 3.0f)
+        return;
+    int down = 0; // through the tyres, so only with them on the road
+    for (const JPH::Wheel* w : m_constraint->GetWheels())
+        down += w->HasContact() ? 1 : 0;
+    if (down < 2)
+        return;
+    JPH::BodyInterface& bi = m_world.bodies();
+    const JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    const float ratio = std::abs(t.GetCurrentRatio()) * m_settings.finalDrive;
+    if (t.GetCurrentGear() > 0 && t.GetClutchFriction() >= 1.0f && m_controller->GetTransmission().mClutchStrength > 0.0f && ratio > 0.0f) {
+        const float rpm = m_controller->GetEngine().GetCurrentRPM();
+        const float spin = std::clamp((rpm - m_settings.idleRpm) / std::max(m_settings.redlineRpm - m_settings.idleRpm, 500.0f), 0.0f, 1.0f);
+        const float torque = m_baseTorque * (0.05f + 0.09f * spin);
+        const float most = 0.08f * m_settings.mass * 9.81f;
+        const float push = std::min(torque * ratio / std::max(m_settings.wheelRadius, 0.1f), most);
+        if (std::isfinite(push) && push > 0.0f) {
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            bi.AddForce(m_body, toJolt(rot * glm::vec3(0.0f, 0.0f, -push)));
+        }
+    }
+}
+
 void Vehicle::drive(const DriverInput& in, float dt)
 {
     m_parked = false;
+    m_rollingOn = true;
     m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
     JPH::BodyInterface& bi = m_world.bodies();
     const float speed = m_state.forwardSpeed;
     updateTyres(m_lastDt);
+    applyScrapes();
     applyAntiRollBars();
     levelAirRide(m_lastDt);
+    moveLift(m_lastDt);
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
@@ -908,11 +1364,24 @@ void Vehicle::drive(const DriverInput& in, float dt)
     const float target = std::clamp(in.steer, -1.0f, 1.0f) * speedFactor;
     const float rate = (std::abs(target) < std::abs(m_steer) || target * m_steer < 0.0f) ? 7.0f : 4.5f;
     m_steer += std::clamp(target - m_steer, -rate * dt, rate * dt);
+    if (m_settings.lateralLimitG > 0.0f && std::abs(speed) > 1.0f) {
+        // A turn of radius R = wheelbase / angle at speed v pulls v^2 / R: hold the angle to the limit's.
+        const float most = m_settings.lateralLimitG * 9.81f * std::max(m_settings.wheelbase, 0.5f) / (speed * speed);
+        const float lock = std::max(m_settings.maxSteerDegrees, 1.0f) * 3.14159265f / 180.0f;
+        const float cap = std::min(std::atan(most) / lock, 1.0f);
+        m_steer = std::clamp(m_steer, -cap, cap);
+    }
 
     // One pedal for "go" and one for "stop": the brake key reverses once
     // the car has stopped, like most driving games.
     float forward = 0.0f, brake = 0.0f;
-    if (in.throttle > 0.0f && in.brake > 0.0f) {
+    // Launch control: both pedals floored at a standstill hold the car on its brakes with the revs up.
+    const bool launch = m_settings.launchRpm > 0.0f && in.throttle > 0.5f && in.brake > 0.5f && std::abs(speed) < 0.5f &&
+                        m_direction >= 0.0f && !in.handbrake;
+    if (launch) {
+        m_launchHeld = true;
+        brake = 1.0f;
+    } else if (in.throttle > 0.0f && in.brake > 0.0f) {
         forward = in.throttle; // both held: burnout (brake holds the front wheels)
         brake = 0.0f;
     } else if (in.throttle > 0.0f) {
@@ -931,16 +1400,151 @@ void Vehicle::drive(const DriverInput& in, float dt)
         float roadRpm = 1e9f;
         if (gear > 0 && gear <= int(t.mGearRatios.size()))
             roadRpm = std::abs(speed) / m_settings.wheelRadius * t.mGearRatios[size_t(gear - 1)] * m_settings.finalDrive * 60.0f / (2.0f * kPi);
-        t.mShiftUpRPM = roadRpm < 0.75f * m_settings.shiftUpRpm ? 1e9f : m_settings.shiftUpRpm;
+        // Floored, an automatic holds each gear nearly to the redline (kickdown), where the engine
+        // still pulls harder than it would a gear up; cruising it shifts early, at shift_up_rpm.
+        const float wot = std::clamp((std::abs(forward) - 0.8f) / 0.15f, 0.0f, 1.0f);
+        const float shiftUp = glm::mix(m_settings.shiftUpRpm, std::max(m_settings.shiftUpRpm, 0.96f * m_settings.redlineRpm), wot);
+        t.mShiftUpRPM = roadRpm < 0.75f * shiftUp ? 1e9f : shiftUp;
+        // Jolt never shifts up while a driven wheel slips more than 10%, and a strong car (or
+        // traction control holding the tyres at their best slip, ~10-15%) slips that much all the
+        // way through the low gears: it sat on the limiter in first. A real box shifts on its
+        // output shaft's speed whatever the tyres do, so once the road says it's time, shift.
+        bool driven = true;
+        for (const JPH::Wheel* w : m_constraint->GetWheels())
+            driven = driven && w->HasContact();
+        const float engineRpm = m_controller->GetEngine().GetCurrentRPM();
+        if (forward > 0.0f && driven && gear > 0 && gear < int(t.mGearRatios.size()) && !t.IsSwitchingGear() &&
+            t.GetClutchFriction() >= 1.0f && engineRpm >= shiftUp && roadRpm >= 0.75f * shiftUp)
+            m_upshiftWait += dt;
+        else
+            m_upshiftWait = 0.0f;
+        if (m_upshiftWait > 0.12f) {
+            t.Set(gear + 1, 0.0f);
+            m_controller->GetEngine().SetCurrentRPM(std::max(m_settings.idleRpm, engineRpm * t.mGearRatios[size_t(gear)] / t.mGearRatios[size_t(gear - 1)]));
+            m_upshiftWait = 0.0f;
+        }
+    }
+    // Braking down to idle: the converter lets go (or the driver dips the clutch) before the engine
+    // stalls. Left engaged, an engine that can't turn slower than idle pushes the driven wheels on
+    // against the brakes, and a stop from 50 km/h came out 3 m longer just after a shift.
+    // Lighter braking keeps its engine braking.
+    {
+        const bool stalling = brake > 0.0f && m_controller->GetEngine().GetCurrentRPM() < 1.15f * m_settings.idleRpm;
+        m_controller->GetTransmission().mClutchStrength = stalling ? 0.0f : m_clutch;
     }
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)
         forward *= 0.4f; // clutch in a bit while yanking the handbrake
+    // Traction control: from the wheel loads it knows how much drive the driven tyres can put down
+    // at their best slip, and asks the engine for no more torque than that (on snow or ice, much
+    // less). A tyre spun far past its peak grips a quarter less and stays spun, so this keeps
+    // them near the peak. (It doesn't chase each wheel's spin as well: at 60 Hz a driven wheel
+    // flickers a step at a time, and cutting the throttle on those flickers only cost drive.)
+    // A burnout (throttle and brake together) keeps it off.
+    if (forward > 0.0f && in.brake == 0.0f && m_settings.tractionControl) {
+        float hold = 0.0f; // drive force (N) the driven tyres can take at their peak
+        for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+            for (int i : {d.mLeftWheel, d.mRightWheel})
+                if (i >= 0 && i < 4 && m_constraint->GetWheel(JPH::uint(i))->HasContact())
+                    hold += m_gripForce[size_t(i)];
+        const float ratio = std::abs(m_controller->GetTransmission().GetCurrentRatio()) * m_settings.finalDrive;
+        const float full = m_controller->GetEngine().GetTorque(1.0f) * ratio / std::max(m_settings.wheelRadius, 0.1f);
+        // The engine doesn't only push the car: in the low gears much of its torque goes into spinning itself
+        // (and the driven wheels) up as the car gathers speed. To put `hold` down at the road while the car
+        // accelerates at hold / mass, it has to make that much more: the crank's inertia seen at the road
+        // through the gearing (I (ratio / r)^2, ~500 kg on a supercar in first) and the driven wheels' (I / r^2).
+        // Asking for `hold` alone left the tyres at 60% of their grip in first gear.
+        if (hold > 0.0f && m_settings.mass > 0.0f) {
+            const float r = std::max(m_settings.wheelRadius, 0.1f);
+            const float k = ratio / r;
+            float spin = m_controller->GetEngine().mInertia * k * k;
+            for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+                for (int i : {d.mLeftWheel, d.mRightWheel})
+                    if (i >= 0 && i < 4)
+                        spin += static_cast<const JPH::WheelSettingsWV*>(m_constraint->GetWheel(JPH::uint(i))->GetSettings())->mInertia / (r * r);
+            hold *= 1.0f + spin / m_settings.mass;
+        }
+        if (hold > 0.0f && full > 1.0f && std::isfinite(full) && std::isfinite(hold))
+            forward *= std::clamp(hold / full, 0.3f, 1.0f);
+    }
+    if (!launch)
+        m_launchHeld = false; // the brake's off: the clutch goes in on the held revs, traction control on watch
+    if (forward > 0.0f && m_settings.governedSpeed > 0.0f)
+        forward *= std::clamp((m_settings.governedSpeed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
+    // Stability control, as every car since 2012 has: once the car slides sideways past what a
+    // gripping tyre allows (a few degrees between where it points and where it goes), it brakes
+    // the wheel that swings the nose back and eases the engine off. Here that wheel's yaw moment
+    // goes straight onto the body, bounded by what braking one wheel on this road could give.
+    // Off with the handbrake (drifts and handbrake turns are the driver's), below ~30 km/h, in
+    // reverse and in the air.
+    {
+        const glm::quat rot = toGlm(bi.GetRotation(m_body));
+        const glm::vec3 local = glm::inverse(rot) * toGlm(bi.GetLinearVelocity(m_body));
+        const float beta = local.z > 1.0f ? std::atan2(local.x, local.z) : 0.0f;
+        const float betaRate = (beta - m_lastBeta) / m_lastDt;
+        m_lastBeta = beta;
+        int down = 0;
+        float road = 0.0f;
+        for (int i = 0; i < 4; ++i)
+            if (m_constraint->GetWheel(JPH::uint(i))->HasContact()) {
+                ++down;
+                road += m_surface[size_t(i)].grip;
+            }
+        if (m_settings.stabilityControl && handbrake == 0.0f && local.z > 8.0f && down >= 3 && !m_settings.trailer) {
+            road /= float(down);
+            // A tight turn at town speeds runs at a bigger angle without sliding: allow more there.
+            const float allowed = glm::radians(3.5f + 8.0f * std::clamp((16.0f - local.z) / 8.0f, 0.0f, 1.0f));
+            const float excess = std::abs(beta) - allowed;
+            if (excess > 0.0f) {
+                const float side = beta > 0.0f ? 1.0f : -1.0f;
+                const float L = std::max(m_settings.wheelbase, 1.0f), W = std::max(m_settings.frontTrack, 1.0f);
+                const float izz = m_settings.mass * (L * L + W * W) / 12.0f * 1.5f;
+                const float growing = std::max(betaRate * side, 0.0f);
+                const float want = izz * (25.0f * excess + 6.0f * growing);
+                const float most = 0.3f * m_settings.mass * 9.81f * road * W;
+                bi.AddTorque(m_body, toJolt(rot * glm::vec3(0.0f, side * std::min(want, most), 0.0f)));
+                if (forward > 0.0f)
+                    forward *= std::clamp(1.0f - excess / glm::radians(6.0f), 0.3f, 1.0f);
+                m_state.stability = true;
+            } else {
+                m_state.stability = false;
+            }
+        } else {
+            m_state.stability = false;
+        }
+    }
+    // Engine braking: off the throttle in gear (or with the engine dead: a stalled one turned by the
+    // wheels drags harder still), the crank's friction and pumping push back on the wheels, about a
+    // tenth of its pull and more the faster it spins. Jolt's engine barely drags, so a car coasting
+    // at 170 km/h with its engine off lost speed to the air alone. Not while braking: the brakes
+    // checks stay the brakes'.
+    if (forward == 0.0f && brake == 0.0f && handbrake == 0.0f)
+        engineBraking();
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;
     m_controller->SetDriverInput(forward, m_steer, brake, handbrake);
+    if (launch) {
+        // Revs held at the launch speed, clutch open, first gear in.
+        JPH::VehicleTransmission& t = m_controller->GetTransmission();
+        t.Set(1, 0.0f);
+        JPH::VehicleEngine& e = m_controller->GetEngine();
+        const float rpm = e.GetCurrentRPM();
+        e.SetCurrentRPM(rpm + (std::min(m_settings.launchRpm, m_settings.redlineRpm) - rpm) * std::clamp(dt * 6.0f, 0.0f, 1.0f));
+    }
     m_state.throttle = std::abs(forward);
+    // Torque reaction: what the engine turns the crank with, it twists its own block (and the body
+    // it's mounted in) back the other way. A longitudinal engine rolls the car (blip the throttle
+    // in neutral and the driver's side lifts), a transverse one rocks it fore and aft.
+    {
+        const float torque = m_controller->GetEngine().GetTorque(std::abs(forward));
+        m_state.engineTorque = std::isfinite(torque) ? torque : 0.0f;
+        if (m_state.engineTorque > 1.0f) {
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            const glm::vec3 crank = m_settings.drive == DriveLayout::FrontWheel ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+            bi.AddTorque(m_body, toJolt(rot * crank * m_state.engineTorque));
+        }
+    }
     m_state.braking = brake > 0.0f && std::abs(speed) > 0.5f;
     if (forward != 0.0f || std::abs(in.steer) > 0.0f || brake > 0.0f || handbrake > 0.0f)
         bi.ActivateBody(m_body);
@@ -951,6 +1555,19 @@ void Vehicle::drive(const DriverInput& in, float dt)
     if (vv > 1.0f) {
         const glm::vec3 drag = -v * (0.5f * kAirDensity * m_settings.dragCoefficient * m_settings.frontalArea * vv);
         bi.AddForce(m_body, toJolt(drag));
+        // Downforce, split over the two axles so it presses each pair of tyres by its share.
+        if (m_settings.downforceArea > 0.0f) {
+            const float f = 0.5f * kAirDensity * m_settings.downforceArea * vv * vv;
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            const glm::vec3 at = toGlm(JPH::Vec3(bi.GetPosition(m_body)));
+            const glm::vec3 down = rot * glm::vec3(0.0f, -1.0f, 0.0f);
+            const float front = std::clamp(m_settings.downforceFront, 0.0f, 1.0f);
+            for (int axle = 0; axle < 2; ++axle) {
+                const float z = m_settings.axleCenter + (axle == 0 ? 0.5f : -0.5f) * m_settings.wheelbase;
+                const glm::vec3 p = at + rot * glm::vec3(0.0f, 0.0f, z);
+                bi.AddForce(m_body, toJolt(down * (f * (axle == 0 ? front : 1.0f - front))), JPH::RVec3(toJolt(p)));
+            }
+        }
     }
 }
 

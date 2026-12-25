@@ -45,7 +45,7 @@ struct GearWorld {
         uint32_t id = 0;
         int kind = 0;              // 0 person, 1 car, 2 animal
         glm::vec3 position{0.0f};
-        std::string label;         // "Pedestrian", "Toyoyo Calmly"...
+        std::string label;         // "Pedestrian", "Hoshida Serene"...
     };
     std::function<std::vector<Target>()> targets;
     // Where a tagged person or car is now (false: gone, despawned, out of range).

@@ -152,6 +152,8 @@ public:
 
     // Rooms with their lights on near `around`, nearest first.
     void litRooms(const glm::vec3& around, float reach, std::vector<redline::Bounds>& out) const;
+    // Is p inside one of the places' rooms?
+    bool inRoom(const glm::vec3& p) const;
 
     // Puts the player at a place's front door (cycles with P).
     void teleport(Simulation& sim, int index);

@@ -178,8 +178,9 @@ public:
     void fled(float time);
 
     // Arrested and booked: warrants served, fines folded into the bail.
-    // Returns the bail (dollars) on top of what was owed.
-    int booked(int charges);
+    // Returns the bail (dollars) on top of what was owed; `base` is what a judge
+    // asks before any charges.
+    int booked(int charges, int base = 500);
     void clear() { *this = Record{}; }
 
     // Save lines ("record ...") and reading one back (false: not ours).

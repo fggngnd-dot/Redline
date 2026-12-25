@@ -1,0 +1,256 @@
+# Vehicles
+
+![Driving, chase camera](../screenshots/latest/chase-cam.jpg)
+
+Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Catalogue|Vehicle-Catalogue]]. This page is about how they drive and break.
+
+## Cars
+
+- **Models built in code** (`game/src/CarModels.cpp`) at true size from each model's body sections:
+  shut lines with real panel gaps, light clusters with projector bowls and LED guides, see-through
+  mesh grilles, number plates, door handles, tinted glass with a modelled cabin behind it, tyres with
+  tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
+  `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
+  mud on the tyres).
+- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 24 cars from 1926 to
+  2019, each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
+  hood, trunk, wheel, brake and the steering wheel a separate piece on its own hinge. A light copy (a 58k
+  body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
+  what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
+  leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
+  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
+  Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;
+  `periodCarModel` picks one by what was sold and how old it would be. The crime game lists them (and
+  AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
+  The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
+  beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+- **Old Shy Town's traffic** (`PeriodTraffic.cpp`, crime game in 1871 and 1926): red and cream electric
+  streetcars under the trolley wire (horse cars on the rails before 1893), 1920s tourers, sedans and
+  trucks, delivery wagons and buggies with trotting horses. They run on a clock timetable down the
+  streets, one block at a time, and are solid near Teo; 1920s cars stand parked at the kerbs. In 1871 the
+  lake schooners moor along the river and the harbour piers (`PeriodHarbour.cpp`). In 1926 the police
+  drive a black Halden Eight squad car (1924-1931: running boards, a mechanical siren, gold POLICE
+  lettering, no beacon, `halden-eight-police`), and from 1906 on mounted officers ride in the traffic
+  (`PeriodKind::Mounted`); Shy Town's mounted squad did not exist yet in 1871. Horses walk four-beat and trot in diagonal pairs on
+  legs that bend at the knee and hock, and rest a hind leg when they stand.
+- **Heavy trucks and trailers** (vvslov's handed-over set, converted by `tools/cars/newset/heavy.py`,
+  checked by `check_heavy.py`): the Overland 590 tractor and its three Tollgate trailers (Longbox 53 van,
+  Vessel 9000 tanker, Plank 48 flatbed), the Ironhead Quarry Dump, Stonebridge Mixer 10, Liftway 40 Boom
+  Truck, Ardent Defense Troop Carrier and Bastion Rampart, about 720,000 triangles each up close. Twin
+  tyres, tandems and lift axles are drawn as they are; the physics carries a tandem as one axle pair.
+  Each truck's working parts move on its **job controls** (`Car::work`, stepped in `CarSystem::stepWork`;
+  a crew or a mission sets one by name in `Car::jobs`):
+  - fifth wheel rocking under the trailer, landing legs wound down whenever a trailer stands alone,
+    trailer back doors (lock rods first) on `cargo`, a tanker's hatches on `loading`;
+  - dump truck: the trunk switch tips the body (`hoist`) once the roll tarp (`tarp`) has rolled off, the
+    ram follows the body by vvslov's table, the tailgate hangs plumb; once the body is well up the load
+    empties from the top down (`fill`, about 15 s) and pours off the floor's end in a loose stream with
+    dust, and the truck gets lighter (`Vehicle::setLoad`); the tarp closes over a load whenever the body
+    is down;
+  - mixer: the drum turns on its tilted axis (3 rpm carrying, 12 rpm backwards to pour) with the rollers
+    under it; the trunk switch unfolds the chute, swings it to the kerb and lowers it (`chute`), and the
+    concrete runs down the chute and off its lip (8 yd in about three minutes); the pusher axle lifts its
+    wheels and squeezes its air bags when the drum is empty (`lift`);
+  - what they pour stays on the road for 15 minutes (`CarSystem::heaps`, drawn by
+    `vehicles/HeavyLoadView`): stone as a cone at its angle of repose, solid to cars (a Jolt convex hull,
+    made once the tipping truck has pulled clear of it), concrete as a wet grey pool;
+  - clearance and marker lamps (Lamp kind 7) light amber and red with the headlights, a trailer's from the
+    tractor's plug;
+  - boom truck: `outriggers` out then down, `boom` up past 27 degrees before `slew` swings it, `reach`
+    slides the sections and pays off the rope, the hook hangs plumb, all in a safe order;
+  - troop carrier: tailgate with its folding stays and the canvas flap (trunk), gun ring and hatches
+    (`gunner`), brush guard drops before the hood lifts; Rampart: ram down then out (`assault`), turret
+    and hatch (`gunner`), every gun port on `gunports`.
+  `--heavy-work hoist=0.8,tarp=0` (or `REDLINE_HEAVY_WORK`) sets job controls on every heavy truck at once.
+  Heavy trucks are governed at 110 km/h like fleet trucks (`governed_speed` in the handling file, m/s;
+  0 = none), and spawn clean (no chrome pitting). `--engine-on` starts the `--drive` car's engine and
+  puts its lights on, for night stills.
+- **City service vehicles and the city's own trucks** (vvslov's Round 1 sets, converted by
+  `tools/cars/newset/service.py`, which builds on `heavy.py`; checked by `check_heavy.py`). The 14 Redline service
+  trucks replace the old drawn ones under the same numbers and names: ambulance, pumper, packer, sweeper, rollback,
+  patcher, bucket truck, kennel van, removal van, mail truck, school bus, plow, ice cream van and the news live
+  trucks (one per station). New ones take catalogue numbers 170-219 (and 240-279 for the next sets); numbers up to
+  170 that no set has filled yet are hidden placeholders, and a vehicle whose pack is missing keeps its number the
+  same way. So far: 170-175 the Garrity 3500 Parcel and Prisoner Transport vans, the Garland Haulmate work and
+  passenger vans, the G-650 Mover 26 box truck with its liftgate and the Kazehara Hikari 16 cab-over; 176 the
+  Prairie Coach Metroline 40 city bus; 177 the Hollis Sidewinder 28 side loader; 178 the Hollis Overhand 28 front
+  loader; 179 the Halberd Skyline 107 aerial ladder truck.
+  `service.py`'s tables say what each truck's parts do. `JOBS` puts each piece on a job control, with a table where
+  one control runs a sequence: the side loader's `cart` cycle reaches out, grips, lifts and empties a cart; the
+  front loader's `bin` cycle lays its forks flat, lifts the bin over the cab and tips it; `pack` and `eject` run
+  the packers. `PATCH` fills in moves a file leaves unmeasured (the ladder's three 7.35 m fly sections, 107 ft
+  in all). `REST` moves a piece's resting place (the plow's stowed wing rests 7 degrees out, clear of its back
+  tyre). `TUCK` moves small loose chassis parts out of the steered tyres' way (the city bus's air spring brackets,
+  so it keeps its full 42 degree lock). `LOCK` and `BUMP` cap the lock and bump where the tyres would otherwise
+  touch. Tandems get a third axle.
+  Other piece drivers: `aim:` (a ram's barrel and rod point at each other's pins), `level` (a bucket stays level),
+  `spin_*` job controls (turn round and round at the rpm a crew sets), and `kneel` (`.parts` `kneel 0.1`: the
+  bus lets its front kerb corner down on its suspension). `rear_steer 1` steers the back axle (the sweeper,
+  `VehicleSettings::rearSteer`).
+  Crews drive these parts (`CityServices::workParts`, `EmergencyServices::workParts`): the packer's tippers and
+  blade, the sweeper's brooms, the rollback's bed and winch, the patcher's augers, the line crew's outriggers and
+  booms, the plow's blade, wing and spreader, the school bus's stop arm, the ice cream van's counter, the news
+  masts aimed at the story, the city bus's kneel, doors and ramp, the pumper's pump and hoses, the ambulance's
+  cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
+- **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
+  a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
+- **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
+  traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
+  menu (**~**, VEHICLES, Supercars).
+  Their light copies aren't loaded at start (`game/src/CarPacks.cpp`): the first time one is picked for
+  traffic or a kerb, its pack is read on a worker (an everyday car stands in until it's in, so nothing
+  hitches), and it's let go a minute after the last car of that model has gone. A dev spawn or a car show
+  reads it at once (about 30 ms). That saves about 14 MB of memory and 11 MB of video memory per supercar.
+  The heavy trucks and their trailers load the same way, including a crew's truck made straight into
+  traffic (`Simulation::step` asks for the light copy of every model on the road).
+- **Where vvslov's vehicles are kept**: not in this repository. Every handed-over vehicle lives in the private
+  repository **Redline-Vehicles**: the models and Blender scripts it was made from (`models/`, `scripts/`) and the
+  game packs converted from them, one zip a vehicle in `packs/` (its `GAME-PACKS.md` lists them). This
+  repository keeps only the list, `assets/vehicles.txt` (`<zip> <sha256> <bytes>`), and `cmake/VehiclePacks.cmake`
+  downloads what it lists into `bin/assets/vehicles/<slug>/` with your own GitHub sign-in (see
+  [Getting Started](Getting-Started)). The game reads a car's files from there first, then from `assets/cars/`.
+  Without access a vehicle falls back to the car this repository has under its name, and the supercars are left
+  out (their catalogue numbers stay, hidden). CI reads them with the secret `REDLINE_PACKS_TOKEN` and fails its
+  configure step on Redline's own branches if any is missing.
+  To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`),
+  check it (`check.py`, `check_heavy.py`; with `REDLINE_VEHICLE_PACKS=<folder>` they read packs from another
+  folder), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
+  add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
+  `GAME-PACKS.md`, push that, then commit `assets/vehicles.txt` here. Configure with
+  `-DREDLINE_VEHICLE_PACKS_DIR=<folder>` to use your local packs without downloading.
+- **Launch control** on cars that have it (`launch_rpm` in the handling file): stop, hold the brake and
+  the throttle together, and the engine holds at the launch rpm; let go of the brake to launch. Traction
+  control holds each driven wheel near its best slip and counts the engine's and wheels' spinning weight.
+  Cars without it still do a throttle-and-brake burnout.
+- **Stability control**: when a car's tail steps out past a few degrees (more at low speed), it turns
+  the car back straight and eases the throttle, as real stability control does by braking one wheel.
+  Powerful cars no longer spin on snow under full throttle, and a fast lane change on a wet or snowy road
+  stays in line. The handbrake switches it off for that moment, so handbrake turns and drifts still work.
+  Trailers and cars with fewer than three wheels on the ground are left alone.
+- **Braking to a stop**: once the engine is down near idle under the brakes, the clutch lets go (as a
+  torque converter does, or a driver dipping the clutch), so the engine no longer pushes the car on
+  against its brakes. Lighter braking at higher revs keeps its engine braking.
+- **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
+  drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
+  From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
+  brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
+  handbrake at once, which locked the back wheels at speed and spun it round.)
+- **Wipers** on handed-over cars run in rain and snow while the engine does: 45 strokes a minute, 65
+  in a downpour, one every 4 seconds in a drizzle. Switched off mid-stroke they finish it and park
+  (`game/src/vehicles/Wipers.h`).
+- **Nose lift** (`lift_front`, `lift_rear`, `lift_kmh`): low supercars raise their body 3.5 to 4.5 cm
+  below 50 km/h, slowly, as the real ones do for kerbs and speed bumps, and lower it again above.
+- **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at
+  full bump, full lock or hanging. `extra_droop` lets a wheel hang past the spring's free length
+  (positive) or stops it short on a droop strap (negative) where the arch is tight.
+  `RedlineDrivingChecks` drives every handed-over car over a 7.5 cm speed hump at 30 km/h, a 9 cm
+  parking-lot bump at 8 km/h and a 15 cm driveway kerb cut at 8 km/h: the wheels stay down, the springs
+  don't slam their stops, and the drawn underbody never touches (`tools/cars/newset/underbody.py`).
+- **Kerb strikes** (`physics/Vehicle.cpp`, `PhysicsWorld::setSoftUnderside`): hitting a kerb fast gives a
+  hard jolt or a small hop, never a launch. Before this, an 18 cm kerb at 180 km/h threw cars 4-8 m into
+  the air (vvslov's playtest at the Sentinel Tower plaza). Three things caused it, and each is fixed:
+  - A tyre meeting a kerb's corner was pushed along the corner's slanted normal, against a rigid bump
+    stop. Now the wheel tester spots corners and pushes along the kerb's top. The climb reaches the
+    spring at no more than 2.5 m/s, and the sidewall gives first. A wheel that gets past a hollow kerb's
+    face and under its top looks again from 30 cm higher.
+  - The body's floor met the kerb's edge like a ski ramp. Now a low floor sliding over a ledge is a
+    scrape: Jolt lets it through, and the car pushes back with the force its floor could take, plus drag.
+  - Crash damage pulled the body down into the kerb. Now a crushed floor's shift is sideways only.
+  A tyre struck square at more than 16 m/s pinches and leaks, and at more than 25 m/s it bursts.
+  `RedlineDrivingChecks` runs six kinds of car into an 18 cm kerb at 180 km/h, square and at 30 degrees.
+- **The handling file** (`assets/handling/handling.txt`): every car's engine, gears, brakes, springs,
+  grip, drag, tyres and crash strength as plain text. Edit and save it while the game runs and every
+  car of that model drives with the change within a second.
+- **Soft-body crashes** (`vehicles/softbody/`): a node-and-beam structure per car, crumple zones and a
+  cabin cage, panels on hinges and latches that pop, hang or tear off, wheels knocked out of line or
+  torn off, a split radiator that overheats the engine, snapped drive shafts, leaking fuel that can
+  catch, glass that crazes and falls out. A crash takes about 1 ms on a worker thread. See
+  [[Physics]]. Each panel is cut from the car's own mesh (`softbody::pieceOfTriangles`): every triangle is sorted
+  by where it sits, then each separate bit of mesh goes whole with the piece that holds most of it. That covers
+  trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
+  that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
+  `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
+- **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
+  ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls
+  (`vehicles/VehicleControls.h`): engine, windows, trunk, hood, roof, locks, sirens, cruise control.
+- **Traffic** (`Traffic.cpp`): cars keep their lanes, stop at red lights, give way to sirens, and are
+  only full physics near you; further out they are cheap "ghosts".
+
+## Bikes and scooters
+
+`game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
+and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
+
+## Motorbikes
+
+vvslov's Round 1 bikes set: 19 two-wheelers (sport bikes, nakeds, a café racer, an electric, tourers,
+adventure bikes, a supermoto, two motocross bikes, cruisers and the Rondine 150 scooter), each modelled
+part by part. `tools/bikes/convert_bike.py SRC KEY --slug SLUG` turns a model into three files in
+`assets/vehicles/<slug>/`: `<slug>.near.bikepack` (the full bike up close), `<slug>.bikepack` (three lighter
+copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how each piece moves).
+`bikes/BikePackView.cpp` draws them: the bars and fork turn about the steering head, the fork slides on
+its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
+gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
+gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
+top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. Without the packs (a clone that can't reach
+Redline-Vehicles) the older drawn motorbikes stand in.
+
+## Quads, the trike and the side-by-side
+
+The Ironwake Triad trike, the Tarrock Bandit 350 and Bandit 700R sport quads, the Tarrock Packhorse 570
+utility quad and the Tarrock Sidewinder Turbo side-by-side are cars to the game (catalogue numbers
+165-169, `addSmallVehicles` in `NewSetCars.cpp`), converted by `tools/cars/newset/small.py`. They're
+ridden astride (`CarDesign::astride`): the rider's hands stay on the grips as the bars turn, feet on the
+pegs or footboards. The trike's one front wheel stands for the physics' front pair. Their wishbones,
+trailing arms and camber links swing with their own wheel, a sport quad's swingarm follows its solid rear
+axle, and the engines use the motorbikes' recordings. `RedlineDrivingChecks` judges them by their own
+class (`CarDesign::powersport`): 0-80 km/h, a top speed between a utility quad's and a touring trike's,
+a steady half-g bend without lifting a wheel. A quad rolls well before a car would, as real ones do.
+Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSettings::lateralLimitG`: the trike
+0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
+lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
+
+## Boats
+
+Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
+[[Water and Wildlife|Water-and-Wildlife]].
+
+## Adding a one-off
+
+Write its spec in `tools/cars/oneoffs/specs_*.py` and its driving numbers in `catalogue.py`, build it with
+`build.py --pack`, copy the packs to `assets/cars/<slug>/` and run `catalogue.py` (it writes
+`game/src/OneOffCars.inc`). The slug must be the maker and name, lower case with dashes, so The Collection finds it.
+
+Before it goes in, run `check_fit.py`: it sweeps each tyre through full lock, bump and droop (the cars'
+own `tools/cars/check_wheels.py`) using the car's steering lock and suspension travel from `wheelfit.json`.
+Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust` at its front hanger: both are
+separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
+where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
+
+## Adding a car
+
+1. Add its shape and details in `game/src/CarModels.cpp` (or a Blender design in `tools/cars/designs/`
+   built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
+2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
+   Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
+   that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
+   An entry copied from another keeps the other's class, so set it again.
+3. Add its handling section to `assets/handling/handling.txt`.
+4. `RedlineDrivingChecks` drives every model on a test track (0-100, top speed, brakes, grip) and
+   `RedlineCrashChecks` crashes every model into a wall: both must pass.
+   `tools/cars/check_pack.py` reads every built pack back, and `tools/cars/check_wheels.py` sweeps
+   each tyre through full steering lock, full bump and full droop: no tyre may touch its body, and
+   its top must tuck under the fender lip. Rear wheels may be bigger than the fronts
+   (`CarDesign::rearWheelRadius`/`rearTyreWidth`, staggered like many supercars).
+5. Give it a plain, made-up make and model name (no real brands, no puns), as one generation of a
+   family in [[Vehicle Families|Vehicle-Families]]. See [[Contributing]].
+6. Add a README shot.
+
+The standard for cars is as close to real life as possible: real depth and style, see-through grilles
+showing what's behind them, real tread, a full modelled interior.

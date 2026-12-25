@@ -6,9 +6,9 @@
 //     (weather/Seasons.h) and the weather. A day's plans use that day's
 //     normal temperature and a wet-or-dry roll, so they stay put all day;
 //     rain falling now sends people indoors on top of that.
-//   * Ballgames and football: Wriggly Field hosts about 81 home games from
+//   * Ballgames and football: Lakeview Field hosts about 81 home games from
 //     late March to late September (mostly 1:20 PM starts, some 7:05 PM
-//     night games on weekdays), Shoulder Field a home game every other
+//     night games on weekdays), Lakefront Stadium a home game every other
 //     Sunday from September to December. Fans plan their day round them.
 //   * Crowds: how many people are outdoors on the blocks round a point,
 //     from a sample of the people who live and work there (their own day
@@ -24,6 +24,7 @@
 
 #include "Calendar.h"
 #include "Census.h"
+#include "Changes.h"
 #include "Routine.h"
 
 #include <cstdint>
@@ -60,6 +61,10 @@ public:
     ~LifeSystem();
 
     const Census& census() const { return *m_census; }
+    // How lives have moved on since the game began (life/Changes.h): saved, and applied by
+    // census().resident().
+    LifeChanges& changes() { return m_changes; }
+    const LifeChanges& changes() const { return m_changes; }
     const World& world() const { return m_world; }
 
     // The clock and the weather (call every step; cheap when nothing changes).
@@ -110,6 +115,7 @@ public:
 private:
     const World& m_world;
     std::unique_ptr<Census> m_census;
+    LifeChanges m_changes;
     double m_clock = 8.0;
     float m_dayOfYear = 172.0f;
     float m_rain = 0.0f;

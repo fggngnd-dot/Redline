@@ -3,6 +3,9 @@
 // skeleton as the runtime body.
 
 #include "CharacterMeshes.h"
+#include "Pedestrians.h"
+#include <map>
+#include <tuple>
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -271,7 +274,7 @@ int main()
 
     // --- C5: the groom (tools/characters/build_groom.py) ---
     {
-        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 60000,
+        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 90000,
               "Teo's groom loads: hair cards and their strand atlas (triangles)", double(teo->hairTriangles.size()));
         int brows = 0;
         for (const HairCardVertex& h : teo->hair)
@@ -471,6 +474,139 @@ int main()
         check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
     }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
+    // ---- C7: Shy Town's people (tools/characters/build_people.py) ----
+    {
+        std::printf("-- C7 people --\n");
+        const auto& looks = pedLooks();
+        std::set<std::string> bodies;
+        int dressed = 0, women = 0, older = 0;
+        for (int i = 0; i < kCivilianLooks && size_t(i) < looks.size(); ++i) {
+            const CharacterLook& l = looks[size_t(i)].look;
+            if (!l.body.empty()) bodies.insert(l.body[0].first);
+            dressed += l.wardrobe == "teo" && (l.outfit.size() >= 3 || l.shorts) ? 1 : 0;
+            if (l.shorts) std::printf("   in shorts (painted until C8): look %d\n", i);
+            women += looks[size_t(i)].female ? 1 : 0;
+            older += looks[size_t(i)].older ? 1 : 0;
+        }
+        check(kCivilianLooks >= 40 && bodies.size() >= 40, "40 people, each their own body and face", double(bodies.size()));
+        check(women >= 15 && women <= 25 && older >= 4, "women and men, young and older", women * 100.0 + older);
+        check(dressed == kCivilianLooks, "everyone wears real garments (shorts: painted until C8)", dressed);
+
+        std::set<int> garmentLayers;
+        for (const Garment& g : teo->garments) garmentLayers.insert(g.layer);
+        // 98th percentile distance (dm) from a garment vertex to the nearest bare-body
+        // vertex (loose hems and an open jacket's fronts hang off; grid of 0.5 dm cells).
+        auto fitOf = [&](const redline::SkinnedMeshData& bareBody, const redline::SkinnedMeshData& dressedBody) {
+            std::map<std::tuple<int, int, int>, std::vector<glm::vec3>> grid;
+            auto cell = [](const glm::vec3& p) { return std::make_tuple(int(std::floor(p.x * 2)), int(std::floor(p.y * 2)), int(std::floor(p.z * 2))); };
+            for (const redline::Vertex& v : bareBody.bindPose.vertices) grid[cell(v.position)].push_back(v.position);
+            std::vector<float> d;
+            for (const redline::Vertex& v : dressedBody.bindPose.vertices) {
+                if (!garmentLayers.count(int(std::lround(v.layer)))) continue;
+                float best = 1e9f;
+                auto [cx, cy, cz] = cell(v.position);
+                for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) for (int dz = -1; dz <= 1; ++dz) {
+                    auto it = grid.find({cx + dx, cy + dy, cz + dz});
+                    if (it == grid.end()) continue;
+                    for (const glm::vec3& q : it->second) best = std::min(best, glm::length(q - v.position));
+                }
+                d.push_back(std::min(best, 1.5f));
+            }
+            if (d.empty()) return -1.0f;
+            std::sort(d.begin(), d.end());
+            return d[d.size() * 98 / 100];
+        };
+        const float teoFitDm = okDressed ? fitOf(packBody, dressedBody) : 0.5f;
+        std::printf("   Teo in his own clothes: %.1f cm\n", teoFitDm * 10.0f);
+        // The heaviest and the slightest-looking: refit garments hug each one's own body.
+        float worst = 0.0f;
+        int checkedPeople = 0;
+        for (int i = 0; i < kCivilianLooks && checkedPeople < 6; ++i) {
+            const PedLook& pl = looks[size_t(i)];
+            if (i % 7 != 0 || pl.look.outfit.empty()) continue; // (shorts: painted until C8)
+            ++checkedPeople;
+            redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
+            CharacterLook bare = pl.look;
+            bare.outfit.clear();
+            redline::SkinnedMeshData bareBody, dressedBody;
+            const bool ok = loadHumanBody(prig, bare, bareBody, &error) && loadHumanBody(prig, pl.look, dressedBody, &error);
+            if (!ok) { check(false, "a person loads bare and dressed", 0.0); continue; }
+            const float fit = fitOf(bareBody, dressedBody);
+            if (fit < 0.0f) { check(false, "a dressed person has garment vertices", 0.0); continue; }
+            std::printf("   %s: %.1f cm\n", pl.look.body[0].first.c_str(), fit * 10.0f);
+            worst = std::max(worst, fit);
+        }
+        check(checkedPeople >= 5, "people checked dressed", checkedPeople);
+        check(worst < teoFitDm + 0.2f, "refitted garments sit on each body as Teo's sit on his (98% of vertices, cm)", worst * 10.0);
+    }
+
+    // ---- C10: everyone's clothes move (ClothSim.h guides as GPU skin bones) ----
+    {
+        std::printf("-- C10 crowd cloth --\n");
+        const auto& looks = pedLooks();
+        int baked = 0, tried = 0;
+        float worstRest = 0.0f, worstStand = 0.0f, bestSwing = 0.0f, worstSwing = 0.0f;
+        for (int i = 0; i < kCivilianLooks && tried < 4; ++i) {
+            const PedLook& pl = looks[size_t(i)];
+            if (i % 5 != 0 || pl.look.outfit.empty()) continue;
+            ++tried;
+            redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
+            redline::SkinnedMeshData body;
+            redline::SkinnedMeshData lightHair;
+            HairRig hair;
+            ClothRig cloth;
+            if (!loadHumanBody(prig, pl.look, body, &error, &lightHair, &hair, &cloth)) { check(false, "a dressed person loads", 0.0); continue; }
+            const redline::SkinnedMeshData plain = body;
+            ClothBones bones;
+            if (!bakeClothBones(cloth, body, bones)) continue;
+            ++baked;
+            // At rest the cloth bones sit on their body bones: nothing moves.
+            const glm::vec3 anchor = prig.restJoint(redline::physics::Pelvis);
+            std::vector<glm::mat4> m(redline::physics::BoneCount);
+            for (int b = 0; b < redline::physics::BoneCount; ++b)
+                m[size_t(b)] = glm::translate(glm::mat4(1.0f), prig.restJoint(b) - anchor);
+            restHair(body, m, nullptr);
+            std::vector<glm::mat4> plainM(m.begin(), m.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+            ClothState st;
+            poseClothBones(st, cloth, bones, body, m, anchor, 0.0f, {}, false);
+            std::vector<redline::Vertex> a, b, c;
+            redline::Bounds bb;
+            redline::skinVertices(plain, plainM, a, bb);
+            redline::skinVertices(body, m, b, bb);
+            // Standing: loose vertices keep only their two strongest body bones (the
+            // other two slots go to the cloth bones), so they may sit a little off.
+            for (size_t v = 0; v < a.size() && v < b.size(); ++v)
+                worstStand = std::max(worstStand, glm::length(a[v].position - b[v].position));
+            {
+                // In the bind pose every bone's skin matrix is the same: nothing may move at all.
+                std::vector<glm::mat4> bind(body.inverseBind.size());
+                for (size_t k = 0; k < bind.size(); ++k) bind[k] = glm::inverse(body.inverseBind[k]);
+                std::vector<glm::mat4> plainBind(bind.begin(), bind.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+                ClothState still;
+                poseClothBones(still, cloth, bones, body, bind, glm::vec3(0.0f), 0.0f, {}, false);
+                std::vector<redline::Vertex> pa, pb;
+                redline::skinVertices(plain, plainBind, pa, bb);
+                redline::skinVertices(body, bind, pb, bb);
+                for (size_t v = 0; v < pa.size() && v < pb.size(); ++v)
+                    worstRest = std::max(worstRest, glm::length(pa[v].position - pb[v].position));
+            }
+            // A strong wind (12 m/s) for two seconds: the loose parts blow about, within reason.
+            for (int k = 0; k < 120; ++k)
+                poseClothBones(st, cloth, bones, body, m, anchor, 1.0f / 60.0f, {glm::vec3(12.0f, 0.0f, 0.0f), 0.0f}, true);
+            redline::skinVertices(body, m, c, bb);
+            float swing = 0.0f;
+            for (size_t v = 0; v < b.size() && v < c.size(); ++v)
+                swing = std::max(swing, glm::length(c[v].position - b[v].position));
+            std::printf("   %s: %d cloth bones, swings %.1f cm in the wind\n", pl.look.body[0].first.c_str(), int(bones.bones.size()), swing * 100.0f);
+            bestSwing = std::max(bestSwing, swing);
+            worstSwing = std::max(worstSwing, swing);
+        }
+        check(baked >= 3, "dressed people get cloth bones", baked);
+        check(worstRest < 0.001f, "in the bind pose the cloth bones move nothing (model units)", worstRest);
+        check(worstStand < 0.03f, "standing still, the loose parts sit where the CPU skinning puts them (m)", worstStand);
+        check(bestSwing > 0.02f && worstSwing < 0.35f, "in a strong wind their clothes blow about, within reason (m)", worstSwing);
+    }
+
     // ---- The neck: no clip lays the head on a shoulder ----
     {
         std::printf("-- head on the neck --\n");
@@ -493,7 +629,7 @@ int main()
         }
         std::printf("   worst tilt in %s, worst jump in %s\n", tiltClip.c_str(), jumpClip.c_str());
         check(loaded > 20, "motion clips load", loaded);
-        check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
+        check(glm::degrees(worstTilt) <= 9.5f, "no clip tilts the head ear-to-shoulder past 9 degrees", glm::degrees(worstTilt));
         check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
     }
 

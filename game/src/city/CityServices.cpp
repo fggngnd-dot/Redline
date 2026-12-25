@@ -8,6 +8,7 @@
 #include "../ShyTown.h"
 #include "../Streets.h"
 #include "../map/MapPlaces.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -77,22 +78,23 @@ glm::vec2 roundTheBlock(const World& w, const TrafficAgent& a, const Face& to, f
 const char* crewName(CrewKind k)
 {
     switch (k) {
-    case CrewKind::Garbage: return "Streets & Sanitization garbage truck";
+    case CrewKind::Garbage: return "Streets & Sanitation garbage truck";
     case CrewKind::Sweeper: return "street sweeper";
     case CrewKind::ParkingAide: return "parking aide";
-    case CrewKind::Tow: return "Untied Road Towing";
+    case CrewKind::Tow: return "Calder Road Towing";
     case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
-    case CrewKind::AnimalControl: return "Animal Scare & Control";
-    case CrewKind::LineCrew: return "ComEdy Electric line crew";
-    case CrewKind::Rodent: return "Bureau of Rodent Relations";
+    case CrewKind::AnimalControl: return "Animal Care & Control";
+    case CrewKind::LineCrew: return "Lakeshore Electric line crew";
+    case CrewKind::Rodent: return "Bureau of Rodent Control";
     case CrewKind::Construction: return "building site crew";
     case CrewKind::Coroner: return "Crook County Medical Examiner";
-    case CrewKind::Mail: return "U.S. Postal Disservice carrier";
+    case CrewKind::Mail: return "U.S. Mail carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
     case CrewKind::Vendor: return "street vendor";
     case CrewKind::News: return "TV news live truck";
+    case CrewKind::Transit: return "city bus";
     default: return "city crew";
     }
 }
@@ -100,16 +102,17 @@ const char* crewName(CrewKind k)
 const std::vector<ImpoundLot>& impoundLots(const World& w)
 {
     static std::mutex lock;
-    static std::map<uint64_t, std::vector<ImpoundLot>> cache;
+    static std::map<std::pair<uint64_t, int>, std::vector<ImpoundLot>> cache; // by world seed and year
+    const std::pair<uint64_t, int> key = w.settings().key();
     std::lock_guard<std::mutex> guard(lock);
-    auto it = cache.find(w.settings().seed);
+    auto it = cache.find(key);
     if (it != cache.end())
         return it->second;
     std::vector<ImpoundLot> lots;
     for (const map::DraftPlace& d : map::draftPlaces()) {
         if (d.category != map::PlaceCategory::Impound)
             continue;
-        const glm::vec2 at = shytown::toWorld(d.map, w.origin());
+        const glm::vec2 at = w.fromDraft(d.map);
         // The gate: on the sidewalk of the nearest street side of its block.
         const int bx = w.blockX(at.x), bz = w.blockZ(at.y);
         ImpoundLot lot;
@@ -132,7 +135,7 @@ const std::vector<ImpoundLot>& impoundLots(const World& w)
                 }
         lots.push_back(lot);
     }
-    return cache.emplace(w.settings().seed, std::move(lots)).first->second;
+    return cache.emplace(key, std::move(lots)).first->second;
 }
 
 CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(models)
@@ -151,13 +154,16 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_busModel = carModelWithLivery(Livery::SchoolBus);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
     m_iceCreamModel = carModelWithLivery(Livery::IceCream);
+    for (size_t i = 0; i < carCatalogue().size() && m_transitModel < 0; ++i)
+        if (carCatalogue()[i].transitBus)
+            m_transitModel = int(i);
     for (size_t i = 0; i < models.size() && i < carCatalogue().size(); ++i)
         if (carCatalogue()[i].livery == Livery::NewsVan && carCatalogue()[i].liveryVariant >= 0 &&
             carCatalogue()[i].liveryVariant < int(NewsStation::Count))
             m_newsModels[carCatalogue()[i].liveryVariant] = int(i);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].model == "F-1500" && list[i].livery == Livery::None)
+        if (list[i].model == "G-1500" && list[i].livery == Livery::None)
             m_pickupModel = int(i);
 }
 
@@ -698,7 +704,10 @@ void CityServices::stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, 
                 goTo(*p, spot, 1.8f, 0.35f);
                 p->orders.hasFace = false;
                 p->orders.action = Pedestrian::Action::None;
-                if (glm::length(flat(p->position) - spot) < 0.5f) {
+                // (Or close and held up a while: something in the way of the last half metre, the step's
+                // hand rail or the other laborer, mustn't keep the truck at the kerb.)
+                const float off = glm::length(flat(p->position) - spot);
+                if (off < 0.5f || (off < 2.5f && c.waitTime > 8.0f) || c.waitTime > 20.0f) { // (stuck further off: they hop on)
                     c.jobs[i].step = Crew::Job::Step::Riding;
                     c.jobs[i].time = 0.0f;
                 }
@@ -776,12 +785,16 @@ void CityServices::stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, 
             if (j.step == S::Riding) {
                 ride(i, p);
             } else {
-                // Walking back to the step.
+                // Walking back to the step. (Every other step gives up in the end, and so does this one: someone
+                // who can't get within half a metre of it in 20 s, round a car parked tight behind the truck or a
+                // crowd at a street fight, climbs on from where they are. Before, the truck sat there two and a half
+                // minutes.)
                 const glm::vec2 spot = stepSpot(i);
                 goTo(p, spot, 1.6f, 0.35f);
                 p.orders.hasFace = false;
                 p.orders.action = Pedestrian::Action::None;
-                if (glm::length(flat(p.position) - spot) < 0.5f) {
+                const float off = glm::length(flat(p.position) - spot);
+                if (off < 0.5f || (off < 2.5f && j.time > 8.0f) || j.time > 20.0f) {
                     j.step = S::Riding;
                     j.time = 0.0f;
                 } else {
@@ -1092,7 +1105,7 @@ bool CityServices::sendParkingAide(const World& w, PedestrianSystem& people, glm
 
 void CityServices::ticket(const World& w, const Car& car, bool playerCar, const char* why, int amount)
 {
-    (void)w;
+    amount = era::price(amount, w.settings().year);
     m_tickets[car.id] = m_day;
     ++m_ticketsWritten;
     if (playerCar) {
@@ -1356,7 +1369,7 @@ void CityServices::stepImpound(const World& w, const CityInput& in, CarSystem& c
             return;
         }
         const ImpoundedCar& ic = m_impounded[pick];
-        const int fee = kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed);
+        const int fee = era::price(kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed), w.settings().year);
         const CarDesign& d = carCatalogue()[size_t(ic.model)];
         m_prompt = "E: pay $" + std::to_string(fee) + " and get your " + d.make + " " + d.model + " back";
         if (in.cash < fee)
@@ -1421,7 +1434,7 @@ void CityServices::checkPlayerCar(const World& w, const CityInput& in, TrafficSy
             m_impounded.push_back({rem.model, rem.paint, rem.damage, lot, m_day});
             CityEvent t;
             t.kind = CityEvent::Kind::Ticket;
-            t.amount = remSwept ? kStreetCleaningTicket : kSnowBanTicket;
+            t.amount = era::price(remSwept ? kStreetCleaningTicket : kSnowBanTicket, w.settings().year);
             t.position = rem.position;
             t.text = std::string("Parking ticket: ") +
                      (remSwept ? "street cleaning" : remBan == SnowBan::Overnight ? "winter overnight parking ban" : "2-inch snow route ban") +
@@ -1521,6 +1534,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             banDirector(w, in, cars);
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
+                transitDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);
                 vendorDirector(w, in, *traffic, *people);
                 if (newsCrews)
@@ -1565,6 +1579,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Coroner: stepCoroner(w, c, *traffic, *people, dt); break;
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
+        case CrewKind::Transit: stepTransit(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
         case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
         case CrewKind::Vendor:
@@ -1577,6 +1592,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             break;
         default: break;
         }
+        if (TrafficAgent* a = truckOf(*traffic, c); a && a->car)
+            workParts(c, *a->car, a->yaw);
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
         glm::vec2 where = me;
         if (TrafficAgent* a = truckOf(*traffic, c))
@@ -1670,6 +1687,94 @@ bool CityServices::loadImpoundLine(const std::string& line)
     if (s >> c.model >> c.paint >> c.damage >> c.lot >> c.dayTowed && c.model >= 0 && c.lot >= 0)
         m_impounded.push_back(c);
     return true;
+}
+
+} // namespace sandbox::city
+
+namespace sandbox::city {
+
+// A crew's truck with moving parts of its own (vvslov's handed-over models, tools/cars/newset/service.py): its job
+// controls follow what the crew is doing. (Cars.cpp moves each one at its own pace and in a safe order; a model
+// without a control by that name just ignores it, and the old drawn trucks have none.)
+void CityServices::workParts(const Crew& c, Car& car, float yaw)
+{
+    auto& jobs = car.jobs;
+    const bool working = c.phase == Crew::Phase::Working;
+    switch (c.kind) {
+    case CrewKind::Garbage: {
+        // The tippers up while a laborer tips a cart; the packing cycle runs (about 14 s a stroke) while the
+        // truck's stopped at its carts and nobody's tipping.
+        bool tipping = false;
+        for (const Crew::Job& j : c.jobs)
+            tipping = tipping || j.step == Crew::Job::Step::Tip;
+        jobs["tipper"] = tipping ? 1.0f : 0.0f;
+        const float stroke = c.phaseTime / 14.0f;
+        jobs["pack"] = working && c.atStop && !tipping ? stroke - std::floor(stroke) : 0.0f;
+        break;
+    }
+    case CrewKind::Sweeper:
+        jobs["brooms"] = working ? 1.0f : 0.0f;
+        jobs["spin_broom"] = working ? 110.0f : 0.0f; // (gutter brooms turn about 100-120 rpm)
+        break;
+    case CrewKind::Tow:
+        // The bed back and down to the road while the car's being winched on; up and forward to drive off.
+        jobs["deck"] = !c.loaded && c.hook > 0.0f ? 1.0f : 0.0f;
+        jobs["spin_winch"] = !c.loaded && c.hook > 0.0f ? 12.0f : 0.0f;
+        break;
+    case CrewKind::Pothole:
+        // The arrow board up behind the truck for the whole job; the lids open and the augers feed the chute
+        // while the patch goes in.
+        jobs["arrow"] = working ? 1.0f : 0.0f;
+        jobs["lids"] = working && c.patch > 0.0f && c.patch < 1.0f ? 1.0f : 0.0f;
+        jobs["spin_auger"] = working && c.patch > 0.0f && c.patch < 1.0f ? 20.0f : 0.0f;
+        break;
+    case CrewKind::LineCrew: {
+        // The crew's boom pose (city/Boom.h) on the bucket truck's crane controls: legs, lower boom, turret, upper.
+        jobs["outriggers"] = c.outriggers > 0.5f ? 1.0f : 0.0f;
+        jobs["boom"] = std::clamp(glm::degrees(c.boom.lower) / 100.0f, 0.0f, 1.0f);
+        float slew = c.boom.yaw / 3.14159265f;
+        slew -= 2.0f * std::round(slew * 0.5f);
+        jobs["slew"] = slew;
+        jobs["reach"] = std::clamp(glm::degrees(c.boom.elbow) / 173.0f, 0.0f, 1.0f);
+        break;
+    }
+    case CrewKind::SnowPlow:
+        // The blade down on the road angled to throw the snow to the kerb (right), the wing out with it, salt
+        // off the spinner.
+        jobs["plow"] = c.blade;
+        jobs["angle"] = c.blade > 0.5f ? -0.7f : 0.0f;
+        jobs["wing"] = c.blade > 0.9f ? 1.0f : 0.0f;
+        jobs["spread"] = c.spread;
+        jobs["spin_spread"] = 240.0f * c.spread;
+        break;
+    case CrewKind::SchoolBus:
+        jobs["stoparm"] = c.stopArm;
+        jobs["entry"] = c.reds ? 1.0f : 0.0f;
+        break;
+    case CrewKind::Transit:
+        jobs["kneel"] = c.kneel;
+        jobs["doors"] = c.doors;
+        jobs["doors_rear"] = c.doors;
+        jobs["ramp"] = c.busRamp;
+        break;
+    case CrewKind::Vendor:
+        if (c.vendor == VendorKind::IceCream) {
+            jobs["serve"] = c.selling ? 1.0f : 0.0f;
+            jobs["spin_cone"] = c.tune ? 6.0f : 0.0f;
+        }
+        break;
+    case CrewKind::News: {
+        // The mast up (or the satellite truck's dish raised), the head or dish turned to where the crew aims it.
+        jobs["mast"] = c.mast;
+        float aim = (c.dishYaw - yaw) / 3.14159265f;
+        aim -= 2.0f * std::round(aim * 0.5f);
+        jobs["aim"] = c.mast > 0.95f ? aim : 0.0f;
+        jobs["tilt"] = c.mast > 0.95f ? std::clamp(c.dishTilt / glm::radians(60.0f), -1.0f, 1.0f) : 0.0f;
+        jobs["generator"] = c.mast > 0.05f ? 1.0f : 0.0f;
+        break;
+    }
+    default: break;
+    }
 }
 
 } // namespace sandbox::city

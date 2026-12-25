@@ -5,6 +5,7 @@
 #include "body/Body.h"
 #include "places/PlaceSystem.h"
 #include "services/Stations.h"
+#include "timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,19 +66,31 @@ struct VendorDef {
     const char* name;
     const char* sign;
     int staffLook;
+    int from = 0; // the first year there was such a place (0: always)
 };
 const VendorDef kDefs[] = {
     {VendorId::Portlys, VendorLook::Counter, "Portly's Italian Beef", "", 0},
     {VendorId::SevenElevated, VendorLook::Counter, "7-Elevated", "", 0},
     {VendorId::ShadyDog, VendorLook::Cart, "Shady Dog cart", "SHADY DOG", 5},
     {VendorId::DryHeave, VendorLook::Storefront, "The Dry Heave Tavern", "The Dry Heave Tavern", 11},
-    {VendorId::IronLung, VendorLook::Storefront, "Iron Lung Gym", "IRON LUNG GYM", 2},
-    {VendorId::InkClippers, VendorLook::Storefront, "Ink & Clippers (barber and tattoo)", "INK & CLIPPERS", 17},
-    {VendorId::SecondWind, VendorLook::Storefront, "Second Wind Community Clinic", "SECOND WIND COMMUNITY CLINIC", 8},
-    {VendorId::CatCafe, VendorLook::Storefront, "Purr-gatory Cat Cafe", "Purr-gatory Cat Cafe", 14},
-    {VendorId::AlleyDoc, VendorLook::Doorway, "The back-alley doc", "NO QUESTIONS ASKED", 20},
-    {VendorId::Dealer, VendorLook::Person, "A guy on the corner", "", 22},
+    {VendorId::IronLung, VendorLook::Storefront, "Iron Lung Gym", "IRON LUNG GYM", 2, 1975},
+    {VendorId::InkClippers, VendorLook::Storefront, "Ink & Clippers (barber and tattoo)", "INK & CLIPPERS", 17, 1995},
+    {VendorId::SecondWind, VendorLook::Storefront, "Second Wind Community Clinic", "SECOND WIND COMMUNITY CLINIC", 8, 1970},
+    {VendorId::CatCafe, VendorLook::Storefront, "Purr-gatory Cat Cafe", "Purr-gatory Cat Cafe", 14, 2014},
+    {VendorId::AlleyDoc, VendorLook::Doorway, "The back-alley doc", "NO QUESTIONS ASKED", 20, 1970},
+    {VendorId::Dealer, VendorLook::Person, "A guy on the corner", "", 22, 1970},
 };
+
+// The first year a thing was sold (0: always).
+int soldFrom(ItemId id)
+{
+    switch (id) {
+    case ItemId::MysteryGyro: return 1974;
+    case ItemId::NicotinePatch: return 1992;
+    case ItemId::EnergyDrink: return 1997;
+    default: return 0;
+    }
+}
 
 } // namespace
 
@@ -137,7 +150,7 @@ BodyShops::BodyShops(const World& w)
     });
     size_t next = 0;
     for (const VendorDef& d : kDefs) {
-        if (d.look == VendorLook::Counter || d.look == VendorLook::Cart)
+        if (d.look == VendorLook::Counter || d.look == VendorLook::Cart || !era::since(w.settings().year, d.from))
             continue;
         for (; next < fronts.size(); ++next) {
             const Frontage& f = fronts[next];
@@ -309,7 +322,9 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
     m_menu.clear();
     auto add = [&](ItemId id, int option = 0, std::string label = {}, int price = -1) {
         const ItemInfo& info = itemInfo(id);
-        m_menu.push_back({id, option, label.empty() ? info.name : label, price < 0 ? info.price : price});
+        const int year = sim.world().settings().year;
+        if (era::since(year, soldFrom(id)))
+            m_menu.push_back({id, option, label.empty() ? info.name : label, era::price(price < 0 ? info.price : price, year)});
     };
     switch (v.id) {
     case VendorId::Portlys:
@@ -393,6 +408,14 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
                                              : "\"Not with that cast, champ.\" Heal up first.");
         return;
     }
+    // Living city L7: a clerk with a grudge (he hurt someone close to them, or them) won't serve
+    // him at all. A hospital always does.
+    if (v.id != VendorId::Hospital && sim.refusesService(v.staffFeet)) {
+        static const char* const kNo[] = {"\"I'm not serving you. Get out of my store.\"", "\"Not you. Not here. Out.\"",
+                                          "\"Your money's no good here. Leave.\"", "\"After what you did? Get out before I call someone.\""};
+        say(kNo[uint32_t(v.staffFeet.x * 7.0f + v.staffFeet.z * 3.0f) % 4u]);
+        return;
+    }
     if (e.price > 0 && !places.spend(e.price)) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "Not enough cash: that's $%d.", e.price);
@@ -401,7 +424,7 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
     }
     const ItemInfo& info = itemInfo(e.item);
     std::string line;
-    if (info.kind == ItemKind::Pocket && e.price != info.price) {
+    if (info.kind == ItemKind::Pocket && e.price != era::price(info.price, sim.world().settings().year)) {
         body.stock(e.item, info.pocketCount); // the same pills at another price
         line = std::string("Bought ") + e.label + ". (I: your pocket, U: use)";
     } else {

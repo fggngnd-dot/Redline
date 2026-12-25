@@ -61,7 +61,7 @@ const char* placeShortName(PlaceId id)
     switch (id) {
     case PlaceId::PortlysBeef: return "Portly's";
     case PlaceId::SevenElevated: return "7-Elevated";
-    case PlaceId::ChasedBankHQ: return "Chased Bank";
+    case PlaceId::ChasedBankHQ: return "Union Lake Bank";
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";
@@ -756,6 +756,15 @@ void PlaceSystem::litRooms(const glm::vec3& around, float reach, std::vector<red
     std::sort(rooms.begin(), rooms.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& r : rooms)
         out.push_back(r.second);
+}
+
+bool PlaceSystem::inRoom(const glm::vec3& p) const
+{
+    for (const PlaceState& s : m_places)
+        for (const redline::Bounds& b : s.design.rooms)
+            if (p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z && p.y >= b.min.y - 0.3f && p.y <= b.max.y)
+                return true;
+    return false;
 }
 
 void PlaceSystem::teleport(Simulation& sim, int index)

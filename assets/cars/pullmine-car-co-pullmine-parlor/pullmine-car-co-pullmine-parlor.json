@@ -1,0 +1,189 @@
+{
+ "id": "pullmine-parlor",
+ "name": "Pullmine Parlor",
+ "maker": "Pullmine Car Co.",
+ "year": 1926,
+ "slug": "pullmine-car-co-pullmine-parlor",
+ "length": 5.1,
+ "width": 1.78,
+ "height": 1.7,
+ "wheelbase": 3.43,
+ "frontOverhang": 0.82,
+ "frontTrack": 1.43,
+ "rearTrack": 1.45,
+ "wheelRadius": 0.415,
+ "rearWheelRadius": 0.415,
+ "rimRadius": 0.285,
+ "tyreWidth": 0.135,
+ "rearTyreWidth": 0.135,
+ "clearance": 0.24,
+ "box": [
+  [
+   -0.8805,
+   0.2296,
+   -2.5481
+  ],
+  [
+   0.8805,
+   1.669,
+   2.5376
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.84,
+  -0.17
+ ],
+ "steeringWheel": [
+  0.35,
+  1.09,
+  0.1
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    0,
+    1.165,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "openDegrees": 60
+  },
+  "door_front": {
+   "pivot": [
+    0.6490952777862549,
+    0.6,
+    0.34999999999999964
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.6841597366333008,
+    0.6,
+    -1.23
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    1.09,
+    0.1
+   ],
+   "axis": [
+    0.0,
+    0.6156614753256583,
+    -0.7880107536067219
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7380000000000001,
+   1.2099999999999997
+  ],
+  "exhaust": [
+   0.0,
+   0.33999999999999997,
+   1.18
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5300000000000001,
+    0.7495641708374023
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5300000000000001,
+    0.7495636940002441
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.26,
+    1.095
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.26,
+    1.095
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.26,
+    -1.0650000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.26,
+    -1.0650000000000002
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 295448,
+   "glass": 88,
+   "engine": 9002,
+   "exhaust": 4176,
+   "hood": 11788,
+   "door_front_left": 8002,
+   "door_front_right": 8002,
+   "door_rear_left": 8400,
+   "door_rear_right": 8400,
+   "steering": 3188,
+   "wheel_front": 36497,
+   "wheel_rear": 36497,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57974,
+   "glass": 88,
+   "far": 4122,
+   "wheel_front": 5844,
+   "wheel_front_far": 695,
+   "wheel_rear": 5844,
+   "wheel_rear_far": 695,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 508226,
+ "movingParts": 16
+}

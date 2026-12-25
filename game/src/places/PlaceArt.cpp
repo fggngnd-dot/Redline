@@ -1,13 +1,13 @@
 #include "places/PlaceArt.h"
 
 #include "Random.h"
+#include "SignFont.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
-#include <redline/Font.h>
 #include <redline/Log.h>
 #include <string>
 #include <vector>
@@ -19,11 +19,9 @@ namespace {
 constexpr int kSheet = 2048;
 std::array<ArtRef, size_t(ArtId::Count)> g_art{};
 
-enum Face { Bold, Wide, Script, Serif, Tall };
-
 struct Canvas {
     std::vector<uint8_t>& img;
-    const std::array<redline::Font, 5>& fonts;
+    const FaceFonts& fonts;
     int x0, y0, w, h; // the cell
 
     void fill(int ax, int ay, int bx, int by, uint32_t rgb) const
@@ -196,10 +194,10 @@ std::vector<Item> items()
             c.fit(team, Tall, 16, 14, float(c.w - 16), float(c.h - 14), fg);
         };
     };
-    v.push_back({A::PennantGrubs, 320, 96, pennant("SHY TOWN GRUBS", 0x0E3386, 0xFFFFFF)});
-    v.push_back({A::PennantBores, 320, 96, pennant("BORES", 0x0B162A, 0xC83803)});
-    v.push_back({A::PennantStox, 320, 96, pennant("WHITE STOX", 0x111111, 0xC4CED4)});
-    v.push_back({A::PennantBullies, 320, 96, pennant("BULLIES", 0xCE1141, 0x111111)});
+    v.push_back({A::PennantGrubs, 320, 96, pennant("SHY TOWN IVIES", 0x0E3386, 0xFFFFFF)});
+    v.push_back({A::PennantBores, 320, 96, pennant("GALES", 0x0B162A, 0xC83803)});
+    v.push_back({A::PennantStox, 320, 96, pennant("STOKERS", 0x111111, 0xC4CED4)});
+    v.push_back({A::PennantBullies, 320, 96, pennant("BLIZZARD", 0xCE1141, 0x111111)});
     // --- 7-Elevated ---
     v.push_back({A::SlurrpeePoster, 256, 384, poster("BRAIN FREEZE SEASON", "SLURRPEE", "ANY SIZE 99c", 0x1E7A3E, 0xFFFFFF, 0xF26B21)});
     v.push_back({A::LottoPoster, 256, 384, poster("KASKAW LOTTERY", "MEGA MAYBES", "JACKPOT $212 MILLION-ISH", 0x2B1B5E, 0xFFD84A, 0xE63946)});
@@ -257,7 +255,7 @@ std::vector<Item> items()
     v.push_back({A::LabelDetergent, 160, 160, label("TYDE", 0xF26B21, 0x0B3C7D, 0xFFD100, Bold, "DETERGENT")});
     v.push_back({A::LabelMotorOil, 160, 160, label("CASTROLL", 0x0B7A3E, 0xFFFFFF, 0xC8102E, Bold, "5W-30")});
     v.push_back({A::LabelBread, 160, 160, label("GONHELLA", 0xF7F2E6, 0xB0151E, 0x2D6A30, Script, "FRENCH ROLLS")});
-    // --- Chased Bank ---
+    // --- Union Lake Bank ---
     v.push_back({A::ChasedLogo, 768, 192, [](const Canvas& c) {
                      c.all(0xFFFFFF);
                      // An octagon-free mark: four blue squares chasing each other round a white one.
@@ -266,10 +264,10 @@ std::vector<Item> items()
                      c.fill(x + 40, y + 40, x + s - 40, y + s - 40, 0xFFFFFF);
                      c.fill(x + 40, y, x + s - 40, y + 40, 0x0B5C99);
                      c.fill(x + s - 40, y + 40, x + s, y + s - 40, 0x0B5C99);
-                     c.fit("CHASED", Wide, 200, 30, float(c.w - 20), 128, 0x117ACA);
+                     c.fit("UNION LAKE", Wide, 200, 30, float(c.w - 20), 128, 0x117ACA);
                      c.fit("WE'LL FIND YOU", Tall, 200, 136, float(c.w - 200), 176, 0x5A6B7B);
                  }});
-    v.push_back({A::BankPosterLoans, 256, 384, poster("CHASED HOME LOANS", "6.9% APR*", "*WE KNOW WHERE YOU LIVE", 0xFFFFFF, 0x117ACA, 0x117ACA)});
+    v.push_back({A::BankPosterLoans, 256, 384, poster("UNION LAKE HOME LOANS", "6.9% APR*", "*WE KNOW WHERE YOU LIVE", 0xFFFFFF, 0x117ACA, 0x117ACA)});
     v.push_back({A::BankPosterChecking, 256, 384, poster("NEW CHECKING", "GET $200*", "*FEES MAY OUTRUN YOU", 0x0B2D4F, 0xFFFFFF, 0x117ACA)});
     auto teller = [](const char* n) {
         return [=](const Canvas& c) {
@@ -351,11 +349,11 @@ std::vector<Item> items()
     v.push_back({A::PaintingB, 320, 256, painting(22)});
     v.push_back({A::PaintingC, 320, 256, painting(36)});
     v.push_back({A::TvPicture, 448, 252, [](const Canvas& c) {
-                     // WGN-ope Channel 9 news, frozen mid-weather report.
+                     // Channel 9 Shy Town news, frozen mid-weather report.
                      for (int y = 0; y < c.h; ++y)
                          c.fill(0, y, c.w, y + 1, mix(0x2E6FB0, 0x0D2C4F, float(y) / float(c.h)));
                      c.fill(0, c.h - 70, c.w, c.h - 26, 0xC1121F);
-                     c.fit("BREAKING: GRUBS STILL BAD", Tall, 14, float(c.h - 66), float(c.w - 14), float(c.h - 30), 0xFFFFFF);
+                     c.fit("BREAKING: IVIES STILL BAD", Tall, 14, float(c.h - 66), float(c.w - 14), float(c.h - 30), 0xFFFFFF);
                      c.fill(0, c.h - 26, c.w, c.h, 0x111111);
                      c.fit("WGN-OPE 9  ·  LAKE EFFECT SNOW 6-10 IN  ·  THE EL IS LATE AGAIN", Tall, 8, float(c.h - 24),
                            float(c.w - 8), float(c.h - 4), 0xF2C230);
@@ -373,16 +371,21 @@ std::vector<Item> items()
     return v;
 }
 
+// Packets, tins and money are printed goods, not signs: they keep their own type.
+bool printedGoods(ArtId id)
+{
+    const int label = int(id) - int(ArtId::LabelLazys);
+    return (label >= 0 && label < kProductLabelCount) || id == ArtId::CigaretteRack || id == ArtId::CashBand ||
+           id == ArtId::CashTop;
+}
+
 } // namespace
 
 void registerPlaceArt(redline::TextureLibrary& library)
 {
-    const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
-                            "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
-                            "fonts/bebasneue/BebasNeue-Regular.ttf"};
-    std::array<redline::Font, 5> fonts;
-    for (int i = 0; i < 5; ++i)
-        fonts[size_t(i)].load(redline::assetPath(files[i]));
+    FaceFonts signFonts, printFonts;
+    loadFaces(signFonts);
+    loadFaces(printFonts, false);
     auto pixels = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(255));
     // Shelf packing: tallest first.
     std::vector<Item> list = items();
@@ -420,7 +423,7 @@ void registerPlaceArt(redline::TextureLibrary& library)
         }
         const int x = shelf->x, y = shelf->y;
         shelf->x += it.w + pad;
-        Canvas c{*pixels, fonts, x, y, it.w, it.h};
+        Canvas c{*pixels, printedGoods(it.id) ? printFonts : signFonts, x, y, it.w, it.h};
         it.paint(c);
         ArtRef& r = g_art[size_t(int(it.id))];
         r.layer = layer;
