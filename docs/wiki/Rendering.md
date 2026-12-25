@@ -21,6 +21,10 @@ the same data; a feature normally lands in both.
 - **Materials** as a number on every vertex (`Material` in `Mesh.h`): facade, window, glass, skin, hair strands, car paint with clear coat, metal, car glass, lamps,
   signs, water, terrain (height-blended grass, rock and sand, triplanar rock on slopes), leaves, rain,
   ice, eyes, gems, rock, fur, neon and more.
+- **Far facades** (`Material::Facade` boxes) have their windows painted by the shader. Once single
+  windows get too small, each pixel takes the openings' exact share of it (a box filter over the rows
+  and floors, `pulseCover`), so far buildings keep soft stripes of windows and floors, and their
+  night lights, instead of sparkling between glass and wall as the camera moves.
 - **Sun and sky**: cascaded shadow maps, a moving sun, sky and haze per region, volumetric clouds and
   the northern lights, an HDR pipeline with auto exposure and a filmic tone curve with a per-weather
   colour grade (`ColorGrade`).

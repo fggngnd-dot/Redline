@@ -1433,6 +1433,20 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // switches a light on or off; a stairwell column stays lit at night; lamps
 // run warm incandescent to cool fluorescent, with the odd flickering TV or
 // coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+// How much of a pixel the openings of a row of windows cover: a box filter over the
+// pulse train [e0, e1) of every unit cell, worked out exactly (the integral of the
+// pulses up to t is floor(t) * width + the part of this one so far). Far facades keep
+// their rows of windows (and, further still, their floors) as soft stripes instead of
+// sparkling between window and wall as the camera moves.
+float pulseCover(float x, float dx, float e0, float e1)
+{
+    dx = max(dx, 1e-4);
+    float a = x - dx * 0.5, b = x + dx * 0.5;
+    float ia = floor(a) * (e1 - e0) + clamp(frac(a) - e0, 0.0, e1 - e0);
+    float ib = floor(b) * (e1 - e0) + clamp(frac(b) - e0, 0.0, e1 - e0);
+    return clamp((ib - ia) / dx, 0.0, 1.0);
+}
+
 float4 windowLight(float building, float2 cell, float night, float t)
 {
     bool office = frac(building * 5.31) > 0.62;
@@ -1962,7 +1976,10 @@ LitOut LitPS(LitVSOut i)
         }
         if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
             wallColor = lerp(wallColor, float3(0.62, 0.6, 0.55), 0.6 * detail); // the sill
-        float w = lerp(storefront ? 0.6 : 0.35, glass ? 1.0 : 0.0, detail);
+        // Past where single windows hold, the openings' real share of each pixel (rows and floors
+        // stay as stripes while they're a couple of pixels apart), never a flat 35% wash.
+        float cover = storefront ? 0.6 : pulseCover(cell.x, fw.x, wx0, wx1) * pulseCover(cell.y, fw.y, wy0, wy1);
+        float w = lerp(cover, glass ? 1.0 : 0.0, detail);
         albedo = lerp(wallColor, glassColor, w);
         roughness = lerp(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
@@ -1971,7 +1988,7 @@ LitOut LitPS(LitVSOut i)
         float4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, gNightLights, gTime);
         float3 lamp = wl.rgb;
         if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
-        else if (!window) lamp = float3(0.0, 0.0, 0.0);
+        else lamp *= lerp(cover, window ? 1.0 : 0.0, detail); // far away: lit by how much of the pixel is window
         emissive = lamp * lerp(0.05, 0.45, gNightLights);
         emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
