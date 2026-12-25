@@ -367,7 +367,7 @@ TowerLayout makeLayout(const World& world)
         }
         // The firm's books along the blind north wall (they stood loose in a row mid-floor).
         for (int i = 0; i < 4; ++i)
-            addFitting(L, FurnitureId::Bookshelf, -28.5f + float(i) * 1.42f, y, -10.9f, 0.0f);
+            addFitting(L, FurnitureId::Bookshelf, -30.0f + float(i) * 1.42f, y, -10.9f, 0.0f); // clear of the fern at -24
         addFitting(L, FurnitureId::PlantFern, -24.0f, y, -10.0f, 0.0f);
     }
     // 70: Triple Witching Trading: rows of desks.

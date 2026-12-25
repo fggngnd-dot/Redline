@@ -3559,7 +3559,9 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
     if (dist > 90.0 || uBounce <= 0.0)
         return vec3(0.0);
     vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5) * uAmbientIntensity;
-    vec3 albedo = ambientRaw / max(hemi, vec3(1e-4));
+    // (Indoors the ambient is the room's light, not the sky's: divided by the sky it gave
+    // an "albedo" many times over 1, and leaves by a bright wall threw white sparks round them.)
+    vec3 albedo = min(ambientRaw / max(hemi, vec3(1e-4)), vec3(1.0));
     if (dot(albedo, vec3(1.0)) <= 1e-4)
         return vec3(0.0);
     vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
@@ -3597,7 +3599,10 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
             }
         }
     }
-    return albedo * gathered / float(kRays) * uBounce * (1.0 - smoothstep(60.0, 90.0, dist));
+    vec3 bounce = albedo * gathered / float(kRays) * uBounce * (1.0 - smoothstep(60.0, 90.0, dist));
+    // A bad value (a leaf card with no normal, say) must not reach the frame: TAA and bloom
+    // spread one into a cloud of white squares round it.
+    return any(isnan(bounce)) || any(isinf(bounce)) ? vec3(0.0) : min(bounce, vec3(cap * 2.0));
 }
 
 void main()
@@ -3618,7 +3623,7 @@ void main()
             vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
             vec3 P = uCameraPos + dir * sd.w;
             c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
-            c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
+            if (dot(sd.xyz, sd.xyz) > 1e-6) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
         }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {
