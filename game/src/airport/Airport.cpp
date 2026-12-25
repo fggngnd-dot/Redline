@@ -672,8 +672,11 @@ void Airport::layout(const World& world)
     // from the south-west gate), the walk and canopy, a lit name band, the
     // garage at its east end, a turning loop.
     {
-        const float hz = 5800.0f, rz0 = 5810.0f, rz1 = 5824.0f, rx0 = 596.0f, rx1 = 2240.0f;
+        // (the curb road along its south face, out through the south gate)
+        const float hz = 5800.0f, rz0 = 5810.0f, rz1 = 5824.0f, rx0 = 640.0f, rx1 = 2240.0f;
         flat({rx0, rz0}, {rx1, rz1}, kRoadY, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
+        flat({1393.0f, rz1}, {1407.0f, kAirportBoxes[5].z1}, kRoadY, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
+        flat({rx0, hz + 4.0f}, {rx0 + 30.0f, 5838.0f}, kRoadY, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
         flat({2208.0f, hz + 4.0f}, {rx1, 5838.0f}, kRoadY, kRoadAsphalt, int(Material::Asphalt), sf.asphalt);
         solid({720.0f, ty, hz}, {2080.0f, ty + 0.15f, rz0}, {0.72f, 0.72f, 0.7f}, int(Material::Concrete), sf.sidewalk);
         solid({720.0f, ty + 9.0f, hz}, {2080.0f, ty + 9.8f, rz0 + 8.0f}, {0.92f, 0.92f, 0.9f}, int(Material::Metal),
@@ -685,7 +688,7 @@ void Airport::layout(const World& world)
         const float py = kRoadY + kPaint;
         for (float x = rx0 + 10.0f; x < rx1 - 30.0f; x += 12.0f)
             stripe({x, 5817.0f}, {x + 3.0f, 5817.0f}, 0.12f, kWhite, py, Detail);
-        for (float x = rx0 + 20.0f; x < 720.0f; x += 40.0f)
+        for (float x = 1380.0f; x < 1420.0f; x += 40.0f)
             for (float z : {rz0 - 1.5f, rz1 + 1.5f}) {
                 post({x, z}, ty, ty + 9.0f, 0.1f, kGalv);
                 solid({x - 0.5f, ty + 8.8f, z - 0.2f}, {x + 0.5f, ty + 9.05f, z + 0.2f}, {1.5f, 1.35f, 1.0f},
@@ -1069,7 +1072,7 @@ void Airport::layout(const World& world)
         // of the midfield road, the South Terminal's, the cargo city's.
         const std::vector<glm::vec2> gates = {{kAirportBoxes[1].x1 - in, 3950.0f},
                                               {kAirportBoxes[0].x0 + in, 3950.0f},
-                                              {kAirportBoxes[5].x0 + in, 5817.0f},
+                                              {1400.0f, kAirportBoxes[5].z1 - in},
                                               {kAirportBoxes[4].x1 - in, 5120.0f}};
         const float gap = 45.0f;
         // One straight line of fence (alongX: z = c, else x = c) from s0 to s1, broken at its gaps.
@@ -1119,7 +1122,19 @@ void Airport::layout(const World& world)
         // Gate houses and barrier arms at each landside gate (on the pad side).
         for (size_t k = 0; k < gates.size(); ++k) {
             const glm::vec2 g = gates[k];
-            const float inward = g.x > 2000.0f ? -1.0f : 1.0f; // the fence runs north-south at all four
+            const float inward = g.x > 2000.0f ? -1.0f : 1.0f;
+            if (k == 2) { // the South Terminal's: the fence runs east-west there
+                solid({g.x + 12.0f, ty, g.y - 14.0f}, {g.x + 18.0f, ty + 3.2f, g.y - 8.0f}, kWallGrey,
+                      int(Material::Concrete), sf.plaster);
+                solid({g.x + 11.0f, ty + 3.2f, g.y - 15.0f}, {g.x + 19.0f, ty + 3.6f, g.y - 7.0f}, {0.85f, 0.85f, 0.84f},
+                      int(Material::Metal), sf.metal);
+                for (float x : {g.x - 6.5f, g.x + 6.5f}) {
+                    post({x, g.y - 3.0f}, ty, ty + 1.1f, 0.15f, {0.9f, 0.85f, 0.2f});
+                    solid({std::min(x, g.x), ty + 1.0f, g.y - 3.1f}, {std::max(x, g.x), ty + 1.12f, g.y - 2.9f}, kWhite,
+                          int(Material::Plain), -1, Detail | NoCollide);
+                }
+                continue;
+            }
             {
                 const float ex = g.x;
                 solid({std::min(ex + inward * 8.0f, ex + inward * 14.0f), ty, g.y + 12.0f},

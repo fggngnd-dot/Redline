@@ -59,9 +59,9 @@ const std::vector<std::vector<glm::vec2>>& mainland()
             // (Loose Change Bay), then out round the airport's new fill (map
             // milestone 10: Kaskaw International grown over the bay's head,
             // round the south tip of the Saltmarsh hills).
-            {900, 6450}, {1450, 6080}, {2000, 5760}, {2550, 5450}, {2950, 5445}, {3300, 5434}, {3500, 5377},
-            {3560, 5252}, {3700, 5246}, {4050, 5259}, {4400, 5232}, {4470, 5047}, {4460, 4760}, {4700, 4680},
-            {5050, 4640}, {5150, 4450}, {5180, 4200}, {5300, 3550}, {5800, 3000}, {6250, 2450},
+            {900, 6450}, {1450, 6080}, {2000, 5760}, {2470, 5609}, {2780, 5500}, {3050, 5510}, {3350, 5478},
+            {3620, 5445}, {3700, 5316}, {4050, 5316}, {4420, 5304}, {4570, 5131}, {4580, 4810}, {4760, 4740},
+            {5100, 4730}, {5240, 4460}, {5260, 4200}, {5300, 3550}, {5800, 3000}, {6250, 2450},
             // Saltmarsh County's ocean coast: straight north, behind the Outer Blanks.
             {6550, 1850}, {6650, 1100}, {6700, 300}, {6700, -450}, {6680, -1200}, {6650, -1950}, {6600, -2650},
             {6450, -3200}, {6050, -3650}, {5400, -3980},
@@ -97,7 +97,7 @@ const std::vector<IsleSpec>& isles()
          V{{4880, 5360}, {5080, 5230}, {5350, 5020}, {5640, 4760}, {5860, 4500}}, W{120, 270, 310, 240, 110}, {1, 1},
          3.0f},
         // Little mangrove keys out in Loose Change Bay.
-        {"Lint Key", "The Lost Keys", IsleKind::Key, V{{3700, 5388}, {3790, 5353}}, W{32, 26}, {0, 1}, 1.0f},
+        {"Lint Key", "The Lost Keys", IsleKind::Key, V{{3800, 5423}, {3890, 5394}}, W{32, 26}, {0, 1}, 1.0f},
         {"Coin Key", "The Lost Keys", IsleKind::Key, V{{5080, 4850}}, W{45}, {1, 1}, 1.1f},
 
         // Sandbars where the Cedar River's delta meets the sea.
