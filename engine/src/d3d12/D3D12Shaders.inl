@@ -93,6 +93,18 @@ cbuffer FrameConstants : register(b0)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
+// The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
+float cascadeSplit(uint c) { return c < 4 ? gCascadeSplits[c] : gCascadeLast.x; }
+float cascadeTexel(uint c) { return c < 4 ? gCascadeTexel[c] : gCascadeLast.y; }
+uint cascadeOf(float viewDepth)
+{
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 4; ++k)
+        if (viewDepth > cascadeSplit(k)) c = k + 1;
+    return c;
+}
+
+
 cbuffer DrawConstants : register(b1)
 {
     float3 gMeshOrigin; // camera-relative position of the mesh's (0,0,0)
@@ -1279,15 +1291,6 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
     arm.g *= lp.roughness;
 }
 
-float cascadeSplit(uint c) { return c < 4 ? gCascadeSplits[c] : gCascadeLast.x; }
-float cascadeTexel(uint c) { return c < 4 ? gCascadeTexel[c] : gCascadeLast.y; }
-uint cascadeOf(float viewDepth)
-{
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 4; ++k)
-        if (viewDepth > cascadeSplit(k)) c = k + 1;
-    return c;
-}
 
 // One cascade's 3x3 filtered look-up; -1 when the point is off its map.
 float cascadeShadow(uint c, float3 rel, float3 N)
