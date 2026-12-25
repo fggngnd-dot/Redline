@@ -214,8 +214,8 @@ def street(name, base, look, age, height, kg, depth, warm, hair, wear, beard=Non
     for k, v in dict(corners=1.3 if woman else 0.7, jaw_wide=-0.4 if woman else 0.0, fat=np.clip(lean, 0, 1.1), lean=np.clip(-lean * 1.3, 0, 0.7), jowl=0.7 * old, sag=0.5 * old, bags=0.55 * old, ears_big=0.4 * old).items(): f[k] = f.get(k, 0) + float(v)
     for k, v in (face or {}).items(): f[k] = f.get(k, 0) + v
     b = dict(fat=float(np.clip(lean * 0.95, -0.4, 1.0)), belly=float(np.clip(lean * 0.6 + 0.2 * old, 0, 0.8)), shoulders=0.0 if woman else float(rng.uniform(-0.1, 0.4)), hips=float(rng.uniform(-0.3, 0.5)) if woman else 0.0, bust=float(rng.uniform(-0.4, 0.4) + 0.4 * max(lean, 0)) if woman else 0.0); b.update(body)
-    light = hair.get("grey", 0) > 0.3; short = hair["style"] in ("crop", "coils") and hair.get("length", 9) < 10; own = ("rosa" if light else "imani" if hair["style"] in ("curls", "locs", "coils") else "wen") if woman else ("otis" if light else "marcus" if not short else "dale" if beard else "marcus")
-    who = dict(base=base, wear=wear, age=age, height=height, kg=kg, skin=tone(depth, warm), iris=IRIS[eyes], brow=(-0.4, 0.4, 1.0) if woman else (0, 0, 1), face=f, body=b, hair=dict(dict(grey=0), **hair), scalp=None if hair.get("bald") else own, eye=dict(brown="wen", dark="otis", blue="dale").get(eyes))
+    light = hair.get("grey", 0) > 0.3; short = hair["style"] in ("crop", "coils") and hair.get("length", 9) < 10; own = ("rosa" if light else "imani" if hair["style"] in ("curls", "locs", "coils") else "wen") if woman else ("otis" if light else "dale" if hair.get("recede", 0) > 0.3 else "marcus")
+    who = dict(base=base, wear=wear, age=age, height=height, kg=kg, skin=tone(depth, warm), iris=IRIS[eyes], brow=(-0.4, 0.4, 1.0) if woman else (0, 0, 1), face=f, body=b, hair=dict(dict(grey=0), **hair), scalp=None if hair.get("bald") or own == "marcus" and hair["style"] == "crop" and max(hair["colour"]) > 0.05 else own, eye=dict(brown="wen", dark="otis", blue="dale").get(eyes))
     if not woman: who["beard"] = beard or dict(kind="none")
     return who
 

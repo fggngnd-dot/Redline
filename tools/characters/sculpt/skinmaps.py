@@ -89,8 +89,8 @@ def paint(P, R, N, pit, chart):
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
     if WHO: beard = beard * dict(none=0.0, stubble=1.0, full=2.4)[WHO.get("beard", {}).get("kind", "stubble")]
     ring = np.zeros(n, np.float32)
-    if WHO:                                                                                # the pink runs all the way into the corners, as far as the mouth opens
-        gap = np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))); lips = np.maximum(lips, 0.92 * np.exp(-(gap / 2.4) ** 4) * smooth(np.abs(H[:, 0]), 13, 19) * (1 - smooth(np.abs(H[:, 0]), 26.0, 28.0)) * (H[:, 2] > 66) * (head > 0))
+    if WHO and not WOMAN:                                                                  # the pink runs all the way into the corners, as far as the mouth opens
+        gap = np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))); lips = np.maximum(lips, 0.85 * np.exp(-(gap / 1.7) ** 4) * smooth(np.abs(H[:, 0]), 13, 19) * (1 - smooth(np.abs(H[:, 0]), 22.5, 25.0)) * (H[:, 2] > 66) * (head > 0))
     if FACE_F:                                                                             # the upper lip's edge stands up and catches the sun: left the colour of skin, it drew a white bar over her mouth from a few steps away
         near = lambda up: np.asarray(groom.masks(H - [0, up, 0])["lips"] * (head > 0) * (H[:, 1] > -64), np.float32)      # noqa: E731
         lips = np.maximum(lips, 0.75 * near(1.2)); ring = np.maximum(near(2.6), 0.75 * near(4.2)) * (1 - lips)

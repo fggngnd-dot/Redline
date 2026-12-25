@@ -197,7 +197,7 @@ def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
     me = bpy.data.meshes.new("t"); me.from_pydata(V[i].tolist(), [], F.tolist()); assert len(me.polygons) == len(F); l = me.uv_layers.new(name="uv"); l.data.foreach_set("uv", np.asarray(uv, np.float32)[T].ravel())
     o = bpy.data.objects.new("t", me); bpy.context.scene.collection.objects.link(o); m = o.modifiers.new("d", "DECIMATE"); m.ratio = share
     if cloth:                                                                                 # but not the edges anybody sees: neck and hems
-        X = V[i]; neck_ = np.where((X[:, 1] > 1440) & (np.abs(X[:, 0]) < 135), 0.85, 0.0); g = o.vertex_groups.new(name="keep")
+        X = V[i]; neck_ = np.where((X[:, 1] > 1440) & (np.abs(X[:, 0]) < 135) | (X[:, 1] < X[:, 1].min() + 70) & (X[:, 1].min() > 700), 0.85, 0.0); g = o.vertex_groups.new(name="keep")
         for lv in (0.85, 0.0): g.add(np.where(neck_ == lv)[0].tolist(), 1 - lv, "REPLACE")
         m.vertex_group = "keep"; m.vertex_group_factor = 4.0
     m.use_collapse_triangulate = True; bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier="d"); me = o.data
@@ -219,7 +219,7 @@ SHARED = "kit-women" if WOMAN else "kit-men"                         # one set o
 
 def dressed(cl, V, T, folder):
     """The outfit one of the street's people wears: trousers and trainers from the base's own wardrobe, the rest from kit.py, each piece dyed."""
-    wear = WHO["wear"]; dye = lambda c, pale: (np.array(c) / pale) ** (1 / 2.2); out = dict(names=[], textures=[]); c = V[T].mean(1)             # noqa: E731
+    wear = WHO["wear"]; calm = lambda c: (np.mean(c) + 0.78 * (np.array(c) - np.mean(c))) * 0.70; dye = lambda c, pale: (calm(c) / pale) ** (1 / 2.2); out = dict(names=[], textures=[]); c = V[T].mean(1)             # noqa: E731
     hid = cl["hidden"] & (c[:, 1] < 960) & (np.abs(c[:, 0]) < 260); legs, tone = wear["legs"]; J = dict(cl["jeans"].item()); up = np.zeros(len(J["v"]), bool)
     for g, col in wear["top"]:
         k = np.load(os.path.join(folder, g.replace("flannel", "shirt") + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + 58) & (g != "cardigan")
