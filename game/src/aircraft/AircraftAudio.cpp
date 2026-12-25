@@ -65,7 +65,7 @@ constexpr float kCabinTaxi = 0.42f, kCabinThrust = 0.95f, kCabinClimb = 0.7f, kC
 bool AircraftAudio::enginesRunning(const Aircraft& a)
 {
     // As the beacons: the engines turn once anyone has been at the controls or it's flying.
-    return a.piloted || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f;
+    return a.piloted || a.pilot.engaged() || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f;
 }
 
 float AircraftAudio::meanN1(const Aircraft& a)

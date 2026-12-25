@@ -834,6 +834,7 @@ struct Options {
     glm::vec2 aircraftFly{0.0f};       // --aircraft-fly ALT SPEED: in the air instead, at the controls
     float aircraftCam[5] = {0, 0, 0, 0, 0}; // --aircraft-cam X Y Z YAW PITCH: a camera riding with the aircraft
     bool aircraftCamSet = false;           //   (its frame, metres; yaw from the nose, + right; degrees)
+    bool aircraftPilot = false;        // --aircraft-pilot: the crew's pilot flies it (a tour round Kaskaw)
     float flightThrottle = -1.0f;      // --flight-throttle F: the thrust levers set there at the start
     int flightFlaps = -1;              // --flight-flaps N: flap detent at the start
     bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
@@ -1741,6 +1742,8 @@ Options parseOptions(int argc, char** argv)
             for (float& v : o.aircraftCam)
                 v = std::strtof(argv[++i], nullptr);
             o.aircraftCamSet = true;
+        } else if (!std::strcmp(argv[i], "--aircraft-pilot")) {
+            o.aircraftPilot = true;
         } else if (!std::strcmp(argv[i], "--flight-throttle") && i + 1 < argc) {
             o.flightThrottle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--flight-flaps") && i + 1 < argc) {
@@ -4616,6 +4619,18 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
+                    dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
+                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
+                                  [&, inTheAir] {
+                                      if (sandbox::aircraft::Aircraft* a = inTheAir()) {
+                                          sim.askPilot(*a);
+                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          flying = false;
+                                          frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
+                                      }
+                                  });
                 }
             }
             dev.addHeader("SPAWN", "WEAPONS");
@@ -5916,6 +5931,12 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.seatPlayerInAircraft(*a, opt.aircraftSeat);
             else if (opt.aircraftStandSet)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
+            if (opt.aircraftPilot) {
+                if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                a->piloted = false;
+                sim.askPilot(*a);
+            }
             redline::log::info("Aircraft: " + sim.aircraft().design(*a).name + " at " + std::to_string(int(a->position.x)) + " " +
                                std::to_string(int(a->position.y)) + " " + std::to_string(int(a->position.z)));
         }
@@ -8111,6 +8132,9 @@ int run(int argc, char** argv, bool timeTravel)
             in.drive = {};
         }
         in.blast = !piloting && (window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt);
+        // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
+        in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
+                      window.wasKeyPressed(redline::Key::Y);
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())

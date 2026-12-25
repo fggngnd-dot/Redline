@@ -112,6 +112,7 @@ struct SimInput : PlayerInput {
     bool bikeSiren = false;              // on a police bike: G turns the lights and siren on or off
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
     aircraft::FlightInput flight;        // in an aircraft's captain's seat: the controls (AircraftSim.cpp)
+    bool askPilot = false;               // Y in an aircraft: the crew's pilot flies (a tour), or takes the controls back
 };
 
 // Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
@@ -661,6 +662,12 @@ public:
     void standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw);
     // "F: take the captain's seat", or empty.
     const std::string& aircraftPrompt() const { return m_aircraftPrompt; }
+    // The crew's pilot (aircraft/Pilot.h) flies it for you: a tour round Kaskaw, over every town and the city,
+    // round and round until you take the controls (sit in the captain's seat) or ask to land. Picks up from
+    // wherever it is; the plan carries on when you hand the controls back.
+    void askPilot(aircraft::Aircraft& a);
+    // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
+    aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
