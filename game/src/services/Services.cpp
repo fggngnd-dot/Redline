@@ -77,10 +77,23 @@ void EmergencyServices::findDetectiveModel()
 {
     // Detectives drive the patrol car's civilian twin: the same body, no light bar, no livery.
     m_detectiveModel = m_policeModel;
+    m_policeSuvModel = -1;
+    m_policeMarshalModel = -1;
     const auto& designs = carCatalogue();
     if (m_policeModel < 0 || size_t(m_policeModel) >= designs.size())
         return;
     const CarDesign& patrol = designs[size_t(m_policeModel)];
+    // Today's patrol (not a period squad car) shares the beat with the Trailmaster Pursuit SUV and the Redfield
+    // Marshal (a 2008 police sedan), when their packs are here.
+    if (patrol.madeFrom == 0)
+        for (size_t i = 0; i < designs.size() && i < m_models.size(); ++i) {
+            if (designs[i].hidden)
+                continue;
+            if (designs[i].slug == "garland-trailmaster-pursuit")
+                m_policeSuvModel = int(i);
+            else if (designs[i].slug == "redfield-marshal")
+                m_policeMarshalModel = int(i);
+        }
     for (size_t i = 0; i < designs.size() && i < m_models.size(); ++i) {
         const CarDesign& d = designs[i];
         if (d.livery == Livery::None && d.duty == Livery::None && d.make == patrol.make && d.style == patrol.style &&
@@ -97,6 +110,10 @@ int EmergencyServices::modelOf(const ServiceUnit& u) const
         return u.id % 3 == 0 ? m_armyApcModel : m_armyTruckModel; // one armoured car to two trucks
     if (u.detective)
         return m_detectiveModel;
+    if (u.kind == UnitKind::Police && m_policeSuvModel >= 0 && u.id % 3 == 1)
+        return m_policeSuvModel; // one SUV to two sedans
+    if (u.kind == UnitKind::Police && m_policeMarshalModel >= 0 && u.id % 3 == 2)
+        return m_policeMarshalModel; // and of those, the Marshal one
     if (u.ladder && m_ladderModel >= 0)
         return m_ladderModel;
     return u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
