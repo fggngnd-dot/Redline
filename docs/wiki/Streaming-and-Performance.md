@@ -32,6 +32,10 @@ The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two thi
   is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
   of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
   frame.
+- **Wheels cast a plain drum.** A car wheel's shadow comes from a 64-triangle drum of its size, not
+  the wheel itself (the far wheel alone is about 1,400 triangles, the near one 35,000): spokes, treads
+  and lettering never show in a shadow, and most of it falls under the car. This also holds for
+  OpenGL's single shadow map.
 
 ## Reflection probe
 
@@ -54,7 +58,7 @@ set `REDLINE_NO_CACHE=1`.
 | --- | --- |
 | Title bar | FPS, chunks loaded, video memory, triangles |
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
-| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `--no-live-stats` turns it off |
+| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`). `--no-live-stats` turns it off |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |

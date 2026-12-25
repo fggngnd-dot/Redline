@@ -804,7 +804,7 @@ void Simulation::putPlayerInCar(Car& car)
     car.controls.driverEntered();
     car.controls.setRunning(true); // put straight at the wheel (tests, missions): already running
     m_playerCarVelocity = car.vehicle->state().velocity;
-    m_player->sitIn(seatPosition(car), car.current.rotation);
+    seatPlayerIn(car);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
 }
@@ -2336,18 +2336,21 @@ void Simulation::step(const SimInput& rawInput)
         }
         if (car.crash)
             noteCarDamage(car, bodyEnabled && !godMode && m_wastedTimer <= 0.0f);
-        if (hit > 17.0f && glm::length(m_playerCarVelocity) > 18.0f) {
-            // A crash that stops the car dead throws the driver out through the windscreen.
+        // Ridden astride (a quad, the trike): nothing holds the rider in, so a much smaller knock throws them off.
+        const bool astride = m_carModels[size_t(car.model)].astride.on;
+        if (hit > (astride ? 7.0f : 17.0f) && glm::length(m_playerCarVelocity) > (astride ? 7.0f : 18.0f)) {
+            // A crash that stops the car dead throws the driver out through the windscreen (a rider over the bars).
             const CarDesign& d = carCatalogue()[size_t(car.model)];
             const glm::quat rot = car.current.rotation;
             const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
             const float cowlZ = d.length * 0.5f - d.windshieldBase;
-            const glm::vec3 hips = car.current.position + rot * glm::vec3(0.0f, d.roofHeight + 0.35f, cowlZ + 0.2f);
+            const glm::vec3 hips = astride ? seatPosition(car) + rot * glm::vec3(0.0f, 0.3f, 0.25f)
+                                           : car.current.position + rot * glm::vec3(0.0f, d.roofHeight + 0.35f, cowlZ + 0.2f);
             m_player->ejectFromCar(hips, rot, m_playerCarVelocity * 0.8f + glm::vec3(0.0f, 2.5f, 0.0f) - fwd * 0.0f);
             m_playerCar = nullptr;
             m_cars->playerCarId = 0;
         } else {
-            m_player->sitIn(seatPosition(car), car.current.rotation);
+            seatPlayerIn(car);
             m_playerCarVelocity = v;
         }
     }
@@ -2721,6 +2724,9 @@ void Simulation::respawnAt(StationKind kind, const char* what)
         m_body->treat(true); // stitched and set while you were out
         m_body->takeHealthChange();
     }
+    if (kind == StationKind::Hospital)
+        m_fight->bodyFor(0).treatFace(); // the ER iced and stitched the face: both eyes open again
+
     if (s) {
         dropPlayerAt(s->door.x + std::sin(s->yaw) * 1.5f, s->door.y + std::cos(s->yaw) * 1.5f, s->yaw);
         m_messages.push_back(std::string(what) + " " + s->name);

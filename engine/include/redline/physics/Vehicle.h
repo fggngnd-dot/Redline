@@ -90,6 +90,9 @@ struct VehicleSettings {
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
+    // Roll-over mitigation (as a three-wheeler's stability system has): the front wheels never turn further than
+    // asks for more than this many g of turn at the speed it's going, so it can't be flicked onto its side. 0 = off.
+    float lateralLimitG = 0.0f;
     // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
     // runs straight, the back pair turns the other way for the same turn.
     bool rearSteer = false;
@@ -106,6 +109,10 @@ struct VehicleSettings {
     float finalDrive = 3.42f;
     float shiftUpRpm = 5600.0f, shiftDownRpm = 2600.0f;
     float shiftTime = 0.22f;
+    // The crank, flywheel and clutch's turning inertia (kg m2). A car's ~0.25; a quad's or a bike's single or twin
+    // ~0.03: through a quad's short overall gearing (20+ : 1 in first) a car's flywheel would weigh it down like
+    // two tonnes more, and the engine's own drag (it scales with this) would eat most of its torque at the top.
+    float engineInertia = 0.25f;
     // How hard the clutch bites (Nm per rad/s of slip across it). 0 = a car's (12). Big diesels need
     // far more: a weak clutch can only pass their torque by slipping the engine up to its limiter.
     float clutchStrength = 0.0f;

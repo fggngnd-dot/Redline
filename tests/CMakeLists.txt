@@ -397,3 +397,7 @@ add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneO
     ../game/src/vehicles/Handling.cpp)
 target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
+add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
+target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)

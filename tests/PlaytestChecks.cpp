@@ -127,6 +127,9 @@ int main()
         const Car* car = sim.playerCar();
         check(car != nullptr, "Teo got in the car", car ? 1 : 0);
         if (car) {
+            // A fist fight earlier shut his left eye (the playtest of 12-24: the side of the screen stayed dark).
+            sim.fight().bodyFor(0).swelling[0] = 1.3f;
+            sim.fight().bodyFor(0).bleed[0] = 30.0f;
             sim.blastAt(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f), 9.0f, 16.0f);
             sim.update(idle, Simulation::kStep);
             check(sim.wasted(), "the car blew up with him in it: wasted", sim.health());
@@ -147,6 +150,8 @@ int main()
             check(!sim.wasted() && saidAny(said, "Wasted: taken to"), "Space: he wakes up at the hospital", !sim.wasted());
             check(darkest > 0.9f, "through a fade to black", darkest);
             check(sim.health() > 99.0f, "patched up", sim.health());
+            const float eye = sim.fight().bodyOf(0) ? sim.fight().bodyOf(0)->sight(0) : 0.0f;
+            check(eye > 0.95f, "and the eye that was swollen shut is open again", eye);
         }
     }
 

@@ -110,6 +110,7 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.cpp
     src/PeriodStreets.cpp
     src/PeriodHarbour.cpp
+    src/showroom/VehicleShowroom.cpp
     src/PeriodHarbour.h
     src/PeriodTraffic.cpp
     src/PeriodTraffic.h
@@ -308,7 +309,15 @@ add_library(RedlineGame STATIC
     src/water/BoatDeck.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
+    src/bikes/BikeMeshKit.cpp
+    src/bikes/MotoMeshes.cpp
+    src/bikes/BikeMeshKit.h
     src/bikes/BikeMeshes.cpp
+    src/bikes/BikePacks.cpp
+    src/bikes/BikeRoster.cpp
+    src/bikes/BikePackView.cpp
+    src/bikes/BikePackView.h
+    src/bikes/BikePacks.h
     src/bikes/BikeMeshes.h
     src/bikes/BikeSim.cpp
     src/bikes/Bikes.cpp
@@ -483,6 +492,7 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/fx/EffectBudget.cpp
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

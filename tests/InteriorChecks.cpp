@@ -39,6 +39,8 @@
 #include "interiors/InteriorPieces.h"
 #include "interiors/Portals.h"
 #include "interiors/Wear.h"
+#include "places/Furniture.h"
+#include <redline/Textures.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include "interiors/LandmarkInteriors.h"
 #include "buildings/MarinaPity.h"
