@@ -192,6 +192,8 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // 32768: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
+    // soft, person-biased sun shadow (without it their clothes took the world's hard lookup: shadow acne).
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in

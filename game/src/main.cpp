@@ -9586,6 +9586,7 @@ int run(int argc, char** argv, bool timeTravel)
                 humanMesh->trackMotion(); // his skin and clothes stay sharp as they move
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            instances.back().params.w = 32768.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
             if (playerShadowMesh) {
                 sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
                 playerShadowMesh->updateVertices(playerShadowVertices, bounds);

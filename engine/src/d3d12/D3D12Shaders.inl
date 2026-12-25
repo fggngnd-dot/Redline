@@ -1168,6 +1168,8 @@ LitVSOut LitVS(VSIn i)
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
+    if (((uint)(max(i.instParams.w, 0.0) + 0.5) & 32768u) != 0u)
+        o.noSnow = 1.0; // a person skinned on the CPU (MeshInstance flag 32768): lit and shadowed as a person
     o.objPos = i.pos;
     o.objNrm = i.nrm.xyz;
     o.objUp = i.inst1.xyz;
@@ -1383,7 +1385,9 @@ float receiverPlane(float3 dx, float3 dy, float2 off)
     float2 dz = float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
     return clamp(dot(dz, off), -0.002, 0.002);
 }
-float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+// plane: tilt the taps with the receiver's slope (skin; not clothes, whose folds jump in slope from
+// triangle to triangle and came out in hard-edged patches; see the OpenGL shader)
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0, bool plane = true)
 {
     if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
     uint c = 0;
@@ -1404,7 +1408,7 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
         dy.xy *= float2(0.5, -0.5);
         [unroll] for (int k = 0; k < 12; ++k) {
             float2 off = kShadowDisc[k] * spread * gShadowTexel;
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - 0.0002);
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + (plane ? receiverPlane(dx, dy, off) : 0.0) - 0.0002);
         }
         s = sum / 12.0;
     } else {
@@ -3234,7 +3238,7 @@ LitOut LitPS(LitVSOut i)
     // Woven cloth (cotton, denim, wool) is rough through and through, 0.75-0.9; only what the map
     // bakes really smooth (leather, vinyl, a nylon shell) keeps a soft sheen. At 0.58 for everything a
     // tee or a pair of jeans shone like spandex: the oily, slick look on the crowd.
-    if (person && i.mat == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.5) : max(roughness, 0.78);
+    if (person && i.mat == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.62) : max(roughness, 0.78);
     if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
@@ -3398,7 +3402,7 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0, i.mat == MAT_SKIN) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
         if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
@@ -3452,7 +3456,7 @@ LitOut LitPS(LitVSOut i)
         if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotLraw); // (eases in: folds just past the shadow line flashed grey)
-            spec = spec * 0.2 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
+            spec = spec * 0.08 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running

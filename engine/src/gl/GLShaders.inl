@@ -1087,7 +1087,7 @@ void main()
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vRawColor = aColor;
     vUV = uvOut;
-    vNoSnow = float(uSkinned); // people (skinned) don't wear the ground's snow
+    vNoSnow = (uSkinned != 0 || (int(max(aInstParams.w, 0.0) + 0.5) & 32768) != 0) ? 1.0 : 0.0; // people (skinned on the GPU, or flag 32768) don't wear the ground's snow
     vOwnWet = aNormal.w;
     vObjPos = position;
     vObjNormal = modelNormal;
@@ -1230,7 +1230,10 @@ float receiverPlane(vec2 off)
     vec2 dz = vec2(gShadowDy.y * gShadowDx.z - gShadowDx.y * gShadowDy.z, gShadowDx.x * gShadowDy.z - gShadowDy.x * gShadowDx.z) / det;
     return clamp(dot(dz, off), -0.002, 0.002);
 }
-float sunShadowSoft(float spread)
+// plane: tilt the comparison with the receiver's slope (skin). Not on clothes: across a fold's crease the
+// slope jumps from triangle to triangle, and the outer taps then compare against depths up to a couple of
+// metres off: hard-edged light and dark patches, like camouflage, all over a tee or a jacket.
+float sunShadowSoft(float spread, bool plane)
 {
     if (uShadowsEnabled == 0) return 1.0;
     vec3 p = vLightSpacePos.xyz / vLightSpacePos.w * 0.5 + 0.5;
@@ -1238,7 +1241,7 @@ float sunShadowSoft(float spread)
     float sum = 0.0;
     for (int k = 0; k < 12; ++k) {
         vec2 off = kShadowDisc[k] * spread * uShadowTexel;
-        sum += texture(uShadowMap, vec3(p.xy + off, p.z + receiverPlane(off) - 0.0004));
+        sum += texture(uShadowMap, vec3(p.xy + off, p.z + (plane ? receiverPlane(off) : 0.0) - 0.0004));
     }
     return sum / 12.0;
 }
@@ -3104,7 +3107,7 @@ void main()
     // Woven cloth (cotton, denim, wool) is rough through and through, 0.75-0.9; only what the map
     // bakes really smooth (leather, vinyl, a nylon shell) keeps a soft sheen. At 0.58 for everything a
     // tee or a pair of jeans shone like spandex: the oily, slick look on the crowd.
-    if (person && vMaterial == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.5) : max(roughness, 0.78);
+    if (person && vMaterial == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.62) : max(roughness, 0.78);
     if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
@@ -3265,7 +3268,7 @@ void main()
     } else {
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadowSoft).
         bool personShade = vMaterial == MAT_SKIN || vMaterial == MAT_EYE || vMaterial == MAT_STRANDS || ownWet || vNoSnow > 0.5;
-        shadow = (personShade ? sunShadowSoft(vMaterial == MAT_SKIN ? 3.0 : 2.2) : sunShadow()) * contact * cloudShadow(P);
+        shadow = (personShade ? sunShadowSoft(vMaterial == MAT_SKIN ? 3.0 : 2.2, vMaterial == MAT_SKIN) : sunShadow()) * contact * cloudShadow(P);
         // The deepest creases of skin are finer than the shadow map: the baked shade keeps the sun out (see the Direct3D 12 shader).
         if (vMaterial == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
         float NdotLraw = dot(N, L);
@@ -3315,7 +3318,7 @@ void main()
         if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             vec3 sheenCol = mix(albedo, vec3(1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotL); // (see the D3D12 shader)
-            spec = spec * 0.2 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
+            spec = spec * 0.08 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
