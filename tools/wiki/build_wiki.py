@@ -647,7 +647,8 @@ def load_game_list():
     import io
     import zipfile
     arts = github(f'repos/{SLUG}/actions/artifacts?name=vehicle-list&per_page=20').get('artifacts', [])
-    arts = [a for a in arts if not a.get('expired') and (a.get('workflow_run') or {}).get('head_branch') == 'main']
+    branch = os.environ.get('VEHICLE_LIST_BRANCH') or 'main'
+    arts = [a for a in arts if not a.get('expired') and (a.get('workflow_run') or {}).get('head_branch') == branch]
     if not arts:
         return None
     arts.sort(key=lambda a: a.get('created_at', ''), reverse=True)

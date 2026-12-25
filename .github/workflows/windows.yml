@@ -322,21 +322,23 @@ jobs:
           REDLINE_REQUIRE_VEHICLE_PACKS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
       - name: Build
         run: cmake --build out/build/unix-release
-      - name: Vehicle list for the wiki (main only)
+      - name: Vehicle list for the wiki
         # Every vehicle in the game, as the game itself lists them (tests/VehicleList.cpp), for the wiki's
-        # vehicle catalogue: uploaded, then the Wiki workflow is started to publish it (tools/wiki/build_wiki.py).
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        # vehicle catalogue: uploaded, then (on main) the Wiki workflow is started to publish it
+        # (tools/wiki/build_wiki.py). A pull request's list can be published by hand to try it:
+        # Actions > Wiki > Run workflow, with its branch as "vehicle list from".
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           cd out/build/unix-release/bin
           ./RedlineVehicleList vehicles.json
       - name: Upload the vehicle list
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4
         with:
           name: vehicle-list
           path: out/build/unix-release/bin/vehicles.json
           retention-days: 30
-      - name: Publish it on the wiki
+      - name: Publish it on the wiki (main only)
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
