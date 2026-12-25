@@ -139,6 +139,8 @@ def main():
     ap.add_argument("--body-levels", type=int, default=2)
     ap.add_argument("--ao-samples", type=int, default=16)
     ap.add_argument("--preview", help="also render a close-up of the high mesh to this PNG")
+    ap.add_argument("--shape-only", action="store_true",
+                    help="write only the shape (<name>.target) and a bare .char: a wardrobe-only pack (e.g. street) that dresses other bodies")
     args = ap.parse_args()
 
     spec = json.load(open(args.spec))
@@ -159,6 +161,13 @@ def main():
         for i in np.nonzero(np.abs(delta).max(axis=1) > 5e-6)[0]:
             f.write("%d %.5f %.5f %.5f\n" % (i, delta[i, 0], delta[i, 1], delta[i, 2]))
     P = V + delta
+    if args.shape_only:
+        with open(os.path.join(args.out, name + ".char"), "w") as f:
+            f.write("# Redline wardrobe pack (no skin of its own), made by tools/characters/build_character.py --shape-only from %s.json\n" % name)
+            f.write("name %s\n" % name)
+            f.write("target %s.target\n" % name)
+        log("shape only: wrote %s.target and a bare %s.char" % (name, name))
+        return
 
     groups = json.load(open(os.path.join(args.mpfb, "mesh_metadata", "basemesh_vertex_groups.json")))
 
@@ -337,7 +346,18 @@ def main():
         if is_head:
             # The red of the lips only (the lips faces reach a little onto the skin around them).
             my0 = float((mouth - centre) @ yax / E)
-            lipm = lipm * np.clip((0.13 - (hy - my0)) * 30, 0, 1) * np.clip((hy - my0 + 0.18) * 30, 0, 1) * np.clip((0.4 - ax) * 25, 0, 1)
+            # MakeHuman's lip faces run past the vermilion onto the skin, which made the red read as a
+            # big blob (vvslov 12-21: "so big"). Keep only their middle, and let the red thin to the
+            # corners like real lips: about 7 mm of upper lip and 10 mm of lower at the middle.
+            lipm = np.clip((lipm - 0.5) / 0.45, 0, 1)
+            lipm = lipm * lipm * (3 - 2 * lipm)
+            taper = np.sqrt(np.clip(1 - (ax / 0.39) ** 2, 0, 1))
+            dy = hy - my0
+            lipm = lipm * np.clip((0.105 * taper - dy) * 45, 0, 1) * np.clip((dy + 0.16 * taper) * 45, 0, 1)
+            _on = lipm > 0.5
+            if _on.any():
+                log("lip red %.1f x %.1f mm (y %.1f..%.1f mm about the mouth)" % (2 * ax[_on].max() * E * 1000, (hy[_on].max() - hy[_on].min()) * E * 1000,
+                    (hy[_on].min() - my0) * E * 1000, (hy[_on].max() - my0) * E * 1000))
             # Forehead lines: three soft grooves across the forehead.
             fh = (hy > 0.55) * (hy < 1.9) * (ax < 1.05) * front
             for i, yl in enumerate((0.95, 1.2, 1.45)):
@@ -420,6 +440,20 @@ def main():
                 under += gauss(hy + 0.22 - 0.2 * ex * ex, 0.09) * gauss(ex, 0.3) * front
             attrs["under"] = np.clip(under, 0, 1)
             attrs["lips"] = lipm
+            # The vermilion border: the thin pale ridge ("white roll") where the lip meets the skin,
+            # clearest along the upper lip and the cupid's bow.
+            attrs["lipedge"] = np.clip(4.0 * lipm * (1 - lipm), 0, 1) * np.where(hy > my0, 1.0, 0.45)
+            # Thin skin where veins show faintly blue: under the eyes, the temples, the lids.
+            thin = np.zeros(n)
+            for s in (-1, 1):
+                thin += 0.8 * gauss(np.hypot(hx - s * 1.15, hy - 0.55), 0.22) * front
+                thin += 0.6 * gauss(np.hypot(hx - s * 0.52, hy + 0.2), 0.16) * front
+            attrs["thin"] = np.clip(thin + 0.5 * lidm, 0, 1)
+            # Lip lines: fine vertical creases across both lips (about 1.5 mm apart,
+            # fanning a little toward the corners), as on real lips up close.
+            fan = hx * (1.0 + 0.6 * np.abs(hy - my0 + 0.03) / 0.1)
+            crease = np.clip(np.sin(2 * np.pi * fan / 0.024 + 0.8 * np.sin(hx * 41.0)), 0, 1) ** 6
+            disp -= 0.00009 * lipm * crease * np.clip((0.33 - ax) * 8, 0, 1)
             tz = gauss(hx, 0.3) * np.clip((hy + 0.9) * 1.5, 0, 1) * np.clip((1.8 - hy), 0, 1) + gauss(np.hypot(hx, hy + 0.55), 0.25)
             attrs["tzone"] = np.clip(tz * front, 0, 1)
             mole = np.zeros(n)
@@ -450,14 +484,21 @@ def main():
             disp -= 0.00012 * np.clip(kn, 0, 1.5)
             attrs.setdefault("red", np.zeros(n))
             attrs["red"] = np.clip(attrs["red"], 0, 1)
-            for k in ("brow", "beard", "under", "lips", "tzone", "mole", "scar", "lid"):
+            for k in ("brow", "beard", "under", "lips", "tzone", "mole", "scar", "lid", "lipedge", "thin"):
                 attrs[k] = np.zeros(n)
             attrs["pore"] = np.full(n, 0.35)
         co += nor * disp[:, None]
         m.vertices.foreach_set("co", co.ravel())
         m.update()
         for k, v in attrs.items():
+            # The region flags ("lips"...) came over from the low mesh as FACE attributes: drop
+            # them, or the bake's attribute node reads the hard-edged face flag, not the painted
+            # mask (that made the lips a flat blob reaching well onto the skin).
+            if k in m.attributes:
+                m.attributes.remove(m.attributes[k])
             a = m.attributes.new(k, "FLOAT", "POINT")
+            if a.name != k:
+                raise RuntimeError("attribute %s came out as %s" % (k, a.name))
             a.data.foreach_set("value", np.asarray(v, np.float32))
 
     sculpt_and_paint(hi_head, True)
@@ -546,6 +587,16 @@ def main():
         col = mix(math("ADD", math("MULTIPLY", blotch, 1.0), 0.5), [c * 0.86 for c in tone], [min(1, c * 1.12) for c in tone])
         fine = math("SUBTRACT", noise(220, 2, 0.5), 0.5)
         col = mix(math("ADD", math("MULTIPLY", fine, 0.35), 0.5), mix(0.5, col, [c * 0.9 for c in tone]), col)
+        # Real skin isn't one colour: melanin mottling (brownish, a few mm) and blood under the
+        # skin (rosy patches, about a centimetre), each a few percent either way.
+        mel = math("SUBTRACT", noise(140, 3, 0.55), 0.5)
+        col = mix(math("MINIMUM", math("MAXIMUM", math("ADD", math("MULTIPLY", mel, 0.9), 0.5), 0.0), 1.0),
+                  mix(0.5, col, (tone[0] * 0.9, tone[1] * 0.85, tone[2] * 0.82)), mix(0.5, col, (tone[0] * 1.05, tone[1] * 1.05, tone[2] * 1.04)))
+        hb = math("MAXIMUM", math("SUBTRACT", noise(45, 3, 0.6), 0.52), 0.0)
+        col = mix(math("MULTIPLY", hb, 1.6 * sk.get("redness", 0.5)), col, (tone[0] * 1.08, tone[1] * 0.78, tone[2] * 0.76))
+        # Faint blue of veins under thin skin (temples, under the eyes, the lids).
+        col = mix(math("MULTIPLY", attr("thin"), math("ADD", 0.1, math("MULTIPLY", streaks(160, (1.0, 0.35, 1.0)), 0.12))), col,
+                  (tone[0] * 0.78, tone[1] * 0.8, tone[2] * 0.95))
         red = attr("red")
         redn = math("MULTIPLY", red, sk.get("redness", 0.5) * 0.55)
         col = mix(redn, col, (tone[0] * 1.15, tone[1] * 0.62, tone[2] * 0.6))
@@ -554,8 +605,17 @@ def main():
         col = mix(math("MULTIPLY", attr("under"), 0.35), col, (tone[0] * 0.62, tone[1] * 0.5, tone[2] * 0.55))
         # Lips: muted rose-brown, darker at the line.
         # (A man's lips are barely redder than his skin: a little rosier and darker.)
-        col = mix(math("MULTIPLY", attr("lips"), 0.5), col, (tone[0] * 0.86, tone[1] * 0.62, tone[2] * 0.6))
+        # (The spec's "lips" can set another tint: [r, g, b] times the skin tone.)
+        lt = sk.get("lips", (0.86, 0.62, 0.6))
+        # Soft at the edge (the vermilion border fades into the skin over a millimetre or two).
+        col = mix(math("MULTIPLY", math("POWER", attr("lips"), 1.3), 0.68), col, (tone[0] * lt[0], tone[1] * lt[1], tone[2] * lt[2]))
         col = mix(math("MULTIPLY", attr("lid"), 0.1), col, (tone[0] * 0.8, tone[1] * 0.62, tone[2] * 0.66))
+        # Lip lines: fine vertical creases (a millimetre or so apart), a touch darker; the
+        # vermilion border a touch paler than the skin beside it.
+        lipcrease = math("MINIMUM", math("MULTIPLY", math("MAXIMUM", math("SUBTRACT", streaks(900, (1.0, 0.09, 1.0)), 0.56), 0.0), 6.0), 1.0)
+        lipcrease = math("MULTIPLY", lipcrease, attr("lips"))
+        col = mix(math("MULTIPLY", lipcrease, 0.35), col, (tone[0] * lt[0] * 0.72, tone[1] * lt[1] * 0.66, tone[2] * lt[2] * 0.66))
+        col = mix(math("MULTIPLY", attr("lipedge"), 0.3), col, [min(1, c * 1.1) for c in tone])
         # Beard shadow and stubble dots.
         bd = spec["beard"]
         beard = attr("beard")
@@ -564,14 +624,24 @@ def main():
         col = mix(math("MULTIPLY", math("MULTIPLY", dots, beard), bd["stubble"]), col, tuple(bd["colour"]))
         # Eyebrows: hair streaks running along the brow.
         brow = attr("brow")
-        hairs = math("GREATER_THAN", streaks(260, (0.25, 1.0, 1.0)), 0.46)
-        hairs2 = math("GREATER_THAN", streaks(330, (0.35, 1.0, 1.4)), 0.49)
-        bh = math("MAXIMUM", hairs, hairs2)
-        col = mix(math("MINIMUM", math("MULTIPLY", brow, 0.6), 1.0), col, [c * 0.45 for c in tone])
-        col = mix(math("MINIMUM", math("MULTIPLY", brow, math("MULTIPLY", bh, 1.6)), 1.0), col, tuple(spec["brows"]["colour"]))
+        # Fine hairs (about a millimetre of texture each), sparser toward the brow's edges so it
+        # feathers out; coarse streaks thresholded at a fixed level made a solid band with
+        # skin-coloured holes punched in it.
+        def hair_cover(scale, stretch, gain):
+            return math("GREATER_THAN", math("ADD", streaks(scale, stretch), math("MULTIPLY", brow_in, gain)), 0.8)
+        brow_in = math("MINIMUM", brow, 1.0)
+        bh = math("MAXIMUM", hair_cover(1100, (0.14, 1.0, 1.0), 0.48), hair_cover(1500, (0.2, 1.0, 1.3), 0.42))
+        # "baked" (0..1): how much of the brow the skin carries. The game grows brow strands
+        # over it (hair/skin thread), so the bake can be just a faint shadow under them.
+        bk = spec["brows"].get("baked", 1.0)
+        col = mix(math("MULTIPLY", brow_in, 0.5 * (0.35 + 0.65 * bk)), col, [c * 0.5 for c in tone])
+        col = mix(math("MULTIPLY", bh, 0.95 * bk), col, tuple(spec["brows"]["colour"]))
         # Scars lighter and pinker; moles dark.
         col = mix(math("MULTIPLY", attr("scar"), 0.7), col, (tone[0] * 1.15, tone[1] * 0.85, tone[2] * 0.85))
         col = mix(math("MINIMUM", math("MULTIPLY", attr("mole"), 2.5), 1.0), col, (0.06, 0.035, 0.025))
+        # Pores read as tiny darker dots, more on the nose and cheeks.
+        pore_d = math("MULTIPLY", math("LESS_THAN", voronoi(1300), 0.16), attr("pore"))
+        col = mix(math("MULTIPLY", pore_d, 0.22), col, [c * 0.8 for c in tone])
         L.new(col, bsdf.inputs["Base Color"])
 
         # Roughness: skin .52, oily T-zone .38, lips .33, stubble .6.
@@ -582,14 +652,19 @@ def main():
         L.new(rough, bsdf.inputs["Roughness"])
 
         # Height: pores (cells), micro grain, stubble bumps, brow hairs.
-        pores = math("MULTIPLY", math("POWER", math("MINIMUM", math("MULTIPLY", voronoi(1300), 2.2), 1.0), 0.5), attr("pore"))
+        # Pores at two sizes (about 0.8 and 0.5 mm apart), so they don't read as one even grid.
+        pores = math("POWER", math("MINIMUM", math("MULTIPLY", voronoi(1300), 2.2), 1.0), 0.5)
+        pores = math("MINIMUM", pores, math("ADD", math("POWER", math("MINIMUM", math("MULTIPLY", voronoi(1900), 2.4), 1.0), 0.5), 0.25))
+        pores = math("MULTIPLY", pores, attr("pore"))
         grain = math("MULTIPLY", noise(2600, 1.0), 0.35)
-        crisscross = math("MULTIPLY", streaks(700, (1.0, 0.2, 1.0)), 0.2)
+        crisscross = math("MULTIPLY", math("ADD", streaks(700, (1.0, 0.2, 1.0)), streaks(700, (0.2, 1.0, 1.0))), 0.12)
         h = math("ADD", math("ADD", pores, grain), crisscross)
+        h = math("SUBTRACT", h, math("MULTIPLY", lipcrease, 0.9))
+        h = math("ADD", h, math("MULTIPLY", attr("lipedge"), 0.25))
         h = math("ADD", h, math("MULTIPLY", math("MULTIPLY", dots, beard), 0.6))
         h = math("ADD", h, math("MULTIPLY", math("MULTIPLY", brow, bh), 0.15))
         bump = N.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.35
+        bump.inputs["Strength"].default_value = 0.45
         bump.inputs["Distance"].default_value = 0.0002
         L.new(h, bump.inputs["Height"])
         L.new(bump.outputs[0], bsdf.inputs["Normal"])
@@ -664,8 +739,12 @@ def main():
         return a.reshape(size, size, 4)[::-1]  # top row first
 
     def save(arr, path, srgb_encode=False):
-        a = np.clip(arr, 0, 1)
-        Image.fromarray((a * 255 + 0.5).astype(np.uint8)).save(path, quality=93, subsampling=0)
+        # Dithered to 8 bits (triangular noise of one step): a smooth normal or colour gradient
+        # rounded straight to 8 bits shows as contour rings in close-ups (her forehead).
+        a = np.clip(arr, 0, 1) * 255.0
+        drng = np.random.default_rng(7)
+        a = a + drng.random(a.shape, np.float32) + drng.random(a.shape, np.float32) - 0.5
+        Image.fromarray(np.clip(np.floor(a), 0, 255).astype(np.uint8)).save(path, quality=95, subsampling=0)
 
     files = {}
     for t in tiles:
@@ -690,6 +769,8 @@ def main():
         f.write("target %s.target\n" % name)
         f.write("headisland %.3f %.6f %.6f %.6f %.6f %d %.4f\n" % (HEAD_ISLAND_MIN_Y, u0, v0, u1, v1, TILES, MARGIN))
         f.write("faceuv %s.faceuv\n" % name)
+        if "age" in spec:  # years, for the face's age-scaled expression folds (the game defaults to 25)
+            f.write("age %d\n" % int(spec["age"]))
         for t in tiles:
             f.write("layer %s %s %s %s\n" % (t, files[t]["albedo"], files[t]["normal"], files[t]["arm"]))
     with open(os.path.join(args.out, name + ".faceuv"), "w") as f:

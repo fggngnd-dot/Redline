@@ -63,7 +63,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
     ap.add_argument("--mpfb", required=True)
-    ap.add_argument("--textures", required=True, help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather, bi_stretch)")
+    ap.add_argument("--textures", help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather, bi_stretch)")
+    ap.add_argument("--source", help="garments of kind \"import\": the meshes (an .npz from tools/characters/import_fbx.py)")
+    ap.add_argument("--source-textures", help="garments of kind \"import\": the folder with their textures")
     ap.add_argument("--weights", required=True, help="MakeHuman default_weights.mhw")
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=2048)
@@ -132,11 +134,19 @@ def main():
             out[mask] = (Pm[mask] - J[sd + "-" + a]) @ d / (d @ d)
         return out
 
+    def jeans_hem(g):
+        """Where trousers end: at the ankle, or (shorts, "hem_at": "knee") a few cm above the knee."""
+        if g.get("hem_at") == "knee":
+            return J["l-knee"][1] + g.get("hem_up", 0.06)
+        return J["l-ankle"][1] + g.get("hem_up", 0.025)
+
     def fields_of(g):
         k = g["kind"]
+        if k == "import":
+            return {}
         ankle = J["l-ankle"][1]
         if k == "jeans":
-            return {"top": waist - y, "hem": y - (ankle + 0.025)}
+            return {"top": waist - y, "hem": y - jeans_hem(g)}
         if k == "tee":
             front = np.clip((Pm[:, 2] - J["neck"][2]) / 0.08, 0, 1)
             f = {"hem": y - (waist - g.get("drop", 0.07)), "neck": (neck - 0.025 - 0.035 * front) - y}
@@ -160,6 +170,8 @@ def main():
         arm = b.startswith(("upperarm", "forearm"))
         for g in ward:
             k = g["kind"]
+            if k == "import":
+                continue
             inside = min(float(fv[vs].mean()) for fv in gfields[g["name"]].values()) >= 0
             if k == "trainers":
                 ok = inside and not arm
@@ -576,7 +588,7 @@ def main():
             if kind == "bomber":
                 sel = [e for e in sel if not any(v.co.z > J["neck"][2] + 0.02 and abs(v.co.x) < g.get("opening", 0.07) + 0.012
                                                  and v.co.y < neck - 0.05 for v in e.verts)]
-            h = 0.009 if kind == "tee" else 0.04
+            h = 0.009 if kind == "tee" else g.get("collar", 0.04)
             nb_all = sum(1 for e in bm.edges if e.is_boundary)
             log("  %s collar: %d of %d open edges, x %s" % (g["name"], len(sel), nb_all,
                 np.histogram([v.co.x for e in sel for v in e.verts], bins=8, range=(-0.12, 0.12))[0]))
@@ -709,7 +721,8 @@ def main():
         metal = np.zeros(n, np.float32)
         x, y, z = pos[:, 0], pos[:, 1], pos[:, 2]
         if kind == "tee":
-            ph = triplanar(photos["cotton_jersey"], pos, nrm, 0.12)
+            poplin = g.get("fabric") == "poplin"  # a woven shirt, not a knit tee
+            ph = triplanar(photos["stretch_poplin" if poplin else "cotton_jersey"], pos, nrm, 0.1 if poplin else 0.12)
             lum = ph.mean(axis=-1, keepdims=True)
             alb = colour * (0.82 + 0.35 * lum / max(float(lum.mean()), 1e-3))
             height += (lum[:, 0] - lum.mean()) * 0.0004
@@ -723,11 +736,20 @@ def main():
             height += -0.00025 * np.where(hemline, line(edge - 0.017, 0.012), 0) + 0.00012 * st
             alb *= (1 - 0.08 * st)[:, None]
             rough[:] = 0.88
+            if poplin:
+                # The button placket down the front: two stitch lines, buttons every 9 cm.
+                front = (z > 0) & ~inner
+                st2 = front * np.maximum(stitches(np.abs(x) - 0.016, y), stitches(np.abs(x) - 0.002, y)) * (y < neck - 0.02)
+                btn = front & (np.hypot(x, ((y - (neck - 0.06)) % 0.09) - 0.045) < 0.0055) & (y < neck - 0.03)
+                alb = np.where(btn[:, None], np.array([0.75, 0.73, 0.68]) ** 2.2, alb * (1 - 0.12 * st2)[:, None])
+                height += np.where(btn, 0.0012, 0.0) + 0.00015 * st2
+                rough = np.where(btn, 0.35, 0.82).astype(np.float32)
         elif kind == "bomber":
             # A matte nylon-twill flight jacket (MA-1 cut), not shiny leather:
             # the weave of a real polyester photo (Poly Haven bi_stretch, CC0),
             # faded on the ridges and at the seams from wear.
-            ph = triplanar(photos["bi_stretch"], pos, nrm, 0.09)
+            fleece = g.get("fabric") == "fleece"  # a sweatshirt: cotton loopback, no zip, no pockets
+            ph = triplanar(photos["cotton_jersey" if fleece else "bi_stretch"], pos, nrm, 0.14 if fleece else 0.09)
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
             fade = np.clip(0.5 + 0.5 * np.sin(x * 37.0 + y * 23.0) * np.sin(z * 31.0 - y * 17.0), 0, 1)[:, None]
@@ -757,7 +779,7 @@ def main():
             st = np.maximum(st, stitches(edge - 0.013, bs) * zip_m)
             # Slash pockets: a welt on each front panel above the hem band.
             hem = waist - 0.045
-            for sx in (1, -1):
+            for sx in ((1, -1) if not fleece else ()):
                 p0 = np.array([0.105 * sx, hem + 0.07]); p1 = np.array([0.075 * sx, hem + 0.2])
                 d = p1 - p0
                 L = np.linalg.norm(d)
@@ -773,12 +795,18 @@ def main():
             alb *= (1 - 0.25 * st)[:, None]
             # The lining: a dark charcoal quilted lining (matte, like the shell).
             quilt = 0.0006 * (np.abs(np.sin(2 * np.pi * (x + y) / 0.07)) + np.abs(np.sin(2 * np.pi * (x - y) / 0.07)))
-            alb = np.where(inner[:, None], np.array([0.055, 0.055, 0.06]) * (1 + 3 * quilt)[:, None], alb)
-            rough = np.where(inner, 0.72, rough)
+            if fleece:  # the brushed loopback inside, the outside matte
+                quilt = 0.0 * quilt
+                rough = np.where(inner, 0.95, np.maximum(rough, 0.86))
+                alb = np.where(inner[:, None], np.array([0.6, 0.6, 0.58]) ** 2.2 * (0.9 + 0.2 * rel), alb)
+            else:
+                alb = np.where(inner[:, None], np.array([0.055, 0.055, 0.06]) * (1 + 3 * quilt)[:, None], alb)
+                rough = np.where(inner, 0.72, rough)
             height = np.where(inner, -quilt, height)
             metal = np.where(inner, 0, metal)
         elif kind == "jeans":
-            ph = triplanar(photos["denim_fabric"], pos, nrm, 0.18)
+            twill = g.get("fabric") == "twill"  # chinos and shorts: cotton twill, no indigo fades
+            ph = triplanar(photos["stretch_poplin" if twill else "denim_fabric"], pos, nrm, 0.14 if twill else 0.18)
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
             # Fades: lighter on the thigh fronts, the knees, the seat; whiskers from the crotch.
@@ -791,11 +819,15 @@ def main():
             honey = back * np.exp(-((y - knee) / 0.045) ** 2) * np.clip(np.sin(2 * np.pi * y / 0.022), 0, 1) ** 3
             fade += 0.3 * whisk + 0.3 * honey
             fade *= 0.75 + 0.5 * (rel[:, 0] - 0.5)
+            if twill:
+                fade *= 0.0
+                whisk *= 0.0
+                honey *= 0.0
             faded = np.array([0.55, 0.62, 0.74], np.float32) ** 2.2
             base = colour * (0.7 + 0.55 * rel)
             alb = base * (1 - fade[:, None]) + faded * (0.7 + 0.5 * rel) * fade[:, None]
             height += (lum[:, 0] - lum.mean()) * 0.0008 + 0.0004 * (whisk + honey)
-            thread = np.array([0.78, 0.5, 0.18], np.float32) ** 2.2
+            thread = np.array([0.78, 0.5, 0.18], np.float32) ** 2.2 if not twill else colour * 0.8
             st = np.zeros(n, np.float32)
             band = rib > 0.5
             st = np.maximum(st, (bt == BT["waist"]) * np.maximum(stitches(edge - 0.003, bs), stitches(edge - 0.036, bs)))
@@ -890,7 +922,13 @@ def main():
             alb = np.tile(colour, (n, 1))
         return np.clip(alb, 0, 1), np.clip(rough, 0.05, 1), height, metal
 
-    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")}
+    painted = any(g["kind"] != "import" for g in ward)
+    if painted and not args.textures:
+        raise SystemExit("--textures is needed for the painted garments")
+    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")} if painted else {}
+    for k in ("stretch_poplin", "poly_wool_herringbone"):  # the cotton twill/poplin and wool of the street wardrobe
+        if painted and any(g.get("fabric") in ("twill", "poplin", "wool") for g in ward):
+            photos[k] = load_photo(k)
 
     def bake_atlas(aname, members):
         size = args.size
@@ -1090,6 +1128,95 @@ def main():
             save(T["valid"] if "valid" in T else valid, "debug_%s_valid.jpg" % aname)
         return A, files
 
+    # --- Garments made elsewhere (kind "import") ---
+    # A finished garment from another tool (e.g. a MakeHuman/MPFB clothes
+    # proxy on a character built there): its mesh as it sits on this body,
+    # its UVs and its own maps. It is already fitted, so it isn't cut, draped
+    # or detailed here; it is anchored to the body and written like the rest.
+    src = np.load(args.source) if args.source else None
+
+    def import_garment(g):
+        if src is None:
+            raise SystemExit("garment %s: kind import needs --source" % g["name"])
+        k = g["mesh"]
+        co, tris, tl, uv = src[k + "_co"], src[k + "_tris"], src[k + "_tl"], src[k + "_uv"]
+        me = bpy.data.meshes.new(g["name"])
+        me.from_pydata([tuple(p) for p in co.astype(float)], [], [tuple(int(i) for i in t) for t in tris])
+        me.update()
+        uvl = me.uv_layers.new(name="UVMap")
+        uvl.data.foreach_set("uv", uv[tl].reshape(-1).astype(np.float32))
+        for poly in me.polygons:
+            poly.use_smooth = True
+        me.update()
+        ob = bpy.data.objects.new(g["name"], me)
+        scene.collection.objects.link(ob)
+        log("imported", g["name"], len(co), "vertices", len(tris), "triangles")
+        return ob
+
+    def import_atlas(aname, members):
+        """The garment's own maps (resized to the atlas size) and an AO bake on its own UVs."""
+        if len(members) != 1:
+            raise SystemExit("atlas %s: an imported garment gets an atlas of its own" % aname)
+        g, ob = members[0]
+        size = args.size
+        A = ob.copy()
+        A.data = ob.data.copy()
+        A.name = "atlas_" + aname
+        scene.collection.objects.link(A)
+        me = A.data
+        gid = me.attributes.new("gid", "FLOAT", "FACE")
+        gid.data.foreach_set("value", np.full(len(me.polygons), ward.index(g), np.float32))
+        part, _la, _ang = body_parts(get_co(me))
+        if g.get("like") == "trainers":
+            part = np.where(get_co(me)[:, 0] * lsign > 0, 5, 6)
+        pa = me.attributes.new("part", "FLOAT", "POINT")
+        pa.data.foreach_set("value", part.astype(np.float32))
+        folder = args.source_textures or "."
+
+        def load(fn, srgb):
+            im = Image.open(os.path.join(folder, fn)).convert("RGB")
+            if im.size != (size, size):
+                im = im.resize((size, size), Image.LANCZOS)
+            return im
+
+        alb = load(g["albedo"], True)
+        nrm = load(g["normal"], False) if g.get("normal") else Image.new("RGB", (size, size), (128, 128, 255))
+        # AO from the body and the other garments, on the garment's own UVs.
+        mat = bpy.data.materials.new("bake_" + aname)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        target = nt.nodes.new("ShaderNodeTexImage")
+        nt.nodes.active = target
+        me.materials.clear()
+        me.materials.append(mat)
+        img = bpy.data.images.new("%s_ao" % aname, size, size, alpha=False, float_buffer=True)
+        img.colorspace_settings.name = "Non-Color"
+        target.image = img
+        select_only(A)
+        bk = scene.render.bake
+        bk.use_selected_to_active = False
+        bk.margin = 6
+        bk.margin_type = "EXTEND"
+        ob.hide_render = True
+        scene.cycles.samples = args.ao_samples
+        ts = time.time()
+        bpy.ops.object.bake(type="AO")
+        ob.hide_render = False
+        A.hide_render = True
+        log("baked", aname, "ao", "%.0f s" % (time.time() - ts))
+        a = np.empty(size * size * 4, np.float32)
+        img.pixels.foreach_get(a)
+        ao = a.reshape(size, size, 4)[::-1, :, 0]  # image rows top down
+        # Roughness: the garment's, a little rougher in the darker weave.
+        lum = np.asarray(alb, np.float32).mean(axis=2) / 255.0
+        rough = np.clip(g.get("roughness", 0.8) + (0.35 - lum) * 0.08, 0.3, 1.0)
+        arm = np.stack([0.3 + 0.7 * np.clip(ao, 0, 1), rough, np.zeros_like(rough)], -1)
+        files = ("wardrobe_%s_albedo.jpg" % aname, "wardrobe_%s_normal.jpg" % aname, "wardrobe_%s_arm.jpg" % aname)
+        alb.save(os.path.join(args.out, files[0]), quality=92, subsampling=0)
+        nrm.save(os.path.join(args.out, files[1]), quality=92, subsampling=0)
+        Image.fromarray((np.clip(arm, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(args.out, files[2]), quality=92, subsampling=0)
+        return A, files
+
     def write_garments(garments, atlas_files):
         """One .garment file per garment, plus the pack's wardrobe lines."""
         # Per garment: a BVH of its final surface, for covering tests.
@@ -1125,10 +1252,12 @@ def main():
             """How free this bit of cloth is to swing in the game (0 held by the body .. 1 free)."""
             loc, _n, _i, d = bvh_body.find_nearest(mathutils.Vector(p))
             d = d if d is not None else 0.0
-            k, y = g["kind"], p[1]
+            k, y = g.get("like", g["kind"]), p[1]
             sm = lambda a, b, x: float(np.clip((x - a) / (b - a), 0, 1))
             if k == "bomber":
                 return sm(0.012, 0.04, d) * sm(neck - 0.12, neck - 0.35, y)
+            if k == "hoodie":  # the hood and the open front hang free; the rest is held a little
+                return max(sm(0.015, 0.05, d) * sm(neck - 0.1, neck - 0.3, y), 0.8 * sm(0.02, 0.06, d) * sm(neck - 0.04, neck + 0.04, y))
             if k == "tee":
                 return 0.5 * sm(0.006, 0.025, d) * sm(neck - 0.2, waist, y)
             if k == "jeans":
@@ -1154,8 +1283,9 @@ def main():
                 if mask & (1 << gi):
                     hides[g["name"]].append(f[2])
         for g, ob in garments:
-            if g["kind"] == "trainers":  # everything of the foot under the shoe
-                hides[g["name"]] = sorted(set(hides[g["name"]]) | {body[fi][2] for fi in regions[g["name"]]
+            if g.get("like", g["kind"]) == "trainers":  # everything of the foot under the shoe
+                feet = regions[g["name"]] if regions[g["name"]] else range(len(body))
+                hides[g["name"]] = sorted(set(hides[g["name"]]) | {body[fi][2] for fi in feet
                                                                      if Pm[[v for v, _t in body[fi][1]], 1].max() < 0.07})
         lines_out = []
         for aname, (A, files) in atlas_files.items():
@@ -1191,7 +1321,7 @@ def main():
                         if key not in vid:
                             p = co[v]
                             pt = int(round(partv[v]))
-                            if g["kind"] == "trainers":
+                            if g.get("like", g["kind"]) == "trainers":
                                 pt = 5 if p[0] * lsign > 0 else 6
                             loc, _n, idx, _d = part_bvh[pt].find_nearest(mathutils.Vector(p))
                             row = part_rows[pt][idx]
@@ -1211,9 +1341,11 @@ def main():
                 fn = "%s.garment" % g["name"]
                 with open(os.path.join(args.out, fn), "w") as f:
                     f.write("# Redline garment, made by tools/characters/build_wardrobe.py from %s.json. Do not edit by hand.\n" % name)
+                    if g.get("credit"):
+                        f.write("# %s\n" % g["credit"])
                     f.write("# v: position (base-mesh units), normal, uv, the body triangle it rides on (3 vertices) and where on it\n")
                     f.write("# t: three vertices, then a bitmask of the wardrobe's garments (spec order) that cover it\n")
-                    f.write("garment %s %s %s %d\n" % (g["name"], g["kind"], aname, gi))
+                    f.write("garment %s %s %s %d\n" % (g["name"], g.get("like", g["kind"]), aname, gi))
                     f.write("\n".join(vlines) + "\n")
                     f.write("\n".join(tlines) + "\n")
                     hs = hides[g["name"]]
@@ -1236,6 +1368,9 @@ def main():
         if kind == "trainers":
             garments.append((g, build_trainers(g)))
             colliders.append(garments[-1][1])
+            continue
+        if kind == "import":
+            garments.append((g, import_garment(g)))
             continue
         fis = regions[gname]
         used = sorted({v for fi in fis for v, _t in body[fi][1]})
@@ -1274,6 +1409,8 @@ def main():
             knee = J["l-knee"][1]
             t = np.clip((knee + 0.05 - y) / (knee + 0.05 - J["l-ankle"][1]), 0, 1)  # straight leg: looser toward the hem
             ease = e0 + g.get("leg_ease", 0.02) * t ** 1.3 + np.clip((waist - 0.12 - y) / 0.25, 0, 1) * 0.004 * (1 - t)
+            if g.get("hem_at") == "knee":  # shorts: a loose leg opening, not a tight cut-off
+                ease = ease + g.get("leg_ease", 0.016) * np.clip((waist - 0.18 - y) / 0.12, 0, 1)
             ease = np.where(y > waist - 0.05, 0.003, ease)
         elif kind == "bomber":
             # A blouson: roomy above a rib hem band that grips the waist; full
@@ -1321,10 +1458,12 @@ def main():
             cl.point_cache.frame_start = 1
             cl.point_cache.frame_end = args.frames
             scene.frame_start, scene.frame_end = 1, args.frames
-            # Collide only with the body and the garments draped before (under) this one.
+            # Collide only with the body and the garments draped before (under) this one,
+            # or, with "over" (a wardrobe of alternatives), only those it's worn over.
+            under = colliders if "over" not in g else [bob] + [o for o in colliders if o.name in g["over"]]
             for o in scene.objects:
                 if o.type == "MESH" and o != ob:
-                    o.hide_viewport = o not in colliders
+                    o.hide_viewport = o not in under
             ts = time.time()
             before = get_co(me)
             for fr in range(1, args.frames + 1):
@@ -1350,7 +1489,8 @@ def main():
 
     # --- 3. Thickness and the extra pieces ---
     for g, ob in garments:
-        add_details(g, ob)
+        if g["kind"] != "import":
+            add_details(g, ob)
     log("details done %.0f s" % (time.time() - t0))
 
     if args.preview:
@@ -1367,7 +1507,10 @@ def main():
         atlases.setdefault(g.get("atlas", "top"), []).append((g, ob))
     atlas_files = {}
     for aname, members in atlases.items():
-        atlas_files[aname] = bake_atlas(aname, members)
+        if all(g["kind"] == "import" for g, _ob in members):
+            atlas_files[aname] = import_atlas(aname, members)
+        else:
+            atlas_files[aname] = bake_atlas(aname, members)
     log("baked %.0f s" % (time.time() - t0))
 
     # --- 6. Export ---

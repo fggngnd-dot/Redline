@@ -159,6 +159,25 @@ void CityServices::stepBus(const World& w, Crew& c, TrafficSystem& traffic, floa
         if (!a->arrived && !stuck) {
             if (c.phaseTime > 240.0f) {
                 std::printf("[city] school bus %u: couldn't get to stop %zu, skipped it\n", c.id, c.busAt);
+                // What held it up (for a CI run that goes this way: PR 319's Linux runs did, never locally).
+                std::printf("[city]   bus at %.1f %.1f, %.1f m from the stop at %.1f %.1f, speed %.2f m/s, s %.1f of %.1f m on its path,"
+                            " lane %d %d, dead end %d, held %d, blocked %.1f s, wedged %.1f s, orders %d to %.1f %.1f\n",
+                            double(a->position.x), double(a->position.z), double(toStop), double(stop.x), double(stop.y), double(a->speed),
+                            double(a->s), double(a->pathS.empty() ? 0.0f : a->pathS.back()), a->lx, a->lz, int(a->deadEnd), int(a->hold),
+                            double(a->blockedTime), double(a->wedgedTime), int(a->orders.active), double(a->orders.destination.x),
+                            double(a->orders.destination.y));
+                {
+                    // The nearest vehicles, and whether they're moving.
+                    std::vector<std::pair<float, const TrafficAgent*>> near;
+                    for (const auto& o : traffic.agents())
+                        if (o.get() != a)
+                            near.push_back({glm::length(flat(o->position) - flat(a->position)), o.get()});
+                    std::sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+                    for (size_t i = 0; i < near.size() && i < 4 && near[i].first < 60.0f; ++i)
+                        std::printf("[city]   vehicle %u (model %d) %.1f m away at %.1f %.1f, speed %.2f, held %d, blocked %.1f s\n", near[i].second->id,
+                                    near[i].second->model, double(near[i].first), double(near[i].second->position.x), double(near[i].second->position.z),
+                                    double(near[i].second->speed), int(near[i].second->hold), double(near[i].second->blockedTime));
+                }
                 ++c.busAt;
                 c.phaseTime = 0.0f;
                 if (c.busAt < c.busStops.size())

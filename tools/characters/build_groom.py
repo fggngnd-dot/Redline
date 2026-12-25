@@ -162,6 +162,46 @@ def paint_atlas(out_dir, rng):
     return cover
 
 
+def paste_import(out_dir, cut, folder):
+    """An imported groom's maps into the left of the atlas (left of the wisp and
+    brow cells): albedo as grey (the game tints it by the hair colour),
+    coverage from its alpha, its normal map with green turned (v runs the other way here)."""
+    u0 = float(cut.get("import_u0", 0.04))
+    u1 = float(cut.get("import_u1", 0.64))
+    w = int(round((u1 - u0) * ATLAS))
+    if w > ATLAS * 6 // CELLS:
+        raise SystemExit("groom import: its texture is wider than the free part of the atlas")
+    src = Image.open(os.path.join(folder, cut["albedo"])).convert("RGBA")
+    S = src.size[0]
+    box = (int(u0 * S), 0, int(u1 * S), src.size[1])
+    rgba = np.asarray(src.crop(box).resize((w, ATLAS), Image.LANCZOS), np.float32) / 255.0
+    lin = np.where(rgba[..., :3] <= 0.04045, rgba[..., :3] / 12.92, ((rgba[..., :3] + 0.055) / 1.055) ** 2.4)
+    lum = lin @ np.array([0.2126, 0.7152, 0.0722])
+    cover = rgba[..., 3]
+    med = np.median(lum[cover > 0.5]) if (cover > 0.5).any() else 0.1
+    g = np.clip(lum / max(med, 1e-4) * 0.62, 0, 1)
+    g = np.where(cover > 0.02, g, 0.6)
+    srgb = lambda a: np.where(a <= 0.0031308, a * 12.92, 1.055 * np.power(a, 1 / 2.4) - 0.055)
+    alb = np.asarray(Image.open(os.path.join(out_dir, "hair_albedo.jpg")).convert("RGB")).copy()
+    alb[:, :w] = (np.clip(srgb(np.stack([g, g * 0.985, g * 0.97], -1)), 0, 1) * 255 + 0.5).astype(np.uint8)
+    Image.fromarray(alb).save(os.path.join(out_dir, "hair_albedo.jpg"), quality=94)
+    arm = np.asarray(Image.open(os.path.join(out_dir, "hair_arm.jpg")).convert("RGB")).copy()
+    arm[:, :w, 0] = (cover * 255 + 0.5).astype(np.uint8)
+    arm[:, :w, 1] = int(0.5 * 255)
+    arm[:, :w, 2] = 0
+    Image.fromarray(arm).save(os.path.join(out_dir, "hair_arm.jpg"), quality=94)
+    nrm = np.asarray(Image.open(os.path.join(out_dir, "hair_normal.jpg")).convert("RGB")).copy()
+    if cut.get("normal"):
+        n = Image.open(os.path.join(folder, cut["normal"])).convert("RGB")
+        N = n.size[0]
+        n = np.asarray(n.crop((int(u0 * N), 0, int(u1 * N), n.size[1])).resize((w, ATLAS), Image.LANCZOS)).copy()
+        n[..., 1] = 255 - n[..., 1]
+        nrm[:, :w] = n
+    else:
+        nrm[:, :w] = (128, 128, 255)
+    Image.fromarray(nrm).save(os.path.join(out_dir, "hair_normal.jpg"), quality=94)
+
+
 def cell_u(cell, rng, inset=0.06):
     lo = (cell + inset) / CELLS
     hi = (cell + 1 - inset) / CELLS
@@ -178,6 +218,8 @@ def main():
     ap.add_argument("--mpfb", required=True)
     ap.add_argument("--weights", required=True, help="MakeHuman default_weights.mhw")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--source", help="groom import: the .npz from tools/characters/import_fbx.py")
+    ap.add_argument("--source-textures", help="groom import: the folder with its textures")
     ap.add_argument("--seed", type=int, default=1871)
     ap.add_argument("--preview", help="render a check image (Blender Cycles) to this PNG")
     args = ap.parse_args()
@@ -337,54 +379,59 @@ def main():
 
     cards = []  # (curve points, widths, cell, normals-hint)
 
-    # Clumps, then strands that follow them.
-    nCards = int(cut["cards"])
-    roots, rn, rf = sample_roots(int(nCards * 1.3))
-    roots, rn, rf = roots[:nCards], rn[:nCards], rf[:nCards]
-    L, comb, lift = style_at(roots, rn)
-    L *= rng.uniform(0.85, 1.12, len(L)) * (0.55 + 0.45 * rf)  # shorter, finer at the hairline
-    # Layers by order: 30% base, 35% mid, 35% top pieces.
-    layer = np.where(np.arange(len(roots)) < 0.3 * len(roots), 0, np.where(np.arange(len(roots)) < 0.65 * len(roots), 1, 2))
-    nClumps = max(40, len(roots) // 14)
-    cidx = rng.choice(len(roots), size=nClumps, replace=False)
-    ctree = cKDTree(roots[cidx])
-    _, owner = ctree.query(roots)
-    segs = 5 if cut["front"] < 0.1 else 8
-    clumpCurves = grow(roots[cidx], rn[cidx], L[cidx], comb[cidx], lift[cidx], segs, cut["messy"], np.full(nClumps, 0.003),
-                       np.full(nClumps, 0.012))
-    for lay, (offB, offT, pull, width, cellNames) in enumerate([
-            (0.0006, 0.0018, 0.2, 0.013, ("base_dense", "base_soft")),
-            (0.0012, 0.0042, 0.45, 0.011, ("mid_a", "mid_b")),
-            (0.0018, 0.0068, 0.7, 0.009, ("piece_a", "piece_b"))]):
-        m = layer == lay
-        Lm = L[m] * (0.6 if lay == 0 else 0.85 if lay == 1 else 1.0)
-        own = grow(roots[m], rn[m], Lm, comb[m], lift[m] * (0.4 if lay == 0 else 0.8 if lay == 1 else 1.0), segs,
-                   cut["messy"] * (0.5 + 0.4 * lay), np.full(m.sum(), offB), np.full(m.sum(), offT))
-        cc = clumpCurves[owner[m]]
-        t = np.linspace(0, 1, segs + 1)[None, :, None]
-        follow = cc - cc[:, :1] + own[:, :1]  # the clump's shape, from this root
-        scaleL = (Lm / np.maximum(L[cidx][owner[m]], 1e-4))[:, None, None]
-        follow = own[:, :1] + (follow - own[:, :1]) * scaleL
-        curve = own * (1 - pull * 0.6) + follow * pull * 0.6
-        curve = curve + (cc - curve) * (pull * t ** 1.6) * 0.55  # tips draw into the clump's
-        flat = curve.reshape(-1, 3)
-        flat = push_out(flat, np.repeat(offB + (offT - offB) * np.linspace(0, 1, segs + 1)[None, :], m.sum(), 0).reshape(-1))
-        curve = flat.reshape(-1, segs + 1, 3)
-        edge = rf[m]
-        for i in range(len(curve)):
-            # Short hair and the hairline: narrow cards of fine strands, never plates.
-            wdt = min(width * rng.uniform(0.8, 1.2), 0.45 * Lm[i]) * (0.45 + 0.55 * edge[i])
-            cell = CELL[cellNames[rng.integers(2)]] if edge[i] > 0.8 else CELL[("mid_b", "piece_b")[rng.integers(2)]]
-            cards.append((curve[i], wdt, cell, rn[m][i], lay, -1))
+    # An imported groom (a hair mesh made in MakeHuman/MPFB, "groom": {"import":
+    # <mesh>} with --source): its own mesh and maps replace the grown cards;
+    # the brows are still grown here.
+    imported = cut.get("import")
+    if not imported:
+        # Clumps, then strands that follow them.
+        nCards = int(cut["cards"])
+        roots, rn, rf = sample_roots(int(nCards * 1.3))
+        roots, rn, rf = roots[:nCards], rn[:nCards], rf[:nCards]
+        L, comb, lift = style_at(roots, rn)
+        L *= rng.uniform(0.85, 1.12, len(L)) * (0.55 + 0.45 * rf)  # shorter, finer at the hairline
+        # Layers by order: 30% base, 35% mid, 35% top pieces.
+        layer = np.where(np.arange(len(roots)) < 0.3 * len(roots), 0, np.where(np.arange(len(roots)) < 0.65 * len(roots), 1, 2))
+        nClumps = max(40, len(roots) // 14)
+        cidx = rng.choice(len(roots), size=nClumps, replace=False)
+        ctree = cKDTree(roots[cidx])
+        _, owner = ctree.query(roots)
+        segs = 5 if cut["front"] < 0.1 else 8
+        clumpCurves = grow(roots[cidx], rn[cidx], L[cidx], comb[cidx], lift[cidx], segs, cut["messy"], np.full(nClumps, 0.003),
+                           np.full(nClumps, 0.012))
+        for lay, (offB, offT, pull, width, cellNames) in enumerate([
+                (0.0006, 0.0018, 0.2, 0.013, ("base_dense", "base_soft")),
+                (0.0012, 0.0042, 0.45, 0.011, ("mid_a", "mid_b")),
+                (0.0018, 0.0068, 0.7, 0.009, ("piece_a", "piece_b"))]):
+            m = layer == lay
+            Lm = L[m] * (0.6 if lay == 0 else 0.85 if lay == 1 else 1.0)
+            own = grow(roots[m], rn[m], Lm, comb[m], lift[m] * (0.4 if lay == 0 else 0.8 if lay == 1 else 1.0), segs,
+                       cut["messy"] * (0.5 + 0.4 * lay), np.full(m.sum(), offB), np.full(m.sum(), offT))
+            cc = clumpCurves[owner[m]]
+            t = np.linspace(0, 1, segs + 1)[None, :, None]
+            follow = cc - cc[:, :1] + own[:, :1]  # the clump's shape, from this root
+            scaleL = (Lm / np.maximum(L[cidx][owner[m]], 1e-4))[:, None, None]
+            follow = own[:, :1] + (follow - own[:, :1]) * scaleL
+            curve = own * (1 - pull * 0.6) + follow * pull * 0.6
+            curve = curve + (cc - curve) * (pull * t ** 1.6) * 0.55  # tips draw into the clump's
+            flat = curve.reshape(-1, 3)
+            flat = push_out(flat, np.repeat(offB + (offT - offB) * np.linspace(0, 1, segs + 1)[None, :], m.sum(), 0).reshape(-1))
+            curve = flat.reshape(-1, segs + 1, 3)
+            edge = rf[m]
+            for i in range(len(curve)):
+                # Short hair and the hairline: narrow cards of fine strands, never plates.
+                wdt = min(width * rng.uniform(0.8, 1.2), 0.45 * Lm[i]) * (0.45 + 0.55 * edge[i])
+                cell = CELL[cellNames[rng.integers(2)]] if edge[i] > 0.8 else CELL[("mid_b", "piece_b")[rng.integers(2)]]
+                cards.append((curve[i], wdt, cell, rn[m][i], lay, -1))
 
-    # Flyaways: thin single wisps lifting off the top and sides.
-    fr, fn_, _ = sample_roots(int(cut["flyaways"] * 2))
-    fr, fn_ = fr[:int(cut["flyaways"])], fn_[:int(cut["flyaways"])]
-    fL, fcomb, flift = style_at(fr, fn_)
-    fcurve = grow(fr, fn_, fL * rng.uniform(0.9, 1.25, len(fL)), fcomb, np.minimum(flift + 0.15, 0.6), segs, cut["messy"] * 1.6,
-                  np.full(len(fr), 0.003), np.full(len(fr), 0.011))
-    for i in range(len(fcurve)):
-        cards.append((fcurve[i], 0.0022 * rng.uniform(0.8, 1.3), CELL["wisp"], fn_[i], 3, -1))
+        # Flyaways: thin single wisps lifting off the top and sides.
+        fr, fn_, _ = sample_roots(int(cut["flyaways"] * 2))
+        fr, fn_ = fr[:int(cut["flyaways"])], fn_[:int(cut["flyaways"])]
+        fL, fcomb, flift = style_at(fr, fn_)
+        fcurve = grow(fr, fn_, fL * rng.uniform(0.9, 1.25, len(fL)), fcomb, np.minimum(flift + 0.15, 0.6), segs, cut["messy"] * 1.6,
+                      np.full(len(fr), 0.003), np.full(len(fr), 0.011))
+        for i in range(len(fcurve)):
+            cards.append((fcurve[i], 0.0022 * rng.uniform(0.8, 1.3), CELL["wisp"], fn_[i], 3, -1))
 
     # ------------------------------------------------------ the brows
     lsign = 1.0 if eyeL[0] > 0 else -1.0
@@ -468,19 +515,59 @@ def main():
                 tris_out.append((a1, b1, b0))
     log("%d vertices, %d triangles" % (len(verts), len(tris_out)))
 
+    shell = False
+    if imported:
+        if not args.source:
+            raise SystemExit("groom import needs --source (tools/characters/import_fbx.py)")
+        src = np.load(args.source)
+        co, tris_i, tl, uv = (src[imported + k] for k in ("_co", "_tris", "_tl", "_uv"))
+        # Split vertices by UV (a seam has two), normals from the mesh.
+        keys = {}
+        sv, stris = [], []
+        fnrm = np.cross(co[tris_i[:, 1]] - co[tris_i[:, 0]], co[tris_i[:, 2]] - co[tris_i[:, 0]])
+        vn = np.zeros_like(co)
+        for k in range(3):
+            np.add.at(vn, tris_i[:, k], fnrm)
+        vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+        u0 = float(cut.get("import_u0", 0.04))
+        for t, loops in zip(tris_i, tl):
+            ids = []
+            for vi, li in zip(t, loops):
+                key = (int(vi), round(float(uv[li, 0]), 5), round(float(uv[li, 1]), 5))
+                if key not in keys:
+                    keys[key] = len(verts) + len(sv)
+                    pb = (co[vi].astype(float) + np.array([0, minY, 0])) * 10.0
+                    # Atlas: the mesh's texture sits at the left of the atlas
+                    # (u shifted by u0), v turned so 0 is the root (the crown).
+                    sv.append((pb, vn[vi], (float(uv[li, 0]) - u0, 1.0 - float(uv[li, 1])), 2, -1))
+                ids.append(keys[key])
+            stris.append(tuple(ids))
+            stris.append((ids[0], ids[2], ids[1]))  # both sides
+        verts += sv
+        tris_out += stris
+        shell = True
+        log("imported groom %s: %d vertices, %d triangles (both sides)" % (imported, len(sv), len(stris)))
+
     os.makedirs(args.out, exist_ok=True)
     paint_atlas(args.out, np.random.default_rng(args.seed + 1))
+    if imported:
+        paste_import(args.out, cut, args.source_textures or ".")
     with open(os.path.join(args.out, name + ".hair"), "w") as f:
         f.write("# Hair groom made by tools/characters/build_groom.py; do not edit by hand.\n")
         f.write("# v px py pz nx ny nz u v kind anchor  (base-mesh units; v: 0 root .. 1 tip;\n")
         f.write("#   kind 0 base layer, 1 mid, 2 top pieces, 3 flyaway, 4 brow; anchor: base.obj vertex, brows only)\n")
+        if shell:
+            # One hair mesh, not cards in root pairs: drawn whole at every distance.
+            f.write("shell\n")
         for pb, nrm, (u, t), kind, anchor in verts:
             f.write("v %.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f %d %d\n" % (pb[0], pb[1], pb[2], nrm[0], nrm[1], nrm[2], u, t, kind, anchor))
         for a, b, c in tris_out:
             f.write("t %d %d %d\n" % (a, b, c))
     charPath = os.path.join(args.out, name + ".char")
-    lines = [l for l in open(charPath).read().splitlines() if not l.startswith(("hair ", "hairtex "))]
+    lines = [l for l in open(charPath).read().splitlines() if not l.startswith(("hair ", "hairtex ", "haircolour "))]
     lines += ["hair %s.hair" % name, "hairtex hair_albedo.jpg hair_normal.jpg hair_arm.jpg"]
+    if "colour" in cut:  # the groom's own hair colour (the game's CharacterLook::hair)
+        lines += ["haircolour %.4f %.4f %.4f" % tuple(cut["colour"])]
     open(charPath, "w").write("\n".join(lines) + "\n")
     log("wrote %s.hair and the hair atlas in %.1f s" % (name, time.time() - t0))
 

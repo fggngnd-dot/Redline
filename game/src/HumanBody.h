@@ -33,6 +33,7 @@ struct HairRig {
     glm::vec3 headCentre{0.0f};                      // model space
     float headRadius = 0.1f;                         // model units
     float length = 0.0f;                             // metres, root to tip
+    float loose = 0.0f;                              // 0..1: short hair cut in locks that lift and settle one by one (sculpted heads, OwnBody.cpp)
     bool valid() const { return guides > 0; }
 };
 
@@ -49,6 +50,11 @@ struct ClothRig {
     std::array<float, kClothGuides> stiffness{};          // 0 limp .. 1 stiff (leather vs a cotton tee)
     struct Loose { uint32_t vertex; uint16_t guide; float amount; };
     std::vector<Loose> vertices; // skin vertices that swing, and how much
+    // Where a jacket bunches up: patches of cloth, each with a second point a few centimetres along the
+    // garment. The closer the pose brings the two, the deeper the folds between them (ClothSim.h, updateFolds).
+    struct Patch { uint32_t a, b; float rest; };
+    std::vector<Patch> patches;
+    std::vector<std::pair<uint32_t, uint32_t>> creased; // skin vertex, its patch
     bool valid() const { return guides > 0 && !vertices.empty(); }
 };
 
@@ -58,8 +64,12 @@ struct FaceRig {
     struct Unit {
         std::string name;
         std::vector<std::pair<uint32_t, glm::vec3>> offsets;
+        // How much it bunches (+) or stretches (-) the skin round each vertex at
+        // full weight (SkinDetail.h: drives wrinkles and blood flow).
+        std::vector<std::pair<uint32_t, float>> strain;
     };
     std::vector<Unit> units;
+    std::vector<uint32_t> detailVertices; // skin vertices that read a detail layer (SkinDetail.h)
     int find(const char* name) const
     {
         for (size_t i = 0; i < units.size(); ++i)
@@ -72,7 +82,8 @@ struct FaceRig {
 
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr,
+                   redline::SkinnedMeshData* strands = nullptr); // strand hair (look.strands), GPU skinned
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);
@@ -81,5 +92,18 @@ void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshDat
 // same cloth and bone (within `cellMetres`) are merged into one ("vertex
 // clustering"). About a fifth of the triangles at 4 cm.
 redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, float heightMetres, float cellMetres);
+
+// A coarse copy of a body skinned on the CPU (the player), for his shadow in
+// the far cascades and the scene probe: every vertex is one of the body's own
+// (`source`), so each frame it is filled from the skinned vertices without
+// skinning again. Hair cards and strands are left out. Shape only: one cell
+// of `cellMetres` keeps one vertex, whatever cloth or bone it belongs to.
+struct ShadowStandIn {
+    redline::MeshData mesh;
+    std::vector<uint32_t> source; // mesh.vertices[j] is the body's vertex source[j]
+};
+ShadowStandIn shadowStandIn(const redline::MeshData& body, float heightMetres, float cellMetres);
+// Fills `out` (resized) with the stand-in's vertices taken from this frame's skinned body.
+void poseShadowStandIn(const ShadowStandIn& standIn, const std::vector<redline::Vertex>& skinned, std::vector<redline::Vertex>& out);
 
 } // namespace sandbox
