@@ -77,6 +77,8 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         s.customer = s.unit >= 0 && plan.units[size_t(s.unit)].kind == UnitKind::Shop && k == Spot::Kind::Seat;
         s.piece = pc.at;
         s.pieceSize = pc.size;
+        if (pc.fixture == Fixture::None && pc.model != FurnitureId::Count)
+            s.footrest = furnitureFootrest(pc.model); // a catalogue stool's own ring
         out.push_back(s);
     };
     // Desks, to tell a desk chair from a dining chair.
@@ -117,20 +119,20 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                 const int n = std::clamp(int(pc.size.x / 0.68f), 1, 3);
                 for (int i = 0; i < n; ++i) {
                     const float t = (float(i) + 0.5f) / float(n) - 0.5f;
-                    add(Spot::Kind::Seat, pc, pc.at + x * (t * (pc.size.x - 0.5f)) + f * 0.06f, f, 0.44f);
+                    add(Spot::Kind::Seat, pc, pc.at + x * (t * (pc.size.x - 0.5f)) + f * 0.06f, f, furnitureSeat(pc.model));
                 }
                 break;
             }
             case FurnitureId::ArmChair:
             case FurnitureId::ModernArmChair:
             case FurnitureId::LoungeChair:
-                add(Spot::Kind::Seat, pc, pc.at + f * 0.04f, f, 0.42f);
+                add(Spot::Kind::Seat, pc, pc.at + f * 0.04f, f, furnitureSeat(pc.model));
                 break;
             case FurnitureId::BarStool:
             case FurnitureId::MetalStool:
                 // Up on a stool at the bar or the counter, feet on the rail.
                 if (work)
-                    add(Spot::Kind::Seat, pc, pc.at + f * 0.02f, f, pc.model == FurnitureId::BarStool ? 0.68f : 0.62f);
+                    add(Spot::Kind::Seat, pc, pc.at + f * 0.02f, f, furnitureSeat(pc.model));
                 break;
             case FurnitureId::DiningChair:
             case FurnitureId::WoodenChair: {
@@ -139,7 +141,7 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                     if (d->room == pc.room && glm::length(d->at - pc.at) < 1.25f)
                         atDesk = true;
                 // A chair's front faces the table: so do they.
-                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at + f * 0.03f, f, 0.46f);
+                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at + f * 0.03f, f, furnitureSeat(pc.model));
                 break;
             }
             default:
