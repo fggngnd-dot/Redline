@@ -101,6 +101,7 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.cpp
     src/PeriodStreets.cpp
     src/PeriodHarbour.cpp
+    src/showroom/VehicleShowroom.cpp
     src/PeriodHarbour.h
     src/PeriodTraffic.cpp
     src/PeriodTraffic.h
