@@ -23,6 +23,7 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform float uHaloReach; // lamp halos in the haze: how far round a lamp the glow reaches, as a share of its light's reach (resolve pass)
 uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
 
 // The cloud shadow map (clouds C2), shared by everything the sun lights: the
@@ -161,7 +162,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
     float d2 = dot(Lv, Lv);
-    float r2 = Pr.w * Pr.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = Pr.w * Pr.w * uHaloReach * uHaloReach; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return vec3(0.0);
     float fall = 1.0 - d2 / r2;

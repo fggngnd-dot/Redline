@@ -79,7 +79,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w lamp halo reach (share of each light's reach)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
@@ -229,7 +229,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;
     float d2 = dot(Lv, Lv);
-    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = P.w * P.w * gUpscale.w * gUpscale.w; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return 0.0;
     float fall = 1.0 - d2 / r2;

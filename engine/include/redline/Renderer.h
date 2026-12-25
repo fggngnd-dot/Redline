@@ -73,6 +73,11 @@ struct Environment {
     float fogDensity = 0.0011f;      // haze at ground level
     float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
     float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
+    // Lamp halos in the haze (Renderer::volumetricLamps): how bright, and how far
+    // round each lamp the glow reaches as a share of the light's reach. Clear,
+    // dry nights keep them small and faint; rain and fog let them spread.
+    float lampHaloStrength = 1.0f;
+    float lampHaloReach = 0.5f;
     float exposure = 1.0f;
     // Auto exposure (Renderer::autoExposure): how bright a typical scene at
     // this time of day looks with `exposure` (average after exposure, before

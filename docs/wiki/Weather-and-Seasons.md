@@ -18,6 +18,9 @@
 - **Sound** from real recordings: rain by surface, on the car roof and at the window, storm wind,
   thunder arriving late by the distance.
 - Regional sky and haze, volumetric clouds and the northern lights.
+- **Clear nights are clean**: on a dry, clear night the haze thins and lamp halos stay small and close
+  to the lamp, so the street's blacks stay black. Rain, wet streets, snow, low cloud and fog bring back
+  the thick, glowing air (`applyCloudFog` in `Weather.cpp`, `Environment::lampHaloStrength`/`lampHaloReach`).
 
 ## Seasons
 

@@ -1268,7 +1268,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uFogDensity", env.fogDensity);
     m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);
     m_resolveShader->set("uTime", env.time);
-    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f),
+    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f),
                                               volumetricReach, volumetricForward));
     m_resolveShader->set("uLightGrid", 9);
     m_resolveShader->set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
@@ -1276,6 +1276,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
     m_resolveShader->set("uScreenSize", glm::vec2(viewportSize));
     m_resolveShader->set("uCloudPass", glm::vec4(m_cloudsDrawn ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
+    m_resolveShader->set("uHaloReach", std::clamp(env.lampHaloReach, 0.05f, 1.0f));
     if (m_cloudsDrawn) {
         glActiveTexture(GL_TEXTURE0 + 10);
         glBindTexture(GL_TEXTURE_2D, m_cloudTargets[m_cloudCurrent].light);
