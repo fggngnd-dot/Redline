@@ -88,15 +88,15 @@ def tube(P, r, n=10, flat=0.55, up=None):
     return V, np.vstack([F] + caps)
 
 
-def laces(V, F):
+def laces(V, F, rows=np.linspace(112, 34, 7), r=2.5, bow=True):
     N = normals(V, F); tree = cKDTree(V)
     def on(x, z, lift):
         y = TOP(z); p = np.array([middle(z) + x, y + 6, z])
         for _ in range(4):
             i = tree.query(p)[1]; p = np.array([p[0], V[i, 1] + 0.0, p[2]])
         i = tree.query(p)[1]; return V[i] + N[i] * lift, N[i]
-    out, rows = [], np.linspace(112, 34, 7)
-    def strand(pts, r=2.5):
+    out = []
+    def strand(pts, r=r):
         p, n = zip(*pts); C = spline(np.array(p), 8); U = spline(np.array(n), 8)
         out.append(tube(C, r, up=U))
     half = lambda z: 17.5 + 0.05 * max(z - 40, 0) + 0.02 * (110 - z)                     # noqa: E731
@@ -110,7 +110,8 @@ def laces(V, F):
     for s in (1, -1):
         strand([on(0, 32, 3), on(s * 9, 35, 3), on(s * 19, 41, 2), on(s * 24, 49, 1.5), on(s * 19, 54, 2), on(s * 9, 45, 3.5), on(0, 34, 3)])
         strand([on(0, 33, 3), on(s * 5, 42, 4.5), on(s * 9, 53, 4.5), on(s * 14, 64, 3), on(s * 20, 71, 1.5)])
-    strand([on(-4.5, 32, 2), on(-2, 33, 4.5), on(2, 33, 4.5), on(4.5, 32, 2)], 3.0)
+    strand([on(-4.5, 32, 2), on(-2, 33, 4.5), on(2, 33, 4.5), on(4.5, 32, 2)], r + 0.5)
+    if not bow: out = out[:2 * len(rows) - 1]
     n0, VV, FF = 0, [], []
     for v, f in out: VV.append(v); FF.append(f + n0); n0 += len(v)
     VV, FF = np.vstack(VV), np.vstack(FF)

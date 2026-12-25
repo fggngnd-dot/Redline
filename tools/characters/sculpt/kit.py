@@ -293,7 +293,7 @@ def main():
     # below the waist it goes with the trousers under it, so no thigh comes through when they walk
     jv, _, jw = (worn if name in LOWER else layers)[0]; d, i = cKDTree(jv).query(V, k=60); w = np.exp(-((d - d[:, :1]) / (45.0 if g["hem"] < 750 else 28.0)) ** 2); w /= w.sum(1, keepdims=True); low = ((1 - smooth(X[:, 1], 940, 1060)) * ~on_sleeve(X))[:, None]; W = W + ((jw[i] * w[..., None]).sum(1) - W) * low
     if hem < 750 and name != "shorts":                                                          # a long hem is one piece across both legs: it passes from one to the other between them, and goes all the way with each thigh or that would come through
-        n_ = [BONES.index(q) for q in ("Pelvis", "ThighL", "ThighR")]; own = np.zeros_like(W); hips = smooth(X[:, 1], 830, 1010); left = smooth(X[:, 0], -72, 72); own[:, n_[0]] = hips; own[:, n_[1]] = (1 - hips) * left; own[:, n_[2]] = (1 - hips) * (1 - left)
+        n_ = [BONES.index(q) for q in ("Pelvis", "ThighL", "ThighR")]; own = np.zeros_like(W); hips = smooth(X[:, 1], 830, 1010); wide = 118 if name == "coat" else 72; left = smooth(V[:, 0], -wide, wide); own[:, n_[0]] = hips; own[:, n_[1]] = (1 - hips) * left; own[:, n_[2]] = (1 - hips) * (1 - left)
         share = ((1 - smooth(X[:, 1], 940, 1060)) * ~on_sleeve(X))[:, None]; W = W * (1 - share) + own * share
     if g["trim"] is None and not g.get("over") and name not in LOWER: C = {"tee_v": V, "tee_f": F, "tee_cut": X, "tee_w": W}; D.collar(C, BV, BN, BW, "tee", 3.0 if WOMAN else 1.8, 26); V, W = C["tee_v"], C["tee_w"]
     if not g.get("over") and name not in LOWER: V = D.armpits(V, F, X, W)

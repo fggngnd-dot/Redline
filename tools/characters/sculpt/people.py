@@ -196,7 +196,7 @@ BLACK, DARK, BROWN = (0.018, 0.013, 0.011), (0.045, 0.029, 0.021), (0.105, 0.068
 PEOPLE = {
     # brow: (inner ends up mm, arch up mm, thickness)
     # The first six: as unlike each other, and unlike Teo and Mara, as six neighbours are.
-    "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=(0.35, 0.26, 0.20)), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
+    "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=("derby", (0.13, 0.065, 0.030))), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
                  face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.8, face_long=-0.6, nose_tip=0.9, temples=-0.4, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
                  body=dict(fat=0.75, belly=0.65, shoulders=0.4, neck=0.6), hair=dict(style="coils", length=5, recede=0.75, colour=DARK, grey=0.80), beard=dict(kind="full", length=5.5, grey=0.9)),
     "wen": dict(base="mara", wear=dict(top=[("sweater", (0.62, 0.53, 0.40))], legs=("jeans", (0.75, 0.80, 0.90))), age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(-0.4, 0.2, 0.9), iris=(0.040, 0.020, 0.011),
@@ -208,7 +208,7 @@ PEOPLE = {
     "rosa": dict(base="mara", wear=dict(top=[("crew", (0.60, 0.57, 0.52)), ("cardigan", (0.16, 0.055, 0.070))], legs=("chinos", (0.050, 0.055, 0.080))), age=56, height=1.58, kg=76, skin=tone(.40, .5), brow=(-0.4, 0.4, 1.0), iris=(0.045, 0.022, 0.012),
                  face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.7, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.75, eyes_tilt=0.6, brow_out=0.2, brow_high=0.5, ears_big=0.4, face_long=-0.2, nose_tip=0.8, philtrum=0.7, eyes_apart=-0.6),
                  body=dict(fat=0.95, belly=0.35, hips=0.5, bust=0.7), hair=dict(style="bun", colour=DARK, grey=0.38)),
-    "dale": dict(base="teo", wear=dict(top=[("flannel", (1, 1, 1))], legs=("jeans", (1, 1, 1)), shoes=(0.42, 0.27, 0.16)), age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.085, 0.105, 0.115),
+    "dale": dict(base="teo", wear=dict(top=[("flannel", (1, 1, 1))], legs=("jeans", (1, 1, 1)), shoes=("work", (0.40, 0.23, 0.10))), age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.085, 0.105, 0.115),
                  face=dict(nose_long=0.4, nose_out=0.5, nose_wide=0.1, bridge=0.5, lip_up=-0.8, lip_low=-0.5, fat=0.30, jaw_wide=0.7, chin_wide=0.7, chin_out=0.3, brow_out=0.7, brow_high=-0.4, face_wide=0.4, eyes_open=-0.2, eyes_apart=-0.4, forehead=0.4, bags=0.3, ears_out=0.6, corners=0.6, jaw_square=1.0, face_long=0.3, philtrum=0.4, nose_tip=-0.4),
                  body=dict(fat=0.42, belly=0.30, muscle=0.4, shoulders=0.5, arms=0.4), hair=dict(style="crop", length=5, recede=0.5, colour=(0.105, 0.058, 0.035), grey=0.02), beard=dict(kind="full", length=13, colour=(0.115, 0.062, 0.036), grey=0.03)),
     "imani": dict(base="mara", wear=dict(top=[("crew", (0.46, 0.25, 0.045))], legs=("jeans", (1, 1, 1))), age=33, height=1.74, kg=66, skin=tone(.66, .5), brow=(-0.3, 0.7, 1.0), iris=(0.040, 0.019, 0.010),
@@ -252,6 +252,12 @@ def top(kind, colour, legs="jeans", tint=(1, 1, 1), **more): return dict(top=[(k
 
 INK, NAVY, STONE, CREAM, OLIVE, WINE, SKY, MOSS, RUST, WHITE, CHAR, KHAKI, PLUM, TEAL, SAND, ROSE = (0.020, 0.020, 0.023), (0.022, 0.034, 0.080), (0.30, 0.29, 0.27), (0.66, 0.60, 0.48), (0.090, 0.095, 0.045), (0.170, 0.020, 0.030), (0.30, 0.43, 0.58), (0.07, 0.13, 0.07), (0.33, 0.10, 0.040), (0.74, 0.73, 0.70), (0.075, 0.078, 0.085), (0.30, 0.225, 0.130), (0.13, 0.045, 0.11), (0.03, 0.16, 0.17), (0.45, 0.35, 0.22), (0.56, 0.25, 0.26)
 CAMEL = (0.36, 0.215, 0.105)
+JET, TAN, OXBLOOD, COGNAC, HONEY = (0.018, 0.017, 0.017), (0.24, 0.125, 0.055), (0.095, 0.018, 0.018), (0.17, 0.075, 0.030), (0.42, 0.24, 0.10)
+# what is on their feet; whoever isn't named keeps the white trainers
+SHOES = dict(wen=("canvas", CREAM), marcus=("runner", CHAR), rosa=("loafer", JET), imani=("canvas", WINE), jamal=("trainers", (0.40, 0.42, 0.46)), lucia=("canvas", WHITE), viktor=("chelsea", JET), amara=("chelsea", COGNAC), walter=("loafer", COGNAC),
+             diego=("canvas", NAVY), carmen=("loafer", OXBLOOD), earl=("derby", COGNAC), nadia=("chelsea", TAN), kofi=("runner", TEAL), joan=("chelsea", COGNAC), mike=("work", TAN), tasha=("runner", PLUM), mei=("chelsea", JET), omar=("derby", TAN),
+             harold=("derby", JET), denise=("runner", STONE), andre=("work", HONEY), hector=("work", COGNAC), sofia=("chelsea", OXBLOOD), kenji=("canvas", INK), zoe=("canvas", OLIVE), frank=("work", (0.12, 0.065, 0.035)), lorraine=("chelsea", JET),
+             samuel=("loafer", JET), emily=("canvas", MOSS), ravi=("derby", OXBLOOD), keisha=("chelsea", (0.075, 0.040, 0.024)), grace=("runner", SKY), ruth=("loafer", NAVY), irene=("derby", JET))
 FAIR, CHESTNUT, GINGER, GREYS = (0.250, 0.195, 0.130), (0.075, 0.040, 0.024), (0.18, 0.075, 0.032), 0.75
 FADED, BLACKJ, PALE = (1.35, 1.35, 1.30), (0.16, 0.16, 0.18), (1.8, 1.75, 1.65)
 layers = lambda under, over, legs="jeans", tint=(1, 1, 1): dict(top=[("crew", under), ("cardigan", over)], legs=(legs, tint))      # noqa: E731
@@ -306,4 +312,5 @@ for who_ in PEOPLE.values():                                                   #
         b_ = who_["body"]; b_["shoulders"] = b_.get("shoulders", 0.0) - 0.75; b_["arms"] = b_.get("arms", 0.0) - 0.8
     else: who_["body"]["shoulders"] = who_["body"].get("shoulders", 0.0) - 0.35
 MOUTH = dict(otis=(0.63, 1.6), wen=(1.34, 0.64), marcus=(1.76, 1.68), rosa=(1.11, 1.55), dale=(0, 0), imani=(1.74, 2.02), jamal=(0.24, 1.79), lucia=(1.75, 2.2), viktor=(0.37, 0.93), amara=(2.6, 2.18), walter=(1.6, 2.2), irene=(2.39, 0.82), diego=(0.04, 1.24), carmen=(1.46, 1.91), earl=(0.58, 1.29), nadia=(1.12, 1.61), kofi=(1.33, 2.2), joan=(0.12, 1.14), mike=(0.21, 0.12), tasha=(1.22, 2.2), isaiah=(1.39, 1.11), mei=(1.53, 1.28), omar=(0.39, 0.88), grace=(2.48, 1.63), harold=(0, 0), denise=(1.13, 0.38), andre=(1.02, 1.72), aaliyah=(0.78, 1.02), hector=(0.1, 0.42), sofia=(2.34, 1.46), kenji=(0, 0.59), ruth=(1.05, 2.2), terrell=(1.56, 1.12), zoe=(2.53, 2.2), frank=(0, 0.38), lorraine=(2.01, 2.16), samuel=(1.38, 2.2), emily=(1.58, 0.33), ravi=(0.09, 1.47), keisha=(2.51, 2.2))      # how far each upper and lower lip sits back, from measured profiles: lips just in front of the line from nose to chin
+for n_, k_ in SHOES.items(): PEOPLE[n_]["wear"]["shoes"] = k_
 for n_, k_ in MOUTH.items(): PEOPLE[n_]["face"].update(mouth_back=k_[0], mouth_back_low=k_[1])

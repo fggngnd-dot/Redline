@@ -210,6 +210,7 @@ def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
     return P, n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9), q, mean(W), t, mean(np.broadcast_to(np.asarray(col, float), (len(V), 3))), mean(np.broadcast_to(np.asarray(loose, float), len(V))[:, None])[:, 0]
 
 
+SHOES = ("canvas", "runner", "derby", "loafer", "chelsea", "work")      # footwear.py; one set of pictures for men and women
 GARMENTS = ("hoodie", "shirt", "flannel", "plaidb", "plaidg", "polo", "crew", "sweater", "blouse", "cardigan", "coat")
 THIN = {"skin:scalp": 0.55, "skin:body": 0.35, "skin:limbs": 0.40, "skin:hands": 0.55, "mouth": 0.5, "laces": 0.25, "shoes": 0.33, "jeans": 0.36, "collar": 1.0, "hood": 0.6, "string": 1.0, "button": 1.0}      # what each of a street person's pieces keeps
 
@@ -249,8 +250,9 @@ def dressed(cl, V, T, folder):
     if over is not None: J["t"] = J["t"][~covered(J["v"], *over)[J["t"]].all(1)]
     for g, col in wear["top"]:
         k = np.load(os.path.join(folder, ("shirt" if g in ("flannel", "plaidb", "plaidg") else g) + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + (80 if g == "coat" else 58)) & (g != "cardigan")
+        if g == "coat": hid |= (c[:, 1] > 110) & (c[:, 1] < 1080) & (np.abs(c[:, 0]) < 240)          # nobody sees skin between a long coat and trousers
         if g == "coat":                                                                          # what is left of the trousers under a long coat moves as the coat does there, so a knee coming forward can't pass through it
-            low = np.percentile(y[y < y.min() + 60], 5); d, i = cKDTree(k["shell_v"]).query(J["v"], k=6); w = 1 / (d + 8.0); w /= w.sum(1, keepdims=True); t = np.clip((J["v"][:, 1] - low + 75) / 90, 0, 1); t = (t * t * (3 - 2 * t))[:, None]; J["w"] = J["w"] * (1 - t) + (k["shell_w"][i] * w[..., None]).sum(1) * t
+            low = np.percentile(y[y < y.min() + 60], 5); d, i = cKDTree(k["shell_v"]).query(J["v"], k=6); w = 1 / (d + 8.0); w /= w.sum(1, keepdims=True); t = np.clip((J["v"][:, 1] - low + 75) / 90, 0, 1); t = (t * t * (3 - 2 * t))[:, None]; J["w"] = J["w"] * (1 - t) + (k["shell_w"][i] * w[..., None]).sum(1) * t; leg = np.abs(J["v"][:, 1] - low) < 40; up |= (J["v"][:, 1] > low + 12) & (np.abs(J["v"][:, 0]) < 66) & (J["v"][:, 2] < np.median(J["v"][leg, 2]))      # the back of the inner thighs stops at the hem: the legs cross there and it came out through the front; the front stays, so there is no gap to see through
         for n in k["names"]:
             q = dict(k[str(n)].item()); q["layer"] = g if q["layer"] else ""
             if n[:6] == "button": q["col"] = q["col"] * np.array((0.05, 0.04, 0.035) if g == "coat" else wear.get("buttons", (0.80, 0.78, 0.74)))
@@ -260,9 +262,19 @@ def dressed(cl, V, T, folder):
             if g == "crew" and over is not None: q["t"] = q["t"][~covered(q["v"], *over)[q["t"]].all(1)]          # under a cardigan only what shows is kept, so nothing can come through it
             out[g + "." + str(n)] = q; out["names"].append(g + "." + str(n))
         out["textures"].append(g)
-    J["t"] = J["t"][~up[J["t"]].any(1)]; J["layer"] = legs; J["col"] = J["col"] * dye(tone, 0.56 if legs != "jeans" else 1.0); out["jeans"] = J
-    for s in "LR": q = dict(cl["shoes." + s].item()); q["col"] = q["col"] * dye(wear.get("shoes", (1, 1, 1)), 1.0); out["shoes." + s] = q; out["laces." + s] = cl["laces." + s].item()
-    out["names"] += ["jeans", "shoes.L", "laces.L", "shoes.R", "laces.R"]; out["textures"] += [legs, "shoes"]; out["hidden"] = hid
+    J["t"] = J["t"][~up[J["t"]].any(1)]; J["layer"] = legs; J["col"] = J["col"] * dye(tone, 0.56 if legs != "jeans" else 1.0) * ([9, 0, 0] if os.environ.get("REDTEST") else 1); out["jeans"] = J
+    kind, tint = wear.get("shoes", ("trainers", (1, 1, 1))); bare = legs in ("skirt", "shorts"); boot = kind in SHOES[4:]
+    if boot and bare: hid |= (c[:, 1] < 132) & (np.abs(c[:, 0]) < 200)
+    if kind == "loafer" and bare: hid &= ~((c[:, 1] > 78) & (c[:, 1] < 92) & (np.abs(c[:, 0]) < 200))      # cut lower than the others
+    feet = cl if kind == "trainers" else np.load(os.path.join(folder, kind + ".npz"), allow_pickle=True); out["names"].append("jeans")
+    for part in ("shoes.L", "laces.L", "shoes.R", "laces.R"):
+        if part not in (k.split(".npy")[0] for k in feet.files): continue
+        q = dict(feet[part].item()); out["names"].append(part); out[part] = q
+        if part[:5] == "shoes" and kind == "trainers": q["col"] = q["col"] * dye(tint, 1.0)
+        elif part[:5] == "shoes":                                                               # one of footwear.py's: only its upper is dyed, and trousers cover a boot's shaft
+            q["layer"] = kind; d = q["dyed"][:, None]; q["col"] = q["col"] * (1 - d) + dye(tint, 0.56) * d
+            if boot and not bare: q["t"] = q["t"][(q["v"][q["t"]][..., 1] < 103).all(1)]
+    out["textures"] += [legs, "shoes" if kind == "trainers" else kind]; out["hidden"] = hid
     return {k: (type("part", (), dict(item=lambda self, v=v: v))() if isinstance(v, dict) else v) for k, v in out.items()}
 
 
@@ -286,7 +298,9 @@ def main():
         nonlocal nv
         if WHO:
             key = name.split("/")[-1].split(".")[1 if "." in name and name.split("/")[-1].split(".")[0] in GARMENTS else 0] if "/" in name else name
+            was = (np.asarray(uv), np.asarray(col)) if key == "shoes" else None
             V, N, uv, W, T, col, loose = thinner(V, N, uv, W, T, col, loose, THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.70 if "/" in name else 1), name[:6] == "cloth:")
+            if was is not None and was[1].ndim > 1: col = was[1][cKDTree(was[0]).query(uv)[1]]      # by its place in the texture: upper and sole meet in space but not there, and their colours must not mix
         bi, bw = four(W); n = len(V)
         if FACE_E: V, N = shoulders(V, N, W)
         if SHAPE: V, N = SHAPE.carry(V, N)
@@ -387,7 +401,7 @@ def main():
     if cl is not None:
         for t in cl["textures"]:
             fs = ["%s_%s.jpg" % (t, k) for k in ("albedo", "normal", "arm")]; lines.append("cloth %s %s" % (t, " ".join(fs)))
-            if WHO: lines[-1] = "cloth %s %s" % (t, " ".join("../%s/%s" % (SHARED if "wear" in WHO else WARD, q) for q in fs)); continue
+            if WHO: lines[-1] = "cloth %s %s" % (t, " ".join("../%s/%s" % ("kit-men" if t in SHOES else SHARED if "wear" in WHO else WARD, q) for q in fs)); continue
             for q in fs: shutil.copy(os.path.join(os.path.dirname(a[5]), str(cl["folder"]), q), os.path.join(a[4], q))
     open(os.path.join(a[4], PACK + ".char"), "w", newline="\n").write("\n".join(lines) + "\n")
     print("written", os.path.getsize(os.path.join(a[4], PACK + ".body")) >> 10, "KB")
