@@ -292,6 +292,47 @@ int main()
             check(inside == 0.0f, "never inside the car's body (m)", inside);
             sim.pedestrians().remove(id);
         }
+        // The end she'd go round is shut: another car parked across it, nose to the first one's
+        // door (on Windows the street's own parked cars once did this: she stood pinned
+        // between the two for the whole half minute). She goes round the open end instead.
+        // (Its own street clear first: the kerb's parked cars would crowd the scene.)
+        {
+            std::vector<Car*> near;
+            for (const auto& c : sim.cars().cars())
+                if (c.get() != parked && glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.z)) < 14.0f)
+                    near.push_back(c.get());
+            for (Car* c : near)
+                sim.cars().remove(c);
+        }
+        Car* across = parked ? sim.cars().spawn(0, 0x3060a0u, at + glm::vec3(-1.7f, 0.0f, -3.3f), 1.5707963f) : nullptr;
+        run(sim, 1.0f);
+        Pedestrian* m2 = sim.pedestrians().spawnResponder(w, Pedestrian::Role::Firefighter, 0, me + glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0);
+        if (parked && across && m2) {
+            const uint32_t id = m2->id;
+            const glm::vec2 goal{me.x + 12.0f, me.z};
+            bool there = false;
+            const float took = run(sim, 30.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.5f;
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < 0.8f;
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (she ended %.1f m from it at %.1f %.1f; the cars at %.1f %.1f and %.1f %.1f)\n",
+                            double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)), double(q->position.x), double(q->position.z),
+                            double(parked->current.position.x), double(parked->current.position.z), double(across->current.position.x),
+                            double(across->current.position.z));
+            check(there, "another car across one end: she goes round the other", took);
+            sim.pedestrians().remove(id);
+        } else
+            check(false, "a second car across one end", 0.0);
+        if (across)
+            sim.cars().remove(across);
     }
 
     std::printf("A garbage truck works a block:\n");
