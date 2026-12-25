@@ -930,6 +930,9 @@ out vec3 vAlbedo;
 out vec3 vRawColor;
 out vec2 vUV;
 out vec4 vLightSpacePos;
+out vec4 vCloseLightPos; // the close shadow cascade's look-up point
+uniform mat4 uCloseShadowViewProj;
+uniform vec4 uCloseShadowInfo;
 flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
@@ -1059,6 +1062,7 @@ void main()
     vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
     vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
+    vCloseLightPos = uCloseShadowViewProj * vec4(worldPos + normal * uCloseShadowInfo.w, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
@@ -1075,6 +1079,7 @@ in vec3 vAlbedo;
 in vec3 vRawColor;
 in vec2 vUV;
 in vec4 vLightSpacePos;
+in vec4 vCloseLightPos;
 flat in int vMaterial;
 flat in int vLayer;
 
@@ -1143,9 +1148,13 @@ vec3 probeLookup(vec3 d, float lod)
     return textureLod(uProbe, vec3(ndc * 0.5 + 0.5, float(f)), lod).rgb;
 }
 
-float sunShadow()
+// The close shadow cascade (GLRenderer: a sharp map of the first few metres round the camera, on unit 14).
+uniform sampler2DShadow uCloseShadow;
+uniform mat4 uCloseShadowViewProj;
+uniform vec4 uCloseShadowInfo; // x: on, y: reach (m), z: one pixel (map units), w: look-up offset off the surface (m)
+
+float bigMapShadow()
 {
-    if (uShadowsEnabled == 0) return 1.0;
     vec3 p = vLightSpacePos.xyz / vLightSpacePos.w * 0.5 + 0.5;
     if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
     float sum = 0.0;
@@ -1153,6 +1162,24 @@ float sunShadow()
         for (int x = -1; x <= 1; ++x)
             sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * uShadowTexel, p.z - 0.0004));
     return sum / 9.0;
+}
+
+float sunShadow()
+{
+    if (uShadowsEnabled == 0) return 1.0;
+    if (uCloseShadowInfo.x < 0.5) return bigMapShadow();
+    vec3 p = vCloseLightPos.xyz / vCloseLightPos.w * 0.5 + 0.5;
+    // How far out on the close map (its square holds the first few metres of the view): 0 at the middle, 1 at the edge.
+    float e = max(abs(p.x - 0.5), abs(p.y - 0.5)) * 2.0;
+    if (e >= 1.0 || p.z < 0.0 || p.z > 1.0) return bigMapShadow();
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            sum += texture(uCloseShadow, vec3(p.xy + vec2(x, y) * uCloseShadowInfo.z, p.z - 0.00002)); // ~1 cm over its ~620 m depth
+    float s = sum / 9.0;
+    // Over its outer fifth it fades into the big map, so no line shows where they meet.
+    float t = smoothstep(0.8, 1.0, e);
+    return t > 0.0 ? mix(s, bigMapShadow(), t) : s;
 }
 
 float D_GGX(float NdotH, float a)

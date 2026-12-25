@@ -130,7 +130,7 @@ private:
 public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
 private:
-    static constexpr uint32_t kCascades = 4;
+    static constexpr uint32_t kCascades = kShadowCascades; // the close one + four slices
     // Command lists recorded beside the main one each frame: the pre-pass list
     // (dynamic-mesh copies), one per shadow cascade, and the reflection probe's.
     // The cascades and the probe are recorded on worker threads while the main

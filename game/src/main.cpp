@@ -12124,11 +12124,11 @@ int run(int argc, char** argv, bool timeTravel)
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
             const redline::RenderStats& rs = renderer.stats();
             const redline::ProcessMemory pm = redline::processMemory(); // where the RAM peak happens (start-up or later)
-            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk), %zuk probe tris; "
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk %zuk), %zuk probe tris; "
                         "RAM %.0f MB (peak %.0f)\n",
                         long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
                         rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
-                        rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000, pm.ramMB, pm.peakRamMB);
+                        rs.cascadeTriangles[3] / 1000, rs.cascadeTriangles[4] / 1000, rs.probeTriangles / 1000, pm.ramMB, pm.peakRamMB);
             if (rs.gpuClusterMeshes > 0) // virtual geometry G2 (counted by the GPU, a few frames late)
                 std::printf("[frame] %ld: GPU clusters: %zu meshes, %zu tested, %zu early + %zu late drawn, %zu off screen, %zu facing away, %zu hidden, %zuk tris\n",
                             long(frame), rs.gpuClusterMeshes, rs.gpuClustersTested, rs.gpuClustersEarly, rs.gpuClustersLate,

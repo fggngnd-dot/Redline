@@ -21,16 +21,22 @@ frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fa
 
 ## Sun shadows (Direct3D 12)
 
-The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two things keep them cheap:
+The sun's shadow is five cascades, 2048 x 2048 each, out to about 900 m. The first is a **close
+cascade** that covers only the first 8 m along the view (about 1 cm a shadow pixel instead of the next
+slice's 5 cm): it keeps shadows sharp on Teo, on faces, inside rooms and inside a car's cabin. Each
+cascade fades into the next over the last fifth of its slice, so no line shows where they meet, and
+the close one and the first slice draw real meshes (the rest use stand-ins). OpenGL, which has one big
+shadow map, keeps the same close cascade beside it as a second 2048 map (`REDLINE_NO_CLOSE_SHADOWS=1`
+turns it off, to compare). Two things keep them cheap:
 
 - **Solid casters draw depth only.** Only meshes with leaf or hair cards (whose outline cuts holes in
   the shadow) run a pixel shader in the cascades; everything else uses a pipeline with none, so the
   GPU keeps its fast depth-only path. `REDLINE_NO_SOLID_SHADOWS=1` puts the cut-out shader back on
   every caster, to compare.
-- **Far cascades are kept between redraws.** The nearest two are drawn every frame, the third every
-  2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
+- **Far cascades are kept between redraws.** The nearest three (the close one and the first two
+  slices) are drawn every frame, the fourth every 2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
   is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
-  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
+  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all five every
   frame.
 - **Wheels cast a plain drum.** A car wheel's shadow comes from a 64-triangle drum of its size, not
   the wheel itself (the far wheel alone is about 1,400 triangles, the near one 35,000): spokes, treads
