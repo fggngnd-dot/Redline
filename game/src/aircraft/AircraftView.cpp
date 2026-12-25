@@ -417,7 +417,10 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         inst.mesh = m;
         inst.rotation = glm::mat3_cast(a.rotation * x.q);
         inst.position = a.position + a.rotation * x.t;
-        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f);
+        // (Its snow is its own, laid in its frame: see MeshInstance::params, z = -2 - load. None seen from inside:
+        // the cabin's floor and seats face up too.)
+        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 1.0f);
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow, 0.0f);
         if (lod <= 1 && !glass && shadow) {
             inst.shadowMesh = shadow;
             inst.shadowMeshEverywhere = true;

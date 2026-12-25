@@ -192,6 +192,9 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
+    // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
+    // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
