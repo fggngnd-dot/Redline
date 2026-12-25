@@ -1,0 +1,191 @@
+"""The people of the street: who each one is, and the smooth bends that make one body and face into another.
+
+Teo and Mara are sculpted from nothing (head.py, body.py). Everyone here starts from one of those two sculpts, keeps its
+pores, lids, ears, hands and bones, and is pulled into someone else by the fields below: a face from FACE's sliders, a
+build from Shape, then their own skin, hair and clothes. Every field is smooth over centimetres, so nothing it carries
+(skin, eyeballs, lashes, cloth) comes apart, and one set of body and cloth textures fits everybody of the same sex.
+
+Head positions are mm round the eyes, as in head.py; body positions mm above the floor of a person 1800 tall.
+"""
+import numpy as np
+
+
+def smooth(v, a, b):
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+# ---- faces ------------------------------------------------------------------------
+# What each slider does at +1: soft pushes (centre, reach, move), mm, both sides alike. -1 does the opposite.
+FACE = dict(
+    nose_wide=[((11.5, -35, 100), (6.5, 8, 11), (2.6, 0, 0)), ((7, -29, 110), (6, 7, 8), (0.9, 0, 0))],
+    nose_long=[((0, -34, 104), (15, 12, 22), (0, -3.0, 0.4))],
+    nose_out=[((0, -28, 110), (12, 13, 16), (0, 0, 2.6))],
+    nose_up=[((0, -33, 111), (9, 8, 10), (0, 1.9, 0.5))],
+    bridge=[((0, -7, 100), (9, 15, 16), (0, 0, 2.4))],                         # height of the bridge
+    bridge_wide=[((7, -9, 95), (6, 15, 10), (1.5, 0, 0.3))],
+    lip_up=[((0, -58.5, 99), (20, 5.5, 14), (0, 1.5, 1.7))],
+    lip_low=[((0, -72, 97), (19, 6, 14), (0, -1.6, 2.0))],
+    mouth_wide=[((22, -65.5, 86), (13, 13, 18), (2.4, 0, -0.5))],
+    corners=[((25, -65.5, 84), (9, 9, 15), (0, 1.3, 0))],
+    jaw_wide=[((50, -64, 20), (24, 32, 42), (4.0, 0, 0)), ((34, -88, 52), (22, 22, 30), (2.0, 0, 0))],
+    jaw_low=[((38, -92, 45), (36, 24, 50), (0, -3.4, 0))],
+    chin_long=[((0, -104, 80), (34, 24, 40), (0, -4.4, 0))],
+    chin_out=[((0, -97, 92), (18, 16, 24), (0, 0, 3.4))],
+    chin_wide=[((15, -98, 84), (13, 14, 22), (2.6, 0, 0))],
+    cheek_full=[((40, -44, 55), (22, 24, 30), (2.2, 0, 2.0))],
+    cheek_bone=[((54, -20, 52), (18, 14, 28), (2.0, 0, 0.8))],
+    brow_out=[((22, 15, 96), (26, 9, 16), (0, -0.6, 1.8))],
+    brow_high=[((32, 17, 88), (22, 10, 18), (0, 2.2, 0))],
+    forehead=[((0, 48, 98), (52, 26, 34), (0, 0, 3.0))],
+    face_wide=[((68, -14, 24), (30, 60, 56), (3.0, 0, 0))],
+    mouth_low=[((0, -65, 92), (32, 17, 26), (0, -2.4, 0))],
+    muzzle=[((0, -62, 94), (28, 22, 24), (0, 0, 2.8))],
+    ears_out=[((80, 0, -14), (13, 36, 26), (3.6, 0, 0))],
+    ears_big=[((79, 26, -14), (13, 18, 24), (0.6, 3.2, 0)), ((79, -24, -14), (12, 14, 20), (0, -3.0, 0))],
+    # what weight and years do
+    fat=[((44, -56, 40), (26, 30, 36), (4.6, -1.0, 2.6)), ((27, -96, 48), (32, 20, 36), (1.6, -5.2, 2.4)), ((60, -30, 20), (24, 34, 40), (3.0, 0, 0)), ((0, -112, 50), (30, 14, 30), (0, -6.0, 3.0))],
+    jowl=[((37, -84, 58), (13, 14, 22), (1.6, -3.4, 1.0)), ((24, -60, 86), (9, 12, 14), (0, -0.8, 0.8))],
+    sag=[((40, -34, 66), (20, 20, 24), (0, -1.8, -0.8)), ((0, -58.5, 98), (20, 5, 14), (0, -0.6, -1.5)), ((0, -72, 96), (19, 5, 14), (0, 0.6, -1.4)), ((34, 15, 86), (22, 8, 16), (0, -1.5, 0))],
+    lean=[((38, -44, 58), (18, 22, 26), (-1.6, 0, -1.7)), ((46, -66, 26), (22, 26, 34), (-2.4, 0, 0))],
+    bags=[((29, -14.5, 89), (11, 4.5, 10), (0, -0.5, 1.2))],
+)
+EYE = np.array([31.7, 0.0, 76.0])
+
+
+def pushes(V, spec):
+    """The face's sliders, all laid on the unbent sculpt at once."""
+    out = V.copy()
+    for name, much in spec.items():
+        for at, reach, move in FACE.get(name, ()):
+            for s in ((1,) if at[0] == 0 else (1, -1)):
+                q = (V - np.array(at, float) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1] * much)
+    return out
+
+
+def eyes(V, spec, ball=False):
+    """Moves, tilts and opens the eyes. Ball, lids and lashes go together: only `open` slides the lids over the ball, which
+    stays as round as it was (ball=True: these points are the eyeball's own)."""
+    apart, tilt, wide, fold = (spec.get(k, 0.0) for k in ("eyes_apart", "eyes_tilt", "eyes_open", "eyes_fold"))
+    out = V.copy()
+    for s in (1, -1):
+        d = V - EYE * [s, 1, 1]; r = np.linalg.norm(d, axis=1); near = np.exp(-(r / 27) ** 4)
+        if wide and not ball:                                                  # + wider open, - narrower: along the ball, fading out toward brow and cheek
+            hold = (1 - smooth(r, 14.5, 21)) * smooth(d[:, 2], 0, 5); el = np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2])); mid = np.radians(-4.0)
+            by = (el - mid) * (0.20 * wide) * hold * np.exp(-((np.degrees(el) - np.degrees(mid)) / 32) ** 2); h = np.hypot(d[:, 0], d[:, 2]); e2 = el + by; R = np.hypot(h, d[:, 1]); k = np.cos(e2) * R / np.maximum(h, 1e-6)
+            out += np.column_stack([d[:, 0] * (k - 1), np.sin(e2) * R - d[:, 1], d[:, 2] * (k - 1)])
+        if fold and not ball:                                                  # the upper lid's fold hangs lower and fuller, as in many East Asian eyes: no deep crease, and the inner corner covered
+            for at, reach, move in (((30, 9.5, 89), (18, 4.5, 9), (0, -0.7, 2.0)), ((34, 15, 88), (18, 6, 12), (0, 0, 1.6)), ((17, 0.5, 88), (4.5, 6, 7), (1.0, -0.4, 0.9))):
+                q = (V - np.array(at) * [s, 1, 1]) / reach; out += fold * np.exp(-(q * q).sum(1))[:, None] * (np.array(move) * [s, 1, 1])
+        if tilt: a = np.radians(3.0 * tilt) * s * near; c, q = np.cos(a), np.sin(a); out[:, 0] += d[:, 0] * (c - 1) - d[:, 1] * q; out[:, 1] += d[:, 0] * q + d[:, 1] * (c - 1)
+        out[:, 0] += s * 1.5 * apart * near
+    return out
+
+
+def years(k, age):
+    """What the years leave in the skin, cut into the sculpt as head.creases does (k: field.Skin). Nothing before 38."""
+    a = np.clip((age - 38) / 34.0, 0, 1.15)
+    if a <= 0: return
+    L = k.line
+    for y, d in ((36, 0.5), (44, 0.75), (52, 0.8), (60, 0.5)):                  # brow
+        L([(-40, y + 1.5, 100, 1.3, 0.0), (-25, y - 0.8, 104, 1.5, d * a * 0.62), (-8, y + 1.4, 106, 1.5, 0.4 * d * a), (9, y + 0.5, 106, 1.5, 0.62 * d * a), (26, y - 1.2, 104, 1.5, 0.5 * d * a), (41, y + 1.2, 100, 1.4, 0.0)], both=False)
+    for y0, y1, d in ((3.5, 10, 0.5), (0.5, 3.0, 0.6), (-2.5, -3.5, 0.6), (-6, -10.5, 0.5)):      # crow's feet
+        L([(52, y0, 72, 0.8, 0.0), (57, 0.6 * y0 + 0.4 * y1, 67, 1.0, d * a), (65, y1, 58, 1.0, 0.0)])
+    L([(19, -9.5, 87, 1.0, 0.0), (27, -14.0, 88, 1.3, 0.75 * a), (37, -13.8, 85, 1.3, 0.65 * a), (46, -9, 78, 1.0, 0.0)])        # under the eyes
+    L([(20, -16, 88, 1.4, 0.0), (29, -20.5, 87, 1.8, 0.60 * a), (40, -20, 80, 1.6, 0.0)])
+    L([(18, -36, 96, 2.6, 0.2 * a), (24, -45, 92, 3.0, 1.25 * a), (29.5, -56, 87, 3.2, 1.20 * a), (32, -67, 82, 3.0, 0.2 * a)])    # nose to mouth
+    L([(27, -70, 83, 1.6, 0.15 * a), (29, -79, 80, 2.2, 0.85 * a), (28.5, -88, 79, 2.4, 0.0)])                                  # corner of the mouth down
+    L([(6.5, 10, 98, 1.2, 0.0), (7.4, 18, 99, 1.4, 0.65 * a), (6.4, 27, 100, 1.2, 0.0)])                                       # frown
+    for x, d in ((4, 0.32), (9, 0.42), (14, 0.36), (19, 0.26)): L([(x, -48.5, 104 - 0.35 * x, 0.8, 0.0), (x + 0.6, -53, 103 - 0.4 * x, 0.8, d * a), (x + 0.4, -57, 101 - 0.45 * x, 0.7, 0.0)])     # over the lip
+    for y, z, d in ((-112, 48, 0.5), (-124, 36, 0.75), (-137, 34, 0.7)):                                                           # rings round the throat
+        L([(-34, y + 9, z - 24, 1.8, 0.0), (-17, y + 1, z - 4, 2.2, d * a), (0, y - 2, z + 4, 2.2, d * a), (17, y + 1.5, z - 4, 2.2, d * a), (34, y + 9, z - 24, 1.8, 0.0)], both=False)
+
+
+# ---- builds -----------------------------------------------------------------------
+class Shape:
+    """A person's build as one smooth field over the 1800-tall body: weight, muscle, shoulders, hips. Skin, cloth, hair and
+    joints all go through move(), so what fitted Teo or Mara fits them."""
+
+    def __init__(self, spec, woman, B):
+        self.s, self.woman, self.B = spec, woman, B; g = lambda k: float(spec.get(k, 0.0))                                   # noqa: E731
+        fat, mus = g("fat"), g("muscle"); f = np.array
+        y = f([780, 870, 930, 985, 1050, 1110, 1170, 1240, 1320, 1400, 1450, 1500])
+        hip, belly, chest = g("hips"), g("belly"), g("chest")
+        wide = fat * f([.10, .115, .125, .15, .19, .20, .185, .14, .10, .06, .03, 0]) + belly * f([0, .01, .04, .08, .12, .13, .11, .06, .02, 0, 0, 0]) + hip * f([.07, .08, .07, .04, .01, 0, 0, 0, 0, 0, 0, 0]) + (mus * 0.6 + chest) * f([0, 0, 0, 0, 0, .01, .03, .06, .07, .05, .02, 0])
+        front = fat * f([.06, .12, .22, .34, .42, .42, .36, .24, .16, .08, .03, 0]) + belly * f([0, .08, .24, .44, .60, .62, .50, .26, .08, 0, 0, 0]) + (mus * 0.6 + chest) * f([0, 0, 0, 0, 0, 0, .02, .07, .11, .06, .02, 0])
+        back = fat * f([.13, .18, .17, .15, .16, .17, .17, .15, .12, .08, .04, 0]) + hip * f([.09, .11, .08, .03, 0, 0, 0, 0, 0, 0, 0, 0]) + mus * f([0, 0, 0, 0, 0, .01, .03, .05, .06, .04, .02, 0])
+        self.y, self.wide, self.front, self.back = y, wide, front, back
+        self.leg = fat * f([.03, .05, .09, .12, .14, .17, .20, .21]) + mus * f([.02, .03, .07, .05, .03, .07, .09, .08]) + g("legs") * f([.02, .06, .10, .09, .08, .11, .14, .14]); self.ly = f([90, 170, 340, 440, 505, 600, 720, 860])
+        self.arm = fat * f([.24, .24, .20, .13, .10, .03, 0]) + mus * f([.13, .15, .11, .08, .08, .02, 0]) + g("arms") * f([.10, .10, .10, .08, .08, .04, 0]); self.al = f([20, 90, 200, 300, 380, 520, 560])
+        self.shoulder = g("shoulders") * 13.0 + 5.0 * mus + 4.0 * max(fat, 0); self.neck = 0.07 * fat + 0.07 * mus + 0.06 * g("neck"); self.bust = g("bust")
+
+    def move(self, P):
+        from scipy.interpolate import PchipInterpolator as Even
+        P = np.asarray(P, float); shape = P.shape; P = P.reshape(-1, 3); B = self.B; x, y, z = P.T; ax, s = np.abs(x), np.where(x < 0, -1.0, 1.0)
+        S = B.SHOULDER; along = (ax - S[0]) * B.U[0] + (y - S[1]) * B.U[1]; across = (ax - S[0]) * B.N[0] + (y - S[1]) * B.N[1]; ahead = z - S[2]
+        at = lambda ys, v, q: Even(ys, v)(np.clip(q, ys[0], ys[-1]))                                                         # noqa: E731
+        onarm = smooth(along, -15, 105) * smooth(ax, S[0] - 45, S[0] + 25) * smooth(y, 560, 760)
+        # the trunk, about a line down its middle
+        zc = -8.0; k = np.where(z > zc, at(self.y, self.front, y), at(self.y, self.back, y)); t = smooth(y, 740, 880) * (1 - smooth(y, 1440, 1525))
+        dome = np.exp(-(ax / 150) ** 2)                                                                                       # a belly is round: it stands out in the middle
+        dx = ax * at(self.y, self.wide, y); dz = (z - zc) * k * (0.45 + 0.65 * dome)
+        dx, dz = dx * t, dz * t
+        if self.bust: q = np.exp(-(((ax - 72) / 48) ** 2 + ((y - 1318) / 58) ** 2)) * smooth(z, 0, 60); dz = dz + 20 * self.bust * q
+        out_ = self.shoulder * smooth(ax, 40, S[0]) * smooth(y, 1250, 1400) * (1 - smooth(y, 1475, 1530) * (1 - smooth(ax, 70, 150)))
+        dx = dx + out_
+        # each leg, about its own bone, which moves out so the thighs have room
+        lx = np.interp(y, [70, 505, 860], [107, 100, 100]); lz = np.interp(y, [70, 505, 860], [-26, 2, -5]); kl = at(self.ly, self.leg, y); onleg = (1 - smooth(y, 760, 880)) * smooth(y, 75, 150)
+        room = np.interp(y, [90, 505, 860], [0, 0.45, 0.85]) * at(self.ly, self.leg, y) * 78
+        lxd = np.maximum((ax - lx) * kl + room, -0.92 * ax); lzd = (z - lz) * kl
+        dx, dz = dx * (1 - onleg) + lxd * onleg, dz * (1 - onleg) + lzd * onleg
+        # the arm, carried out whole by the shoulder it hangs from, then thickened about its bone
+        carry = self.shoulder + S[0] * np.interp(S[1] - 40, self.y, self.wide) * 0.55; ka = at(self.al, self.arm, along)
+        axd = carry + across * ka * B.N[0]; ayd = across * ka * B.N[1]; azd = ahead * ka
+        dx = dx * (1 - onarm) + axd * onarm; dz = dz * (1 - onarm) + azd * onarm; dy = ayd * onarm
+        nk = smooth(y, 1475, 1525) * (1 - smooth(y, 1585, 1625)) * (1 - smooth(ax, 85, 130)); dx = dx + ax * self.neck * nk * 1.6; dz = dz + (z + 14) * self.neck * nk * 1.6
+        return (P + np.column_stack([s * dx, dy, dz])).reshape(shape)
+
+    def carry(self, V, N):
+        """Points and their normals through the field."""
+        J = np.stack([(self.move(V + e * 0.5) - self.move(V - e * 0.5)) for e in np.eye(3)], -1); n = np.einsum("nji,nj->ni", np.linalg.inv(J), N)
+        return self.move(V), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+# ---- who they are -----------------------------------------------------------------
+# skin: how much of the light base skin's red, green and blue comes back (linear, 1 = the base). hair: linear colour, grey 0..1.
+def tone(depth, warm=0.0, rosy=0.0):
+    """Skin from 0 (very fair) to 1 (very dark), measured skin's own path: blue goes first, then green, red last."""
+    d = np.interp(depth, [0, .15, .3, .45, .6, .8, 1], [0, .18, .42, .70, 1.02, 1.52, 2.15])
+    g = np.exp(-d * np.array([0.74, 0.86, 0.95])); return tuple(g * [1 + 0.05 * rosy, 1 + 0.03 * warm - 0.05 * rosy, 1 - 0.10 * warm])
+
+
+def tint(who):
+    """What multiplies the base sculpt's own skin paint to make this person's skin (linear)."""
+    light = np.array([0.50, 0.30, 0.215]); base = np.array([0.395, 0.226, 0.152] if who["base"] == "mara" else [0.340, 0.187, 0.118])
+    return np.array(who["skin"]) * light / base
+
+
+BLACK, DARK, BROWN = (0.018, 0.013, 0.011), (0.045, 0.029, 0.021), (0.105, 0.068, 0.046)
+
+PEOPLE = {
+    # brow: (inner ends up mm, arch up mm, thickness)
+    # The first six: as unlike each other, and unlike Teo and Mara, as six neighbours are.
+    "otis": dict(base="teo", age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
+                 face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.5, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
+                 body=dict(fat=0.75, belly=0.65, shoulders=0.4, neck=0.6), hair=dict(style="coils", length=5, recede=0.75, colour=DARK, grey=0.80), beard=dict(kind="full", length=5.5, grey=0.9)),
+    "wen": dict(base="mara", age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(1.6, -2.0, 1.1), iris=(0.040, 0.020, 0.011),
+                face=dict(eyes_fold=1.0, eyes_open=-0.22, eyes_tilt=0.7, bridge=-1.0, nose_wide=0.2, nose_out=-0.7, corners=1.0, brow_out=-0.4, cheek_full=0.55, face_wide=0.9, chin_long=-0.3, jaw_wide=-0.2, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2),
+                body=dict(fat=-0.28, hips=-0.4, bust=-0.4), hair=dict(style="bob", drop=-78, colour=BLACK, wave=0.12, grey=0)),
+    "marcus": dict(base="teo", age=23, height=1.87, kg=80, skin=tone(.93, .2), iris=(0.026, 0.012, 0.007),
+                   face=dict(nose_wide=1.0, bridge=-0.4, bridge_wide=0.3, lip_up=1.1, lip_low=1.0, mouth_wide=0.4, lean=0.45, jaw_wide=-0.6, chin_long=0.35, chin_wide=-0.3, face_wide=-0.4, forehead=0.5, muzzle=0.8, eyes_open=0.25, eyes_tilt=0.4, brow_out=-0.7, eyes_apart=0.3, corners=0.8),
+                   body=dict(fat=-0.30, muscle=0.35, shoulders=0.35), hair=dict(style="coils", length=24, fade=1.0, colour=BLACK, grey=0), beard=dict(kind="none")),
+    "rosa": dict(base="mara", age=56, height=1.58, kg=76, skin=tone(.40, .5), brow=(0.8, 0.4, 1.25), iris=(0.045, 0.022, 0.012),
+                 face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.2, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.25, eyes_tilt=-0.4, brow_out=0.5, ears_big=0.4),
+                 body=dict(fat=0.95, belly=0.35, hips=0.5, bust=0.7), hair=dict(style="bun", colour=DARK, grey=0.38)),
+    "dale": dict(base="teo", age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.10, 0.15, 0.19),
+                 face=dict(nose_long=0.4, nose_out=0.5, nose_wide=0.1, bridge=0.5, lip_up=-0.8, lip_low=-0.5, fat=0.30, jaw_wide=0.7, chin_wide=0.7, chin_out=0.3, brow_out=0.7, brow_high=-0.4, face_wide=0.4, eyes_open=-0.2, eyes_apart=-0.4, forehead=0.4, bags=0.3, ears_out=0.6, corners=0.6),
+                 body=dict(fat=0.42, belly=0.30, muscle=0.4, shoulders=0.5, arms=0.4), hair=dict(style="crop", length=5, recede=0.5, colour=(0.21, 0.085, 0.034), grey=0.06), beard=dict(kind="full", length=13, colour=(0.25, 0.092, 0.034), grey=0.10)),
+    "imani": dict(base="mara", age=33, height=1.74, kg=66, skin=tone(.66, .5), brow=(0.8, 0.6, 1.2), iris=(0.040, 0.019, 0.010),
+                  face=dict(nose_wide=1.1, bridge=-0.5, nose_up=0.3, lip_up=0.75, lip_low=0.8, mouth_wide=0.5, cheek_bone=0.4, face_wide=0.2, chin_long=0.2, forehead=0.5, eyes_open=0.15, eyes_tilt=0.5, eyes_apart=0.3, muzzle=0.4, corners=1.1),
+                  body=dict(fat=0.12, hips=0.6, muscle=0.2, bust=0.2), hair=dict(style="curls", length=92, colour=(0.030, 0.018, 0.013), grey=0)),
+}

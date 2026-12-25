@@ -9,10 +9,12 @@ from scipy.spatial import cKDTree
 
 import head
 from field import normals, spline
-from person import FACE_D, FACE_G, WOMAN
+from person import FACE_D, FACE_G, WHO, WOMAN
 
+smooth_ = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(min(max((v - a) / (b - a), 0), 1))                                 # noqa: E731
 BROW = [(8, 13.0), (18, 14.3), (30, 15.6), (40, 15.5), (54, 11.4)]          # x, height of its middle
 if WOMAN: BROW = [(8, 15.2), (18, 16.8), (29, 18.4), (38, 18.8), (46, 17.2), (55, 13.6)]      # finer, higher, arched past the middle
+if WHO and "brow" in WHO: BROW = [(x, y + WHO["brow"][0] * (1 - smooth_(x, 10, 34)) + WHO["brow"][1] * smooth_(x, 20, 36)) for x, y in BROW]
 CROWN = np.array([-10.0, 106.0, -52.0])
 
 
@@ -29,6 +31,9 @@ def between(x, pts):
 HAIRLINE = [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 39), (-3, 37), (2, -4), (9, -13), (27, -12), (31, 2), (36, 12), (44, 29), (54, 52), (62, 68), (72, 68), (80, 71), (110, 71)]
 
 if WOMAN: HAIRLINE = [(-110, -66), (-80, -72), (-55, -58), (-34, -26), (-22, 6), (-14, 36), (-3, 32), (2, -2), (9, -6), (24, 0), (31, 10), (38, 22), (47, 38), (56, 53), (64, 63), (72, 65), (80, 66), (110, 66)]
+
+CUT = WHO["hair"] if WHO else {}                                                # how one of the street's people wears it (people.py)
+if CUT.get("recede"): HAIRLINE = [(z, y + CUT["recede"] * (34 * smooth(z, 18, 50) - 8 * smooth(z, 60, 74))) for z, y in HAIRLINE]      # further back at the corners than in the middle
 
 
 def hem(scalp, y, z):
@@ -55,12 +60,15 @@ def masks(P):
     beard = smooth(line - y, -4, 26 - 15 * np.exp(-(x / 26) ** 2) * smooth(y, -76, -66)) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
     beard *= np.where((y > -47) & (x < 22), 0, 1)
+    if WHO and WHO.get("beard", {}).get("kind") == "full":                      # a moustache that joins it, and a neckline trimmed under the jaw
+        tash = smooth(-y, 43.5, 49) * smooth(y - up, 0.0, 2.5) * (1 - smooth(x, 25, 33)) * (z > 72) * (1 - 0.7 * np.exp(-(x / 1.8) ** 2)); beard = np.maximum(beard, tash) * smooth(y - 0.30 * np.clip(z - 10, 0, 60), -140, -122)
     if WOMAN:
         beard = np.zeros(len(P)); roots = scalp * (1 - 0.5 * burn)
         if FACE_D: roots = roots * (1 + 3.2 * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
         if FACE_G: roots = roots * (1 + 0.9 * np.exp(-(parting(P) / 13) ** 2) * smooth(y, 48, 72) * smooth(z, -60, -10))      # and along the parting, where no hair from above covers the skin
         up = between(x, [(0, -56.0), (5, -54.9), (12, -57.6), (19.5, -61.8), (25.5, -65.3)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -69.9), (25.5, -66.0)])
         lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.8) * (1 - 0.95 * smooth(x, 18, 25.5)) * (x < 26) * (z > 76)
+    if CUT.get("bald"): bare = 1 - CUT["bald"] * np.exp(-(np.linalg.norm((P - CROWN) / [1.1, 1, 1.25], axis=1) / 46) ** 4); scalp = scalp * bare; roots = roots * bare
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
     under = np.exp(-(((x - 27) / 11) ** 2 + ((y + 13) / 5) ** 2)) * (z > 50)
     blood = (0.32 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.20 * np.exp(-(((x - 38) / 24) ** 2 + ((y + 34) / 22) ** 2)) * (z > 40)
@@ -68,6 +76,7 @@ def masks(P):
     brow_y = between(x, BROW)
     wide = between(x, [(8, 3.2), (18, 3.9), (30, 3.6), (42, 2.7), (54, 1.2)])
     if WOMAN: wide = between(x, [(8, 1.9), (18, 2.5), (30, 2.4), (42, 2.0), (55, 1.3)])
+    if WHO: wide = wide * WHO.get("brow", (0, 0, 1))[2]
     brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * (smooth(x, 5, 16) * (1 - smooth(x, 50, 58)) if WOMAN else smooth(x, 7, 13) * (1 - smooth(x, 48, 55))) * (z > 55)
     pink = np.zeros(len(P))                                                   # the wet corner of the eye
     for at, r in head.CARUNCLE: pink = np.maximum(pink, 1 - smooth(np.linalg.norm(np.column_stack([x, y, z]) - at, axis=1), r + 0.1, r + 1.0))
@@ -181,7 +190,7 @@ def long_hair(g, n, rng, points=25 if FACE_G else 18):
     lay = np.exp(-(line(P) / 20) ** 2) * smooth(P[:, 1], 48, 72) * smooth(P[:, 2], -60, -10) * FACE_G                              # close to the parting
     if FACE_D: cross = (np.arange(n) >= k) & (np.abs(line(P)) < 3.0) & (rng.random(n) < 0.26); side[cross] *= -1                   # a few hairs fall across the parting, so it is no ruled line
     r, nn, s, b = R[:k], N[:k], side[:k], behind[:k]
-    drop = -152 + 11 * rng.normal(size=k) + 16 * smooth(r[:, 2], 20, 70) + 34 * (rng.random(k) < 0.45) * rng.random(k)                              # where it is cut: a touch shorter round the face
+    drop = CUT.get("drop", -152) + (11 if CUT.get("wave", 1) > 0.5 else 4) * rng.normal(size=k) + 16 * smooth(r[:, 2], 20, 70) + 34 * (rng.random(k) < 0.45) * rng.random(k) * CUT.get("wave", 1.0)                              # where it is cut: a touch shorter round the face
     M = 96; h = 4.0; path = np.zeros((k, M, 3)); path[:, 0] = r; near_part = np.exp(-(np.abs(line(P[:k])) / 14) ** 2) * smooth(r[:, 1], 40, 80)
     front = smooth(r[:, 2], 25, 70)
     comb = np.column_stack([s * (1.0 - 0.75 * b), -0.55 - 0.5 * b, -0.50 * front - 0.35 * b])
@@ -219,7 +228,7 @@ def long_hair(g, n, rng, points=25 if FACE_G else 18):
     stray = rng.random(n) < 0.05; hold = np.where(stray, 0.15, 1.0)[:, None, None]
     if FACE_D: loose = np.maximum(fringe, 0.80 * smooth(R[:, 2], 5, 45) * smooth(R[:, 1], 25, 55)); hold = hold * (1 - 0.88 * loose)[:, None, None]      # the front lies as one sheet: drawn into locks at the root it hung over the forehead in strings
     pts = pts + 0.42 * hold * free * (pts[b_[of]] + 0.62 * (R - R[b_[of]])[:, None] - pts); pts = pts + 0.55 * hold * smooth(t, 0.1, 1.0)[None, :, None] * (pts[a[who]] + 0.40 * (R - R[a[who]])[:, None] - pts)
-    s_mm = u[..., 0] * length[:, None]; ph = 6.283 * rng.random(big)[of]; wl = (74 + 16 * rng.random(big))[of]; am = smooth(s_mm, 55, 200) * (6.0 + 6.0 * rng.random(big)[of])[:, None]
+    s_mm = u[..., 0] * length[:, None]; ph = 6.283 * rng.random(big)[of]; wl = (74 + 16 * rng.random(big))[of]; am = smooth(s_mm, 55, 200) * (6.0 + 6.0 * rng.random(big)[of])[:, None] * CUT.get("wave", 1.0)
     wave = am * np.sin(6.283 * s_mm / wl[:, None] + ph[:, None] + 0.25 * rng.normal(size=(n, 1))); turn = am * np.cos(6.283 * s_mm / wl[:, None] + ph[:, None])
     around = unit(pts * [1, 0, 1]); pts = pts + wave[..., None] * np.stack([-around[..., 2], 0 * around[..., 0], around[..., 0]], -1) + 0.55 * turn[..., None] * around
     wild = rng.normal(size=(n, 3)); pts = pts + (np.where(stray, 7.0, (1.5 + 3.0 * loose) if FACE_D else 1.5)[:, None, None] * (free if FACE_D else free ** 2)) * wild[:, None] * np.sin(2.2 * u + rng.random((n, 1, 1)) * 2)
@@ -309,5 +318,11 @@ def stubble(g, n, rng, points=2):
 def grow(P, V, F, seed=1983, scalp=80000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
+    if WHO:
+        import styles
+        own = styles.STYLES.get(CUT["style"]); top = own(g, min(scalp, 60000), rng) if own else long_hair(g, min(scalp, 55000), rng) if WOMAN else scalp_hair(g, scalp, rng)
+        out = dict(scalp=top, brow=brow_hair(g, 4000 if WOMAN else 1500, rng), lash=lash_hair(rng)); kind = styles.BEARD.get("kind", "stubble")
+        if not WOMAN and kind != "none": out["stubble"] = stubble(g, 15000, rng) if kind == "stubble" else styles.beard(g, 26000, rng)
+        return out, g
     if WOMAN: return dict(scalp=long_hair(g, min(scalp, 55000), rng), brow=brow_hair(g, 4000 if FACE_D else 2100, rng), lash=lash_hair(rng)), g
     return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

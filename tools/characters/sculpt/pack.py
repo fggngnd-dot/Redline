@@ -26,9 +26,14 @@ from field import Sculpt, normals, sewn
 from gamemesh import make
 from groom import smooth
 from head import EYE, eye_room, warp
-from person import FACE_E, FACE_F, HEIGHT, NAME, WOMAN
+import people
+import styles
+from people import Shape
+from person import FACE_E, FACE_F, HEIGHT, NAME, WHO, WOMAN
 
+WARD = os.environ.get("WARDROBE_OF", "teo2")                      # which pack's cloth textures one of the street's people wears
 PACK = "teo2" if NAME == "teo" else NAME
+SHAPE = Shape(WHO["body"], WOMAN, B) if WHO else None                # the build of one of the street's people
 
 EYES = B.EYES
 K = 1.78 / 1.80 / 1000                                          # mm of sculpt -> metres of the 1.78 m rig
@@ -145,7 +150,7 @@ def eyeball(side):
     lim = math.asin(6.2 / 12.0); r = 12.05 + 0.95 * np.clip(1 - (e.ravel() / lim) ** 2, 0, 1)
     P = d * r[:, None]; T = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]])
     if np.einsum("ij,ij->i", np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), P[T[:, 0]]).mean() < 0: T = T[:, ::-1]
-    V = warp(P + EYE * [side, 1, 1]) + [0, EYES, 0]
+    V = warp(P + EYE * [side, 1, 1], ball=True) + [0, EYES, 0]
     return V, T, d[:, :2] * [side, 1]                            # where on the eye, in eyeball radii
 
 
@@ -176,21 +181,34 @@ def shoulders(V, N, W):
     return V + field(V), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
+def toned(P, N):
+    """One of the street's people wears the base's body paint in their own tone, vertex by vertex: palms and soles stay paler."""
+    x, y = np.abs(P[:, 0]), P[:, 1]; along = (x - B.SHOULDER[0]) * B.U[0] + (y - B.SHOULDER[1]) * B.U[1]; back = (N * np.column_stack([np.sign(P[:, 0]), np.ones(len(P)), np.ones(len(P))])) @ B.N
+    pale = np.maximum(smooth(along, 40, 90) * (x > 190) * (y < 1500) * smooth(along, 545, 580) * smooth(-back, 0.0, 0.55), smooth(-N[:, 1], 0.3, 0.8) * (y < 40))[:, None]
+    g = people.tint(WHO)[None] ** (1 - 0.55 * pale); return g ** (1 / 2.2)                     # (the shader squares vertex colours with 2.2)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"], G["chart"]; H = np.load(a[0]); D = np.load(a[1])
-    J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
+    J = joints(); J = {n: SHAPE.move(q[None])[0] for n, q in J.items()} if SHAPE else J; M = bind(J); N = normals(V, T); wfile = a[2].replace(".npz", "-weights.npy")
+    if WHO: W = np.load(wfile).astype(float)                                                                    # the base sculpt's, vertex for vertex (derive.py)
+    else: W = weigh(V, T, J, D); np.save(wfile, W.astype(np.float32))
     if WOMAN: own = sewn(V, N, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149); np.save(a[2].replace(".npz", "-normals.npy"), own.astype(np.float32))      # her collar is laid on these
     if os.environ.get("WEIGHTS_ONLY"): return
     V = neck(V); N = own if WOMAN else normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
+    if WHO:
+        h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * 0.55 + [0.006, 0.004, 0.003]
+        WHO_HAIR = (("scalp", h, 0.16), ("brow", tuple(bw), 0.15), ("lash", (0.012, 0.009, 0.008) if sum(h) < 0.35 else (0.05, 0.03, 0.022), 0.05)) + (() if WOMAN or WHO.get("beard", {}).get("kind") == "none" else (("stubble", b, 0.2),))
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
     def add(name, V, N, uv, W, T, col=(1, 1, 1), loose=0.0):
         nonlocal nv
         bi, bw = four(W); n = len(V)
         if FACE_E: V, N = shoulders(V, N, W)
+        if SHAPE: V, N = SHAPE.carry(V, N)
         rec = np.zeros(n, np.dtype([("p", "<f4", 3), ("n", "<f4", 3), ("uv", "<f4", 2), ("c", "<f4", 3), ("loose", "<f4"), ("b", "u1", 4), ("w", "<f4", 4)]))
         rec["p"], rec["n"], rec["uv"], rec["c"], rec["loose"], rec["b"], rec["w"] = V, N, uv, col, loose, bi, bw
         parts.append((name, nv, n, sum(len(t) for t in ts), len(T))); vs.append(rec); ts.append((T + nv).astype("<u4")); nv += n
@@ -200,7 +218,7 @@ def main():
     for k, nm in enumerate(["face", "scalp", "body", "limbs", "hands"]):
         m = (C == k) & keep
         if not m.any(): continue
-        v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t)
+        v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t, toned(v, n) if WHO and k > 1 else (1, 1, 1))
     for s in (1, -1):
         v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.30, 0.27, 0.13) if WOMAN else (0.33, 0.20, 0.11))
     tv, tn, tt, tc, tj = face.teeth(); deep = np.clip((tv[:, 2] - 56) / 36, 0, 1); shade = (0.08 + 0.62 * deep * deep * (3 - 2 * deep)) * np.where(tc[:, 1] < 0.6 * tc[:, 0], 0.6 if WOMAN else 0.4, 1.0) + (0.10 if WOMAN else 0)      # how much of the street reaches in: the shader knows it by u = -9
@@ -211,10 +229,11 @@ def main():
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
-    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.130, 0.091, 0.068), 0.15), ("lash", (0.007, 0.006, 0.006) if FACE_E else (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
+    for nm, tone, vary in WHO_HAIR if WHO else (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.130, 0.091, 0.068), 0.15), ("lash", (0.007, 0.006, 0.006) if FACE_E else (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3))) * (groom.scalp_hair.tone if nm == "scalp" else 1)
-        P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]])
+        if WHO: q = dict(scalp=WHO["hair"], brow=dict(WHO["hair"], grey=0.6 * WHO["hair"]["grey"])).get(nm, dict(grey=0) if nm == "lash" else {**WHO["hair"], **WHO.get("beard", {})}); shade = styles.colours(rng, k, tone, q["grey"], vary) * (groom.scalp_hair.tone if nm == "scalp" else 1)
+        P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]]); P = SHAPE.move(P) if SHAPE else P
         sets.append((nm, P, shade.clip(0.004 if FACE_E else 0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
     os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
     with open(os.path.join(a[4], PACK + ".body"), "wb") as f:
@@ -243,10 +262,13 @@ def main():
                 h = flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3) * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
-    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
-    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady"); lines.append("skin_lines 0.0"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16"); FACE_F and lines.extend(["content 0.16", "loose_hands 0.30", "clear_hem on"])
+    HC = [round(float(q), 3) for q in (1.055 * np.array(WHO["hair"]["colour"]) ** (1 / 2.4) - 0.055)] if WHO else 0
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour %.3f %.3f %.3f" % tuple(HC) if WHO else "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
+    if WOMAN or WHO: lines.append("build %.2f %d %.3f" % (HEIGHT, WHO["kg"] if WHO else 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0]))
+    if WOMAN: lines.append("walk lady"); lines.append("skin_lines 0.0"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16"); FACE_F and lines.extend(["content 0.16", "loose_hands 0.30", "clear_hem on"])
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
+        if WHO and nm not in ("face", "scalp"): lines[-1] = "skin %s %s" % (nm, " ".join("../%s/%s" % (dict(teo="teo2", mara="mara")[WHO["base"]], q) for q in fs)); continue      # everyone of the same base shares one body's textures
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))
     import look
     im = look.iris_image(1024); px = np.empty(1024 * 1024 * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(1024, 1024, 4)[::-1, :, :3]
@@ -262,6 +284,7 @@ def main():
     if cl is not None:
         for t in cl["textures"]:
             fs = ["%s_%s.jpg" % (t, k) for k in ("albedo", "normal", "arm")]; lines.append("cloth %s %s" % (t, " ".join(fs)))
+            if WHO: lines[-1] = "cloth %s %s" % (t, " ".join("../%s/%s" % (WARD, q) for q in fs)); continue
             for q in fs: shutil.copy(os.path.join(os.path.dirname(a[5]), str(cl["folder"]), q), os.path.join(a[4], q))
     open(os.path.join(a[4], PACK + ".char"), "w", newline="\n").write("\n".join(lines) + "\n")
     print("written", os.path.getsize(os.path.join(a[4], PACK + ".body")) >> 10, "KB")

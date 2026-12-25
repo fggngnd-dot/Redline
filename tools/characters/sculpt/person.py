@@ -11,9 +11,13 @@ follow Farkas's young women: nose 49, upper lip 20, mouth line to chin 43, eye 3
 """
 import os
 
+from people import PEOPLE
+
 NAME = os.environ.get("REDLINE_PERSON", "teo")
-WOMAN = NAME == "mara"
+WHO = PEOPLE.get(NAME)                                          # one of the street's people (people.py), or None: Teo and Mara themselves
+BASE = WHO["base"] if WHO else NAME
+WOMAN = BASE == "mara"
 FACE = os.environ.get("MARA_FACE", "G") if WOMAN else ""       # her face, saved step by step: A the first, B quieter lips and a finer nose tip, C a level mouth and rested eyes, D a slimmer jaw and lips and fuller hair, E rested lids, livelier skin, a black jacket, F right from a few steps away too, G the one in the game: the fuller, pinker lips of A again and a smile that leaves the cheeks smooth
 FACE_B, FACE_C, FACE_D, FACE_E, FACE_F, FACE_G = (WOMAN and FACE >= k for k in "BCDEFG")
-HEIGHT = 1.70 if WOMAN else 1.80
-REAL = HEIGHT / 1.80                                            # units -> real millimetres
+HEIGHT = WHO["height"] if WHO else 1.70 if WOMAN else 1.80
+REAL = (1.70 if WOMAN else 1.80) / 1.80                                            # units -> real millimetres

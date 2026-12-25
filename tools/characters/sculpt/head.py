@@ -13,7 +13,8 @@ import time
 
 import numpy as np
 
-from person import FACE_B, FACE_C, FACE_D, FACE_E, FACE_G, WOMAN
+import people
+from person import FACE_B, FACE_C, FACE_D, FACE_E, FACE_G, WHO, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -233,7 +234,13 @@ HER_G = [  # MARA_FACE=G: the lips of A again, on the mouth of F (as far back, a
 ]
 
 
-def another(V):
+def another(V, ball=False):
+    if WHO: return people.eyes(people.pushes(settled(V), WHO["face"]), WHO["face"], ball)      # one of the street's people: their own face over his or hers
+    return settled(V)
+
+
+def settled(V):
+    """Teo's face, or Mara's."""
     out = V.copy()
     if WOMAN:
         for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C + HER_D * FACE_D + HER_E * FACE_E + HER_G * FACE_G:
@@ -242,7 +249,7 @@ def another(V):
         if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers
             t = np.clip((V[:, 2] - 97) / 16, 0, 1); out[:, 0] -= V[:, 0] * 0.24 * t * t * (3 - 2 * t) * np.exp(-((V[:, 1] + 31) / 11) ** 2)
         return out
-    for at, reach, move in FACES[os.environ.get("TEO_FACE", "A")]:
+    for at, reach, move in FACES["B" if WHO else os.environ.get("TEO_FACE", "A")]:
         for s in ((1,) if at[0] == 0 else (1, -1)):
             q = (V - np.array(at) * [s, 1, 1]) / reach
             m = np.tile(np.array(move, float) * [s, 1, 1], (len(V), 1))
@@ -259,9 +266,9 @@ def eye_room(P, s):
     return EYE_GROW * np.exp(-(((P - EYE * [s, 1, 1]) / [27, 20, 26]) ** 2).sum(-1) ** 2)
 
 
-def warp(V):
+def warp(V, ball=False):
     """What makes him one man and not a mirror: small bends, all under 2 mm."""
-    V = another(np.asarray(V, float))
+    V = another(np.asarray(V, float), ball)
     x, y, z = V.T.copy()
     face = 1 / (1 + np.exp(-(z - 55) / 9))
     low = np.exp(-((y + 36) / 26) ** 2)

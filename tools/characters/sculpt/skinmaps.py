@@ -20,9 +20,11 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import FACE_C, FACE_D, FACE_E, FACE_F, FACE_G, WOMAN
+import people
+from person import FACE_C, FACE_D, FACE_E, FACE_F, FACE_G, WHO, WOMAN
 
 EYES = B.EYES
+SHORT = bool(WHO) and (WHO["hair"]["style"] == "crop" or WHO["hair"]["style"] == "coils" and WHO["hair"]["length"] < 10)       # hair the scalp shows through
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
 
 
@@ -85,6 +87,7 @@ def paint(P, R, N, pit, chart):
     head = smooth(P[:, 1], EYES - 175, EYES - 140) * (np.abs(P[:, 0]) < 130)
     m = groom.masks(H); m = {k: np.asarray(v * (head > 0), np.float32) for k, v in m.items()}
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
+    if WHO: beard = beard * dict(none=0.0, stubble=1.0, full=1.6)[WHO.get("beard", {}).get("kind", "stubble")]
     ring = np.zeros(n, np.float32)
     if FACE_F:                                                                             # the upper lip's edge stands up and catches the sun: left the colour of skin, it drew a white bar over her mouth from a few steps away
         near = lambda up: np.asarray(groom.masks(H - [0, up, 0])["lips"] * (head > 0) * (H[:, 1] > -64), np.float32)      # noqa: E731
@@ -187,8 +190,14 @@ def paint(P, R, N, pit, chart):
     e = H * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
     rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, T((0.205, 0.124, 0.100), (0.225, 0.135, 0.108)), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
     down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, T((0.220, 0.130, 0.106), (0.235, 0.138, 0.112)), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
+    ROOT, much = (0.013, 0.008, 0.006), 1.0
+    if WHO:                                                                                    # one of the street's people: their own tone over the paint, less of it where skin is thin or keeps its pink
+        g = people.tint(WHO); less = np.clip(1 - 0.10 * lips - 0.55 * wet_of(H, head) - 0.5 * m["pink"], 0.2, 1)[:, None]; c = c * g[None] ** less
+        dark = float(np.clip(1.1 - g.mean(), 0, 1)); c = mix(c, c.mean(1, keepdims=True) * [1.52, 0.80, 0.68], 0.75 * dark * lips); c = mix(c, c * [0.90, 0.80, 0.80], lips * (0.35 * dark))      # darker skin, browner lips
+        if WHO["age"] > 50: c = mix(c, c * [0.72, 0.60, 0.55], np.clip((WHO["age"] - 50) / 25, 0, 1) * 0.55 * onface * smooth(noise(Q, 13.0, 3, 131), 0.60, 0.72))      # sun spots of a long life
+        h = WHO["hair"]; ROOT = tuple(np.array(h["colour"]) * 0.30 * (1 + 3.0 * h["grey"])); much = 0.42 - 0.15 * h["grey"] if SHORT else 0.95 - 0.35 * h["grey"]
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
-    c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
+    c = mix(c, ROOT, much * (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
     paint.part = groom.parted(H) * head if WOMAN else np.zeros(n); c = mix(c, (0.270, 0.156, 0.112), (0.36 if FACE_F else 0.14 if FACE_D else 0.34) * paint.part); paint.cover = paint.cover * (1 - (0.15 if FACE_D else 0.50) * paint.part)      # skin shows along her parting
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
@@ -204,6 +213,10 @@ def paint(P, R, N, pit, chart):
 
 
 
+def wet_of(H, head):
+    return face.inside(H) * head
+
+
 def strokes(c, idx, tree, hairs, colour, strength, n):
     """Draws short hairs into the colour: shaved stubble, the clipped sides, brow roots."""
     flat = c.reshape(-1, 3)
@@ -212,6 +225,12 @@ def strokes(c, idx, tree, hairs, colour, strength, n):
     ok = d < 1.0; px = np.unique(np.stack([np.repeat(np.arange(len(hairs)), 9)[ok], idx[j[ok]]], 1), axis=0)[:, 1]
     count = np.bincount(px, minlength=n * n); k = (1 - (1 - strength) ** count)[:, None]
     flat[:] = flat * (1 - k) + np.float32(colour) * k
+
+
+def INK(usual, what):
+    """The colour hairs are drawn into the skin with."""
+    if not WHO: return usual
+    h = {**WHO["hair"], **(WHO.get("beard", {}) if what == "beard" else {})}; return tuple(np.array(h["colour"]) * 0.45 * (1 + 2.2 * h.get("grey", 0)))
 
 
 def main():
@@ -239,7 +258,7 @@ def main():
         m = C == ci; k = Chart(V, T[m], UV[m], Nv, size); P = k.P
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn)
-        if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1) * (1 - 0.65 * paint.part); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
+        if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1) * (0.45 if SHORT else 1.0) * (1 - 0.65 * paint.part); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
         fall = np.clip(k.of(cast), 0, 1) * (1 - paint.cover) if name in ("face", "scalp") else np.zeros(len(P)); col = col * (1 - fall[:, None] * [0.47, 0.48, 0.485])
         if name == "face" and not WOMAN: col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
         img = k.image(col)
@@ -272,9 +291,9 @@ def main():
             shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + (-0.25 if WOMAN else 0.35) * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
-            if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
-            strokes(img, idx, tree, lift(hairs["scalp"][0][:, [0, 1] if WOMAN else [0, 1, 2]]), (0.026, 0.016, 0.011), 0.22, size)
-            strokes(img, idx, tree, lift(hairs["brow"][0][:, :3]), (0.035, 0.021, 0.014), 0.10 if WOMAN else 0.22, size)
+            if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), INK((0.045, 0.030, 0.024), "beard"), 0.24, size)
+            strokes(img, idx, tree, lift(hairs["scalp"][0][:, [0, 1] if WOMAN else [0, 1, 2]]), INK((0.026, 0.016, 0.011), "hair"), 0.22, size)
+            strokes(img, idx, tree, lift(hairs["brow"][0][:, :3]), INK((0.035, 0.021, 0.014), "hair"), 0.10 if WOMAN else 0.22, size)
         k.write(a[3], name, img, tn, shade, rough)
         print("%-6s %.0f s, tilt mean %.2f, ao %.2f..%.2f" % (name, time.time() - t0, np.degrees(np.arccos(tn[:, 2])).mean(), shade.min(), shade.max()), flush=True)
 

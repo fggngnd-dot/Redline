@@ -14,7 +14,7 @@ from mathutils import Vector
 
 import face
 import groom
-from person import WOMAN
+from person import WHO, WOMAN
 from head import EYE, warp
 
 S = 0.01                                                    # mm -> scene units (1 = 10 cm)
@@ -146,7 +146,7 @@ def iris_image(n=1024, seed=5):
         fib += (np.sin(a * round(f) + ph[0] + 2.2 * np.sin(3 * r + ph[1]) + np.sin(a * 7 + ph[2])) * 0.5 + 0.5) / 1.35 ** k
     fib = (fib - fib.min()) / np.ptp(fib)
     t = np.clip((r - 0.36) / 0.64, 0, 1)
-    c = np.array([0.062, 0.050, 0.020] if WOMAN else [0.060, 0.024, 0.0095])[None, None] * (0.45 + 1.5 * fib[..., None]) * (1 + 1.1 * np.exp(-((r - 0.52) / 0.10) ** 2))[..., None]
+    c = np.array(WHO["iris"] if WHO else [0.062, 0.050, 0.020] if WOMAN else [0.060, 0.024, 0.0095])[None, None] * (0.45 + 1.5 * fib[..., None]) * (1 + 1.1 * np.exp(-((r - 0.52) / 0.10) ** 2))[..., None]
     c *= (1 - 0.82 * np.clip((r - 0.80) / 0.20, 0, 1) ** 1.6)[..., None]
     c *= (1 / (1 + np.exp(-(r - 0.37) / 0.012)))[..., None]                            # pupil
     white = np.array([0.47, 0.425, 0.385]) * (1 - 0.10 * np.clip(r - 1, 0, 1))[..., None]
