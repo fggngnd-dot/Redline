@@ -36,12 +36,16 @@ hardware drum machines count as real.
   saturation, and how loud they stay at idle), so a V8 or a diesel rumbles instead of buzzing.
 - **Aircraft** (`game/src/aircraft/AircraftAudio.cpp`, cut by `tools/sounds/build_aircraft_sounds.py`):
   outside, a real 737's turbofan whine at idle and taxi thrust and a real airliner's take-off roar,
-  crossfaded and retuned by the engines' spool, placed at the nearest engine (the roar louder behind
-  it), Doppler-shifted as it passes and heard up to 4 km away. A parked airliner nobody has started is
-  quiet. Inside the cabin (from a seat, or walking about) real cabin recordings play by phase: a 767
-  taxiing, at take-off thrust and climbing, a 747-400 in cruise, the reversers on the rollout, and an
-  A321's touchdown when the wheels come down after a flight; the outside is heard only faintly through
-  the hull. Helicopters (the Lacewing) play a real recorded helicopter's rotor and turbines from the hub, by
+  crossfaded and retuned by the engines' spool (the whine climbs audibly as they spool up), the whine
+  from the nearest intake and the roar from behind each side's engines (loudest behind them), with the
+  same roar slowed and filtered into a low rumble that carries furthest. More engines are louder (by
+  sound power: a four-engined Solstice +3 dB over a twin); one aircraft's voices are held under the mix's
+  soft limiter so a take-off right beside it never distorts. Doppler-shifted as it passes and heard up
+  to 4 km away. A parked airliner nobody has started is quiet. Inside the cabin (from a seat, or walking
+  about) real cabin recordings play by phase: a 767 taxiing, at take-off thrust and climbing, a 747-400
+  in cruise, the reversers on the rollout, and an A321's touchdown when the wheels come down after a
+  flight; the engines' deep rumble comes through the floor (more of it behind the wing) and the outside
+  is heard muffled through the hull. `RedlineAircraftChecks` renders the mix and checks the levels. Helicopters (the Lacewing) play a real recorded helicopter's rotor and turbines from the hub, by
   the rotor's speed and the collective, quieter from inside. The Cumulus blimp plays a light aircraft's
   real flat-six idling and run up outside (by its engines' power, from the gondola's propellers) and that
   aircraft's cabin in flight inside the gondola; the Whinchat light single and the Goldcrest aerobatic two-seater play the same engine and cabin.

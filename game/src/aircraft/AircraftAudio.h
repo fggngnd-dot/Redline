@@ -2,11 +2,12 @@
 // What the aircraft sound like, all from real recordings of real jet airliners (assets/sounds/CREDITS.md,
 // cut by tools/sounds/build_aircraft_sounds.py):
 //   * outside: a 737's turbofans whining at idle and taxi thrust, and an airliner's roar at take-off
-//     thrust, crossfaded and retuned by the engines' spool (N1), placed at the nearest engine, louder
-//     behind the engines for the roar, Doppler-shifted as the aircraft goes by
+//     thrust, crossfaded and retuned by the engines' spool (N1): the whine from the nearest intake, the
+//     roar from behind each side's engines, louder the more engines it has, loudest behind them, with
+//     the same roar slowed and filtered to its low rumble carrying furthest; Doppler-shifted going by
 //   * inside the cabin (the walkable cabin or a seat): a 767's cabin taxiing, at take-off thrust and in
-//     the climb, a 747-400's cabin in cruise; mixed by phase and thrust, with the outside heard faintly
-//     through the hull. A touchdown (an A321's, tyres and reversers) when the wheels come down
+//     the climb, a 747-400's cabin in cruise; mixed by phase and thrust, with the engines' low rumble
+//     coming through the floor and the outside heard through the hull. A touchdown (an A321's, tyres and reversers) when the wheels come down
 //   * helicopters: a real recorded helicopter's rotor and turbines, by rotor speed and collective
 //   * propeller airships: a light aircraft's flat-six idling and run up outside (crossfaded by the engines'
 //     power, from the gondola's propellers), its cabin in flight at low and cruise power inside the gondola
@@ -64,16 +65,22 @@ public:
     float cabinGain() const { return m_cabinGain; }
     const CabinMix& lastMix() const { return m_mix; }
     int touchdownsPlayed() const { return m_touchdowns; }
+    // How many engines' worth of loudness a jet with `engines` engines makes (by sound power: two of
+    // them +3 dB over one, four +6 dB).
+    static float engineLoudness(int engines);
 
 private:
     struct Slot {
         std::shared_ptr<redline::audio::LoopVoice> idle, roar;
+        // A jet's: the roar of the engines on the other side, and the low rumble that carries furthest.
+        std::shared_ptr<redline::audio::LoopVoice> roar2, rumble;
         bool seen = false;
     };
     redline::audio::AudioDevice& m_device;
     std::map<uint32_t, Slot> m_slots;
     std::shared_ptr<redline::audio::LoopVoice> m_taxi, m_thrust, m_climb, m_cruise;
     std::shared_ptr<redline::audio::LoopVoice> m_gondolaLow, m_gondolaCruise; // a propeller airship's cabin
+    std::shared_ptr<redline::audio::LoopVoice> m_cabinRumble; // the engines' low rumble through a jet's floor
     redline::audio::ClipPtr m_touchdown;
     std::map<uint32_t, float> m_airborne; // each aircraft's seconds off the ground last frame (-1 on it)
     CabinMix m_mix;
