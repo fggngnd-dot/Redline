@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
 
@@ -495,8 +496,17 @@ float VehicleShowroom::entranceYaw() const { return 0.0f; }
 
 bool VehicleShowroom::rowSpot(const std::string& name, glm::vec3& at, float& yaw) const
 {
+    // By its name, or the name in plain letters and digits ("sedans-wagons" for "Sedans & wagons": one word on a
+    // command line, as the README shot lists need).
+    auto plain = [](const std::string& s) {
+        std::string o;
+        for (char c : s)
+            if (std::isalnum(static_cast<unsigned char>(c)))
+                o += char(std::tolower(static_cast<unsigned char>(c)));
+        return o;
+    };
     for (const ShowroomRow& r : m_layout.rows)
-        if (r.name == name) {
+        if (r.name == name || plain(r.name) == plain(name)) {
             at = m_origin + glm::vec3((r.x0 + r.x1) * 0.5f, 0.05f, r.z0 - kAisle * 0.6f); // in the aisle, by the row's middle
             yaw = 0.0f; // facing the row
             return true;

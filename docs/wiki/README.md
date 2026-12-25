@@ -39,8 +39,13 @@ name, a hash, a token, or the real cars a model was sized from.
   and starts the Wiki workflow, which reads the newest one. So a vehicle is on the wiki as soon as it
   is in the game. Pictures and extra facts (what works, engine) come from the private vehicle
   repository's roster (`CATALOG.md`, each model's `.json`, its thumbnail), read with the workflow's
-  `VEHICLES_TOKEN` (the `REDLINE_PACKS_TOKEN` secret), or from a README shot whose caption names the
-  vehicle. Finished models the game doesn't have yet are listed under "Coming next". A vehicle whose
+  `VEHICLES_TOKEN` (the `REDLINE_PACKS_TOKEN` secret); for models with no roster thumbnail, from the
+  render in vvslov's hand-over (matched by the hand-over README's name and file key, made smaller); or
+  from a README shot whose caption names the vehicle. Each class heading also shows that row of the
+  dev showroom (hidden README shots `showroom-<row>` in `tools/readme/shots/41-showroom-rows.txt`).
+  Finished models the game doesn't have yet are listed under "Coming next", matched by the game's
+  model id (slug), never by name; `ROSTER_SLUGS` in `build_wiki.py` covers the few the game builds
+  under another id. A vehicle whose
   facts would name a real make or model is left off, with a warning in the run. Without the game's
   list the pages fall back to the roster alone.
 - **Furniture** (Furniture Catalogue, Furniture-Seating, Furniture-Bedroom) is
