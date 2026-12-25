@@ -35,6 +35,7 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
 import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -653,10 +654,24 @@ def load_game_list():
         return None
     arts.sort(key=lambda a: a.get('created_at', ''), reverse=True)
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    # The API answers with a redirect to a signed storage URL, which refuses a request that still carries the
+    # Authorization header (urllib keeps it on redirects): take the address and fetch it bare.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
     req = urllib.request.Request(arts[0]['archive_download_url'],
                                  headers={'Authorization': 'Bearer ' + token, 'User-Agent': 'redline-wiki-builder'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        z = zipfile.ZipFile(io.BytesIO(r.read()))
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as r:
+            body = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        with urllib.request.urlopen(urllib.request.Request(e.headers['Location'],
+                                    headers={'User-Agent': 'redline-wiki-builder'}), timeout=60) as r:
+            body = r.read()
+    z = zipfile.ZipFile(io.BytesIO(body))
     data = json.loads(z.read('vehicles.json').decode('utf-8'))
     data['_from'] = (arts[0].get('workflow_run') or {}).get('head_sha', '')[:7]
     return data
@@ -774,7 +789,11 @@ def game_vehicle_entry(g, r, picture):
 
 def write_vehicle_pages(out):
     """Vehicle-Catalogue.md + one page per group of classes, from the game's own list. Returns how many."""
-    game = load_game_list()
+    try:
+        game = load_game_list()
+    except Exception as e:  # the roster pages still get built; the run says why
+        print(f'::warning::could not read the game\'s vehicle list: {e}')
+        game = None
     roster = read_roster(out)
     if not game:
         print('warning: no vehicle list from the game (the Linux CI job on main writes it); '
