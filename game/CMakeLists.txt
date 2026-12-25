@@ -101,6 +101,7 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.cpp
     src/PeriodStreets.cpp
     src/PeriodHarbour.cpp
+    src/showroom/VehicleShowroom.cpp
     src/PeriodHarbour.h
     src/PeriodTraffic.cpp
     src/PeriodTraffic.h
@@ -480,6 +481,7 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/fx/EffectBudget.cpp
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

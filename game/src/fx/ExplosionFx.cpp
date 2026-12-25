@@ -265,7 +265,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 const float soot = smooth01((t - 0.45f) / 0.7f);
                 if (soot > 0.01f)
                     out.push_back({m_smoke.get(), glm::mat3(size * 1.15f), at + glm::vec3(0.0f, size * 0.25f, 0.0f),
-                                   glm::vec4(0.85f * soot, 0.0f, 0.0f, kSmokeFlags)});
+                                   glm::vec4(0.85f * soot, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
         // Smoke: a black column rising and drifting off, thinning out.
@@ -285,7 +285,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                                                    std::cos(float(i) * 2.7f) * k * 2.5f + k * k * 2.0f);
                 const float size = R * (0.6f + 1.6f * k) * (0.8f + 0.4f * hash01(s));
                 const float op = 0.8f * (1.0f - k * k) * std::min(1.0f, age * 3.0f);
-                out.push_back({m_smoke.get(), glm::mat3(size), at, glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+                out.push_back({m_smoke.get(), glm::mat3(size), at, glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
         // Fire left on the ground where it went up (spilt fuel), dying down.
@@ -326,7 +326,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                     break; // landed: no trail
                 const float op = 0.55f * (1.0f - float(k) / 5.0f) * burn;
                 out.push_back({m_smoke.get(), glm::mat3(0.25f + 0.12f * float(k)), q + glm::vec3(0.0f, 0.15f * float(k), 0.0f),
-                               glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+                               glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
     }

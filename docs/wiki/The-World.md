@@ -53,6 +53,14 @@ colours, bridges, river walls and a lakeshore.
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
   portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+- **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
+  held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
+  upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
+  everything from a low sofa to a tall metal stool. On a stool the heels go on its ring about 0.48 m
+  under the seat. Bars are 1.05 m high, with the top running 0.22 m out over a recessed front and a brass
+  foot rail, and stools stand out far enough for the knees to go under. InteriorChecks sits short,
+  middling and tall people on every seat height in the game and checks their knees, their feet and the
+  clearance under a table.
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
