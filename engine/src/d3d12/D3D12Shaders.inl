@@ -2256,7 +2256,9 @@ LitOut LitPS(LitVSOut i)
                 // A lash or brow hair is narrower than a pixel up close: thicken each
                 // strand with its own blurred coverage (a mip up), so
                 // the row reads as hairs in a soft band rather than scattered dots.
-                float soft = tArm.SampleBias(sAniso, tc, gUpscale.x + 1.0).r;
+                float soft = i.layer >= int(gUpscale.w)
+                                 ? tSpareArm.SampleBias(sAniso, float3(tuv, i.layer - int(gUpscale.w)), gUpscale.x + 1.0).r
+                                 : tArm.SampleBias(sAniso, float3(tuv, i.layer), gUpscale.x + 1.0).r;
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
                 if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
