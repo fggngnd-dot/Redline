@@ -728,6 +728,30 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
     m_motionFrame = m_owner.frameNumber();
 }
 
+void D3D12Mesh::updatePacked(const GpuVertex* vertices, size_t count)
+{
+    if (!dynamicMapped)
+        return;
+    const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
+    const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
+    std::memcpy(dynamicMapped + offset, vertices, fit * sizeof(GpuVertex));
+    dirtySlot = m_owner.frameSlot();
+    m_owner.markDirty(this);
+    if (!m_motionMapped)
+        return;
+    const bool known = m_motionFrame + 1 == m_owner.frameNumber();
+    const size_t all = m_was.size();
+    glm::vec3* step = m_motionMapped + size_t(m_owner.frameSlot()) * all;
+    parallelRanges(std::min(all, count), 8192, [&](size_t begin, size_t end) {
+        for (size_t v = begin; v < end; ++v) {
+            const glm::vec3 d = vertices[v].position - m_was[v];
+            step[v] = known && glm::dot(d, d) < 0.25f ? d : glm::vec3(0.0f);
+            m_was[v] = vertices[v].position;
+        }
+    });
+    m_motionFrame = m_owner.frameNumber();
+}
+
 void D3D12Mesh::trackMotion()
 {
     if (m_motionMapped || !dynamicMapped)

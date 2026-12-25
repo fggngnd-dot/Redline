@@ -23,6 +23,7 @@ public:
     void draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges = nullptr,
               uint32_t rangeCount = 0) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    void updatePacked(const GpuVertex* vertices, size_t count) override;
 
 private:
     GLuint m_vao = 0, m_vbo = 0, m_ibo = 0, m_skinVbo = 0;

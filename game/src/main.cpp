@@ -121,6 +121,7 @@
 #include "Rain.h"
 #include "HumanBody.h"
 #include "BodyLod.h"
+#include "CpuBody.h"
 #include "Props.h"
 #include "Simulation.h"
 #include "life/Life.h"
@@ -3046,7 +3047,14 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::warn("Realistic body not loaded, using simple shapes: " + error);
         }
     }
-    std::vector<redline::Vertex> skinnedVertices;
+    sandbox::CpuBody teoBody; // his body's frame, posed on a task thread
+    struct TeoDraw {
+        redline::Mesh* mesh = nullptr; // the body drawn (full or light)
+        redline::Mesh* ink = nullptr;  // his tattoos on it
+        glm::vec3 anchor{0.0f};
+        bool pending = false;          // started this frame, not handed over yet
+    } teoDraw;
+    glm::vec3 teoAnchorBefore{0.0f}; // last frame's anchor (teoBody.skinned is relative to it)
     std::vector<glm::mat4> playerBonesBefore; // last frame's, for his hair's motion
     std::vector<glm::mat4> boneMatrices(redline::physics::BoneCount);
     std::vector<std::unique_ptr<redline::Mesh>> bodyMeshes;
@@ -9463,6 +9471,7 @@ int run(int argc, char** argv, bool timeTravel)
         if ((sim.playerCar() && !ridingInOpen) || sim.player().state() == sandbox::Player::State::Hidden) {
             // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
             if (humanMesh) {
+                teoBody.wait(); // (a job left from a skipped frame)
                 const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
                 playerGrime.step(grimeInputs(dt, at, at), {}, at);
                 sim.player().hitMarks.clear();
@@ -9563,16 +9572,8 @@ int run(int argc, char** argv, bool timeTravel)
             }
             const redline::SkinnedMeshData& drawnSkin = playerLight ? playerLod.skin : humanSkin;
             redline::Mesh* const drawnMesh = playerLight ? humanLodMesh.get() : humanMesh.get();
-            redline::Bounds bounds;
-            redline::skinVertices(drawnSkin, boneMatrices, skinnedVertices, bounds);
-            drawLap("dl: Teo: skinning");
-            // His clothes swing, settle and blow about (jacket fronts, hems).
-            sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
-                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
-                                 skinnedVertices);
-            sandbox::updateFolds(playerClothRig, skinnedVertices);
-            drawLap("dl: Teo: cloth");
-            // His face: blinks, breath, effort, pain, anger, fear.
+            // His face: blinks, breath, effort, pain, anger, fear (worked out here: it reads the game and his voice).
+            bool faceOn = false, gazeStill = false;
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
                 sandbox::FaceInputs face;
@@ -9607,11 +9608,12 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
-                sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
-                sandbox::applyGaze(playerGaze, playerFace, humanSkin, boneMatrices, face.out || (face.noBlink && face.talk <= 0.0f && !face.line), dt, skinnedVertices);
+                faceOn = true; // moved on the body's job, with the eyes
+                gazeStill = face.out || (face.noBlink && face.talk <= 0.0f && !face.line);
             }
             drawLap("dl: Teo: face");
-            // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
+            // Rain, sweat, dirt and blood on him (C6). Hits land on last frame's body (the job below has this
+            // frame's): a frame late at most.
             {
                 sandbox::Player& pl = sim.player();
                 for (const sandbox::Player::HitMark& h : pl.hitMarks) {
@@ -9621,12 +9623,10 @@ int run(int argc, char** argv, bool timeTravel)
                         const int next = b == redline::physics::Head ? b : std::min(b + 1, int(redline::physics::BoneCount) - 1);
                         at = glm::mix(bones[size_t(b)].at(blend).position, bones[size_t(next)].at(blend).position, 0.4f);
                     }
-                    playerGrime.hit(at, h.severity, h.bullet, skinnedVertices, anchor);
+                    playerGrime.hit(at, h.severity, h.bullet, teoBody.skinned, teoAnchorBefore);
                 }
                 pl.hitMarks.clear();
-                playerGrime.step(grimeInputs(dt, headAt, anchor), skinnedVertices, anchor);
-                drawLap("dl: Teo: grime step");
-                if (!grimeForced && !opt.grimeLook.empty()) {
+                if (!grimeForced && !opt.grimeLook.empty() && !teoBody.skinned.empty()) {
                     // --grime: show the looks at once (screenshots, checks).
                     grimeForced = true;
                     const std::string& g = opt.grimeLook;
@@ -9642,14 +9642,14 @@ int run(int argc, char** argv, bool timeTravel)
                     if (g == "blood" || g == "beaten" || all) {
                         const glm::vec3 chestAt = bones[redline::physics::Chest].at(blend).position;
                         const glm::quat rot = bones[redline::physics::Chest].at(blend).rotation;
-                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, skinnedVertices, anchor);
+                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, teoBody.skinned, teoAnchorBefore);
                         playerGrime.hit(bones[redline::physics::UpperArmL].at(blend).position + glm::vec3(0.0f, -0.12f, 0.0f), 0.6f,
-                                        true, skinnedVertices, anchor);
+                                        true, teoBody.skinned, teoAnchorBefore);
                     }
                     if (g == "beaten" || all) {
                         const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
                         const glm::quat hr = bones[redline::physics::Head].at(blend).rotation;
-                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, skinnedVertices, anchor);
+                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, teoBody.skinned, teoAnchorBefore);
                     }
                     // Let the blood run and the bruises come up (all of him each step).
                     const int slicesBefore = playerGrime.slices();
@@ -9657,42 +9657,11 @@ int run(int argc, char** argv, bool timeTravel)
                     for (int k = 0; k < 600; ++k)
                         playerGrime.step(sandbox::GrimeInputs{0.25f, 0.0f, glm::vec3(0.0f), 18.0f, 0.0f, -1e9f,
                                                               g == "sweat" || all ? 1.0f : 0.0f},
-                                         skinnedVertices, anchor);
+                                         teoBody.skinned, teoAnchorBefore);
                     playerGrime.setSlices(slicesBefore);
                     if (g == "wet" || g == "rain" || all)
                         playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
                 }
-                playerGrime.paint(skinnedVertices);
-            }
-            drawLap("dl: Teo: grime paint");
-            // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
-            if (playerFaceRig.valid())
-                sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
-            drawLap("dl: Teo: skin detail");
-            if (!drawnMesh->tracksMotion())
-                drawnMesh->trackMotion(); // his skin and clothes stay sharp as they move
-            drawnMesh->updateVertices(skinnedVertices, bounds);
-            instances.push_back({drawnMesh, glm::mat3(1.0f), anchor});
-            drawLap("dl: Teo: pack + upload");
-            if (playerShadowMesh) {
-                sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
-                playerShadowMesh->updateVertices(playerShadowVertices, bounds);
-                instances.back().shadowMesh = playerShadowMesh.get();
-            }
-            drawLap("dl: Teo: shadow stand-in");
-            if (playerStrandMesh) {
-                // His strand hair: bent on the GPU by the same head and hair-guide bones.
-                redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
-                                                                                       : playerStrandMesh.get(),
-                                                  glm::mat3(1.0f), anchor};
-                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
-                if (playerBonesBefore.size() == boneMatrices.size())
-                    strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
-                playerBonesBefore = boneMatrices;
-                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
-                strandsInst.shadowMesh = playerStrandNoShadow.get();
-                strandsInst.shadowMeshEverywhere = true;
-                instances.push_back(strandsInst);
             }
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
@@ -9712,13 +9681,51 @@ int run(int argc, char** argv, bool timeTravel)
                                      ? nullptr
                                      : std::make_unique<redline::Mesh>(playerTattoos.mesh, redline::MeshUsage::Dynamic);
                 }
+            }
+            // The rest of him (skinning, clothes, face, eyes, grime, skin detail, packing) runs on a task thread
+            // while the main thread builds the rest of the frame (CpuBody.h); it's handed over further down.
+            {
                 sandbox::TattooMesh& ink = playerLight ? playerLodTattoos : playerTattoos;
                 redline::Mesh* inkMesh = playerLight ? lodTattooMesh.get() : tattooMesh.get();
-                if (inkMesh) {
-                    const redline::Bounds tb = sandbox::poseTattoos(ink, skinnedVertices);
-                    inkMesh->updateVertices(ink.mesh.vertices, tb);
-                    instances.push_back({inkMesh, glm::mat3(1.0f), anchor});
-                }
+                sandbox::CpuBodyParts parts;
+                parts.skin = &drawnSkin;
+                parts.rigSkin = &humanSkin;
+                parts.clothRig = &playerClothRig;
+                parts.cloth = &playerCloth;
+                parts.faceRig = &playerFaceRig;
+                parts.face = &playerFace;
+                parts.gaze = &playerGaze;
+                parts.grime = &playerGrime;
+                parts.standIn = playerShadowMesh ? &playerShadowStandIn : nullptr;
+                parts.tattoos = inkMesh ? &ink : nullptr;
+                sandbox::CpuBodyFrame job;
+                job.bones = boneMatrices;
+                job.anchor = anchor;
+                job.dt = dt;
+                job.weather = {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness};
+                job.face = faceOn;
+                job.gazeStill = gazeStill;
+                job.flush = playerFlush;
+                job.grime = true;
+                job.grimeIn = grimeInputs(dt, headAt, anchor);
+                teoBody.start(parts, std::move(job));
+                teoDraw = {drawnMesh, inkMesh, anchor, true};
+                teoAnchorBefore = anchor;
+            }
+            drawLap("dl: Teo: job started");
+            if (playerStrandMesh) {
+                // His strand hair: bent on the GPU by the same head and hair-guide bones.
+                redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
+                                                                                       : playerStrandMesh.get(),
+                                                  glm::mat3(1.0f), anchor};
+                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
+                if (playerBonesBefore.size() == boneMatrices.size())
+                    strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
+                playerBonesBefore = boneMatrices;
+                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
+                strandsInst.shadowMesh = playerStrandNoShadow.get();
+                strandsInst.shadowMeshEverywhere = true;
+                instances.push_back(strandsInst);
             }
         } else {
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -11977,6 +11984,30 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // Teo's body, posed on its task thread meanwhile (CpuBody.h), as late as
+            // possible so the rest of the draw list overlaps it: hand it to the graphics card.
+            if (teoDraw.pending) {
+                teoDraw.pending = false;
+                const auto waitFrom = redline::profile::Clock::now();
+                teoBody.wait();
+                const auto uploadFrom = redline::profile::Clock::now();
+                redline::profile::add("dl: Teo: waiting for his job", std::chrono::duration<double, std::milli>(uploadFrom - waitFrom).count());
+                redline::profile::add("dl: Teo: his job (on its own thread)", teoBody.ms);
+                if (!teoDraw.mesh->tracksMotion())
+                    teoDraw.mesh->trackMotion(); // his skin and clothes stay sharp as they move
+                teoDraw.mesh->updatePackedVertices(teoBody.packed, teoBody.bounds);
+                instances.push_back({teoDraw.mesh, glm::mat3(1.0f), teoDraw.anchor});
+                if (playerShadowMesh && !teoBody.standInVertices.empty()) {
+                    playerShadowMesh->updateVertices(teoBody.standInVertices, teoBody.bounds);
+                    instances.back().shadowMesh = playerShadowMesh.get();
+                }
+                if (teoDraw.ink) {
+                    const sandbox::TattooMesh& ink = playerLight ? playerLodTattoos : playerTattoos;
+                    teoDraw.ink->updateVertices(ink.mesh.vertices, teoBody.tattooBounds);
+                    instances.push_back({teoDraw.ink, glm::mat3(1.0f), teoDraw.anchor});
+                }
+                redline::profile::add("dl: Teo: upload", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - uploadFrom).count());
+            }
             // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
             // pressed against the lens hid everything): a see-through puff fades out as the camera comes
             // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.

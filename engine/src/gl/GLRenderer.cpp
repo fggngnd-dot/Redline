@@ -143,6 +143,13 @@ void GLMesh::updateVertices(const Vertex* vertices, size_t count)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
+void GLMesh::updatePacked(const GpuVertex* vertices, size_t count)
+{
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count * sizeof(GpuVertex)), vertices, GL_STREAM_DRAW); // (orphaned, as above)
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges, uint32_t rangeCount) const
 {
     glBindVertexArray(m_vao);
