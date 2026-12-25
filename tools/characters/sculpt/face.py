@@ -112,7 +112,7 @@ def mouth(name, P):
         return D
     if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
     if FACE_G and name == "mouth-corner-puller":                                              # her smile: the pull spreads into the cheek, which lifts as one round shape, with no groove beside the mouth
-        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (5.4, 9.2, -3.6)) + pull(q, (38, -32, 78), (20, 17, 26), (1.4, 6.4, 3.8)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.8, 0.8)))
+        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (1.6, 5.2, -1.6)) + pull(q, (38, -32, 78), (20, 17, 26), (0.5, 3.4, 1.9)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.0, 0.5)))        # small, and up more than out: twice this, and drawn wide, looked uncanny
     if FACE_G and name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (24, 19, 27), (5.0, -0.4, -2.9))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
     if name == "mouth-corner-puller":
         return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))

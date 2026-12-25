@@ -61,6 +61,9 @@ def masks(P):
         if FACE_G: roots = roots * (1 + 0.9 * np.exp(-(parting(P) / 13) ** 2) * smooth(y, 48, 72) * smooth(z, -60, -10))      # and along the parting, where no hair from above covers the skin
         up = between(x, [(0, -56.0), (5, -54.9), (12, -57.6), (19.5, -61.8), (25.5, -65.3)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -69.9), (25.5, -66.0)])
         lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.8) * (1 - 0.95 * smooth(x, 18, 25.5)) * (x < 26) * (z > 76)
+        if FACE_G:                                                                         # her lips run right round the corners: faded out from 18 mm, they ended before the mouth (24.6 mm) did, and it opened in bare skin
+            up = between(x, [(0, -56.0), (5, -54.9), (12, -57.5), (19.5, -61.2), (24, -64.0), (26.5, -65.6)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -70.3), (24, -68.0), (26.5, -66.6)])
+            lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.4) * (1 - smooth(x, 24.2, 26.4)) * (z > 72)
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
     under = np.exp(-(((x - 27) / 11) ** 2 + ((y + 13) / 5) ** 2)) * (z > 50)
     blood = (0.32 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.20 * np.exp(-(((x - 38) / 24) ** 2 + ((y + 34) / 22) ** 2)) * (z > 40)
