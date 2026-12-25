@@ -536,7 +536,11 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         const float under = std::max(belly - h - bulge, 0.0f) / kBelly;
         // Each size its own height: a cloud grows about as tall as it is wide, so the smaller heaps
         // stop lower (0.6 and 0.38 of a big one's height) instead of standing up as thin spires.
-        const float body = std::max(std::min(dBig, mixf(dBig, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh,
+        // A big heap isn't one smooth mound: its crown breaks into a few towers a km or two across
+        // (pl2.b), some standing taller, some tucked down between them.
+        const float turret = mixf(1.0f, mixf(0.72f, 1.12f, smooth(0.3f, 0.75f, pl2.z)), own);
+        const float hb = hh / turret;
+        const float body = std::max(std::min(dBig, mixf(dBig, 1.5f, own)) - (1.0f - 0.75f * cb) * hb * hb,
                                     std::max(dMid - hh * hh / 0.36f, dSmall - hh * hh / 0.144f));
         const float underside = mixf(1e3f, depth - 1.3f * under * under * (1.0f + 0.5f * depth), own); // > 0 above the rounded underside
         const float dome = std::clamp(std::min(body, underside) * 0.8f, 0.0f, kDomeMax) * mixf(smooth(rag, rag + 0.06f, h), 1.0f, own);
@@ -564,9 +568,11 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
     const float cauli = s2.y * 0.7f + s2.z * 0.3f;
-    billow = mixf(billow, cauli, (kCauliA + 0.2f * smooth(0.3f, 0.8f, h)) * heaped * (1.0f - 0.6f * towerShare)); // medium bulges, mostly on the tops
+    billow = mixf(billow, cauli, (kCauliA + 0.13f * smooth(0.3f, 0.8f, h)) * heaped * (1.0f - 0.6f * towerShare)); // medium bulges, mostly on the tops
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
-    const float edge = (1.0f - billow) * mixf(0.9f, kEdgeHeap, heaped) * (1.0f - 0.85f * sheet) * (1.0f - 0.5f * towerShare);
+    // On heaps the bite never drops under 0.3: the faint field just outside a heap stays clear
+    // instead of standing as loose crumbs off its crown (popcorn); lumps stay joined to the cloud.
+    const float edge = std::max((1.0f - billow) * mixf(0.9f, kEdgeHeap, heaped), 0.3f * heaped) * (1.0f - 0.85f * sheet) * (1.0f - 0.5f * towerShare);
     float d = clamp01(remap(field, edge, edge + mixf(mixf(0.4f, 0.5f, heaped), 0.9f, sheet), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
