@@ -1419,6 +1419,7 @@ std::vector<CarDesign> makeCatalogue()
         else if (d.cylinders >= 12)
             d.sound = EngineSound::V12;
     }
+    addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
     addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): after the supercars
     return list;
 }
@@ -5128,8 +5129,13 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
         if (d.piecePack) {
             NewSetSpec spec;
             if (readNewSetSpec(d.slug, spec)) {
+                // (The rider's grips and feet come from the pieces: read them before the pieces move out.)
+                if (d.astride)
+                    out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
+                out.frontBrakes = spec.frontBrakes;
+                out.rearBrakes = spec.rearBrakes;
                 out.kneel = spec.kneel;
                 if (spec.heavy) {
                     // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
@@ -5138,6 +5144,8 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     out.frontBrakes = !spec.towed;
                     out.rearBrakes = false;
                 }
+                // A trike: its one front wheel stands for the physics pair.
+                out.singleFront = spec.frontTrack < 0.1f;
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)

@@ -214,8 +214,8 @@ int main()
     const auto& cat = carCatalogue();
     for (size_t m = 0; m < cat.size(); ++m) {
         const std::string name = cat[m].make + " " + cat[m].model;
-        if (only && name.find(only) == std::string::npos)
-            continue;
+        if (cat[m].slug == "reserved" || (only && name.find(only) == std::string::npos))
+            continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
         Site site;
         Car* car = wallCrash(site, int(m), 56.0f);
         site.cars->finishCrashes();
@@ -240,7 +240,12 @@ int main()
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
         // (A box truck, a mover or a loader is a truck whatever its paint: vvslov's heavy trucks are heavyPack.)
         const bool heavy = heavyLivery(cat[m].livery) || cat[m].heavyPack;
-        if (heavy) {
+        if (cat[m].powersport) {
+            // A quad, the trike or the side-by-side: a bumper, a rack and a tube frame up front, no cabin round the rider
+            // (who is thrown off: Simulation's crash ejection). The frame bends back a hand's width or more.
+            check(crush > 0.08f && crush < 0.7f, name + ": 56 km/h into a wall bends the front 8-70 cm", crush);
+            check(cabin < 0.3f, name + ": the frame under the seat mostly holds", cabin);
+        } else if (heavy) {
             check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {

@@ -123,6 +123,7 @@ public:
         glm::vec3 handL{0.0f}, handR{0.0f}, footL{0.0f}, footR{0.0f};
         float crouch = 0.2f;
         float standing = 0.0f;
+        float hipTip = 0.0f;  // radians the pelvis rolls forward too (a sport rider leans from the hips, not only the back)
         float upright = 0.0f; // 1 = stood bolt upright on a scooter's deck (the body hardly tips toward the bars)
         float lookYaw = 0.0f; // the head turned toward where the camera looks (radians, relative to the bike)
     };
