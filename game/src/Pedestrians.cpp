@@ -2195,7 +2195,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                             }
                             return false;
                         };
-                        if (endOfItOrCorner(along, across, hl, hw) && !(std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) &&
+                        // (Only when the goal is clear of the car's side: a goal up against it, such as the
+                        // back doors of a parked ambulance or someone lying by a bumper, is walked
+                        // straight to; crossing toward it there turned them to and fro on the spot.)
+                        if (endOfItOrCorner(along, across, hl, hw) && std::abs(gAcross) >= hw &&
+                            !(std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) &&
                             gAlong * (along >= 0.0f ? 1.0f : -1.0f) < hl && !(across * gAcross > 0.0f && std::abs(across) >= hw - 0.3f)) {
                             // Round the end, the goal on the far side: cross the end to that side
                             // (heading straight at the goal from the corner only turned them back

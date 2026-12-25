@@ -333,6 +333,36 @@ int main()
             check(false, "a second car across one end", 0.0);
         if (across)
             sim.cars().remove(across);
+        // A goal right up against the car's end (an ambulance's back doors, someone lying by a
+        // bumper), coming at it from the corner: she walks straight to it. (Crossing the end
+        // toward a goal that close turned paramedics to and fro on the spot on Windows: the
+        // patient never got treated.)
+        Pedestrian* m3 = parked ? sim.pedestrians().spawnResponder(w, Pedestrian::Role::Paramedic, 0,
+                                                                   at + glm::vec3(0.5f * carCatalogue()[0].width + 1.0f, 0.0f,
+                                                                                  0.5f * carCatalogue()[0].length + 0.9f),
+                                                                   0.0f, 0)
+                                : nullptr;
+        if (parked && m3) {
+            const uint32_t id = m3->id;
+            const glm::vec2 goal{parked->current.position.x - 0.35f, parked->current.position.z + 0.5f * carCatalogue()[0].length + 0.3f};
+            bool there = false;
+            const float took = run(sim, 20.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.4f;
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < q->orders.arriveWithin + 0.05f; // as he counts it
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (he ended %.1f m from it at %.1f %.1f)\n", double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)),
+                            double(q->position.x), double(q->position.z));
+            check(there, "a goal by the car's bumper: he walks straight to it", took);
+            sim.pedestrians().remove(id);
+        }
     }
 
     std::printf("A garbage truck works a block:\n");
