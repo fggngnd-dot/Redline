@@ -12,6 +12,8 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <atomic>
+#include <chrono>
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -64,10 +66,13 @@ public:
 //   Moving       x       x       x        x
 //   Ragdoll      x       x       x        -     (a character's own ragdoll replaces it)
 //   Character    x       x       -        -
+//   PeopleOnly: only Character (and the characters' own sweeps, which use Character's filter)
 bool layersCollide(JPH::ObjectLayer a, JPH::ObjectLayer b)
 {
     if (a > b)
         std::swap(a, b);
+    if (b == Layers::PeopleOnly)
+        return a == Layers::Character;
     if (a == Layers::Static)
         return b != Layers::Static;
     if (a == Layers::Moving)
@@ -305,12 +310,23 @@ PhysicsWorld::~PhysicsWorld()
     m_filters.reset();
 }
 
+namespace {
+std::atomic<int> g_steps{0};
+std::atomic<long long> g_stepNanos{0};
+} // namespace
+
+int PhysicsWorld::stepsTaken() { return g_steps.load(); }
+double PhysicsWorld::stepSeconds() { return double(g_stepNanos.load()) * 1e-9; }
+
 void PhysicsWorld::step(float dt)
 {
+    const auto t0 = std::chrono::steady_clock::now();
     // One collision step per 1/60 s keeps fast things from tunnelling.
     const int collisionSteps = std::max(1, int(dt * 60.0f + 0.5f));
     m_system->Update(dt, collisionSteps, m_tempAllocator.get(), m_jobs.get());
     m_impacts->turnScrapes();
+    g_stepNanos += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    ++g_steps;
 }
 
 JPH::BodyID PhysicsWorld::addStatic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
@@ -334,9 +350,10 @@ JPH::BodyID PhysicsWorld::addDynamic(const JPH::Shape* shape, const glm::vec3& p
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
 }
 
-JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
+JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation,
+                                       JPH::ObjectLayer layer)
 {
-    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, layer);
     s.mFriction = 0.8f;
     s.mUserData = 0;
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);

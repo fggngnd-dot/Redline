@@ -60,6 +60,13 @@ the same data; a feature normally lands in both.
   DLAA stays off by default: it draws about 2.25 times the pixels of Quality, roughly 60-70% more
   GPU time (an estimate, about 14 ms to 23 ms a frame up Sentinel Tower on an RTX 5060 Ti). It is
   there to pick in Settings > Graphics > NVIDIA DLSS, and the setting's note says what it costs.
+  The jitter DLSS is told about is the picture's own shift (x right, y down): with glm's
+  right-handed projection the offset added to it moves the picture left and down, so the default
+  sign is `-1,1` (`REDLINE_DLSS_JITTER_SIGN` overrides it; the old `1,-1` gave a dotted, fuzzy
+  picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
+  into a layer of their own at the render size and laid over DLSS's picture
+  (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
+  in front of its tint.
 
 More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
 
