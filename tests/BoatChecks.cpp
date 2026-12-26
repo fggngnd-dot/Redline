@@ -16,6 +16,7 @@
 #include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatPackView.h"
 #include "water/BoatPacks.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
@@ -23,6 +24,7 @@
 #include "water/Waves.h"
 
 #include <redline/Audio.h>
+#include <redline/Mesh.h>
 #include <redline/SoundBank.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -38,6 +40,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace sandbox::water;
@@ -649,6 +652,55 @@ void packChecks()
     }
 }
 
+// The boat models' loader (BoatPackView) never frees a mesh it has handed out for this frame's draw list. On
+// vvslov's PC (12-26) opening the showroom crashed main every time: a pack read a second time while the first was
+// still going onto the card a few meshes a frame put every mesh up again and freed the ones drawn that frame.
+// Here: one mesh onto the "card" a frame (a stand-in uploader), a boat drawn close every frame, and after each
+// update every mesh drawn must still be alive, until the full model is up.
+struct CountingGpu final : redline::GpuMesh {
+    void updateVertices(const redline::Vertex*, size_t) override {}
+};
+struct CountingUploader final : redline::MeshUploader {
+    std::unique_ptr<redline::GpuMesh> upload(const redline::MeshData&, redline::MeshUsage) override
+    {
+        ++made;
+        return std::make_unique<CountingGpu>();
+    }
+    int made = 0;
+};
+
+void packLoaderChecks()
+{
+    std::printf("Boat models' loader: no mesh freed while drawn\n");
+    CountingUploader uploader;
+    redline::setMeshUploader(&uploader);
+    for (int m = 0; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& d = boatCatalogue()[size_t(m)];
+        if (d.pack.empty() || !boatPackInfo(d.pack))
+            continue;
+        int freedWhileDrawn = 0, frames = 0;
+        bool drawn = false;
+        {
+            BoatPackView view;
+            std::vector<redline::MeshInstance> out;
+            const auto start = std::chrono::steady_clock::now();
+            while (!view.fullModelReady(d.pack) && std::chrono::steady_clock::now() - start < std::chrono::seconds(120)) {
+                out.clear();
+                drawn = view.drawStill(out, d, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 10.0f) || drawn;
+                view.update(1.0f / 60.0f, 1.0e-9); // one mesh a frame: the upload spans many frames
+                for (const redline::MeshInstance& i : out)
+                    freedWhileDrawn += (i.mesh && !redline::meshAlive(i.mesh)) || (i.shadowMesh && !redline::meshAlive(i.shadowMesh));
+                ++frames;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            check(drawn && view.fullModelReady(d.pack), d.name + ": its model comes in a mesh a frame (frames)", frames);
+        }
+        check(freedWhileDrawn == 0, d.name + ": no mesh it drew was freed that frame", freedWhileDrawn);
+        break; // one model is enough (each takes a few thousand frames)
+    }
+    redline::setMeshUploader(nullptr);
+}
+
 // Boats B1: walking about on deck, the helmsman getting up, the anchor, running aground.
 void deckChecks()
 {
@@ -1052,6 +1104,13 @@ int main(int argc, char** argv)
         }
         return 0;
     }
+    if (argc > 1 && std::string(argv[1]) == "packs") {
+        // Only vvslov's boat models and their loader (quick, for a machine with the packs).
+        packChecks();
+        packLoaderChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "game") {
         gameChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -1144,6 +1203,7 @@ int main(int argc, char** argv)
     }
 
     packChecks();
+    packLoaderChecks();
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");

@@ -186,6 +186,11 @@ struct AircraftView::Slot {
     std::string slug;
     std::future<Pack> light, near;
     bool lightReady = false, nearReady = false;
+    // Its light or full pack read and waiting to go onto the card, a few meshes a frame. It isn't asked for again
+    // meanwhile: a second read landing after the first upload put every mesh up again over the ones drawn that
+    // frame and freed them (the showroom crash on vvslov's PC, 12-26: "a mesh was drawn after it had been destroyed",
+    // then the Direct3D 12 renderer read the freed mesh).
+    bool uploading(bool forNear) const { return (!pending.empty() || pendingAt > 0) && pendingNear == forNear; }
     // Read and waiting to go onto the card, a few a frame (`pendingNear`: those are the full model's).
     Pack pending;
     size_t pendingAt = 0;
@@ -212,7 +217,8 @@ struct AircraftView::Slot {
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty() && e.first != "collide@0")
-                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+                if (!meshes.count(e.first)) // one already up stays: it may be in this frame's draw list
+                    meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
             e.second = {};
             if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
                 break;
@@ -266,11 +272,11 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
         s->slug = cat[size_t(model)].slug;
     }
     s->lastUsed = m_clock;
-    if (!s->lightReady && !s->light.valid())
+    if (!s->lightReady && !s->light.valid() && !s->uploading(false))
         s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
     if (wantNear) {
         s->nearUsed = m_clock;
-        if (!s->nearReady && !s->near.valid())
+        if (!s->nearReady && !s->near.valid() && !s->uploading(true))
             s->near = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, true); });
     }
     return s.get();
