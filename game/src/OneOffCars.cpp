@@ -216,31 +216,59 @@ static void glassyFarWindows(MeshData& far, const MeshData& glass)
         const glm::ivec3 k = glm::ivec3(glm::floor(p / cell));
         return (uint64_t(uint32_t(k.x + 1048576)) << 42) ^ (uint64_t(uint32_t(k.y + 1048576)) << 21) ^ uint64_t(uint32_t(k.z + 1048576));
     };
-    std::vector<uint64_t> on;
+    // Each cell keeps the near glass's own (smooth) normal there too: the far body's few window triangles fan out
+    // from one corner, and with their own normals the sky's reflection showed as a starburst across the glass.
+    std::vector<std::pair<uint64_t, glm::vec3>> on;
     for (size_t t = 0; t + 2 < glass.indices.size(); t += 3) {
-        const glm::vec3 a = glass.vertices[glass.indices[t]].position, b = glass.vertices[glass.indices[t + 1]].position,
-                        c = glass.vertices[glass.indices[t + 2]].position;
+        const Vertex& va = glass.vertices[glass.indices[t]];
+        const Vertex& vb = glass.vertices[glass.indices[t + 1]];
+        const Vertex& vc = glass.vertices[glass.indices[t + 2]];
+        const glm::vec3 a = va.position, b = vb.position, c = vc.position;
         const int n = std::clamp(int(std::max(glm::length(b - a), glm::length(c - a)) / 0.04f) + 1, 1, 200);
         for (int i = 0; i <= n; ++i)
-            for (int j = 0; i + j <= n; ++j)
-                on.push_back(key(a + (b - a) * (float(i) / float(n)) + (c - a) * (float(j) / float(n))));
+            for (int j = 0; i + j <= n; ++j) {
+                const float u = float(i) / float(n), w = float(j) / float(n);
+                on.push_back({key(a + (b - a) * u + (c - a) * w), va.normal * (1.0f - u - w) + vb.normal * u + vc.normal * w});
+            }
     }
-    std::sort(on.begin(), on.end());
-    on.erase(std::unique(on.begin(), on.end()), on.end());
-    auto nearGlass = [&](const glm::vec3& p) {
+    std::sort(on.begin(), on.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    {
+        // One entry per cell, its normals summed.
+        size_t o = 0;
+        for (size_t i = 0; i < on.size(); ++i) {
+            if (o > 0 && on[o - 1].first == on[i].first)
+                on[o - 1].second += on[i].second;
+            else
+                on[o++] = on[i];
+        }
+        on.resize(o);
+    }
+    auto nearGlass = [&](const glm::vec3& p, glm::vec3& normal) {
         const glm::ivec3 k = glm::ivec3(glm::floor(p / cell));
+        glm::vec3 sum(0.0f);
+        bool found = false;
         for (int x = -1; x <= 1; ++x)
             for (int y = -1; y <= 1; ++y)
-                for (int z = -1; z <= 1; ++z)
-                    if (std::binary_search(on.begin(), on.end(), key((glm::vec3(k + glm::ivec3(x, y, z)) + 0.5f) * cell)))
-                        return true;
-        return false;
+                for (int z = -1; z <= 1; ++z) {
+                    const uint64_t want = key((glm::vec3(k + glm::ivec3(x, y, z)) + 0.5f) * cell);
+                    const auto it = std::lower_bound(on.begin(), on.end(), want, [](const auto& e, uint64_t v) { return e.first < v; });
+                    if (it != on.end() && it->first == want) {
+                        sum += it->second;
+                        found = true;
+                    }
+                }
+        if (found && glm::dot(sum, sum) > 1e-12f)
+            normal = glm::normalize(sum);
+        return found;
     };
-    for (Vertex& v : far.vertices)
-        if (v.material == float(Material::Plain) && std::max({v.color.r, v.color.g, v.color.b}) < 13.0f / 255.0f && nearGlass(v.position)) {
+    for (Vertex& v : far.vertices) {
+        glm::vec3 normal = v.normal;
+        if (v.material == float(Material::Plain) && std::max({v.color.r, v.color.g, v.color.b}) < 13.0f / 255.0f && nearGlass(v.position, normal)) {
             v.material = float(Material::CarGlass);
             v.uv = glm::vec2(0.0f);
+            v.normal = normal;
         }
+    }
 }
 
 static void clearSolidGlass(CarModelData& m)
