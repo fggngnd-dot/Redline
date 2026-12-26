@@ -505,7 +505,7 @@ CARS = {
     "Corliss Rampart 454": ("1970 big-block hardtop (follows the Chevelle SS 454): 7.4 V8, four-speed", 0.05, 30, R(
         "street", "rear", 1731, 0.52, 0.1, 1.4, 1.5, 0.4, 16000, 0.45, 0.92, 0.92, 2800, 678, 700, 6200, -2.26, 3.7, 5800, 2000, 0.35, 0.47, 2.1, "2.20 1.64 1.28 1.00", extra_droop=-0.04)),
     "Armorique Maree": ("1970 hydraulic saloon (follows the DS 21 ie Pallas): 2.2 four, five-speed, self-levelling gas springs", 0.05, 30, R(
-        "street", "front", 1340, 0.55, 0.15, 0.9, 0.95, 0.35, 10000, 0.4, 0.9, 0.9, 2600, 183, 700, 5600, -3.35, 4.38, 5200, 2000, 0.4, 0.37, 2.1, "3.33 1.92 1.33 0.98 0.81", extra_droop=-0.04)),
+        "street", "front", 1340, 0.55, 0.15, 1.2, 1.25, 0.35, 10000, 0.4, 0.9, 0.9, 2600, 183, 700, 5600, -3.35, 4.38, 5200, 2000, 0.4, 0.37, 2.1, "3.33 1.92 1.33 0.98 0.81", extra_droop=-0.04)),
     "Montresca Pulce": ("1963 rear-engined city car (follows the Fiat 500 D): 479 cc air-cooled twin, four-speed", 0.05, 30, R(
         "street", "rear", 470, 0.45, -0.15, 1.4, 1.5, 0.35, 5000, 0.5, 0.85, 0.86, 1000, 42, 800, 4800, -5.12, 5.12, 4200, 2000, 0.4, 0.38, 1.5, "3.69 2.06 1.30 0.88", extra_droop=-0.04)),
     "Montresca Volpe 1600 Leggera": ("1966 lightweight alloy coupe (follows the Giulia Sprint GTA): 1.6 twin-cam twin-plug four, five-speed", 0.05, 30, R(
