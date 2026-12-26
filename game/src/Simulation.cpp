@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "vehicles/CarFences.h"
 
 #include "CarPacks.h"
 #include "PeriodTraffic.h"
@@ -390,6 +391,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
             redline::log::warn("Handling file " + path + ":\n" + report);
     }
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
+    m_carFences = std::make_unique<CarFences>(*m_physics);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
@@ -542,6 +544,7 @@ Simulation::~Simulation()
     m_wildlife.reset();
     m_peds.reset();
     m_traffic.reset();
+    m_carFences.reset();
     m_cars.reset();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
@@ -2207,6 +2210,7 @@ void Simulation::step(const SimInput& rawInput)
         m_player->climbFrame = glm::translate(glm::mat4(1.0f), c->current.position) * glm::mat4_cast(c->current.rotation);
         m_player->climbFrameVelocity = c->velocity;
     }
+    { RL_SIM_SCOPE("sim: car fences"); m_carFences->step(m_cars->cars(), m_carModels, m_player->feet(), m_playerCar, kStep); }
     { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
     {
         RL_SIM_SCOPE("sim: combat");

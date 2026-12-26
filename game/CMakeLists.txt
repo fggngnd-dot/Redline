@@ -376,6 +376,7 @@ add_library(RedlineGame STATIC
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
+    src/vehicles/CarFences.cpp
     src/vehicles/VehicleControls.h
     src/vehicles/VehicleAudio.cpp
     src/vehicles/VehicleAudio.h

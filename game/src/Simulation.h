@@ -63,6 +63,7 @@
 #include <vector>
 
 namespace sandbox {
+class CarFences;
 
 namespace memory {
 class MemoryStore;
@@ -208,6 +209,7 @@ public:
     bool reloadHandling(const std::string& path, std::string* report = nullptr);
     CarSystem& cars() { return *m_cars; }
     const CarSystem& cars() const { return *m_cars; }
+    const CarFences& carFences() const { return *m_carFences; } // walkers' shapes round the drawn bodywork
     const Car* playerCar() const { return m_playerCar; }
     // The car the player last got out of (still where they left it), or nullptr.
     const Car* lastCar() const;
@@ -979,6 +981,7 @@ private:
     std::unique_ptr<Player> m_player;
     std::vector<CarModelData> m_carModels;
     std::unique_ptr<CarSystem> m_cars;
+    std::unique_ptr<CarFences> m_carFences; // walkers stop at the drawn bodywork (vehicles/CarFences.h)
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
     Occupants m_occupants;

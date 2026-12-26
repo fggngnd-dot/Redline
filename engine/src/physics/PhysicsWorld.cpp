@@ -64,10 +64,13 @@ public:
 //   Moving       x       x       x        x
 //   Ragdoll      x       x       x        -     (a character's own ragdoll replaces it)
 //   Character    x       x       -        -
+//   PeopleOnly: only Character (and the characters' own sweeps, which use Character's filter)
 bool layersCollide(JPH::ObjectLayer a, JPH::ObjectLayer b)
 {
     if (a > b)
         std::swap(a, b);
+    if (b == Layers::PeopleOnly)
+        return a == Layers::Character;
     if (a == Layers::Static)
         return b != Layers::Static;
     if (a == Layers::Moving)
@@ -334,9 +337,10 @@ JPH::BodyID PhysicsWorld::addDynamic(const JPH::Shape* shape, const glm::vec3& p
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
 }
 
-JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
+JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation,
+                                       JPH::ObjectLayer layer)
 {
-    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, layer);
     s.mFriction = 0.8f;
     s.mUserData = 0;
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
