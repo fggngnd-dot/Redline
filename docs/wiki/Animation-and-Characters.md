@@ -47,7 +47,11 @@
   hair looks the same), and without the brow and stubble hairs the shaders already hide that far off.
   Only it is skinned, moved and painted on the CPU. The full body comes back once his head is over
   400 pixels a metre on screen (cutscenes, close-ups, the selfie camera, first person, the play
-  camera on a big screen). `REDLINE_TEO_BODY=full` or `light` pins one, for comparisons. It is sculpted from
+  camera on a big screen). `REDLINE_TEO_BODY=full` or `light` pins one, for comparisons. His
+  CPU work (skinning, clothes, face, eyes, rain/dirt/blood, skin detail, packing the vertices) runs
+  as one job on a task thread (`game/src/CpuBody.h`) while the main thread builds the rest of the
+  frame; the main thread only hands the packed vertices to the graphics card before drawing. The
+  same job is meant for street people close enough to need it. It is sculpted from
   nothing in Python (`tools/characters/sculpt/`), with no base model: head, body, skin maps, hair grown
   strand by strand, and garments. When a pose bunches his jacket up, folds rise across the cloth there
   and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His combed hair keeps its shape in a breeze; from about 5 m/s the wind gets under it and lifts it. His teeth and tongue carry how

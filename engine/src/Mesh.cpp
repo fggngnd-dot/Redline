@@ -168,6 +168,13 @@ void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bou
     m_bounds = bounds;
 }
 
+void Mesh::updatePackedVertices(const std::vector<GpuVertex>& vertices, const Bounds& bounds)
+{
+    if (m_gpu && vertices.size() == m_vertexCount)
+        m_gpu->updatePacked(vertices.data(), vertices.size());
+    m_bounds = bounds;
+}
+
 void Mesh::trackMotion()
 {
     m_tracksMotion = true;

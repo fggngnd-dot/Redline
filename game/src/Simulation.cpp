@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "vehicles/CarFences.h"
+#include "weather/SnowCover.h"
 
 #include "CarPacks.h"
 #include "PeriodTraffic.h"
@@ -4039,8 +4040,8 @@ weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p, bool roofChec
             t.packed = true;
         }
         break;
-    case 1: // pavements: trodden, part shovelled
-        if (g.snowDepth > 0.01f) {
+    case 1: // pavements: trodden, part shovelled (no print on the bare strip the shaders draw there)
+        if (g.snowDepth > 0.01f && (p.y > 30.0f || weather::pavementSnowShown({p.x, p.z}, g.snowDepth) > 0.5f)) {
             t.snow = true;
             t.depth = g.snowDepth * 0.35f;
         }
