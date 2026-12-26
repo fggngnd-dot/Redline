@@ -684,14 +684,13 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 const glm::vec3 by = glm::mix(1.0f - ease, ease, corner);
                 own += by.x * by.y * by.z * glm::fract(std::sin(glm::dot(cell + corner, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.55f);
             }
-            const float strand = glm::fract(float(k) * 0.61803f);
             const size_t first = to.bindPose.vertices.size();
             addRibbon(to.bindPose, p, int(h.points), h.colour[k], width);
             for (size_t v = first; v < to.bindPose.vertices.size(); ++v) {
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = std::min(1.0f, mobility * (0.75f + 0.35f * own + 0.15f * strand)) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = std::min(1.0f, mobility * (0.75f + 0.35f * own)) /* (no share of its own per strand: neighbours swung apart, crossed and read as frizz) */ * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
