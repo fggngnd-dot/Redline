@@ -252,7 +252,7 @@ void BoatPackView::put(std::vector<redline::MeshInstance>& out, Slot& s, const B
         return xf[i];
     };
     // The pack frame in the hull frame (BoatPacks.h): the model's keel on the hull's, centred along its length.
-    const Xf toHull{{1, 0, 0, 0}, info.packToHull()};
+    const Xf toHull{{1, 0, 0, 0}, info.packToHull(d.keel)};
     auto place = [&](const redline::Mesh* m, const Xf& x, bool glass, const redline::Mesh* shadow) {
         if (!m)
             return;

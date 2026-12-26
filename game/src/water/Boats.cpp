@@ -496,6 +496,226 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.stripeColour = {0.55f, 0.56f, 0.6f};
             d.bottomColour = {0.06f, 0.06f, 0.07f};
         }
+        {
+            // Kessick Breezeway 19 (vvslov's boats 02, 12-26): a 1988 bowrider, a 220 hp sterndrive, bow lounges and a walk-
+            // through screen. Numbers after the Sea Ray SPX 190 its sheet follows (5.97 m, 2.54 m beam, 1,600 kg dry, 200-250
+            // hp).
+            BoatDesign& d = v[size_t(BoatModel::Breezeway19)];
+            d.name = "Breezeway 19";
+            d.maker = "Kessick";
+            d.style = "bowrider";
+            d.pack = "kessick-breezeway-19";
+            d.hull = hullOf(6.288f, 2.352f, 1.976f, 19.0f, 45.0f, 1.15f, 0.25f, 0.65f, 0.42f, 0.5f, 0.94f);
+            d.mass = 1950.0f;
+            d.centreOfMass = {0.0f, 0.55f, -0.6f};
+            d.power = 164000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 6200.0f;
+            d.propeller = {0.0f, -0.23f, -3.371f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.089f;
+            d.appendageDrag = 0.012f;
+            d.windageFront = 1.806f, d.windageSide = 4.139f, d.windageHeight = 0.548f, d.windageForward = 0.314f;
+            d.helmSeat = {-0.55f, 0.915f, -0.106f};
+            d.deckY = 0.415f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 19.0f;
+        }
+        {
+            // Halcyon Cormorant 23 (vvslov's boats 02, 12-26): a 1999 cuddy with a V-berth, galley and head under the
+            // foredeck, a 250 hp sterndrive. Numbers after the Stingray 225CR its sheet follows (6.98 m, 2.54 m beam, 1,605
+            // kg, 20 degree bottom).
+            BoatDesign& d = v[size_t(BoatModel::Cormorant23)];
+            d.name = "Cormorant 23";
+            d.maker = "Halcyon";
+            d.style = "cuddy cabin";
+            d.pack = "halcyon-cormorant-23";
+            d.hull = hullOf(7.66f, 2.564f, 2.154f, 20.0f, 48.0f, 1.35f, 0.3f, 0.7f, 0.42f, 0.5f, 0.94f);
+            d.mass = 2150.0f;
+            d.centreOfMass = {0.0f, 0.6f, -0.7f};
+            d.power = 186000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 7200.0f;
+            d.propeller = {0.0f, -0.209f, -3.968f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.118f;
+            d.appendageDrag = 0.016f;
+            d.windageFront = 2.689f, d.windageSide = 6.885f, d.windageHeight = 0.749f, d.windageForward = 0.383f;
+            d.helmSeat = {-0.52f, 1.06f, -1.08f};
+            d.deckY = 0.51f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 20.0f;
+        }
+        {
+            // Halcyon Tideway 21 (vvslov's boats 01, 12-26): a 2024 bowrider for ten, a 250 hp sterndrive, ski tower and sun
+            // bed. Numbers after the Sea Ray SPX 210 its sheet follows (6.6 m, 2.59 m beam, 1,685 kg without the engine, 19
+            // degree bottom, about 65 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Tideway21)];
+            d.name = "Tideway 21";
+            d.maker = "Halcyon";
+            d.style = "bowrider";
+            d.pack = "halcyon-tideway-21";
+            d.hull = hullOf(6.656f, 2.592f, 2.177f, 19.0f, 46.0f, 1.15f, 0.25f, 0.65f, 0.42f, 0.5f, 0.94f);
+            d.mass = 2250.0f;
+            d.centreOfMass = {0.0f, 0.55f, -0.6f};
+            d.power = 186000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 7200.0f;
+            d.propeller = {0.0f, -0.221f, -3.413f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.104f;
+            d.appendageDrag = 0.014f;
+            d.windageFront = 2.063f, d.windageSide = 4.541f, d.windageHeight = 0.569f, d.windageForward = 0.333f;
+            d.helmSeat = {-0.6f, 0.949f, -0.308f};
+            d.deckY = 0.449f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 18.0f;
+        }
+        {
+            // Marisol Ondina 23 (vvslov's boats 01, 12-26): a varnished mahogany lake runabout, a V8 inboard under the engine
+            // hatch amidships. Numbers after the Boesch 710 Costa Brava de Luxe its sheet follows (7.1 m, 2.4 m beam, 65 cm
+            // draft, 1,750 kg, 74 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Ondina23)];
+            d.name = "Ondina 23";
+            d.maker = "Marisol";
+            d.style = "mahogany lake runabout";
+            d.pack = "marisol-ondina-23";
+            d.keel = 0.22f; // the inboard's skeg and shaft strut under the bottom
+            d.hull = hullOf(7.628f, 2.396f, 1.965f, 18.0f, 44.0f, 1.05f, 0.15f, 0.45f, 0.42f, 0.5f, 0.9f);
+            d.mass = 2050.0f;
+            d.centreOfMass = {0.0f, 0.4f, -0.4f};
+            d.power = 261000.0f;
+            d.propEfficiency = 0.66f;
+            d.staticThrust = 8000.0f;
+            d.propeller = {0.0f, 0.072f, -2.724f};
+            d.inboard = true;
+            d.rudder = {0.0f, 0.122f, -3.224f};
+            d.propDisc = 0.115f;
+            d.maxSteer = 0.55f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.11f;
+            d.appendageDrag = 0.015f;
+            d.windageFront = 1.897f, d.windageSide = 5.176f, d.windageHeight = 0.566f, d.windageForward = 0.381f;
+            d.helmSeat = {-0.44f, 0.682f, 0.736f};
+            d.deckY = 0.322f;
+            d.maxRpm = 4800.0f;
+            d.topSpeed = 18.5f;
+        }
+        {
+            // Marisol Lanzon 25 (vvslov's boats 02, 12-26): a narrow open fishing launch with a high bow and a 90 hp tiller
+            // outboard, a line hauler on the rail. Numbers after the Panga Marine W-25 its sheet follows (7.6 m, 1.84 m beam,
+            // 450 kg dry, 60-115 hp).
+            BoatDesign& d = v[size_t(BoatModel::Lanzon25)];
+            d.name = "Lanzon 25";
+            d.maker = "Marisol";
+            d.style = "fishing launch";
+            d.pack = "marisol-lanzon-25";
+            d.hull = hullOf(7.772f, 1.85f, 1.443f, 16.0f, 46.0f, 1.0f, 0.35f, 0.9f, 0.4f, 0.4f, 0.8f);
+            d.mass = 850.0f;
+            d.centreOfMass = {0.0f, 0.35f, -0.8f};
+            d.power = 67000.0f;
+            d.propEfficiency = 0.64f;
+            d.staticThrust = 4300.0f;
+            d.propeller = {0.0f, 0.1f, -3.486f};
+            d.maxSteer = 0.49f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.086f;
+            d.appendageDrag = 0.012f;
+            d.windageFront = 3.885f, d.windageSide = 13.99f, d.windageHeight = 1.5f, d.windageForward = 0.389f;
+            d.helmSeat = {0.0f, 0.83f, -2.513f};
+            d.deckY = 0.36f;
+            d.maxRpm = 5500.0f;
+            d.topSpeed = 11.5f; // a loaded panga on 90 hp: about 25 mph
+        }
+        {
+            // Marisol Libeccio Limousine 33 (vvslov's boats 02, 12-26): a superyacht's limousine tender, a closed saloon for
+            // twelve aft of the helm, two diesels on water jets. Numbers after the Compass 10 m limousine tender its sheet
+            // follows (10 m, 3 m beam, 55 cm draft, 5,200 kg dry, two 256 hp, 30 knots).
+            BoatDesign& d = v[size_t(BoatModel::Libeccio33)];
+            d.name = "Libeccio Limousine 33";
+            d.maker = "Marisol";
+            d.style = "limousine tender";
+            d.pack = "marisol-libeccio-limousine-33";
+            d.hull = hullOf(10.765f, 3.02f, 2.597f, 18.0f, 44.0f, 1.55f, 0.3f, 0.7f, 0.5f, 0.5f, 0.95f);
+            d.mass = 6100.0f;
+            d.centreOfMass = {0.0f, 0.8f, -0.6f};
+            d.power = 382000.0f;
+            d.propEfficiency = 0.55f;
+            d.staticThrust = 16000.0f;
+            d.propeller = {0.0f, 0.1f, -4.982f};
+            d.maxSteer = 0.45f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.195f;
+            d.appendageDrag = 0.026f;
+            d.windageFront = 4.583f, d.windageSide = 14.003f, d.windageHeight = 1.084f, d.windageForward = 0.538f;
+            d.helmSeat = {-0.44f, 1.14f, 1.369f};
+            d.deckY = 0.58f;
+            d.maxRpm = 4000.0f;
+            d.topSpeed = 15.5f;
+        }
+        {
+            // Marisol Solenne 40 (vvslov's any-kind set, 12-26): an ocean cruising sloop, navy hull, teak decks, two cabins, a
+            // 55 hp diesel on a shaft. Under power only for now (sailing is a later milestone). Numbers after the Hallberg-
+            // Rassy 40 its sheet follows (12.4 m, 3.82 m beam, 1.99 m draught, 10 t with a 4.1 t lead keel). The fin keel
+            // hangs 1.3 m under the canoe body: the physics floats the body and the keel's lead sits in its centre of mass.
+            BoatDesign& d = v[size_t(BoatModel::Solenne40)];
+            d.name = "Solenne 40";
+            d.maker = "Marisol";
+            d.style = "sailing yacht";
+            d.pack = "marisol-solenne-40";
+            d.hull = hullOf(12.629f, 3.882f, 2.795f, 24.0f, 40.0f, 1.6f, 0.3f, 0.7f, 0.3f, 0.6f, 0.72f);
+            d.keel = 1.28f;
+            d.mass = 10200.0f;
+            d.centreOfMass = {0.0f, 0.1f, -0.2f};
+            d.power = 41000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 4200.0f;
+            d.propeller = {0.0f, -0.45f, -4.6f};
+            d.inboard = true;
+            d.rudder = {0.0f, -1.13f, -6.414f};
+            d.propDisc = 0.301f;
+            d.maxSteer = 0.6f;
+            d.lockAtSpeed = 1.0f;
+            d.finArea = 1.094f;
+            d.appendageDrag = 0.189f;
+            d.windageFront = 8.152f, d.windageSide = 22.732f, d.windageHeight = 1.5f, d.windageForward = 0.631f;
+            d.helmSeat = {0.0f, 1.575f, -5.059f};
+            d.deckY = 1.125f;
+            d.maxRpm = 3000.0f;
+            d.topSpeed = 3.5f; // about 7 knots under power, under her hull speed
+        }
+        {
+            // Marisol Fulgore 118 (vvslov's boats 01, 12-26): a 37 m wave-piercing motor yacht, three gas turbines on water
+            // jets, a glass deck saloon, a tender garage. Numbers after the 118 WallyPower its sheet follows (36 m, 95 t, 22
+            // degree bottom, about 110 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Fulgore118)];
+            d.name = "Fulgore 118";
+            d.maker = "Marisol";
+            d.style = "gas turbine motor yacht";
+            d.pack = "marisol-fulgore-118";
+            d.hull = hullOf(36.866f, 7.442f, 6.4f, 22.0f, 50.0f, 3.4f, 0.5f, 1.2f, 0.5f, 0.5f, 0.95f);
+            d.mass = 100000.0f;
+            d.centreOfMass = {0.0f, 2.0f, -1.5f};
+            d.power = 12500000.0f;
+            d.propEfficiency = 0.62f;
+            d.staticThrust = 500000.0f;
+            d.propeller = {0.0f, 0.1f, -18.033f};
+            d.inboard = true;
+            d.rudder = {0.0f, 0.15f, -18.533f};
+            d.propDisc = 1.108f;
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.6f;
+            d.finArea = 1.646f;
+            d.appendageDrag = 0.219f;
+            d.windageFront = 35.08f, d.windageSide = 148.953f, d.windageHeight = 3.367f, d.windageForward = 1.843f;
+            d.helmSeat = {-0.62f, 3.825f, 3.516f};
+            d.deckY = 3.205f;
+            d.maxRpm = 13000.0f;
+            d.topSpeed = 30.0f;
+        }
         // What each is built of and what keeps it up once holed (water milestone 4). US rules have
         // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
         // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
@@ -520,6 +740,14 @@ const std::vector<BoatDesign>& boatCatalogue()
         damage(BoatModel::WaterTaxi, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
         damage(BoatModel::OreDog, HullMaterial::Steel, 0.0f, false, 0.025f);
         damage(BoatModel::Brannigan, HullMaterial::Steel, 0.0f, false, 0.05f);
+        damage(BoatModel::Breezeway19, HullMaterial::Fibreglass, 1.4f, false, 0.0012f);
+        damage(BoatModel::Cormorant23, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Tideway21, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Ondina23, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Lanzon25, HullMaterial::Fibreglass, 0.5f, false, 0.0012f);
+        damage(BoatModel::Libeccio33, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
+        damage(BoatModel::Solenne40, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Fulgore118, HullMaterial::Aluminium, 0.0f, false, 0.05f);
         return v;
     }();
     return list;
@@ -584,8 +812,10 @@ const std::vector<BoatGrip>& BoatSystem::grips(int model)
 
 void BoatSystem::clear()
 {
-    for (auto& b : m_boats)
+    for (auto& b : m_boats) {
+        dropWalk(*b);
         m_physics.removeAndDestroy(b->body);
+    }
     m_boats.clear();
 }
 
@@ -607,6 +837,11 @@ Boat* BoatSystem::spawn(int model, const glm::vec3& position, float yaw)
     s.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
     s.mMassPropertiesOverride = m_mass[size_t(model)];
     s.mUserData = uint64_t(d.mass * 1000.0f);
+    if (!m_groups) {
+        m_groups = new JPH::GroupFilterTable(2);
+        m_groups->DisableCollision(0, 1);
+    }
+    s.mCollisionGroup = JPH::CollisionGroup(m_groups, JPH::CollisionGroup::GroupID(b->id), 0);
     b->body = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
     b->previous = b->current = {position, rot};
     b->home = position;
@@ -677,6 +912,7 @@ void BoatSystem::remove(Boat* boat)
 {
     for (size_t i = 0; i < m_boats.size(); ++i)
         if (m_boats[i].get() == boat) {
+            dropWalk(*boat);
             m_physics.removeAndDestroy(boat->body);
             m_boats.erase(m_boats.begin() + long(i));
             return;
@@ -1253,6 +1489,7 @@ void BoatSystem::afterPhysics(float dt)
         b.angularVelocity = toGlm(bi.GetAngularVelocity(b.body));
         const float kick = b.last.slam / (design(b).mass * 9.81f);
         b.slamShake = std::max(b.slamShake * std::exp(-dt * 6.0f), kick);
+        placeWalk(b);
     }
 }
 
@@ -1646,7 +1883,7 @@ Boat* BoatSystem::nearest(const glm::vec3& point, float reach)
 Boat* BoatSystem::find(JPH::BodyID body)
 {
     for (auto& b : m_boats)
-        if (b->body == body)
+        if (b->body == body || (!b->walk.IsInvalid() && b->walk == body))
             return b.get();
     return nullptr;
 }

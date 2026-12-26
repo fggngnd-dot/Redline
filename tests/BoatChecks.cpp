@@ -27,6 +27,9 @@
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/PhysicsWorld.h>
 
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <glm/glm.hpp>
@@ -38,6 +41,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace sandbox::water;
@@ -600,6 +604,38 @@ void audioChecks()
 // vvslov's handed-over boats (BoatPacks.h): each model's pack sits where the physics floats the boat. The hull the
 // water sees is sized from the model (length, beam, draft), the deck the player walks on is at the model's floor,
 // and the helm seat is the model's. Packs live in private storage: without them the boat is drawn from code.
+// Every boat floats on its own weight, sits level, and makes its top speed (from: only the boats from that model on).
+void rosterChecks(int from = 0)
+{
+    std::printf("The roster: every boat floats, stands up and makes its speed\n");
+    for (int m = from; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& r = boatCatalogue()[size_t(m)];
+        Pond p;
+        Boat* b = p.boats.spawn(m, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(r.mass > 20000.0f ? 45.0f : 20.0f, b);
+        const float share = b->last.displaced * kWaterDensity / r.mass;
+        const float heelRest = std::abs(p.boats.heel(*b)), trimRest = p.boats.trim(*b);
+        const float deck = b->current.position.y + boatHull(m).sheerAft - (-1.0f);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        const float runFor = r.mass > 20000.0f ? 120.0f : 50.0f;
+        float worstHeel = 0.0f;
+        for (int i = 0; i < int(runFor * 60.0f); ++i) {
+            p.run(kDt, b);
+            if (i > 600)
+                worstHeel = std::max(worstHeel, std::abs(p.boats.heel(*b)));
+        }
+        const float top = p.boats.speed(*b);
+        std::printf("    %-30s %7.0f kg  rest trim %5.1f heel %4.1f freeboard %4.2f m | top %5.1f m/s (%3.0f mph, aim %3.0f) trim %4.1f heel %4.1f\n",
+                    r.name.c_str(), r.mass, trimRest, heelRest, deck, top, top * 2.237f, r.topSpeed * 2.237f, p.boats.trim(*b), worstHeel);
+        check(std::abs(share - 1.0f) < 0.04f, r.name + ": floats on its own weight", share);
+        check(heelRest < 3.0f && std::abs(trimRest) < 5.0f, r.name + ": sits upright and level at rest", heelRest + std::abs(trimRest));
+        check(deck > 0.15f, r.name + ": gunwale above the water at the transom, m", deck);
+        check(top > 0.8f * r.topSpeed && top < 1.25f * r.topSpeed, r.name + ": top speed against its aim (share)", top / r.topSpeed);
+        check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
+    }
+}
+
 void packChecks()
 {
     std::printf("vvslov's boat models\n");
@@ -616,15 +652,16 @@ void packChecks()
         }
         const glm::vec3 size = info->hullHi - info->hullLo;
         const float wl = boatRestWaterline(m);
-        const glm::vec3 seat = info->point("seat_driver") ? *info->point("seat_driver") + info->packToHull() : glm::vec3(0.0f);
-        const glm::vec3 helmFeet = info->point("helm") ? *info->point("helm") + info->packToHull() : glm::vec3(0.0f);
+        const glm::vec3 seat = info->point("seat_driver") ? *info->point("seat_driver") + info->packToHull(d.keel) : glm::vec3(0.0f);
+        const bool hasHelm = info->point("helm") != nullptr; // (a yacht steered from a wheel aft may give only the seat)
+        const glm::vec3 helmFeet = hasHelm ? *info->point("helm") + info->packToHull(d.keel) : glm::vec3(0.0f, d.deckY, 0.0f);
         std::printf("    %-16s model %.2f x %.2f m, draft %.2f | physics %.2f x %.2f m, floats at %.2f | seat %.2f %.2f %.2f, helm floor %.2f\n",
-                    d.name.c_str(), size.z, size.x, info->draft(), d.hull.length, overallBeam(d.hull), wl, seat.x, seat.y, seat.z,
+                    d.name.c_str(), size.z, size.x, info->draft(d.keel), d.hull.length, overallBeam(d.hull), wl, seat.x, seat.y, seat.z,
                     helmFeet.y);
         check(std::abs(size.z - d.hull.length) < 0.1f, d.name + ": hull length against the model's, m", size.z - d.hull.length);
         check(std::abs(size.x - overallBeam(d.hull)) < 0.25f, d.name + ": beam against the model's, m", size.x - overallBeam(d.hull));
         // The water line painted on the model is the one the physics floats it at (to within a hand's breadth).
-        check(std::abs(wl - info->draft()) < 0.12f, d.name + ": floats at the model's waterline, m off", wl - info->draft());
+        check(std::abs(wl - info->draft(d.keel)) < 0.12f, d.name + ": floats at the model's waterline, m off", wl - info->draft(d.keel));
         check(glm::length(seat - d.helmSeat) < 0.08f, d.name + ": the helm seat is the model's, m off", glm::length(seat - d.helmSeat));
         check(std::abs(helmFeet.y - d.deckY) < 0.08f, d.name + ": the deck at the helm is the model's floor, m off", helmFeet.y - d.deckY);
         const auto light = readBoatPack(d.pack, false);
@@ -650,6 +687,91 @@ void packChecks()
 }
 
 // Boats B1: walking about on deck, the helmsman getting up, the anchor, running aground.
+// Walking inside the boats drawn from vvslov's models (BoatWalk.cpp): in every cabin, saloon and deck the model
+// has a point for, there is a floor under Teo's feet, and standing there he rides along while she runs.
+void walkChecks(int from = 0)
+{
+    using redline::physics::CharacterController;
+    using redline::physics::CharacterSettings;
+    std::printf("Walking inside the models\n");
+    const char* rooms[] = {"helm", "cabin", "berth", "saloon", "salon", "fore_cabin", "aft_cabin", "aft_deck", "platform", "hauler", "cockpit_L"};
+    for (int m = from; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& d = boatCatalogue()[size_t(m)];
+        const BoatPackInfo* info = d.pack.empty() ? nullptr : boatPackInfo(d.pack);
+        if (!info)
+            continue;
+        for (const char* room : rooms) {
+            const glm::vec3* at = info->point(room);
+            if (!at)
+                continue;
+            Pond p;
+            p.bed = -30.0f;
+            Boat* b = p.boats.spawn(m, {0.0f, -boatRestWaterline(m), 0.0f}, 0.0f);
+            p.run(3.0f, b);
+            for (int t = 0; t < 600 && b->walk.IsInvalid(); ++t) {
+                p.boats.prepareWalks(b->current.position);
+                if (b->walk.IsInvalid())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            check(!b->walk.IsInvalid(), d.name + ": its inside is there to walk in", b->walk.IsInvalid() ? 0 : 1);
+            if (b->walk.IsInvalid())
+                break;
+            // The floor under the point (the model's points sit at the feet or on the seat or bunk).
+            const glm::vec3 local = *at + info->packToHull(d.keel);
+            // (From knee height: a helm point has the wheel and the dash just above it.)
+            const glm::vec3 top = b->current.position + b->current.rotation * (local + glm::vec3(0.0f, 0.45f, 0.0f));
+            const glm::vec3 down = b->current.rotation * glm::vec3(0.0f, -2.2f, 0.0f);
+            const JPH::TransformedShape ts = p.physics.bodies().GetTransformedShape(b->walk);
+            JPH::RayCastSettings rs;
+            rs.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+            JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> hit;
+            ts.CastRay(JPH::RRayCast{redline::physics::toJolt(top), redline::physics::toJolt(down)}, rs, hit);
+            const float drop = hit.HadHit() ? hit.mHit.mFraction * 2.2f - 0.45f : 99.0f;
+            check(hit.HadHit() && drop < 1.0f, d.name + ", " + room + ": a floor under the feet, m below the point", drop);
+            if (!hit.HadHit())
+                continue;
+            const glm::vec3 feet = top + glm::normalize(down) * (hit.mHit.mFraction * 2.2f) + glm::vec3(0.0f, 0.05f, 0.0f);
+            // Room to stand? (A cuddy's cabin and a V-berth have sitting headroom: he sits or lies there.)
+            const glm::vec3 up = b->current.rotation * glm::vec3(0.0f, 1.9f, 0.0f);
+            JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> roof;
+            ts.CastRay(JPH::RRayCast{redline::physics::toJolt(feet + up * 0.05f), redline::physics::toJolt(up)}, rs, roof);
+            const float headroom = roof.HadHit() ? (0.05f + roof.mHit.mFraction) * 1.9f : 9.0f;
+            if (headroom < 1.85f) {
+                std::printf("    %s, %s: %.2f m of headroom, sitting room only\n", d.name.c_str(), room, headroom);
+                continue;
+            }
+            CharacterSettings cs;
+            CharacterController walker(p.physics, cs, feet);
+            walker.setIgnored({b->body});
+            if (!walker.innerBody().IsInvalid()) // (his rigid copy clear of her hull, as in the game)
+                p.physics.bodies().SetCollisionGroup(walker.innerBody(), p.boats.riderGroup(*b));
+            const glm::vec3 startLocal = glm::inverse(b->current.rotation) * (walker.position() - b->current.position);
+            p.boats.take(*b);
+            b->controls.throttle = 0.5f;
+            b->controls.steer = 0.2f;
+            float worst = 0.0f;
+            bool fell = false;
+            for (int i = 0; i < int(8.0f / kDt); ++i) {
+                const glm::vec3 g = walker.groundVelocity();
+                glm::vec3 v = walker.onGround() ? g : walker.velocity();
+                v.y += -9.81f * kDt;
+                walker.update(kDt, v);
+                p.water.step(kDt, p.wind, 0.0f, b->current.position);
+                p.boats.beforePhysics(p.water, p.wind, kDt);
+                p.physics.step(kDt);
+                p.boats.afterPhysics(kDt);
+                const glm::vec3 l = glm::inverse(b->current.rotation) * (walker.position() - b->current.position);
+                worst = std::max(worst, glm::length(glm::vec2(l.x - startLocal.x, l.z - startLocal.z)));
+                fell = fell || l.y < startLocal.y - 0.5f;
+                if (std::getenv("WALK_DEBUG") && i % 60 == 0)
+                    std::printf("      t %.0f heel %.1f trim %.1f speed %.1f slip %.2f %.2f %.2f ground %d\n", float(i) * kDt, p.boats.heel(*b), p.boats.trim(*b),
+                                p.boats.speed(*b), l.x - startLocal.x, l.y - startLocal.y, l.z - startLocal.z, walker.onGround() ? 1 : 0);
+            }
+            check(!fell && worst < 1.0f, d.name + ", " + room + ": standing there he rides along under way (worst slip, m)", fell ? 99.0f : worst);
+        }
+    }
+}
+
 void deckChecks()
 {
     using redline::physics::CharacterController;
@@ -1062,6 +1184,19 @@ int main(int argc, char** argv)
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }
+    if (argc > 1 && std::string(argv[1]) == "pack") {
+        // The handed-over models against the physics, and the roster from model N on (RedlineBoatChecks pack [N]).
+        packChecks();
+        rosterChecks(argc > 2 ? std::atoi(argv[2]) : 0);
+        walkChecks(argc > 2 ? std::atoi(argv[2]) : 0);
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
+    if (argc > 1 && std::string(argv[1]) == "walk") {
+        walkChecks(argc > 2 ? std::atoi(argv[2]) : 0);
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "deck") {
         deckChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -1144,6 +1279,7 @@ int main(int argc, char** argv)
     }
 
     packChecks();
+    walkChecks();
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");
@@ -1324,33 +1460,7 @@ int main(int argc, char** argv)
     }
 
 
-    std::printf("The roster: every boat floats, stands up and makes its speed\n");
-    for (int m = 0; m < int(BoatModel::Count); ++m) {
-        const BoatDesign& r = boatCatalogue()[size_t(m)];
-        Pond p;
-        Boat* b = p.boats.spawn(m, {0.0f, -1.0f, 0.0f}, 0.0f);
-        p.run(r.mass > 20000.0f ? 45.0f : 20.0f, b);
-        const float share = b->last.displaced * kWaterDensity / r.mass;
-        const float heelRest = std::abs(p.boats.heel(*b)), trimRest = p.boats.trim(*b);
-        const float deck = b->current.position.y + boatHull(m).sheerAft - (-1.0f);
-        p.boats.take(*b);
-        b->controls.throttle = 1.0f;
-        const float runFor = r.mass > 20000.0f ? 120.0f : 50.0f;
-        float worstHeel = 0.0f;
-        for (int i = 0; i < int(runFor * 60.0f); ++i) {
-            p.run(kDt, b);
-            if (i > 600)
-                worstHeel = std::max(worstHeel, std::abs(p.boats.heel(*b)));
-        }
-        const float top = p.boats.speed(*b);
-        std::printf("    %-30s %7.0f kg  rest trim %5.1f heel %4.1f freeboard %4.2f m | top %5.1f m/s (%3.0f mph, aim %3.0f) trim %4.1f heel %4.1f\n",
-                    r.name.c_str(), r.mass, trimRest, heelRest, deck, top, top * 2.237f, r.topSpeed * 2.237f, p.boats.trim(*b), worstHeel);
-        check(std::abs(share - 1.0f) < 0.04f, r.name + ": floats on its own weight", share);
-        check(heelRest < 3.0f && std::abs(trimRest) < 5.0f, r.name + ": sits upright and level at rest", heelRest + std::abs(trimRest));
-        check(deck > 0.15f, r.name + ": gunwale above the water at the transom, m", deck);
-        check(top > 0.8f * r.topSpeed && top < 1.25f * r.topSpeed, r.name + ": top speed against its aim (share)", top / r.topSpeed);
-        check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
-    }
+    rosterChecks();
 
     costChecks();
     deckChecks();

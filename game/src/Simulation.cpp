@@ -1016,25 +1016,35 @@ void Simulation::placeMarina()
             x0 = x - 12.0f;
             break;
         }
-    size_t next = 0;
-    for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && next < std::size(lineUp);) {
-        const int model = int(lineUp[next]);
-        const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
-        const float half = d.hull.length * 0.5f;
-        const float z = pier->min.y + 2.0f - water::overallBeam(d.hull) * 0.5f - 0.7f; // the pier's south wall, plus fenders
-        const float draft = water::boatRestWaterline(model);
-        bool deep = true;
-        for (float dx : {-half, 0.0f, half})
-            deep = deep && m_world->island().heightAt({x + half + dx, z}) < kWaterLevel - std::max(draft + 0.8f, 1.6f);
-        if (!deep) {
-            x += 2.0f; // too shallow for the keel
-            continue;
+    // Lays a line of boats along one of the pier's walls (side -1 south, +1 north), bows east.
+    auto lay = [&](const BoatModel* line, size_t count, float side) {
+        size_t next = 0;
+        for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && next < count;) {
+            const int model = int(line[next]);
+            const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+            const float half = d.hull.length * 0.5f;
+            const float wall = side < 0.0f ? pier->min.y + 2.0f : pier->max.y - 2.0f;
+            const float z = wall + side * (water::overallBeam(d.hull) * 0.5f + 0.7f); // the wall, plus fenders
+            const float draft = water::boatRestWaterline(model);
+            bool deep = true;
+            for (float dx : {-half, 0.0f, half})
+                deep = deep && m_world->island().heightAt({x + half + dx, z}) < kWaterLevel - std::max(draft + 0.8f, 1.6f);
+            if (!deep) {
+                x += 2.0f; // too shallow for the keel
+                continue;
+            }
+            const glm::vec3 at(x + half, kWaterLevel - draft, z);
+            m_marina.push_back(m_boats->spawnMoored(model, at, glm::half_pi<float>()));
+            x += d.hull.length + 4.0f;
+            ++next;
         }
-        const glm::vec3 at(x + half, kWaterLevel - draft, z);
-        m_marina.push_back(m_boats->spawnMoored(model, at, glm::half_pi<float>()));
-        x += d.hull.length + 4.0f;
-        ++next;
-    }
+    };
+    lay(lineUp, std::size(lineUp), -1.0f);
+    // The north side, along the promenade: the day boats and cruisers people come to look at,
+    // the sailing yacht and the 118-footer out at the deep end.
+    const BoatModel northLine[] = {BoatModel::Lanzon25,  BoatModel::Breezeway19, BoatModel::Tideway21,  BoatModel::Cormorant23,
+                                   BoatModel::Ondina23,  BoatModel::Libeccio33,  BoatModel::Solenne40,  BoatModel::Fulgore118};
+    lay(northLine, std::size(northLine), 1.0f);
     if (!m_marina.empty())
         redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
                            std::to_string(int(m_marina.front()->current.position.x)) + ".." +
@@ -1110,6 +1120,10 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
             {BoatModel::WaterTaxi, 1.0f, 0.7f, 0.9f},      {BoatModel::OreDog, 0.6f, 0.6f, 0.8f},
             {BoatModel::MarineUnitRib, 0.5f, 0.4f, 0.7f},  {BoatModel::Lightning39, 0.4f, 0.4f, 0.8f},
             {BoatModel::Brannigan, 0.2f, 0.5f, 0.7f},      {BoatModel::Stormcrow41, 0.3f, 0.4f, 0.8f},
+            {BoatModel::Breezeway19, 1.5f, 0.4f, 0.9f},    {BoatModel::Cormorant23, 1.2f, 0.4f, 0.9f},
+            {BoatModel::Tideway21, 1.2f, 0.4f, 0.9f},      {BoatModel::Ondina23, 0.6f, 0.5f, 0.9f},
+            {BoatModel::Lanzon25, 0.8f, 0.5f, 0.9f},       {BoatModel::Libeccio33, 0.3f, 0.4f, 0.8f},
+            {BoatModel::Solenne40, 0.5f, 0.6f, 0.9f},      {BoatModel::Fulgore118, 0.15f, 0.4f, 0.6f},
         };
         float total = 0.0f;
         for (const Pick& k : picks)
