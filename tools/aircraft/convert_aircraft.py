@@ -103,6 +103,10 @@ class Lit:
             mat, col, u = car.look(info)
             if mat == car.LAMP:  # a car's ignition-lit display: an aircraft's is lit while anyone's aboard
                 mat = car.EMIT
+            if mat == car.PAINT and u is not None and u >= 0.0:
+                # A material named plain "paint" is a car's body colour, tinted per car (white when untinted):
+                # an aircraft's is its own fixed colour (the Cranefly's orange tank and intakes).
+                col, u = tuple(car.srgb(info["color"][:3])), -1.0 - u
             r = (mat, col, u)
         self.cache[i] = r
         return r
