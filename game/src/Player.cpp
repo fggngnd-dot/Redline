@@ -278,6 +278,22 @@ void Player::afterPhysics()
         m_ragdoll.read(m_bones);
 }
 
+void Player::carry(const glm::mat4& move, float yaw)
+{
+    if (m_state != State::OnFoot && m_state != State::GettingUp)
+        return;
+    m_controller.shift(glm::vec3(move * glm::vec4(m_controller.position(), 1.0f)));
+    m_yaw = wrapAngle(m_yaw + yaw);
+    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+    m_horizontalVelocity = turn * m_horizontalVelocity;
+    // The body drawn where he's been carried to (its pose was set before the move).
+    const glm::quat r = glm::quat_cast(glm::mat3(move));
+    for (redline::physics::BoneTransform& b : m_bones) {
+        b.position = glm::vec3(move * glm::vec4(b.position, 1.0f));
+        b.rotation = glm::normalize(r * b.rotation);
+    }
+}
+
 void Player::enterCar()
 {
     if (m_state == State::Ragdoll)
