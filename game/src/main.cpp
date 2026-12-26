@@ -90,6 +90,7 @@
 #include "bikes/BikeMeshes.h"
 #include "bikes/BikePackView.h"
 #include "aircraft/AircraftView.h"
+#include "water/BoatPackView.h"
 #include "water/BoatAudio.h"
 #include "aircraft/AircraftAudio.h"
 #include "water/BoatMeshes.h"
@@ -3151,6 +3152,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     sandbox::bikes::BikePackView bikePacks; // vvslov's handed-over motorbikes, read as they come near
     sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
+    sandbox::water::BoatPackView boatPackView;    // vvslov's handed-over boats (water/BoatPacks.h)
     std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
@@ -9979,12 +9981,16 @@ int run(int argc, char** argv, bool timeTravel)
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
         drawLap("dl: props");
-        // --- Boats: the hull, and the outboard turned by the helm ---
+        // --- Boats: vvslov's models (every piece moving, BoatPackView.h), else the hull and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
             if (glm::dot(pos - viewPos, pos - viewPos) > 1500.0f * 1500.0f)
                 continue;
             const glm::quat rot = glm::slerp(b->previous.rotation, b->current.rotation, blend);
+            const bool aboardBoat = sim.playerBoat() == b.get() || sim.deckBoat() == b.get();
+            if (boatPackView.draw(instances, *b, sim.boats().design(*b), pos, rot, glm::length(pos - viewPos), aboardBoat,
+                                  float(sim.time())))
+                continue;
             const BoatMeshSet& m = boatMeshes[size_t(b->model)];
             const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
             instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
@@ -9996,6 +10002,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f || size_t(b.model) >= boatMeshes.size())
                 continue;
             const glm::quat rot = glm::angleAxis(b.yaw, glm::vec3(0, 1, 0));
+            if (boatPackView.drawStill(instances, sandbox::water::boatCatalogue()[size_t(b.model)], b.position, rot,
+                                       glm::length(b.position - viewPos)))
+                continue;
             const BoatMeshSet& m = boatMeshes[size_t(b.model)];
             const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
             instances.push_back({m.hull.get(), glm::mat3_cast(rot), b.position, gelcoat});
@@ -10180,6 +10189,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
         }
         aircraftView.update(dt);
+        boatPackView.update(dt);
         drawLap("dl: aircraft");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);

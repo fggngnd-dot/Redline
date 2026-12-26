@@ -334,8 +334,11 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 
 ## Boats
 
-Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
-[[Water and Wildlife|Water-and-Wildlife]].
+Thirteen boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. Six
+are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft
+Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol Sciabola 38 and Halcyon Stormcrow
+41 (go-fast catamarans). Any boat Teo takes the helm of is his and stays where he leaves it after a
+reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
 ## Walking into a vehicle
 

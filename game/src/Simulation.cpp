@@ -48,6 +48,7 @@
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 #include <algorithm>
+#include <sstream>
 #include <unordered_map>
 #include <iterator>
 #include <cstdio>
@@ -842,11 +843,154 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
     m_player->enterCar();
     m_playerBoat = &boat;
     m_boats->take(boat);
+    // His now: it's kept (saved) wherever he leaves it. A traffic boat's helmsman gives it up.
+    if (!boat.owned) {
+        boat.owned = true;
+        if (boat.uid == 0)
+            boat.uid = m_nextBoatUid++;
+    }
+    m_boatTraffic.erase(std::remove_if(m_boatTraffic.begin(), m_boatTraffic.end(),
+                                       [&](const BoatTraffic& t) { return t.boat == &boat; }),
+                        m_boatTraffic.end());
     m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
     const water::BoatDesign& d = m_boats->design(boat);
     redline::log::info("At the helm of a " + d.name);
+}
+
+void Simulation::saveBoats(std::ostream& f) const
+{
+    // owned <uid> <model key> <damage> <fuel> world x y z yaw <tied|anchor|adrift> [home x y z yaw] [aboard]
+    f << "next " << m_nextBoatUid << "\n";
+    const uint32_t deck = m_deckBoatId;
+    for (const auto& bp : m_boats->boats()) {
+        const water::Boat& b = *bp;
+        if (!b.owned || b.sunk)
+            continue;
+        const glm::vec3 fwd = b.current.rotation * glm::vec3(0, 0, 1);
+        const float yaw = std::atan2(fwd.x, fwd.z);
+        const char* lie = b.moored ? "tied" : (b.anchored || b.anchor.state != water::BoatAnchor::State::Stowed) ? "anchor" : "adrift";
+        // Under way with him at the helm: it's kept where it is, at anchor (that's what leaving it does).
+        if (&b == m_playerBoat && !b.moored)
+            lie = "anchor";
+        f << "owned " << b.uid << " " << water::boatModelKey(b.model) << " " << m_boats->floodShare(b) << " 1 world "
+          << b.current.position.x << " " << b.current.position.y << " " << b.current.position.z << " " << yaw << " " << lie;
+        const bool placed = std::find(m_marina.begin(), m_marina.end(), &b) != m_marina.end();
+        if (placed)
+            f << " home " << b.home.x << " " << b.home.y << " " << b.home.z << " " << b.homeYaw;
+        if (&b == m_playerBoat || b.id == deck)
+            f << " aboard";
+        f << "\n";
+    }
+}
+
+bool Simulation::loadBoatLine(const std::string& line)
+{
+    std::istringstream s(line);
+    std::string what;
+    s >> what;
+    if (what == "next") {
+        uint32_t n = 1;
+        if (s >> n)
+            m_nextBoatUid = std::max(m_nextBoatUid, n);
+        return true;
+    }
+    if (what != "owned")
+        return false;
+    PendingBoat p;
+    std::string key, where;
+    float damage = 0.0f, fuel = 1.0f;
+    if (!(s >> p.uid >> key >> damage >> fuel >> where) || where != "world" || !(s >> p.at.x >> p.at.y >> p.at.z >> p.yaw >> p.lie))
+        return false;
+    p.model = water::boatModelByKey(key);
+    p.flood = std::clamp(damage, 0.0f, 1.0f);
+    for (std::string w; s >> w;) {
+        if (w == "home" && (s >> p.home.x >> p.home.y >> p.home.z >> p.homeYaw))
+            p.haveHome = true;
+        else if (w == "aboard")
+            p.aboard = true;
+    }
+    if (p.model < 0) {
+        redline::log::warn("Save: a boat we no longer have (" + key + "), left out");
+        return true;
+    }
+    m_nextBoatUid = std::max(m_nextBoatUid, p.uid + 1);
+    m_pendingBoats.push_back(p);
+    return true;
+}
+
+void Simulation::clearOwnedBoats()
+{
+    m_pendingBoats.clear();
+    m_nextBoatUid = 1;
+    // Off the boat first, if he's on one of them.
+    const water::Boat* deck = m_boats->byId(m_deckBoatId);
+    if ((m_playerBoat && m_playerBoat->owned) || (deck && deck->owned) || m_climbBoatId != 0)
+        spawnPlayer(m_player->feet() + glm::vec3(0.0f, 0.5f, 0.0f), m_player->yaw());
+    m_deckBoatId = m_climbBoatId = 0;
+    std::vector<water::Boat*> gone;
+    for (const auto& bp : m_boats->boats()) {
+        water::Boat& b = *bp;
+        if (!b.owned)
+            continue;
+        if (std::find(m_marina.begin(), m_marina.end(), &b) != m_marina.end()) {
+            // Back in its slip, dry and whole, nobody's.
+            m_boats->relocate(b, b.home, b.homeYaw);
+            m_boats->moor(b);
+            b.holes.clear();
+            b.flood = 0.0f;
+            b.sunk = b.engineDrowned = false;
+            b.collarLeft = 1.0f;
+            b.collarChambers = 0x1f;
+            b.owned = false;
+            b.uid = 0;
+        } else {
+            gone.push_back(&b);
+        }
+    }
+    for (water::Boat* b : gone) {
+        if (b == m_playerBoat)
+            m_playerBoat = nullptr;
+        m_boats->remove(b);
+    }
+}
+
+void Simulation::finishBoatLoad()
+{
+    water::Boat* aboard = nullptr;
+    for (const PendingBoat& p : m_pendingBoats) {
+        water::Boat* b = nullptr;
+        if (p.haveHome)
+            // One of the marina's: it's that boat, moved from its slip.
+            for (water::Boat* m : m_marina)
+                if (!m->owned && m->model == p.model && glm::length(m->home - p.home) < 3.0f) {
+                    b = m;
+                    break;
+                }
+        if (b)
+            m_boats->relocate(*b, p.at, p.yaw);
+        else
+            b = m_boats->spawn(p.model, p.at, p.yaw);
+        if (p.haveHome) {
+            b->home = p.home;
+            b->homeYaw = p.homeYaw;
+        }
+        b->owned = true;
+        b->uid = p.uid;
+        b->driven = false;
+        if (p.lie == "tied")
+            m_boats->moor(*b);
+        else if (p.lie == "anchor")
+            m_boats->dropAnchor(*b);
+        if (p.flood > 0.0f)
+            b->flood = p.flood * std::max(b->capacity, 0.5f);
+        if (p.aboard)
+            aboard = b;
+    }
+    m_pendingBoats.clear();
+    if (aboard)
+        putPlayerInBoat(*aboard);
 }
 
 void Simulation::placeMarina()
@@ -863,7 +1007,8 @@ void Simulation::placeMarina()
     // A mixed line-up, small boats nearest the shore end, the cruiser out where it's deepest.
     using water::BoatModel;
     const BoatModel lineUp[] = {BoatModel::Muskrat14,    BoatModel::WaveWeasel,     BoatModel::BigShoulders25, BoatModel::Largemouth20,
-                                BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42};
+                                BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42,  BoatModel::Lightning39,
+                                BoatModel::Stormcrow41};
     const float zc = (pier->min.y + pier->max.y) * 0.5f;
     float x0 = pier->min.x;
     for (float x = pier->min.x - 60.0f; x < pier->max.x; x += 2.0f)
@@ -964,7 +1109,7 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
             {BoatModel::Muskrat14, 1.0f, 0.5f, 1.0f},      {BoatModel::WaveWeasel, 1.0f, 0.5f, 1.0f},
             {BoatModel::WaterTaxi, 1.0f, 0.7f, 0.9f},      {BoatModel::OreDog, 0.6f, 0.6f, 0.8f},
             {BoatModel::MarineUnitRib, 0.5f, 0.4f, 0.7f},  {BoatModel::Lightning39, 0.4f, 0.4f, 0.8f},
-            {BoatModel::Brannigan, 0.2f, 0.5f, 0.7f},
+            {BoatModel::Brannigan, 0.2f, 0.5f, 0.7f},      {BoatModel::Stormcrow41, 0.3f, 0.4f, 0.8f},
         };
         float total = 0.0f;
         for (const Pick& k : picks)

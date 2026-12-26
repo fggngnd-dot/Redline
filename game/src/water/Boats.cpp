@@ -8,6 +8,7 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 
+#include <cctype>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/mat3x3.hpp>
@@ -89,33 +90,44 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.bottomColour = {0.1f, 0.1f, 0.11f};
         }
         {
-            // Muskrat 14: a riveted aluminium jon boat with a 25 hp tiller outboard. Flat
-            // bottom: dead stable at the dock, slaps and skids in any chop.
+            // Bayou Craft Marsh Hen 14 (vvslov's boats 01, 12-26; in the Muskrat 14's place): a welded aluminium
+            // swamp boat, square nose, casting decks fore and aft, a 25 hp tiller outboard and an electric bow motor.
+            // Numbers after the Tracker Grizzly 1448 its sheet follows (4.27 m, 1.83 m beam, 1.22 m bottom, 7 degree
+            // bottom, 255 kg, 25 hp) and the model (4.32 m hull, 1.89 m, 15 cm draft). Flat bottom: dead stable at
+            // the dock, slaps and skids in any chop.
             BoatDesign& d = v[size_t(BoatModel::Muskrat14)];
-            d.name = "Muskrat 14";
-            d.maker = "Bridgeport Tin Works";
-            d.style = "jon boat";
-            d.hull = hullOf(4.3f, 1.65f, 1.45f, 3.0f, 12.0f, 0.55f, 0.1f, 0.3f, 0.6f, 0.9f, 1.0f, 0.4f);
-            d.mass = 330.0f;
-            d.centreOfMass = {0.0f, 0.3f, -0.6f};
+            d.name = "Marsh Hen 14";
+            d.maker = "Bayou Craft";
+            d.style = "flat tin boat";
+            d.pack = "bayou-craft-marsh-hen-14";
+            d.hull = hullOf(4.32f, 1.89f, 1.3f, 7.0f, 15.0f, 0.74f, 0.05f, 0.3f, 0.6f, 0.9f, 1.0f, 0.4f);
+            d.mass = 400.0f; // 255 kg boat, 50 kg outboard, tank, battery and gear, one aboard
+            d.centreOfMass = {0.0f, 0.3f, -0.5f};
             d.power = 18600.0f;
             d.propEfficiency = 0.5f;
             d.staticThrust = 1500.0f;
-            d.propeller = {0.0f, -0.15f, -2.45f};
-            d.maxSteer = 0.7f;
+            d.propeller = {0.0f, -0.1f, -2.6f};
+            d.maxSteer = 0.49f; // the outboard's 28 degrees
             d.lockAtSpeed = 0.8f;
             d.steerRate = 1.6f;
             d.throttleRate = 1.5f;
             d.spoolTime = 0.4f;
             d.finArea = 0.04f;
             d.appendageDrag = 0.003f;
-            d.windageFront = 0.6f, d.windageSide = 1.8f, d.windageHeight = 0.5f, d.windageForward = 0.3f;
-            d.helmSeat = {0.0f, 0.55f, -1.55f};
+            d.windageFront = 0.7f, d.windageSide = 2.0f, d.windageHeight = 0.5f, d.windageForward = 0.3f;
+            // Seated aft to port on the swivel seat, a hand on the tiller.
+            d.helmSeat = {-0.46f, 0.64f, -1.46f};
+            d.standAtHelm = {-0.3f, 0.12f, -1.1f};
             d.deckY = 0.12f;
+            // The casting decks fore and aft, a step up from the bottom.
+            d.blocks = {{{-0.78f, 0.12f, 1.1f}, {0.78f, 0.4f, 2.05f}}, {{-0.8f, 0.12f, -2.1f}, {0.8f, 0.42f, -1.7f}}};
             d.topSpeed = 9.0f;
             d.hullColour = {0.62f, 0.64f, 0.62f};
             d.stripeColour = {0.18f, 0.32f, 0.16f};
             d.bottomColour = {0.55f, 0.57f, 0.55f};
+            d.anchorMass = 4.0f;
+            d.rodeLength = 25.0f;
+            d.rodeWeight = 4.0f;
         }
         {
             // Paddle Duck: a 16 ft tandem canoe, one paddler aboard. A strong paddler makes
@@ -150,85 +162,108 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.bottomColour = {0.62f, 0.1f, 0.07f};
         }
         {
-            // Largemouth 20: a metal-flake bass boat with a 250 hp outboard on a jack plate.
-            // A padded V that runs on a few square feet of water: 70 mph, nervous over it.
+            // Halcyon Heron 17 (vvslov's boats 02, 12-26; in the Largemouth 20's place): a shallow flats skiff with a
+            // poling platform over its 90 hp outboard, a small console and rods racked along the cockpit. Numbers
+            // after the Maverick 17 HPX-V its sheet follows (5.1 m, 1.9 m beam, 20 cm draft, 12 degrees at the
+            // stern, 567 kg with a 70 hp) and the model (5.22 m hull, 1.91 m, 20 cm draft).
             BoatDesign& d = v[size_t(BoatModel::Largemouth20)];
-            d.tuning.pressureQuadratic = 450.0f; // a fast hull runs on a sliver of water
-            d.tuning.formFactor = 1.1f;
-            d.name = "Largemouth 20";
-            d.maker = "Ozark Glitter Boats";
-            d.style = "bass boat";
-            d.hull = hullOf(6.1f, 2.4f, 2.0f, 18.0f, 45.0f, 0.95f, 0.1f, 0.45f, 0.5f, 0.45f, 0.9f);
-            d.mass = 1450.0f;
-            d.centreOfMass = {0.0f, 0.5f, -1.1f};
-            d.power = 186000.0f;
-            d.propEfficiency = 0.62f; // a surfacing prop / jet at speed
-            d.staticThrust = 7000.0f;
-            d.propeller = {0.0f, -0.18f, -3.5f};
-            d.maxSteer = 0.5f;
-            d.lockAtSpeed = 0.5f;
-            d.finArea = 0.1f;
-            d.appendageDrag = 0.007f;
-            d.windageFront = 1.6f, d.windageSide = 3.5f, d.windageHeight = 0.8f, d.windageForward = 0.4f;
-            d.helmSeat = {-0.45f, 0.85f, -0.6f};
-            d.deckY = 0.42f;
-            d.topSpeed = 30.0f;
-            d.hullColour = {0.6f, 0.05f, 0.05f};
-            d.stripeColour = {0.75f, 0.75f, 0.78f};
-            d.bottomColour = {0.2f, 0.2f, 0.22f};
+            d.tuning.formFactor = 1.05f;
+            d.name = "Heron 17";
+            d.maker = "Halcyon";
+            d.style = "flats skiff";
+            d.pack = "halcyon-heron-17";
+            d.hull = hullOf(5.22f, 1.91f, 1.55f, 12.0f, 38.0f, 0.7f, 0.08f, 0.3f, 0.45f, 0.45f, 0.85f);
+            d.mass = 760.0f; // 590 kg with its 90 hp, fuel, the pole and gear, one aboard
+            d.centreOfMass = {0.0f, 0.35f, -0.6f};
+            d.power = 67000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 3400.0f;
+            d.propeller = {0.0f, -0.08f, -2.95f};
+            d.maxSteer = 0.49f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.06f;
+            d.appendageDrag = 0.004f;
+            d.windageFront = 1.1f, d.windageSide = 2.8f, d.windageHeight = 0.7f, d.windageForward = 0.3f;
+            // On the cooler seat behind the console.
+            d.helmSeat = {0.0f, 0.635f, -0.5f};
+            d.standAtHelm = {0.0f, 0.195f, -0.25f};
+            d.deckY = 0.195f;
+            // The console, and the casting decks fore and aft.
+            d.blocks = {{{-0.33f, 0.195f, -0.12f}, {0.33f, 1.2f, 0.32f}}, {{-0.78f, 0.195f, 1.3f}, {0.78f, 0.62f, 2.35f}},
+                        {{-0.82f, 0.195f, -2.55f}, {0.82f, 0.52f, -1.98f}}};
+            d.topSpeed = 18.0f;
+            d.hullColour = {0.86f, 0.88f, 0.86f};
+            d.stripeColour = {0.2f, 0.45f, 0.55f};
+            d.bottomColour = {0.82f, 0.84f, 0.82f};
+            d.anchorMass = 6.0f;
+            d.rodeLength = 30.0f;
         }
         {
-            // Lazy Susan 22: a tritoon party barge, three aluminium logs under a fenced deck
-            // and a 150 hp outboard. Flat, stable, slow to turn and a sail in any wind.
+            // Bayou Craft Jubilee 22 (vvslov's boats 02, 12-26; in the Lazy Susan 22's place): a broad deck boat for ten,
+            // bow lounge, long aft lounge, a wet bar, a changing room in the port console and a wake tower, on a 250 hp
+            // outboard. Numbers after the Hurricane SunDeck 2200 its sheet follows (6.7 m, 2.59 m beam, 1,406 kg,
+            // 250 hp at most) and the model (6.93 m hull, 2.61 m, 43 cm draft).
             BoatDesign& d = v[size_t(BoatModel::LazySusan22)];
-            d.name = "Lazy Susan 22";
-            d.maker = "Fox River Pontoons";
-            d.style = "pontoon";
-            d.hull = hullOf(6.7f, 0.64f, 0.58f, 45.0f, 60.0f, 0.66f, 0.05f, 0.35f, 0.7f, 0.7f, 0.9f, 0.4f);
-            d.hull.hulls = 3;
-            d.hull.hullSpacing = 0.95f;
-            d.mass = 1750.0f;
-            d.centreOfMass = {0.0f, 0.85f, -0.6f};
-            d.power = 112000.0f;
-            d.staticThrust = 5500.0f;
-            d.propeller = {0.0f, -0.2f, -3.65f};
-            d.maxSteer = 0.55f;
-            d.finArea = 0.08f;
-            d.appendageDrag = 0.006f;
-            d.windageFront = 4.5f, d.windageSide = 10.0f, d.windageHeight = 1.6f, d.windageForward = 0.3f;
-            d.helmSeat = {-0.6f, 1.4f, 0.8f};
-            d.deckY = 0.75f;
-            d.topSpeed = 15.0f;
-            d.hullColour = {0.72f, 0.74f, 0.74f};
-            d.stripeColour = {0.72f, 0.74f, 0.74f};
-            d.bottomColour = {0.66f, 0.68f, 0.68f};
+            d.name = "Jubilee 22";
+            d.maker = "Bayou Craft";
+            d.style = "deck boat";
+            d.pack = "bayou-craft-jubilee-22";
+            d.hull = hullOf(6.93f, 2.61f, 2.25f, 19.0f, 42.0f, 1.3f, 0.15f, 0.55f, 0.5f, 0.75f, 0.94f);
+            d.mass = 1950.0f; // 1,406 kg hull, 230 kg outboard, fuel and gear, one aboard
+            d.centreOfMass = {0.0f, 0.75f, -1.1f};
+            d.power = 186000.0f;
+            d.staticThrust = 7800.0f;
+            d.reverseShare = 0.3f;
+            d.propeller = {0.0f, -0.08f, -3.8f};
+            d.maxSteer = 0.49f;
+            d.finArea = 0.1f;
+            d.appendageDrag = 0.008f;
+            d.windageFront = 3.6f, d.windageSide = 8.5f, d.windageHeight = 1.5f, d.windageForward = 0.3f;
+            d.helmSeat = {-0.64f, 1.035f, -0.29f};
+            d.standAtHelm = {-0.64f, 0.535f, -0.85f};
+            d.deckY = 0.535f;
+            d.cockpitAft = 0.07f;
+            d.cockpitFore = 0.92f;
+            // The two consoles (helm to starboard, the changing room to port), the stern bench, the port bench and
+            // the bow lounge's seats down both sides.
+            d.blocks = {{{-1.1f, 0.535f, -0.1f}, {-0.28f, 1.45f, 0.55f}}, {{0.28f, 0.535f, -0.05f}, {1.1f, 1.45f, 0.85f}},
+                        {{-1.15f, 0.535f, -2.45f}, {1.15f, 0.97f, -1.75f}}, {{0.48f, 0.535f, -1.55f}, {1.15f, 0.97f, -0.4f}},
+                        {{0.42f, 0.535f, 1.1f}, {1.15f, 0.99f, 2.6f}}, {{-1.15f, 0.535f, 1.1f}, {-0.42f, 0.99f, 2.6f}}};
+            d.topSpeed = 21.0f;
+            d.hullColour = {0.95f, 0.95f, 0.93f};
+            d.stripeColour = {0.1f, 0.45f, 0.6f};
+            d.bottomColour = {0.9f, 0.9f, 0.88f};
         }
         {
-            // Big Shoulders 25: a 25-foot deep-V centre console with a single 300 hp
-            // outboard. Built like the lake's hard-working fishing and family boats:
-            // dry, stiff, happy at 40 mph across a two-foot chop and still safe when
-            // Lake Kaskaw kicks up. Numbers after real 25-26 ft centre consoles
-            // (7.6 m, 2.6 m beam, 21 degree transom deadrise, ~2.7 t loaded).
+            // Halcyon Gannet 21 Dual (vvslov's boats 02, 12-26; in the Big Shoulders 25's place): a dual console for
+            // fishing and family, a toilet room in the port console, an opening windscreen between the consoles, a hard
+            // top, a bow lounge, a live well and a 250 hp outboard. Numbers after the Boston Whaler 210 Vantage its sheet
+            // follows (6.47 m, 2.59 m beam, 46 cm draft, 1,728 kg, 20 degree deadrise, 200-250 hp) and the model (6.79 m
+            // hull, 2.57 m, 44 cm draft). Dry, stiff, happy at 45 mph across a two-foot chop and safe when Lake Kaskaw
+            // kicks up.
             BoatDesign& d = v[size_t(BoatModel::BigShoulders25)];
-            d.name = "Big Shoulders 25";
-            d.maker = "Stockyard Marine";
-            d.style = "centre console";
-            d.hull = hullOf(7.6f, 2.6f, 2.2f, 21.0f, 52.0f, 1.45f, 0.35f, 0.8f, 0.42f, 0.5f, 0.94f);
-            d.mass = 2700.0f;
-            d.centreOfMass = {0.0f, 0.7f, -1.5f};
+            d.name = "Gannet 21 Dual";
+            d.maker = "Halcyon";
+            d.style = "dual console";
+            d.pack = "halcyon-gannet-21-dual";
+            d.hull = hullOf(6.79f, 2.57f, 2.15f, 20.0f, 50.0f, 1.35f, 0.3f, 0.7f, 0.42f, 0.5f, 0.94f);
+            d.mass = 2050.0f; // 1,728 kg rigged, fuel and gear, one aboard
+            d.centreOfMass = {0.0f, 0.65f, -1.3f};
             d.reverseShare = 0.3f;
-            d.power = 224000.0f;
-            d.staticThrust = 9500.0f;
-            d.propeller = {0.0f, -0.12f, -4.3f};
-            d.helmSeat = {0.0f, 1.28f, -0.55f};
-            d.deckY = 0.62f;
+            d.power = 186000.0f;
+            d.staticThrust = 8200.0f;
+            d.propeller = {0.0f, -0.12f, -3.75f};
+            d.maxSteer = 0.49f;
+            d.windageFront = 3.4f, d.windageSide = 7.5f, d.windageHeight = 1.6f, d.windageForward = 0.4f;
+            d.helmSeat = {-0.62f, 1.06f, -0.22f};
+            d.deckY = 0.565f;
             d.topSpeed = 20.0f;
-            // On deck (boats B1): the console (walkways either side), the leaning post and the cooler seat forward.
-            d.blocks = {{{-0.45f, 0.62f, -0.15f}, {0.45f, 1.72f, 0.85f}},
-                        {{-0.52f, 0.62f, -1.27f}, {0.52f, 1.62f, -0.85f}},
-                        {{-0.47f, 0.62f, 0.88f}, {0.47f, 1.17f, 1.47f}}};
-            d.standAtHelm = {0.0f, 0.62f, -0.5f};
-            d.anchorMass = 8.0f; // a 18 lb fluke anchor, 8 ft of chain, 150 ft of line
+            // On deck: the two consoles (walk through the gap between them), the stern bench, the bow lounge's seats.
+            d.blocks = {{{-1.05f, 0.565f, -0.05f}, {-0.2f, 1.55f, 0.65f}}, {{0.2f, 0.565f, 0.0f}, {1.05f, 1.55f, 0.9f}},
+                        {{-1.15f, 0.565f, -2.4f}, {1.15f, 1.0f, -1.75f}}, {{0.3f, 0.565f, 1.25f}, {1.1f, 1.05f, 2.3f}},
+                        {{-1.1f, 0.565f, 1.25f}, {-0.3f, 1.05f, 2.3f}}};
+            d.standAtHelm = {-0.62f, 0.565f, -0.75f};
+            d.anchorMass = 7.0f; // a 14 lb fluke anchor, chain and line
             d.rodeLength = 45.0f;
             d.rodeWeight = 9.0f;
         }
@@ -257,33 +292,40 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.bottomColour = {0.12f, 0.12f, 0.13f};
         }
         {
-            // Lakefront Lightning 39: an offshore racing catamaran, twin 750 hp. Two
-            // knife hulls with air between them: 90 mph, and it can blow over backwards.
+            // Marisol Sciabola 38 (vvslov's boats 01, 12-26; in the Lakefront Lightning 39's place): a tunnel-hulled
+            // speed catamaran, four deep single seats, a twin-turbo V8 under a cover in each hull on its own stern
+            // drive. Numbers after the Skater 388 its sheet follows (11.6 m, 3.35 m beam, two of 1,100 hp) and the model
+            // (11.75 m hull, 3.37 m, the sponsons 2.45 m apart, 50 cm draft). Air under it: 100 mph, and it can blow
+            // over backwards.
             BoatDesign& d = v[size_t(BoatModel::Lightning39)];
             d.tuning.pressureQuadratic = 400.0f; // a fast hull runs on a sliver of water
             d.tuning.formFactor = 1.1f;
-            d.name = "Lakefront Lightning 39";
-            d.maker = "Gold Coast Performance";
-            d.style = "offshore catamaran";
-            d.hull = hullOf(11.9f, 1.05f, 0.9f, 22.0f, 50.0f, 1.1f, 0.2f, 0.6f, 0.5f, 0.25f, 0.95f);
+            d.name = "Sciabola 38";
+            d.maker = "Marisol";
+            d.style = "offshore speed catamaran";
+            d.pack = "marisol-sciabola-38";
+            d.hull = hullOf(11.75f, 0.92f, 0.78f, 22.0f, 50.0f, 1.2f, 0.2f, 0.6f, 0.5f, 0.25f, 0.95f);
             d.hull.hulls = 2;
-            d.hull.hullSpacing = 2.25f;
+            d.hull.hullSpacing = 2.45f;
             d.mass = 5200.0f;
-            d.centreOfMass = {0.0f, 0.9f, -2.2f};
-            d.power = 1100000.0f;
-            d.propEfficiency = 0.65f; // a surfacing prop / jet at speed
+            d.centreOfMass = {0.0f, 0.9f, -2.3f};
+            d.power = 1250000.0f;
+            d.propEfficiency = 0.65f; // surfacing props at speed
             d.staticThrust = 26000.0f;
-            d.propeller = {0.0f, -0.1f, -6.4f};
+            d.propeller = {0.0f, -0.06f, -6.42f};
             d.maxSteer = 0.4f;
             d.lockAtSpeed = 0.35f;
             d.steerRate = 0.5f;
             d.finArea = 0.15f;
             d.appendageDrag = 0.016f;
             d.windageFront = 3.5f, d.windageSide = 12.0f, d.windageHeight = 1.2f, d.windageForward = 0.5f;
-            d.helmSeat = {-0.5f, 1.1f, -0.5f};
-            d.deckY = 0.75f;
+            d.helmSeat = {-0.47f, 1.26f, -1.79f};
+            d.standAtHelm = {-0.47f, 0.71f, -1.3f};
+            d.deckY = 0.71f;
+            d.cockpitAft = 0.2f;
+            d.cockpitFore = 0.42f;
             d.maxRpm = 6500.0f;
-            d.topSpeed = 40.0f;
+            d.topSpeed = 38.0f;
             d.stripeColour = {0.85f, 0.12f, 0.08f};
             d.bottomColour = {0.06f, 0.06f, 0.07f};
         }
@@ -416,6 +458,44 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.stripeColour = {0.92f, 0.92f, 0.9f};
             d.bottomColour = {0.06f, 0.06f, 0.06f};
         }
+        {
+            // Halcyon Stormcrow 41 (vvslov's boats 02, 12-26): an offshore race catamaran for two in a closed cell under
+            // gull-wing canopy doors, two V12s with open intake stacks on stern drives with trim rams. Numbers after the
+            // Class 1 catamaran Victory 7 its sheet follows (12.67 m, 3.75 m beam, 4,800 kg, two V12 of 900 hp) and the
+            // model (12.9 m hull, 3.77 m, the sponsons 2.8 m apart, 43 cm draft).
+            BoatDesign& d = v[size_t(BoatModel::Stormcrow41)];
+            d.tuning.pressureQuadratic = 420.0f;
+            d.tuning.formFactor = 1.1f;
+            d.name = "Stormcrow 41";
+            d.maker = "Halcyon";
+            d.style = "offshore race catamaran";
+            d.pack = "halcyon-stormcrow-41";
+            d.hull = hullOf(12.9f, 0.97f, 0.82f, 22.0f, 52.0f, 1.25f, 0.2f, 0.6f, 0.5f, 0.22f, 0.95f);
+            d.hull.hulls = 2;
+            d.hull.hullSpacing = 2.8f;
+            d.mass = 5250.0f; // 4,800 kg, fuel, two aboard
+            d.centreOfMass = {0.0f, 0.85f, -2.6f};
+            d.power = 1300000.0f;
+            d.propEfficiency = 0.66f;
+            d.staticThrust = 27000.0f;
+            d.propeller = {0.0f, -0.14f, -6.9f};
+            d.maxSteer = 0.38f;
+            d.lockAtSpeed = 0.3f;
+            d.steerRate = 0.5f;
+            d.finArea = 0.18f;
+            d.appendageDrag = 0.018f;
+            d.windageFront = 3.8f, d.windageSide = 13.0f, d.windageHeight = 1.3f, d.windageForward = 0.6f;
+            d.helmSeat = {-0.43f, 0.99f, -1.57f};
+            d.standAtHelm = {-0.42f, 0.69f, -1.1f};
+            d.deckY = 0.69f;
+            d.cockpitAft = 0.27f;
+            d.cockpitFore = 0.42f;
+            d.maxRpm = 8000.0f;
+            d.topSpeed = 40.0f;
+            d.hullColour = {0.08f, 0.08f, 0.09f};
+            d.stripeColour = {0.55f, 0.56f, 0.6f};
+            d.bottomColour = {0.06f, 0.06f, 0.07f};
+        }
         // What each is built of and what keeps it up once holed (water milestone 4). US rules have
         // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
         // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
@@ -529,9 +609,57 @@ Boat* BoatSystem::spawn(int model, const glm::vec3& position, float yaw)
     s.mUserData = uint64_t(d.mass * 1000.0f);
     b->body = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
     b->previous = b->current = {position, rot};
+    b->home = position;
+    b->homeYaw = yaw;
     b->hydro.wetArea.assign(boatHull(model).triangles.size(), 0.0f);
     m_boats.push_back(std::move(b));
     return m_boats.back().get();
+}
+
+void BoatSystem::relocate(Boat& b, const glm::vec3& position, float yaw)
+{
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    JPH::BodyInterface& bi = m_physics.bodies();
+    bi.SetPositionAndRotation(b.body, toJolt(position), toJolt(rot), JPH::EActivation::Activate);
+    bi.SetLinearAndAngularVelocity(b.body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    b.previous = b.current = {position, rot};
+    b.velocity = b.angularVelocity = glm::vec3(0.0f);
+    b.throttle = b.engine = b.steer = b.rpm = 0.0f;
+    b.controls = {};
+    b.hydro.wetArea.assign(boatHull(b.model).triangles.size(), 0.0f);
+    b.moored = b.anchored = false;
+    b.anchor = {};
+    b.aground = false;
+    b.asleep = false;
+    bi.SetGravityFactor(b.body, 1.0f);
+}
+
+std::string boatModelKey(int model)
+{
+    const auto& cat = boatCatalogue();
+    if (model < 0 || size_t(model) >= cat.size())
+        return {};
+    const BoatDesign& d = cat[size_t(model)];
+    if (!d.pack.empty())
+        return d.pack;
+    std::string k;
+    for (char c : d.name) {
+        if (std::isalnum((unsigned char)c))
+            k += char(std::tolower((unsigned char)c));
+        else if (!k.empty() && k.back() != '-')
+            k += '-';
+    }
+    while (!k.empty() && k.back() == '-')
+        k.pop_back();
+    return k;
+}
+
+int boatModelByKey(const std::string& key)
+{
+    for (int m = 0; m < int(boatCatalogue().size()); ++m)
+        if (boatModelKey(m) == key)
+            return m;
+    return -1;
 }
 
 Boat* BoatSystem::spawnMoored(int model, const glm::vec3& position, float yaw)

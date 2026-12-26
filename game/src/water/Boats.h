@@ -39,9 +39,13 @@ enum class HullMaterial : int {
 };
 
 struct BoatDesign {
-    std::string name;   // "Big Shoulders 25"
+    std::string name;   // "Gannet 21 Dual"
     std::string maker;  // parody yard
     std::string style;  // "centre console"
+    // One of vvslov's handed-over models (BoatPacks.h): its pack's slug in assets/vehicles/. Empty: drawn from code
+    // (BoatMeshes.h). Drawn from code too where the pack isn't there (a clone without the private storage); the
+    // physics' numbers below are the same either way.
+    std::string pack;
     HullShape hull;
     HydroTuning tuning;
     float mass = 2700.0f;                     // kg, ready to go (fuel, gear, one aboard)
@@ -114,20 +118,25 @@ struct BoatDesign {
 
 enum class BoatModel : int {
     WaveWeasel = 0,   // jet ski
-    Muskrat14,        // aluminium jon boat, tiller outboard
+    Muskrat14,        // flat tin boat, tiller outboard (since 12-26 vvslov's Marsh Hen 14)
     PaddleDuck,       // canoe
-    Largemouth20,     // bass boat
-    LazySusan22,      // tritoon pontoon
-    BigShoulders25,   // centre console
+    Largemouth20,     // fishing skiff (since 12-26 vvslov's Heron 17 flats skiff; was a bass boat)
+    LazySusan22,      // deck boat (since 12-26 vvslov's Jubilee 22; was a tritoon pontoon)
+    BigShoulders25,   // dual console (since 12-26 vvslov's Gannet 21; was a centre console)
     MarineUnitRib,    // police RIB
-    Lightning39,      // offshore catamaran
+    Lightning39,      // offshore speed catamaran (since 12-26 vvslov's Sciabola 38)
     GoldCoast42,      // express cruiser
     WaterTaxi,        // Shy Town water taxi
     OreDog,           // harbour tug
     Brannigan,        // fireboat Cornelius Brannigan
+    Stormcrow41,      // offshore race catamaran (vvslov's boats 02)
     Count
 };
 const std::vector<BoatDesign>& boatCatalogue();
+// A model's name in saves (its pack's slug, else its name in lower case with dashes: "gold-coast-42"),
+// and back (-1: no such boat). Saves keep this, never the catalogue's index.
+std::string boatModelKey(int model);
+int boatModelByKey(const std::string& key);
 // The hull (water mesh of triangles) for each catalogue entry, built once.
 const HullModel& boatHull(int model);
 
@@ -202,6 +211,11 @@ struct Boat {
     std::vector<Load> loads;
     bool aground = false;      // the hull is on the bottom (beached)
     bool helmLeft = false;     // the helmsman got up with the engine running (it idles on, wheel as left)
+    // Teo's: he took the helm of it. Kept (saved) where he leaves it, tied up or at anchor.
+    bool owned = false;
+    uint32_t uid = 0;          // its number in the save (ids change from run to run)
+    glm::vec3 home{0.0f};      // where it was put in the world (a marina slip), and its heading
+    float homeYaw = 0.0f;
 };
 
 class BoatSystem {
@@ -216,6 +230,8 @@ public:
     Boat* spawnMoored(int model, const glm::vec3& position, float yaw);
     void remove(Boat* boat);
     void clear();
+    // Picked up and put down somewhere else, at rest (a load putting a boat back where it was left).
+    void relocate(Boat& b, const glm::vec3& position, float yaw);
 
     // Before the physics step: the water's forces, the engine, the wind (m/s, world xz).
     // Boats tied up or at anchor more than kAwakeRange from `focus` (the player) sleep where they are.
