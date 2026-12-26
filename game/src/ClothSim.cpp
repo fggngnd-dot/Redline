@@ -7,11 +7,46 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <redline/anim/Skeleton.h>
+#include <redline/physics/Humanoid.h>
 #include <unordered_map>
 
 namespace sandbox {
 
 namespace {
+
+// A long coat's skirt over the lap. Its front hangs from the waist (the torso's guides), so when
+// the thighs come up to sit (a bench, a chair, a car seat) they would push straight out through it.
+// So a front guide that hangs well below its pivot turns with the thigh on its side, by most of the
+// hip's bend, all of it once sat: the front drapes over the thigh, the two halves parting
+// where the legs do. Identity for everything else (a jacket's hem, the back, a stride).
+glm::quat lapTurn(const ClothRig& rig, const redline::SkinnedMeshData& skin, const std::vector<glm::mat4>& boneMatrices, int g)
+{
+    using namespace redline::physics;
+    const size_t gi = size_t(g);
+    const glm::quat none(1, 0, 0, 0);
+    const size_t pelvis = size_t(Pelvis), thighL = size_t(ThighL), thighR = size_t(ThighR);
+    if (rig.parent[gi] != int(Spine) || rig.tip[gi].z <= 0.0f || boneMatrices.size() <= std::max(thighL, thighR) ||
+        skin.inverseBind.size() <= std::max(thighL, thighR))
+        return none;
+    const float unit = glm::length(glm::vec3(skin.inverseBind[pelvis][0])); // metres per model unit
+    if ((rig.pivot[gi].y - rig.tip[gi].y) * unit < 0.15f)
+        return none; // not the front of a skirt that reaches past the hips
+    // The thigh on the tip's side (by where the thighs are in the bind pose).
+    const float xL = glm::inverse(skin.inverseBind[thighL])[3].x;
+    const size_t thigh = (rig.tip[gi].x > 0.0f) == (xL > 0.0f) ? thighL : thighR;
+    auto turnOf = [&](size_t b) { // (the skin's matrices carry its scale: millimetres to metres, the person's size)
+        glm::mat3 m(boneMatrices[b] * skin.inverseBind[b]);
+        for (int c = 0; c < 3; ++c)
+            m[c] = glm::normalize(m[c]);
+        return glm::normalize(glm::quat_cast(m));
+    };
+    const glm::quat rel = glm::normalize(turnOf(thigh) * glm::inverse(turnOf(pelvis))); // the thigh's own turn, in the world
+    const float angle = 2.0f * std::acos(std::clamp(std::abs(rel.w), 0.0f, 1.0f));
+    // Mostly with the thigh at any step (so a stride doesn't push the knee through it), wholly once sat.
+    const float s = glm::smoothstep(glm::radians(2.0f), glm::radians(12.0f), angle) *
+                    glm::mix(0.65f, 1.0f, glm::smoothstep(glm::radians(30.0f), glm::radians(75.0f), angle));
+    return s > 0.0f ? glm::slerp(none, rel.w < 0.0f ? -rel : rel, s) : none;
+}
 
 // Steps every guide; turn[g] = how far guide g swung from where it hangs,
 // pivotW[g] = its pivot relative to `anchor`.
@@ -43,7 +78,7 @@ void stepGuides(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshDa
         const size_t gi = size_t(g);
         const int bone = rig.parent[gi];
         const glm::vec3 pivot = toWorld(bone, rig.pivot[gi]);
-        const glm::vec3 rest = toWorld(bone, rig.tip[gi]);
+        const glm::vec3 rest = pivot + lapTurn(rig, skin, boneMatrices, g) * (toWorld(bone, rig.tip[gi]) - pivot);
         const float len = std::max(glm::length(rest - pivot), 1e-3f);
         const glm::vec3 restDir = (rest - pivot) / len;
         // Which way is "out of the body" at the tip: away from the bone's line.
@@ -344,8 +379,20 @@ void poseClothBones(ClothState& s, const ClothRig& rig, const ClothBones& cb, co
     if (boneMatrices.size() < skin.inverseBind.size())
         boneMatrices.resize(skin.inverseBind.size(), glm::mat4(1.0f));
     if (!simulate || !rig.valid()) {
-        for (const ClothBones::Bone& b : cb.bones)
-            boneMatrices[b.index] = boneMatrices[b.base];
+        // Out of range the cloth rides the body, but a seated long coat still lies over the lap.
+        std::array<glm::quat, kClothGuides> lap;
+        for (int g = 0; g < rig.guides; ++g)
+            lap[size_t(g)] = lapTurn(rig, skin, boneMatrices, g);
+        for (const ClothBones::Bone& b : cb.bones) {
+            const glm::quat& q = lap[b.guide];
+            if (b.guide >= rig.guides || q.w > 0.99999f) {
+                boneMatrices[b.index] = boneMatrices[b.base];
+                continue;
+            }
+            const int pb = rig.parent[b.guide];
+            const glm::vec3 p = glm::vec3(boneMatrices[size_t(pb)] * skin.inverseBind[size_t(pb)] * glm::vec4(rig.pivot[b.guide], 1.0f));
+            boneMatrices[b.index] = glm::translate(glm::mat4(1.0f), p) * glm::mat4_cast(q) * glm::translate(glm::mat4(1.0f), -p) * boneMatrices[b.base];
+        }
         s.started = false; // back in range: start from rest, no snap from a stale swing
         return;
     }

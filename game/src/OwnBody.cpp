@@ -322,9 +322,61 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         // The zip is sewn to the jacket: it swings on the jacket's own guides, so its teeth never leave the edge.
         const bool zip = part.name == "metal/zip";
         const std::string garment = zip ? "cloth:bomber/bomber" : part.name;
-        const float stiffness = garment.find("bomber") != std::string::npos ? 0.45f : garment.find("jeans") != std::string::npos ? 0.75f : 0.3f;
+        // A long coat (its skirt well past the hips) that came with no loose cloth marked: its skirt is
+        // skinned straight to the thighs and hips, so sitting folds it into the legs. From a little above
+        // the hip joints down it is made loose instead, riding the hips and swinging on the torso's guides
+        // (whose fronts follow the thighs: ClothSim.cpp, lapTurn), so it hangs, swings and, sat on a
+        // bench, a chair or a car seat, lies over the lap.
+        const bool coat = garment.find("coat") != std::string::npos && garment.find("collar") == std::string::npos;
+        const float hipY = glm::inverse(file->inverseBind[size_t(ThighL)])[3].y; // sculpt units
+        const float unit = glm::length(glm::vec3(file->inverseBind[size_t(Pelvis)][0])); // metres per sculpt unit
+        bool longCoat = false;
+        if (clothRig && coat && part.vertices > 0 && unit > 0.0f) {
+            float lowest = 1e30f, marked = 0.0f;
+            for (uint32_t i = 0; i < part.vertices; ++i) {
+                lowest = std::min(lowest, file->vertices[part.firstVertex + i].p[1]);
+                marked = std::max(marked, file->vertices[part.firstVertex + i].loose);
+            }
+            longCoat = marked <= 0.02f && (hipY - lowest) * unit > 0.2f;
+        }
+        const float stiffness = garment.find("bomber") != std::string::npos ? 0.45f
+                                : garment.find("jeans") != std::string::npos ? 0.75f
+                                : coat                                         ? 0.5f
+                                                                               : 0.3f;
         for (uint32_t i = 0; i < part.vertices; ++i) {
-            const FileVertex& s = file->vertices[part.firstVertex + i];
+            FileVertex s = file->vertices[part.firstVertex + i];
+            if (longCoat) {
+                const float below = (hipY - s.p[1]) * unit + 0.04f; // metres under the line it starts from
+                s.loose = std::clamp(below / 0.42f, 0.0f, 1.0f);
+                if (s.loose > 0.0f) {
+                    // Onto the hips by as much as it is loose (the guides move it from there).
+                    float w[4] = {};
+                    int slot = -1;
+                    for (int k = 0; k < 4; ++k) {
+                        w[k] = s.weight[k] * (1.0f - s.loose);
+                        if (s.bone[k] == uint8_t(Pelvis))
+                            slot = k;
+                    }
+                    if (slot < 0) { // the weakest goes
+                        slot = 0;
+                        for (int k = 1; k < 4; ++k)
+                            if (s.weight[k] < s.weight[slot])
+                                slot = k;
+                        w[slot] = 0.0f;
+                        s.bone[slot] = uint8_t(Pelvis);
+                    }
+                    w[slot] += s.loose;
+                    float sum = w[0] + w[1] + w[2] + w[3];
+                    for (int k = 0; k < 4; ++k)
+                        s.weight[k] = w[k] / std::max(sum, 1e-6f);
+                    for (int a = 0; a < 3; ++a) // strongest first (bone[0] says what it rides on)
+                        for (int b = a + 1; b < 4; ++b)
+                            if (s.weight[b] > s.weight[a]) {
+                                std::swap(s.weight[a], s.weight[b]);
+                                std::swap(s.bone[a], s.bone[b]);
+                            }
+                }
+            }
             redline::Vertex v;
             v.position = {s.p[0], s.p[1], s.p[2]};
             v.normal = {s.n[0], s.n[1], s.n[2]};
@@ -352,7 +404,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             if (clothRig && (cloth || zip) && s.loose > 0.02f) {
                 const int core = redline::anim::coreBoneOf(w.bone[0]);
                 const bool thigh = core == ThighL || core == ThighR;
-                const bool torso = core == Pelvis || core == Spine || core == Chest || (thigh && garment.find("bomber") != std::string::npos); // (a jacket's hem rides on his thighs, but it is still the jacket)
+                const bool torso = core == Pelvis || core == Spine || core == Chest || (thigh && (garment.find("bomber") != std::string::npos || coat)); // (a jacket's hem rides on his thighs, but it is still the jacket)
                 const int sector = torso ? (v.position.z < 0.0f ? 2 : v.position.x > 0.0f ? 0 : 1) : 0;
                 const int bone = torso ? int(Spine) : core;
                 auto g = std::find_if(guides.begin(), guides.end(),
