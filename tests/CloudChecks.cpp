@@ -18,6 +18,8 @@
 #include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
 
+#include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -105,8 +107,24 @@ int main()
 
         const clouds::CloudMap fair = clouds::uniformMap(0.45f, 0.0f, 0.0f, 0.0f, 1400.0f);
         const glm::vec2 r = fair.heightRange();
-        const double mid = coverAt(fair, sky, 1400.0f + 300.0f);
+        // Mid height of the heaps (their rounded undersides start a few hundred metres above the layer's base).
+        const double mid = coverAt(fair, sky, 1400.0f + 600.0f);
         check(mid > 0.12 && mid < 0.65, "fair cumulus (cover 0.45): part of the sky in cloud at mid height", mid);
+        {
+            // No flat bottoms: where each column's cloud starts spreads over hundreds of metres
+            // (rounded undersides curling up to thin edges, bases that differ heap to heap).
+            std::vector<float> bases;
+            for (float x = -8000.0f; x < 8000.0f; x += 233.0f)
+                for (float z = -8000.0f; z < 8000.0f; z += 233.0f)
+                    for (float y = r.x; y < r.x + 1500.0f; y += 25.0f)
+                        if (clouds::density(fair, sky, {x, y, z}, false) > 0.02f) {
+                            bases.push_back(y);
+                            break;
+                        }
+            std::sort(bases.begin(), bases.end());
+            const float spread = bases.size() > 20 ? bases[bases.size() * 9 / 10] - bases[bases.size() / 10] : 0.0f;
+            check(spread > 250.0f, "fair cumulus: cloud bottoms spread over hundreds of metres, not one flat base (10-90% range, m)", spread);
+        }
         check(coverAt(fair, sky, r.x - 50.0f) == 0.0, "nothing below the cloud base", coverAt(fair, sky, r.x - 50.0f));
         check(coverAt(fair, sky, r.y + 50.0f) == 0.0, "nothing above the cloud tops", coverAt(fair, sky, r.y + 50.0f));
         const float fairTop = topOf(fair, sky);

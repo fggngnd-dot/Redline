@@ -159,18 +159,20 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
         float topH = lerp(1.0, lerp(0.5, 1.0, smoothstep(0.1, 0.8, pl3.b)), own);
         float hh = h / topH;
         // No flat bottoms: the underside is rounded like the top, thin edges curl up, and it bulges in lumps ~1 km across.
-        float lift = (0.02 + pl.g * 0.04 + pl3.g * 0.04 + pl2.r * 0.03) * own;
-        float belly = lift + 0.08;
+        float lift = (0.02 + pl.g * 0.04 + pl3.g * 0.09 + pl2.r * 0.03) * own;
+        float belly = lift + 0.16;
         float bulge = 0.0;
         if (own > 0.0 && h < belly) {
             float4 bn = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y * 0.2 - gTime * 0.9, q.y + gCloudSky.y * 0.35) / 1700.0, lod);
-            bulge = (bn.r * 0.6 + bn.g * 0.4 - 0.6) * 0.24;
+            bulge = (bn.r * 0.6 + bn.g * 0.4 - 0.6) * 0.5;
         }
-        float under = max(belly - h - bulge, 0.0) / 0.08;
+        float under = max(belly - h - bulge, 0.0) / 0.16;
         // Each size its own height (about as tall as it is wide): smaller heaps stop lower, not thin spires.
-        float body = max(min(dBig, lerp(dBig, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh, max(dMid - hh * hh / 0.36, dSmall - hh * hh / 0.144));
+        float turret = lerp(1.0, lerp(0.72, 1.12, smoothstep(0.3, 0.75, pl2.b)), own); // a big heap's crown breaks into towers (see Clouds.cpp)
+        float hb = hh / turret;
+        float body = max(min(dBig, lerp(dBig, 1.5, own)) - (1.0 - 0.75 * cb) * hb * hb, max(dMid - hh * hh / 0.36, dSmall - hh * hh / 0.144));
         float underside = lerp(1e3, depth - 1.3 * under * under * (1.0 + 0.5 * depth), own);
-        float dome = clamp(min(body, underside) * 0.8, 0.0, 1.0) * lerp(smoothstep(rag, rag + 0.06, h), 1.0, own);
+        float dome = clamp(min(body, underside) * 0.8, 0.0, 1.3) * lerp(smoothstep(rag, rag + 0.06, h), 1.0, own);
         float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.02 + 0.1 * pl3.g, 0.07 + 0.1 * pl3.g, h) * heaped * (1.0 - cb) * 0.7;
         // A storm's broad, flat, dark base merging into the cumulus round it (its tower is cloudTowerAt).
         float baseF = clamp(depth * 0.8, 0.0, 1.0) * (1.0 - smoothstep(250.0, 700.0, h * thick));
@@ -191,9 +193,9 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     if (heaped > 0.0 && lod < 3.5) { // skipped far away (under a pixel anyway)
         float4 s2 = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y * 1.3 - gTime * 1.6, q.y + gCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
         float cauli = s2.g * 0.7 + s2.b * 0.3;
-        billow = lerp(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod)));
+        billow = lerp(billow, cauli, (0.22 + 0.13 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod)));
     }
-    float edge = (1.0 - billow) * lerp(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare);
+    float edge = max((1.0 - billow) * lerp(0.9, 1.5, heaped), 0.3 * heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare);
     return saturate(remapC(field, edge, edge + lerp(lerp(0.4, 0.5, heaped), 0.9, sheet), 0.0, 1.0));
 }
 
@@ -435,11 +437,26 @@ CloudOut CloudPS(FullscreenOut i)
                     len *= 2.0;
                 }
                 od *= kExtinction;
+                // Lobes: a lump's top sees the sky and the cloud's glow round it, the crease under the
+                // next lump doesn't. One look 80 m up (heaps only, within ~20 km) shades every
+                // cauliflower lobe over the whole face, not just its rim: it dims the sky light and the
+                // bounced light (the second and third scattering octaves), not the direct sun.
+                float lobe = 1.0;
+                if (w.g > 0.25 && w.g < 0.7 && t < 20000.0) {
+                    float up = cloudDensityAt(p + float3(0.0, 80.0, 0.0), lod + 0.5, false) * 80.0 * kExtinction;
+                    lobe = lerp(0.45, 1.0, exp(-up * 0.8));
+                }
+                // Fair-weather cumulus (no rain in it, not a storm) is thin and bright: light gets through
+                // it, its shade takes the sky's blue and the sunlit ground's light. Storms keep their charcoal.
+                float fairCu = (1.0 - smoothstep(0.1, 0.5, w.a)) * (1.0 - smoothstep(0.6, 0.9, w.g));
+                for (int k = 0; k < 4; ++k) // and nowhere near a thunderhead's tower (it leans ~2.5 km downwind)
+                    if (gCloudStorms[k].z > 0.0) fairCu *= smoothstep(1.2, 2.0, length(p.xz - gCloudStorms[k].xy) / gCloudStorms[k].z);
+                float deeper = lerp(0.55, 0.42, fairCu);
                 float lum = 0.0, a = 1.0, b = 1.0, c = 1.0;
                 [unroll] for (int o = 0; o < 3; ++o) {
                     float ph = lerp(hgPhase(cosA, 0.8 * c), hgPhase(cosA, -0.3 * c), 0.25);
-                    lum += a * exp(-od * b) * ph;
-                    a *= 0.5; b *= 0.55; c *= 0.5; // less light deep inside: darker cores
+                    lum += a * exp(-od * b) * ph * (o == 0 ? 1.0 : lobe);
+                    a *= 0.5; b *= deeper; c *= 0.5; // less light deep inside: darker cores
                 }
                 float powder = 1.0 - 0.6 * exp(-sigma * 60.0 - od * 0.5);
                 // Looking toward the sun the thin edges glow instead (the silver lining), so powder fades out.
@@ -447,9 +464,12 @@ CloudOut CloudPS(FullscreenOut i)
                 float3 albedo = lerp(float3(1.0, 1.0, 1.0), float3(0.55, 0.59, 0.66), saturate(w.a * 1.2) * (1.0 - 0.5 * h));
                 float3 amb = lerp(skyLow, skyTop, saturate(h * 1.3)) * lerp(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
                 amb *= lerp(0.45, 1.0, exp(-od * 0.35)); // deep inside: grey-blue heart
+                amb *= lobe;
+                amb *= lerp(1.0, 1.8, fairCu);
                 // A cloud's shade is lit by the sky and by light bounced off the cloud round it: a neutral
                 // grey, not the sky's own blue (that made a storm's shaded side look see-through).
-                amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)).xxx, 0.55); // (a scalar.xxx: DXC refuses float3(scalar))
+                amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)).xxx, lerp(0.55, 0.2, fairCu)); // (scalar.xxx: DXC and FXC refuse float3(scalar))
+                amb += sun * 0.05 * (1.0 - h) * (1.0 - h) * fairCu; // light off the sunlit ground below
                 // Glory rings and fogbow opposite the sun (seen from above), city glow on the base at night: see GLCloudShaders.inl.
                 float anti = acos(clamp(-cosA, -1.0, 1.0));
                 float3 glory = (0.5 + 0.5 * cos(6.2832 * (anti / 0.075 + float3(0.0, 0.33, 0.67)))) * exp(-anti / 0.09) * 1.2
