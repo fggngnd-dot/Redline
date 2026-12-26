@@ -2246,17 +2246,26 @@ LitOut LitPS(LitVSOut i)
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
     } else if (i.mat == MAT_GLASS && wall && !pane) {
+        // Curtain wall: mullions every 1.6 m, transoms every floor (3.4 m). Each pixel
+        // takes the frame's real share of it (box-filtered, see pulseCover), so far
+        // towers don't break the frame lines into a grid of dots (12-25 PC stills).
         float2 gc = float2(across / 1.6, P.y / 3.4);
-        float2 g = frac(gc);
         float2 fw = fwidth(gc);
-        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
-        float frame = lerp(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        float cx = pulseCover(gc.x, fw.x, 0.0, 0.05), cy = pulseCover(gc.y, fw.y, 0.0, 0.04);
+        float frame = 1.0 - (1.0 - cx) * (1.0 - cy);
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
-        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
+        float2 lc = float2(across / 4.8, P.y / 3.4);
+        float4 wl = windowLight(tower, floor(lc), gNightLights, gTime);
+        // Offices smaller than a pixel: their average glow (windowLight's odds of a lit
+        // office, its mean brightness and colour) instead of one office's, picked at random.
+        float2 lfw = fwidth(lc);
+        float tiny = smoothstep(0.5, 1.5, max(lfw.x, lfw.y));
+        float occ = lerp(0.75, 0.32, gNightLights) * lerp(0.7, 1.3, frac(tower * 9.73)) * 0.9 + 0.06 * step(0.5, gNightLights);
+        float3 avgLit = min(occ, 1.0) * 0.675 * float3(0.88, 0.90, 0.92);
+        emissive = lerp(wl.rgb, avgLit, tiny) * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
