@@ -433,7 +433,7 @@ bool DamageView::cutReady(int model, int variant, bool recut)
     Split& split = m_split[size_t(model)];
     const CarModelData& md = m_models[size_t(model)];
     // A handed-over car's real panels matched since it was cut (DoorCuts.h): cut again in the background, the
-    // older cut standing meanwhile. Not for a wreck being bent (recut false): it keeps the pieces it was bent from.
+    // older cut standing meanwhile (recut true: the car's own draws; a wreck is bent over from the new pieces).
     const std::shared_ptr<const DoorCut> matched = doorsFor(model, variant);
     const bool doorsDue = split.built[variant] && split.version[variant] == md.packVersion && split.doorGen[variant] != (matched ? matched->generation : 0);
     if (doorsDue && !recut)
@@ -675,6 +675,54 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+namespace {
+
+// How far one panel of the car is swung open (car.door, the hood and trunk controls), in the car's frame:
+// v' = pr * v + pp. On its real hinge where its real panel was cut out (DoorCuts.h): a handed-over car's from
+// posePieces (partTurn, partShift), a Collection one-off's from its hinge; else on CarStructure's door edge.
+void panelSwing(const Car& car, const CarStructure& st, const PartDef& def, bool scissor, const DoorCut* doors,
+                const std::vector<glm::mat3>& partTurn, const std::vector<glm::vec3>& partShift, glm::mat3& pr, glm::vec3& pp)
+{
+    const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
+    const int own = doors && size_t(def.kind) < 6 ? doors->part[size_t(def.kind)] : -1;
+    if (own >= 0 && doors->collection) {
+        // A Collection one-off's panel, on its hinge as OneOffDetail::draw swings it up close.
+        const PieceHinge& h = doors->hinge[size_t(def.kind)];
+        const float open = std::clamp(k >= 0 && k < 4 ? car.door[size_t(k)] : def.kind == PartKind::Hood ? car.controls.hood() : car.controls.trunk(), 0.0f, 1.0f);
+        const float angle = glm::radians(h.degrees) * open;
+        if (std::abs(angle) > 1e-4f) {
+            pr = glm::mat3_cast(glm::angleAxis(angle, h.axis));
+            pp = h.pivot - pr * h.pivot;
+        }
+        if (k >= 0 && k < 4 && glm::dot(h.slide, h.slide) > 0.0f) // (sliding: out off its seal, then back)
+            pp = h.slide * glm::vec3(std::min(1.0f, open * 3.0f), 1.0f, std::max(0.0f, (open - 0.2f) / 0.8f));
+    } else if (own >= 0 && size_t(own) < partTurn.size()) {
+        pr = partTurn[size_t(own)];
+        pp = partShift[size_t(own)];
+    } else if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
+        // The hinge line: the door's front edge, low node to high (CarStructure doors).
+        const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
+        const float open = car.door[size_t(k)];
+        const float side = float(def.side);
+        glm::quat q;
+        if (scissor) {
+            // Up and forward about an axis across the car at the A-pillar, leaning out a little
+            // at the top so the door clears the roof rail.
+            const float a = open * glm::radians(78.0f);
+            q = glm::angleAxis(a, glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + glm::vec3(0.0f, 0.0f, 0.12f * side))) *
+                glm::angleAxis(-side * open * glm::radians(6.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        } else {
+            // Out on two hinges (a front door ~65 degrees, a back door a little less).
+            const float a = open * glm::radians(k < 2 ? 66.0f : 60.0f);
+            q = glm::angleAxis(-side * a, glm::normalize(hi - lo));
+        }
+        pr = glm::mat3_cast(q);
+        pp = lo - pr * lo;
+    }
+}
+
+} // namespace
+
 bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                                std::vector<redline::MeshInstance>& out)
 {
@@ -734,42 +782,7 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
         const PartDef& def = st.parts[p];
         glm::mat3 pr(1.0f);
         glm::vec3 pp(0.0f);
-        const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
-        const int own = doors && size_t(def.kind) < 6 ? doors->part[size_t(def.kind)] : -1;
-        if (own >= 0 && doors->collection) {
-            // A Collection one-off's panel, on its hinge as OneOffDetail::draw swings it up close.
-            const PieceHinge& h = doors->hinge[size_t(def.kind)];
-            const float open = std::clamp(k >= 0 && k < 4 ? car.door[size_t(k)] : def.kind == PartKind::Hood ? car.controls.hood() : car.controls.trunk(), 0.0f, 1.0f);
-            const float angle = glm::radians(h.degrees) * open;
-            if (std::abs(angle) > 1e-4f) {
-                pr = glm::mat3_cast(glm::angleAxis(angle, h.axis));
-                pp = h.pivot - pr * h.pivot;
-            }
-            if (k >= 0 && k < 4 && glm::dot(h.slide, h.slide) > 0.0f) // (sliding: out off its seal, then back)
-                pp = h.slide * glm::vec3(std::min(1.0f, open * 3.0f), 1.0f, std::max(0.0f, (open - 0.2f) / 0.8f));
-        } else if (own >= 0 && size_t(own) < partTurn.size()) {
-            pr = partTurn[size_t(own)];
-            pp = partShift[size_t(own)];
-        } else if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
-            // The hinge line: the door's front edge, low node to high (CarStructure doors).
-            const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
-            const float open = car.door[size_t(k)];
-            const float side = float(def.side);
-            glm::quat q;
-            if (scissor) {
-                // Up and forward about an axis across the car at the A-pillar, leaning out a little
-                // at the top so the door clears the roof rail.
-                const float a = open * glm::radians(78.0f);
-                q = glm::angleAxis(a, glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + glm::vec3(0.0f, 0.0f, 0.12f * side))) *
-                    glm::angleAxis(-side * open * glm::radians(6.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-            } else {
-                // Out on two hinges (a front door ~65 degrees, a back door a little less).
-                const float a = open * glm::radians(k < 2 ? 66.0f : 60.0f);
-                q = glm::angleAxis(-side * a, glm::normalize(hi - lo));
-            }
-            pr = glm::mat3_cast(q);
-            pp = lo - pr * lo;
-        }
+        panelSwing(car, st, def, scissor, doors.get(), partTurn, partShift, pr, pp);
         const glm::mat3 wr = r * pr;
         const glm::vec3 wp = pos + r * pp;
         if (rest.parts[p][size_t(body)])
@@ -799,10 +812,14 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     const bool room = m_bendSpentMs < kBendBudgetMs; // (body and glass together: never one without the other)
     const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && room;
     bool bent = false;
+    // A handed-over car crashed before anyone came near it: its real doors, hood and trunk are matched now
+    // (DoorCuts.h), and its pieces cut again from them once they are; the wreck is bent over from those, so a
+    // dented car keeps its real doors and a door torn off is the real door.
+    requestDoorCut(car.model, m_models[size_t(car.model)]);
     for (int v : variants) {
         if (v < 0)
             continue;
-        if (!cutReady(car.model, v)) {
+        if (!cutReady(car.model, v, true)) {
             if (v == variants[0])
                 return false; // its pieces are still being cut: the car is drawn as it was a moment longer
             continue;
@@ -840,6 +857,17 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         out.push_back({cm.shell[body].mesh.get(), r, pos, params});
     if (near && cm.shell[1].mesh)
         out.push_back({cm.shell[1].mesh.get(), r, pos, glassParams});
+    // A wreck's doors still on their hinges open when someone opens them (Teo getting in or out of a dented car),
+    // on the same hinges as the car's undamaged doors, from wherever the crash left the door.
+    const CarModelData& md = m_models[size_t(car.model)];
+    const std::shared_ptr<const DoorCut> doors = car.anyDoorOpen() && m_split[size_t(car.model)].doorGen[body] ? doorsFor(car.model, body) : nullptr;
+    std::vector<glm::mat3> partTurn;
+    std::vector<glm::vec3> partShift;
+    if (doors && !doors->collection) {
+        OneOffPose pose;
+        pose.doors = car.door;
+        posePieces(md, pose, partTurn, partShift);
+    }
     bool hoodOpen = false;
     for (size_t p = 0; p < st.parts.size(); ++p) {
         const PartState state = snap.parts[p];
@@ -847,8 +875,16 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             hoodOpen = true;
         if (state == PartState::Gone)
             continue;
-        const glm::mat3 pr = r * snap.partRot[p];
-        const glm::vec3 pp = pos + r * snap.partPos[p];
+        glm::mat3 pr = r * snap.partRot[p];
+        glm::vec3 pp = pos + r * snap.partPos[p];
+        const int k = int(st.parts[p].kind) - int(PartKind::DoorFrontLeft);
+        if (state == PartState::Shut && k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f) {
+            glm::mat3 hr(1.0f);
+            glm::vec3 hp(0.0f);
+            panelSwing(car, st, st.parts[p], md.scissorDoors, doors.get(), partTurn, partShift, hr, hp);
+            pp += pr * hp; // (the swing first, in the panel's own crash frame, then the crash's placing)
+            pr = pr * hr;
+        }
         if (cm.parts[p][size_t(body)].mesh)
             out.push_back({cm.parts[p][size_t(body)].mesh.get(), pr, pp, params});
         if (near && !cm.shattered[p] && cm.parts[p][1].mesh)

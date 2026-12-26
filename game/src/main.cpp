@@ -478,6 +478,7 @@ bool writeRadioDemo(const std::string& path)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1); the car show's cars too
+//   --show-shot                the car show's cars each take a bullet in the rear bumper (a wreck from then on)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
@@ -784,6 +785,7 @@ struct Options {
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    bool showShot = false;  // --show-shot: the car show's cars take a bullet each (drawn as wrecks)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
@@ -1228,6 +1230,8 @@ Options parseOptions(int argc, char** argv)
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
+        } else if (!std::strcmp(argv[i], "--show-shot")) {
+            o.showShot = true;
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--car-age") && i + 1 < argc) {
@@ -6141,6 +6145,8 @@ int run(int argc, char** argv, bool timeTravel)
                             car->door[size_t(k)] = opt.doorsOpen;
                             car->doorTarget[size_t(k)] = opt.doorsOpen;
                         }
+                    if (opt.showShot)
+                        sim.cars().bulletHit(*car, glm::vec3(0.0f, 0.45f, -sim.carModels()[m].halfExtents.z));
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
                     if (opt.showLights) {
