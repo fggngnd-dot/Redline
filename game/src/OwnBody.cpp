@@ -10,6 +10,7 @@
 #include <redline/anim/Skeleton.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -63,6 +64,66 @@ struct BodyFile {
     std::vector<HairSet> hair;
     std::vector<Expression> expressions;
 };
+
+// Hair that lies down (vvslov's 12-26 playtest: "hair needs to flow, not stick out like a washboard").
+// The grooms come with their locks stacked off the head, each a little higher than the next, and the
+// tips held up: from a step away it read as stiff ridges. Every scalp is settled once as it loads,
+// Teo's and the street people's: each point comes part of the way down toward the shell its root
+// grows from (never under it), and longer hair hangs a little with its weight, the tips most.
+// The length of every strand is kept. REDLINE_HAIR_SETTLE=0 leaves the grooms as built (compare), 0..1 sets how much.
+void settleScalp(HairSet& h)
+{
+    float squash = 0.45f; // how much of the height off the head goes (0 none .. 1 flat)
+    if (const char* e = std::getenv("REDLINE_HAIR_SETTLE"))
+        squash = std::clamp(std::strtof(e, nullptr), 0.0f, 1.0f); // (any number 0..1: how much)
+    if (h.hairs == 0 || h.points < 3 || squash <= 0.0f)
+        return;
+    // The head, as an ellipsoid round the roots (they cover the top of the skull).
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        lo = glm::min(lo, h.position[size_t(i) * h.points]);
+        hi = glm::max(hi, h.position[size_t(i) * h.points]);
+    }
+    const glm::vec3 centre{0.5f * (lo.x + hi.x), glm::mix(lo.y, hi.y, 0.35f), 0.5f * (lo.z + hi.z)};
+    const glm::vec3 radii = glm::max(glm::vec3(0.5f * (hi.x - lo.x), hi.y - centre.y, 0.5f * (hi.z - lo.z)), glm::vec3(20.0f));
+    auto shell = [&](const glm::vec3& p) { return glm::length((p - centre) / radii); };
+    std::vector<glm::vec3> was(h.points), now(h.points);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        glm::vec3* p = &h.position[size_t(i) * h.points];
+        std::copy(p, p + h.points, was.begin());
+        float length = 0.0f;
+        for (uint32_t j = 1; j < h.points; ++j)
+            length += glm::length(was[j] - was[j - 1]);
+        if (length < 4.0f)
+            continue; // (fuzz at the hairline)
+        const float root = shell(was[0]);
+        const float hang = std::clamp((length - 25.0f) / 90.0f, 0.0f, 1.0f); // a crop barely, shoulder length most
+        // Down toward the root's shell, more along the strand (the root itself stays put).
+        for (uint32_t j = 0; j < h.points; ++j) {
+            const float t = float(j) / float(h.points - 1);
+            const glm::vec3 v = was[j] - centre;
+            const float k = shell(was[j]);
+            const float off = std::max(k - root, 0.0f);
+            const float want = root + off * (1.0f - squash * (0.35f + 0.65f * t));
+            now[j] = k > 1e-4f ? centre + v * (want / k) : was[j];
+        }
+        // Re-walk it at its own segment lengths, the tips turned a little toward the ground.
+        for (uint32_t j = 1; j < h.points; ++j) {
+            const float t = float(j) / float(h.points - 1);
+            const float seg = glm::length(was[j] - was[j - 1]);
+            glm::vec3 d = now[j] - p[j - 1];
+            const float dl = glm::length(d);
+            d = dl > 1e-5f ? d / dl : glm::vec3(0.0f, -1.0f, 0.0f);
+            d = glm::normalize(d + glm::vec3(0.0f, -0.45f * hang * t * t, 0.0f));
+            glm::vec3 q = p[j - 1] + d * seg;
+            // Never into the head: stay on or over the root's shell.
+            const float k = shell(q);
+            if (k < root * 0.995f && k > 1e-4f)
+                q = centre + (q - centre) * (root * 0.995f / k);
+            p[j] = q;
+        }
+    }
+}
 
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
 {
@@ -175,6 +236,9 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
                 return nullptr;
         body->expressions.push_back(std::move(e));
     }
+    for (HairSet& h : body->hair)
+        if (h.name == "scalp")
+            settleScalp(h);
     cache[path] = body;
     return body;
 }
