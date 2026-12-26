@@ -11241,9 +11241,17 @@ int run(int argc, char** argv, bool timeTravel)
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         drawLap("dl: neon");
-        grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+        // From high up (a plane, a helicopter, the fly camera) grass and undergrowth
+        // are far below their reach, so they're neither grown nor listed: at
+        // airliner speed they were growing new patches under the plane every frame.
+        const float aboveGround = viewPos.y - world.world->groundHeight(glm::vec2(viewPos.x, viewPos.z));
+        const bool grassInReach = aboveGround < sandbox::GrassField::kRange + 20.0f;
+        const bool undergrowthInReach = aboveGround < sandbox::trees::UndergrowthField::kRange + 20.0f;
+        if (grassInReach)
+            grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
-        grass.draw(instances, viewPos, environment.time, forcedWind);
+        if (grassInReach)
+            grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
             trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
@@ -11296,8 +11304,10 @@ int run(int argc, char** argv, bool timeTravel)
                     floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
-            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
-            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            if (undergrowthInReach) {
+                undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+                undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            }
             // Storms bring trees down; fallen ones lie on their own bodies.
             if (!trees.fellHooksSet) {
                 sandbox::trees::TreeField::FellHooks hooks;
@@ -12016,6 +12026,7 @@ int run(int argc, char** argv, bool timeTravel)
                 mapUi->settle(); // screenshots: the tilt and the rise where they end up
             }
             const bool noSatnav = tt && !mapOpen && !sandbox::era::satnav(tt->circuits.present.year); // M still unfolds the map
+            redline::profile::Scope mapScope("minimap");
             mapUi->draw(renderer.overlay, size, live, noSatnav || (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
@@ -12149,6 +12160,7 @@ int run(int argc, char** argv, bool timeTravel)
                     else {
                         sim.clouds().forcedBanks = opt.cloudBanks;
                         sim.clouds().forcedLowDeck = opt.lowDeck;
+                        redline::profile::Scope cloudScope("clouds");
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                     }
                     if (opt.cirrus >= 0.0f)
@@ -12667,11 +12679,11 @@ int run(int argc, char** argv, bool timeTravel)
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
             const redline::RenderStats& rs = renderer.stats();
             const redline::ProcessMemory pm = redline::processMemory(); // where the RAM peak happens (start-up or later)
-            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk), %zuk probe tris; "
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk %zuk), %zuk probe tris; "
                         "RAM %.0f MB (peak %.0f)\n",
                         long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
                         rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
-                        rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000, pm.ramMB, pm.peakRamMB);
+                        rs.cascadeTriangles[3] / 1000, rs.cascadeTriangles[4] / 1000, rs.probeTriangles / 1000, pm.ramMB, pm.peakRamMB);
             if (rs.gpuClusterMeshes > 0) // virtual geometry G2 (counted by the GPU, a few frames late)
                 std::printf("[frame] %ld: GPU clusters: %zu meshes, %zu tested, %zu early + %zu late drawn, %zu off screen, %zu facing away, %zu hidden, %zuk tris\n",
                             long(frame), rs.gpuClusterMeshes, rs.gpuClustersTested, rs.gpuClustersEarly, rs.gpuClustersLate,
