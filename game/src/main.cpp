@@ -835,6 +835,7 @@ struct Options {
     glm::vec2 aircraftFly{0.0f};       // --aircraft-fly ALT SPEED: in the air instead, at the controls
     float aircraftCam[5] = {0, 0, 0, 0, 0}; // --aircraft-cam X Y Z YAW PITCH: a camera riding with the aircraft
     bool aircraftCamSet = false;           //   (its frame, metres; yaw from the nose, + right; degrees)
+    bool aircraftPilot = false;        // --aircraft-pilot: the crew's pilot flies it (a tour round Kaskaw)
     float flightThrottle = -1.0f;      // --flight-throttle F: the thrust levers set there at the start
     int flightFlaps = -1;              // --flight-flaps N: flap detent at the start
     bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
@@ -1742,6 +1743,8 @@ Options parseOptions(int argc, char** argv)
             for (float& v : o.aircraftCam)
                 v = std::strtof(argv[++i], nullptr);
             o.aircraftCamSet = true;
+        } else if (!std::strcmp(argv[i], "--aircraft-pilot")) {
+            o.aircraftPilot = true;
         } else if (!std::strcmp(argv[i], "--flight-throttle") && i + 1 < argc) {
             o.flightThrottle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--flight-flaps") && i + 1 < argc) {
@@ -4648,6 +4651,18 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
+                    dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
+                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
+                                  [&, inTheAir] {
+                                      if (sandbox::aircraft::Aircraft* a = inTheAir()) {
+                                          sim.askPilot(*a);
+                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          flying = false;
+                                          frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
+                                      }
+                                  });
                 }
             }
             dev.addHeader("SPAWN", "WEAPONS");
@@ -5934,6 +5949,7 @@ int run(int argc, char** argv, bool timeTravel)
             a = sim.parkAircraft(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw);
         }
         if (a) {
+            aircraftView.prefetch(a->model); // (placed at the start: its whole model, cabin and all, from the first frame)
             if (opt.flightThrottle >= 0.0f) {
                 a->state.throttleLever = std::clamp(opt.flightThrottle, 0.0f, 1.0f);
                 a->state.n1.fill(a->state.throttleLever);
@@ -5948,6 +5964,12 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.seatPlayerInAircraft(*a, opt.aircraftSeat);
             else if (opt.aircraftStandSet)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
+            if (opt.aircraftPilot) {
+                if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                a->piloted = false;
+                sim.askPilot(*a);
+            }
             redline::log::info("Aircraft: " + sim.aircraft().design(*a).name + " at " + std::to_string(int(a->position.x)) + " " +
                                std::to_string(int(a->position.y)) + " " + std::to_string(int(a->position.z)));
         }
@@ -8144,6 +8166,9 @@ int run(int argc, char** argv, bool timeTravel)
             in.drive = {};
         }
         in.blast = !piloting && (window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt);
+        // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
+        in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
+                      window.wasKeyPressed(redline::Key::Y);
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())
@@ -9098,7 +9123,12 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.pitch = -10.0f;
                 follow.snapTo(sim.player().focus());
                 chaseCar = 0;
-                handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
+                // (Up out of an aircraft's seat into its cabin: straight to his shoulder. Easing in from the chase
+                // view would sweep through the hull and the cabin's walls.)
+                if (sim.cabinAircraft() == nullptr && sim.seatAircraft() == nullptr)
+                    handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
+                else
+                    handoff.cancel();
             }
             // Follow the drawn (smoothed) body, not the last physics step.
             const auto& bones = sim.playerBones();
@@ -9127,6 +9157,20 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt);
                 follow.pitch += sway.x;
                 follow.yaw += sway.y;
+            }
+            // In an aircraft's cabin: the camera rides along with it, close behind him.
+            {
+                glm::mat4 move;
+                float turn = 0.0f;
+                if (sim.takeCabinCarry(move, turn))
+                    follow.carry(move, turn);
+                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
+                // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
+                if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+                    ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else
+                    follow.walls = nullptr;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -10081,7 +10125,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (dist > 9000.0f)
                 continue;
             const bool inside = sim.aircraft().insideCabin(a, viewPos, 0.6f);
-            aircraftView.draw(instances, sim.aircraft(), a, dist, inside, float(sim.time()));
+            // Aboard (walking its cabin, in a seat or at the controls): the whole model, whatever the camera does.
+            const bool aboard = sim.cabinAircraft() == &a || sim.seatAircraft() == &a || sim.playerAircraft() == &a;
+            aircraftView.draw(instances, sim.aircraft(), a, dist, inside, float(sim.time()), aboard);
             if (dist > 160.0f)
                 continue;
             std::vector<sandbox::aircraft::AircraftView::Lamp> lamps;
@@ -11190,9 +11236,17 @@ int run(int argc, char** argv, bool timeTravel)
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         drawLap("dl: neon");
-        grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+        // From high up (a plane, a helicopter, the fly camera) grass and undergrowth
+        // are far below their reach, so they're neither grown nor listed: at
+        // airliner speed they were growing new patches under the plane every frame.
+        const float aboveGround = viewPos.y - world.world->groundHeight(glm::vec2(viewPos.x, viewPos.z));
+        const bool grassInReach = aboveGround < sandbox::GrassField::kRange + 20.0f;
+        const bool undergrowthInReach = aboveGround < sandbox::trees::UndergrowthField::kRange + 20.0f;
+        if (grassInReach)
+            grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
-        grass.draw(instances, viewPos, environment.time, forcedWind);
+        if (grassInReach)
+            grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
             trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
@@ -11245,8 +11299,10 @@ int run(int argc, char** argv, bool timeTravel)
                     floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
-            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
-            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            if (undergrowthInReach) {
+                undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+                undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            }
             // Storms bring trees down; fallen ones lie on their own bodies.
             if (!trees.fellHooksSet) {
                 sandbox::trees::TreeField::FellHooks hooks;
@@ -11965,6 +12021,7 @@ int run(int argc, char** argv, bool timeTravel)
                 mapUi->settle(); // screenshots: the tilt and the rise where they end up
             }
             const bool noSatnav = tt && !mapOpen && !sandbox::era::satnav(tt->circuits.present.year); // M still unfolds the map
+            redline::profile::Scope mapScope("minimap");
             mapUi->draw(renderer.overlay, size, live, noSatnav || (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
@@ -12098,6 +12155,7 @@ int run(int argc, char** argv, bool timeTravel)
                     else {
                         sim.clouds().forcedBanks = opt.cloudBanks;
                         sim.clouds().forcedLowDeck = opt.lowDeck;
+                        redline::profile::Scope cloudScope("clouds");
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                     }
                     if (opt.cirrus >= 0.0f)

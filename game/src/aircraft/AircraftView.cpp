@@ -25,6 +25,8 @@ constexpr float kNear = 70.0f;     // the full model inside this (or from inside
 constexpr float kLod1 = 260.0f;    // LOD1 (~150,000 triangles) inside this, LOD2 (~40,000) to kLod2, then LOD3
 constexpr float kLod2 = 900.0f;
 constexpr double kForget = 90.0;   // s a model stays in memory after it was last drawn
+constexpr float kPreload = 450.0f; // the full model is read and uploaded from this far (it's drawn inside kNear)
+constexpr double kUploadBudget = 0.003; // s of mesh uploads a frame (an airliner's 89 MB takes ~15 frames)
 constexpr float kDeg = 3.14159265f / 180.0f;
 constexpr float kBeat = 60.0f / 124.0f; // the lounge's music: 124 beats a minute
 
@@ -184,6 +186,10 @@ struct AircraftView::Slot {
     std::string slug;
     std::future<Pack> light, near;
     bool lightReady = false, nearReady = false;
+    // Read and waiting to go onto the card, a few a frame (`pendingNear`: those are the full model's).
+    Pack pending;
+    size_t pendingAt = 0;
+    bool pendingNear = false;
     std::map<std::string, std::unique_ptr<redline::Mesh>> meshes;
     // Per piece (AirPackInfo::pieces order, then the body), its meshes by level: [piece][lod][glass].
     std::vector<std::array<std::array<const redline::Mesh*, 2>, 4>> byPiece;
@@ -199,11 +205,23 @@ struct AircraftView::Slot {
         auto it = meshes.find(name);
         return it == meshes.end() ? nullptr : it->second.get();
     }
-    void take(Pack&& p)
+    // Uploads what's waiting until `budget` seconds are spent (at least one mesh); true once all are on.
+    bool upload(double budget)
     {
-        for (auto& e : p)
+        const auto start = std::chrono::steady_clock::now();
+        while (pendingAt < pending.size()) {
+            auto& e = pending[pendingAt++];
             if (!e.second.indices.empty() && e.first != "collide@0")
                 meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+            e.second = {};
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
+                break;
+        }
+        if (pendingAt < pending.size())
+            return false;
+        pending.clear();
+        pendingAt = 0;
+        return true;
     }
     void index(const AirPackInfo& info)
     {
@@ -258,22 +276,31 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
     return s.get();
 }
 
-void AircraftView::update(float seconds)
+void AircraftView::update(float seconds) { update(seconds, kUploadBudget); }
+
+void AircraftView::update(float seconds, double budget)
 {
     m_clock += double(seconds);
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         Slot& s = *it->second;
         using namespace std::chrono_literals;
         bool changed = false;
-        if (s.light.valid() && s.light.wait_for(0s) == std::future_status::ready) {
-            s.take(s.light.get());
-            s.lightReady = true;
-            changed = true;
+        // One pack at a time onto the card: the light one first (the aircraft shows), then the full one.
+        if (s.pending.empty()) {
+            if (s.light.valid() && s.light.wait_for(0s) == std::future_status::ready) {
+                s.pending = s.light.get();
+                s.pendingNear = false;
+            } else if (s.lightReady && s.near.valid() && s.near.wait_for(0s) == std::future_status::ready) {
+                s.pending = s.near.get();
+                s.pendingNear = true;
+            }
         }
-        if (s.near.valid() && s.near.wait_for(0s) == std::future_status::ready) {
-            s.take(s.near.get());
-            s.nearReady = true;
-            changed = true;
+        if (!s.pending.empty() || s.pendingAt > 0) {
+            const bool near = s.pendingNear;
+            if (s.upload(budget)) {
+                (near ? s.nearReady : s.lightReady) = true;
+                changed = true;
+            }
         }
         if (s.nearReady && m_clock - s.nearUsed > kForget) {
             for (auto m = s.meshes.begin(); m != s.meshes.end();)
@@ -284,22 +311,37 @@ void AircraftView::update(float seconds)
         if (changed)
             if (const AirPackInfo* info = airPackInfo(s.slug))
                 s.index(*info);
-        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid())
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
             it = m_slots.erase(it);
         else
             ++it;
     }
 }
 
+void AircraftView::prefetch(int model)
+{
+    if (slot(model, true))
+        finishLoads();
+}
+
+bool AircraftView::fullModelReady(int model) const
+{
+    auto it = m_slots.find(model);
+    return it != m_slots.end() && it->second->nearReady;
+}
+
 void AircraftView::finishLoads()
 {
-    for (auto& e : m_slots) {
-        if (e.second->light.valid())
-            e.second->light.wait();
-        if (e.second->near.valid())
-            e.second->near.wait();
+    // Everything asked for, read and on the card now (the checks, and a load screen).
+    for (int pass = 0; pass < 4; ++pass) {
+        for (auto& e : m_slots) {
+            if (e.second->light.valid())
+                e.second->light.wait();
+            if (e.second->near.valid())
+                e.second->near.wait();
+        }
+        update(0.0f, 1.0e9);
     }
-    update(0.0f);
 }
 
 int AircraftView::resident() const
@@ -311,16 +353,16 @@ int AircraftView::resident() const
 }
 
 bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const Aircraft& a, float dist,
-                        bool inside, float time)
+                        bool inside, float time, bool aboard)
 {
-    Slot* s = slot(a.model, inside || dist < kNear * 1.4f);
+    Slot* s = slot(a.model, inside || aboard || dist < kPreload);
     if (!s || !s->lightReady)
         return false;
     const AirPackInfo* info = sys.info(a);
     if (!info)
         return false;
     const AircraftDesign& d = sys.design(a);
-    const int lod = (inside || dist < kNear) && s->nearReady ? 0 : dist < kLod1 ? 1 : dist < kLod2 ? 2 : 3;
+    const int lod = (inside || aboard || dist < kNear) && s->nearReady ? 0 : dist < kLod1 ? 1 : dist < kLod2 ? 2 : 3;
     // Every piece's move, parents first (a parent may be listed after its child: resolve by recursion).
     const size_t n = info->pieces.size();
     std::vector<Xf> xf(n);
@@ -343,7 +385,10 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         inst.mesh = m;
         inst.rotation = glm::mat3_cast(a.rotation * x.q);
         inst.position = a.position + a.rotation * x.t;
-        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f);
+        // (Its snow is its own, laid in its frame: see MeshInstance::params, z = -2 - load. None seen from inside:
+        // the cabin's floor and seats face up too.)
+        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 1.0f);
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow, 0.0f);
         if (lod <= 1 && !glass && shadow) {
             inst.shadowMesh = shadow;
             inst.shadowMeshEverywhere = true;
@@ -383,7 +428,7 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     }
     // Lamps: red left, green right and white tail position lights always; the red beacons with an engine
     // turning; the white strobes in the air.
-    const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted;
+    const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted || a.pilot.engaged();
     const float strobe = std::fmod(time, 1.2f), beacon = std::fmod(time + 0.3f, 1.0f);
     auto lampAt = [&](const glm::vec3& local, int colour) { // 0 red, 1 green, 2 white
         redline::MeshInstance inst;

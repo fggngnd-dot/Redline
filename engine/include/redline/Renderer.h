@@ -197,6 +197,9 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
+    // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
+    // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
@@ -418,8 +421,9 @@ public:
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
     // Contrast-adaptive sharpening on DLSS's finished picture (Direct3D 12): 0 off .. 1 crisp.
     // DLSS has none of its own any more, and far detail looks soft without it.
-    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare).
-    float dlssSharpness = 0.5f;
+    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare). 0.7: picked from the
+    // 12-25 PC stills (0.5 still read soft, 0.8 began to grain the glass towers).
+    float dlssSharpness = 0.7f;
     // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
     // NVIDIA Streamline downloaded at configure time). While on it replaces
     // temporal AA, the resolution scale above and the sharpening upscaler: the
