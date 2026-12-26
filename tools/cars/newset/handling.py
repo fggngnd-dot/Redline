@@ -566,6 +566,16 @@ CARS = {
         "street", "front", 1030, 0.52, 0.25, 1.6, 1.75, 0.4, 15000, 0.55, 0.96, 0.95, 2200, 153, 750, 6500, -3.2, 4.06, 6000, 2500, 0.3, 0.32, 2.05, "3.54 2.05 1.36 1.03 0.82 0.69", extra_droop=-0.02)),
     "Garland Trailmaster Pathlight": ("the 2020 Trailmaster as the airport's follow-me car: roof sign, beacons, radios", 0.06, 32, R(
         "street", "rear", 2090, 0.72, 0.18, 1.4, 1.55, 0.42, 21000, 0.55, 0.97, 0.97, 2800, 353, 650, 6500, -4.87, 3.58, 6000, 2300, 0.22, 0.36, 3.0, "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64", extra_droop=0.0)),
+    # vvslov's "any kind" set (12-26): the figures from each research sheet (any-kind/research), gearing worked
+    # back from the top speed; bump and lock from check.py --fit.
+    "Pip 200": ("1957 two-seat bubble car with its front as the door (studied from the Heinkel Kabine): 200 cc single, four-speed", 0.05, 21, R(
+        "street", "rear", 350, 0.45, -0.12, 1.6, 1.8, 0.4, 4000, 0.4, 0.85, 0.85, 600, 13, 900, 5800, -4.2, 5.8, 5400, 2500, 0.45, 0.4, 1.5, "3.6 2.2 1.4 1.0", extra_droop=0.0)),
+    "Scuderia Volante 67": ("1967 three-litre grand prix car (studied from the Lotus 49): 3.0 V8 of 415 bhp at 9,500, five-speed", 0.04, 20, R(
+        "performance", "rear", 585, 0.3, -0.05, 2.5, 2.7, 0.45, 15000, 0.55, 1.05, 1.08, 1800, 330, 1500, 10000, -3.0, 4.0, 9600, 6000, 0.12, 0.65, 0.95, "2.75 1.95 1.55 1.27 1.07", extra_droop=0.0)),
+    "Volante Corse Volante 26": ("2026 grand prix car: 1.6 turbo V6 and a motor, about 750 kW in all, eight-speed, moving wings", 0.03, 18, R(
+        "performance", "rear", 768, 0.28, -0.05, 3.2, 3.4, 0.5, 30000, 0.55, 1.15, 1.18, 2600, 900, 4000, 12500, -3.0, 5.2, 12000, 8000, 0.05, 1.0, 1.4, "3.0 2.4 2.0 1.7 1.45 1.25 1.08 0.95", extra_droop=0.0, downforce_area=4.0, downforce_front=0.45)),
+    "Volante Corse Salt Spear": ("2024 wheel-driven land-speed streamliner (studied from Speed Demon): twin-turbo V8 of 3,155 hp, five-speed, 6 degrees of lock", 0.04, 6, R(
+        "street", "rear", 2300, 0.4, 0.0, 1.8, 2.0, 0.45, 20000, 0.5, 0.9, 0.92, 3200, 2700, 2500, 8300, -3.0, 1.5, 8000, 5000, 0.2, 0.12, 0.79, "2.5 1.8 1.4 1.15 1.0", extra_droop=0.0)),
 }
 
 

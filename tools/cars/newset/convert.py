@@ -1009,8 +1009,9 @@ def convert(src, out_root, slug=None):
             meshes.append(("glass_" + nm, glass.arrays()))
     meshes.append(("wheel_front", near["wheel_FL"][0].shifted(centre["FL"]).arrays()))
     meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
-    meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
-    meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    for name, c in (("brake_front", "FL"), ("brake_rear", "RL")):
+        if "knuckle_" + c in near:  # (a car whose back hubs are part of its axle or body has no back knuckle)
+            meshes.append((name, near["knuckle_" + c][0].shifted(centre[c]).arrays()))
     write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
     near_tris = sum(a[5].shape[0] for _, a in meshes)
 
