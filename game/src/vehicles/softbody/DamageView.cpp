@@ -734,8 +734,13 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     RestMeshes& rest = m_rest[size_t(car.model)];
     if (rest.parts.size() != st.parts.size())
         rest.parts.resize(st.parts.size());
-    const int body = near ? 0 : 2;
-    for (int v : {body, near ? 1 : -1}) {
+    // Always from the light body and its glass: the far body is too coarse to cut into panels (its long
+    // triangles span the shut lines, and the car showed torn up past 32 m with a door open). Only a car with a
+    // door, hood or trunk open is drawn this way, so the extra triangles are few.
+    (void)near;
+    near = true;
+    const int body = 0;
+    for (int v : {0, 1}) {
         if (v < 0)
             continue;
         if (!cutReady(car.model, v, true)) {
@@ -793,6 +798,10 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     return true;
 }
 
+namespace {
+constexpr float kWreckLightReach = 60.0f;
+}
+
 bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                           const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out)
 {
@@ -807,6 +816,10 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         cm.parts.resize(st.parts.size());
         cm.shattered.assign(st.parts.size(), false);
     }
+    // Bent from the light body and its glass out to 60 m, as an undamaged car shows its middle body and clear
+    // glass that far (main.cpp kCarMidReach): the far body is too coarse to cut into panels, so a wreck drawn
+    // from it past 32 m showed long torn triangles across its shut lines.
+    near = near || glm::length(pos - viewPos) < kWreckLightReach;
     const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
     // Due a re-bend this frame (all its variants together, so the glass keeps up with the body)?
     const bool room = m_bendSpentMs < kBendBudgetMs; // (body and glass together: never one without the other)
