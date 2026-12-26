@@ -67,7 +67,7 @@ enum RtvSlot : uint32_t {
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
-    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
+    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA, RTV_PARTICLES,
     RTV_LOCAL0, RTV_LOCAL1, // local exposure: 1/16 size brightness, blurred across then down
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
     RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
@@ -97,6 +97,7 @@ enum Table : uint32_t {
     T_LOCAL_BLUR0,     // local exposure, 2 and 3: slot 0 = local brightness image 0 (+1: image 1)
     T_LOCAL_BLUR1,
     T_CLOUDS,          // volumetric clouds: slot 1 depth, 10 weather map, 11 placement, 12 shape, 13 detail, 14 last frame
+    T_PARTICLES,       // DLSS: slot 0 the particle layer (smoke, flames, rain, snow), laid over DLSS's picture
     T_COUNT,
 };
 
@@ -501,7 +502,7 @@ struct ShaderSources {
 struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
-        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
+        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
 };
 
@@ -535,6 +536,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.ssaoPS = &b.add(src.post, "SsaoPS", "ps_5_0");
     s.ssaoBlurPS = &b.add(src.post, "SsaoBlurPS", "ps_5_0");
     s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
+    s.particleOverPS = &b.add(src.post, "ParticleOverPS", "ps_5_0");
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     s.cloudPS = &b.add(src.post, "CloudPS", "ps_5_0");
     s.cloudShadowPS = &b.add(src.post, "CloudShadowPS", "ps_5_0");
@@ -1585,6 +1587,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& ssaoPS = *sh.ssaoPS;
     const auto& ssaoBlurPS = *sh.ssaoBlurPS;
     const auto& dlssMotionPS = *sh.dlssMotionPS;
+    const auto& particleOverPS = *sh.particleOverPS;
     const auto& stretchPS = *sh.stretchPS;
     const auto& cloudPS = *sh.cloudPS;
     const auto& cloudShadowPS = *sh.cloudShadowPS;
@@ -1678,6 +1681,13 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
         if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
+        // Under DLSS, smoke, flames, rain and snow go to a layer of their own
+        // (cleared to nothing): premultiplied colour, and in alpha how much they
+        // cover what is behind them.
+        b.SrcBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
+            m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
     // Full-screen passes.
     auto fullscreen = [&](const ComPtr<ID3DBlob>& ps, DXGI_FORMAT format, bool additive, ComPtr<ID3D12PipelineState>& pso,
@@ -1712,6 +1722,24 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
     fullscreen(dlssMotionPS, kDlssMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
     fullscreen(stretchPS, kHdrFormat, false, m_stretchPso, "Stretch pipeline");
+    {
+        // DLSS: the particle layer (premultiplied) laid over DLSS's picture.
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
+        d.VS = bytecode(fullVS);
+        d.PS = bytecode(particleOverPS);
+        d.NumRenderTargets = 1;
+        d.RTVFormats[0] = kHdrFormat;
+        D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_ONE;
+        b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        b.BlendOp = D3D12_BLEND_OP_ADD;
+        b.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE;
+        make(d, m_particleOverPso, "DLSS particle layer pipeline");
+    }
     {
         // Volumetric clouds: two targets (light + see-through, start / opaque distance).
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
@@ -2517,6 +2545,10 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
     // Motion vectors for DLSS and Frame Generation (render size).
     colorTarget(m_dlssMotion, kDlssMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    // DLSS: smoke, flames, rain and snow, drawn at the render size and laid over its picture.
+    if (m_postAtDisplay) {
+        colorTarget(m_particles, kHdrFormat, m_width, m_height, RTV_PARTICLES);
+    }
     // Frame Generation: the picture before the HUD, and the HUD's opacity (window size).
     m_frameGenTargets = streamline::frameGenLoaded();
     if (m_frameGenTargets) {
@@ -2592,6 +2624,8 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_DLSS_MOTION, 2, m_motion.resource.Get(), kMotionFormat);
     if (m_postAtDisplay)
         writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
+    if (m_particles.resource)
+        writeSrv(T_PARTICLES, 0, m_particles.resource.Get(), kHdrFormat);
     writeTaaTables();
     writeProbeViews();
     writeCloudViews();
@@ -2636,6 +2670,7 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_cameraFx = {};
     m_dlssColor = {};
     m_dlssMotion = {};
+    m_particles = {};
     m_hudless = {};
     m_uiAlpha = {};
     m_depth = {};
@@ -3190,6 +3225,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // Frame Generation runs this frame (its plugin and its images are ready).
     const bool frameGenOn = wantFrameGen && streamline::frameGenLoaded() && m_frameGenTargets;
     const int frameGenMultiplier = frameGenOn ? std::clamp(frameGeneration, 2, std::max(frameGenMax, 2)) : 1;
+    // DLSS: smoke, flames, rain and snow drawn into a layer of their own and laid
+    // over DLSS's picture (see the scene pass). REDLINE_DLSS_PARTICLE_LAYER=0 keeps
+    // them in the scene, for comparing on a real card.
+    static const bool particleLayerWanted = [] {
+        const char* e = std::getenv("REDLINE_DLSS_PARTICLE_LAYER");
+        return !(e && e[0] == '0');
+    }();
+    const bool particleLayer = dlss && particleLayerWanted && !wireframe && m_particlePso && m_particleOverPso &&
+                               m_particles.resource;
+    bool particlesDrawn = false;
 
     Frame& frame = m_frames[m_frameIndex];
     // This frame slot's timestamps from kFrames ago are finished (its fence was waited on): turn them into pass times.
@@ -3479,6 +3524,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
     std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    // Under DLSS, smoke, flames, rain and snow after the glass, into their own layer
+    // (see the scene pass), each lot still farthest first.
+    size_t particleBegin = glassBegin + glass.size();
+    if (particleLayer) {
+        const auto split = std::stable_partition(glass.begin(), glass.end(),
+                                                 [&](const auto& g) { return !isParticleDraw(m_draws[g.second].params); });
+        particleBegin = glassBegin + size_t(split - glass.begin());
+    }
     for (const auto& g : glass) {
         m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
         m_records.push_back(instanceRecord(m_draws[g.second], camPos));
@@ -3987,9 +4040,27 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_hizValid = true;
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
-        if (glassBegin < probeBegin && m_glassPso && !wireframe) {
+        if (glassBegin < particleBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(cl, glassBegin, probeBegin, nullptr);
+            drawBatches(cl, glassBegin, particleBegin, nullptr);
+        }
+        // Under DLSS: smoke, flames, rain and snow into the particle layer. They
+        // write no motion of their own (they churn and drift by themselves, over a
+        // surface that moves differently), so DLSS dragged their old picture along
+        // with whatever was behind: the smeared, square halo round smoke on
+        // vvslov's PC (12-25). Laid over DLSS's picture instead (after DLSS, below),
+        // at the render size, so they cost what they did. Its mask for this
+        // ("bias current colour") is ignored by the current DLSS models.
+        if (particleLayer && particleBegin < probeBegin) {
+            transition(cl, m_particles, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            cl->ClearRenderTargetView(m_particles.rtv, none, 0, nullptr);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_particles.rtv, m_surface.rtv, m_ambient.rtv, m_motion.rtv};
+            cl->OMSetRenderTargets(4, rtvs, FALSE, &m_depth.rtv);
+            cl->SetPipelineState(m_particlePso.Get());
+            drawBatches(cl, particleBegin, probeBegin, nullptr);
+            transition(cl, m_particles, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            particlesDrawn = true;
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -4046,11 +4117,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.motion = {m_dlssMotion.resource.Get(), m_dlssMotion.state, m_width, m_height};
         if (autoExposure)
             in.exposure = {m_exposure.resource.Get(), m_exposure.state, 1, 1};
-        // The jitter moved the picture by +x pixels right and +y pixels up
-        // (projection offset): DLSS wants it in its motion vectors' axes (y down).
-        glm::vec2 jitterSign{1.0f, -1.0f};
-        if (const char* js = std::getenv("REDLINE_DLSS_JITTER_SIGN")) { // "1,-1" (default), for checking on a real card
-            float x = 1.0f, y = -1.0f;
+        // DLSS wants how far the jitter moved the picture, in render pixels, x right
+        // and y down (NVIDIA's Streamline sample passes its clip-space pixel offset
+        // as is). Our jitter is added to projection[2][0] and [2][1] (Graphics.cpp),
+        // which glm's right-handed projection divides by w = -z: the picture moves
+        // the other way, -x pixels (left) and +y pixels down. Sending +x/-y (until
+        // 12-25) told DLSS the opposite of every shift: it lined each frame up two
+        // jitter steps off, which reads as a fine dotted grid on detailed walls and
+        // an over-soft picture (NVIDIA's guide 3.7.4: "screen door", static
+        // objects fuzzy), what vvslov saw on the RTX 5060 Ti.
+        glm::vec2 jitterSign{-1.0f, 1.0f};
+        if (const char* js = std::getenv("REDLINE_DLSS_JITTER_SIGN")) { // "-1,1" (default), for checking on a real card
+            float x = -1.0f, y = 1.0f;
             if (std::sscanf(js, "%f,%f", &x, &y) == 2)
                 jitterSign = {x, y};
         }
@@ -4092,6 +4170,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             }
             // This frame: the render-size picture stretched to the window's size.
             drawFullscreen(cl, m_stretchPso.Get(), m_composite, T_DLSS_STRETCH);
+        }
+        // Smoke, flames, rain and snow over DLSS's picture (drawn at the render size, stretched).
+        // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
+        // scene): read it that much over, so rain and snowflakes hold still.
+        if (particlesDrawn) {
+            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), 0.0f, 0.0f};
+            drawFullscreen(cl, m_particleOverPso.Get(), m_composite, T_PARTICLES, 0, shift);
         }
         transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         stamp("DLSS");

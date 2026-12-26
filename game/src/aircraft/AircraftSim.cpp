@@ -1,0 +1,241 @@
+// Aircraft in the simulation (fleet F6): walking aboard up the airstairs and about the cabin while it flies,
+// sitting down, taking the captain's seat and flying it. (Members of Simulation, kept here with the aircraft code.)
+
+#include "Simulation.h"
+
+#include <redline/Log.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using redline::physics::BoneCount;
+using redline::physics::RayHit;
+
+namespace {
+
+// What a seat is called in a prompt.
+std::string seatWords(const std::string& seat)
+{
+    if (seat == "seat_captain")
+        return "take the captain's seat";
+    if (seat == "seat_lounge")
+        return "sit down in the lounge";
+    if (seat == "seat_first")
+        return "take a first class seat";
+    return "take a seat";
+}
+
+} // namespace
+
+aircraft::Aircraft* Simulation::parkAircraft(int model, glm::vec2 ground, float yaw)
+{
+    m_collision->preload({ground.x, 0.0f, ground.y}, 120.0f);
+    const RayHit hit = m_physics->castRay({ground.x, 600.0f, ground.y}, {ground.x, -80.0f, ground.y});
+    const float y = hit.hit ? hit.point.y : m_world->groundHeight(ground);
+    return m_aircraft->spawnParked(model, {ground.x, y, ground.y}, yaw);
+}
+
+void Simulation::putPlayerInCockpit(aircraft::Aircraft& a)
+{
+    seatPlayerInAircraft(a, "seat_captain");
+}
+
+void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& seat)
+{
+    dropPlayerBike();
+    endExcavatorRide();
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
+    if (m_playerBoat) {
+        m_boats->leave(*m_playerBoat);
+        m_playerBoat = nullptr;
+    }
+    m_aircraft->ensureCabin(a);
+    m_player->ignoreBodies({a.body});
+    m_player->enterCar();
+    m_seatAircraft = a.id;
+    m_seatName = seat;
+    m_cabinAircraft = a.id;
+    m_pilotAircraft = seat == "seat_captain" ? a.id : 0;
+    a.piloted = m_pilotAircraft != 0;
+    m_player->sitIn(m_aircraft->seatHips(a, seat), a.rotation);
+    for (int b = 0; b < BoneCount; ++b)
+        m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+    redline::log::info(std::string(m_pilotAircraft ? "Flying" : "Seated in") + " the " + m_aircraft->design(a).name);
+}
+
+void Simulation::standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw)
+{
+    m_aircraft->ensureCabin(a);
+    if (m_seatAircraft) {
+        if (aircraft::Aircraft* was = m_aircraft->find(m_seatAircraft))
+            was->piloted = false;
+        m_seatAircraft = m_pilotAircraft = 0;
+        m_seatName.clear();
+    }
+    // Onto the floor under that point (the cabin is a body that moves, so look at everything solid).
+    const glm::vec3 from = a.toWorld(local + glm::vec3(0.0f, 0.9f, 0.0f));
+    const glm::vec3 down = a.rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+    const RayHit h = m_physics->castRay(from, from + down * 2.6f, false);
+    const glm::vec3 feet = h.hit ? h.point + glm::vec3(0.0f, 0.03f, 0.0f) : a.toWorld(local);
+    const glm::vec3 nose = a.rotation * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
+    m_player->ignoreBodies({a.body});
+    // (No velocity of its own: the aircraft's move carries whoever stands in it.)
+    if (m_player->state() == Player::State::OnFoot)
+        m_player->teleport(feet, std::atan2(nose.x, nose.z));
+    else
+        m_player->exitCar(feet, std::atan2(nose.x, nose.z), glm::vec3(0.0f));
+    m_cabinAircraft = a.id;
+    for (int b = 0; b < BoneCount; ++b)
+        m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+}
+
+void Simulation::standUpInAircraft()
+{
+    aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft);
+    if (!a) {
+        m_seatAircraft = m_pilotAircraft = 0;
+        return;
+    }
+    const aircraft::AirPackInfo* info = m_aircraft->info(*a);
+    const glm::vec3* eye = info ? info->point(m_seatName) : nullptr;
+    glm::vec3 local = eye ? *eye : glm::vec3(0.0f);
+    // Out into the aisle beside the seat (the cockpit's middle for the pilots), a step back.
+    // (Pilots: back behind the seats, clear of the centre pedestal between them.)
+    const bool pilot = m_seatName == "seat_captain" || m_seatName == "seat_first_officer";
+    local.x = std::abs(local.x) < 1.2f ? 0.0f : local.x - std::copysign(0.75f, local.x);
+    local.z -= pilot ? 2.0f : 0.55f;
+    local.y -= 1.25f; // (about the seat's height: standPlayerInAircraft finds the floor beneath)
+    standPlayerInAircraft(*a, local, 3.14159265f);
+}
+
+bool Simulation::aircraftGetInOrOut()
+{
+    if (m_seatAircraft) {
+        aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft);
+        // The pilot leaves the seat only with it stopped on the ground, or for the cabin in the air (an
+        // autopilot-free airliner keeps flying straight a while: it's trimmed).
+        if (a && m_pilotAircraft && a->state.onGround && a->speed() > 3.0f) {
+            m_messages.push_back("Stop her first: set the parking brake (P) once she's slowed.");
+            return true;
+        }
+        standUpInAircraft();
+        return true;
+    }
+    if (m_player->state() != Player::State::OnFoot)
+        return false;
+    aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft);
+    if (!a)
+        return false;
+    // A seat within reach.
+    const aircraft::AirPackInfo* info = m_aircraft->info(*a);
+    if (!info)
+        return false;
+    const glm::vec3 me = a->toLocal(m_player->feet());
+    std::string best;
+    float bestD = 1.1f;
+    for (const auto& [name, p] : info->points) {
+        if (name.rfind("seat_", 0) != 0)
+            continue;
+        const float dy = me.y - (p.y - 1.6f);
+        const float d = glm::length(glm::vec2(me.x - p.x, me.z - p.z));
+        if (std::abs(dy) < 0.9f && d < bestD) {
+            bestD = d;
+            best = name;
+        }
+    }
+    if (best.empty())
+        return false;
+    seatPlayerInAircraft(*a, best);
+    return true;
+}
+
+void Simulation::stepAircraftBefore(const SimInput& input)
+{
+    for (const auto& a : m_aircraft->aircraft())
+        a->piloted = a->id == m_pilotAircraft;
+    if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft))
+        a->input = input.flight;
+    const glm::vec3 me = m_player->feet();
+    m_aircraft->prepareCabins(me);
+    // Inside a cabin (or in its doorway) the walking capsule passes through the aircraft's outer hull: the
+    // cabin's own walls hold him in.
+    if (m_player->state() == Player::State::OnFoot) {
+        std::vector<JPH::BodyID> skip;
+        const aircraft::Aircraft* inside = nullptr;
+        for (const auto& a : m_aircraft->aircraft())
+            if (m_aircraft->insideCabin(*a, me, 1.4f)) {
+                skip.push_back(a->body);
+                inside = a.get();
+            }
+        if (skip != m_player->ignoredBodies())
+            m_player->ignoreBodies(std::move(skip));
+        // His rigid copy (what bodies bump into) rides clear of that hull too, or the hull would meet it as a
+        // wall standing still in the air.
+        const JPH::BodyID inner = m_player->innerBody();
+        if (!inner.IsInvalid()) {
+            const JPH::CollisionGroup want = inside ? m_aircraft->riderGroup(*inside) : JPH::CollisionGroup();
+            const JPH::CollisionGroup now = m_physics->bodies().GetCollisionGroup(inner);
+            if (now.GetGroupID() != want.GetGroupID() || now.GetGroupFilter() != want.GetGroupFilter())
+                m_physics->bodies().SetCollisionGroup(inner, want);
+        }
+    }
+    m_aircraft->windAt = [this](const glm::vec3& p) {
+        const weather::WeatherHere here = m_weather->at(p);
+        // Wind grows with height over the ground (a 1/7 power law from the 10 m reading).
+        const float h = std::max(10.0f, p.y - m_world->groundHeight({p.x, p.z}));
+        return here.wind * std::pow(std::min(h, 600.0f) / 10.0f, 1.0f / 7.0f);
+    };
+    m_aircraft->beforePhysics(kStep, m_time);
+}
+
+void Simulation::stepAircraftAfter()
+{
+    const auto carries = m_aircraft->afterPhysics(kStep);
+    // Standing in a cabin: carried along by its aircraft's move. Which cabin: the one he stands on, or whose
+    // walkable box he's in.
+    if (m_player->state() == Player::State::OnFoot) {
+        uint32_t in = m_aircraft->cabinOf(m_player->groundBody());
+        if (!in)
+            for (const auto& a : m_aircraft->aircraft())
+                if (m_aircraft->insideCabin(*a, m_player->feet(), 0.2f))
+                    in = a->id;
+        m_cabinAircraft = in;
+        for (const auto& c : carries)
+            if (c.aircraft == in)
+                m_player->carry(c.move, c.yaw);
+    } else if (!m_seatAircraft) {
+        m_cabinAircraft = 0;
+    }
+    // Seated: in the seat as it moves.
+    if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
+        if (m_player->state() == Player::State::InCar)
+            m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), a->rotation);
+        else
+            m_seatAircraft = m_pilotAircraft = 0;
+    }
+    // Prompts.
+    m_aircraftPrompt.clear();
+    if (const aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
+        if (m_pilotAircraft)
+            m_aircraftPrompt = a->state.onGround && a->speed() > 3.0f ? "" : "F: leave the captain's seat";
+        else
+            m_aircraftPrompt = "F: stand up";
+    } else if (const aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft); c && m_player->state() == Player::State::OnFoot) {
+        const aircraft::AirPackInfo* info = m_aircraft->info(*c);
+        const glm::vec3 me = c->toLocal(m_player->feet());
+        if (info)
+            for (const auto& [name, p] : info->points)
+                if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
+                    glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < 1.1f)
+                    m_aircraftPrompt = "F: " + seatWords(name);
+    }
+}
+
+} // namespace sandbox
