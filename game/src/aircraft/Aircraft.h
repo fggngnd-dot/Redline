@@ -223,6 +223,9 @@ public:
     // How far along from..to (0..1) a ray gets before it meets this aircraft's cabin walls (1: clear, or no
     // cabin built). Hits their backs too: for a camera inside the cabin.
     float cabinRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const;
+    // The same for a cabin you can't stand up in (the design's inside box): how far along from..to stays inside
+    // it, 0..1 (1 when from is outside it).
+    float insideRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const;
     // Where the airstairs stand (their frame: +X away from the door, +Y up, origin on the sill), and how far
     // they're there (0 gone .. 1 against the door). Their rise: the sill's height over the ground.
     float stairs(const Aircraft& a, glm::vec3& at, glm::quat& q) const;

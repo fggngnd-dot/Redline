@@ -1094,6 +1094,22 @@ float AircraftSystem::cabinRay(const Aircraft& a, const glm::vec3& from, const g
     return hit.HadHit() ? std::clamp(hit.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }
 
+float AircraftSystem::insideRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const
+{
+    const AircraftDesign& d = design(a);
+    if (!(d.insideHi.z > d.insideLo.z) || !insideHull(a, from, 0.0f))
+        return 1.0f;
+    const glm::vec3 p = a.toLocal(from), q = a.toLocal(to), dir = q - p;
+    float t = 1.0f;
+    for (int k = 0; k < 3; ++k) {
+        if (dir[k] > 1e-6f)
+            t = std::min(t, (d.insideHi[k] - p[k]) / dir[k]);
+        else if (dir[k] < -1e-6f)
+            t = std::min(t, (d.insideLo[k] - p[k]) / dir[k]);
+    }
+    return std::clamp(t, 0.0f, 1.0f);
+}
+
 void AircraftSystem::prepareCabins(const glm::vec3& p)
 {
     for (auto& ap : m_aircraft) {

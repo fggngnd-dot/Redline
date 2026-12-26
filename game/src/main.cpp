@@ -3841,6 +3841,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::CinematicDriving driveCam; // hold N while driving: auto-directed angles on the car
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
+    bool seatEyeView = false; // looking from his eyes in an aircraft's seat (see the camera's eyeView)
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -9172,8 +9173,29 @@ int run(int argc, char** argv, bool timeTravel)
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
                     ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else if (ca)
+                    // A cockpit or cabin you only sit in: the camera keeps inside its box (never out in the skin
+                    // or behind the window frames, looking in).
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().insideRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // A seat with no room behind him (a tandem cockpit, a jump seat against the wall): from his eyes.
+                float eyeWanted = 0.0f;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && !sim.aircraft().walkable(*sa)) {
+                    // (Measured behind the way he sits, not the way the camera happens to look.)
+                    const float faces = sim.player().yaw();
+                    const glm::vec3 ahead{std::sin(faces), 0.0f, std::cos(faces)};
+                    if (sim.aircraft().insideRay(*sa, focus, focus - ahead * 2.0f) * 2.0f < 0.95f)
+                        eyeWanted = 1.0f;
+                    follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    // Just sat down there: look the way he faces (not into the seat back or the wall beside him).
+                    if (eyeWanted > 0.0f && !seatEyeView)
+                        faceCameraBehindPlayer();
+                }
+                seatEyeView = eyeWanted > 0.0f;
+                follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
+                if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
+                    follow.eyeView = 0.0f;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
