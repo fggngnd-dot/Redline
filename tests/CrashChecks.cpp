@@ -258,8 +258,11 @@ int main()
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
         // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
-        // cab back 20 cm and leave the engine untouched under it.)
-        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
+        // cab back 20 cm and leave the engine untouched under it. A medium truck's long nose, 1.1 m from bumper to
+        // block on the G-550 Bluewater, takes up to 25 cm on its bumper, grille and radiator: then the radiator has to
+        // be the thing that's hurt.)
+        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f));
+        check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 

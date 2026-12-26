@@ -291,6 +291,10 @@ int main()
         const bool vintage = dayOf > 0 && dayOf < 1975 && !(d.exotic && dayOf > 1960);
         // A working 4x4 or small pickup of before 2000 on a small engine (the Croft 90 follows a 111 hp Defender
         // 90 Tdi: 0-100 in about 16 s and 135 km/h flat out; the Tanuki Hopper a 67 hp BRAT): judged by its day too.
+        // An airport ground machine held to an airside speed (a baggage tug's 30 km/h, a belt loader's 24, a
+        // container loader's 16, an apron bus's 60): judged at its own speed, never on a road's.
+        const bool airside = d.vehicleClass == sandbox::VehicleClass::Airport && s.governedSpeed > 0.0f &&
+                             s.governedSpeed * 3.6f < 70.0f;
         const bool slowUtility = dayOf > 0 && dayOf < 2000 && s.engineTorque < 300.0f &&
                                  (d.vehicleClass == sandbox::VehicleClass::OffRoad || d.vehicleClass == sandbox::VehicleClass::Pickup);
 
@@ -341,7 +345,9 @@ int main()
             }
             if (s.governedSpeed > 0.0f)
                 check(top < s.governedSpeed * 3.6f + 2.0f, name + ": holds its road-speed governor (km/h)", top);
-            if (d.powersport) {
+            if (airside) {
+                check(top > s.governedSpeed * 3.6f * 0.85f, name + ": gets up to its airside speed (km/h)", top);
+            } else if (d.powersport) {
                 // Quads, the trike and the side-by-side, against their real classes: a sport quad does 0-80 in ~4-6 s
                 // and tops out at 110-125 km/h, a utility quad ~95, a touring trike ~180, a sport side-by-side ~130.
                 check(zeroTo80 > 2.5f && zeroTo80 < 12.0f, name + ": 0-80 km/h in its class's time (a quad, trike or side-by-side)", zeroTo80);
@@ -394,6 +400,8 @@ int main()
             // A laden truck: FMVSS 121 allows a loaded single-unit truck 310 ft from 60 mph (about 100 m from 100 km/h).
             if (d.powersport && fromKmh < 99.0f) // (one that can't reach 100: from its top, scaled up as v squared)
                 stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
+            if (airside) // (from its airside top, scaled up the same way)
+                stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
             check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
@@ -404,11 +412,18 @@ int main()
             DriverInput in;
             in.throttle = 1.0f;
             // (A quad or trike corners slower and steers less: at 60 km/h on 70% lock any real ATV rolls.)
-            const float cornerKmh = d.powersport ? 40.0f : 60.0f;
+            // (An airside machine at the speed it's held to, on the lock for a steady 0.3 g, and holds at least
+            // 0.12 of it (a belt loader on part throttle sheds speed in the turn): a tug's 1.1 m track
+            // and 25 degrees of lock at its 30 km/h ask 2 g of it, which would roll a real one too.)
+            const float cornerKmh = airside ? 0.9f * s.governedSpeed * 3.6f : d.powersport ? 40.0f : 60.0f;
             for (int i = 0; i < 60 * 60 && r.kmh() < cornerKmh; ++i)
                 r.step(in);
             in.throttle = 0.35f;
             in.steer = 0.7f;
+            if (airside) {
+                const float v = cornerKmh / 3.6f;
+                in.steer = glm::degrees(std::atan(s.wheelbase / (v * v / (0.3f * 9.81f)))) / std::max(s.maxSteerDegrees, 5.0f);
+            }
             if (d.powersport) {
                 // A steady half-g turn, as a rider takes a bend (a quad's own limit is ~0.8 g, where it starts to roll
                 // without the rider hanging off the inside): the lock for a radius of v^2 / 0.5 g.
@@ -446,7 +461,8 @@ int main()
             // A road tyre tops out around 1.3 g; downforce presses it harder with speed, so a winged car may
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
-            check(cornerG > (truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero), name + ": cornering grip (g)", cornerG);
+            check(cornerG > (airside ? 0.12f : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+                  name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
         float drift = 0.0f;
@@ -459,7 +475,8 @@ int main()
             // trips over its narrow front at that: a sliding locked axle pushes ~0.9 g at the rear tyres, past the
             // ~0.6 g its stability triangle holds. Real ones are slid at a walking pace or not at all: 20 km/h.)
             const bool deltaTrike = models[mi].singleFront;
-            for (int i = 0; i < 60 * 60 && r.kmh() < (deltaTrike ? 20.0f : d.powersport ? 40.0f : 60.0f); ++i)
+            // (An airside machine: from 15 km/h, the most a ramp driver swings one round a stand.)
+            for (int i = 0; i < 60 * 60 && r.kmh() < (deltaTrike || airside ? (airside ? 15.0f : 20.0f) : d.powersport ? 40.0f : 60.0f); ++i)
                 r.step(in);
             const glm::quat start = r.car->state().rotation;
             in = {};
@@ -469,7 +486,7 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            if (!truck && !(vintage && d.oneOff) && !deltaTrike)
+            if (!truck && !(vintage && d.oneOff) && !deltaTrike && !airside)
                 check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",

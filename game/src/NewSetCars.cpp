@@ -219,6 +219,8 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.lock;
         else if (key == "travel")
             in >> out.travel;
+        else if (key == "droop")
+            in >> out.droop;
         else if (key == "mass")
             in >> out.mass;
         else if (key == "drive")
@@ -674,6 +676,8 @@ bool applyNewSetCar(CarDesign& d)
         const float hz = std::max(d.physics.frontSpringHz, d.physics.rearSpringHz); // (the stiffer axle: the softer one rises less)
         const float sag = 9.81f / ((6.2831853f * hz) * (6.2831853f * hz));
         d.physics.suspensionTravel = s.travel + sag;
+        if (s.droop > 0.0f) // (the wheel hangs the spring's sag below rest, plus the extra: here less)
+            d.physics.extraDroop = s.droop - sag;
     }
     const auto drv = s.seats.find("seat_driver");
     if (drv != s.seats.end())
@@ -1011,6 +1015,89 @@ void addAirportSetCars(std::vector<CarDesign>& list)
     pathlight.share = 0.0f;
     if (pathlight.paints.size() > 1)
         pathlight.paints.resize(1);
+}
+
+void addAirportSetMachines(std::vector<CarDesign>& list)
+{
+    // vvslov's airport set, its ground machines (12-25), catalogue numbers 325-334: none of them in town traffic
+    // (they work the aprons), each in its handed-over livery only. Their working equipment (lifts, conveyors, stairs,
+    // booms, reels, stabilizers) follows the work switch (the trunk switch: service.py). The towed power cart
+    // (Kessel Groundswell 90) waits for a tug that can pull it.
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return CarDesign{};
+    };
+    const CarDesign van = base(Livery::Ambulance), truck = base(Livery::Garbage), coach = base(Livery::SchoolBus);
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        int kind;          // 0 a small machine (a van's running gear), 1 a truck's, 2 a bus's
+        float torque;      // Nm at the crank
+        float redline;     // rpm
+        std::vector<float> gears;
+        float finalDrive;
+        float frontal;     // m2
+        float governed;    // km/h, 0 = by its gearing
+        int cylinders;
+        VehicleClass vehicleClass;
+    };
+    static const Entry entries[] = {
+        // Baggage tractor (studied from a 25 kN tug: a 2.5 l four-cylinder diesel, 30 km/h) with its three carts.
+        {"Kessel", "Towline 25", "kessel-towline-25", 2022, 0, 300.0f, 3000.0f, {3.0f, 1.6f, 1.0f}, 8.0f, 2.6f, 30.0f, 4, VehicleClass::Airport},
+        // Belt loader: a small diesel and a hydrostatic drive, 24 km/h.
+        {"Kessel", "Beltline 75", "kessel-beltline-75", 2022, 0, 220.0f, 3000.0f, {3.0f, 1.6f, 1.0f}, 8.0f, 2.8f, 24.0f, 4, VehicleClass::Airport},
+        // Container loader: 16.5 t on a 4.5 l diesel, 16 km/h.
+        {"Kessel", "Uplift 15", "kessel-uplift-15", 2022, 1, 550.0f, 2600.0f, {3.5f, 1.8f, 1.0f}, 9.0f, 9.5f, 16.0f, 4, VehicleClass::Airport},
+        // The Garland G-550 (a 6.7 l V8 turbo diesel, about 1,260 Nm, ten-speed automatic) as the stairs truck.
+        {"Garland", "G-550 Gangway", "garland-g-550-gangway", 2023, 1, 1260.0f, 3200.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.88f, 8.8f, 105.0f, 8, VehicleClass::Airport},
+        // The Garland G-750 (6.7 l V8 turbo diesel, about 1,000 Nm, six-speed Allison) under the catering box,
+        // the 5,000 gallon tank and the de-icing rig.
+        {"Garland", "G-750 Galley Lift", "garland-g-750-galley-lift", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 9.5f, 105.0f, 8, VehicleClass::Airport},
+        {"Garland", "G-750 Tarmac Refueler", "garland-g-750-tarmac-refueler", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 8.6f, 105.0f, 8, VehicleClass::Airport},
+        {"Garland", "G-750 Frostbreaker", "garland-g-750-frostbreaker", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 8.6f, 105.0f, 8, VehicleClass::Airport},
+        // Apron bus on the Metroline 40's frame and engine: 60 km/h airside.
+        {"Prairie Coach", "Concourse 40", "prairie-coach-concourse-40", 2023, 2, 1220.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.67f, 8.4f, 60.0f, 6, VehicleClass::Airport},
+        {"Garland", "G-550 Bluewater", "garland-g-550-bluewater", 2023, 1, 1260.0f, 3200.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.88f, 7.5f, 105.0f, 8, VehicleClass::Airport},
+        // Wheelchair lift truck on the Hikari cab-over: a 5.2 l four-cylinder diesel, 568 Nm.
+        {"Kazehara", "Hikari Helpmate", "kazehara-hikari-helpmate", 2023, 1, 568.0f, 3200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 5.13f, 8.5f, 105.0f, 4, VehicleClass::Airport},
+    };
+    size_t at = 325;
+    for (const Entry& e : entries) {
+        CarDesign d = e.kind == 2 ? coach : e.kind == 1 ? truck : van;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.cylinders;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        if (d.slug == std::string("kessel-uplift-15"))
+            d.physics.drive = redline::physics::DriveLayout::FrontWheel; // (its drive axle is under the platform end)
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = e.governed > 0.0f ? e.governed / 3.6f : 0.0f;
+        d.vehicleClass = e.vehicleClass;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
 }
 
 void addLuxuryCars(std::vector<CarDesign>& list)

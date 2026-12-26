@@ -48,6 +48,7 @@ enum class VehicleClass {
     Quad,          // quads and side-by-sides
     Aircraft,      // planes and helicopters
     Special,       // the time car, show trucks, anything else
+    Airport,       // the airport's ground machines: tugs, loaders, stairs, catering, fuel, de-icing, apron buses
     Count
 };
 // Its name in menus ("Sedans & wagons"); "" for None.

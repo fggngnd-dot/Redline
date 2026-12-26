@@ -17,6 +17,7 @@ struct NewSetSpec {
     float tyreRadius = 0.0f, tyreWidth = 0.0f, rimRadius = 0.0f;
     float rearTyreRadius = 0.0f, rearTyreWidth = 0.0f, rearRimRadius = 0.0f;
     float lock = 34.0f, travel = 0.0f, mass = 0.0f;
+    float droop = 0.0f; // how far a wheel hangs below rest, when the file says (a rigid axle: a few cm)
     std::string drive;
     glm::vec3 paint{-1.0f}; // the colour it was handed over in (sRGB); -1 = none given
     std::map<std::string, glm::vec3> wheels, seats, points;
@@ -65,6 +66,8 @@ void addTrueToLifeCars2(std::vector<CarDesign>& list);
 void addTrueToLifeCars3(std::vector<CarDesign>& list);
 // vvslov's airport set: its four everyday cars and the follow-me car at 320-324 (its ground vehicles after).
 void addAirportSetCars(std::vector<CarDesign>& list);
+// Its ground machines: catalogue numbers 325-334.
+void addAirportSetMachines(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

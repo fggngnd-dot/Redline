@@ -1450,6 +1450,7 @@ std::vector<CarDesign> makeCatalogue()
     addTrueToLifeCars2(list);     // vvslov's true-to-life cars, group 2 (NewSetCars.h): numbers 280-299
     addTrueToLifeCars3(list);     // vvslov's true-to-life cars, group 3 (NewSetCars.h): numbers 300-319
     addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
+    addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     bigEngines(luxury);
     return list;
 }
@@ -3778,6 +3779,7 @@ const char* vehicleClassName(VehicleClass c)
     case VehicleClass::Quad: return "Quads & side-by-sides";
     case VehicleClass::Aircraft: return "Aircraft";
     case VehicleClass::Special: return "Special";
+    case VehicleClass::Airport: return "Airport ground machines";
     case VehicleClass::Count: break;
     }
     return "";
