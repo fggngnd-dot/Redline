@@ -503,9 +503,9 @@ bool findKerb(const World& w, glm::vec2 p, const glm::vec2* rectMin, const glm::
                     out.bx = bx;
                     out.bz = bz;
                     out.side = side;
-                    // The clue: on a post at the back of the sidewalk, beside the car, facing the street.
-                    const glm::vec2 s = e.at(t + length * 0.25f) - outward(side) * (kWalk - 0.45f);
-                    out.sign = {s.x, w.settings().kerbHeight + 1.95f, s.y};
+                    // The clue: on a post at the kerb's edge beside the car, as a parking sign stands, facing the street.
+                    const glm::vec2 s = e.at(t + length * 0.32f) - outward(side) * 0.45f;
+                    out.sign = {s.x, w.settings().kerbHeight + 2.05f, s.y};
                     out.signFacing = glm::vec3(outward(side).x, 0.0f, outward(side).y);
                 }
             }
