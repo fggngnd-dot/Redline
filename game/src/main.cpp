@@ -122,6 +122,7 @@
 #include "destruction/HeroView.h"
 #include "Rain.h"
 #include "HumanBody.h"
+#include "BodyLod.h"
 #include "Props.h"
 #include "Simulation.h"
 #include "life/Life.h"
@@ -3009,7 +3010,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // Strand hair (HairStrands.h): too many vertices to bend on the CPU, so GPU skinning only.
     redline::SkinnedMeshData playerStrandSkin;
-    std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow;
+    std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow, playerLightStrandMesh;
     {
         sandbox::CharacterLook look = sim.playerLook();
         look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
@@ -3017,18 +3018,48 @@ int run(int argc, char** argv, bool timeTravel)
     }
     sandbox::ShadowStandIn playerShadowStandIn;
     std::unique_ptr<redline::Mesh> playerShadowMesh;
+    sandbox::BodyLod playerLod;                  // his light body for the play camera
+    std::unique_ptr<redline::Mesh> humanLodMesh;
+    std::string playerBodyPin;                   // REDLINE_TEO_BODY: "full", "light" or empty (by the camera)
+    bool playerLight = false;                    // drawing the light body now
+    sandbox::TattooMesh playerLodTattoos;        // his ink on the light body
+    std::unique_ptr<redline::Mesh> lodTattooMesh;
     std::vector<redline::Vertex> playerShadowVertices;
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
                                    &playerClothRig, &playerFaceRig, &playerStrandSkin)) {
+            // A lighter body for the play camera (BodyLod.h): its vertices are put first, so the rigs
+            // below and the grime work on both. REDLINE_TEO_BODY=full|light pins one (for comparisons).
+            {
+                const char* pin = std::getenv("REDLINE_TEO_BODY");
+                playerBodyPin = pin ? std::string(pin) : std::string();
+                if (playerBodyPin != "full")
+                    playerLod = sandbox::makeBodyLod(humanSkin, &playerClothRig, &playerFaceRig, sim.rig().height(), 0.25f, 0.002f);
+            }
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
-            // His shadow past the nearest cascade: a 3.5 cm copy made of his own vertices (no second skinning).
-            playerShadowStandIn = sandbox::shadowStandIn(humanSkin.bindPose, 1.8f, 0.035f);
+            if (playerLod.valid())
+                humanLodMesh = std::make_unique<redline::Mesh>(playerLod.skin.bindPose, redline::MeshUsage::Dynamic);
+            // His shadow past the nearest cascade: a 3.5 cm copy made of his own vertices (no second skinning),
+            // all of them in the light body, so either body fills it.
+            playerShadowStandIn = sandbox::shadowStandIn(playerLod.valid() ? playerLod.skin.bindPose : humanSkin.bindPose, 1.8f, 0.035f);
             if (!playerShadowStandIn.mesh.indices.empty())
                 playerShadowMesh = std::make_unique<redline::Mesh>(playerShadowStandIn.mesh, redline::MeshUsage::Dynamic);
             if (!playerStrandSkin.bindPose.indices.empty()) {
                 playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
+                if (playerLod.valid()) {
+                    const redline::SkinnedMeshData light = sandbox::lightStrands(playerStrandSkin, 10);
+                    if (!light.bindPose.indices.empty()) {
+                        playerLightStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(light));
+                        float widest = 0.0f;
+                        for (const redline::Vertex& v : light.bindPose.vertices)
+                            widest = std::max(widest, std::abs(v.uv.x));
+                        redline::log::info("Player hair, light copy: " + std::to_string(light.bindPose.indices.size() / 3) + " of " +
+                                           std::to_string(playerStrandSkin.bindPose.indices.size() / 3) +
+                                           " strand triangles (every tenth strand, ten times as wide; widest " +
+                                           std::to_string(widest) + ")");
+                    }
+                }
                 // The strands are camera-facing ribbons: in a shadow map they'd be lines
                 // of no width. A one-point stand-in keeps them out of the shadow passes.
                 redline::SkinnedMeshData none;
@@ -3042,6 +3073,7 @@ int run(int argc, char** argv, bool timeTravel)
                 playerStrandNoShadow = std::make_unique<redline::Mesh>(redline::skinnedMeshData(none));
             }
             playerGrime.bind(humanSkin);
+            playerGrime.setSlices(4); // a quarter of him each frame: wetting and drying take seconds
             char msg[160];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones; far shadow %zu triangles",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount),
@@ -9741,8 +9773,25 @@ int run(int argc, char** argv, bool timeTravel)
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
             drawLap("dl: Teo: hair");
+            // Which body: the light one unless the camera is close enough that it could show (his head over
+            // kLightPixelsPerMetre on screen: cutscenes, the selfie camera, first person, the play camera on a
+            // big screen), with a margin so it doesn't flick between them.
+            {
+                const bool wasLight = playerLight;
+                bool light = playerLod.valid() && humanLodMesh;
+                if (light && playerBodyPin != "light") {
+                    const float d = std::max(glm::length(headAt - view.position), 0.05f);
+                    const float pxPerM = view.projection[1][1] * float(std::max(size.y, 1)) / (2.0f * d);
+                    light = pxPerM < sandbox::kLightPixelsPerMetre * (wasLight ? 1.0f : 0.85f);
+                }
+                if (wasLight && !light)
+                    playerGrime.inherit(playerLod.nearest, playerLod.vertices); // the rest take up the grime he got meanwhile
+                playerLight = light;
+            }
+            const redline::SkinnedMeshData& drawnSkin = playerLight ? playerLod.skin : humanSkin;
+            redline::Mesh* const drawnMesh = playerLight ? humanLodMesh.get() : humanMesh.get();
             redline::Bounds bounds;
-            redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            redline::skinVertices(drawnSkin, boneMatrices, skinnedVertices, bounds);
             drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
@@ -9803,6 +9852,7 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 pl.hitMarks.clear();
                 playerGrime.step(grimeInputs(dt, headAt, anchor), skinnedVertices, anchor);
+                drawLap("dl: Teo: grime step");
                 if (!grimeForced && !opt.grimeLook.empty()) {
                     // --grime: show the looks at once (screenshots, checks).
                     grimeForced = true;
@@ -9828,33 +9878,40 @@ int run(int argc, char** argv, bool timeTravel)
                         const glm::quat hr = bones[redline::physics::Head].at(blend).rotation;
                         playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, skinnedVertices, anchor);
                     }
-                    // Let the blood run and the bruises come up.
+                    // Let the blood run and the bruises come up (all of him each step).
+                    const int slicesBefore = playerGrime.slices();
+                    playerGrime.setSlices(1);
                     for (int k = 0; k < 600; ++k)
                         playerGrime.step(sandbox::GrimeInputs{0.25f, 0.0f, glm::vec3(0.0f), 18.0f, 0.0f, -1e9f,
                                                               g == "sweat" || all ? 1.0f : 0.0f},
                                          skinnedVertices, anchor);
+                    playerGrime.setSlices(slicesBefore);
                     if (g == "wet" || g == "rain" || all)
                         playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
                 }
                 playerGrime.paint(skinnedVertices);
             }
-            drawLap("dl: Teo: grime");
+            drawLap("dl: Teo: grime paint");
             // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
             if (playerFaceRig.valid())
                 sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
-            if (!humanMesh->tracksMotion())
-                humanMesh->trackMotion(); // his skin and clothes stay sharp as they move
-            humanMesh->updateVertices(skinnedVertices, bounds);
-            instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: skin detail");
+            if (!drawnMesh->tracksMotion())
+                drawnMesh->trackMotion(); // his skin and clothes stay sharp as they move
+            drawnMesh->updateVertices(skinnedVertices, bounds);
+            instances.push_back({drawnMesh, glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: pack + upload");
             if (playerShadowMesh) {
                 sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
                 playerShadowMesh->updateVertices(playerShadowVertices, bounds);
                 instances.back().shadowMesh = playerShadowMesh.get();
             }
-            drawLap("dl: Teo: pack + upload");
+            drawLap("dl: Teo: shadow stand-in");
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
-                redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};
+                redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
+                                                                                       : playerStrandMesh.get(),
+                                                  glm::mat3(1.0f), anchor};
                 strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
                 if (playerBonesBefore.size() == boneMatrices.size())
                     strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
@@ -9868,6 +9925,13 @@ int run(int argc, char** argv, bool timeTravel)
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
                     playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattoos);
+                    // The same ink laid on the light body's own triangles (so it sits on the surface drawn).
+                    playerLodTattoos = playerLod.valid() ? sandbox::buildTattoos(playerLod.skin, worn, sandbox::humanTextures().tattoos)
+                                                         : sandbox::TattooMesh{};
+                    playerLodTattoos.worn = worn;
+                    lodTattooMesh = playerLodTattoos.empty()
+                                        ? nullptr
+                                        : std::make_unique<redline::Mesh>(playerLodTattoos.mesh, redline::MeshUsage::Dynamic);
                     redline::log::info("Teo's tattoos: " + std::to_string(playerTattoos.tattoos) + " of " + std::to_string(worn.size()) +
                                        " inked, " + std::to_string(playerTattoos.mesh.indices.size() / 3) + " triangles (layer " +
                                        std::to_string(sandbox::humanTextures().tattoos) + ")");
@@ -9875,10 +9939,12 @@ int run(int argc, char** argv, bool timeTravel)
                                      ? nullptr
                                      : std::make_unique<redline::Mesh>(playerTattoos.mesh, redline::MeshUsage::Dynamic);
                 }
-                if (tattooMesh) {
-                    const redline::Bounds tb = sandbox::poseTattoos(playerTattoos, skinnedVertices);
-                    tattooMesh->updateVertices(playerTattoos.mesh.vertices, tb);
-                    instances.push_back({tattooMesh.get(), glm::mat3(1.0f), anchor});
+                sandbox::TattooMesh& ink = playerLight ? playerLodTattoos : playerTattoos;
+                redline::Mesh* inkMesh = playerLight ? lodTattooMesh.get() : tattooMesh.get();
+                if (inkMesh) {
+                    const redline::Bounds tb = sandbox::poseTattoos(ink, skinnedVertices);
+                    inkMesh->updateVertices(ink.mesh.vertices, tb);
+                    instances.push_back({inkMesh, glm::mat3(1.0f), anchor});
                 }
             }
         } else {
