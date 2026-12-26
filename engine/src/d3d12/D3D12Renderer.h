@@ -331,6 +331,7 @@ private:
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_foliageDepthPso; // foliage pre-pass: depth only, cut out like LitPS
     ComPtr<ID3D12PipelineState> m_litEqualPso;     // foliage after its pre-pass: lit where its depth is the front
+    ComPtr<ID3D12PipelineState> m_litPlantEqualPso; // the same with LitPS built for plants only (REDLINE_NO_PLANT_SHADER=1: off)
     ComPtr<ID3D12PipelineState> m_particlePso;     // DLSS: smoke, flames, rain and snow into m_particles (glass's, own alpha)
     ComPtr<ID3D12PipelineState> m_particleOverPso; // DLSS: m_particles laid over DLSS's picture
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame

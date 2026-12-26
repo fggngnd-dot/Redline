@@ -2028,6 +2028,16 @@ void FoliageDepthPS(LitVSOut i)
     if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
 }
 
+// The plant-only build of LitPS (PLANT_ONLY; the foliage pipeline, see m_litPlantPso): drawn only
+// for trees, undergrowth and grass (plain bark, foliage and leaf cards, never a person), so every
+// other material's code folds away and the shader needs far fewer registers.
+#ifdef PLANT_ONLY
+#define IS_MAT(m, k) (((k) == MAT_PLAIN || (k) == MAT_FOLIAGE || (k) == MAT_LEAVES) && (m) == (k))
+#define PLANT_OFF(x, off) (off)
+#else
+#define IS_MAT(m, k) ((m) == (k))
+#define PLANT_OFF(x, off) (x)
+#endif
 LitOut LitPS(LitVSOut i)
 {
     float4 drawParams = i.params; // this instance's MeshInstance::params
@@ -2044,7 +2054,7 @@ LitOut LitPS(LitVSOut i)
     // A window with a real room behind it (interiors/: room code + 8): close up
     // the glass steps aside and you see the room itself.
     float windowSeed = i.rawColor.r;
-    if (i.mat == MAT_WINDOW && windowSeed >= 8.0) {
+    if (IS_MAT(i.mat, MAT_WINDOW) && windowSeed >= 8.0) {
         if (dist < 105.0) discard;
         windowSeed -= 8.0;
     }
@@ -2063,7 +2073,7 @@ LitOut LitPS(LitVSOut i)
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
     // Fur: the undercoat, or a shell showing only the hairs that reach its height.
-    bool fur = i.mat == 27u;
+    bool fur = IS_MAT(i.mat, 27u);
     float furH = 0.0, furShade = 1.0, furTone = 1.0;
     if (fur) {
         furH = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 8192u) != 0u ? saturate(drawParams.x) : 0.0;
@@ -2091,15 +2101,15 @@ LitOut LitPS(LitVSOut i)
     float wet = gWetness * (wall ? 0.35 : 1.0);
     // Characters carry their own wetness (soaked by rain where it hits them, sweat,
     // fresh blood, a swim), in place of the street's.
-    bool ownWet = i.ownWet > 0.001;
-    if (ownWet) wet = saturate((i.ownWet - 0.002) / 0.998);
+    bool ownWet = PLANT_OFF(i.ownWet, 0.0) > 0.001;
+    if (ownWet) wet = saturate((PLANT_OFF(i.ownWet, 0.0) - 0.002) / 0.998);
     // Tattoo ink sits in the skin: lit as skin.
-    bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
+    bool skinLit = IS_MAT(i.mat, MAT_SKIN) || (IS_MAT(i.mat, MAT_DECAL) && ownWet);
 
     // --- Surface textures ---
-    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN && i.mat != MAT_ROCK;
-    bool leaves = i.mat == MAT_LEAVES;
-    bool strands = i.mat == MAT_STRANDS;
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && !IS_MAT(i.mat, MAT_TERRAIN) && !IS_MAT(i.mat, MAT_ROCK);
+    bool leaves = IS_MAT(i.mat, MAT_LEAVES);
+    bool strands = IS_MAT(i.mat, MAT_STRANDS);
     float texDetail = 1.0;
     // Which way the texture's v runs across the surface (hair strands run along it).
     float3 strandT;
@@ -2107,12 +2117,12 @@ LitOut LitPS(LitVSOut i)
         float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
         float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
-        if (i.mat == 27u) // fur: the hair lies along u, not v
+        if (IS_MAT(i.mat, 27u)) // fur: the hair lies along u, not v
             strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     // A strand of hair (HairStrands.h): its direction came as the normal; the
     // surface is the round fibre seen side on (uv.x runs across it, -1..1).
-    bool strandRibbon = i.strand > -0.5;
+    bool strandRibbon = PLANT_OFF(i.strand, -1.0) > -0.5;
     if (strandRibbon) {
         strandT = N;
         float3 B = cross(strandT, V);
@@ -2129,7 +2139,7 @@ LitOut LitPS(LitVSOut i)
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
+    bool skinDetail = textured && IS_MAT(i.mat, MAT_SKIN) && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
@@ -2193,7 +2203,7 @@ LitOut LitPS(LitVSOut i)
             }
             texAO = 1.0;
         }
-        if (i.mat == MAT_DECAL) {
+        if (IS_MAT(i.mat, MAT_DECAL)) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
             // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
@@ -2203,7 +2213,7 @@ LitOut LitPS(LitVSOut i)
         }
     }
 
-    if (i.mat == MAT_FACADE && wall) {
+    if (IS_MAT(i.mat, MAT_FACADE) && wall) {
         // Each building its own rhythm (picked from its colour): storey height,
         // bay width, and punched, tall or ribbon windows.
         float sty = hash12(floor(i.rawColor.rg * 255.0 + 0.5) + floor(i.rawColor.b * 255.0 + 0.5) * 0.37);
@@ -2273,7 +2283,7 @@ LitOut LitPS(LitVSOut i)
         else lamp *= lerp(cover, window ? 1.0 : 0.0, detail); // far away: lit by how much of the pixel is window
         emissive = lamp * lerp(0.05, 0.45, gNightLights);
         emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
-    } else if (i.mat == MAT_WINDOW) {
+    } else if (IS_MAT(i.mat, MAT_WINDOW)) {
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
         float lit;
@@ -2283,7 +2293,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.85;
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
-    } else if (i.mat == MAT_GLASS && wall && !pane) {
+    } else if (IS_MAT(i.mat, MAT_GLASS) && wall && !pane) {
         float2 gc = float2(across / 1.6, P.y / 3.4);
         float2 g = frac(gc);
         float2 fw = fwidth(gc);
@@ -2295,11 +2305,11 @@ LitOut LitPS(LitVSOut i)
         float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
         float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
         emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
-    } else if (i.mat == MAT_SIGN) {
+    } else if (IS_MAT(i.mat, MAT_SIGN)) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
-    } else if (i.mat == MAT_WATER && (drawFlags(drawParams) & 16384u) != 0u) {
+    } else if (IS_MAT(i.mat, MAT_WATER) && (drawFlags(drawParams) & 16384u) != 0u) {
         // Flood water (storm damage SD4): shallow, brown with silt and running. Colour r
         // = silt (0 clear .. 1 thick brown), g = depth (m, to 1); uv = the flow (m/s).
         float silt = saturate(i.rawColor.r);
@@ -2333,7 +2343,7 @@ LitOut LitPS(LitVSOut i)
         f0s = 0.02;
         mirror = 0.45 * (1.0 - foam); // muddy water: the sky's glare at a low angle, not a lake's mirror
         textured = false;
-    } else if (i.mat == MAT_NEON) {
+    } else if (IS_MAT(i.mat, MAT_NEON)) {
         // A neon tube (redline/Neon.h): the gas glows through the glass. Off, clear glass
         // (neon, argon) shows clear and a phosphor coat shows its chalky white; the
         // blockout paint on the jumps between letters is black, with a few pinholes.
@@ -2360,7 +2370,7 @@ LitOut LitPS(LitVSOut i)
             float profile = coated ? 0.8 + 0.3 * facing : 0.4 + 0.9 * facing * facing;
             emissive = (glow * profile + peak * 0.15 * pow(facing, 8.0)) * 4.0 * lvl;
         }
-    } else if (i.mat == MAT_WATER) {
+    } else if (IS_MAT(i.mat, MAT_WATER)) {
         // The flat far water gives way to the moving wave patch round the camera
         // (troughs reach below the still level now the waves are real size).
         if (gWaveInfo.w > 0.5 && (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) == 0u && P.y < -0.9 &&
@@ -2420,7 +2430,7 @@ LitOut LitPS(LitVSOut i)
             mirror *= 1.0 - 0.45 * dye;
         }
         textured = false;
-    } else if (i.mat == MAT_ICE) {
+    } else if (IS_MAT(i.mat, MAT_ICE)) {
         // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice
         // with frozen bubbles and white crack planes, mottled white ice, snow
         // drifted in wind streaks, thawing ice grey and pooled.
@@ -2495,7 +2505,7 @@ LitOut LitPS(LitVSOut i)
         }
         metal = 0.0;
         textured = false;
-    } else if (i.mat == MAT_TERRAIN) {
+    } else if (IS_MAT(i.mat, MAT_TERRAIN)) {
         // Grass (or paving), rock and sand, blended per vertex by height (the
         // rock's high points break through the grass first, sand fills the
         // hollows), a floor of leaves and moss under the woods, snow up high.
@@ -2610,7 +2620,7 @@ LitOut LitPS(LitVSOut i)
         albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
         roughness = lerp(roughness, 0.5, snow);
         textured = false;
-    } else if (i.mat == MAT_ROCK) {
+    } else if (IS_MAT(i.mat, MAT_ROCK)) {
         // Stone: its texture projected from all three directions in the world
         // (no stretching, no UVs), mottled by weather, lichen-spotted, mossy
         // where it faces up (params.x = how mossy here), darker at its foot
@@ -2643,7 +2653,7 @@ LitOut LitPS(LitVSOut i)
         tn.z = sqrt(clamp(1.0 - dot(tn.xy, tn.xy), 0.0, 1.0));
         N = perturbNormal(N, P, ruv, tn);
         textured = false;
-    } else if (i.mat == MAT_ASPHALT) {
+    } else if (IS_MAT(i.mat, MAT_ASPHALT)) {
         float n = valueNoise(P.xz * 0.35);
         if (!textured) {
             n = valueNoise(P.xz * 3.0) * 0.5 + n * 0.5;
@@ -2719,7 +2729,7 @@ LitOut LitPS(LitVSOut i)
             albedo = lerp(albedo, float3(0.025, 0.025, 0.027), tar * 0.8);
             roughness = lerp(roughness, 0.25, tar);
         }
-    } else if (i.mat == MAT_RAIN) {
+    } else if (IS_MAT(i.mat, MAT_RAIN)) {
         // The box of drops goes with the camera: none of it falls inside a lit room (a tower's
         // floor, a place), however near the glass.
         if (any(indoorLight(i.rel) > 0.0))
@@ -2727,7 +2737,7 @@ LitOut LitPS(LitVSOut i)
         albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
         textured = false;
-    } else if (i.mat == MAT_CONCRETE) {
+    } else if (IS_MAT(i.mat, MAT_CONCRETE)) {
         if (!textured) {
             float2 tile = frac(P.xz / 2.0);
             if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
@@ -2750,7 +2760,7 @@ LitOut LitPS(LitVSOut i)
         albedo *= 1.0 - 0.45 * wet;
         roughness = lerp(0.7, 0.42, wet); // wet hair clumps and shines
         f0s = 0.012;
-    } else if (i.mat == MAT_FOLIAGE) {
+    } else if (IS_MAT(i.mat, MAT_FOLIAGE)) {
         if (textured && normalize(i.nrm.xyz).y > 0.92) {
             // A lawn: the grass photo is a leafy autumn brown, and tinting it alone came out neon.
             // Coloured as the open country's grass is, seasons and all.
@@ -2761,14 +2771,14 @@ LitOut LitPS(LitVSOut i)
         }
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
-    } else if (i.mat == MAT_EMISSIVE) {
+    } else if (IS_MAT(i.mat, MAT_EMISSIVE)) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
-    } else if (i.mat == MAT_LIGHTSPRITE) {
+    } else if (IS_MAT(i.mat, MAT_LIGHTSPRITE)) {
         float r = length(i.uv);
         if (r > 1.0 || gNightLights < 0.02) discard;
         emissive = i.albedo * (1.0 - r) * (1.0 - r) * 40.0 * gNightLights;
         albedo = 0.0;
-    } else if (i.mat == MAT_SKIN) {
+    } else if (IS_MAT(i.mat, MAT_SKIN)) {
         // Fine pores and blotchiness that a flat colour lacks.
         float pores = valueNoise(i.uv * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
@@ -2784,7 +2794,7 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, 0.22, film);
             albedo *= 1.0 - 0.04 * film;
         }
-    } else if (i.mat == MAT_GEM) {
+    } else if (IS_MAT(i.mat, MAT_GEM)) {
         // A gemstone: see the GL shader for what uv and the colour mean.
         gemBody = any(drawParams.rgb > 0.0) ? drawParams.rgb : i.albedo;
         int optic = int(i.uv.x + 0.5);
@@ -2837,7 +2847,7 @@ LitOut LitPS(LitVSOut i)
             emissive += lerp(float3(0.1, 0.4, 1.0), float3(1.0, 0.7, 0.15), step(0.6, patch)) * flash * 0.8;
             albedo = gemBody * 0.5;
         }
-    } else if (i.mat == MAT_EYE) {
+    } else if (IS_MAT(i.mat, MAT_EYE)) {
         // An eyeball, painted from where the pixel sits on it (uv: across and
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
         // catches the sky and the lights. The vertex colour is the iris's.
@@ -2884,12 +2894,12 @@ LitOut LitPS(LitVSOut i)
         roughness = 0.62;
         f0s = 0.035;
         texAO = furShade;
-    } else if (i.mat == MAT_HAIR) {
+    } else if (IS_MAT(i.mat, MAT_HAIR)) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
         roughness = 0.38;
         f0s = 0.046;
-    } else if (i.mat == MAT_PAINT) {
+    } else if (IS_MAT(i.mat, MAT_PAINT)) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
@@ -2965,7 +2975,7 @@ LitOut LitPS(LitVSOut i)
         }
         paintFlake = flake;
         textured = false;
-    } else if (i.mat == MAT_BLOOD) {
+    } else if (IS_MAT(i.mat, MAT_BLOOD)) {
         // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
         float dry = saturate(i.uv.x);
         albedo = i.albedo;
@@ -2973,7 +2983,7 @@ LitOut LitPS(LitVSOut i)
         f0s = 0.03;
         mirror = 0.02 * (1.0 - dry);
         textured = false;
-    } else if (i.mat == MAT_METAL) {
+    } else if (IS_MAT(i.mat, MAT_METAL)) {
         metal = 1.0;
         roughness = i.uv.x > 0.0 ? i.uv.x : 0.25;
         textured = false;
@@ -2993,12 +3003,12 @@ LitOut LitPS(LitVSOut i)
             albedo = lerp(albedo, float3(0.16, 0.13, 0.1), dust);
             metal *= 1.0 - dust * 0.6;
         }
-    } else if (i.mat == MAT_CARGLASS) {
+    } else if (IS_MAT(i.mat, MAT_CARGLASS)) {
         albedo = float3(0.012, 0.014, 0.016);
         roughness = 0.03;
         mirror = 0.7;
         textured = false;
-    } else if (i.mat == MAT_LAMP) {
+    } else if (IS_MAT(i.mat, MAT_LAMP)) {
         uint bits = (uint)(max(drawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
@@ -3053,7 +3063,7 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (i.mat == MAT_PLAIN && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
+        if (IS_MAT(i.mat, MAT_PLAIN) && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -3065,10 +3075,10 @@ LitOut LitPS(LitVSOut i)
     // Weathering on the rest of the outside world: walls of plain and
     // concrete buildings (world-mapped textures only: not models), and pavement.
     if (gBounce.y >= 0.0 && textured && gLayers[i.layer].uvScale < 0.9) {
-        if (wall && (i.mat == MAT_PLAIN || i.mat == MAT_CONCRETE)) {
+        if (wall && (IS_MAT(i.mat, MAT_PLAIN) || IS_MAT(i.mat, MAT_CONCRETE))) {
             float amount = lerp(0.25, 0.8, hash12(floor(i.rawColor.rg * 255.0 + 0.5) + floor(P.xz / 40.0)));
             applyGrime(albedo, roughness, wallGrime(P, across, amount));
-        } else if (!wall && (i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE)) {
+        } else if (!wall && (IS_MAT(i.mat, MAT_ASPHALT) || IS_MAT(i.mat, MAT_CONCRETE))) {
             applyGrime(albedo, roughness, groundGrime(P));
         }
     }
@@ -3078,11 +3088,11 @@ LitOut LitPS(LitVSOut i)
     float streetAcross = -1.0;
     float ruts = (gWinter.x > 0.001 || gWinter.y > 0.001) ? tyreRuts(P, streetAcross) : 0.0;
     bool street = streetAcross != -1.0 && !wall && normalize(i.nrm.xyz).y > 0.85 &&
-                  abs(P.y) < 0.3 && (i.mat == MAT_ASPHALT || i.mat == MAT_PLAIN);
+                  abs(P.y) < 0.3 && (IS_MAT(i.mat, MAT_ASPHALT) || IS_MAT(i.mat, MAT_PLAIN));
     if (!street) ruts = 0.0;
     // Lane and crosswalk paint vanish under packed snow and grime (it shows again in the ruts, greyed).
-    if (street && i.mat == MAT_PLAIN) albedo = lerp(albedo, float3(0.1, 0.1, 0.1), clamp(gWinter.x + gWinter.y, 0.0, 1.0) * 0.8);
-    if (i.mat == MAT_ASPHALT && !wall && (gWinter.y > 0.001 || gWinter.z > 0.001)) {
+    if (street && IS_MAT(i.mat, MAT_PLAIN)) albedo = lerp(albedo, float3(0.1, 0.1, 0.1), clamp(gWinter.x + gWinter.y, 0.0, 1.0) * 0.8);
+    if (IS_MAT(i.mat, MAT_ASPHALT) && !wall && (gWinter.y > 0.001 || gWinter.z > 0.001)) {
         float n = valueNoise(P.xz * 0.5);
         float sl = gWinter.y * smoothstep(0.2, 0.6, n * 0.6 + valueNoise(P.xz * 2.3) * 0.4 + gWinter.y * 0.3);
         if (street) {
@@ -3106,10 +3116,10 @@ LitOut LitPS(LitVSOut i)
     // along pavements, thinner on roads (traffic and sweepers clear them).
     // (lawns are judged by their flat geometry: the grass photo's bumps tilt N)
     if (gAutumn.x > 0.01 && !wall && max(N.y, normalize(i.nrm.xyz).y) > 0.6 && !ownWet && !pane &&
-        (i.mat == MAT_TERRAIN || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE || (i.mat == MAT_FOLIAGE && normalize(i.nrm.xyz).y > 0.92)) &&
+        (IS_MAT(i.mat, MAT_TERRAIN) || IS_MAT(i.mat, MAT_ASPHALT) || IS_MAT(i.mat, MAT_CONCRETE) || (IS_MAT(i.mat, MAT_FOLIAGE) && normalize(i.nrm.xyz).y > 0.92)) &&
         !any(indoorLight(i.rel) > 0.0)) {
         // Lawns (flat foliage) hold them like open ground.
-        float onIt = (i.mat == MAT_TERRAIN || i.mat == MAT_FOLIAGE) ? 1.0 : i.mat == MAT_CONCRETE ? 0.6 : 0.3;
+        float onIt = (IS_MAT(i.mat, MAT_TERRAIN) || IS_MAT(i.mat, MAT_FOLIAGE)) ? 1.0 : IS_MAT(i.mat, MAT_CONCRETE) ? 0.6 : 0.3;
         float drift = valueNoise(P.xz * 0.35 + float2(7.3, 1.9)) * 0.7 + valueNoise(P.xz * 1.6) * 0.3;
         float density = clamp(gAutumn.x * onIt * (0.35 + 1.1 * drift), 0.0, 0.95);
         float cover = 0.0;
@@ -3144,9 +3154,9 @@ LitOut LitPS(LitVSOut i)
             N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.5 * cover));
         }
     }
-    bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
-        (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
-         i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
+    bool snowable = PLANT_OFF(i.noSnow, 0.0) < 0.5 && !ownWet && !pane && !grassDraw &&
+        (IS_MAT(i.mat, MAT_PLAIN) || IS_MAT(i.mat, MAT_FACADE) || IS_MAT(i.mat, MAT_ASPHALT) || IS_MAT(i.mat, MAT_CONCRETE) ||
+         IS_MAT(i.mat, MAT_FOLIAGE) || IS_MAT(i.mat, MAT_PAINT) || IS_MAT(i.mat, MAT_METAL) || IS_MAT(i.mat, MAT_TERRAIN) || leaves);
     // Trees carry their own snow (trees T8): what their boughs caught and
     // haven't shed yet, worked out per stand of trees from the weather.
     float treeSnow = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 4096u) != 0u ? floor(max(drawParams.z, 0.0)) * 0.01 : -1.0;
@@ -3162,17 +3172,17 @@ LitOut LitPS(LitVSOut i)
         // Up the Ironbacks it stays white above the season's snow line.
         // Only the land itself and its plants: a tower's roof in the city isn't
         // above any snow line (and the weather's own tiles bring the mountain towns theirs).
-        bool natural = i.mat == MAT_TERRAIN || i.mat == MAT_ROCK || i.mat == MAT_FOLIAGE || leaves;
+        bool natural = IS_MAT(i.mat, MAT_TERRAIN) || IS_MAT(i.mat, MAT_ROCK) || IS_MAT(i.mat, MAT_FOLIAGE) || leaves;
         // Below the Ironbacks' upper slopes (~350 m) the snow lying is the
         // weather's own (thaws and bare spells show); above, the season's pack holds.
         float mtnLine = max(gWinter.w, 350.0);
         float mtn = natural ? smoothstep(mtnLine, mtnLine + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
         float depth = max(gSnow.y, mtn * 0.3);
-        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (i.mat == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
-        bool road = i.mat == MAT_ASPHALT;
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (IS_MAT(i.mat, MAT_TERRAIN) ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
+        bool road = IS_MAT(i.mat, MAT_ASPHALT);
         // Pavements at street level get shovelled, salted and trodden: a wandering
         // bare strip, grey trampled snow either side, white only along the edges.
-        if (i.mat == MAT_CONCRETE && P.y < 30.0) {
+        if (IS_MAT(i.mat, MAT_CONCRETE) && P.y < 30.0) {
             float path = smoothstep(0.35, 0.6, valueNoise(P.xz * 0.35) * 0.7 + n3 * 0.3);
             cover *= lerp(0.08, 1.0, path);
         }
@@ -3199,7 +3209,7 @@ LitOut LitPS(LitVSOut i)
             // needles showing beneath and between; more of it the fuller they are.
             float clump = valueNoise(P.xz * 1.9 + float2(P.y * 1.3, -P.y * 0.7)) * 0.65 + n3 * 0.35;
             cover = smoothstep(clump - 0.08, clump + 0.08, treeSnow * 0.8) * smoothstep(0.15, 0.6, faceN.y) * smoothstep(0.0, 0.4, N.y);
-        } else if (leaves || i.mat == MAT_FOLIAGE) {
+        } else if (leaves || IS_MAT(i.mat, MAT_FOLIAGE)) {
             // Bushes hold some on top; a lawn (a flat, level foliage sheet) is buried like the ground.
             float lawn = smoothstep(0.97, 0.995, abs(faceN.y)) * (leaves ? 0.0 : 1.0);
             cover *= lerp(0.55 * smoothstep(0.6, 0.9, N.y), 1.0, lawn);
@@ -3219,9 +3229,9 @@ LitOut LitPS(LitVSOut i)
     // Winter S7: hoar frost after a clear, still, freezing night: a thin rime
     // of crystals, the surface still showing through (see the GL twin).
     if (snowable && gSeason.y > 0.01 && N.y > 0.3 && !any(indoorLight(i.rel) > 0.0)) {
-        bool plantish = i.mat == MAT_TERRAIN || leaves || i.mat == MAT_FOLIAGE;
-        float onIt = plantish ? 1.0 : i.mat == MAT_ASPHALT ? 0.35 : 0.75;
-        if (i.mat == MAT_PAINT) onIt = 0.0;
+        bool plantish = IS_MAT(i.mat, MAT_TERRAIN) || leaves || IS_MAT(i.mat, MAT_FOLIAGE);
+        float onIt = plantish ? 1.0 : IS_MAT(i.mat, MAT_ASPHALT) ? 0.35 : 0.75;
+        if (IS_MAT(i.mat, MAT_PAINT)) onIt = 0.0;
         float fine = valueNoise(P.xz * 37.0);
         float patchy = valueNoise(P.xz * 1.7) * 0.6 + valueNoise(P.xz * 6.0) * 0.4;
         float fr = gSeason.y * onIt * smoothstep(0.3, 0.7, N.y) * smoothstep(0.55 - 0.45 * gSeason.y, 0.8 - 0.3 * gSeason.y, patchy) *
@@ -3237,7 +3247,7 @@ LitOut LitPS(LitVSOut i)
     // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
     // walks with them); they shake off what builds up, so it follows the
     // snowfall now rather than piling up.
-    if (i.noSnow > 0.5 && i.mat == MAT_PLAIN && !pane && gSnow.x > 0.03 && gSnow.w > 0.3 && N.y > 0.3 &&
+    if (PLANT_OFF(i.noSnow, 0.0) > 0.5 && IS_MAT(i.mat, MAT_PLAIN) && !pane && gSnow.x > 0.03 && gSnow.w > 0.3 && N.y > 0.3 &&
         !any(indoorLight(i.rel) > 0.0)) {
         float fall = smoothstep(0.03, 1.2, gSnow.x) * smoothstep(0.3, 0.8, gSnow.w);
         float flakes = valueNoise(i.uv * 90.0) * 0.6 + valueNoise(i.uv * 23.0) * 0.4;
@@ -3256,15 +3266,15 @@ LitOut LitPS(LitVSOut i)
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
-    bool plant = i.mat == MAT_FOLIAGE || leaves || i.mat == MAT_TERRAIN;
+    bool plant = IS_MAT(i.mat, MAT_FOLIAGE) || leaves || IS_MAT(i.mat, MAT_TERRAIN);
     // People: their own wetness (Teo, CharacterGrime) or, for the crowd, a
     // share of the street's (umbrellas, awnings, coats shed it): never the
     // ground's puddle mirror, which made clothes and skin look oiled.
-    bool person = ownWet || i.noSnow > 0.5;
+    bool person = ownWet || PLANT_OFF(i.noSnow, 0.0) > 0.5;
     if (person && !ownWet) wet *= 0.4;
     // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
     // baked map says (no plastic sheen on a tee or a trainer).
-    if (person && i.mat == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    if (person && IS_MAT(i.mat, MAT_PLAIN) && !strands) roughness = max(roughness, 0.58);
     if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
@@ -3272,7 +3282,7 @@ LitOut LitPS(LitVSOut i)
         if (skinLit) {
             albedo *= lerp(1.0, 0.86, wet);
             roughness = lerp(roughness, min(roughness, 0.3), wet); // a thin film, not a glaze
-        } else if (!strands && i.mat != MAT_EYE && i.mat != MAT_BLOOD) {
+        } else if (!strands && !IS_MAT(i.mat, MAT_EYE) && !IS_MAT(i.mat, MAT_BLOOD)) {
             // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
             float bright = dot(albedo, float3(0.333, 0.333, 0.333));
             albedo *= lerp(1.0, lerp(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
@@ -3280,29 +3290,29 @@ LitOut LitPS(LitVSOut i)
         }
     } else {
         // Wetness W5: every material wets and dries its own way (see the OpenGL copy).
-        bool sealed = i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_CARGLASS || i.mat == MAT_GLASS ||
-                      i.mat == MAT_WINDOW || i.mat == MAT_LAMP || i.mat == MAT_SIGN || i.mat == MAT_EMISSIVE ||
-                      i.mat == MAT_WATER || i.mat == MAT_ICE || i.mat == MAT_BLOOD || i.mat == MAT_RAIN || i.mat == MAT_NEON || pane;
+        bool sealed = IS_MAT(i.mat, MAT_PAINT) || IS_MAT(i.mat, MAT_METAL) || IS_MAT(i.mat, MAT_CARGLASS) || IS_MAT(i.mat, MAT_GLASS) ||
+                      IS_MAT(i.mat, MAT_WINDOW) || IS_MAT(i.mat, MAT_LAMP) || IS_MAT(i.mat, MAT_SIGN) || IS_MAT(i.mat, MAT_EMISSIVE) ||
+                      IS_MAT(i.mat, MAT_WATER) || IS_MAT(i.mat, MAT_ICE) || IS_MAT(i.mat, MAT_BLOOD) || IS_MAT(i.mat, MAT_RAIN) || IS_MAT(i.mat, MAT_NEON) || pane;
         bool sheltered = any(indoorLight(i.rel) > 0.0);
         float soak = sheltered ? 0.0 : saturate(gWetFx.x);
         if (sealed) {
             float amount = sheltered ? 0.0 : saturate(max(gWetFx.y, smoothstep(0.1, 1.5, gRainFx.x)));
-            bool glassy = i.mat == MAT_CARGLASS || i.mat == MAT_GLASS || i.mat == MAT_WINDOW;
-            if (wall && i.mat != MAT_CARGLASS && i.mat != MAT_PAINT) {
+            bool glassy = IS_MAT(i.mat, MAT_CARGLASS) || IS_MAT(i.mat, MAT_GLASS) || IS_MAT(i.mat, MAT_WINDOW);
+            if (wall && !IS_MAT(i.mat, MAT_CARGLASS) && !IS_MAT(i.mat, MAT_PAINT)) {
                 float drive = saturate(-dot(N.xz, gWind.xy) / 6.5);
                 amount *= 0.15 + 0.85 * drive;
             }
-            if ((glassy || i.mat == MAT_PAINT) && amount > 0.01 && dot(N, V) > 0.0) {
+            if ((glassy || IS_MAT(i.mat, MAT_PAINT)) && amount > 0.01 && dot(N, V) > 0.0) {
                 float running = smoothstep(0.3, 4.0, gRainFx.x) * (sheltered ? 0.0 : 1.0);
                 float cover;
-                float3 Nd = waterOnPane(i.objPos, normalize(i.objNrm), normalize(i.objUp), N, amount * (i.mat == MAT_PAINT ? 0.85 : 1.0),
-                                        running, gTime, i.mat == MAT_PAINT ? 0.009 : 0.014, dist, cover);
+                float3 Nd = waterOnPane(i.objPos, normalize(i.objNrm), normalize(i.objUp), N, amount * (IS_MAT(i.mat, MAT_PAINT) ? 0.85 : 1.0),
+                                        running, gTime, IS_MAT(i.mat, MAT_PAINT) ? 0.009 : 0.014, dist, cover);
                 N = Nd;
                 roughness = lerp(roughness, 0.03, cover);
-                if (i.mat == MAT_PAINT) mirror = max(mirror, cover * 0.4);
+                if (IS_MAT(i.mat, MAT_PAINT)) mirror = max(mirror, cover * 0.4);
                 roughness = lerp(roughness, max(roughness, 0.14), amount * smoothstep(5.0, 14.0, dist) * (glassy ? 1.0 : 0.4));
             }
-            if (i.mat == MAT_METAL) roughness = lerp(roughness, roughness * 0.6, max(wet, amount));
+            if (IS_MAT(i.mat, MAT_METAL)) roughness = lerp(roughness, roughness * 0.6, max(wet, amount));
         } else {
             float surf;
             if (wall) {
@@ -3314,35 +3324,35 @@ LitOut LitPS(LitVSOut i)
             } else {
                 float hi = valueNoise(P.xz * 1.7) * 0.55 + valueNoise(P.xz * 7.3) * 0.3 + valueNoise(P.xz * 0.23) * 0.15;
                 surf = smoothstep(hi - 0.12, hi + 0.12, wet * 1.3 - 0.15);
-                if (i.mat == MAT_ASPHALT) surf = max(surf, wet > 0.99 ? 1.0 : 0.0);
+                if (IS_MAT(i.mat, MAT_ASPHALT)) surf = max(surf, wet > 0.99 ? 1.0 : 0.0);
             }
             if (sheltered) surf = 0.0;
             float inside = soak;
-            if (i.mat == MAT_CONCRETE) {
+            if (IS_MAT(i.mat, MAT_CONCRETE)) {
                 float2 tile = frac(P.xz / 2.0);
                 float joint = (!wall && (min(tile.x, 1.0 - tile.x) < 0.02 || min(tile.y, 1.0 - tile.y) < 0.02)) ? 1.0 : 0.0;
                 inside = soak * max(smoothstep(0.25, 0.75, valueNoise(P.xz * 0.8) * 0.7 + soak * 0.5), joint);
-            } else if (i.mat == MAT_ASPHALT) {
+            } else if (IS_MAT(i.mat, MAT_ASPHALT)) {
                 inside = soak * 0.3;
-            } else if (i.mat == MAT_TERRAIN || i.mat == MAT_ROCK || i.mat == MAT_FACADE || i.mat == MAT_PLAIN) {
+            } else if (IS_MAT(i.mat, MAT_TERRAIN) || IS_MAT(i.mat, MAT_ROCK) || IS_MAT(i.mat, MAT_FACADE) || IS_MAT(i.mat, MAT_PLAIN)) {
                 inside = soak * smoothstep(0.2, 0.6, valueNoise(P.xz * 0.5 + P.y * 0.3) * 0.6 + soak * 0.6);
             }
             if (wall) inside = 0.0;
             float dark = max(surf, inside * 0.85);
-            float k = i.mat == MAT_ASPHALT ? 0.55 : i.mat == MAT_CONCRETE ? 0.64 : i.mat == MAT_FACADE ? 0.6 :
-                      i.mat == MAT_TERRAIN ? 0.7 : (leaves || i.mat == MAT_FOLIAGE) ? 0.85 : i.mat == MAT_ROCK ? 0.62 : 0.68;
+            float k = IS_MAT(i.mat, MAT_ASPHALT) ? 0.55 : IS_MAT(i.mat, MAT_CONCRETE) ? 0.64 : IS_MAT(i.mat, MAT_FACADE) ? 0.6 :
+                      IS_MAT(i.mat, MAT_TERRAIN) ? 0.7 : (leaves || IS_MAT(i.mat, MAT_FOLIAGE)) ? 0.85 : IS_MAT(i.mat, MAT_ROCK) ? 0.62 : 0.68;
             albedo *= lerp(1.0, k, dark);
             float gloss = surf * (wall ? 0.6 : 1.0);
-            float rWet = i.mat == MAT_ASPHALT ? 0.12 : i.mat == MAT_CONCRETE ? 0.3 : plant ? 0.45 : wall ? 0.4 : 0.22;
+            float rWet = IS_MAT(i.mat, MAT_ASPHALT) ? 0.12 : IS_MAT(i.mat, MAT_CONCRETE) ? 0.3 : plant ? 0.45 : wall ? 0.4 : 0.22;
             roughness = lerp(roughness, min(roughness, rWet), gloss);
-            mirror = max(mirror, gloss * (wall ? 0.0 : (plant ? 0.03 : i.mat == MAT_ASPHALT ? 0.25 : 0.1)));
+            mirror = max(mirror, gloss * (wall ? 0.0 : (plant ? 0.03 : IS_MAT(i.mat, MAT_ASPHALT) ? 0.25 : 0.1)));
             wet = gloss;
         }
     }
 
     // A jacket's folds: where the pose bunches the cloth up (ClothSim.cpp, updateFolds) ridges rise
     // across it, and go again as he straightens. In the fabric's own metres, so they stay put on it.
-    if (person && textured && i.mat == MAT_PLAIN && i.skinDetail.x > 0.02) {
+    if (person && textured && IS_MAT(i.mat, MAT_PLAIN) && i.skinDetail.x > 0.02) {
         float deep = smoothstep(0.10, 1.0, i.skinDetail.x) * (1.0 - smoothstep(6.0, 14.0, length(i.rel)));
         deep *= 1.0 - smoothstep(0.82, 0.87, roughness); // (the knitted cuffs and band stretch, they don't crease)
         if (deep > 0.01) {
@@ -3357,11 +3367,11 @@ LitOut LitPS(LitVSOut i)
 
     // People are not walls: the darker foot of a building fell on them too, and
     // its on/off test (wall) drew outlines round every fold and cheek it crossed.
-    bool body = person || skinLit || i.mat == MAT_EYE || i.mat == MAT_STRANDS;
+    bool body = person || skinLit || IS_MAT(i.mat, MAT_EYE) || IS_MAT(i.mat, MAT_STRANDS);
     // Teeth, gums and tongue carry how much light gets in to them (pack.py: u = -9, v = the share).
-    const bool teeth = i.mat == MAT_PLAIN && person && i.layer < 0.0 && abs(i.uv.x + 9.0) < 0.01;
+    const bool teeth = IS_MAT(i.mat, MAT_PLAIN) && person && i.layer < 0.0 && abs(i.uv.x + 9.0) < 0.01;
     if (teeth) texAO = saturate(i.uv.y);
-    float ao = texAO * (wall && !body && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    float ao = texAO * (wall && !body && !IS_MAT(i.mat, MAT_WINDOW) ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     // (for the ground: people near a car keep their own shade)
     float contact = body ? 1.0 : groundOcclusion(i.rel, N);
     ao *= contact;
@@ -3384,15 +3394,15 @@ LitOut LitPS(LitVSOut i)
     float grid = 1.0;
     if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
         grid = gridPower(P.xz);
-        if (i.mat == MAT_FACADE || i.mat == MAT_WINDOW || i.mat == MAT_GLASS || i.mat == MAT_SIGN ||
-            i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR || i.mat == MAT_LIGHTSPRITE)
+        if (IS_MAT(i.mat, MAT_FACADE) || IS_MAT(i.mat, MAT_WINDOW) || IS_MAT(i.mat, MAT_GLASS) || IS_MAT(i.mat, MAT_SIGN) ||
+            IS_MAT(i.mat, MAT_EMISSIVE) || IS_MAT(i.mat, MAT_INTERIOR) || IS_MAT(i.mat, MAT_LIGHTSPRITE))
             emissive *= grid;
     }
     float3 color;
     float3 ambientPart = 0.0;
     // Interior surfaces take the room's own light where the game has given the room one (see GL).
     float3 volumeLight = indoorLight(i.rel);
-    float3 roomLight = i.mat == MAT_INTERIOR ? (any(volumeLight > 0.0) ? volumeLight * 1.05
+    float3 roomLight = IS_MAT(i.mat, MAT_INTERIOR) ? (any(volumeLight > 0.0) ? volumeLight * 1.05
                                                 : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) * lerp(1.0, 0.2, gNightLights))
                                              : volumeLight;
     bool indoors = any(roomLight > 0.0);
@@ -3413,10 +3423,10 @@ LitOut LitPS(LitVSOut i)
             float3 T = normalize(strandT), s1, s2;
             float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
             float3 shine = hairLobes(T, V, Lc, albedo, 0.48, s1) + hairLobes(T, V, normalize(float3(-0.5, 0.8, -0.35)), albedo, 0.48, s2) * 0.7;
-            color = ((s1 + 0.7 * s2) * (0.55 + 0.75 * frac(one * 7.31)) + shine * i.strand * (0.15 + 1.1 * one * one)) * PI * 3.2 * ao * roomLight + emissive;
+            color = ((s1 + 0.7 * s2) * (0.55 + 0.75 * frac(one * 7.31)) + shine * PLANT_OFF(i.strand, -1.0) * (0.15 + 1.1 * one * one)) * PI * 3.2 * ao * roomLight + emissive;
             ambientPart = color * 0.5;
         }
-        if (i.mat == MAT_INTERIOR) {
+        if (IS_MAT(i.mat, MAT_INTERIOR)) {
             float v = 0.9 + 0.15 * valueNoise(i.uv * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
             ambientPart *= v;
@@ -3425,11 +3435,11 @@ LitOut LitPS(LitVSOut i)
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
-        bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
+        bool personShade = IS_MAT(i.mat, MAT_SKIN) || IS_MAT(i.mat, MAT_EYE) || IS_MAT(i.mat, MAT_STRANDS) || ownWet || PLANT_OFF(i.noSnow, 0.0) > 0.5;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (IS_MAT(i.mat, MAT_SKIN) ? 3.0 : 3.6) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
-        if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
+        if (IS_MAT(i.mat, MAT_SKIN)) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
         if (teeth) shadow *= smoothstep(0.30, 0.7, texAO); // his head is too close to itself to be in the sun's shadow map
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
@@ -3444,7 +3454,7 @@ LitOut LitPS(LitVSOut i)
             // shadow line is soft and warm and the fine bumps soften in red.
             diffuse = diffuseColor / PI * skinScatter(normalize(i.nrm), N, L);
             NdotL = 1.0;
-        } else if (i.mat == MAT_EYE) {
+        } else if (IS_MAT(i.mat, MAT_EYE)) {
             diffuse = diffuseColor / PI * saturate((NdotLraw + 0.2) / 1.2);
             NdotL = 1.0;
         }
@@ -3458,7 +3468,7 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
-        if (i.mat == MAT_PAINT && paintFlake > 0.0) {
+        if (IS_MAT(i.mat, MAT_PAINT) && paintFlake > 0.0) {
             // Metallic flake glints (see the GL twin).
             float3 cell = floor(P * 1500.0);
             float3 tilt = float3(hash12(cell.xy + cell.z * 0.37), hash12(cell.yz + 11.3), hash12(cell.zx + 5.1)) - 0.5;
@@ -3475,7 +3485,7 @@ LitOut LitPS(LitVSOut i)
                     D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.65) * F * saturate(NdotLraw);
         }
         if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
-        if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
+        if (person && IS_MAT(i.mat, MAT_PLAIN) && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotLraw); // (eases in: folds just past the shadow line flashed grey)
             spec = spec * 0.4 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
@@ -3498,7 +3508,7 @@ LitOut LitPS(LitVSOut i)
         }
         if (strandRibbon) {
             float3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * i.strand; // (short hairs lying on the skin: less glint)
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * PLANT_OFF(i.strand, -1.0); // (short hairs lying on the skin: less glint)
             // Each hair its own shine and depth: alike, a combed lock lit up as one flat sheet.
             float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
             spec *= 0.15 + 1.1 * one * one;
@@ -3549,11 +3559,11 @@ LitOut LitPS(LitVSOut i)
             float3 sheen = hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, up) * gSkyZenith +
                            hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, side) * gSkyHorizon * 0.5;
             // ...and what gets in between the hairs comes out again in their own colour: without it dark hair in the shade was a black hole.
-            ambient += (sheen * 0.4 * i.strand + (up * gSkyZenith + side * gSkyHorizon) * 8.0) * gAmbientIntensity * ao;
+            ambient += (sheen * 0.4 * PLANT_OFF(i.strand, -1.0) + (up * gSkyZenith + side * gSkyHorizon) * 8.0) * gAmbientIntensity * ao;
         }
         // Lamps throw no shadow of him: one behind him lit the inner side of his lips and his tongue
         // straight through his head. Skin and teeth that deep get none of it.
-        const float reach = i.mat == MAT_SKIN ? smoothstep(0.24, 0.5, texAO) : teeth ? texAO : 1.0;
+        const float reach = IS_MAT(i.mat, MAT_SKIN) ? smoothstep(0.24, 0.5, texAO) : teeth ? texAO : 1.0;
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3 * reach;
         ambientPart = ambient;
     }
@@ -3563,19 +3573,19 @@ LitOut LitPS(LitVSOut i)
     // rough ones get a blurry sky reflection right here.
     // On skin a pore's or a lip line's far side counts as no flatter to the eye than this: the grazing flare, taken bump by bump,
     // drew every one of them as a pale thread.
-    const float NdotVenv = i.mat == MAT_SKIN ? max(NdotV, 0.24) : NdotV;
+    const float NdotVenv = IS_MAT(i.mat, MAT_SKIN) ? max(NdotV, 0.24) : NdotV;
     float2 brdf = envBRDF(NdotVenv, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
     // Cloth is threads lying every way: it scatters what is around it, never shows it (a bright
     // road stood on denim and nylon as if they were polished metal).
-    bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
+    bool fabric = person && IS_MAT(i.mat, MAT_PLAIN) && !strands && metal < 0.5;
     if (fabric) envSpec3 *= 0.30;
-    if (i.mat == MAT_SKIN) envSpec3 *= smoothstep(0.2, 0.5, texAO); // no street mirrored inside a mouth
+    if (IS_MAT(i.mat, MAT_SKIN)) envSpec3 *= smoothstep(0.2, 0.5, texAO); // no street mirrored inside a mouth
     // Skin seen edge-on: the fine hairs and pores standing on it break the reflection up, and what it would mirror there is
     // mostly his own neck and ear. Left whole, the bright street drew pale streaks down his jaw and neck.
-    if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV);
-    if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
+    if (IS_MAT(i.mat, MAT_SKIN)) envSpec3 *= 1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV);
+    if (strandRibbon) envSpec3 = 0.012 * PLANT_OFF(i.strand, -1.0); // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a
@@ -3592,9 +3602,9 @@ LitOut LitPS(LitVSOut i)
     // pass gives these screen-space reflections only: where the ray finds nothing on screen it
     // keeps the floor's own colour (the scene probe outside knows nothing of the rooms, so it
     // filled the miss with black: the ragged black patches on the PC, which DLSS spread).
-    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
+    if (indoors) reflectWeight = IS_MAT(i.mat, MAT_INTERIOR) && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
-    if (indoors && i.mat == MAT_EYE) {
+    if (indoors && IS_MAT(i.mat, MAT_EYE)) {
         // Nothing else indoors mirrors the room, but an eye that catches no light looks dead: the ceiling's strip lights
         // (a metre or so over his head, in rows) and the paler walls, bent small over the wet cornea.
         float2 c = P.xz + R.xz / max(R.y, 0.08) * 1.1;
@@ -3624,7 +3634,7 @@ LitOut LitPS(LitVSOut i)
     }
 
     // Gems: the light the stone sends back out of its body (fire and brilliance).
-    if (i.mat == MAT_GEM && gemClear > 0.0) {
+    if (IS_MAT(i.mat, MAT_GEM) && gemClear > 0.0) {
         float3 keyDir = indoors ? normalize(float3(0.15, 1.0, 0.1)) : L;
         float3 lit = indoors ? roomLight * 1.4 : gSunColor * gSunIntensity * PI * 0.12 * gemSun + gSkyZenith * gAmbientIntensity * 0.6;
         float3 fire = gemFire(gemNf, V, gemIor, keyDir, floor(gemNf * 23.0) + floor((P - floor(P / 64.0) * 64.0) * 7.0));
@@ -3675,9 +3685,9 @@ LitOut LitPS(LitVSOut i)
             float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
             paneAlpha = saturate(drawParams.x) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
         }
-        if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
+        if (IS_MAT(i.mat, MAT_RAIN) && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
-        else if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends
+        else if (IS_MAT(i.mat, MAT_RAIN)) // a streak: soft across, fading at both ends
             paneAlpha = saturate(drawParams.x) * (1.0 - abs(i.uv.x)) * sin(saturate(i.uv.y) * 3.1416);
         reflectWeight = 0.0;
     } else if (pane) {
@@ -3685,7 +3695,7 @@ LitOut LitPS(LitVSOut i)
         float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
         color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
-        if (i.mat == MAT_CARGLASS) {
+        if (IS_MAT(i.mat, MAT_CARGLASS)) {
             // Tinted car glass: lets about 60% of the light through face-on, as real side glass
             // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
@@ -3710,11 +3720,11 @@ LitOut LitPS(LitVSOut i)
     // Glass, water, lamps, signs, neon and the like keep their lit look: they
     // are judged by eye. Car paint is a clear coat over coloured paint, so it
     // is checked as paint, not as bare metal.
-    if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
-        color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+    if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && !IS_MAT(i.mat, MAT_GLASS) && !IS_MAT(i.mat, MAT_EMISSIVE) && !IS_MAT(i.mat, MAT_WINDOW) && !IS_MAT(i.mat, MAT_CARGLASS) && !IS_MAT(i.mat, MAT_LAMP) && !IS_MAT(i.mat, MAT_SIGN) && !IS_MAT(i.mat, MAT_WATER) && !IS_MAT(i.mat, MAT_LIGHTSPRITE) && !IS_MAT(i.mat, MAT_RAIN) && !IS_MAT(i.mat, MAT_EYE) && !IS_MAT(i.mat, MAT_ICE) && !IS_MAT(i.mat, MAT_GEM) && !IS_MAT(i.mat, MAT_NEON))
+        color = pbrRangeColor(albedo, IS_MAT(i.mat, MAT_PAINT) ? 0.0 : metal) / max(gExposure, 1e-4);
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
-    if (i.mat == MAT_SKIN) {
+    if (IS_MAT(i.mat, MAT_SKIN)) {
         const float lining = lerp(0.12, 1.0, smoothstep(0.34, 0.45, texAO));
         color *= lining;
         ambientPart *= lining;
@@ -3729,7 +3739,7 @@ LitOut LitPS(LitVSOut i)
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
-    const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
+    const float mouthInside = IS_MAT(i.mat, MAT_EYE) ? 1.0 : IS_MAT(i.mat, MAT_SKIN) ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (IS_MAT(i.mat, MAT_PLAIN) && PLANT_OFF(i.noSnow, 0.0) > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
     return o;
 }

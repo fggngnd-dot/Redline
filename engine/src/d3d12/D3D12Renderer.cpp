@@ -488,6 +488,7 @@ private:
 
 const D3D_SHADER_MACRO kSkinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
 const D3D_SHADER_MACRO kProbeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
+const D3D_SHADER_MACRO kPlantDefines[] = {{"PLANT_ONLY", "1"}, {nullptr, nullptr}};
 
 // Every shader the renderer uses, in one place, so the build's bake step and
 // the renderer compile exactly the same list.
@@ -500,7 +501,7 @@ struct ShaderSources {
 };
 
 struct SceneShaders {
-    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *foliageDepthPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
+    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *litPlantPS, *foliageDepthPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
@@ -513,6 +514,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.shadowPS = &b.add(src.scene, "ShadowPS", "ps_5_0");
     s.litVS = &b.add(src.scene, "LitVS", "vs_5_0");
     s.litPS = &b.add(src.scene, "LitPS", "ps_5_0");
+    s.litPlantPS = &b.add(src.scene, "LitPS", "ps_5_0", kPlantDefines);
     s.foliageDepthPS = &b.add(src.scene, "FoliageDepthPS", "ps_5_0");
     s.shadowSkinnedVS = &b.add(src.scene, "ShadowVS", "vs_5_0", kSkinnedDefines);
     s.litSkinnedVS = &b.add(src.scene, "LitVS", "vs_5_0", kSkinnedDefines);
@@ -1585,6 +1587,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& shadowPS = *sh.shadowPS;
     const auto& litVS = *sh.litVS;
     const auto& litPS = *sh.litPS;
+    const auto& litPlantPS = *sh.litPlantPS;
     const auto& foliageDepthPS = *sh.foliageDepthPS;
     const auto& shadowSkinnedVS = *sh.shadowSkinnedVS;
     const auto& litSkinnedVS = *sh.litSkinnedVS;
@@ -1688,6 +1691,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
             ed.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_EQUAL;
             if (FAILED(createPipeline(ed, m_litEqualPso, "Foliage scene pipeline")))
                 m_litEqualPso.Reset();
+            // The same with the plant-only build of LitPS (a third of its size: only bark, foliage and
+            // leaf cards' code), so the forest's pixels run in far fewer registers.
+            ed.PS = bytecode(litPlantPS);
+            if (FAILED(createPipeline(ed, m_litPlantEqualPso, "Foliage scene pipeline (plants only)")))
+                m_litPlantEqualPso.Reset();
         }
         {
             // Scene probe faces: the same scene, colour only.
@@ -4106,7 +4114,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // The foliage, lit only where its pre-pass depth is the front one.
         if (foliageBegin < glassBegin) {
             stamp("scene solid");
-            cl->SetPipelineState(m_litEqualPso.Get());
+            static const bool plantShader = std::getenv("REDLINE_NO_PLANT_SHADER") == nullptr; // 1: the full LitPS
+            cl->SetPipelineState(plantShader && m_litPlantEqualPso ? m_litPlantEqualPso.Get() : m_litEqualPso.Get());
             drawBatches(cl, foliageBegin, glassBegin, nullptr);
             stamp("foliage lit");
         }
