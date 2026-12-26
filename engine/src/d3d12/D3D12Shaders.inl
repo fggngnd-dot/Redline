@@ -3695,6 +3695,16 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= lining;
     }
     LitOut o;
+    // Never hand on a NaN or an overflow: under DLSS smoke and flames skip DLSS (the particle
+    // layer) and go straight into bloom and local exposure, whose blurs spread one bad pixel
+    // into screen-wide black (NaN) or white (Inf) boxes (vvslov's 12-26 playtest).
+    if (any(isnan(color)) || any(isinf(color)))
+        color = float3(0.0, 0.0, 0.0);
+    color = min(color, 30000.0);
+    if (pane) {
+        color = max(color, 0.0); // (negative light in the layer would dim what is behind it)
+        paneAlpha = isnan(paneAlpha) ? 0.0 : saturate(paneAlpha);
+    }
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
@@ -4174,7 +4184,12 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    return tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
+    // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
+    if (any(isnan(c)))
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
