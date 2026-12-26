@@ -112,7 +112,10 @@ void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& 
         a.pilot.standDown();
         m_messages.push_back("Pilot: \"Your aircraft.\" You have the controls (Y hands them back).");
     }
-    m_player->sitIn(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
+    if (m_pilotAircraft)
+        m_player->sitIn(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
+    else
+        m_player->sitInAsPassenger(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
     redline::log::info(std::string(m_pilotAircraft ? "Flying" : "Seated in") + " the " + m_aircraft->design(a).name);
@@ -436,10 +439,12 @@ void Simulation::stepAircraftAfter()
         }
     // Seated: in the seat as it moves.
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
-        if (m_player->state() == Player::State::InCar)
+        if (m_player->state() != Player::State::InCar)
+            m_seatAircraft = m_pilotAircraft = 0;
+        else if (m_pilotAircraft)
             m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
         else
-            m_seatAircraft = m_pilotAircraft = 0;
+            m_player->sitInAsPassenger(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
     }
     // The pilot's word as each stop comes up, for whoever rides along.
     if (aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {

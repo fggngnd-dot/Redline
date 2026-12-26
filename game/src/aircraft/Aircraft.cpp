@@ -588,6 +588,47 @@ constexpr SeatFacing kSeatFacing[] = {
     {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
 };
 
+// How far below each seat's eye point its cushion is (m), measured off the models by casting rays straight down
+// from around where the hips and thighs go (most marks sit an adult's eyes 5-30 cm low, a few high). A seated
+// adult's eyes are 0.78 m over the cushion: 0.68 over the hip joints, which ride 0.10 over the seat. Seats not
+// listed are within 3 cm of that.
+struct SeatCushion {
+    const char* slug;
+    const char* seat;
+    float drop;
+};
+constexpr SeatCushion kSeatCushion[] = {
+    {"kestren-shoebill", "seat_load_bay", 0.55f},  {"orlo-deathwatch", "seat_pilot", 0.89f},
+    {"orlo-deathwatch", "seat_weapons_officer", 0.90f},  {"orlo-ladybird", "seat_copilot", 0.65f},
+    {"orlo-ladybird", "seat_pilot", 0.65f},  {"orlo-ladybird", "seat_rear_left", 0.66f},
+    {"orlo-ladybird", "seat_rear_right", 0.66f},  {"orlo-stonefly", "seat_copilot", 0.68f},
+    {"orlo-stonefly", "seat_pilot", 0.68f},  {"orlo-stonefly", "seat_rear_left", 0.68f},
+    {"orlo-stonefly", "seat_rear_right", 0.68f},  {"orlo-midge", "seat_pilot", 0.61f},
+    {"orlo-goliath-beetle", "seat_gunner", 0.74f},  {"orlo-goliath-beetle", "seat_pilot", 0.73f},
+    {"orlo-katydid", "seat_club_left", 0.63f},  {"orlo-katydid", "seat_club_right", 0.63f},
+    {"orlo-katydid", "seat_copilot", 0.64f},  {"orlo-katydid", "seat_pilot", 0.64f},
+    {"orlo-katydid", "seat_rear_left", 0.63f},  {"orlo-katydid", "seat_rear_right", 0.63f},
+    {"orlo-june-bug", "seat_copilot", 0.56f},  {"orlo-june-bug", "seat_pilot", 0.56f},
+    {"orlo-june-bug", "seat_side_left", 0.51f},  {"orlo-june-bug", "seat_troop_facing_back", 0.51f},
+    {"orlo-june-bug", "seat_troop_left", 0.51f},  {"orlo-luna-moth", "seat_cabin_front_left", 0.60f},
+    {"orlo-luna-moth", "seat_cabin_middle", 0.61f},  {"orlo-luna-moth", "seat_copilot", 0.67f},
+    {"orlo-luna-moth", "seat_pilot", 0.67f},  {"orlo-luna-moth", "seat_rear", 0.60f},
+    {"kestren-wryneck", "seat_observer", 0.72f},  {"kestren-wryneck", "seat_pilot", 0.72f},
+    {"kestren-dipper", "seat_pilot", 0.68f},  {"kestren-dipper", "seat_student", 0.68f},
+    {"kestren-phalarope", "seat_bench_left", 0.58f},  {"kestren-phalarope", "seat_bench_right", 0.58f},
+    {"kestren-phalarope", "seat_pilot", 0.72f},  {"orlo-carpenter-bee", "seat_bench_left", 0.50f},
+    {"orlo-carpenter-bee", "seat_copilot", 0.71f},  {"orlo-carpenter-bee", "seat_pilot", 0.71f},
+    {"orlo-carpenter-bee", "seat_rear", 0.49f},  {"orlo-cranefly", "seat_copilot", 0.98f},
+    {"orlo-cranefly", "seat_observer", 0.75f},  {"orlo-cranefly", "seat_pilot", 0.98f},
+    {"orlo-cranefly", "seat_rear_operator", 0.95f},  {"orlo-hawkmoth", "seat_copilot", 0.64f},
+    {"orlo-hawkmoth", "seat_lounge_facing_back", 0.46f},  {"orlo-hawkmoth", "seat_lounge_left", 0.46f},
+    {"orlo-hawkmoth", "seat_pilot", 0.64f},  {"orlo-hawkmoth", "seat_rear", 0.61f},
+    {"orlo-bumblebee", "seat_bench_left", 0.49f},  {"orlo-bumblebee", "seat_copilot", 0.71f},
+    {"orlo-bumblebee", "seat_pilot", 0.71f},  {"orlo-bumblebee", "seat_rear", 0.49f},
+    {"orlo-titan-beetle", "seat_copilot", 0.71f},  {"orlo-titan-beetle", "seat_engineer", 0.72f},
+    {"orlo-titan-beetle", "seat_pilot", 0.71f},  {"orlo-titan-beetle", "seat_troop", 0.88f},
+};
+
 } // namespace
 
 float AircraftSystem::seatYaw(const Aircraft& a, const std::string& seat) const
@@ -611,8 +652,14 @@ glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) c
 {
     const AirPackInfo* i = info(a);
     const glm::vec3* p = i ? i->point(seat) : nullptr;
-    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces).
-    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
+    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces);
+    // where the model's mark isn't at eye height, the hips go 0.10 m over its measured cushion instead.
+    float down = 0.68f;
+    const std::string& slug = design(a).slug;
+    for (const SeatCushion& c : kSeatCushion)
+        if (slug == c.slug && seat == c.seat)
+            down = c.drop - 0.10f;
+    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -down, -0.08f);
     return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
