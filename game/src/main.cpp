@@ -550,6 +550,8 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
+//                              (env REDLINE_LINEUP_MOTION=walk|run|sit|drive|fall|cower: the lineup mid-move, for
+//                              clipping close-ups; REDLINE_LINEUP_REST=1: the pose the bodies are modelled in)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --hidden                   no window on the screen: for automatic pictures and timing
 //   --mute                     no sound

@@ -6,6 +6,8 @@
 #include "OwnBody.h"
 #include "HumanDetail.h"
 #include "BodyLod.h"
+#include "Cars.h"
+#include "motion/Motion.h"
 
 #include <cstdlib>
 #include <redline/Log.h>
@@ -218,10 +220,26 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
         } else {
             // Standing about as they do on the street while they wait: each their own captured idle, a few seconds apart.
+            // REDLINE_LINEUP_MOTION=walk|run|sit|fall|cower poses them mid-move instead (close-up checks for clipping).
+            static const std::string motion = std::getenv("REDLINE_LINEUP_MOTION") ? std::getenv("REDLINE_LINEUP_MOTION") : "";
             LocomotionState idle;
             idle.time = hairClock + 3.7f * float(i);
             idle.seed = uint32_t(hashOf(0x1d1e, i));
-            HumanoidPose pose = locomotionPose(idle);
+            if (motion == "walk" || motion == "run") {
+                idle.speed = motion == "walk" ? 1.4f : 4.6f;
+                idle.phase = std::fmod(strideAdvance(idle.speed * hairClock, idle.speed, idle) + 1.3f * float(i), 6.2831853f);
+            }
+            HumanoidPose pose = motion == "fall" ? bracePose(hairClock) : motion == "cower" ? cowerPose(hairClock) : locomotionPose(idle);
+            if (motion == "sit" || motion == "drive") {
+                // A bench's sitting clips (motion/Activities.cpp), one each; "drive": the seat in a car (Cars.h).
+                static const char* const kSits[] = {"sit_idle", "sit_cross", "sit_chin", "sit_talk"};
+                const redline::anim::MotionClip* c = motion == "sit" ? motion::clip(kSits[i % 4]) : nullptr;
+                pose = HumanoidPose{};
+                if (c)
+                    c->sample(hairClock, pose);
+                else
+                    pose = seatedPose();
+            }
             // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
             pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
             const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
