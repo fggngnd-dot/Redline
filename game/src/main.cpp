@@ -9217,6 +9217,22 @@ int run(int argc, char** argv, bool timeTravel)
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
+                // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
+                static bool cabinEye = false;
+                float eyeWanted = 0.0f;
+                if (sim.cabinAircraft() && !sim.seatAircraft()) {
+                    cabinEye = follow.boom() < (cabinEye ? 1.0f : 0.7f);
+                    if (cabinEye) {
+                        eyeWanted = 1.0f;
+                        follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    }
+                } else {
+                    cabinEye = false;
+                }
+                follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
+                if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
+                    follow.eyeView = 0.0f;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
