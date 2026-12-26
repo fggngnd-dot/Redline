@@ -3969,15 +3969,18 @@ void Simulation::stepRoadGrip()
             const redline::physics::WheelState& ws = c->wheels[size_t(i)];
             const glm::vec3 at = ws.onGround ? ws.contactPoint : (ws.position == glm::vec3(0.0f) ? c->vehicle->state().position : ws.position);
             weather::RoadGripInput in;
-            in.ground = wx.groundAt(at);
-            in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
-            if (ws.onGround && onLakeIce(at)) {
+            // Indoors (a tower's car park, the vehicle showroom): a dry floor, whatever the weather outside.
+            const bool indoors = indoorsAt && indoorsAt(at);
+            if (!indoors)
+                in.ground = wx.groundAt(at);
+            in.kind = indoors || pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            if (!indoors && ws.onGround && onLakeIce(at)) {
                 const weather::IceHere ice = m_ice->at({at.x, at.z});
                 in.kind = weather::Ground::LakeIce;
                 in.iceSnow = ice.snow;
                 in.iceRot = ice.rot;
             }
-            if (in.kind == weather::Ground::Road)
+            if (in.kind == weather::Ground::Road && !indoors)
                 m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
             in.position = {at.x, at.z};
             in.speed = speed;

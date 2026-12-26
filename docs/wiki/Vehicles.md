@@ -61,6 +61,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   tyres, tandems and lift axles are drawn as they are; the physics carries a tandem as one axle pair.
   Each truck's working parts move on its **job controls** (`Car::work`, stepped in `CarSystem::stepWork`;
   a crew or a mission sets one by name in `Car::jobs`):
+  - **Hooking up a trailer**: back the tractor straight under a standing trailer (within about 20 degrees
+    and half a metre of its line). The plate slides in under the trailer's nose, the jaws lock once the
+    kingpin is over the slot, and the landing legs wind up; then drive away with it. A standing trailer's
+    legs hold its kingpin plate just over the highest fifth wheel of any tractor, so every tractor fits
+    under every trailer (`CarSystem::stepCoupling`, `CarSystem::couple`). Before, a trailer put down on
+    its own stood on its wound-up leg stubs, nose down 30 cm, too low for any tractor.
+    `RedlineCouplingChecks` backs every tractor under every trailer and pulls away with it, and times
+    each tractor bobtail and at 80,000 lb (0-80 km/h about 13 s and 45 s, governed at 108 km/h);
   - fifth wheel rocking under the trailer, landing legs wound down whenever a trailer stands alone,
     trailer back doors (lock rods first) on `cargo`, a tanker's hatches on `loading`;
   - dump truck: the trunk switch tips the body (`hoist`) once the roll tarp (`tarp`) has rolled off, the
@@ -187,6 +195,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
   drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
   From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Engine off, no drive**: until the engine is running (not started yet, stalled or switched off),
+  neither pedal drives the car. The throttle does nothing, and the brake key only brakes instead of
+  backing up (`DriverInput::noPower`).
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)
@@ -225,6 +236,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
+  reach. That's about 1 m plus 5 cm for every m/s of the hit, up to 3 m, and longer on trucks. Past that,
+  the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
+  gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
+  jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
+  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
+  bumper is no longer a flat strip.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
@@ -363,6 +381,9 @@ It is not on the map: it only exists while you are in it, hung high over the ope
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
+
+Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
+snow tracks, puffs or drag.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,

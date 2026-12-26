@@ -241,6 +241,7 @@ struct DriverInput {
     float brake = 0.0f;    // 0..1: S / left trigger. Held when stopped: backs up
     float steer = 0.0f;    // -1 full left .. +1 full right
     bool handbrake = false;
+    bool noPower = false;  // the engine isn't running: the pedals only brake, nothing drives it either way
 };
 
 class Vehicle {

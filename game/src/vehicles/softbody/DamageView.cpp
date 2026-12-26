@@ -392,9 +392,12 @@ void DamageView::build(int model, int variant, bool parallel)
 }
 
 void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
-                           const std::vector<Dent>& dents, int part, Bent& out, bool* shatteredOut)
+                           const std::vector<Dent>& dents, int part, Bent& out, bool* shatteredOut, const Changes* changes)
 {
     const MeshData& src = piece.data;
+    // Only what changed since the last bend, when there is a last bend of this same piece to keep.
+    const bool partSwung = changes && part >= 0 && size_t(part) < changes->parts.size() && changes->parts[size_t(part)];
+    const Changes* only = changes && !changes->all && !partSwung && out.vertices.size() == src.vertices.size() && out.mesh ? changes : nullptr;
     out.vertices.resize(src.vertices.size());
     glm::mat3 rt(1.0f);
     glm::vec3 t(0.0f);
@@ -405,7 +408,25 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
     std::atomic<bool> shattered{false};
     WorkerPool::shared().parallelFor(src.vertices.size(), 4096, [&](size_t b, size_t e) {
         bool broke = false;
+        size_t redone = 0;
         for (size_t i = b; i < e; ++i) {
+            if (only) {
+                const SkinWeights& sw = piece.skin[i];
+                bool redo = false;
+                for (int k = 0; k < 4 && !redo; ++k)
+                    redo = sw.weight[size_t(k)] > 0.0f && only->nodes[sw.node[size_t(k)]];
+                if (!redo && !only->dents.empty()) {
+                    const glm::vec3 at = src.vertices[i].position + src.origin;
+                    for (const Dent& d : only->dents)
+                        if (glm::length(at - d.point) < std::max(d.radius, d.shatter) + 0.01f) {
+                            redo = true;
+                            break;
+                        }
+                }
+                if (!redo)
+                    continue; // as bent last time
+            }
+            ++redone;
             Vertex v = src.vertices[i];
             glm::vec3 X = v.position + src.origin;
             glm::vec3 n = v.normal;
@@ -473,7 +494,9 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
         }
         if (broke)
             shattered = true;
+        m_lastBendRedone += redone;
     });
+    m_lastBendVertices += src.vertices.size();
     if (shatteredOut && shattered)
         *shatteredOut = true;
     const redline::Bounds bounds = boundsOf(out.vertices);
@@ -494,17 +517,61 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
 {
     redline::profile::Scope scope("car damage: bend");
     const auto start = std::chrono::steady_clock::now();
+    m_lastBendRedone = 0;
+    m_lastBendVertices = 0;
     const CarStructure& st = car.crash->structure();
     const DamageSnapshot& snap = car.crash->view();
     Split& split = m_split[size_t(car.model)];
-    bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr);
+    // What changed since this variant was last bent.
+    CarMeshes::Basis& was = cm.basis[variant];
+    Changes changes;
+    const size_t nodes = snap.pos.size();
+    changes.all = was.pos.size() != nodes || was.grad.size() != snap.grad.size() || was.crumple.size() != snap.crumple.size() ||
+                  was.partRot.size() != snap.partRot.size() || was.partPos.size() != snap.partPos.size();
+    if (!changes.all) {
+        changes.nodes.assign(nodes, 0);
+        size_t moved = 0;
+        for (size_t i = 0; i < nodes; ++i) {
+            bool d = glm::length(snap.pos[i] - was.pos[i]) > 1e-5f || std::abs(snap.crumple[i] - was.crumple[i]) > 1e-5f;
+            for (int k = 0; k < 3 && !d && i < snap.grad.size(); ++k)
+                d = glm::length(snap.grad[i][k] - was.grad[i][k]) > 1e-5f;
+            changes.nodes[i] = d ? 1 : 0;
+            moved += d ? 1 : 0;
+        }
+        changes.parts.assign(snap.partRot.size(), 0);
+        for (size_t p = 0; p < snap.partRot.size(); ++p)
+            for (int k = 0; k < 3; ++k)
+                if (glm::length(snap.partRot[p][k] - was.partRot[p][k]) > 1e-5f || glm::length(snap.partPos[p] - was.partPos[p]) > 1e-5f)
+                    changes.parts[p] = 1;
+        auto same = [](const Dent& a, const Dent& b) {
+            return a.point == b.point && a.direction == b.direction && a.depth == b.depth && a.radius == b.radius && a.shatter == b.shatter;
+        };
+        for (size_t k = 0; k < std::max(car.dents.size(), was.dents.size()); ++k) {
+            const bool inNew = k < car.dents.size(), inOld = k < was.dents.size();
+            if (inNew && inOld && same(car.dents[k], was.dents[k]))
+                continue;
+            if (inNew)
+                changes.dents.push_back(car.dents[k]);
+            if (inOld)
+                changes.dents.push_back(was.dents[k]);
+        }
+        // Most of the car moved (a roll, a blast): no point picking vertices one by one.
+        changes.all = moved * 5 > nodes * 4;
+    }
+    bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr, &changes);
     for (size_t p = 0; p < st.parts.size(); ++p) {
         bool shattered = false;
         bendPiece(split.parts[p][size_t(variant)], st, snap, car.dents, int(p), cm.parts[p][size_t(variant)],
-                  variant == 1 ? &shattered : nullptr);
+                  variant == 1 ? &shattered : nullptr, &changes);
         if (shattered)
             cm.shattered[p] = true;
     }
+    was.pos = snap.pos;
+    was.grad = snap.grad;
+    was.crumple = snap.crumple;
+    was.partRot = snap.partRot;
+    was.partPos = snap.partPos;
+    was.dents = car.dents;
     cm.shapeVersion[variant] = snap.shapeVersion;
     cm.dentVersion[variant] = car.damageVersion;
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -681,6 +748,82 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     return true;
 }
 
+namespace {
+// A panel that came off is a skin with nothing behind it: seen edge on it was a flat strip with no thickness
+// (vvslov 12-26, a bumper). Give it a back (its unpainted inside, set `depth` in) and close its edges.
+void giveThickness(MeshData& md, float depth)
+{
+    const size_t n = md.vertices.size(), tris = md.indices.size() / 3;
+    if (n == 0 || tris == 0)
+        return;
+    md.vertices.reserve(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        Vertex v = md.vertices[i];
+        v.position -= v.normal * depth;
+        v.normal = -v.normal;
+        v.color = {0.07f, 0.07f, 0.075f}; // the inside: bare black plastic, primer and seam sealer
+        v.material = float(redline::Material::Plain);
+        v.layer = -1.0f;
+        md.vertices.push_back(v);
+    }
+    std::vector<uint32_t> back;
+    back.reserve(md.indices.size());
+    for (size_t t = 0; t < tris; ++t) {
+        const uint32_t a = md.indices[t * 3], b = md.indices[t * 3 + 1], c = md.indices[t * 3 + 2];
+        back.insert(back.end(), {uint32_t(a + n), uint32_t(c + n), uint32_t(b + n)});
+    }
+    // The open edges (by position: a mesh with hard edges has its corners split): one triangle each.
+    auto key = [&](uint32_t i) {
+        const glm::ivec3 q = glm::ivec3(glm::round(md.vertices[i].position * 2000.0f));
+        return (uint64_t(uint32_t(q.x) & 0x1FFFFF) << 42) | (uint64_t(uint32_t(q.y) & 0x1FFFFF) << 21) | uint64_t(uint32_t(q.z) & 0x1FFFFF);
+    };
+    std::vector<uint64_t> k(n);
+    for (size_t i = 0; i < n; ++i)
+        k[i] = key(uint32_t(i));
+    struct Edge { uint32_t a, b; int count; };
+    std::unordered_map<uint64_t, Edge> edges;
+    auto edgeKey = [](uint64_t x, uint64_t y) { return x < y ? x * 1000003ull ^ y : y * 1000003ull ^ x; };
+    for (size_t t = 0; t < tris; ++t)
+        for (int e = 0; e < 3; ++e) {
+            const uint32_t a = md.indices[t * 3 + size_t(e)], b = md.indices[t * 3 + size_t((e + 1) % 3)];
+            auto [it, fresh] = edges.try_emplace(edgeKey(k[a], k[b]), Edge{a, b, 0});
+            ++it->second.count;
+        }
+    for (const auto& [ek, e] : edges) {
+        if (e.count != 1)
+            continue;
+        // The rim: a strip from the outer edge back to the inner one, facing out of the panel's edge.
+        const glm::vec3 pa = md.vertices[e.a].position, pb = md.vertices[e.b].position;
+        const glm::vec3 nAvg = md.vertices[e.a].normal + md.vertices[e.b].normal;
+        glm::vec3 out = glm::cross(pb - pa, nAvg);
+        out = glm::length(out) > 1e-8f ? glm::normalize(out) : md.vertices[e.a].normal;
+        const uint32_t base = uint32_t(md.vertices.size());
+        for (uint32_t src : {e.a, e.b, uint32_t(e.b + n), uint32_t(e.a + n)}) {
+            Vertex v = md.vertices[src];
+            v.normal = out;
+            v.color = {0.07f, 0.07f, 0.075f};
+            v.material = float(redline::Material::Plain);
+            v.layer = -1.0f;
+            md.vertices.push_back(v);
+        }
+        // (Wound like the outer triangle that owns the edge, a -> b: the rim faces `out`.)
+        back.insert(back.end(), {base, base + 3, base + 2, base, base + 2, base + 1});
+    }
+    md.indices.insert(md.indices.end(), back.begin(), back.end());
+}
+
+float panelDepth(PartKind kind)
+{
+    switch (kind) {
+    case PartKind::BumperFront:
+    case PartKind::BumperRear: return 0.05f; // the cover over its foam and beam
+    case PartKind::Hood:
+    case PartKind::Trunk: return 0.03f;      // skin on its inner frame
+    default: return 0.07f;                   // a door: skin, frame, the window channel
+    }
+}
+} // namespace
+
 void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
                             const std::vector<const redline::Mesh*>& wheelMeshes,
                             std::vector<redline::MeshInstance>& out)
@@ -720,6 +863,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
                 md.vertices[i].position = x + shift - d.centre;
             }
             md.origin = glm::vec3(0.0f);
+            giveThickness(md, panelDepth(def.kind));
             md.bounds = boundsOf(md.vertices);
             if (!md.indices.empty())
                 dm.mesh = std::make_unique<redline::Mesh>(md);
