@@ -9,6 +9,7 @@
 #include "../CarAudio.h"
 #include "../wildlife/AnimalBody.h"
 
+#include "../fx/FireFlipbooks.h"
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
@@ -106,7 +107,8 @@ private:
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
     // Baked fire (fx/FireFlipbooks.h): one upright card per simulation, its texture layer in the vertices.
-    std::array<std::unique_ptr<redline::Mesh>, 4> m_fireCards;
+    std::array<std::unique_ptr<redline::Mesh>, size_t(fx::FireSim::Count)> m_fireCards; // (Plume's: black soot)
+    std::unique_ptr<redline::Mesh> m_plumeGrey; // the smoke column from a smoulder or a fire that's out
     std::unique_ptr<redline::Mesh> m_flame, m_flameSheet, m_flameCore, m_smoke, m_smokeGrey, m_ember, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
     glm::vec3 m_pistolMuzzle{0.0f}, m_rifleMuzzle{0.0f};
     std::unique_ptr<redline::Mesh> m_rifle;

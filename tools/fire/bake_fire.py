@@ -24,6 +24,12 @@ SIMS = {
     # Wisps torn off the top: a source that pulses, so flames break away.
     'wisps': dict(width=1.3, res=120, emitter=('box', (0.55, 0.4, 0.1), 0.12), fuel=2.6, temp=2.2,
                   burn=0.28, smoke=1.0, vort=0.45, flame_vort=1.4, warm=56, pulse=(9, 6)),
+    # The smoke column over a burning car, a fuel fire or a building (render_flipbook.py --smoke):
+    # thick soot only, no flame, rising hot off a wide, broken source and rolling over itself as it
+    # climbs. It doesn't thin out in the frame: the game stacks these up the column and fades them.
+    'plume': dict(width=6.0, res=168, emitter=('box', (0.9, 0.7, 0.3), 0.25), fuel=0.8, temp=2.8,
+                  burn=0.3, smoke=4.0, vort=0.6, flame_vort=0.5, warm=58, density=1.0, time_scale=2.4, lift=2.6,
+                  alpha=0.1, beta=2.6, dissolve=0),
 }
 LOOP = 32   # frames in the loop
 FADE = 12   # frames crossfaded at its end (render_flipbook.py)
@@ -55,15 +61,19 @@ d.domain_type = 'GAS'
 d.resolution_max = max(24, S['res'] // (2 if preview else 1))
 d.use_adaptive_domain = False
 d.vorticity = S['vort']
-d.alpha = 0.6          # smoke weighs the plume down a little
-d.beta = 1.6           # heat lifts it
+if 'time_scale' in S:
+    # (Blender 4.0's solver here starts over at about frame 90, emptying a slow column: the
+    # plume runs faster so it fills its domain and loops well before that.)
+    d.time_scale = S['time_scale']
+d.alpha = S.get('alpha', 0.6)  # smoke weighs the plume down a little
+d.beta = S.get('beta', 1.6)    # heat lifts it
 d.burning_rate = S['burn']
 d.flame_smoke = S['smoke']
 d.flame_vorticity = S['flame_vort']
 d.flame_ignition = 1.1
 d.flame_max_temp = 2.6
 d.flame_smoke_color = (0.06, 0.055, 0.05)
-d.use_dissolve_smoke = True
+d.use_dissolve_smoke = S.get('dissolve', 1) != 0
 d.dissolve_speed = 24 if name != 'engine' else 40  # frames: the soot thins fast, the game's own smoke column takes over above
 d.use_noise = False  # (Blender 4.0's noise pass wrote empty grids here; the base grids are rendered with a light blur instead)
 d.noise_scale = 2
@@ -116,25 +126,32 @@ src.hide_render = True
 sm = src.modifiers.new('Flow', 'FLUID')
 sm.fluid_type = 'FLOW'
 f = sm.flow_settings
-f.flow_type = 'BOTH'
+f.flow_type = S.get('flow', 'BOTH')
 f.flow_behavior = 'INFLOW'
 f.flow_source = 'MESH'
 f.fuel_amount = S['fuel']
 f.temperature = S['temp']
-f.density = 0.6
+f.density = S.get('density', 0.6)
 f.smoke_color = (0.05, 0.045, 0.04)
 f.surface_distance = 0.04
 f.subframes = 1
+if 'lift' in S:  # the plume leaves its source already rising (m/s)
+    f.use_initial_velocity = True
+    f.velocity_coord = (0.0, 0.0, S['lift'])
 if 'pulse' in S:
     on, off = S['pulse']
     t = first
+    # A fire pulses its fuel; a smoke column (flow SMOKE) its soot, so the column comes in puffs.
+    prop = 'density' if S.get('flow') == 'SMOKE' else 'fuel_amount'
+    high = S['density'] if prop == 'density' else S['fuel']
+    low = high * S['pulse_low'] if 'pulse_low' in S else 0.05
     while t <= last:
-        f.fuel_amount = S['fuel']
-        f.keyframe_insert('fuel_amount', frame=t)
-        f.keyframe_insert('fuel_amount', frame=t + on - 1)
-        f.fuel_amount = 0.05
-        f.keyframe_insert('fuel_amount', frame=t + on + 1)
-        f.keyframe_insert('fuel_amount', frame=t + on + off - 1)
+        setattr(f, prop, high)
+        f.keyframe_insert(prop, frame=t)
+        f.keyframe_insert(prop, frame=t + on - 1)
+        setattr(f, prop, low)
+        f.keyframe_insert(prop, frame=t + on + 1)
+        f.keyframe_insert(prop, frame=t + on + off - 1)
         t += on + off
 for fc in (f.id_data.animation_data.action.fcurves if f.id_data.animation_data else []):
     for k in fc.keyframe_points:

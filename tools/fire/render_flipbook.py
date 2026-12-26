@@ -25,7 +25,7 @@ MOTION_RANGE = 0.08  # a frame moves at most 8% of its size per frame
 # How much of the domain each frame shows (from the ground up, centred), so the
 # fire fills the frame: the game's card for NAME is CROP x the domain wide
 # (fx::fireSimWidth in game/src/fx/FireFlipbooks.cpp).
-CROP = {'engine': 0.9, 'licks': 0.8, 'small': 0.8, 'wisps': 0.8}
+CROP = {'engine': 0.9, 'licks': 0.8, 'small': 0.8, 'wisps': 0.8, 'plume': 0.8}
 
 
 def read_uni(path):
@@ -44,6 +44,37 @@ def ramp(t):
     cols = np.array([[0, 0, 0], [0.32, 0.035, 0.008], [1.0, 0.26, 0.03], [1.0, 0.58, 0.16], [1.0, 0.93, 0.78]])
     t = np.clip(t, 0, 1)
     return np.stack([np.interp(t, keys, cols[:, c]) for c in range(3)], axis=-1)
+
+
+def render_smoke(cache, fr, kd, crop=1.0):
+    """A smoke column (bake_fire.py 'plume'): soot only. Returns (light, alpha, 0): light is
+    the average light of the smoke seen along each ray, as three shares the game colours
+    itself: R the sun from above (the column's own shadow inside it), G the sky (light from
+    every side, softer), B the fire's glow from below (bright at the foot, gone up inside)."""
+    dens = np.maximum(read_uni(os.path.join(cache, 'data', 'density_%04d.uni' % fr)), 0)
+    nz, ny, nx = dens.shape
+    sig = kd * dens / 80.0  # optical depth per cell (per domain width / 80, as the flames)
+    att = np.exp(-sig)
+    # Light reaching each cell from straight above (z = top) and from below (z = 0).
+    above = np.cumsum(sig[::-1], axis=0)[::-1] - sig
+    below = np.cumsum(sig, axis=0) - sig
+    t_sun = np.exp(-above * 0.8)
+    t_fire = np.exp(-below * 0.6)
+    # The sky: from above and from the sides, so soft; a blurred share of the sun's path, and a floor.
+    t_sky = 0.3 + 0.7 * cv2.GaussianBlur(np.exp(-above * 0.35).reshape(nz, ny * nx).astype(np.float32), (0, 0), 3).reshape(nz, ny, nx)
+    T = np.cumprod(np.concatenate([np.ones((nz, 1, nx)), att[:, :-1, :]], axis=1), axis=1)
+    w = (1 - att) * T
+    alpha = w.sum(axis=1)
+    light = np.stack([(w * t_sun).sum(axis=1), (w * t_sky).sum(axis=1), (w * t_fire).sum(axis=1)], axis=-1)
+    light = light / np.maximum(alpha, 1e-4)[..., None]
+    light, alpha = light[::-1], alpha[::-1]
+    if crop < 1.0:
+        h, wd = int(round(nz * crop)), int(round(nx * crop))
+        x0 = (nx - wd) // 2
+        light, alpha = light[nz - h:, x0:x0 + wd], alpha[nz - h:, x0:x0 + wd]
+    light = cv2.GaussianBlur(light.astype(np.float32), (0, 0), 0.9)
+    alpha = cv2.GaussianBlur(alpha.astype(np.float32), (0, 0), 0.9)
+    return light.astype(np.float32), alpha.astype(np.float32), np.zeros_like(alpha, np.float32)
 
 
 def render(cache, fr, kd, kf, ke, crop=1.0):
@@ -85,18 +116,23 @@ def main():
     start = int(sys.argv[sys.argv.index('--loop-start') + 1]) if '--loop-start' in sys.argv else None
     os.makedirs(out, exist_ok=True)
     kd, kf, ke = 20.0, 3.0, 40.0
+    smoke = '--smoke' in sys.argv
+    if smoke:
+        kd = 80.0  # (thick soot: the column's core goes opaque a metre or so in)
+    draw = (lambda fr: render_smoke(cache, fr, kd, CROP.get(name, 1.0))) if smoke else \
+        (lambda fr: render(cache, fr, kd, kf, ke, CROP.get(name, 1.0)))
     frames = sorted(int(f[-8:-4]) for f in os.listdir(os.path.join(cache, 'data')) if f.startswith('density_'))
     if start is None:
         start = frames[-1] - LOOP - 1
     if preview:
-        c, a, f = render(cache, start + LOOP // 2, kd, kf, ke, CROP.get(name, 1.0))
+        c, a, f = draw(start + LOOP // 2)
         img = np.concatenate([np.clip(c, 0, 1) ** (1 / 2.2), np.repeat(a[..., None], 3, -1)], axis=1)
         Image.fromarray((img * 255).astype(np.uint8)).resize((img.shape[1] * 4, img.shape[0] * 4)).save(
             os.path.join(out, 'preview_%s.png' % name))
         return
     raw = {}
     for fr in range(start - FADE, start + LOOP + 1):
-        c, a, f = render(cache, fr, kd, kf, ke, CROP.get(name, 1.0))
+        c, a, f = draw(fr)
         raw[fr] = (cv2.resize(c, (FW, FH), interpolation=cv2.INTER_CUBIC).clip(0),
                    cv2.resize(a, (FW, FH), interpolation=cv2.INTER_CUBIC).clip(0, 1),
                    cv2.resize(f, (FW, FH), interpolation=cv2.INTER_CUBIC).clip(0, 1))
@@ -111,7 +147,7 @@ def main():
             c2, a2, f2 = raw[start + j - LOOP]
             c, a, f = c * (1 - w) + c2 * w, a * (1 - w) + a2 * w, f * (1 - w) + f2 * w
         loop.append((c, a, f))
-    peak = max(np.percentile(c, 99.9) for c, _, _ in loop[:LOOP])
+    peak = 1.0 if smoke else max(np.percentile(c, 99.9) for c, _, _ in loop[:LOOP])
     color = np.zeros((ROWS * FH, COLS * FW, 3), np.float32)
     mask = np.zeros((ROWS * FH, COLS * FW, 3), np.float32)
     motion = np.full((ROWS * FH, COLS * FW, 3), 0.5, np.float32)
@@ -138,6 +174,8 @@ def main():
         mask[ys, xs, 0] = a * edge
         mask[ys, xs, 1] = np.clip(f / np.maximum(a, 1e-4), 0, 1) * (a > 0.003) * edge
         mask[ys, xs, 2] = np.clip(a - f, 0, 1) * edge
+        if smoke:  # the light shares are averages, not light: no edge fade (the cover fades it)
+            color[ys, xs] = np.clip(c, 0, 1)
         motion[ys, xs, 0] = 0.5 + np.clip(flow[..., 0] / MOTION_RANGE, -1, 1) * 0.5
         motion[ys, xs, 1] = 0.5 + np.clip(flow[..., 1] / MOTION_RANGE, -1, 1) * 0.5
         # Stored as a unit vector, like a normal map (the texture loader renormalises its mips).

@@ -15,12 +15,16 @@ enum class FireSim {
     Licks,  // tongues out of a window or a wheel arch
     Small,  // small flames on the ground or round a tyre
     Wisps,  // flames tearing off the top
+    Plume,  // the smoke column (soot lit by the sun, the sky and the fire: flags 32 + 256 + 32768)
     Count
 };
 
 inline constexpr int kFireFrames = 32;     // frames in each loop
 inline constexpr float kFireFps = 24.0f;   // the simulations' own frame rate
 inline constexpr float kFireFlag = 32768.0f;
+// The plume ran 1.7x fast in its simulation (it has to fill its domain before Blender's solver
+// starts over): played at this rate it rises at its true speed.
+inline constexpr float kPlumeFps = kFireFps / 1.7f;
 // Each simulation's size in metres: width of the frame (its height is twice that).
 float fireSimWidth(FireSim s);
 

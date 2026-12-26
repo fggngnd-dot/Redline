@@ -12,4 +12,5 @@ for try in 1 2 3 4 5 6; do
     ls "$work/$name/cache/data/density_"* > /dev/null 2>&1 && break
   echo "bake failed, retrying ($try)"
 done
-python3 -I "$here/render_flipbook.py" "$work/$name/cache" "$name" "$out" "$@"
+smoke=; [ "$name" = plume ] && smoke=--smoke # (the smoke column: soot lit by sun, sky and fire)
+python3 -I "$here/render_flipbook.py" "$work/$name/cache" "$name" "$out" $smoke "$@"

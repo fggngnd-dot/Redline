@@ -12311,7 +12311,16 @@ int run(int argc, char** argv, bool timeTravel)
                 if (radius > 8.0f)
                     continue; // a whole smoke column or wall of fire: only its own puffs fade
                 const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
-                const float edge = glm::length(centre - viewPos) - radius;
+                float edge = glm::length(centre - viewPos) - radius;
+                if (flags & 32768) {
+                    // A baked flipbook card is flat: how far the camera is from the card itself, not from
+                    // the sphere round it (a tall smoke card's sphere reached the camera from metres away
+                    // and faded the whole column out).
+                    const glm::mat3 inv = glm::inverse(in.rotation);
+                    const glm::vec3 local = inv * (viewPos - in.position);
+                    const glm::vec3 nearest = in.position + in.rotation * glm::clamp(local, b.min, b.max);
+                    edge = glm::length(nearest - viewPos);
+                }
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }

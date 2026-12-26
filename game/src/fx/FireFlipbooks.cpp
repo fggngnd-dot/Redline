@@ -5,12 +5,12 @@
 
 namespace sandbox::fx {
 namespace {
-std::array<int, size_t(FireSim::Count)> g_layers{-1, -1, -1, -1};
+std::array<int, size_t(FireSim::Count)> g_layers{-1, -1, -1, -1, -1};
 bool g_loaded = false;
-const char* const kNames[] = {"engine", "licks", "small", "wisps"};
+const char* const kNames[] = {"engine", "licks", "small", "wisps", "plume"};
 // A frame's width in metres: the simulation's domain (SIMS in tools/fire/bake_fire.py)
 // times the share of it each frame shows (CROP in tools/fire/render_flipbook.py).
-const float kWidths[] = {1.8f * 0.9f, 1.5f * 0.8f, 0.9f * 0.8f, 1.3f * 0.8f};
+const float kWidths[] = {1.8f * 0.9f, 1.5f * 0.8f, 0.9f * 0.8f, 1.3f * 0.8f, 4.0f * 0.92f};
 } // namespace
 
 float fireSimWidth(FireSim s) { return kWidths[size_t(s)]; }

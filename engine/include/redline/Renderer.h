@@ -830,6 +830,14 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // The heat shimmer over a fire (flags 32 + 512 + 32768 with params.y < 0): it shows a copy of
+    // the scene taken before the see-through pass, bent. Drawn first of the see-through things,
+    // or it would show the scene without the smoke and flames behind it, wiping them out.
+    static bool isShimmerDraw(const glm::vec4& params)
+    {
+        const int f = int(params.w + 0.5f);
+        return (f & 32) != 0 && (f & 512) != 0 && (f & 32768) != 0 && params.y < 0.0f;
+    }
     // Smoke, steam, flames, rain and snow (see-through, plus flag 256 haze or 512 fire).
     static bool isParticleDraw(const glm::vec4& params)
     {

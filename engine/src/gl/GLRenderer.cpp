@@ -887,7 +887,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {
                 const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), i});
+                glass.push_back({isShimmerDraw(d.params) ? 3.0e38f : glm::dot(c, c), i}); // (shimmer first: isShimmerDraw)
                 continue;
             }
             m_picked.push_back(i);

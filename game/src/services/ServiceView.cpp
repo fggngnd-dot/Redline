@@ -1,4 +1,5 @@
 #include "ServiceView.h"
+#include <cstdlib>
 #include "HelicopterModel.h"
 
 #include "../Simulation.h"
@@ -79,7 +80,7 @@ ServiceView::ServiceView()
                 Vertex v{};
                 v.position = glm::vec3(float(c) - 0.5f, y, 0.0f);
                 v.normal = glm::vec3(0.0f, 0.0f, 1.0f);
-                v.color = glm::vec3(1.0f);
+                v.color = fx::FireSim(k) == fx::FireSim::Plume ? glm::vec3(0.34f, 0.32f, 0.30f) : glm::vec3(1.0f); // (the plume's soot as it looks lit, in sRGB: ~0.09 linear)
                 v.material = float(Material::Plain);
                 v.uv = glm::vec2(float(c), 1.0f - y);
                 v.layer = float(layer);
@@ -95,6 +96,11 @@ ServiceView::ServiceView()
                 d.indices.push_back(idx);
         }
         m_fireCards[size_t(k)] = upload(d);
+        if (fx::FireSim(k) == fx::FireSim::Plume) {
+            for (Vertex& v : d.vertices)
+                v.color = glm::vec3(0.62f, 0.62f, 0.64f); // a smoulder's, or a fire put out: grey
+            m_plumeGrey = upload(d);
+        }
     }
     {
         MeshBuilder mb;
@@ -647,8 +653,43 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         // a smoulder or once it's out. Billow mode (params.y 2) erodes each puff's
         // outline with rising 3D turbulence so they merge into one mass.
         const float thick = f.out || burn <= 0.02f ? 0.35f : 0.5f + 0.5f * burn;
-        const int puffs = burn > 0.02f ? 30 : 16;
+        static const bool oldPuffs = std::getenv("REDLINE_FX_PUFFS") != nullptr; // (the round puffs instead, to compare)
+        const redline::Mesh* plumeCard = oldPuffs ? nullptr : (burn > 0.02f ? m_fireCards[size_t(fx::FireSim::Plume)] : m_plumeGrey).get();
+        const int puffs = plumeCard ? 0 : burn > 0.02f ? 30 : 16;
         const float windSpeed = glm::length(glm::vec2(wind.x, wind.z));
+        if (const redline::Mesh* plume = plumeCard) {
+            // The column from the baked smoke simulation (tools/fire 'plume'): cards stacked up
+            // it, each turned to the camera about the vertical, wider and thinner the higher they
+            // go, leaning further over with the wind, each at its own point in the loop so the
+            // stack never repeats in step. Black and lit orange at its foot by the flames while
+            // it burns, grey and thin from a smoulder. (Real car fires: the soot rises straight
+            // out of the flame tips, rolling, and spreads into a dark plume tens of metres up.)
+            const glm::vec3 dir = windSpeed > 0.3f ? glm::vec3(wind.x, 0.0f, wind.z) / windSpeed : glm::vec3(0.94f, 0.0f, 0.34f);
+            const float w0 = fx::fireSimWidth(fx::FireSim::Plume) * (burn > 0.02f ? 0.55f + 0.35f * burn : 0.45f);
+            const int segments = burn > 0.02f ? 8 : 5;
+            float y = burn > 0.02f ? 0.3f + 0.4f * burn : 0.4f; // the foot: in among the flames (they hide it)
+            for (int k = 0; k < segments; ++k) {
+                const float up = float(k) / float(segments);
+                const float w = w0 * (1.0f + 1.15f * up);
+                const float h = 2.0f * w;
+                const float lean = std::min(0.9f, windSpeed * 0.045f) * (0.35f + up);
+                glm::vec3 foot = f.position + dir * (lean * y) + glm::vec3(0.0f, y, 0.0f);
+                glm::vec3 toCam = viewPos - foot;
+                toCam.y = 0.0f;
+                const float d = glm::length(toCam);
+                const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
+                const glm::vec3 right(face.z, 0.0f, -face.x);
+                const bool mirror = (k + f.carId) % 2 == 1;
+                glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f) + dir * (lean * h), face);
+                const float clock = std::fmod(time * fx::kPlumeFps + seed * 11.0f + float(k) * 9.7f, float(fx::kFireFrames) * 1000.0f);
+                const float opacity = (burn > 0.02f ? 0.95f : 0.55f) * (1.0f - 0.55f * up * up) * thick / (0.5f + 0.5f * thick);
+                const float fireGlow = burn > 0.02f && k < 2 ? (k == 0 ? 1.2f : 0.4f) * burn : 0.0f;
+                // (the bake's source sits at the frame's foot: lowered so it starts inside the last stack)
+                out.push_back({plume, m, foot - glm::vec3(0.0f, 0.04f * h, 0.0f),
+                               glm::vec4(opacity, clock, fireGlow, 32.0f + 256.0f + fx::kFireFlag)});
+                y += h * 0.42f; // the next one starts well inside this one: no seams
+            }
+        }
         for (int i = 0; i < puffs; ++i) {
             const float life = 9.0f;
             const float age = std::fmod(time + float(i) * life / float(puffs) + seed, life) / life; // 0..1
