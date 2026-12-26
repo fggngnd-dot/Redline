@@ -638,16 +638,36 @@ def name_key(name):
 def load_game_list():
     """The game's own vehicle list (tests/VehicleList.cpp), as the Linux CI job left it on main.
 
-    VEHICLE_LIST=<file> uses a file instead (to build locally after running RedlineVehicleList)."""
+    VEHICLE_LIST=<file> uses a file instead (to build locally after running RedlineVehicleList). The Wiki workflow
+    keeps the last list it read in its cache (VEHICLE_LIST_CACHE, a file): main's CI runs are often cancelled by the
+    next push before the Linux job uploads one, and then the pages keep the last list instead of falling back."""
     path = os.environ.get('VEHICLE_LIST')
     if path:
         with open(path, encoding='utf-8') as f:
             return json.load(f)
+    cache = os.environ.get('VEHICLE_LIST_CACHE')
+    try:
+        data = load_game_list_artifact()
+    except Exception as e:  # noqa: BLE001 - any failure: the cached list, or the roster
+        data = None
+        print(f'::warning::vehicle list artifact not read ({e})')
+    if data and cache:
+        with open(cache, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+    elif not data and cache and os.path.exists(cache):
+        with open(cache, encoding='utf-8') as f:
+            data = json.load(f)
+        print(f"using the last vehicle list (from {data.get('_from', '?')}): main has no newer one yet")
+    return data
+
+
+def load_game_list_artifact():
+    """The newest vehicle-list artifact of VEHICLE_LIST_BRANCH, or None."""
     if not (os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')):
         return None
     import io
     import zipfile
-    arts = github(f'repos/{SLUG}/actions/artifacts?name=vehicle-list&per_page=20').get('artifacts', [])
+    arts = github(f'repos/{SLUG}/actions/artifacts?name=vehicle-list&per_page=100').get('artifacts', [])
     branch = os.environ.get('VEHICLE_LIST_BRANCH') or 'main'
     arts = [a for a in arts if not a.get('expired') and (a.get('workflow_run') or {}).get('head_branch') == branch]
     if not arts:
