@@ -98,5 +98,21 @@ for kk in ('door_front_L', 'door_front_R'):
     for j, (P_, N_, C_, M_, U_, T_) in enumerate(q.ch):
         inn = (M_ == 0) & (U_[:, 1] > -.5) & (np.sign(P_[:, 0]) * N_[:, 0] < .3) & (np.abs(P_[:, 0]) < .86) & (P_[:, 1] > .12)
         if inn.any(): U_ = U_.copy(); U_[inn, 1] = -1.; q.ch[j] = (P_, N_, C_, M_, U_, T_); print(kk, 'inner skin marked inside', int(inn.sum()))
+# round 2: the door cards as sewn panels (carbon lower, suede insert, leather shoulder, welts and seams)
+import falke_door
+for kk, sd in (('door_front_L', 1), ('door_front_R', -1)): print(kk, 'door card dressed', falke_door.dress(parts[kk], sd, supercab.FALKE))
+# the A-pillars run up over the driver's head with the windscreen: their bare black faces get the pillars' suede,
+# and so do the sun visors
+for j, (P_, N_, C_, M_, U_, T_) in enumerate(parts['body'].ch):
+    ap = (np.abs(P_[:, 0]) > .40) & (np.abs(P_[:, 0]) < .70) & (P_[:, 1] > .80) & (P_[:, 1] < 1.25) & (P_[:, 2] > .15) & (P_[:, 2] < 1.15) & \
+         (np.sign(P_[:, 0]) * N_[:, 0] < -.2) & (M_ == 0) & (np.abs(U_[:, 0]) < .01) & (C_.max(1) < .08)
+    if ap.any():
+        C_ = C_.copy(); U_ = U_.copy(); C_[ap] = (.115, .112, .110); U_[ap] = (3., -1.); parts['body'].ch[j] = (P_, N_, C_, M_, U_, T_); print('A-pillars in suede', int(ap.sum()))
+for kk in [k for k in parts if k.startswith('visor')]:
+    q = parts[kk]
+    for j, (P_, N_, C_, M_, U_, T_) in enumerate(q.ch):
+        if (M_ == 0).any():
+            C_ = C_.copy(); U_ = U_.copy(); sel = M_ == 0; C_[sel] = (.115, .112, .110); U_[sel] = (3., -1.); q.ch[j] = (P_, N_, C_, M_, U_, T_)
+parts['body'].ch += falke_door.frit(m['glass_body']).ch   # the windscreen's black band: its frame from the seat
 turned = pack.face_out(parts, [(.356, .332, .1653), (-.356, .332, .1653)]); print('faced', turned)
 pack.write(dst, parts); print('wrote', dst)

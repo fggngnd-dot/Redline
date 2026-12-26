@@ -2083,10 +2083,19 @@ void main()
         bool warp = mod(cell.x + cell.y, 4.0) < 2.0;
         float crown = sin(3.14159 * (warp ? f.y : f.x));
         float px = length(fwidth(g2));
-        float weave = (warp ? 1.0 : 0.62) * (0.55 + 0.45 * crown);
-        weave = mix(weave, 0.62, smoothstep(0.35, 1.0, px));
-        albedo *= 0.55 + 0.75 * weave;
-        roughness = mix(0.10, 0.16, 1.0 - crown);
+        // Which way the warp's fibres run on screen (the cotangent frame of the weave's plane): a tow lying along
+        // the view's line across the panel shines, one across it stays dark, and the checks swap as you move your
+        // head (the "flip" that tells carbon from a grey print).
+        vec3 cp1 = dFdx(P), cp2 = dFdy(P);
+        vec2 cg1 = dFdx(g2), cg2 = dFdy(g2);
+        vec3 Tw = cross(cp2, N) * cg1.x + cross(N, cp1) * cg2.x;
+        vec3 Vp = V - N * dot(V, N);
+        float along = dot(Tw, Tw) > 1e-20 && dot(Vp, Vp) > 1e-8 ? abs(dot(normalize(Tw), normalize(Vp))) : 0.5;
+        float lit = warp ? along : 1.0 - along;
+        float weave = mix(0.42, 1.0, lit) * (0.55 + 0.45 * crown);
+        weave = mix(weave, 0.62, smoothstep(0.6, 1.4, px)); // (round 2: it went flat grey at arm's length)
+        albedo *= 0.45 + 0.9 * weave;
+        roughness = mix(0.06, 0.14, 1.0 - crown);
         metal = 0.0;
     }
     if (textured) {
@@ -3562,8 +3571,10 @@ void main()
         vec3 refl;
         // Inside a car the street probe is mostly hidden (the cabin round the surface sees itself, dark): its blocky,
         // low-detail street came out in camouflage patches on glossy carbon and leather. Blurrier and weaker there.
+        // (Clear-coated cabin parts, carbon and the -2 gloss parts, keep a sharp reflection: their highlight is the look.)
+        bool cabinGloss = abs(vUV.y + 2.0) < 2e-3 || (carTrim && abs(vUV.x - 11.0) < 2e-3);
         bool cabinSurf = (vLayer < 0 || carTrim) && (vMaterial == MAT_PLAIN || vMaterial == MAT_PAINT) &&
-                         (abs(vUV.y + 1.0) < 2e-3 || abs(vUV.y + 2.0) < 2e-3);
+                         abs(vUV.y + 1.0) < 2e-3 && !cabinGloss;
         if (cabinSurf) envSpec *= 0.45;
 #ifndef PROBE
         if (uProbeOn != 0) {

@@ -2241,10 +2241,17 @@ LitOut LitPS(LitVSOut i)
         bool warp = fmod(cell.x + cell.y + 4096.0, 4.0) < 2.0;
         float crown = sin(3.14159 * (warp ? f.y : f.x));
         float px = length(fwidth(g2));
-        float weave = (warp ? 1.0 : 0.62) * (0.55 + 0.45 * crown);
-        weave = lerp(weave, 0.62, smoothstep(0.35, 1.0, px));
-        albedo *= 0.55 + 0.75 * weave;
-        roughness = lerp(0.10, 0.16, 1.0 - crown);
+        // Which way the warp's fibres run on screen: a tow along the view shines, across it stays dark (the flip).
+        float3 cp1 = ddx(P), cp2 = ddy(P);
+        float2 cg1 = ddx(g2), cg2 = ddy(g2);
+        float3 Tw = cross(cp2, N) * cg1.x + cross(N, cp1) * cg2.x;
+        float3 Vp = V - N * dot(V, N);
+        float along = dot(Tw, Tw) > 1e-20 && dot(Vp, Vp) > 1e-8 ? abs(dot(normalize(Tw), normalize(Vp))) : 0.5;
+        float lit = warp ? along : 1.0 - along;
+        float weave = lerp(0.42, 1.0, lit) * (0.55 + 0.45 * crown);
+        weave = lerp(weave, 0.62, smoothstep(0.6, 1.4, px));
+        albedo *= 0.45 + 0.9 * weave;
+        roughness = lerp(0.06, 0.14, 1.0 - crown);
         metal = 0.0;
     }
     if (textured) {
@@ -3733,8 +3740,8 @@ LitOut LitPS(LitVSOut i)
     bool probeOn = gProbeOn > 0.5;
 #endif
     // Inside a car the street probe is mostly hidden: blurrier and weaker there (see the OpenGL lit shader).
-    bool cabinSurf = (i.layer < 0 || carTrim) && (i.mat == MAT_PLAIN || i.mat == MAT_PAINT) &&
-                     (abs(i.uv.y + 1.0) < 2e-3 || abs(i.uv.y + 2.0) < 2e-3);
+    bool cabinGloss = abs(i.uv.y + 2.0) < 2e-3 || (carTrim && abs(i.uv.x - 11.0) < 2e-3); // (clear coats keep a sharp reflection)
+    bool cabinSurf = (i.layer < 0 || carTrim) && (i.mat == MAT_PLAIN || i.mat == MAT_PAINT) && abs(i.uv.y + 1.0) < 2e-3 && !cabinGloss;
     if (cabinSurf) { envSpec3 *= 0.45; reflectWeight *= 0.45; }
     if (!deferReflection) {
         float3 rough = probeOn ? (cabinSurf ? probeLookup(R, 4.5) : fabric ? probeCloth(R) : roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
