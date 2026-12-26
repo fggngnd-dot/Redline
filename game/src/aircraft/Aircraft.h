@@ -215,8 +215,9 @@ public:
     // A seat's eye point (world) by its point name ("seat_captain"), and where its occupant's hips go.
     glm::vec3 seatEye(const Aircraft& a, const std::string& seat) const;
     // Which way a seat faces, as a turn about the aircraft's up axis from its nose: aft for club seats and any
-    // seat named "facing_back", across the cabin for side-bench seats ("side_left" faces right, "side_right" left).
-    float seatYaw(const std::string& seat) const;
+    // seat named "facing_back", across the cabin for side seats ("side_left" faces right, "side_right" left).
+    // sidePoint: the seat's point in the aircraft (null = not known).
+    float seatYaw(const std::string& seat, const glm::vec3* sidePoint = nullptr) const;
     // The seated body's rotation: the aircraft's, turned to the seat's facing.
     glm::quat seatRotation(const Aircraft& a, const std::string& seat) const;
     glm::vec3 seatHips(const Aircraft& a, const std::string& seat) const;

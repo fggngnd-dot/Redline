@@ -544,7 +544,7 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     for (int pass = 0; pass < 2; ++pass) // (a seat facing forward first, then any)
         for (const auto& [name, p] : i->points)
             if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat &&
-                (pass == 1 || seatYaw(name) == 0.0f))
+                (pass == 1 || seatYaw(name, &p) == 0.0f))
                 return name;
     if (i->point(design(a).firstOfficerSeat)) // (a gondola with one seat beside the pilot's)
         return design(a).firstOfficerSeat;
@@ -569,7 +569,7 @@ glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) co
     return a.toWorld(p ? *p : glm::vec3(0.0f));
 }
 
-float AircraftSystem::seatYaw(const std::string& seat) const
+float AircraftSystem::seatYaw(const std::string& seat, const glm::vec3* sidePoint) const
 {
     const auto has = [&](const char* w) { return seat.find(w) != std::string::npos; };
     constexpr float kPi = 3.14159265f;
@@ -579,12 +579,14 @@ float AircraftSystem::seatYaw(const std::string& seat) const
         return -0.5f * kPi;
     if (has("side_right"))
         return 0.5f * kPi;
+    (void)sidePoint; // (troop seats and benches: the models' own facing varies, so they stay forward)
     return 0.0f;
 }
 
 glm::quat AircraftSystem::seatRotation(const Aircraft& a, const std::string& seat) const
 {
-    return a.rotation * glm::angleAxis(seatYaw(seat), glm::vec3(0.0f, 1.0f, 0.0f));
+    const AirPackInfo* i = info(a);
+    return a.rotation * glm::angleAxis(seatYaw(seat, i ? i->point(seat) : nullptr), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
 glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) const
@@ -592,7 +594,7 @@ glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) c
     const AirPackInfo* i = info(a);
     const glm::vec3* p = i ? i->point(seat) : nullptr;
     // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces).
-    const glm::vec3 back = glm::angleAxis(seatYaw(seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
+    const glm::vec3 back = glm::angleAxis(seatYaw(seat, p), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
     return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
