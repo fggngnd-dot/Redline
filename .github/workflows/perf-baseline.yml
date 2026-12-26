@@ -1,0 +1,30 @@
+# A pull request that rewrites tools/perf/baseline.json (check_perf.py --update) passes the
+# frame-time check however much heavier it made the game. This fails it when a work counter
+# (triangles, draw calls, shadow casters...) grows by more than 10% in any scene, unless the
+# description has a "Perf baseline:" line saying why (tools/perf/check_baseline_change.py).
+name: Perf baseline
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    paths: ["tools/perf/baseline.json"]
+
+concurrency:
+  group: perf-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    name: Perf baseline grew by at most 10%, or says why
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare with the base branch
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:tools/perf/baseline.json" > /tmp/old-baseline.json || echo '{}' > /tmp/old-baseline.json
+          python3 tools/perf/check_baseline_change.py /tmp/old-baseline.json tools/perf/baseline.json
