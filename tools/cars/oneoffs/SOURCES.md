@@ -1,4 +1,4 @@
-# The Collection's 24 one-off cars: what they're based on
+# The Collection's 48 one-off cars: what they're based on
 
 The cars (`assets/cars/<slug>/`) are drawn by the scripts in this folder with Blender. No downloaded
 models, textures or fonts beyond Blender's own, and nothing from an AI image or 3D generator. Names,
@@ -33,6 +33,26 @@ none is copied, and no reference photo is stored here.
 | Last Run, 1999 | Ford Focus, Dodge Neon sedans | 4362 x 1702 x 1430 mm, wheelbase 2615; 171.8 in, wheelbase 104 (vehiclesizes.com) |
 
 Weights, power and gearing (`catalogue.py`) come from general knowledge of the same cars.
+
+## The second 24: make families (`specs_f.py`)
+
+Each make keeps three cues from generation to generation (the cars thread's family tree,
+`docs/wiki/Vehicle-Families.md`), and every other line changes with the era. The real cars named here set
+the size and kind of car only, from general period knowledge; no figures or shapes are copied.
+
+| Make | Its three cues | Cars | Kind of car followed for size |
+| --- | --- | --- | --- |
+| Garland | egg-crate grille, flat-topped wings, block letters | Wrecker 1946, Ambulance 1959, Step Van 1985 | late-1940s one-ton wreckers with a hand-cranked boom; 1959 high-roof ambulances; 1980s walk-in step vans |
+| Calloway | wide-toothed grille, twin bullets, bullet mascot | Sovereign Eight 1938, Regatta 1971, Sovereign Stretch 1989 | late-1930s formal sedans with sidemounts; early-1970s personal-luxury hardtops; late-1980s coachbuilt stretch limousines |
+| Halden | full-width black grille with sunk lamps, bonnet scoop, lace stripes | Lakeshore 1958, Brawler SX 1987, Brawler 440 2009 | 1958 V8 hardtops; mid-1980s square fastback pony cars; late-2000s retro muscle coupes |
+| Kessick Motor Works | twin lamps, jet-pod tail lamps, waterline chrome | Shoreline 1949, Wayfarer 1973, Voyager 1978 | late-1940s wood-bodied wagons; 1970s pickups with slide-in campers; late-1970s Class A motorhomes |
+| Holloway Coachworks | faired lamps, cut-off tail, side pipes | Twelve-Fifty 1952, Spectre V12 1977, Twelve-Fifty R 1997 | early-1950s open sports-racers; late-1970s mid-engined wedges; late-1990s road-legal track cars |
+| Sorano | slim slot grille, paired round tail lamps, mesh wheels | Komachi 1977, Tenbin 1990, Kaze RS 2008 | 1970s small Japanese hatchbacks; cab-over kei trucks (3.4 m class); 2000s rear-drive drift coupes |
+| Voltaic | half-covered rear wheels, glass canopy tail, light blades | Spark 1957, Current 1994, Arc 2024 | 1950s bubble cars; 1990s one-box electric vans; 2020s electric grand tourers |
+| Packwood | upright radiator shell with the winged mascot, separate wings, two-tone belt | Carlisle 1940, Clermont 1962, Ashgrove 1972 | 1940 eight-cylinder sedans with running boards; early-1960s town cars with a divider; early-1970s coachbuilt hearses with landau bars |
+
+Working parts on these too: every car has its `engine` and `exhaust` pieces; the Wrecker's boom hook is a
+`winch` point, the Step Van, the Wayfarer and the Voyager carry a `hitch`.
 
 ## Style
 

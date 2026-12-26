@@ -159,6 +159,13 @@ public:
     JPH::BodyID groundBody() const { return m_controller.groundBody(); }
     // Standing on something that turns (a boat's deck): turn with it.
     void turnWith(float yawChange) { m_yaw += yawChange; }
+    // Carried along by what he stands in (an aircraft's cabin, set onto the aircraft every step): moved by
+    // `move` (world to world, the aircraft's own move this step), turned by `yaw`. On foot only.
+    void carry(const glm::mat4& move, float yaw);
+    // Bodies the walking capsule passes through (an aircraft's outer hull while he's in its cabin).
+    void ignoreBodies(std::vector<JPH::BodyID> bodies) { m_controller.setIgnored(std::move(bodies)); }
+    const std::vector<JPH::BodyID>& ignoredBodies() const { return m_controller.ignored(); }
+    JPH::BodyID innerBody() const { return m_controller.innerBody(); }
     // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
     // The game keeps `climbFrame` (the boat's hull frame to world) up to date every step.
     void climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld);

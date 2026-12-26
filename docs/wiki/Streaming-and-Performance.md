@@ -19,6 +19,23 @@ frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fa
 - **Preloading.** After a teleport or a cut, `WorldStreamer::preload` waits until everything round the
   new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
 
+## From the air
+
+Height counts like distance (above rooftop level), so from a plane or helicopter the ground's small
+things drop out instead of being worked out under you every frame:
+
+- **Grass and undergrowth** are neither grown nor listed when the camera is higher above the ground
+  than they reach (64 m and 110 m).
+- **Trees**: only the woods the far chunks draw are worked out from up there (along the ground,
+  `sqrt(reach^2 - height^2)`), the near blocks' merged meshes aren't built, the next blocks' trees are
+  worked out on several cores, and blocks ahead of where you're heading come first.
+- **Rocks**: boulders and scree count your height; crags and cliff faces still show from afar.
+
+In the 12-25 playtest the airliner at 1.2-1.9 km spent 10-19 ms a frame listing grass and trees
+(about 120 hitches in 2 minutes). On the Linux sim of that flight, grass, trees and rocks dropped from
+about 11 ms a frame to 3. The minimap and the volumetric clouds' update now have timers of their own
+(`minimap`, `clouds`), so a log shows which one costs what.
+
 ## Sun shadows (Direct3D 12)
 
 The sun's shadow is five cascades, 2048 x 2048 each, out to about 900 m. The first is a **close

@@ -33,20 +33,31 @@ The wiki is public, so it also shows what the private asset repositories hold,
 as pictures and facts only: never a model file, a download link, a pack or file
 name, a hash, a token, or the real cars a model was sized from.
 
-- **Vehicles** (Vehicle Catalogue and one Catalogue-* page per class) are read
-  from the vehicle repository's roster (`CATALOG.md` and each model's `.json`)
-  on its `main` branch, with the workflow's `VEHICLES_TOKEN` (the
-  `REDLINE_PACKS_TOKEN` secret). A vehicle added there shows up within six
-  hours, marked "in the game" once Redline's `main` has it (`assets/vehicles.txt`
-  or `assets/cars/`) and "coming soon" before. Its thumbnail render is copied
-  into the wiki's own `vehicles/` folder. The build stops, and the wiki stays
-  as it was, if a page would name a real make or model. Without the token the
-  pages say the catalogue wasn't built.
+- **Vehicles** (Vehicle Catalogue and one Catalogue-* page per group of classes) come from the game's
+  own vehicle list: `RedlineVehicleList` (`tests/VehicleList.cpp`) writes every vehicle the showroom
+  holds, the Linux CI job runs it on every push to `main`, uploads it as the `vehicle-list` artifact
+  and starts the Wiki workflow, which reads the newest one. So a vehicle is on the wiki as soon as it
+  is in the game. Pictures and extra facts (what works, engine) come from the private vehicle
+  repository's roster (`CATALOG.md`, each model's `.json`, its thumbnail), read with the workflow's
+  `VEHICLES_TOKEN` (the `REDLINE_PACKS_TOKEN` secret); for models with no roster thumbnail, from the
+  render in vvslov's hand-over (matched by the hand-over README's name and file key, made smaller); or
+  from a README shot whose caption names the vehicle. Each class heading also shows that row of the
+  dev showroom (hidden README shots `showroom-<row>` in `tools/readme/shots/41-showroom-rows.txt`).
+  The list also holds every aircraft (`aircraftCatalogue()`, a row per kind, on the Aircraft page) and the
+  excavator Teo can work. "Coming next" (its own page) lists every vehicle in vvslov's hand-overs
+  (each hand-over README's table, with its render) the game doesn't have, minus the ones vvslov dropped
+  (`HANDOFF_DROPPED`). Finished roster models the game doesn't have yet are listed there too, matched by the game's
+  model id (slug), never by name; `ROSTER_SLUGS` in `build_wiki.py` covers the few the game builds
+  under another id. A vehicle whose
+  facts would name a real make or model is left off, with a warning in the run. Without the game's
+  list the pages use the last list the Wiki workflow read (kept in the Actions cache, since
+  main's CI runs are often cancelled before they upload one), and only without that the roster alone.
 - **Furniture** (Furniture Catalogue, Furniture-Seating, Furniture-Bedroom) is
   built from `tools/wiki/furniture.json` and the small renders in
   `docs/screenshots/furniture/`. Add a hand-over with
   `python3 tools/wiki/import_furniture.py seating|bedroom FOLDER`, which also
   declares the pictures in `docs/screenshots/PROVENANCE.txt`.
 
-To see the vehicle pages locally, set `VEHICLES_TOKEN` to a token that can read
-the vehicle repository.
+To see the vehicle pages locally, run `RedlineVehicleList vehicles.json` from a build's `bin`, then
+build with `VEHICLE_LIST=vehicles.json` (and `VEHICLES_TOKEN` set to a token that can read the vehicle
+repository, for the pictures).
