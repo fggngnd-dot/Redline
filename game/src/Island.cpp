@@ -578,7 +578,14 @@ RiverInfo Island::river(glm::vec2 p) const
     return best;
 }
 
-float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTarns(p, baseHeight(p))); }
+float Island::computeHeight(glm::vec2 p) const
+{
+    const float h = carveStreams(p, carveTarns(p, baseHeight(p)));
+    // The airport's pad is fill laid over everything: streams run under it
+    // in culverts (they fade out over its last 60 m).
+    const float out = airportPadDistance(p.x, p.y);
+    return out < 60.0f ? glm::mix(h, 0.6f, smooth(60.0f, 0.0f, std::max(out, 0.0f))) : h;
+}
 
 float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
 {
@@ -621,6 +628,189 @@ float Island::saltMarsh(glm::vec2 p) const
     if (ocean <= 0.0f)
         return 0.0f;
     return saltMarshWeight(isleField(p), ocean < lake, ocean, flatness(p));
+}
+
+// ---------------------------------------------------------------------------
+// The Neverglades (map milestone 8)
+//
+// A sheet of shallow water creeping south through sawgrass from the lake's
+// shore to Loose Change Bay, as in the real Everglades' "river of grass":
+// the ground lies within a few tens of centimetres of the water, so most of
+// it is wet prairie with standing water; long sloughs run with the flow;
+// hardwood tree islands stand a metre up, teardrop-shaped with their round
+// heads upstream and tails trailing down (the flow shapes them); cypress
+// domes sit in shallow hollows; and where it meets the bay a fringe of
+// mangrove breaks up into hundreds of small islets.
+
+namespace {
+
+// The Neverglades' outline (world metres, 20 km world): the low south-east,
+// east of the Cedar River, south of the airport, down to the coast.
+const std::vector<glm::vec2>& gladesOutline()
+{
+    static const std::vector<glm::vec2> outline = {
+        // North edge: in from the south-west coast below Redwater, past
+        // Cedar Falls (which stands dry, the glades all round it), across the
+        // Cedar River, along the airport's south
+        // embankment; then out round the coast and the toe back west.
+        {-7300, 4800}, {-6300, 4700}, {-5200, 4950}, {-4300, 5420}, {-3600, 5450}, {-2600, 5250}, {-1600, 4960}, {-600, 4880}, {250, 4850}, {750, 4950},   {1700, 5060},  {2700, 5060},  {3350, 5050}, {3700, 4850}, {4050, 4550},
+        {4550, 4300},  {5000, 4250},  {5600, 4900},  {4500, 6500},  {2700, 8300},  {1200, 9300}, {250, 9100},
+        // Round the south-west lobe the outline stands well out to sea: the
+        // Thousand-ish Islands, a maze of mangrove keys strung out south-west
+        // off the lobe's shore.
+        {-700, 9200},  {-1800, 9300}, {-2800, 9700}, {-4000, 10000}, {-6000, 10050}, {-8200, 9950},
+        {-9950, 8600}, {-9950, 5500}, {-8800, 4750},
+    };
+    return outline;
+}
+// How much p lies in the Thousand-ish Islands' waters (0..1): off the
+// south-west lobe's shore, south of the Redwater coast.
+float thousandIslands(glm::vec2 p)
+{
+    return smooth(-4400.0f, -5600.0f, p.x + 0.35f * (p.y - 8000.0f)) * smooth(4900.0f, 6100.0f, p.y);
+}
+const glm::vec2 kToeLanding{472.0f, 7692.0f}; // world: the Overseize Highway's start (old 472,6450 grown)
+const glm::vec2 kGladesFlow = glm::normalize(glm::vec2(0.35f, 1.0f)); // the water's slow way south
+const glm::vec2 kGladesFlowLo{-9990.0f, 3600.0f}, kGladesFlowHi{6000.0f, 10100.0f};
+
+float hash01(int x, int y, uint32_t seed)
+{
+    uint32_t n = uint32_t(x) * 0x8da6b343u ^ uint32_t(y) * 0xd8163841u ^ seed * 0xcb1ab31fu;
+    n = (n ^ (n >> 13)) * 0x5bd1e995u;
+    n ^= n >> 15;
+    return float(n >> 8) * (1.0f / 16777216.0f);
+}
+
+} // namespace
+
+// How far p lies inside the glades' outline (metres, negative outside). The
+// outline wanders (no ruled edge where the swamp gives out).
+float Island::gladesInside(glm::vec2 p) const
+{
+    return -polygonDistance(gladesOutline(), p) + 260.0f * (fbm(p / 650.0f, uint32_t(m_seed) + 230u, 3) - 0.5f);
+}
+
+Island::Glades Island::gladesAt(glm::vec2 p, float ocean, float flat, float* height) const
+{
+    Glades g;
+    if (p.x < kGladesFlowLo.x || p.y < kGladesFlowLo.y || p.x > kGladesFlowHi.x || p.y > kGladesFlowHi.y)
+        return g;
+    const auto seed = uint32_t(m_seed) + 200u;
+    const float inside = gladesInside(p);
+    if (inside <= 0.0f)
+        return g;
+    const float water = kWaterLevel;
+    // Off the coast only a band of islets and mud banks (not out to the keys'
+    // channels, nor Deadbolt's harbour on Master Key).
+    // Off the south-west lobe the islands reach much further out: 3 km.
+    const float keysZone = thousandIslands(p);
+    const float reach = glm::mix(1100.0f, 2300.0f + 1400.0f * fbm(p / 1700.0f, uint32_t(m_seed) + 214u, 2), keysZone);
+    const float offshore = ocean < 0.0f ? smooth(reach, reach * 0.32f, -ocean) * smooth(800.0f, 1300.0f, glm::distance(p, {5050.0f, 5000.0f})) : 1.0f;
+    // (Out at sea the shelf fades over a wider band, so it has no edge.)
+    // The toe's tip stays a dry hammock: the Overseize Highway (Route 101)
+    // leaves the Coast Highway there for the Lost Keys.
+    const float toe = smooth(420.0f, 220.0f, glm::distance(p, kToeLanding));
+    g.wet = smooth(0.0f, ocean < 0.0f ? 1200.0f : 380.0f, inside) * offshore * (1.0f - flat) * (1.0f - toe);
+    if (g.wet <= 0.0f)
+        return g;
+    // Along the flow / across it.
+    const glm::vec2 across(kGladesFlow.y, -kGladesFlow.x);
+    const float u = glm::dot(p, kGladesFlow), v = glm::dot(p, across);
+    float h;
+    if (ocean < 0.0f) {
+        // The bay: knee-deep mud banks, and mangrove islets thick near the shore.
+        float n = fbm(p / 210.0f, seed + 10, 3);
+        float edge = 0.6f + 0.1f * smooth(0.0f, 900.0f, -ocean);
+        if (keysZone > 0.0f) {
+            // The Thousand-ish Islands: long keys strung out south-west (the
+            // old oyster bars the mangroves grew on run with the ebb), thinning
+            // out to sea, with open passes between the strings.
+            const glm::vec2 kd = glm::normalize(glm::vec2(-0.62f, 1.0f)), kx(kd.y, -kd.x);
+            const glm::vec2 q{glm::dot(p, kd), glm::dot(p, kx)};
+            const float strung = fbm(glm::vec2(q.x / 380.0f, q.y / 95.0f), seed + 12, 3);
+            const float passes = smooth(0.25f, 0.4f, fbm(glm::vec2(q.x / 1400.0f, q.y / 600.0f), seed + 13, 2));
+            n = glm::mix(n, strung * (0.75f + 0.25f * passes) + 0.06f, keysZone);
+            edge = glm::mix(edge, 0.56f + 0.1f * smooth(300.0f, 2800.0f, -ocean), keysZone);
+        }
+        const IsleField isle = isleField(p);
+        const float islet = smooth(edge, edge + 0.04f, n) * smooth(-250.0f, -400.0f, isle.d); // channels kept open by the keys
+        h = glm::mix(water - 0.6f - 1.5f * smooth(0.0f, 1000.0f, -ocean) - 0.5f * fbm(p / 90.0f, seed + 11, 2), water + 0.35f, islet);
+        g.mangrove = islet;
+    } else {
+        // Wet prairie: sawgrass on ground just above or just under the water.
+        const float prairie = water + 0.06f + 0.34f * (fbm(p / 110.0f, seed + 1, 3) - 0.5f) + 0.08f * fbm(p / 25.0f, seed + 2, 2);
+        // Sloughs: long, slow channels with the flow.
+        const float s = fbm(glm::vec2(u / 1500.0f, v / 230.0f), seed + 3, 3);
+        g.slough = smooth(0.045f, 0.012f, std::abs(s - 0.5f)) * smooth(0.0f, 200.0f, inside);
+        h = glm::mix(prairie, water - 0.5f - 0.7f * fbm(p / 70.0f, seed + 4, 2), g.slough);
+        // Tree islands: teardrops along the flow, heads upstream.
+        const float cell = 300.0f;
+        const int cu = int(std::floor(u / cell)), cv = int(std::floor(v / cell));
+        for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j) {
+                const int a = cu + i, b = cv + j;
+                if (hash01(a, b, seed + 20) > 0.55f)
+                    continue;
+                const float len = 90.0f + 200.0f * hash01(a, b, seed + 21);
+                const float cu0 = (float(a) + 0.2f + 0.6f * hash01(a, b, seed + 22)) * cell;
+                const float cv0 = (float(b) + 0.2f + 0.6f * hash01(a, b, seed + 23)) * cell;
+                const float du = (u - cu0) / len, dv = (v - cv0) / (len * 0.3f);
+                float r;
+                if (du < 0.0f)
+                    r = std::sqrt((du / 0.3f) * (du / 0.3f) + dv * dv); // the round head
+                else if (du < 1.0f)
+                    r = std::abs(dv) / std::max(std::pow(1.0f - du, 0.8f), 0.05f); // the tail, thinning downstream
+                else
+                    r = 9.0f;
+                const float t = smooth(1.0f, 0.55f, r + 0.15f * fbm(p / 18.0f, seed + 24, 2));
+                if (t > g.hammock) {
+                    g.hammock = t;
+                }
+            }
+        if (g.hammock > 0.0f) {
+            const float top = water + 0.7f + 0.8f * fbm(p / 40.0f, seed + 25, 2);
+            h = glm::mix(h, top, g.hammock * (1.0f - g.slough) * (1.0f - g.slough));
+        }
+        // Cypress domes: round hollows a little wetter than the prairie round them.
+        {
+            const float cell2 = 230.0f;
+            const int ca = int(std::floor(p.x / cell2)), cb = int(std::floor(p.y / cell2));
+            for (int i = -1; i <= 1; ++i)
+                for (int j = -1; j <= 1; ++j) {
+                    const int a = ca + i, b = cb + j;
+                    if (hash01(a, b, seed + 30) > 0.3f)
+                        continue;
+                    const glm::vec2 c((float(a) + 0.25f + 0.5f * hash01(a, b, seed + 31)) * cell2, (float(b) + 0.25f + 0.5f * hash01(a, b, seed + 32)) * cell2);
+                    const float rad = 30.0f + 45.0f * hash01(a, b, seed + 33);
+                    const float k = 1.0f - glm::distance(p, c) / rad;
+                    if (k > g.cypress)
+                        g.cypress = k;
+                }
+            g.cypress = std::max(g.cypress, 0.0f) * (1.0f - g.hammock);
+            if (g.cypress > 0.0f)
+                h = std::min(h, glm::mix(h, water - 0.25f, smooth(0.0f, 0.5f, g.cypress)));
+        }
+        // The mangrove coast: within a few hundred metres of the bay, cut by tidal creeks.
+        g.mangrove = smooth(550.0f, 150.0f, ocean);
+        if (g.mangrove > 0.0f) {
+            const float n = std::abs(fbm(p / 140.0f, seed + 40, 3) - 0.5f);
+            const float creek = smooth(0.04f, 0.008f, n);
+            h = glm::mix(h, water + 0.25f - 1.4f * creek, g.mangrove * (1.0f - g.hammock) * (1.0f - g.slough)); // sloughs run on out to the bay
+        }
+    }
+    if (height)
+        *height = h;
+    return g;
+}
+
+Island::Glades Island::glades(glm::vec2 p) const
+{
+    return gladesAt(p, mainlandDistance(p), flatness(p), nullptr);
+}
+
+float Island::airportPad(glm::vec2 p) const
+{
+    return smooth(160.0f, 0.0f, airportPadDistance(p.x, p.y));
 }
 
 float Island::baseHeight(glm::vec2 p) const
@@ -679,6 +869,33 @@ float Island::baseHeight(glm::vec2 p) const
             h = glm::mix(h, std::min(h, marsh), w);
         }
     }
+    // The Neverglades: the land laid down to the water's level, the bay off it
+    // shoaled to mud banks and mangrove islets.
+    {
+        // The country runs down to it in a long, gentle slope (the swamp
+        // never meets the hills in a bank): up to 1.1 km out from its edge
+        // the ground is eased down toward the water's level.
+        if (ocean > 0.0f && h > kWaterLevel + 1.0f && p.x > kGladesFlowLo.x && p.y > kGladesFlowLo.y &&
+            p.x < kGladesFlowHi.x && p.y < kGladesFlowHi.y) {
+            // (the higher the ground, the further out it starts: about a 1 in
+            // 12 fall at most, even off the foot of the range)
+            const float reach = std::clamp(h * 12.0f, 1100.0f, 2600.0f);
+            const float approach = smooth(-reach, 380.0f, gladesInside(p));
+            if (approach > 0.0f)
+                h = glm::mix(h, kWaterLevel + 1.0f + 0.6f * fbm(p / 240.0f, seed + 231, 2), approach);
+        }
+        float gh = h;
+        const Glades g = gladesAt(p, ocean, flat, &gh);
+        if (g.wet > 0.0f)
+            h = glm::mix(h, gh, smooth(0.0f, 0.6f, g.wet)); // fully glades well before the middle
+    }
+    // The airport's fill pad: graded flat a little over the street level of
+    // the country round it, its edges eased out in grassed embankments.
+    {
+        const float pad = airportPad(p);
+        if (pad > 0.0f && ocean > 0.0f)
+            h = glm::mix(h, 0.6f, pad);
+    }
     // Every island within reach lifts the ground (a key's flats run on past
     // a neighbouring sandbar).
     for (size_t i = 0; i < m_isleBoxes.size(); ++i) {
@@ -716,7 +933,10 @@ float Island::baseHeight(glm::vec2 p) const
             // rounds over instead of creasing along a line.
             const float k = 9.0f, b2 = bed + 1.2f * fbm(p / 140.0f, seed + 100, 2) * smooth(0.0f, 30.0f, d - r.halfWidth);
             const float e = std::max(k - std::abs(h - b2), 0.0f) / k;
-            h = std::min(h, b2) - e * e * k * 0.25f * (1.0f - flat);
+            const float rounded = std::min(h, b2) - e * e * k * 0.25f * (1.0f - flat);
+            // Off the channel the rounding never sinks dry land under the
+            // water (low country by a river, such as the glades' edge).
+            h = d > r.halfWidth ? std::max(rounded, std::min(h, kWaterLevel + 0.3f)) : rounded;
         }
     }
     return h;

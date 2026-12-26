@@ -24,4 +24,18 @@ namespace sandbox::coast {
 // None). The street side faces the block's nearest edge.
 void coastHouse(redline::MeshBuilder& mb, const BlockPlan& block, const Lot& lot, float baseY, bool far);
 
+// The main body of that same house (same random draws), for the parts of the
+// game that need its shape without drawing it: destruction breaks the shell
+// that was standing, and collision boxes it.
+struct CoastShell {
+    glm::vec2 lo{0.0f}, hi{0.0f}; // the walls' footprint
+    float floorY = 0.0f;           // first floor level (raised off the ground on piers or pilings)
+    float storey = 2.9f;
+    int floors = 1;
+    glm::vec3 wall{1.0f}, roof{1.0f};
+    int wallTex = -1;
+    bool wood = true; // timber-framed (all of them, today)
+};
+CoastShell coastShell(const BlockPlan& block, const Lot& lot, float baseY);
+
 } // namespace sandbox::coast

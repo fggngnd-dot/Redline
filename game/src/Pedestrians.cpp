@@ -2221,15 +2221,63 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         const float hw = car.halfWidth + 0.45f, hl = car.halfLength + 0.45f;
                         const bool besideIt = std::abs(along) < hl && std::abs(across) < hw + 1.2f;
                         const bool endOfIt = std::abs(across) < hw && std::abs(along) < hl + 1.2f;
+                        // Past one end (clear of its corner), still within a step or two of it.
+                        auto endOfItOrCorner = [](float al, float ac, float l, float wd) {
+                            return std::abs(al) >= l - 0.1f && std::abs(al) < l + 1.2f && std::abs(ac) < wd + 1.2f;
+                        };
+                        // Another stopped car hard up against this one's end or side (parked
+                        // nose to door): no way through there, so go round the other way
+                        // (pressing on into the gap left them pinned between the two).
+                        // (A gap narrower than a person's width plus a hand counts as shut: parked nose to tail
+                        // with under a metre between them, a paramedic pressed into the gap and stood there.)
+                        auto shut = [&](glm::vec2 at) {
+                            for (const TrafficObstacle& other : cars) {
+                                if (&other == &car || other.person || glm::length(other.velocity) > 1.0f)
+                                    continue;
+                                const glm::vec2 r = at - other.position;
+                                if (std::abs(glm::dot(r, other.forward)) < other.halfLength + 0.8f &&
+                                    std::abs(glm::dot(r, rightOf(other.forward))) < other.halfWidth + 0.8f)
+                                    return true;
+                            }
+                            return false;
+                        };
+                        // (Only when the goal is clear of the car's side: a goal up against it, such as the
+                        // back doors of a parked ambulance or someone lying by a bumper, is walked
+                        // straight to; crossing toward it there turned them to and fro on the spot.)
+                        if (endOfItOrCorner(along, across, hl, hw) && std::abs(gAcross) >= hw &&
+                            !(std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) &&
+                            gAlong * (along >= 0.0f ? 1.0f : -1.0f) < hl && !(across * gAcross > 0.0f && std::abs(across) >= hw - 0.3f) &&
+                            !shut(car.position + car.forward * ((along >= 0.0f ? 1.0f : -1.0f) * (hl - 0.45f)))) {
+                            // Round the end, the goal on the far side: cross the end to that side
+                            // (heading straight at the goal from the corner only turned them back
+                            // along the side they came from, to and fro at the corner).
+                            want = right * ((gAcross >= 0.0f ? 1.0f : -1.0f) * v);
+                            break;
+                        }
                         if (besideIt && std::abs(across) >= hw - 0.3f && across * gAcross < 0.0f) {
                             // On one side, the goal's on the other: go round the end nearer the goal.
-                            const float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
+                            float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
+                            const float sideSign = across >= 0.0f ? 1.0f : -1.0f;
+                            auto roundEnd = [&](float e) {
+                                return shut(car.position + car.forward * (e * hl) + right * (sideSign * hw)) ||
+                                       shut(car.position + car.forward * (e * hl));
+                            };
+                            if (roundEnd(end) && !roundEnd(-end))
+                                end = -end;
                             want = car.forward * (end * v);
                             break;
                         }
                         if (endOfIt && std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) {
                             // At one end, the goal's past the other: step out to the side first.
-                            want = right * ((gAcross >= 0.0f || across >= 0.0f ? 1.0f : -1.0f) * v);
+                            float sideOut = gAcross >= 0.0f || across >= 0.0f ? 1.0f : -1.0f;
+                            const float endSign = along >= 0.0f ? 1.0f : -1.0f;
+                            auto byside = [&](float sd) {
+                                return shut(car.position + car.forward * (endSign * hl) + right * (sd * hw)) ||
+                                       shut(car.position + right * (sd * hw));
+                            };
+                            if (byside(sideOut) && !byside(-sideOut))
+                                sideOut = -sideOut;
+                            want = right * (sideOut * v);
                             break;
                         }
                     }

@@ -28,6 +28,7 @@
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
 #include "coast/CoastFeatures.h"
+#include "airport/Airport.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
 #include "buildings/Collection.h"
@@ -2697,6 +2698,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             world.coast().buildForBlock(mb, world, bx, bz, far);
+            world.airport().buildForBlock(mb, bx, bz, far, g_buildingCollision);
             if ((layer == LayerMid || far) && !g_buildingCollision)
                 distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {
@@ -2919,6 +2921,8 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
                     continue; // a substation yard (power/PowerView draws it)
                 if (lot.place != PlaceId::None)
                     buildPlaceGeometry(mb, world, lot, LayerFar);
+                else if (lot.house && b.coastTown != CoastTown::None)
+                    coast::coastHouse(mb, b, lot, k, true);
                 else if (lot.house)
                     house(mb, lot, k, true);
                 else
@@ -3378,12 +3382,13 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
             return true;
         // Same random draws as house(), so the pieces match what was standing.
         Random rng(lot.seed);
-        const glm::vec3 wall = vary(rng, pick(rng, kHouseColors), 0.06f);
+        glm::vec3 wall = vary(rng, pick(rng, kHouseColors), 0.06f);
         glm::vec3 shingle = pick(rng, kRoofColors) * 2.2f;
         const HouseShape hs = houseShape(lot);
-        const int floors = hs.floors;
-        const float x0 = hs.x0, x1 = hs.x1, z0 = hs.z0, z1 = hs.z1;
-        const float top = baseY + hs.eaves;
+        int floors = hs.floors;
+        float x0 = hs.x0, x1 = hs.x1, z0 = hs.z0, z1 = hs.z1;
+        float floor0 = baseY, storeyH = 3.0f;
+        float top = baseY + hs.eaves;
         Random look(hashOf(lot.seed, 78));
         bool brick = look.chance(0.4f);
         int wallTex = brick ? (look.chance(0.5f) ? s.brickRed : s.brickYellow) : s.plaster;
@@ -3399,6 +3404,25 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
             roofTex = own.roofTex;
             shingle = own.roof;
             ends = {own.gableTex, own.gable, redline::Material::Plain};
+        }
+        const bool coastal = block.coastTown != CoastTown::None;
+        if (coastal) {
+            // An island town's own house (coast/CoastHouses): same shell, raised on its piers or pilings.
+            const coast::CoastShell sh = coast::coastShell(block, lot, baseY);
+            x0 = sh.lo.x, x1 = sh.hi.x, z0 = sh.lo.y, z1 = sh.hi.y;
+            floors = sh.floors;
+            floor0 = sh.floorY;
+            storeyH = sh.storey;
+            wall = sh.wall;
+            tint = sh.wall;
+            shingle = sh.roof;
+            wallTex = sh.wallTex;
+            brick = false;
+            top = floor0 + float(floors) * storeyH + 0.4f;
+            if (block.coastTown == CoastTown::Deadbolt) { // tin roofs
+                roofTex = s.metal;
+                shingle = glm::min(shingle * 1.5f, glm::vec3(1.0f));
+            }
         }
 
         destruction::StructureSpec& spec = *out;
@@ -3428,8 +3452,8 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         // Platform framing: each storey's walls stand on the floor below,
         // and the next floor (or the ceiling) sits on top of the walls.
         for (int fl = 0; fl < floors; ++fl) {
-            const float y0 = baseY + float(fl) * 3.0f;
-            const float sy = fl + 1 == floors ? top : baseY + float(fl + 1) * 3.0f; // top of this storey's floor above
+            const float y0 = floor0 + float(fl) * storeyH;
+            const float sy = fl + 1 == floors ? top : floor0 + float(fl + 1) * storeyH; // top of this storey's floor above
             const float y1 = sy - 0.25f;
             wallBand(spec.elements, true, x0, x1, z0, -1, t, y0, y1, w, true, wallCore);
             wallBand(spec.elements, true, x0, x1, z1, +1, t, y0, y1, w, true, wallCore);
@@ -3460,11 +3484,32 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
                                                    StructMat::WoodFrame, pskins, woodCore, {9.0f, 9.0f, 9.0f}, "partition"));
             }
         }
-        const float rh = hs.rise;
+        const float rh = coastal ? std::min(x1 - x0, z1 - z0) * 0.35f : hs.rise;
         const Skin shingles{roofTex, shingle, redline::Material::Plain};
         const Skin gable = sgf ? ends : w.outside;
         const Skin attic{s.wood, glm::vec3(0.6f, 0.5f, 0.4f), redline::Material::Plain};
-        gableRoof(spec.elements, {x0, z0}, {x1, z1}, top, rh, shingles, gable, attic, woodCore, hs.ridgeAlongX);
+        gableRoof(spec.elements, {x0, z0}, {x1, z1}, top, rh, shingles, gable, attic, woodCore,
+                  coastal ? x1 - x0 >= z1 - z0 : hs.ridgeAlongX);
+        if (floor0 > baseY + 0.05f) {
+            // Raised island houses: a deck on piers (Deadbolt, Dam Fine) or pilings (Kitty Squawk).
+            const Skin pier{coastal && floor0 - baseY > 2.0f ? s.wood : s.concrete, glm::vec3(0.72f, 0.7f, 0.66f), redline::Material::Plain};
+            const std::vector<Skin> pkins(6, pier);
+            const StructMat pm = pier.texture == s.wood ? StructMat::WoodFrame : StructMat::Concrete;
+            slab(spec.elements, {x0, z0}, {x1, z1}, floor0 - 0.25f, floor0, StructMat::WoodFrame, pier, pier, pier, woodCore, 2.4f);
+            const int nx = std::max(2, int(std::ceil((x1 - x0) / 2.4f)) + 1), nz = std::max(2, int(std::ceil((z1 - z0) / 2.4f)) + 1);
+            for (int i = 0; i < nx; ++i)
+                for (int j = 0; j < nz; ++j) {
+                    const float px = glm::mix(x0 + 0.2f, x1 - 0.2f, float(i) / float(nx - 1));
+                    const float pz = glm::mix(z0 + 0.2f, z1 - 0.2f, float(j) / float(nz - 1));
+                    spec.elements.push_back(boxElement({px - 0.15f, baseY, pz - 0.15f}, {px + 0.15f, floor0 - 0.25f, pz + 0.15f}, pm, pkins,
+                                                       pm == StructMat::WoodFrame ? woodCore : core, {9.0f, 1.2f, 9.0f}, "pier"));
+                }
+        }
+        if (coastal) {
+            spec.topY = top + rh;
+            g_openings = nullptr;
+            return true;
+        }
         // A brick chimney up the gable end.
         const Skin chimney{s.brickRed, glm::vec3(1.0f), redline::Material::Plain};
         const std::vector<Skin> cskins(6, chimney);

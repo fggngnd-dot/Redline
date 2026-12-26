@@ -1,4 +1,5 @@
 #include "coast/CoastFeatures.h"
+#include "coast/GladesFeatures.h"
 
 #include "Island.h"
 #include "Surfaces.h"
@@ -107,6 +108,7 @@ Coast::Coast(const World& world)
     traceWalls(world);
     placeFeatures(world);
     placeBeaches(world);
+    placeGladesFeatures(world, m_features);
     // No rock face across a pier's landing: split the walls there.
     std::vector<CliffWall> kept;
     for (const CliffWall& w : m_walls) {
@@ -138,6 +140,10 @@ Coast::Coast(const World& world)
 
 bool Coast::clearing(glm::vec2 p) const
 {
+    // Kaskaw International: mown grass and pavement inside the fence, a
+    // cleared safety belt outside it (no trees, rocks or tall grass).
+    if (World::airportAt(p, 60.0f))
+        return true;
     const int bx = int(std::floor((p.x - m_origin.x) / m_pitch)), bz = int(std::floor((p.y - m_origin.y) / m_pitch));
     const auto it = m_clearByBlock.find(bz * m_n + bx);
     if (it == m_clearByBlock.end())
@@ -655,6 +661,10 @@ void Coast::index(const World& world)
         case FeatureKind::LifeguardStand: c.r = 6.0f; break;
         case FeatureKind::BeachUmbrellas: c.r = 14.0f; break;
         case FeatureKind::DuneWalkover: c.b = ft.at + ft.seaward * ft.size; c.r = 3.0f; break;
+        case FeatureKind::AirboatDock: c.b = ft.at - ft.seaward * 10.0f; c.r = 12.0f; break;
+        case FeatureKind::LookoutTower: c.r = 28.0f; break;
+        case FeatureKind::Chickee: c.b = ft.at + ft.seaward * 9.0f * (ft.size - 1.0f); c.r = 5.0f; break;
+        case FeatureKind::MissileSite: c.r = ft.size * 1.45f; break;
         default: continue;
         }
         const int id = int(m_clear.size());
@@ -674,6 +684,21 @@ constexpr float kCaveWidth = 11.0f, kCaveHeight = 9.0f;
 
 void Coast::carve(Island& island) const
 {
+    // Glades landmarks standing on fill: a raised, level pad with a soft
+    // embankment, like the hammock fills they were really built on.
+    for (const Feature& f : m_features) {
+        const float r = gladesFillRadius(f);
+        if (r <= 0.0f)
+            continue;
+        const float level = f.kind == FeatureKind::MissileSite ? f.ground : kWaterLevel + 0.6f;
+        const bool square = f.kind == FeatureKind::MissileSite;
+        island.reshape(f.at - glm::vec2(r + 40.0f), f.at + glm::vec2(r + 40.0f), [&](glm::vec2 q, float h) {
+            const glm::vec2 d = glm::abs(q - f.at);
+            const float dist = square ? std::max(d.x, d.y) : glm::length(d);
+            const float w = smooth01(r + 35.0f, r, dist);
+            return w > 0.0f ? glm::mix(h, std::max(h, level), w) : h;
+        });
+    }
     // Make the ground meet each rock face: the cliff top runs right out to
     // it, and the beach in front of it is gone (the sea comes up to the rock).
     for (const CliffWall& w : m_walls) {
@@ -1363,6 +1388,10 @@ void Coast::buildForBlock(MeshBuilder& mb, const World& world, int bx, int bz, b
         case FeatureKind::DuneWalkover: buildWalkover(mb, world, f, far); break;
         case FeatureKind::SandFence: buildSandFence(mb, world, f, far); break;
         case FeatureKind::BeachUmbrellas: buildUmbrellas(mb, world, f, far); break;
+        case FeatureKind::AirboatDock: buildAirboatDock(mb, world, f, far); break;
+        case FeatureKind::LookoutTower: buildLookoutTower(mb, world, f, far); break;
+        case FeatureKind::Chickee: buildChickee(mb, world, f, far); break;
+        case FeatureKind::MissileSite: buildMissileSite(mb, world, f, far); break;
         }
     }
 }

@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "coast/CoastFeatures.h"
+#include "airport/Airport.h"
 #include "Random.h"
 #include "map/MapPlaces.h"
 #include "power/Substations.h"
@@ -62,7 +63,7 @@ const char* const kCountyNames[] = {"Crook County", "Lark County", "Carver Count
                                     "Saltmarsh County"};
 const TownDef kTowns[] = {
     {"Wrenfield", 1, {-1500, -5450}, 560, 0.6f},     {"Millbrook", 1, {-3600, -4600}, 340, 0.45f},
-    {"Cedar Falls", 2, {-300, 5450}, 620, 0.62f},    {"Pike's Landing", 2, {2800, 4500}, 380, 0.45f},
+    {"Cedar Falls", 2, {-300, 5450}, 620, 0.62f},    {"Pike's Landing", 2, {1100, 5930}, 380, 0.45f}, // (old space) the glades town on the Cedar River
     {"Fairhaven", 3, {-3950, -600}, 680, 0.66f},     {"Garnet", 3, {-4550, 2650}, 300, 0.42f},
     {"Redwater", 4, {-3200, 4550}, 480, 0.55f},      {"Port Halcyon", 5, {5950, 300}, 430, 0.6f},
     {"Sable Creek", 5, {5650, -1800}, 300, 0.42f},
@@ -228,6 +229,7 @@ World::World(const WorldSettings& s) : m_s(s)
     m_coast = std::make_unique<coast::Coast>(*this);
     if (!m_springfield)
         m_coast->carve(*m_island);
+    m_airport = std::make_unique<airport::Airport>(*this);
     {
         const int n = blocksPerSide();
         for (int bz = 0; bz < n; ++bz)
@@ -291,6 +293,8 @@ World::World(const WorldSettings& s) : m_s(s)
 }
 
 World::~World() = default;
+
+bool World::airportAt(glm::vec2 p, float margin) { return airport::Airport::inside(p, margin); }
 
 CoastTown World::coastTownAt(glm::vec2 p) const
 {
@@ -666,6 +670,11 @@ void World::classifyBlocks()
                 b.district = int8_t(d - dists.data());
             if (b.kind == BlockKind::Landmark)
                 continue;
+            // Kaskaw International's pad: the airport builds everything on it.
+            if (airport::Airport::inside(c)) {
+                b.kind = BlockKind::Corridor;
+                continue;
+            }
 
             const float shore = m_island->shoreDistance(c);
             if (shore < 0.0f) {
@@ -789,7 +798,8 @@ void World::layRoads()
                     const glm::vec2 c = (m_landmarks[size_t(x->landmark)].min + m_landmarks[size_t(x->landmark)].max) * 0.5f;
                     return m_island->heightAt(c) > -0.3f;
                 };
-                if (sameLandmark) {
+                const glm::vec2 mid = axis == 0 ? glm::vec2((start + end) * 0.5f, across) : glm::vec2(across, (start + end) * 0.5f);
+                if (sameLandmark || airport::Airport::inside(mid, 20.0f)) {
                     s.state = Blocked;
                 } else if (onLand(a) || onLand(b)) {
                     s.state = wet ? Wet : Good;
