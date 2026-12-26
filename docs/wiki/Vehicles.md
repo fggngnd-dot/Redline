@@ -231,8 +231,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
   gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
-  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
-  bumper is no longer a flat strip.
+  nodes or dents changed since the last one. A handed-over car's pieces are cut on a thread of their own at
+  its first hit (it shows as it was for a frame or two meanwhile), and first bends wait for room in the
+  frame's bend budget, so a pile-up's hits spread over a few frames instead of one long one. A panel that
+  flies off has a back and closed edges, so a bumper is no longer a flat strip.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
@@ -257,6 +259,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
+Getting off looks for room at each side and behind; the bike itself doesn't count (a kick scooter's stem
+reaches past the rider's hips), only walls, props and other vehicles.
 
 ## Motorbikes
 
@@ -373,7 +377,8 @@ VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
 
 Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
-snow tracks, puffs or drag.
+snow tracks, puffs or drag. The minimap shows the place you'll go back to when you leave, marked
+*S*, since the hall itself is off the map.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
