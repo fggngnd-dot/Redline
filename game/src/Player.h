@@ -102,6 +102,8 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // The same, in a given pose (at the wheel: vehicles/Occupants::driving).
+    void sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose);
     // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
     // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
     void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
@@ -241,7 +243,7 @@ private:
     void startStagger();
     void recoverFromStagger();
     void startGettingUp();
-    void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
+    void placeSeated(const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose* pose = nullptr);
 
     redline::physics::PhysicsWorld& m_world;
     const redline::physics::HumanoidRig& m_rig;
