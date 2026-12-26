@@ -1,4 +1,5 @@
 #include "Cars.h"
+#include "buildings/Collection.h"
 
 #include "CarPacks.h"
 #include "OneOffCars.h"
@@ -179,6 +180,8 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
                 }
                 if (const float r = g_clearRadius; !any && r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
                     continue;
+                if (!any && buildings::collectionKeepsClear(world, {slot.position.x, slot.position.z}, 2.6f))
+                    continue; // a Collection car's kerb, or the way out of its garage or yard (buildings/Collection.h)
                 if (!any && g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
