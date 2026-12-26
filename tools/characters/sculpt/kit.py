@@ -36,12 +36,12 @@ def hung(b, lo, hi, h, blur, ease, top, flare):
     """A shell that wraps the body above `top` and hangs from it below: at each height as wide as the widest part above it, never in between the legs."""
     from scipy.ndimage import gaussian_filter
     from scipy.spatial import ConvexHull
-    d, ax = b.field(lo, hi, h, blur); P = np.stack(np.meshgrid(*ax, indexing="ij"), -1); e = ease(P); d = d - e; V = b.V[(np.abs(b.V[:, 0]) < 235) & (b.V[:, 1] < top + 20)]; XZ = P[:, 0][..., [0, 2]]
+    slow = 170.0; d, ax = b.field(lo, hi, h, blur); P = np.stack(np.meshgrid(*ax, indexing="ij"), -1); e = ease(P); d = d - e; V = b.V[(np.abs(b.V[:, 0]) < 235) & (b.V[:, 1] < top + 20)]; XZ = P[:, 0][..., [0, 2]]
     for j, y in enumerate(ax[1]):
         if y > top: continue
         q = ConvexHull(V[V[:, 1] > min(y, top) - 6][:, [0, 2]]).equations; far = np.full(XZ.shape[:2], -1e9)
         for nx, nz, c in q: far = np.maximum(far, XZ[..., 0] * nx + XZ[..., 1] * nz + c)
-        far = far - e[:, j] - flare * (top - y); far = np.where(np.abs(XZ[..., 0]) < 330, far, 60.0); t = smooth(top - y, 0, 60); d[:, j] = np.where(np.abs(XZ[..., 0]) < 330, d[:, j] * (1 - t) + far * t, d[:, j])
+        far = far - e[:, j] - flare * (top - y); far = np.where(np.abs(XZ[..., 0]) < 330, far, 60.0); t = smooth(top - y, 0, slow); d[:, j] = np.where(np.abs(XZ[..., 0]) < 330, d[:, j] * (1 - t) + far * t, d[:, j])
     d = gaussian_filter(d.astype(np.float32), 0.7); d[[0, -1]] = 5; d[:, [0, -1]] = 5; d[:, :, [0, -1]] = 5; V, F = surface(d, lo, h); return K.relax(V, F, 12), F
 
 
@@ -57,7 +57,7 @@ def upper(sleeve, trunk, hem, cuff, neck, wave=6, open_=0, scoop=None, hangs=Non
             return np.where(sl, a, t)
         V, F = hung(b, (-660, hem - 50, -290), (660, 1600, 290), 7.5, 15, ease, *hangs) if hangs else shell(b, (-660, hem - 50, -240), (660, 1600, 240), 7.5, 15, ease)
         V, F = clip(V, F, V[:, 1] - hem - wave * np.cos(np.arctan2(V[:, 0], V[:, 2]) * 2))
-        l, _, _ = arm(V); V, F = clip(V, F, np.where(np.abs(V[:, 0]) > 190, cuff - l, 50))
+        l, f, o = arm(V); V, F = clip(V, F, np.where((np.abs(V[:, 0]) > 190) & (np.hypot(f, o) < 150), cuff - l, 50))      # only the arm: a long coat's sides are as far out as the hands are
         if scoop: x, t = np.abs(V[:, 0]), smooth(V[:, 2], -34, 34); V, F = clip(V, F, np.where(x < 125, 1521 * (1 - t) + t * (scoop + (1518 - scoop) * np.clip(x / 92, 0, 1.2) ** 2.4) - V[:, 1], 50.0))
         else: V, F = clip(V, F, -K.neckline(V, *neck))
         if open_: V, F = clip(V, F, np.where(V[:, 2] > 0, np.abs(V[:, 0]) - open_ - 26 * smooth(1480 - V[:, 1], 0, 420), 50))
@@ -90,13 +90,13 @@ COAT = dict(extra=0.022, bend=9.0, mass=0.55, frames=64, tension=20, cloth="melt
 SHORTS = dict(make=shorts, extra=0.012, bend=9.0, mass=0.32, frames=44, tension=24, hold=lambda P: smooth(P[:, 1], 955, 985), cloth="drill", band=0, thick=1.8, trim=None)
 KIT = dict(
     shorts=SHORTS,
-    coat=dict(COAT, make=upper((15, 28, None), (15, 32, None), 640, 566, H, 0, hangs=(960, 0.10)), hold=hold(640, 566, 0, 1505)),
+    coat=dict(COAT, make=upper((15, 28, None), (15, 32, None), 640, 566, H, 0, hangs=(1050, 0.075)), hold=hold(640, 566, 0, 1505)),
     hoodie=dict(make=upper((13, 24, 7), (13, 29, 13), 918, 562, H, 0), extra=0.030, bend=7.0, mass=0.42, frames=64, tension=18, hold=hold(918, 562, 1, 1505), cloth="fleece", band=48, thick=3.0, trim="hood"),
     shirt=dict(make=upper((9, 17, 8), (9, 23, None), 892, 562, H, 10), extra=0.026, bend=2.6, mass=0.24, frames=64, tension=18, hold=hold(892, 562, 1, 1505), cloth="poplin", band=0, thick=1.0, trim="collar"),
     polo=dict(make=upper((8, 19, None), (8, 21, None), 904, 236, H, 5), extra=0.016, bend=1.6, mass=0.26, frames=60, tension=16, hold=hold(904, 236, 0, 1505), cloth="pique", band=0, thick=1.3, trim="collar"),
     crew=dict(make=upper((8, 21, None), (7, 21, None), 900, 214, (1474, 1532, -6)), extra=0.014, bend=0.9, mass=0.20, frames=60, tension=14, hold=hold(900, 214, 0), cloth="jersey", band=0, thick=1.1, trim=None)) if not WOMAN else dict(
     shorts=dict(SHORTS, hold=lambda P: smooth(P[:, 1], 1000, 1030)), skirt=dict(make=skirt, extra=0.018, bend=3.5, mass=0.34, frames=56, tension=20, hold=lambda P: smooth(P[:, 1], 985, 1015), cloth="drill", band=0, thick=1.8, trim=None),
-    coat=dict(COAT, make=upper((11, 22, None), (11, 24, None), 610, 562, H, 0, hangs=(985, 0.09)), hold=hold(610, 562, 0, 1505)),
+    coat=dict(COAT, make=upper((11, 22, None), (11, 24, None), 610, 562, H, 0, hangs=(1075, 0.065)), hold=hold(610, 562, 0, 1505)),
     crew=dict(make=upper((5, 10, None), (5, 14, None), 925, 150, (1478, 1534, -8)), extra=0.010, bend=1.0, mass=0.20, frames=60, tension=15, hold=hold(925, 150, 0, 1478), cloth="jersey", band=0, thick=1.1, trim=None),
     sweater=dict(make=upper((10, 23, 6), (9, 26, 12), 925, 560, (1490, 1538, -8), 0), extra=0.026, bend=6.0, mass=0.40, frames=64, tension=17, hold=hold(925, 560, 1, 1478), cloth="wool", band=44, thick=3.2, trim=None),
     blouse=dict(make=upper((7, 15, 6), (7, 20, None), 905, 560, H, 10), extra=0.024, bend=1.6, mass=0.20, frames=64, tension=17, hold=hold(905, 560, 1, 1505), cloth="poplin", band=0, thick=0.9, trim="collar"),
@@ -109,6 +109,7 @@ def base(k, X, uvmm):
 
 
 def folds(info, k):
+    """Rubbed ridges and dusty valleys, for knits and work cotton. Not for shirting or coat cloth: there it reads as shading painted on."""
     r = np.clip(k.of(info["ridge"]), -1, 1); return 1 + 0.10 * np.clip(r, 0, 1) - 0.16 * np.clip(-r, 0, 1)
 
 
@@ -141,7 +142,7 @@ def placket(P, low):
 def poplin(k, X, info, uvmm, L, g):
     P, Q, u, v, fuzz, big = base(k, X, uvmm); weave = np.sin(u * TAU / 0.95) * np.sin(v * TAU / 0.95); slv = on_sleeve(P); l, f, o = arm(P)
     slub = noise(np.column_stack([u * 1.0, v * 0.04, u * 0]), 1.0, 2, 8) + noise(np.column_stack([u * 0.04, v * 1.0, u * 0]), 1.0, 2, 9) - 1
-    c = 0.62 * (0.95 + 0.08 * big) * (1 + 0.07 * slub + 0.02 * weave) * folds(info, k); h = 0.03 * weave + 0.03 * slub
+    c = 0.62 * (0.985 + 0.02 * big) * (1 + 0.05 * slub + 0.02 * weave); h = 0.03 * weave + 0.03 * slub
     pucker = noise(np.column_stack([L.sa * 0.16, L.s * 0.04, L.sa * 0]), 1.0, 2, 14) - 0.5; h += 0.45 * pucker * groove(L.s, 10) - 0.5 * groove(L.s, 0.8) + 0.3 * groove(L.s - 3, 2)
     d = placket(P, 0); cuff = slv & (l > g["cuff"] - 58); edge = l - (g["cuff"] - 58) + 1e3 * ~slv
     pocket = np.maximum(np.abs(P[:, 0] - 78) - 46, np.abs(P[:, 1] - 1322) - 54 + 0.25 * np.abs(P[:, 0] - 78) * (P[:, 1] < 1322)) + 1e3 * ((P[:, 2] < 0) | slv | WOMAN)
@@ -155,7 +156,7 @@ def melton(k, X, info, uvmm, L, g):
     P, Q, u, v, fuzz, big = base(k, X, uvmm); slv = on_sleeve(P); nap = noise(np.column_stack([u * 0.9, v * 0.25, u * 0]), 1.0, 3, 21); fleck = noise(np.column_stack([u, v, u * 0]), 0.9, 2, 22)
     lap = P[:, 0] - (30 if WOMAN else -30) * 1.0; lap = np.where((P[:, 2] > 0) & ~slv, lap * (1 if WOMAN else -1), 1e3); x, y = np.abs(P[:, 0]), P[:, 1]; py = 1010 if WOMAN else 975; px = (x - (118 if WOMAN else 128)) * 0.94 + (y - py) * 0.30
     welt = np.maximum(np.abs(px) - 13, np.abs(y - py) - 80) + 1e3 * ((P[:, 2] < 0) | slv); vent = np.abs(P[:, 0]) + 1e3 * ((P[:, 2] > 0) | (y > 860) | slv); l, f, o = arm(P); tab = np.maximum(np.abs(l - (g["cuff"] - 62)) - 17, -(o + 4)) + 1e3 * ~slv
-    c = 0.56 * (0.93 + 0.12 * big) * (0.93 + 0.10 * nap + 0.07 * (fleck - 0.5)) * folds(info, k); h = 0.30 * nap + 0.12 * fuzz
+    c = 0.56 * (0.985 + 0.02 * big) * (0.965 + 0.05 * nap + 0.06 * (fleck - 0.5)); h = 0.30 * nap + 0.12 * fuzz
     h += 1.6 * (1 - smooth(lap, -0.9, 0.9)) * (lap > -900) * (lap < 900) + 1.3 * (1 - smooth(welt, -0.9, 0.9)) + 1.1 * (1 - smooth(tab, -0.9, 0.9)) - 1.0 * groove(L.s, 1.4) * (L.r > 10) + 0.4 * groove(L.s - 5, 3.0) - 1.4 * groove(vent, 1.2)
     st = np.maximum.reduce([stitch(-lap, y, 7, 3.4, 1.2, 0.5), stitch(-welt, y, 4, 3.0, 1.0, 0.5), stitch(L.r, L.ra, 26, 3.4, 1.2, 0.5)]); return c * (1 - 0.40 * groove(lap - 1.0, 1.4) - 0.35 * groove(welt - 1.0, 1.4) - 0.5 * groove(vent, 1.6)), h - 0.25 * st, 0.95 - 0.03 * fuzz
 
@@ -282,7 +283,16 @@ def main():
     V = K.clear(V, F, [(BV, BT)] + [(v, f) for v, f, _ in layers], 5.0 if g["thick"] > 2 else 3.5)
     N = normals(V, F); _, avg = D.ridge(V, F, N, 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
     for _ in range(8): soft = soft + 0.5 * (avg @ soft - soft) * (1 - edge)[:, None]
-    if hem < 750 and name != "shorts":                                                                              # a long hem: heavy cloth falls in a few broad folds, and its edge runs level all the way round
+    if name == "coat":                                                                          # below the waist heavy wool hangs from the hips: the pattern itself, level at the hem, with a few soft folds that open downwards. The drape twisted it and caught the hem in itself
+        t = np.where(on_sleeve(X), 1.0, smooth(X[:, 1], 930, 1130))[:, None]; V, soft, sm = X + (V - X) * t, X + (soft - X) * t, None; band = (smooth(X[:, 1], 700, 860) * (1 - smooth(X[:, 1], 1080, 1200)) * ~on_sleeve(X))[:, None]; sm = V.copy()
+        for turn in range(5):                                                                    # smoothed, held clear of the waistband under it, smoothed again: no line shows through
+            for _ in range(60 if turn < 4 else 25): sm = sm + 0.5 * (avg @ sm - sm) * (1 - edge)[:, None]
+            if turn < 4: sm = K.clear(sm, F, [(BV, BT)] + [(v, f) for v, f, _ in layers], 17.0)
+        V, soft = V + (sm - V) * band, soft + (sm - soft) * band
+        fallen = ((1 - smooth(X[:, 1], hem + 60, 1010)) * ~on_sleeve(X))[:, None]; mid = V[(X[:, 1] < 900) & ~on_sleeve(X)].mean(0) * [1, 0, 1]; pull = (V - mid) * (np.array([0.89, 1, 0.92] if WOMAN else [0.87, 1, 0.91]) ** fallen - 1) * [1, 0, 1]; V, soft = V + pull, soft + pull      # its own weight draws it in: it falls nearly straight, not like a bell
+        NX = normals(X, F); an = np.arctan2(X[:, 0], X[:, 2]); open_ = 1 - smooth(X[:, 1], hem, 960); front = 1 - 0.75 * np.exp(-(X[:, 0] / 70) ** 2) * (X[:, 2] > 0)
+        wave = 0.5 * np.cos(6 * an + 0.7) + 0.32 * np.cos(9 * an + 2.1 + 0.5 * np.sin(an)) + 0.35 * np.cos(4 * an - 1.0); fall = NX * [1, 0, 1] * (13.0 * wave * open_ * front * ~on_sleeve(X))[:, None]; V, soft = V + fall, soft + fall
+    elif hem < 750 and name != "shorts":                                                                              # a long hem: heavy cloth falls in a few broad folds, and its edge runs level all the way round
         broad = soft.copy(); calm = 0.8 * (1 - smooth(X[:, 1], 1150, 1400)) * ~on_sleeve(X)
         for _ in range(70): broad = broad + 0.5 * (avg @ broad - broad) * (1 - edge)[:, None]
         soft = V = V + (broad - V) * calm[:, None]; r = np.unique(rims(F)); r = r[(X[r, 1] < hem + 45) & ~on_sleeve(X[r])]; mid = V[r].mean(0); an = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2])
