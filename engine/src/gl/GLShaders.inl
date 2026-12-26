@@ -924,6 +924,20 @@ void skinVertex(inout vec3 p, inout vec3 n)
     vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
     n = length(m) > 1e-6 ? normalize(m) : n;
 }
+// Where the bind-pose point p was last frame, by last frame's bones (instance extra.z = 1 + where they start in
+// the palette, as in the Direct3D 12 shader): swinging hair gets its own motion, or temporal anti-aliasing
+// blends each strand with where other strands were and a running head of hair turns to frizz.
+vec3 skinBefore(vec3 p)
+{
+    int base = int(aInstExtra.z - 0.5);
+    vec4 q = vec4(p, 1.0);
+    vec3 before = vec3(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        before += vec3(dot(texelFetch(uBones, at), q), dot(texelFetch(uBones, at + 1), q), dot(texelFetch(uBones, at + 2), q)) * aWeights[k];
+    }
+    return before;
+}
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
@@ -971,8 +985,13 @@ void main()
     vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal.xyz;
     vec2 uvOut = aUV;
-    if (uSkinned != 0)
+    vec3 skinMoved = vec3(0.0); // how far skinning moved this point since last frame, in the mesh's frame
+    if (uSkinned != 0) {
+        vec3 bind = position;
         skinVertex(position, modelNormal);
+        if (aInstExtra.z > 0.5)
+            skinMoved = position - skinBefore(bind);
+    }
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
@@ -1107,7 +1126,7 @@ void main()
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
-    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz, 1.0);
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz - rotation * skinMoved, 1.0);
 }
 )GLSL";
 
