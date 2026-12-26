@@ -116,6 +116,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "schools/SchoolsView.h"
 #include "fx/EffectBudget.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
@@ -2742,6 +2743,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::FloodView floodView;       // flash floods (SD4)
     std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
+    sandbox::schools::SchoolsView schoolsView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -4152,6 +4154,7 @@ int run(int argc, char** argv, bool timeTravel)
         goreView.clear();
         destructionView.clear();
         fuelView.clear();
+        schoolsView.clear();
         explosionFx.clear();
         nuclearView.clear();
         constructionView.clear();
@@ -5715,6 +5718,7 @@ int run(int argc, char** argv, bool timeTravel)
                 destructionView.clear();
                 stormView.clear();
                 fuelView.clear();
+                schoolsView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
                 constructionView.clear();
@@ -11009,6 +11013,7 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            schoolsView.draw(sim.world(), viewPos, instances);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         {

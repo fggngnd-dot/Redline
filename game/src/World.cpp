@@ -14,6 +14,7 @@
 #include "springfield/Square.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -564,6 +565,60 @@ void World::findPlaceSites()
         used.push_back({plot.bx, plot.bz});
         m_fuel.push_back(f);
     }
+    // The shut schools (Redline has no children: the school money went missing, the families left
+    // and the city never sold the buildings) and the scrapyards where the school buses ended up.
+    // Today only: in a past year the lots are ordinary city.
+    // (REDLINE_NO_SHUT_SCHOOLS=1 leaves the lots as ordinary city: for before/after pictures.)
+    if (!m_springfield && m_s.year == 0 && !std::getenv("REDLINE_NO_SHUT_SCHOOLS")) {
+        auto frameOf = [](const PlaceSite& plot, glm::vec2& centre, glm::vec2& half, float& yaw) {
+            centre = {(plot.x0 + plot.x1) * 0.5f, (plot.z0 + plot.z1) * 0.5f};
+            const bool alongX = plot.facing <= 1;
+            half = alongX ? glm::vec2((plot.x1 - plot.x0) * 0.5f, (plot.z1 - plot.z0) * 0.5f)
+                          : glm::vec2((plot.z1 - plot.z0) * 0.5f, (plot.x1 - plot.x0) * 0.5f);
+            yaw = plot.facing == 0 ? glm::pi<float>() : plot.facing == 1 ? 0.0f : plot.facing == 2 ? -glm::half_pi<float>() : glm::half_pi<float>();
+        };
+        for (const map::DraftPlace& dp : map::draftPlaces()) {
+            const std::string type = dp.type;
+            const bool school = type == "School", museum = type == "Kids museum", scrap = type == "Junkyard" || type == "Scrap yard";
+            if (!school && !museum && !scrap)
+                continue;
+            if (dp.map.x < 0.0f || dp.map.y < 0.0f || dp.map.x > shytown::kMapWidth || dp.map.y > shytown::kMapHeight)
+                continue;
+            const glm::vec2 want = fromDraft(dp.map);
+            const bool main = school && m_schools.empty(); // the draft's first school: Steinhaus High
+            PlaceSite plot = main     ? bestPlot(want, 50.0f, 64.0f, 44.0f, 64.0f, used, false)
+                             : scrap  ? bestPlot(want, 36.0f, 64.0f, 30.0f, 64.0f, used, true)
+                                      : bestPlot(want, 34.0f, 60.0f, 28.0f, 60.0f, used, false);
+            auto tooFar = [&](const PlaceSite& p, float reach) {
+                return !p.valid() || glm::length(glm::vec2((p.x0 + p.x1) * 0.5f, (p.z0 + p.z1) * 0.5f) - want) > reach;
+            };
+            // A tight corner of the city (the museum stands among the lakefront parks): take what
+            // lots there are, a few blocks off if need be.
+            if (tooFar(plot, 320.0f) && !main)
+                plot = bestPlot(want, 24.0f, 64.0f, 20.0f, 64.0f, used, scrap);
+            if (tooFar(plot, museum ? 640.0f : 320.0f))
+                continue;
+            plot.id = PlaceId::None;
+            used.push_back({plot.bx, plot.bz});
+            if (scrap) {
+                ScrapSite y;
+                y.name = dp.name;
+                y.want = want;
+                y.plot = plot;
+                frameOf(plot, y.centre, y.half, y.yaw);
+                m_scrap.push_back(y);
+            } else {
+                SchoolSite sc;
+                sc.name = dp.name;
+                sc.kind = museum ? ShutKind::Museum : ShutKind::HighSchool;
+                sc.main = main;
+                sc.want = want;
+                sc.plot = plot;
+                frameOf(plot, sc.centre, sc.half, sc.yaw);
+                m_schools.push_back(sc);
+            }
+        }
+    }
 }
 
 glm::vec2 World::blockMin(int bx, int bz) const
@@ -1068,10 +1123,18 @@ BlockPlan World::planBlock(int bx, int bz) const
                 site = &f.plot;
                 fuel = true;
             }
+    if (!site)
+        for (const SchoolSite& sc : m_schools)
+            if (sc.plot.bx == bx && sc.plot.bz == bz)
+                site = &sc.plot;
+    if (!site)
+        for (const ScrapSite& y : m_scrap)
+            if (y.plot.bx == bx && y.plot.bz == bz)
+                site = &y.plot;
     if (site) {
         Lot lot{site->x0, site->z0, site->x1, site->z1, hashOf(b.seed, 77)};
         lot.place = site->id;
-        lot.utility = site->id == PlaceId::None; // a substation yard (power/) or gas station (fuel/), drawn by the game
+        lot.utility = site->id == PlaceId::None; // a substation yard (power/), gas station (fuel/), shut school or scrapyard (schools/), drawn by the game
         lot.fuel = fuel;
         lot.facing = site->facing;
         b.lots.push_back(lot);
