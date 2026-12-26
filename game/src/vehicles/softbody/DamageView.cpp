@@ -485,7 +485,7 @@ void DamageView::finishCuts()
     for (auto& [key, job] : m_cuts)
         if (job.result.valid()) {
             job.result.wait();
-            cutReady(int(key / 3), int(key % 3));
+            cutReady(int(key / 3), int(key % 3), true); // (a door recut too: it was asked for, so it's taken)
         }
 }
 
