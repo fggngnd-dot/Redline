@@ -2130,7 +2130,7 @@ LitOut LitPS(LitVSOut i)
         float own = lerp(lockOwn, strandOwn, 0.35);
         strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(i.uv.y * 5.0 + own * 40.0))); // (as GL: a glint along the locks, no single bright pixels)
         // Hair shades itself: dark strands under lit ones on top, not one even grey sheet.
-        strandShade = own * (0.72 + 0.28 * sin(i.uv.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
+        strandShade = own * (0.84 + 0.16 * sin(i.uv.y * 3.0 + strandOwn * 31.0)); // (varies slowly along each strand, and from strand to strand inside a lock: a faster swing lit each short hair at the crown as its own dash) // 0 deep in, 1 on top (made a shade below)
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -3529,7 +3529,7 @@ LitOut LitPS(LitVSOut i)
         if (strandRibbon) {
             float3 scatter;
             // A thin glint on the strands on top (short hairs lying on the skin: less of it).
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * 0.75 // (once, not squared: squared, only the top strands glinted, each a lone bright dash)
                    * (1.4 - 0.85 * smoothstep(0.55, 1.0, i.uv.y));
             scatter *= strandShade;
             diffuse = scatter;

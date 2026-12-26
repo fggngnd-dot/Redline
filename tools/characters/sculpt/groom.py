@@ -81,8 +81,9 @@ def scalp_hair(g, n, rng, points=12):
     R, N, P = g.scatter("roots", n, rng)
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     top = smooth(y, 58, 90)                                                   # 0 on the faded sides, 1 on top
-    length = 5.5 + 9.0 * smooth(y, -30, 50) + 42 * top + 17 * top * smooth(z, 15, 75)
+    length = 5.5 + 9.0 * smooth(y, -30, 50) + 60 * top + 30 * top * smooth(z, 15, 75)            # a longer top over short sides, so it has the length to bend over and fall
     length *= rng.normal(1.0, 0.10, n).clip(0.55, 1.3)
+    length *= 1 - 0.40 * np.exp(-(np.linalg.norm(R - CROWN, axis=1) / 30) ** 2)                  # round the whorl it stays shorter, or the turning hairs loop up off it
     edge = g.M["scalp"][g.tree.query(R)[1]]
     temple = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); length *= (0.45 - 0.20 * temple + (0.55 + 0.20 * temple) * smooth(edge, 0.3, 1.0)) * (1 - 0.45 * temple * (1 - smooth(y, 25, 62)))                            # fine short hairs at the hairline
     # combing: away from the whorl, forward on top, down at the sides and back
@@ -104,14 +105,16 @@ def scalp_hair(g, n, rng, points=12):
     clump_wild = unit(rng.normal(size=(k, 3)))[who]
     inner = smooth(edge, 0.35, 0.95) * (1 - 0.6 * fan)                                          # at the hairline each hair goes its own way: no clumps to end in teeth
     front = smooth(y, 30, 66) * smooth(z, -20, 25); locks = inner * (1 - 0.75 * front)       # the front is one sweep: few locks in it, or it ends in teeth on the forehead
-    comb = unit(comb + (0.06 + 0.24 * locks)[:, None] * clump_wild + (0.22 - 0.12 * inner)[:, None] * wild)
+    comb = unit(comb + (0.06 + 0.24 * locks)[:, None] * clump_wild + (0.22 - 0.15 * inner)[:, None] * wild)             # inside a lock hairs run together: crossing every way, lit ones read as a hatch of dashes
     length = length * (1 - 0.45 * locks) + length[lead_of] * 0.45 * locks
-    length = length * (1 + locks * (0.36 * rng.random(k)[who] - 0.18)) * (1 - (0.45 * (1 - inner) + 0.30 * inner * front) * rng.random(n))
+    length = length * (1 + locks * (0.36 * rng.random(k)[who] - 0.18) + top * (1.00 * rng.random(k)[who] ** 2.0 - 0.25)) * (1 - (0.45 * (1 - inner) + 0.30 * inner * front) * rng.random(n))
     length = length * (1 - 0.35 * temple * (1 - smooth(y, 70, 92)) * rng.random(n))
     length = length * (1 + 0.55 * front * smooth(x, -42, 44) * (1 - 0.4 * smooth(y, 88, 108)))             # enough over his left temple to cut to a line
+    length = np.minimum(length, 135 + 10 * np.abs(np.sin(7.3 * R[:, 0])))                                      # where the forward and fan lengths stack up, a few hairs ran to 28 cm
     pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
     step = (length / (points - 1))[:, None]
     fringe = (1 - inner) * smooth(z, 40, 62); lift = lift * (1 - 0.72 * fringe)[:, None]                                 # the front edge lies flatter, so its hairs read as strands from the front
+    lift = lift * np.clip(55 / np.maximum(length, 1), 0.45, 1.0)[:, None] ** 0.8                        # a long hair rises as high as a short one, then lies over: no taller helmet
     d = unit(N * lift + comb * 0.55)
     for i in range(1, points):
         t = i / (points - 1)
@@ -122,7 +125,8 @@ def scalp_hair(g, n, rng, points=12):
         q += g.N[hit] * np.maximum(want - h, 0)[:, None]
         pts[:, i] = q
         along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
-        d = unit(d * 0.62 + along * 0.42 + np.column_stack([0 * x, -0.07 - 0.20 * part * smooth(t, 0.2, 0.7), -0.10 * part * smooth(t, 0.3, 0.8)]) + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
+        sag = top * smooth(t, 0.35, 1.0) * smooth(length, 45, 90) * (0.10 + 0.14 * rng.random(k)[who]) * smooth(1 - np.abs(g.N[hit][:, 1]), 0.25, 0.75)      # the long top's own weight: where the head turns down, so does it
+        d = unit(d * 0.62 + along * 0.42 + np.column_stack([0 * x, -0.07 - 0.20 * part * smooth(t, 0.2, 0.7) - sag, -0.10 * part * smooth(t, 0.3, 0.8)]) + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
     t = np.linspace(0, 1, points)[None, :, None]
     pull = (0.62 * inner * (1 - 0.62 * front) * (1 - 0.7 * temple * (1 - smooth(y, 70, 92))))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
@@ -137,12 +141,12 @@ def scalp_hair(g, n, rng, points=12):
 def settle(g, pts):
     """Hair over the temples falls against the head: what stands more than 5 mm off it there comes most of the way in, or it juts out like the brim of a cap."""
     q = pts.reshape(-1, 3); near = g.tree.query(q, workers=-1)[1]; n = g.N[near]; h = ((q - g.V[near]) * n).sum(1)
-    w = smooth(np.abs(q[:, 0]), 24, 46) * smooth(q[:, 2], -10, 25) * (1 - smooth(q[:, 1], 84, 104)); t = np.tile(np.linspace(0, 1, pts.shape[1]), len(pts))
-    down = 0.58 * w * smooth(t, 0.05, 0.4) * np.maximum(h - 5.0, 0); print("temples: hair stood %.1f mm off, now %.1f" % (h[(w > 0.7) & (t > 0.6)].mean(), (h - down)[(w > 0.7) & (t > 0.6)].mean()))
+    w = smooth(np.abs(q[:, 0]), 24, 46) * smooth(q[:, 2], -40, 0) * (1 - smooth(q[:, 1], 80, 100)); t = np.tile(np.linspace(0, 1, pts.shape[1]), len(pts))
+    down = 0.80 * w * smooth(t, 0.05, 0.4) * np.maximum(h - 3.5, 0); print("temples: hair stood %.1f mm off, now %.1f" % (h[(w > 0.7) & (t > 0.6)].mean(), (h - down)[(w > 0.7) & (t > 0.6)].mean()))
     return (q - n * down[:, None]).reshape(pts.shape)
 
 
-CUTLINE = [(-90, 52), (-60, 60), (-34, 66), (-10, 67), (8, 65), (24, 62), (40, 57), (54, 50), (90, 38)]      # how low the front may hang (mm over the eyes), by the angle round the head
+CUTLINE = [(-90, 52), (-60, 60), (-34, 64), (-10, 62), (8, 56), (24, 50), (40, 44), (54, 40), (90, 34)]      # how low the front may hang (mm over the eyes), by the angle round the head
 
 
 def trim(pts, rng, lock):
