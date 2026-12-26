@@ -123,6 +123,7 @@ struct FlightSpec {
 const FlightSpec& solsticeFlight();
 // The Zephyrine's (Learjet 45 class).
 const FlightSpec& leewardFlight();
+const FlightSpec& flurryFlight();
 const FlightSpec& zephyrineFlight();
 // The Whinchat's (Cessna 172S class).
 const FlightSpec& whinchatFlight();

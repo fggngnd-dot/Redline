@@ -146,6 +146,83 @@ const FlightSpec& leewardFlight()
     return s;
 }
 
+const FlightSpec& flurryFlight()
+{
+    // The Flurry was studied from the 76-seat regional jet class (the Embraer 175's size): 72.7 m^2 of wing on
+    // 26 m of span (28.7 m over the winglets, 2.9 m mean chord), 38,800 kg at most, two 63 kN (14,200 lbf)
+    // turbofans, flaps 1-5 and full with placards from 230 down to 165 kt, Vref about 125 kt at a typical
+    // landing weight. As for the Leeward no full set of derivatives is published: these are ESTIMATES, the
+    // Leeward's taken to this wing (aspect ratio 9.3) and its low tail; inertias scaled from the Leeward's by
+    // mass and size (an estimate). Its detents carry the regional jets' degrees (7, 10, 20, 20, 20, 37: the
+    // slats run further out at 4 and 5), drawn here as 7, 10, 15, 20, 25, 37.
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 72.7f;
+        f.span = 26.0f;
+        f.chord = 2.9f;
+        f.mass = 32000.0f; // a typical landing weight: 76 aboard, fuel for an hour
+        f.inertia = {0.45e6f, 1.28e6f, 1.67e6f};
+        f.inertiaXZ = 0.03e6f;
+        f.centreOfMass = {0.0f, -0.3f, 1.2f}; // 7% of the weight on the nosewheel
+        f.CL0 = 0.24f;
+        f.CLalpha = 5.4f;
+        f.CLq = 6.0f;
+        f.CLadot = 2.4f;
+        f.CLde = 0.38f;
+        f.CLmax = 1.50f;
+        f.CD0 = 0.021f;
+        f.inducedK = 0.043f; // aspect ratio 9.3, span efficiency 0.8
+        f.Cm0 = 0.02f;
+        f.Cmalpha = -1.1f;
+        f.Cmq = -22.0f;
+        f.Cmadot = -6.0f;
+        f.Cmde = -1.6f;
+        f.CYbeta = -0.85f;
+        f.CYdr = 0.18f;
+        f.Clbeta = -0.15f;
+        f.Clp = -0.44f;
+        f.Clr = 0.14f;
+        f.Clda = 0.050f;
+        f.rollSpoilerCl = 0.022f;
+        f.Cldr = 0.012f;
+        f.Cnbeta = 0.16f;
+        f.Cnp = -0.03f;
+        f.Cnr = -0.26f;
+        f.Cnda = 0.002f;
+        f.Cndr = -0.10f;
+        f.elevatorMax = 0.35f;
+        f.aileronMax = 0.35f;
+        f.rudderMax = 0.45f;
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.50f, 0.0f, 999.0f},
+            {7, 0.20f, 0.003f, 1.78f, -0.012f, 230.0f * kKt}, // flaps 1: slats out
+            {10, 0.30f, 0.005f, 1.90f, -0.018f, 215.0f * kKt},
+            {15, 0.42f, 0.008f, 2.02f, -0.026f, 200.0f * kKt},
+            {20, 0.52f, 0.012f, 2.14f, -0.034f, 180.0f * kKt},
+            {25, 0.60f, 0.020f, 2.26f, -0.044f, 180.0f * kKt},
+            {37, 0.80f, 0.045f, 2.45f, -0.070f, 165.0f * kKt},
+        };
+        f.gearCD = 0.017f;
+        f.gearMaxSpeed = 250.0f * kKt;
+        f.spoilerCL = -0.55f;
+        f.spoilerCD = 0.08f;
+        f.engines = 2;
+        f.thrust = 63200.0f;
+        f.idleShare = 0.05f;
+        f.reverseShare = 0.30f;
+        f.spoolUp = 4.5f;
+        f.spoolDown = 3.0f;
+        f.brakeMu = 0.42f;
+        f.rollingMu = 0.015f;
+        f.tillerMax = 1.22f;      // 70 deg
+        f.pedalSteerMax = 0.12f;  // 7 deg
+        f.cruiseSpeed = 115.0f;
+        f.tourHeight = 650.0f;
+        return f;
+    }();
+    return s;
+}
+
 const FlightSpec& zephyrineFlight()
 {
     // The Zephyrine was studied from the Learjet 45: 28.95 m^2 of wing on a 14.58 m span, 9,752 kg at most,

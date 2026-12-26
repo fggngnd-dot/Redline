@@ -340,6 +340,10 @@ SPECS = {
                 # armrests' aisle edges are opened out for it (Teo brushes them as people do), and so is the
                 # fold-down jump seat left across the aisle at the front (z 12.2-12.7).
                 "passages": [(-0.31, 0.31, -0.86, 0.16, -12.3, 12.8)]},
+    # The regional jet: four abreast, walked from the flight deck to the rear galley (doors L1, L2).
+    "flurry": {"name": "Kestren Aerospace Flurry", "cabin": [1.5, -1.3, 1.6, -9.8, 15.2],
+               # (Its aisle, as the Leeward's: the armrests' aisle edges opened out for the walking capsule.)
+               "passages": [(-0.31, 0.31, -0.86, 0.16, -9.0, 12.0)]},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.

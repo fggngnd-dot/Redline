@@ -309,6 +309,12 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   (his walking capsule narrows to 0.22 m), as people do between seat backs ~0.6 m apart. Sit in any seat
   with **F**; the captain's seat flies it, and **Y** has the crew's pilot take it round Kaskaw. Sound: the
   airliner recordings.
+- **Kestren Aerospace Flurry**: a 76-seat regional jet (the class of an Embraer 175) in Birchway colours, four
+  abreast with a 2+1 first cabin: 26 m of wing (29 m over the winglets), 31.7 m long, two 63 kN turbofans
+  under the wings, a low tailplane, flaps on the regional jets' six notches (7 to 37 deg). Its numbers are
+  estimates from that class (`flurryFlight()`): it lifts off at ~150 kt with flaps 20 and approaches at ~135
+  kt. Door L1's sill is ~2.3 m over the apron, 0.85 m behind the nose wheel. Walkable from the flight deck to
+  the rear galley like the Leeward; any seat with **F**, the captain's flies it, **Y** for the tour.
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)

@@ -337,8 +337,10 @@ void pilotChecks(int model)
     const FlightSpec& spec = *aircraftCatalogue()[size_t(model)].flight;
     const float vapp = Pilot::approachSpeed(spec);
     const AircraftKind kind = aircraftCatalogue()[size_t(model)].kind;
-    if (kind == AircraftKind::Airliner)
-        check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: a real 747's 140-165 kt (kt)", vapp / kKt);
+    if (kind == AircraftKind::Airliner && spec.mass < 45000.0f)
+        check(vapp > 59.0f && vapp < 72.0f, "approach speed with landing flaps: a regional jet's 115-140 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::Airliner)
+        check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.tailwheel)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane)
@@ -640,21 +642,37 @@ void gateToGateChecks(int model)
     check(a->speed() < 0.3f && a->state.parkingBrake, "stopped, parking brake set", a->speed());
 }
 
-void leewardChecks()
+// What an airliner is held to: its class's numbers (from the real types its size).
+struct AirlinerExpect {
+    const char* slug;
+    const char* label;        // "Leeward"
+    const char* likeA;        // "a 737's"
+    float sillLo, sillHi;     // door L1's sill over the apron (m)
+    int takeoffDetent;        // flap lever notches for take-off
+    float takeoffFlaps;       // their degrees
+    float liftoffLo, liftoffHi; // m/s
+    float takeoffRun;         // m
+    float climb;              // m/s after lift-off
+    float stallLo, stallHi;   // clean 1 g stall (m/s)
+    glm::vec3 tailPoint;      // the tail's lowest point (aircraft frame): the tail strike check
+    float halfWidth;          // the cabin's (walking checks)
+};
+
+void airlinerChecks(const AirlinerExpect& e)
 {
-    const int model = findAircraft("kestren-leeward");
+    const int model = findAircraft(e.slug);
     if (model < 0 || !aircraftAvailable(model)) {
-        std::printf("Leeward pack not in this build: its checks skipped\n");
+        std::printf("%s pack not in this build: its checks skipped\n", e.label);
         return;
     }
     const AirPackInfo* info = airPackInfo(aircraftCatalogue()[size_t(model)].slug);
     const FlightSpec& spec = *aircraftCatalogue()[size_t(model)].flight;
     const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
-    std::printf("Leeward: parked\n");
+    std::printf("%s: parked\n", e.label);
     {
         Field f;
         Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, 0.0f}, 0.0f);
-        check(a != nullptr, "the Leeward parks", 1.0);
+        check(a != nullptr, "it parks", 1.0);
         if (!a)
             return;
         check(a->door > 0.99f, "door L1 open, parked", a->door);
@@ -671,26 +689,26 @@ void leewardChecks()
             touching += l.touching ? 1 : 0;
         check(touching == 3, "nose and both main legs on the ground", touching);
         const glm::vec3 sill = a->toWorld(aircraftCatalogue()[size_t(model)].doorSill);
-        check(sill.y > 2.3f && sill.y < 2.9f, "door L1's sill 2.3-2.9 m over the apron, as a 737's (m)", sill.y);
+        check(sill.y > e.sillLo && sill.y < e.sillHi, (std::string("door L1's sill over the apron, as ") + e.likeA + " (m)").c_str(), sill.y);
         f.run(kDt, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
         f.run(15.0f);
         check(a->speed() > 0.2f && a->speed() < 6.0f, "brake off at idle: it creeps forward (m/s)", a->speed());
         f.run(8.0f, [](Aircraft&, FlightInput& in) { in.brakes = 1.0f; });
         check(a->speed() < 0.1f, "the brakes stop it (m/s)", a->speed());
     }
-    std::printf("Leeward: take-off (flaps 5)\n");
+    std::printf("%s: take-off (flaps %.0f)\n", e.label, e.takeoffFlaps);
     {
         Field f;
         Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, -3000.0f}, 0.0f);
         f.run(kDt, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < e.takeoffDetent; ++k) {
             f.run(kDt, [](Aircraft&, FlightInput& in) { in.flaps = 1; });
             f.run(0.3f);
         }
-        f.run(10.0f);
-        check(std::abs(a->state.flapDegrees - 5.0f) < 0.5f, "flaps 5 set (deg)", a->state.flapDegrees);
+        f.run(10.0f + 0.5f * e.takeoffFlaps); // (the flaps run out at their own pace)
+        check(std::abs(a->state.flapDegrees - e.takeoffFlaps) < 0.5f, "take-off flaps set (deg)", a->state.flapDegrees);
         const float startZ = a->position.z;
-        const float vs5 = Pilot::stallSpeed(spec, 3, 0.0f);
+        const float vs5 = Pilot::stallSpeed(spec, e.takeoffDetent, 0.0f);
         bool rotated = false, off = false, tailStrike = false;
         float vr = 0.0f, offAt = 0.0f, offSpeed = 0.0f, worstPitch = 0.0f;
         f.run(70.0f, [&](Aircraft& a, FlightInput& in) {
@@ -713,7 +731,7 @@ void leewardChecks()
                 offAt = a.position.z - startZ;
                 offSpeed = ias;
             }
-            if (a.position.y < 30.0f && a.toWorld(glm::vec3(0.0f, -0.83f, -15.0f)).y < 0.05f)
+            if (a.position.y < 30.0f && a.toWorld(e.tailPoint).y < 0.05f)
                 tailStrike = true;
             if (off && a.position.y > 60.0f && a.state.gearLeverDown)
                 in.gear = true;
@@ -722,15 +740,15 @@ void leewardChecks()
                             a.position.z - startZ, ias / kKt, glm::degrees(pitchOf(a)), glm::degrees(a.state.alpha), a.velocity.y,
                             int(a.state.onGround));
         });
-        check(rotated, "rotates near 140-160 kt (kt)", vr / kKt);
-        check(off && offAt < 2400.0f, "off the ground inside 2.4 km at this weight (m)", offAt);
-        check(offSpeed > 70.0f && offSpeed < 88.0f, "lifts off at 135-170 kt (kt)", offSpeed / kKt);
-        check(a->velocity.y > 9.0f, "climbs at more than 1800 ft/min (m/s)", a->velocity.y);
+        check(rotated, "rotates (kt)", vr / kKt);
+        check(off && offAt < e.takeoffRun, "off the ground inside its runway length at this weight (m)", offAt);
+        check(offSpeed > e.liftoffLo && offSpeed < e.liftoffHi, "lifts off at its class's speed (kt)", offSpeed / kKt);
+        check(a->velocity.y > e.climb, "climbs out (m/s)", a->velocity.y);
         check(!a->state.gearLeverDown && a->state.gear < 0.05f, "gear up", a->state.gear);
         check(!a->state.stalled, "never stalled", 0.0);
         check(!tailStrike, "no tail strike", glm::degrees(worstPitch));
     }
-    std::printf("Leeward: in the air\n");
+    std::printf("%s: in the air\n", e.label);
     {
         Field f;
         Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, 130.0f);
@@ -747,11 +765,11 @@ void leewardChecks()
         const float b0 = bankOf(*a);
         f.run(1.0f, [](Aircraft&, FlightInput& in) { in.roll = 1.0f; });
         const float rate = glm::degrees(bankOf(*a) - b0);
-        check(rate > 8.0f && rate < 35.0f, "full wheel right: rolls like a 737, 8-35 deg in the first second (deg)", rate);
+        check(rate > 8.0f && rate < 35.0f, "full wheel right: rolls like an airliner, 8-35 deg in the first second (deg)", rate);
         f.run(15.0f, [](Aircraft& a, FlightInput& in) { hold(a, in, 0.03f, 0.0f, 3.0f); });
         check(std::abs(glm::degrees(bankOf(*a))) < 5.0f, "and back level again (deg)", glm::degrees(bankOf(*a)));
     }
-    std::printf("Leeward: stall\n");
+    std::printf("%s: stall\n", e.label);
     {
         Field f;
         Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, 110.0f);
@@ -773,10 +791,23 @@ void leewardChecks()
             }
         });
         check(stalled, "held level at idle it slows and stalls", stallSpeed / kKt);
-        check(stallSpeed > 65.0f && stallSpeed < 82.0f, "clean 1 g stall at a 737's 130-160 kt at this weight (kt)", stallSpeed / kKt);
+        check(stallSpeed > e.stallLo && stallSpeed < e.stallHi, (std::string("clean 1 g stall at ") + e.likeA + " speed at this weight (kt)").c_str(), stallSpeed / kKt);
     }
     pilotChecks(model);
-    gameChecks(model, -1.2f, -0.6f, 1.9f, "seat_window", "the cabin floor", "walks aft along the aisle");
+    gameChecks(model, -1.2f, -0.6f, e.halfWidth, "seat_window", "the cabin floor", "walks aft along the aisle");
+}
+
+// The single-aisle (a 737-800's numbers) and the regional jet (an E175's).
+void leewardChecks()
+{
+    airlinerChecks({"kestren-leeward", "Leeward", "a 737's", 2.3f, 2.9f, 3, 5.0f, 70.0f, 88.0f, 2400.0f, 9.0f, 65.0f, 82.0f,
+                    {0.0f, -0.83f, -15.0f}, 1.9f});
+}
+
+void flurryChecks()
+{
+    airlinerChecks({"kestren-flurry", "Flurry", "an E175's", 2.0f, 2.6f, 4, 20.0f, 62.0f, 78.0f, 1800.0f, 8.0f, 55.0f, 72.0f,
+                    {0.0f, -1.5f, -10.0f}, 1.5f});
 }
 
 void zephyrineChecks()
@@ -1584,6 +1615,10 @@ int main()
             gateToGateChecks(m);
         return g_failures ? 1 : 0;
     }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "flurry") {
+        flurryChecks();
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "leeward") {
         leewardChecks();
         return g_failures ? 1 : 0;
@@ -1817,6 +1852,7 @@ int main()
     lacewingChecks();
     cumulusChecks();
     leewardChecks();
+    flurryChecks();
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         gateToGateChecks(m);
     whinchatChecks();
