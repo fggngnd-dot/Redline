@@ -2259,6 +2259,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                             float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
                             const float sideSign = across >= 0.0f ? 1.0f : -1.0f;
                             auto roundEnd = [&](float e) {
+                                // (The goal itself just off that end, in the gap to the next car: that's where
+                                // they're going, however tight. A tow driver going to hook a car's nose with
+                                // another car parked a metre off it turned back and stood a car's length away.)
+                                if (gAlong * e > car.halfLength - 0.2f && std::abs(gAcross) < hw)
+                                    return false;
                                 return shut(car.position + car.forward * (e * hl) + right * (sideSign * hw)) ||
                                        shut(car.position + car.forward * (e * hl));
                             };
