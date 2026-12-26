@@ -137,6 +137,13 @@ struct StreetPerson {
     std::string pack;
     bool female = false, older = false;
     char style = 'c'; // how they dress, for who lives and works where (Population.h LookStyle): c casual, o office, s sporty
+    // What they look like in words (crowd-looks.txt, tools/characters/street_looks.py), for a skip's photo or a witness:
+    // their hair, and each garment's name ("crew", "coat", "chinos"... or empty) and colour (sRGB).
+    bool described = false;
+    glm::vec3 hair{0.12f, 0.09f, 0.07f};
+    float hairLength = 0.0f; // 0 short .. 1 to the neck
+    std::string top, over, legs;
+    glm::vec3 topColour{0.8f}, overColour{0.1f}, legsColour{0.2f, 0.2f, 0.3f};
 };
 const std::vector<StreetPerson>& streetPeople();
 bool isStreetPack(const std::string& name);

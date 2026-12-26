@@ -418,6 +418,19 @@ const std::vector<PedLook>& pedLooks()
             l.look.groom = true;
             l.look.wearsJacket = s.style == 'o'; // (nothing here is drawn: lookStyle() reads it)
             l.look.shorts = s.style == 's';
+            l.style = s.style;
+            if (s.described) { // what they wear in words (a skip's photo, a witness): from their own model
+                l.look.hair = s.hair;
+                l.look.hairLength = s.hairLength;
+                l.look.shirt = s.topColour;
+                l.look.wearsJacket = !s.over.empty();
+                l.look.jacket = s.overColour;
+                l.look.pants = s.legsColour;
+                l.look.denim = s.legs == "jeans";
+                l.look.shorts = s.legs == "shorts";
+                l.look.shortSleeves = s.top == "crew" || s.top == "polo";
+                l.top = s.top, l.over = s.over, l.legs = s.legs;
+            }
         }
         return out;
     }();

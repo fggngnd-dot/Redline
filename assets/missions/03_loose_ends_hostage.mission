@@ -37,7 +37,7 @@ objective "Meet Lena Shaw at Herald Tower"
 enter any
 checkpoint meet
 reach tower in_car 14 stop
-actor lena 10 at lenaspot 180
+actor lena 15 at lenaspot 180
 say lena "You came. Most people in that sketch run."
 choice lena "Lena: \"So. Why shouldn't this run at six?\"" 15 1
   option pay "Pay for the tape ($2,000)"
@@ -66,7 +66,7 @@ objective "Take the car to Calder Auto Crusher"
 reach crushspot in getaway 9 stop
 clear_fail wrecked
 scrap getaway
-actor yard 5 at yardspot 270
+actor yard 18 at yardspot 270
 say yard "Pretty thing. Into the crusher she goes."
 set heat.bank 1
 log "Loose ends: Teo dealt with Lena Shaw and crushed the car"

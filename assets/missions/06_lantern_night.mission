@@ -37,7 +37,7 @@ fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 time 3
 cutscene "Bridgehill. Midnight."
-actor gus 17 at gusspot 180
+actor gus 8 at gusspot 180
 actor nicky 2 at nickyspot 200
 say gus "The Merchants' Association. Old ladies and their old hall. They think a vote at City Hall is going to save them."
 say gus "Nicky's got the gas. You drive, you light it, you leave. Nobody inside this time of night."

@@ -123,6 +123,9 @@ struct PedLook {
     float walkSpeed = 1.35f;
     bool female = false;
     bool older = false;
+    // A sculpted person's garments by name ("crew", "coat", "skirt"...; empty for the others, whose look says it all).
+    std::string top, over, legs;
+    char style = 0; // theirs from crowd.txt (c casual, o office, s sporty), which wins over what the look suggests
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();

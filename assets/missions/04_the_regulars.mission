@@ -36,7 +36,7 @@ marker nextdoor near store -18 12
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 cutscene "Bridgehill. The 11th Ward Regulars Club."
-actor gus 17 at gusspot 180
+actor gus 8 at gusspot 180
 say gus "Teo Marisol. Four years, never said a name. In this ward we call that character."
 say teo "And what do you call this?"
 say gus "A job interview. Walt Dabrowski, Bridgehill Hardware. Last man on his block who won't sell. Nice offer, fair offer."
@@ -59,7 +59,7 @@ say crew "Listen to her groan. Here she goes!"
 wait 3
 collapse nextdoor 30
 wait 4
-actor owner 5 at counter 180
+actor owner 36 at counter 180
 say owner "That was the Wojcik place. Fifty years. They bought it Tuesday and knocked it down Friday."
 say owner "We're closed. Unless you're another one of those suits."
 say teo "No suit. Just a message from the ward."

@@ -43,7 +43,7 @@ objective "Take the car to Calder Auto Crusher"
 reach crushspot in getaway 9 stop
 clear_fail wrecked
 scrap getaway
-actor yard 5 at yardspot 270
+actor yard 18 at yardspot 270
 say yard "Cops on your tail? Then I never saw it. Into the crusher she goes."
 say ozzie phone "Good. Now stay off the streets for a while. A dead teller doesn't go away."
 set heat.bank 3

@@ -1132,6 +1132,38 @@ const std::vector<StreetPerson>& streetPeople()
                 p.style = 'c';
             out.push_back(p);
         }
+        // What each looks like (pack | hair r g b | length | top r g b | over r g b | legs r g b; "-" for none).
+        std::string words;
+        if (readText("characters/crowd-looks.txt", words)) {
+            std::istringstream win(words);
+            while (std::getline(win, line)) {
+                if (line.empty() || line[0] == '#')
+                    continue;
+                for (char& c : line)
+                    c = c == '|' ? ' ' : c;
+                std::istringstream ls(line);
+                std::string pack;
+                StreetPerson d;
+                auto colour = [&](glm::vec3& c) { return bool(ls >> c.r >> c.g >> c.b); };
+                auto garment = [&](std::string& name, glm::vec3& c) {
+                    const bool ok = bool(ls >> name) && colour(c);
+                    if (name == "-")
+                        name.clear();
+                    return ok;
+                };
+                if (!(ls >> pack) || !colour(d.hair) || !(ls >> d.hairLength) || !garment(d.top, d.topColour) ||
+                    !garment(d.over, d.overColour) || !garment(d.legs, d.legsColour))
+                    continue;
+                for (StreetPerson& p : out)
+                    if (p.pack == pack) {
+                        p.described = true;
+                        p.hair = d.hair;
+                        p.hairLength = d.hairLength;
+                        p.top = d.top, p.over = d.over, p.legs = d.legs;
+                        p.topColour = d.topColour, p.overColour = d.overColour, p.legsColour = d.legsColour;
+                    }
+            }
+        }
         return out;
     }();
     return people;

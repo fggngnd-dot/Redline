@@ -137,10 +137,28 @@ std::string describeLook(int look)
     if (look < 0 || size_t(look) >= looks.size())
         return "";
     const CharacterLook& l = looks[size_t(look)].look;
+    const PedLook& who = looks[size_t(look)];
     std::string hair = l.hairLength < 0.15f ? "short" : l.hairLength < 0.55f ? "medium-length" : "long";
     std::string out = hair + " " + hairName(l.hair) + " hair";
     if (looks[size_t(look)].older)
         out += ", older";
+    if (!who.top.empty() || !who.legs.empty()) { // a sculpted person: their own garments by name
+        auto noun = [](const std::string& g) -> std::string {
+            if (g == "crew") return "T-shirt";
+            if (g == "polo") return "polo shirt";
+            if (g == "plaidg" || g == "plaidb" || g == "flannel") return "plaid shirt";
+            if (g == "chinos") return "chinos";
+            return g; // coat, cardigan, hoodie, sweater, shirt, blouse, jeans, shorts, skirt
+        };
+        const bool pair = who.legs == "jeans" || who.legs == "chinos" || who.legs == "shorts";
+        if (!who.over.empty())
+            out += ", a " + colourName(l.jacket) + " " + noun(who.over) + " over a " + colourName(l.shirt) + " " + noun(who.top);
+        else if (!who.top.empty())
+            out += ", a " + colourName(l.shirt) + " " + noun(who.top);
+        if (!who.legs.empty())
+            out += std::string(", ") + (pair ? "" : "a ") + colourName(l.pants) + " " + noun(who.legs);
+        return out;
+    }
     if (l.wearsJacket)
         out += ", a " + colourName(l.jacket) + " jacket over a " + colourName(l.shirt) + " top";
     else

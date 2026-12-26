@@ -26,10 +26,15 @@
 #include "story/Missions.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
+#include "HumanDetail.h"
+#include "Pedestrians.h"
 
 #include <redline/Textures.h>
 
 #include <cmath>
+#include <cctype>
+#include <map>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -206,6 +211,61 @@ pass
         while (std::getline(io, line))
             t.loadLine(line);
         check(t.get("standing.combine") == -20 && t.history().size() == 1, "flags and the run log save and load");
+    }
+
+    // --- Who plays whom: a part with a fixed face gets one of the right sex. The street people (crowd.txt) took over the
+    // everyday looks with their own sex and age, so a number that once meant a man can mean a woman now.
+    {
+        std::printf("Casting\n");
+        std::map<int, bool> sculptedFemale;
+        for (const StreetPerson& p : streetPeople())
+            sculptedFemale[p.look] = p.female;
+        int fixed = 0, wrong = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(missionDir)) {
+            if (entry.path().extension() != ".mission")
+                continue;
+            std::ifstream in(entry.path());
+            std::map<std::string, int> voice;
+            std::vector<std::pair<std::string, int>> actors;
+            std::string line;
+            while (std::getline(in, line)) {
+                std::istringstream ls(line);
+                std::string op, who;
+                if (!(ls >> op >> who))
+                    continue;
+                if (op == "cast") {
+                    std::string w;
+                    while (ls >> w)
+                        if (w == "voice" && (ls >> w) && std::isdigit(static_cast<unsigned char>(w[0])))
+                            voice[who] = std::stoi(w);
+                } else if (op == "actor") {
+                    int look = -1;
+                    if (ls >> look && look >= 0)
+                        actors.emplace_back(who, look);
+                }
+            }
+            for (const auto& [who, look] : actors) {
+                const auto v = voice.find(who);
+                // (a child's part is voiced by a woman; there are no children to play them yet, so a young man stands in)
+                if (v == voice.end() || look >= kCivilianLooks || who == "kid")
+                    continue;
+                ++fixed;
+                const bool woman = v->second == 2 || v->second == 3 || v->second == 6;
+                const auto s = sculptedFemale.find(look);
+                const bool female = s != sculptedFemale.end() ? s->second : pedLooks()[size_t(look)].female;
+                if (female != woman) {
+                    ++wrong;
+                    std::printf("      %s: %s (look %d) has a %s voice\n", entry.path().filename().string().c_str(), who.c_str(), look,
+                                woman ? "woman's" : "man's");
+                }
+            }
+        }
+        check(fixed > 10 && wrong == 0, "every part with a fixed face is played by someone of the voice's sex", double(wrong));
+        int described = 0;
+        for (const StreetPerson& p : streetPeople())
+            described += p.described ? 1 : 0;
+        check(described == int(streetPeople().size()), "every street person is described in words (crowd-looks.txt)",
+              double(int(streetPeople().size()) - described));
     }
 
     // --- The mission files ---

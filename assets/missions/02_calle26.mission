@@ -40,7 +40,7 @@ marker shopdoor near shop 0 5
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
 cutscene "La Villita. Pop's taco truck."
-actor pop 5 at popspot 180
+actor pop 34 at popspot 180
 actor chuy 2 at chuyspot 200
 say pop "Teodoro! Four years, and you come to my truck before you come home?"
 say teo "I'm here now, Pop."

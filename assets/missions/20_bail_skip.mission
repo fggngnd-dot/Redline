@@ -49,7 +49,7 @@ marker hangpal2 near hangout -3 7
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
-actor augie 17 at augiespot 270
+actor augie 26 at augiespot 270
 if skip.file == 0
   # No file: roll one here.
   roll where 3
