@@ -538,12 +538,14 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     const AirPackInfo* i = info(a);
     if (!i)
         return design(a).captainSeat;
-    for (const char* best : {"seat_lounge", "seat_first", "seat_cabin_front", "seat_window"})
+    for (const char* best : {"seat_first", "seat_cabin_front", "seat_window", "seat_lounge"}) // (the Solstice's lounge point is mid-air by the DJ desk)
         if (i->point(best))
             return best;
-    for (const auto& [name, p] : i->points)
-        if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat)
-            return name;
+    for (int pass = 0; pass < 2; ++pass) // (a seat facing forward first, then any)
+        for (const auto& [name, p] : i->points)
+            if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat &&
+                (pass == 1 || seatYaw(name) == 0.0f))
+                return name;
     if (i->point(design(a).firstOfficerSeat)) // (a gondola with one seat beside the pilot's)
         return design(a).firstOfficerSeat;
     return design(a).captainSeat;
@@ -567,12 +569,31 @@ glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) co
     return a.toWorld(p ? *p : glm::vec3(0.0f));
 }
 
+float AircraftSystem::seatYaw(const std::string& seat) const
+{
+    const auto has = [&](const char* w) { return seat.find(w) != std::string::npos; };
+    constexpr float kPi = 3.14159265f;
+    if (has("facing_back") || has("_aft") || has("club"))
+        return kPi;
+    if (has("side_left")) // (on the left wall, +x: facing across to the right)
+        return -0.5f * kPi;
+    if (has("side_right"))
+        return 0.5f * kPi;
+    return 0.0f;
+}
+
+glm::quat AircraftSystem::seatRotation(const Aircraft& a, const std::string& seat) const
+{
+    return a.rotation * glm::angleAxis(seatYaw(seat), glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
 glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) const
 {
     const AirPackInfo* i = info(a);
     const glm::vec3* p = i ? i->point(seat) : nullptr;
-    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them.
-    return a.toWorld((p ? *p : glm::vec3(0.0f)) + glm::vec3(0.0f, -0.68f, -0.08f));
+    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces).
+    const glm::vec3 back = glm::angleAxis(seatYaw(seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
+    return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
 // Each aircraft's own collision group: its hull (0), cabin (1), door blocker (2), stairs (3) and whoever rides in
