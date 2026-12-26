@@ -1,6 +1,7 @@
 #include "aircraft/Pilot.h"
 
 #include "aircraft/Aircraft.h"
+#include "aircraft/Rotorcraft.h"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -96,6 +97,8 @@ const char* pilotPhaseName(PilotPhase p)
     case PilotPhase::Rollout: return "rollout";
     case PilotPhase::TaxiIn: return "taxiing in";
     case PilotPhase::Parked: return "parked";
+    case PilotPhase::Pushback: return "pushing back";
+    case PilotPhase::TaxiOut: return "taxiing out";
     }
     return "?";
 }
@@ -133,6 +136,13 @@ const Waypoint* Pilot::nextWaypoint() const
     return &m_plan.route[size_t(m_leg)];
 }
 
+bool Pilot::takeArrived()
+{
+    const bool r = m_arrived;
+    m_arrived = false;
+    return r;
+}
+
 int Pilot::takeReached()
 {
     const int r = m_reached;
@@ -167,7 +177,8 @@ void Pilot::fly(const Aircraft& a, const FlightPlan& plan)
 {
     m_plan = plan;
     m_landWanted = false;
-    m_taxiPoint = 0;
+    m_taxiPoint = m_pushPoint = m_outPoint = 0;
+    m_arrived = false;
     m_phase = PilotPhase::Off;
     resume(a);
 }
@@ -179,11 +190,28 @@ void Pilot::resume(const Aircraft& a)
     m_iasAverage = a.state.airspeed;
     m_gust = 0.0f;
     m_bankCmd = bankOf(a);
+    const FlightSpec* own = aircraftCatalogue()[size_t(a.model)].flight;
+    if (own && (own->rotor.present || own->envelope.present)) {
+        // A helicopter takes off from wherever it stands and lands on its arrival spot.
+        m_accelIntegral = glm::vec2(0.0f);
+        m_collectiveIntegral = 0.0f;
+        m_pitchIntegral = 0.0f;
+        if (a.state.onGround || a.moored)
+            setPhase(!m_landWanted && !m_plan.route.empty() ? PilotPhase::LineUp : PilotPhase::Parked);
+        else if ((m_landWanted || m_plan.route.empty()) && m_plan.hasArrival)
+            setPhase(PilotPhase::Approach);
+        else
+            setPhase(PilotPhase::Route), joinRoute(a);
+        return;
+    }
     if (a.state.onGround) {
         if (a.speed() > kTaxiSpeed * 1.5f) {
             setPhase(PilotPhase::Rollout);
         } else if (m_plan.hasDeparture && !m_landWanted) {
-            setPhase(PilotPhase::LineUp);
+            // (From a gate: pushed back, then taxied out, unless it's already done those.)
+            setPhase(m_pushPoint < int(m_plan.pushback.size()) ? PilotPhase::Pushback
+                     : m_outPoint < int(m_plan.taxiOut.size()) ? PilotPhase::TaxiOut
+                                                               : PilotPhase::LineUp);
         } else {
             setPhase(PilotPhase::Parked);
         }
@@ -282,6 +310,14 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     const float heading = headingOf(a);
     const int flapsNow = detentFor(spec, a.state.flapDegrees);
     const float minSpeed = 1.3f * stallSpeed(spec, flapsNow, a.position.y);
+    if (spec.rotor.present) {
+        stepRotor(a, spec, ground, groundY, agl, dt, in);
+        return;
+    }
+    if (spec.envelope.present) {
+        stepAirship(a, spec, ground, groundY, agl, dt, in);
+        return;
+    }
 
     // Flying toward a heading, a height and a speed: the airborne loops together.
     // Gusts: how far the airspeed drops below its own half-minute average; half of that is flown on top of
@@ -313,7 +349,10 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             pitch = std::clamp(pitch, -0.05f, 0.12f);
         pitchTo(a, pitch, 6.0f, in);
         speedTo(a, std::max(wantSpeed, minSpeed + gustAdd), dt, in);
-        in.yaw = std::clamp(-2.0f * a.state.beta, -0.3f, 0.3f);
+        // The ball in the middle: the rudder turns the nose into the sideslip (+ beta, the air from the right:
+        // right rudder), and a yaw damper against the yaw rate keeps the dutch roll out of it.
+        const float yawRate = -(glm::inverse(a.rotation) * a.angularVelocity).y; // + nose right
+        in.yaw = std::clamp(2.0f * a.state.beta - 1.5f * yawRate, -0.3f, 0.3f);
     };
     // Clear of the ground ahead along the way it's going.
     auto safeHeight = [&](float wantAlt) {
@@ -372,8 +411,11 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         in.throttleFull = true;
         const float vr = 1.21f * stallSpeed(spec, flapsNow, a.position.y);
         if (a.state.airspeed > vr) {
-            // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying.
-            pitchTo(a, a.state.onGround ? 0.14f : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+            // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying. (A taildragger
+            // flies itself off from tail-up at 6.)
+            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+        } else if (spec.tailwheel && a.state.airspeed > 0.45f * vr) {
+            pitchTo(a, 0.03f, 10.0f, in); // stick forward: the tail up, the nose down to see over it
         }
         bankTo(a, 0.0f, dt, in);
         if (a.state.onGround)
@@ -451,12 +493,15 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const float aimY = rw.start.y + m_gearHeight;     // the origin's height at touchdown
         // Join the extended centreline 20 km out: fly to that point first unless already lined up on it.
         // (Once on final it stays there, down to the flare, unless it goes around.)
+        // (A slow light aircraft flies a smaller pattern: every distance here by the square of its approach
+        // speed over a jet's; the airliners and jets keep the whole of it.)
+        const float k = std::clamp(std::pow(approachSpeed(spec) / 60.0f, 2.0f), 0.2f, 1.0f);
         if (!m_onFinal)
-            m_onFinal = out > 6000.0f && out < 30000.0f && (std::abs(right) < 6000.0f || std::abs(right) < out * 0.35f) &&
+            m_onFinal = out > 6000.0f * k && out < 30000.0f * k && (std::abs(right) < 6000.0f * k || std::abs(right) < out * 0.35f) &&
                         std::abs(wrap(rwHeading - heading)) < 1.9f;
         const bool onFinal = m_onFinal;
         const float glideY = aimY + std::max(out, 0.0f) * kGlide;
-        const float holdY = std::max(aimY + 900.0f, safeHeight(aimY + 900.0f));
+        const float holdY = std::max(aimY + 900.0f * k, safeHeight(aimY + 900.0f * k));
         if (out <= -1000.0f && along < 6000.0f) {
             m_onFinal = false;
             // Past the aim point still flying (a go-around): take-off thrust, climb away straight ahead, and
@@ -473,27 +518,30 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             return;
         }
         if (!onFinal) {
-            const glm::vec2 ip = aim - d * 20000.0f;
-            flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, 105.0f), 8.0f);
+            const glm::vec2 ip = aim - d * (20000.0f * k);
+            flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, std::min(105.0f, spec.cruiseSpeed)), 8.0f);
             return;
         }
         // The localiser: a heading pursuing the centreline 2.5 km ahead; the glide path, 3 deg.
-        const float wantHeading = rwHeading - std::atan2(right, 2500.0f);
+        const float wantHeading = rwHeading - std::atan2(right, std::max(450.0f, 2500.0f * k));
         // Flaps and gear out on the way in, the speed coming back with them.
         int wantFlaps = 0;
-        if (out < 30000.0f) wantFlaps = detentNear(spec, 5);
-        if (out < 22000.0f) wantFlaps = detentNear(spec, 10);
-        if (out < 17000.0f) wantFlaps = detentNear(spec, 20);
-        if (out < 12000.0f) wantFlaps = int(spec.detents.size()) - 1;
+        if (out < 30000.0f * k) wantFlaps = detentNear(spec, 5);
+        if (out < 22000.0f * k) wantFlaps = detentNear(spec, 10);
+        if (out < 17000.0f * k) wantFlaps = detentNear(spec, 20);
+        if (out < 12000.0f * k) wantFlaps = int(spec.detents.size()) - 1;
         // Out with each only below its placard (or the flaps blow back up).
         if (wantFlaps > a.state.flapLever && a.state.airspeed < spec.detents[size_t(a.state.flapLever + 1)].maxSpeed - 6.0f)
             flapsTo(a, a.state.flapLever + 1, in);
-        if (out < 16000.0f && !a.state.gearLeverDown && m_pressWait <= 0.0f && a.state.airspeed < spec.gearMaxSpeed - 8.0f) {
+        if (out < 16000.0f * k && !a.state.gearLeverDown && m_pressWait <= 0.0f && a.state.airspeed < spec.gearMaxSpeed - 8.0f) {
             in.gear = true;
             m_pressWait = 0.5f;
         }
         const float vapp = approachSpeed(spec);
-        const float wantSpeed = std::max(vapp + std::clamp((out - 5000.0f) * 0.004f, 0.0f, 40.0f), minSpeed);
+        // (A light aircraft at idle hardly slows on a 3 deg slope: it is down to its approach speed by the time it
+        // meets the glide path.)
+        const float slowFrom = k < 1.0f ? (holdY - aimY) / kGlide + 1500.0f * k : 5000.0f * k;
+        const float wantSpeed = std::max(vapp + std::clamp((out - slowFrom) * 0.004f, 0.0f, 40.0f * k), minSpeed);
         // Above the glide path still (or below it): down to it; level till it's met from below.
         const float wantY = std::min(glideY, holdY);
         const float feed = a.position.y > glideY - 30.0f ? -a.state.airspeed * kGlide : 0.0f;
@@ -533,32 +581,93 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const Runway& rw = m_plan.hasArrival ? m_plan.arrival : m_plan.departure;
         in.throttleIdle = true;
         bankTo(a, 0.0f, dt, in);
-        // The nose down gently, then held there.
-        pitchTo(a, 0.0f, m_phaseTime < 3.0f ? 1.5f : 4.0f, in);
+        // The nose down gently, then held there. (A taildragger: the stick held back, the tail wheel kept down.)
+        if (spec.tailwheel) { // tail up while it's fast (or it flies again), then the stick back
+            if (a.state.airspeed > 0.85f * stallSpeed(spec, 0, a.position.y))
+                pitchTo(a, 0.03f, 4.0f, in);
+            else
+                in.pitch = 1.0f;
+        } else
+            pitchTo(a, 0.0f, m_phaseTime < 3.0f ? 1.5f : 4.0f, in);
         steerOnGround(a, rw, in);
         const float v = a.speed();
-        in.reverse = v > 32.0f && m_phaseTime > 1.0f;
-        // Autobrake (medium): firm, then gentle at taxi speed.
+        in.reverse = v > 32.0f && m_phaseTime > 1.0f && spec.reverseShare > 0.0f; // (a piston single has none)
+        // Autobrake (medium): firm, then gentle at taxi speed. (A taildragger's brakes gently, or it noses over.)
         in.brakes = m_phaseTime > 1.5f ? (v > 20.0f ? 0.35f : 0.55f) : 0.0f;
+        if (spec.tailwheel)
+            in.brakes *= 0.5f;
         if (v < kTaxiSpeed + 1.0f && a.state.reverse < 0.05f)
             setPhase(m_plan.taxiIn.empty() ? PilotPhase::Parked : PilotPhase::TaxiIn);
+        return;
+    }
+
+    case PilotPhase::Pushback: {
+        in.throttleIdle = true;
+        if (a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        if (m_pushPoint >= int(m_plan.pushback.size())) {
+            // The tug's off: brakes on, then away on its own engines.
+            in.brakes = 1.0f;
+            if (a.speed() < 0.3f)
+                setPhase(m_outPoint < int(m_plan.taxiOut.size()) ? PilotPhase::TaxiOut : PilotPhase::LineUp);
+            return;
+        }
+        // Tail first: the nose points away from where it's going, and the tug turns the nose wheel the other
+        // way to swing the tail round.
+        const glm::vec2 to = m_plan.pushback[size_t(m_pushPoint)] - here;
+        const float err = wrap(headingOf(-to) - heading);
+        in.tiller = std::clamp(-2.5f * err, -1.0f, 1.0f);
+        const bool last = m_pushPoint + 1 == int(m_plan.pushback.size());
+        // (A tug pushes at a walking pace, slowing onto the last point.)
+        in.tug = last ? std::clamp(glm::length(to) * 0.2f, 0.3f, 1.5f) : 1.5f;
+        in.brakes = 0.0f;
+        if (glm::length(to) < (last ? 1.0f : 5.0f))
+            ++m_pushPoint;
+        return;
+    }
+
+    case PilotPhase::TaxiOut: {
+        if (m_outPoint >= int(m_plan.taxiOut.size())) {
+            setPhase(PilotPhase::LineUp);
+            return;
+        }
+        if (a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        const glm::vec2 to = m_plan.taxiOut[size_t(m_outPoint)] - here;
+        const float err = wrap(headingOf(to) - heading);
+        in.tiller = std::clamp(2.5f * err, -1.0f, 1.0f);
+        const float want = kTaxiSpeed * (1.0f - 0.6f * smooth(0.3f, 1.2f, std::abs(err)));
+        in.throttle = a.speed() < want ? (a.state.throttleLever < 0.25f ? 1.0f : 0.0f) : -1.0f;
+        in.brakes = a.speed() > want + 1.5f ? 0.5f : 0.0f;
+        if (glm::length(to) < 25.0f)
+            ++m_outPoint;
         return;
     }
 
     case PilotPhase::TaxiIn: {
         if (m_taxiPoint >= int(m_plan.taxiIn.size())) {
             setPhase(PilotPhase::Parked);
+            m_arrived = !m_plan.arrivalStand.empty();
             return;
         }
         const glm::vec2 to = m_plan.taxiIn[size_t(m_taxiPoint)] - here;
         const float err = wrap(headingOf(to) - heading);
         in.tiller = std::clamp(2.5f * err, -1.0f, 1.0f);
         const bool last = m_taxiPoint + 1 == int(m_plan.taxiIn.size());
+        // (Onto the last point, the stand's stop mark, it creeps in and stops on it.)
         const float want = std::min(kTaxiSpeed * (1.0f - 0.6f * smooth(0.3f, 1.2f, std::abs(err))),
-                                    last ? std::max(1.5f, glm::length(to) * 0.15f) : kTaxiSpeed);
+                                    last ? std::clamp(glm::length(to) * 0.2f, 0.5f, kTaxiSpeed) : kTaxiSpeed);
         in.throttle = a.speed() < want ? (a.state.throttleLever < 0.22f ? 1.0f : 0.0f) : -1.0f;
-        in.brakes = a.speed() > want + 1.5f ? 0.5f : 0.0f;
-        if (glm::length(to) < (last ? 6.0f : 25.0f))
+        in.brakes = a.speed() > want + (last ? 0.4f : 1.5f) ? 0.5f : 0.0f;
+        if (last && glm::length(to) < 8.0f)
+            in.tiller = 0.0f; // (lined up by then: straight on to the mark)
+        // (Past the mark: as good as on it.)
+        const bool past = last && glm::dot(to, glm::vec2(nose(a).x, nose(a).z)) < 0.0f && glm::length(to) < 3.0f;
+        if (glm::length(to) < (last ? 0.5f : 25.0f) || past)
             ++m_taxiPoint;
         return;
     }
@@ -569,6 +678,348 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         if (a.speed() > 0.5f && m_plan.hasArrival)
             steerOnGround(a, m_plan.arrival, in);
         if (a.speed() < 0.3f && !a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        return;
+    }
+    }
+}
+
+} // namespace sandbox::aircraft
+
+namespace sandbox::aircraft {
+
+void Pilot::stepRotor(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground,
+                      float groundY, float agl, float dt, FlightInput& in)
+{
+    constexpr float g = 9.81f;
+    const glm::vec2 here = xz(a.position);
+    const glm::vec2 vh = xz(a.velocity);
+    const float heading = headingOf(a);
+    const glm::vec3 w = glm::inverse(a.rotation) * a.angularVelocity; // aircraft frame
+    const float q = -w.x, p = w.z, r = -w.y;                          // pitch up, roll right, yaw right rates
+    const glm::vec2 fwd(nose(a).x, nose(a).z);
+    const glm::vec2 d = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec2(0.0f, 1.0f);
+    const glm::vec2 rt = rightOf(d);
+    const float maxBank = gentle ? 0.12f : 0.42f; // 25 deg in turns (7 with someone up and about)
+    // The inner loops: the cyclic holds an attitude, the pedals a heading, the collective a climb rate.
+    // (The integrals hold the cyclic the disc's flapping back needs at speed.)
+    auto attitude = [&](float pitch, float bank) {
+        const float pe = pitch - pitchOf(a), be = bank - bankOf(a);
+        if (!a.state.onGround) {
+            m_vsIntegral = std::clamp(m_vsIntegral + 1.5f * pe * dt, -0.7f, 0.7f);
+            m_rollIntegral = std::clamp(m_rollIntegral + 1.0f * be * dt, -0.4f, 0.4f);
+        }
+        in.pitch = std::clamp(4.0f * pe - 1.2f * q + m_vsIntegral, -1.0f, 1.0f);
+        in.roll = std::clamp(3.0f * be - 0.6f * p + m_rollIntegral, -1.0f, 1.0f);
+    };
+    auto headTo = [&](float want) { in.yaw = std::clamp(2.0f * wrap(want - heading) - 1.5f * r, -1.0f, 1.0f); };
+    auto climbAt = [&](float vs) {
+        const float tilt = std::max(0.5f, std::cos(pitchOf(a)) * std::cos(bankOf(a)));
+        const float err = vs - a.velocity.y;
+        m_collectiveIntegral = std::clamp(m_collectiveIntegral + 0.04f * err * dt, -0.3f, 0.3f);
+        const float want = hoverCollective(spec, a.position.y) / tilt + 0.07f * err + m_collectiveIntegral;
+        in.throttle = std::clamp((std::clamp(want, 0.0f, 1.0f) - a.state.collective) * 8.0f, -1.0f, 1.0f);
+    };
+    // The outer loop: a velocity over the ground (world x/z) by tilting the disc that way (and the drag at speed
+    // taken out ahead of time).
+    auto moveAt = [&](glm::vec2 want, float hold) {
+        const glm::vec2 err = want - vh;
+        m_accelIntegral += err * (0.04f * dt);
+        const float il = glm::length(m_accelIntegral);
+        if (il > 1.5f)
+            m_accelIntegral *= 1.5f / il;
+        glm::vec2 acc = 0.45f * err + m_accelIntegral;
+        // (Less with the collective near the top: the rotor can't climb and speed up hard at once.)
+        const float most = 0.6f + 2.4f * (1.0f - smooth(0.8f, 1.0f, a.state.collective));
+        const float al = glm::length(acc);
+        if (al > most)
+            acc *= most / al;
+        const float rho = airDensity(a.position.y);
+        acc += vh * (0.5f * rho * glm::length(vh) * spec.rotor.flatPlate / spec.mass);
+        const float af = glm::dot(acc, d), ar = glm::dot(acc, rt);
+        attitude(std::clamp(-std::atan(af / g), -0.3f, gentle ? 0.08f : 0.2f), std::clamp(std::atan(ar / g), -maxBank, maxBank));
+        (void)hold;
+    };
+    // The route's height: its own, but always well clear of the ground ahead.
+    auto clearHeight = [&](float want) {
+        float top = groundY;
+        const glm::vec2 v = glm::length(vh) > 1.0f ? glm::normalize(vh) : d;
+        if (ground)
+            for (int i = 1; i <= 6; ++i) {
+                const glm::vec2 at = here + v * (250.0f * float(i));
+                top = std::max(top, ground(at.x, at.y));
+            }
+        return std::max(want, top + 150.0f);
+    };
+    auto cruiseTo = [&](const glm::vec2& at, float alt, float speed) {
+        const glm::vec2 to = at - here;
+        const float dist = glm::length(to);
+        const glm::vec2 dir = dist > 1.0f ? to / dist : d;
+        moveAt(dir * std::min(speed, std::sqrt(2.0f * 1.2f * dist) + 2.0f), 0.0f);
+        if (glm::length(vh) > 12.0f)
+            headTo(headingOf(vh)); // nose along the way it goes (pedals keep it in trim)
+        else
+            headTo(headingOf(dir));
+        climbAt(std::clamp(0.08f * (alt - a.position.y), gentle ? -2.5f : -6.0f, gentle ? 2.5f : 7.0f));
+    };
+    // The thrust levers are the engines' condition (Aircraft.cpp runs them while it's crewed).
+    const float cruise = std::max(spec.cruiseSpeed, 20.0f);
+    switch (m_phase) {
+    case PilotPhase::Off:
+        return;
+    case PilotPhase::LineUp: {
+        // On the ground with the brakes on, collective down, while the rotor comes up to speed.
+        in.throttleIdle = true;
+        in.brakes = 1.0f;
+        if (a.state.parkingBrake && a.state.rotorSpeed > 0.9f && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        if (a.state.rotorSpeed > 0.98f && !a.state.parkingBrake)
+            setPhase(PilotPhase::TakeoffRoll);
+        return;
+    }
+    case PilotPhase::TakeoffRoll: {
+        // Straight up into a hover a few metres off, then away.
+        moveAt(glm::vec2(0.0f), 0.0f);
+        headTo(heading);
+        if (a.state.onGround)
+            attitude(pitchOf(a), 0.0f);
+        climbAt(agl < 10.0f ? 2.0f : 0.0f);
+        if (agl > 9.0f && glm::length(vh) < 2.0f && m_phaseTime > 4.0f)
+            setPhase(PilotPhase::Climb);
+        return;
+    }
+    case PilotPhase::Climb:
+    case PilotPhase::Route: {
+        if (a.state.gearLeverDown && agl > 30.0f && m_pressWait <= 0.0f) {
+            in.gear = true;
+            m_pressWait = 0.5f;
+        }
+        if (m_plan.route.empty()) {
+            if (m_plan.hasArrival)
+                setPhase(PilotPhase::Approach);
+            else
+                cruiseTo(here + d * 1000.0f, clearHeight(a.position.y), cruise);
+            return;
+        }
+        m_leg = std::clamp(m_leg, 0, int(m_plan.route.size()) - 1);
+        const Waypoint& wp = m_plan.route[size_t(m_leg)];
+        // (Gathering speed off the hover, not all at once.)
+        const float speed = m_phase == PilotPhase::Climb ? std::min(wp.speed, 8.0f + 1.2f * m_phaseTime) : wp.speed;
+        cruiseTo(wp.at + (wp.at - here) * 10.0f, clearHeight(wp.altitude), std::min(speed, cruise * 1.1f));
+        if (m_phase == PilotPhase::Climb && m_phaseTime > 40.0f)
+            setPhase(PilotPhase::Route);
+        if (glm::length(wp.at - here) < 400.0f) {
+            m_reached = m_leg;
+            ++m_leg;
+            if (m_leg >= int(m_plan.route.size())) {
+                m_leg = 0;
+                if (m_plan.hasArrival && (!m_plan.repeat || m_landWanted))
+                    setPhase(PilotPhase::Approach);
+            }
+        }
+        return;
+    }
+    case PilotPhase::Approach: {
+        // Slowing down a steady path toward the spot, the height coming off with the distance; to a hover just
+        // over it.
+        const glm::vec2 pad = xz(m_plan.arrival.start);
+        const float padY = ground ? ground(pad.x, pad.y) : groundY;
+        const glm::vec2 to = pad - here;
+        const float dist = glm::length(to);
+        const glm::vec2 dir = dist > 1.0f ? to / dist : d;
+        const float speed = std::min({cruise, std::sqrt(2.0f * 0.9f * dist), 0.35f * dist});
+        moveAt(dir * speed, 0.0f);
+        const float wantHeading = dist > 80.0f ? headingOf(dir) : headingOf(m_plan.arrival.dir());
+        headTo(wantHeading);
+        const float hoverAt = padY + m_gearHeight + 8.0f;
+        const float wantY = std::max(hoverAt + std::min(dist * 0.12f, 400.0f), dist > 500.0f ? clearHeight(hoverAt) : hoverAt);
+        climbAt(std::clamp(0.1f * (wantY - a.position.y), -5.0f, 4.0f));
+        if (!a.state.gearLeverDown && dist < 1500.0f && m_pressWait <= 0.0f) {
+            in.gear = true;
+            m_pressWait = 0.5f;
+        }
+        if (dist < 2.5f && glm::length(vh) < 1.0f && std::abs(a.position.y - hoverAt) < 3.0f)
+            setPhase(PilotPhase::Flare);
+        return;
+    }
+    case PilotPhase::Flare: {
+        // Settling straight down onto the spot.
+        const glm::vec2 pad = xz(m_plan.arrival.start);
+        glm::vec2 want = (pad - here) * 0.4f;
+        if (glm::length(want) > 1.5f)
+            want *= 1.5f / glm::length(want);
+        moveAt(want, 0.0f);
+        headTo(headingOf(m_plan.arrival.dir()));
+        climbAt(-std::clamp(0.25f * agl, 0.5f, 1.5f));
+        if (a.state.onGround)
+            setPhase(PilotPhase::Rollout);
+        return;
+    }
+    case PilotPhase::Rollout:
+    default: {
+        // Down: collective right down, brakes on, the rotor left to run down once it's parked.
+        in.throttleIdle = true;
+        in.brakes = 1.0f;
+        attitude(pitchOf(a), 0.0f);
+        if (m_phase == PilotPhase::Rollout && m_phaseTime > 3.0f)
+            setPhase(PilotPhase::Parked);
+        if (m_phase == PilotPhase::Parked && !a.state.parkingBrake && m_pressWait <= 0.0f && a.speed() < 0.3f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        return;
+    }
+    }
+}
+
+void Pilot::stepAirship(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground,
+                        float groundY, float agl, float dt, FlightInput& in)
+{
+    const glm::vec2 here = xz(a.position);
+    const glm::vec2 vh = xz(a.velocity);
+    const float heading = headingOf(a);
+    const glm::vec3 w = glm::inverse(a.rotation) * a.angularVelocity;
+    const float q = -w.x, r = -w.y; // pitch up, yaw right rates
+    const glm::vec2 fwd(nose(a).x, nose(a).z);
+    const glm::vec2 d = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec2(0.0f, 1.0f);
+    const float along = glm::dot(vh, d); // speed over the ground, ahead
+    // The inner loops: the rudders a heading, the elevator wheel a pitch (the gas holds it level; the elevators
+    // only work with air over them), the throttles a speed.
+    auto headTo = [&](float want) { in.yaw = std::clamp(2.5f * wrap(want - heading) - 10.0f * r, -1.0f, 1.0f); };
+    auto pitchHold = [&](float want) {
+        const float e = want - pitchOf(a);
+        if (!a.state.onGround)
+            m_pitchIntegral = std::clamp(m_pitchIntegral + 0.3f * e * dt, -0.6f, 0.6f);
+        in.pitch = std::clamp(4.0f * e - 8.0f * q + m_pitchIntegral, -1.0f, 1.0f);
+    };
+    auto speedHold = [&](float want) {
+        const float e = want - a.state.airspeed;
+        m_leverTrim = std::clamp(m_leverTrim + 0.015f * e * dt, 0.0f, 1.0f);
+        const float lever = std::clamp(m_leverTrim + 0.25f * e, 0.0f, 1.0f);
+        in.throttle = std::clamp((lever - a.state.throttleLever) * 6.0f, -1.0f, 1.0f);
+        // Too fast with the throttles closed: the propellers into reverse pitch (as blimp pilots slow down).
+        if (e < -1.0f && a.state.throttleLever < 0.05f)
+            in.reverse = true;
+    };
+    // A height by the nose: up or down with the hull's lift and the propellers' pull (gentler with someone up
+    // and about in the gondola).
+    const float most = gentle ? 0.12f : 0.3f;
+    auto heightHold = [&](float want) {
+        const float e = want - a.position.y;
+        pitchHold(std::clamp(0.012f * e - 0.06f * a.velocity.y, -most * 0.7f, most));
+    };
+    auto clearHeight = [&](float want) {
+        float top = groundY;
+        const glm::vec2 v = glm::length(vh) > 1.0f ? glm::normalize(vh) : d;
+        if (ground)
+            for (int i = 1; i <= 6; ++i) {
+                const glm::vec2 at = here + v * (150.0f * float(i));
+                top = std::max(top, ground(at.x, at.y));
+            }
+        return std::max(want, top + 120.0f);
+    };
+    const float cruise = std::max(spec.cruiseSpeed, 5.0f);
+    switch (m_phase) {
+    case PilotPhase::Off:
+        return;
+    case PilotPhase::LineUp: {
+        // Cast off (the mast lets go as the crew takes over), the engines warming at a fast idle, brake off.
+        in.throttle = a.state.throttleLever < 0.3f ? 1.0f : 0.0f;
+        headTo(heading);
+        if (a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        if (m_phaseTime > 4.0f && !a.state.parkingBrake)
+            setPhase(PilotPhase::TakeoffRoll);
+        return;
+    }
+    case PilotPhase::TakeoffRoll: {
+        // Full power, the elevator wheel back: it walks off its wheel and climbs away nose-up.
+        in.throttleFull = true;
+        headTo(heading);
+        pitchHold(gentle ? 0.12f : 0.22f);
+        if (agl > 40.0f)
+            setPhase(PilotPhase::Climb);
+        return;
+    }
+    case PilotPhase::Climb:
+    case PilotPhase::Route: {
+        if (m_plan.route.empty()) {
+            if (m_plan.hasArrival)
+                setPhase(PilotPhase::Approach);
+            else
+                headTo(heading), heightHold(clearHeight(a.position.y)), speedHold(cruise);
+            return;
+        }
+        m_leg = std::clamp(m_leg, 0, int(m_plan.route.size()) - 1);
+        const Waypoint& wp = m_plan.route[size_t(m_leg)];
+        headTo(headingOf(wp.at - here));
+        heightHold(clearHeight(wp.altitude));
+        speedHold(std::min(wp.speed, cruise * 1.3f));
+        if (m_phase == PilotPhase::Climb && m_phaseTime > 30.0f)
+            setPhase(PilotPhase::Route);
+        if (glm::length(wp.at - here) < 250.0f) {
+            m_reached = m_leg;
+            ++m_leg;
+            if (m_leg >= int(m_plan.route.size())) {
+                m_leg = 0;
+                if (m_plan.hasArrival && (!m_plan.repeat || m_landWanted))
+                    setPhase(PilotPhase::Approach);
+            }
+        }
+        return;
+    }
+    case PilotPhase::Approach:
+    case PilotPhase::Flare: {
+        // A long, slow, shallow approach straight at the spot, the speed coming off with the distance; the last
+        // stretch low and slow, nose a little up, onto the wheel.
+        const glm::vec2 pad = xz(m_plan.arrival.start);
+        const float padY = ground ? ground(pad.x, pad.y) : groundY;
+        const glm::vec2 to = pad - here;
+        const float dist = glm::length(to);
+        headTo(dist > 15.0f ? headingOf(to) : heading);
+        const float speed = std::clamp(2.5f + 0.012f * dist, 2.5f, cruise);
+        speedHold(speed);
+        const float wheelY = padY + m_gearHeight;
+        if (m_phase == PilotPhase::Approach) {
+            const float wantY = std::max(wheelY + 6.0f + dist * 0.07f, dist > 600.0f ? clearHeight(wheelY) : wheelY);
+            const float e = std::min(wantY, a.position.y + 40.0f) - a.position.y;
+            pitchHold(std::clamp(0.012f * e - 0.06f * a.velocity.y, -0.1f, most));
+            if (dist < 90.0f)
+                setPhase(PilotPhase::Flare);
+        } else {
+            // (Down the last few metres at a walking pace, the nose up for what lift there is.)
+            pitchHold(agl > 3.0f ? 0.04f : 0.08f);
+            if (dist < 10.0f && along > 1.0f) {
+                in.throttle = -1.0f;
+                in.reverse = a.state.throttleLever < 0.05f;
+            }
+        }
+        if (a.state.onGround && a.sinceGround == 0.0f && m_phase == PilotPhase::Flare)
+            setPhase(PilotPhase::Rollout);
+        return;
+    }
+    case PilotPhase::Rollout:
+    default: {
+        // On the wheel: propellers reversed until it's stopped, then the throttles closed and the brake on; the
+        // ground crew walks it onto the mast.
+        headTo(heading);
+        const bool moving = along > 0.4f;
+        if (moving && m_phase == PilotPhase::Rollout) {
+            in.throttle = -1.0f;
+            in.reverse = a.state.throttleLever < 0.05f;
+        } else {
+            in.throttleIdle = true;
+            in.brakes = 1.0f;
+        }
+        if (m_phase == PilotPhase::Rollout && !moving && a.speed() < 0.6f && m_phaseTime > 3.0f)
+            setPhase(PilotPhase::Parked);
+        if (m_phase == PilotPhase::Parked && !a.state.parkingBrake && m_pressWait <= 0.0f) {
             in.parkingBrake = true;
             m_pressWait = 0.5f;
         }

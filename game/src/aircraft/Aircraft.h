@@ -32,6 +32,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sandbox::aircraft {
@@ -59,8 +60,26 @@ struct AircraftDesign {
     std::vector<Leg> legs;
     std::string door = "door_L1";      // the boarding door (front left)
     glm::vec3 doorSill{0.0f};          // where you step in (aircraft frame, on the floor just inside)
-    glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame)
+    glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
+                                       // stand on the ground to climb aboard (the door's own steps)
     float doorWidth = 1.1f;
+    float doorHeight = 1.85f;          // the opening, sill to head (m)
+    float doorFace = 0.0f;             // the skin's outer face at the door (aircraft frame x); 0: the sill + 0.55
+    bool airstairs = true;             // a stair truck comes to the door when it's parked (the airliners)
+    // The seats at the controls (the pack's seat points).
+    std::string captainSeat = "seat_captain", firstOfficerSeat = "seat_first_officer";
+    // Where a cabin you can't stand up in is (aircraft frame): there you hear it from inside. (A cabin you walk
+    // in has its own box in the pack.)
+    glm::vec3 insideLo{0.0f}, insideHi{0.0f};
+    // The hull for hitting things, a few convex pieces close to the outside (aircraft frame). Empty: the
+    // airliner's own (hullShape).
+    struct HullPart {
+        enum class Kind { Box, Capsule } kind = Kind::Box;
+        glm::vec3 a{0.0f}, b{0.0f};    // box: centre and half size; capsule: the ends of its axis
+        float r0 = 0.5f, r1 = 0.5f;    // capsule: radius at a and at b (a tapered one when they differ)
+        float yaw = 0.0f;              // box: turned about the aircraft's up (+ the leading edge forward on +X)
+    };
+    std::vector<HullPart> hull;
 };
 
 const std::vector<AircraftDesign>& aircraftCatalogue();
@@ -104,6 +123,9 @@ struct Aircraft {
     bool partyOn = true;
     // Crashed: torn apart, burning (no more flying).
     bool wrecked = false;
+    // An airship parked at its mooring mast: the nose held in the mast's cup (world), free to swing round it.
+    bool moored = false;
+    glm::vec3 mast{0.0f};
     float wreckedAt = -1.0f;
     float sinceGround = 0.0f;   // seconds airborne
     float touchdownSink = 0.0f; // the last touchdown's sink rate (m/s)
@@ -111,6 +133,8 @@ struct Aircraft {
     // is going faster than a fast taxi (gone a few seconds into the take-off run).
     float snowLoad = 1.0f;
     float maxG = 1.0f;          // the most load factor felt lately
+    // The stand it last taxied in to on a flight plan (FlightPlan::arrivalStand); empty until it has.
+    std::string arrivedAt;
 
     glm::mat4 transform() const;
     glm::vec3 toWorld(const glm::vec3& local) const { return position + rotation * local; }
@@ -138,6 +162,27 @@ public:
     void remove(uint32_t id);
     void clear();
 
+    // The boarding door in the world, for a jet bridge or a stair truck: the middle of the sill at the skin's
+    // outer face, which way is out of the door (level, unit), the opening's size, and whether it's open.
+    struct DoorAt {
+        glm::vec3 sill{0.0f};
+        glm::vec3 outward{1.0f, 0.0f, 0.0f};
+        float width = 0.0f, height = 0.0f;
+        float sillAboveGround = 0.0f; // parked on its wheels (m)
+        bool ownStairs = false;       // a door with its own steps (the business jet's): no bridge
+        bool open = false;
+    };
+    DoorAt doorWorld(const Aircraft& a) const;
+    // Where the aircraft's origin goes for its nose wheel's axle to stand on `noseWheel` (world x, z), heading
+    // along `facing` (x, z): Simulation::parkAtStand parks it there.
+    glm::vec2 originForNoseWheel(int model, glm::vec2 noseWheel, glm::vec2 facing) const;
+    // Each aircraft that has just taxied in to its plan's arrival stand (once each).
+    struct Arrival {
+        uint32_t aircraft = 0;
+        std::string stand;
+    };
+    std::vector<Arrival> takeArrivals() { return std::exchange(m_arrivals, {}); }
+
     void beforePhysics(float dt, float time);
     // After the physics step: reads the bodies back, sets each cabin onto its aircraft and returns, per aircraft
     // that moved, the move (world -> world) for anyone standing in its cabin (Simulation carries the player).
@@ -158,6 +203,12 @@ public:
     bool isHull(JPH::BodyID body) const;
     // Inside the cabin's walkable box? (aircraft frame point)
     bool insideCabin(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Inside its fuselage, where its cabin is heard from: the cabin you walk in, or the seats of a small one.
+    bool insideHull(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Can you walk about inside (it has a cabin to stand in), or only sit in its seats?
+    bool walkable(const Aircraft& a) const;
+    // The best seat to ride in as a passenger (the lounge, first class, or any seat away from the controls).
+    std::string passengerSeat(const Aircraft& a) const;
     // A seat's eye point (world) by its point name ("seat_captain"), and where its occupant's hips go.
     glm::vec3 seatEye(const Aircraft& a, const std::string& seat) const;
     glm::vec3 seatHips(const Aircraft& a, const std::string& seat) const;
@@ -180,6 +231,7 @@ public:
     float legDown(const Aircraft& a) const { return a.state.gear; }
 
 private:
+    std::vector<Arrival> m_arrivals;
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Aircraft>> m_aircraft;
     uint32_t m_nextId = 1;
