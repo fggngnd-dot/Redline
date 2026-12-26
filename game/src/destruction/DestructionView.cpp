@@ -341,7 +341,7 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
                 col.thickness = std::min(1.0f, thick);
                 col.glow = burn > 0.25f && (r.windowsOut || roof) ? burn : 0.0f;
                 col.black = black;
-                col.segments = black ? 8 : 5;
+                col.segments = black ? 10 : 6;
                 col.seed = rs + float(v) * 1.7f;
                 fx::drawSmokeColumn(col, viewPos, glm::vec3(wind2.x, 0.0f, wind2.y), time, out);
             }

@@ -281,7 +281,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             col.width = R * (0.75f + 0.6f * k);
             col.thickness = 0.95f * (1.0f - k * k) * std::min(1.0f, age * 2.5f);
             col.glow = std::max(0.0f, 1.0f - age / 1.5f);
-            col.segments = 6;
+            col.segments = 7;
             col.seed = float(b.seed % 97u) * 0.37f;
             if (col.thickness > 0.01f)
                 drawSmokeColumn(col, viewPos, glm::vec3(0.0f), time, out);

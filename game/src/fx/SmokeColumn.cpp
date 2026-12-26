@@ -65,7 +65,7 @@ void ensureMeshes()
     c.grey.reset();
     if (layer < 0)
         return;
-    c.black = buildCard(layer, glm::vec3(0.34f, 0.32f, 0.30f)); // thick soot as it looks lit: ~0.09 linear
+    c.black = buildCard(layer, glm::vec3(0.31f, 0.31f, 0.31f)); // thick soot as it looks lit: ~0.09 linear
     c.grey = buildCard(layer, glm::vec3(0.62f, 0.62f, 0.64f));  // a smoulder's, a fire put out, steam
 }
 } // namespace
@@ -81,6 +81,16 @@ const redline::Mesh* flameCard(FireSim sim)
     }
     return c.flames[i].get();
 }
+
+namespace {
+std::vector<redline::Bounds>& ceilings()
+{
+    static auto* v = new std::vector<redline::Bounds>; // (never freed: see Cards)
+    return *v;
+}
+} // namespace
+
+void setSmokeCeilings(const std::vector<redline::Bounds>& rooms) { ceilings() = rooms; }
 
 bool smokeColumnReady()
 {
@@ -105,12 +115,32 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     float y = 0.0f;
     glm::vec3 bend(0.0f); // how far over the column has come so far: it curves, rather than tilts
     const float thick = std::clamp(c.thickness, 0.0f, 1.0f);
+    // Under a roof: up to its underside, then out flat beneath it (a ceiling jet).
+    float roof = 1e30f;
+    for (const redline::Bounds& b : ceilings())
+        if (c.base.x >= b.min.x && c.base.x <= b.max.x && c.base.z >= b.min.z && c.base.z <= b.max.z &&
+            c.base.y >= b.min.y && c.base.y < b.max.y)
+            roof = std::min(roof, b.max.y - 0.5f);
+    int spread = 0;
     for (int k = 0; k < c.segments; ++k) {
         const float up = c.segments > 1 ? float(k) / float(c.segments - 1) : 0.0f;
-        const float w = c.width * (1.0f + 2.1f * std::pow(up, 1.3f));
-        const float h = 2.0f * w;
-        const float lean = drift * (0.15f + 1.2f * up);
-        const float wander = std::sin(time * 0.17f + float(k) * 0.8f + c.seed * 5.0f) * 0.35f * w * up;
+        float w = c.width * (1.0f + 2.1f * std::pow(up, 1.3f));
+        float h = 2.0f * w;
+        float lean = drift * (0.15f + 1.2f * up);
+        float wander = std::sin(time * 0.17f + float(k) * 0.8f + c.seed * 5.0f) * 0.35f * w * up;
+        if (c.base.y + y + h * 0.75f > roof) {
+            // Flattened against the roof and spreading wider with each card, the last few cards only.
+            if (spread >= 4)
+                break;
+            ++spread;
+            w = std::max(w, c.width * 2.0f) * (1.0f + 0.9f * float(spread));
+            // Hanging from the roof: the bake's soot fills the lower 0.63 of a card, so the card's top
+            // half goes up into the roof (hidden) and its soot hangs a few metres under it.
+            h = std::min(std::max(6.0f, w * 0.7f), 2.0f * (roof - c.base.y));
+            y = std::max(0.0f, roof - c.base.y - h * 0.62f);
+            lean = 0.0f;
+            wander = 0.0f;
+        }
         const glm::vec3 foot = c.base + bend + across * wander + glm::vec3(0.0f, y, 0.0f);
         glm::vec3 toCam = viewPos - foot;
         toCam.y = 0.0f;
@@ -121,12 +151,17 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
         const glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f) + dir * (lean * h), face);
         const float clock = std::fmod(time * kPlumeFps + c.seed * 11.0f + float(k) * 9.7f, float(kFireFrames) * 1000.0f);
         // Thick where it leaves the fire, thinning only high up.
-        const float opacity = thick * (1.0f - 0.6f * std::pow(up, 1.6f));
-        const float glow = k == 0 ? std::clamp(c.glow, 0.0f, 1.0f) * flick : 0.0f;
+        const float opacity = spread > 0 ? thick * 0.7f : thick * (1.0f - 0.6f * std::pow(up, 1.6f)); // (a layer under a roof stays thick)
+        const float glow = k < 2 && spread == 0 ? std::clamp(c.glow, 0.0f, 1.0f) * flick * (k == 0 ? 1.0f : 0.35f) : 0.0f;
         // (the bake's source sits at the frame's foot: lowered so it starts inside the last card)
-        out.push_back({card, m, foot - glm::vec3(0.0f, 0.04f * h, 0.0f), glm::vec4(opacity, clock, glow, 32.0f + 256.0f + kFireFlag)});
-        bend += dir * (lean * h * 0.38f);
-        y += h * 0.38f; // the next one starts well inside this one, fading in: no seams
+        // Drawn at the front of the smoke, not through its middle: a flat card down the column's
+        // centre cut into any wall it leaned against, and the wall showed through it in blocks.
+        const glm::vec3 front = face * std::min(0.45f * w, 0.35f * d);
+        out.push_back({card, m, foot + front - glm::vec3(0.0f, 0.04f * h, 0.0f), glm::vec4(opacity, clock, glow, 32.0f + 256.0f + kFireFlag)});
+        // The next one starts well inside this one, fading in: no seams. (The bake's soot fills only
+        // the lower 0.63 of each frame: spaced wider than 0.3, light showed through between cards.)
+        bend += dir * (lean * h * 0.3f);
+        y += h * 0.3f;
     }
 }
 

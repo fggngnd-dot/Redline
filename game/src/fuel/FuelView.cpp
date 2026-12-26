@@ -209,7 +209,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 col.base = c + glm::vec3(0.0f, h * 0.55f, 0.0f);
                 col.width = std::clamp(r * 0.9f, 1.4f, 9.0f);
                 col.glow = 1.0f;
-                col.segments = std::clamp(int(6.0f + h), 7, 12);
+                col.segments = std::clamp(int(7.5f + 1.25f * h), 9, 15);
                 col.seed = ps;
                 fx::drawSmokeColumn(col, viewPos, sim.weather().at(c).wind, time, out);
             }
@@ -290,7 +290,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 col.base = at({(x0 + x1) * 0.5f, 3.6f, L.kioskMax.z});
                 col.width = 2.2f;
                 col.glow = 0.6f;
-                col.segments = 9;
+                col.segments = 11;
                 col.seed = seed + 2.0f;
                 fx::drawSmokeColumn(col, viewPos, sim.weather().at(col.base).wind, time, out);
             }

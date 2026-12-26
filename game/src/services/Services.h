@@ -335,6 +335,8 @@ public:
     // fireball in `seconds` (the car catches now if it wasn't burning).
     void cookOff(Car& car, float seconds);
     bool burning(uint32_t carId) const;
+    // Any fire on it not yet out, smouldering before it catches included.
+    bool hasFire(uint32_t carId) const;
     // The player was arrested or died: the manhunt is over, everyone goes back to work.
     void standDown();
 

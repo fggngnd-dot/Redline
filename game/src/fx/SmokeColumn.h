@@ -20,9 +20,13 @@ struct SmokeColumn {
     float thickness = 1.0f; // 0..1: how much it hides (1: fresh soot near the fire)
     float glow = 0.0f;     // 0..1: how strongly the flames under it light its foot
     bool black = true;     // soot from a fire, or grey from a smoulder or steam
-    int segments = 9;      // cards up it (each about 2 x width tall, overlapping)
+    int segments = 11;     // cards up it (each about 2 x width tall, overlapping)
     float seed = 0.0f;     // its own point in the loop and its own wander
 };
+
+// Roofs that smoke can't rise through (the dev showroom's hall, a room): a column whose foot is
+// inside one of these boxes climbs to its top and spreads out flat under it. Set once a frame.
+void setSmokeCeilings(const std::vector<redline::Bounds>& rooms);
 
 // False until the plume flipbook is loaded (textures off: callers draw their old puffs).
 bool smokeColumnReady();

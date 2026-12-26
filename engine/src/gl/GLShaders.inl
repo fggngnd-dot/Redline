@@ -3494,15 +3494,23 @@ void main()
             // rim and on top, orange low down over the flames). The vertex colour is the soot's
             // (near black from a fire, grey from a smoulder); z = how strongly the fire lights it.
             // Faded at its top and foot as well: the column is a stack of these.
-            soft *= smoothstep(1.0, 0.7, fuv.y) / max(smoothstep(0.0, 0.18, fuv.y), 1e-3) * smoothstep(0.0, 0.3, fuv.y)
-                  / max(smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3) * smoothstep(0.0, 0.3, fuv.x) * smoothstep(1.0, 0.7, fuv.x);
+            // The card's own fades go on after the soot has been made opaque (applied before, the
+            // clamp below cut them to a hard edge: steps where one card met the next at noon).
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float fadeY = smoothstep(1.0, 0.88, fuv.y) * smoothstep(0.0, 0.3, fuv.y), fade = smoothstep(0.0, 0.12, fuv.x) * smoothstep(1.0, 0.88, fuv.x);
             // The column's outline: narrow at its foot, spreading as it climbs (the simulation's soot
             // fills its frame from side to side), its edges torn by rising turbulence.
-            float halfW = mix(0.48, 0.24, fuv.y);
-            vec2 tq = vec2(fuv.x * 4.0, fuv.y * 2.6 + clock * 0.045);
-            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + valueNoise(tq * 5.1 - 2.7) * 0.2;
-            soft *= 1.0 - smoothstep(0.45, 1.0, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.1);
-            cover = clamp(fm.r * opacity * soft * 2.8, 0.0, 1.0); // (thick soot: opaque well inside its outline)
+            // Billows: the width swells and pinches up the column, on world height so the cards
+            // stacked up it agree (on the card's own coordinates each card had its own: bands).
+            float billow = valueNoise(vec2(P.y * 0.23 - clock * 0.012, P.x * 0.04 + P.z * 0.04)) * 0.65
+                         + valueNoise(vec2(P.y * 0.61 + 3.3 - clock * 0.02, P.z * 0.07)) * 0.35;
+            float halfW = mix(0.5, 0.36, fuv.y) * (0.72 + 0.5 * billow);
+            vec2 tq = vec2(fuv.x * 4.0, P.y * 0.42 + clock * 0.045);
+            tq = vec2(tq.x * 0.866 + tq.y * 0.5, tq.y * 0.866 - tq.x * 0.5);
+            float tornAA = clamp(1.6 - fwidth(tq.x) * 5.1 * 2.0, 0.0, 1.0);
+            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + mix(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
+            soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
+            cover = clamp(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y), 0.0, 1.0) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
             vec3 shares = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
             vec3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
                                    : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(normalize(uSunDir).y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
@@ -3510,14 +3518,19 @@ void main()
             // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
             // light and its underside goes darker (the reference car fires: black smoke reads as
             // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
-            vec2 bq = vec2(fuv.x * 3.2, fuv.y * 2.2 + clock * 0.03);
-            float lump = valueNoise(bq) * 0.55 + valueNoise(bq * 2.1 + 3.7) * 0.3 + valueNoise(bq * 4.3 - 1.9) * 0.15;
-            float lumpUp = valueNoise(bq - vec2(0.0, 0.12)) * 0.55 + valueNoise((bq - vec2(0.0, 0.12)) * 2.1 + 3.7) * 0.3 + valueNoise((bq - vec2(0.0, 0.12)) * 4.3 - 1.9) * 0.15;
-            float topLit = clamp(0.5 + (lump - lumpUp) * 9.0, 0.0, 1.0); // brighter where the lump rises toward its top
-            cover *= smoothstep(0.08, 0.45, lump + cover * 0.5);
+            vec2 bq = vec2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
+            bq = vec2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
+            // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
+            // a blocky camouflage pattern.)
+            float aa1 = clamp(1.6 - fwidth(bq.x) * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fwidth(bq.x) * 8.6, 0.0, 1.0);
+            float lump = valueNoise(bq) * 0.55 + mix(0.5, valueNoise(bq * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bq * 4.3 - 1.9), aa2) * 0.15;
+            vec2 bu = bq - vec2(-0.125, 0.217); // (a quarter of a cell down the column, in the turned coordinates)
+            float lumpUp = valueNoise(bu) * 0.55 + mix(0.5, valueNoise(bu * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bu * 4.3 - 1.9), aa2) * 0.15;
+            float topLit = clamp(0.5 + (lump - lumpUp) * 5.0, 0.0, 1.0); // brighter where the lump rises toward its top
+            cover *= smoothstep(0.0, 0.3, lump + cover * 0.5);
             vec3 soot = vAlbedo;
-            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.2 * smoothstep(0.74, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
-            color = soot * (sunPart * (0.15 + 1.9 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + vec3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
+            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.3 * smoothstep(0.6, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            color = soot * (sunPart * (0.08 + 1.6 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + vec3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
         } else {
             vec3 light = glow * max(vDrawParams.z, 0.0) * opacity * soft;
             // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,

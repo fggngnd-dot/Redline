@@ -118,6 +118,7 @@
 #include "fx/EffectBudget.h"
 #include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
+#include "fx/SmokeColumn.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
 #include "destruction/HeroView.h"
@@ -10846,6 +10847,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope goreScope("draw list: gore");
             goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Smoke spreads out under a roof instead of rising through it (the dev showroom's hall).
+        {
+            std::vector<redline::Bounds> roofs;
+            if (vehicleShowroom.isOpen()) {
+                redline::Bounds hall;
+                hall.include(vehicleShowroom.origin());
+                hall.include(vehicleShowroom.origin() + vehicleShowroom.layout().size);
+                roofs.push_back(hall);
+            }
+            sandbox::fx::setSmokeCeilings(roofs);
         }
         // Breakable buildings: what stands, what's falling, the rubble and the dust.
         {

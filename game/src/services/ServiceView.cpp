@@ -686,7 +686,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             c.thickness = (burn > 0.02f ? 1.0f : 0.55f) * thick / (0.5f + 0.5f * thick);
             c.glow = burn > 0.02f ? burn : 0.0f;
             c.black = burn > 0.02f;
-            c.segments = burn > 0.02f ? 9 : 5;
+            c.segments = burn > 0.02f ? 11 : 6;
             c.seed = seed + float(f.carId % 7);
             fx::drawSmokeColumn(c, viewPos, wind, time, out);
         }

@@ -2489,6 +2489,14 @@ bool EmergencyServices::burning(uint32_t carId) const
     return false;
 }
 
+bool EmergencyServices::hasFire(uint32_t carId) const
+{
+    for (const CarFire& f : m_fires)
+        if (f.carId == carId && !f.out)
+            return true;
+    return false;
+}
+
 const std::vector<CarFireSpot>& carFireSpots()
 {
     static const std::vector<CarFireSpot> spots = {
