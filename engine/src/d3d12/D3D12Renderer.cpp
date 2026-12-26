@@ -3380,11 +3380,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
-        // DLSS: sharper texture mips, as if drawn at the window's size (NVIDIA:
-        // log2(render / display width) - 1). REDLINE_DLSS_MIP_BIAS overrides.
+        // DLSS: sharper texture mips, as if drawn closer to the window's size.
+        // NVIDIA suggests log2(render / display width) - 1 (-1.58 at Quality); on the
+        // RTX 5060 Ti (12-25 stills) -1.0 looked the same after DLSS and cut the street's
+        // scene pass from 4.05 to 3.21 ms, so half a mip less: log2(r / d) - 0.5.
+        // REDLINE_DLSS_MIP_BIAS overrides.
         float mipBias = 0.0f;
         if (dlss) {
-            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 1.0f;
+            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 0.5f;
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
