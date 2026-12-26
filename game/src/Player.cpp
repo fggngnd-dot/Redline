@@ -5,6 +5,7 @@
 #include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
 
+#include <cstdlib>
 #include <redline/Log.h>
 
 #include <algorithm>
@@ -1027,6 +1028,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                                  yawRotation(m_yaw), m_cameraBlend);
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
+    lockFeet(dt);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.
         m_recoverBlend = std::min(1.0f, m_recoverBlend + dt / 0.3f);
@@ -1035,6 +1037,55 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             m_bones[size_t(b)].position = glm::mix(m_blendFrom[size_t(b)].position, m_bones[size_t(b)].position, w);
             m_bones[size_t(b)].rotation = glm::slerp(m_blendFrom[size_t(b)].rotation, m_bones[size_t(b)].rotation, w);
         }
+    }
+}
+
+void Player::lockFeet(float dt)
+{
+    using namespace redline::physics;
+    static const bool off = std::getenv("REDLINE_NO_FOOT_LOCK") != nullptr; // (as it was: for comparing)
+    if (off)
+        return;
+    const glm::vec3 ground = m_controller.position();
+    for (int side = 0; side < 2; ++side) {
+        FootLock& lock = m_footLock[size_t(side)];
+        const int thigh = side == 0 ? ThighL : ThighR, shin = side == 0 ? ShinL : ShinR, foot = side == 0 ? FootL : FootR;
+        const glm::vec3 ankle = m_bones[size_t(foot)].position;
+        const float rest = m_rig.restJoint(foot).y; // the ankle's height standing
+        const float height = ankle.y - ground.y;
+        const bool down = m_loco.grounded && height < rest + 0.025f;
+        const glm::vec2 drift(ankle.x - lock.at.x, ankle.z - lock.at.z);
+        const bool held = lock.on || lock.weight > 0.0f;
+        if (!m_loco.grounded || (held && glm::length(drift) > 1.5f) || std::abs(height - rest) > 0.5f) {
+            lock = {}; // (in the air, carried off, a jump: nothing to hold)
+            continue;
+        }
+        if (lock.on && (height > rest + 0.06f || glm::length(drift) > 0.35f))
+            lock.on = false; // up in the air (or dragged too far): let go
+        else if (!lock.on && down && lock.weight < 0.05f) {
+            lock.on = true;
+            lock.at = ankle;
+        }
+        // In quickly as it lands; out as the stride lifts it (by its height, so it slides back to the stride in the
+        // air, not along the ground), or over a short moment once it has let go.
+        const float lift = 1.0f - std::clamp((height - (rest + 0.01f)) / 0.05f, 0.0f, 1.0f);
+        lock.weight = lock.on ? std::min(std::min(1.0f, lock.weight + dt / 0.04f), std::max(lift, glm::length(drift) > 0.25f ? 0.0f : lift))
+                              : std::max(0.0f, std::min(lock.weight, lift) - dt / 0.10f);
+        if (lock.weight <= 0.001f)
+            continue;
+        // Where the ankle goes: held where it landed (at the height the stride has it now, so heel and toe still roll).
+        glm::vec3 target = glm::mix(ankle, glm::vec3(lock.at.x, ankle.y, lock.at.z), lock.weight * lock.weight * (3.0f - 2.0f * lock.weight));
+        const glm::vec3 hip = m_bones[size_t(thigh)].position, knee = m_bones[size_t(shin)].position;
+        const float a = glm::length(knee - hip), b = glm::length(ankle - knee);
+        if (a < 1e-3f || b < 1e-3f)
+            continue;
+        const glm::vec3 pole = knee - (hip + ankle) * 0.5f; // the knee bends the way the stride bent it
+        const glm::vec3 newKnee = twoBone(hip, target, a, b, pole);
+        // Turn the thigh and shin onto the new line (keeping their twist); the foot keeps its own angle.
+        m_bones[size_t(thigh)].rotation = glm::normalize(glm::quat(glm::normalize(knee - hip), glm::normalize(newKnee - hip)) * m_bones[size_t(thigh)].rotation);
+        m_bones[size_t(shin)].rotation = glm::normalize(glm::quat(glm::normalize(ankle - knee), glm::normalize(target - newKnee)) * m_bones[size_t(shin)].rotation);
+        m_bones[size_t(shin)].position = newKnee;
+        m_bones[size_t(foot)].position = target;
     }
 }
 

@@ -414,3 +414,7 @@ target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)
 # until he's in, out on his feet beside it; a car, a pickup, a semi tractor.
 add_executable(RedlineBoardingChecks BoardingChecks.cpp)
 target_link_libraries(RedlineBoardingChecks PRIVATE RedlineGame)
+
+# How cleanly Teo moves on foot: foot skate, pops, hip jerk (MovementChecks.cpp).
+add_executable(RedlineMovementChecks MovementChecks.cpp)
+target_link_libraries(RedlineMovementChecks PRIVATE RedlineGame)
