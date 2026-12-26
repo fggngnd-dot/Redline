@@ -90,7 +90,8 @@ class Car:
             for j_ in range(G.shape[1]):   # where the nose or tail tucks in under the arch, the liner's outer edge stays 12 mm inside the skin
                 q_, _ = c.tprobe.side(float(G[0, j_, 2]), float(G[0, j_, 1]))
                 if q_ is not None: G[:, j_, 0] = np.minimum(G[:, j_, 0], q_[0] - .012 - np.array([0., .01, .02]))
-            s = Surf.grid(G); s.put(c.half, DARK); ib = tone((.34, .34, .35)) if fr_ else BLK; s.back(c.half, ib); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, ib)   # a front tub's bay side is painted inner wing (satin), not liner
+            s = Surf.grid(G); s = s if ((np.array([0, Rk, a["z"]]) - s.P)[:, 1:] * s.N[:, 1:]).sum(1).mean() > 0 else Surf(s.P, -s.N, s.T[:, ::-1])   # the liner faces its wheel, its back the bay
+            s.put(c.half, DARK); ib = (PNT if c.S["year"] >= 1955 else tone((.34, .34, .35))) if fr_ else BLK; s.back(c.half, ib); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, ib)   # a front tub's bay side is the inner wing, in the body colour from the mid-50s (satin grey before), not liner
 
     def door_field(c, D, gh=False):
         zF = lambda y: c.z(np.interp(y, D["y"], D["f"])); zR = lambda y: c.z(np.interp(y, D["y"], D["r"])); r = D.get("rad", .05); fr = D.get("framed", True)
@@ -151,11 +152,26 @@ class Car:
                 if tr and tw_: tube(to_, q_ + n_ * tw_ * .3, tw_, tr, 8 if c.fine else 4, closed=cl_)
                 tube(to_, q_ - n_ * .006, .005, BLK, 6 if c.fine else 3, closed=cl_)
         for k in D:
-            if not k.get("framed", True): continue
+            if not k.get("framed", True):   # a frameless door still owns the strip of skin under its glass, down to its own top edge: left on the body it lies across the open doorway
+                if not k["name"].startswith("door"): continue
+                f = c.door_field(k, True); v0 = min([w.get("v0", e[0]) for w in g.get("win", []) if w.get("to") == k["name"]] or [e[0]]); a, s = s.split(lambda P, A, f=f, v0=v0: np.minimum(f(P, A) - .008, (v0 + .004 - A[:, 1]) * .5))   # (8 mm in from the door's shut lines: its front corner clears the pillar trim as it swings)
+                if len(a.T): c.panel(c.parts.setdefault(k["name"], Part(k["name"])), a, c.S.get("doorlk", PNT), BLK, .02, .014)
+                continue
             f = c.door_field(k, True); a, s = s.split(f); p = c.parts.setdefault(k["name"], Part(k["name"])); c.panel(p, a, k.get("framelk", rf), tone(g.get("dcard", (.05, .05, .05))), .03, .022)
-        c.panel(gr, s, rf, None, .02); s.offset(-.024).back(gr, hl)
+        c.panel(gr, s, rf, None, .02); lin = s.offset(-.024)
+        for k in D:   # the liner stops 6 cm over the belt beside a door: the door's inner top corner swings forward through the pillar's foot
+            zs_ = [float(c.z(v)) for v in list(k["f"]) + list(k["r"])]; z1_, z0_ = max(zs_) + .08, min(zs_) - .08
+            lin = lin.cut(lambda P, A, z0_=z0_, z1_=z1_: np.maximum(P[:, 1] - np.array([float(c.belt(z)) for z in P[:, 2]]) - .06, np.minimum(P[:, 2] - z1_, z0_ - P[:, 2])))
+        lin.back(gr, hl)
         q = c.gh.G[:, 1]; 
-        if g.get("beltr", .005): tube(gr, q[2:-2:2 if c.fine else 4] + (.003, .004, 0), g.get("beltr", .005), g.get("beltlk", BLK), 8 if c.fine else 4)
+        if g.get("beltr", .005):   # the belt moulding: the length over a door rides on that door, or it hangs in the air when it opens
+            q = q[2:-2:2 if c.fine else 4] + (.003, .004, 0); own = np.zeros(len(q), int)
+            for di, k in enumerate(D):
+                if not k["name"].startswith("door"): continue
+                zf_ = c.z(np.interp(q[:, 1], k["y"], k["f"])); zr_ = c.z(np.interp(q[:, 1], k["y"], k["r"])); m = (zf_ - .004 > q[:, 2]) & (q[:, 2] > zr_ + .004) & (own == 0); own[m] = di + 1
+            cut = np.flatnonzero(np.diff(own) != 0) + 1
+            for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(q)]):
+                if b_ - a_ > 1: tube(c.parts.setdefault(D[own[a_] - 1]["name"], Part(D[own[a_] - 1]["name"])) if own[a_] else gr, q[a_:b_], g.get("beltr", .005), g.get("beltlk", BLK), 8 if c.fine else 4)
         c.gs = s
 
     def doors(c):
@@ -167,20 +183,28 @@ class Car:
                 def at(z, y, o=.0):
                     q, n = sd.side(z, y); return (None, None) if q is None else (q - n * o, -n)
                 ln = hz - rz; q, n = at(mid, y1 - .20, .035)
+                if c.S["cab"].get("era"):
+                    import eracab; C_ = c.S["cab"]; eracab.door_card(c, p, at, mid, ln, y1, eracab.in_(C_.get("lea", (.06, .06, .065)), C_.get("sheen", .25)), eracab.in_(C_.get("two", (.3, .3, .3)), .1), C_.get("thread", (.62, .60, .55)), c.S["year"]); q = None
                 if q is not None: ball(p, q, (.030, .024, ln * .24), lea, 28, 12, .55); tube(p, [q + n * .030 + (0, 0, z_) for z_ in np.linspace(-ln * .22, ln * .22, 8)], .004, CHR, 8)
-                for dz, dy, ang in ((.24, -.13, 200), (.12, -.34, 60)):
-                    q, n = at(mid + ln * dz, y1 + dy)
-                    if q is None: continue
-                    lathe(p, [(.022, 0), (.020, .008), (.010, .012), (.009, .022), (0, .022)], q, n, CHR, 20); e = q + n * .022; d = np.array([0, np.sin(np.radians(ang)), np.cos(np.radians(ang))]); tube(p, [e, e + d * .05, e + d * .095 + n * .006], [.007, .006, .008], CHR, 10, flat=.6)
-                    if dy < -.2: cyl(p, e + d * .095, e + d * .095 + n * .03, .010, CREAM, 14, bevel=.003)
-                for yy in (y1 - .40, y1 - .07):
-                    P = [at(z_, yy, -.0)[0] for z_ in np.linspace(rz + .07, hz - .07, 24)]; P = np.array([k for k in P if k is not None]); 
-                    if len(P) > 4: tube(p, P, .0045, CHR, 6)
-                for k in range(int(ln / .05)):  # pleats in the card
-                    zz = rz + .10 + k * .05
-                    if zz < hz - .10: P = [at(zz, y_, 0)[0] for y_ in np.linspace(y1 - .38, y1 - .26, 6)]; P = np.array([k_ for k_ in P if k_ is not None]); tube(p, P, .0028, lea, 5) if len(P) > 2 else None
-                q, n = at(mid - ln * .05, y1 - .50)
-                if q is not None and q[1] > c.yb(mid) + .15: torus(p, q, n, .055, .004, CHR, 40, 6); [torus(p, q + n * .001, n, r_, .002, BLK, 32, 5) for r_ in (.012, .022, .032, .042)]
+                if q is not None and c.S["year"] >= 1975:   # power-window switches in the armrest's top, the lock switch beside them
+                    import dress; dress.door_switches(p, q, n, ln, c.S["year"])
+                if not c.S["cab"].get("era"):
+                    qp, np_ = at(mid + ln * .05, y1 - .42, .012)
+                    if qp is not None and c.S["year"] >= 1960:   # a map pocket along the card's foot
+                        import dress; dress.door_pocket(p, qp, np_, ln, lea)
+                    for dz, dy, ang in ((.24, -.13, 200), (.12, -.34, 60)):
+                        q, n = at(mid + ln * dz, y1 + dy)
+                        if q is None: continue
+                        lathe(p, [(.022, 0), (.020, .008), (.010, .012), (.009, .022), (0, .022)], q, n, CHR, 20); e = q + n * .022; d = np.array([0, np.sin(np.radians(ang)), np.cos(np.radians(ang))]); tube(p, [e, e + d * .05, e + d * .095 + n * .006], [.007, .006, .008], CHR, 10, flat=.6)
+                        if dy < -.2: cyl(p, e + d * .095, e + d * .095 + n * .03, .010, CREAM, 14, bevel=.003)
+                    for yy in (y1 - .40, y1 - .07):
+                        P = [at(z_, yy, -.0)[0] for z_ in np.linspace(rz + .07, hz - .07, 24)]; P = np.array([k for k in P if k is not None]); 
+                        if len(P) > 4: tube(p, P, .0045, CHR, 6)
+                    for k in range(int(ln / .05)):  # pleats in the card
+                        zz = rz + .10 + k * .05
+                        if zz < hz - .10: P = [at(zz, y_, 0)[0] for y_ in np.linspace(y1 - .38, y1 - .26, 6)]; P = np.array([k_ for k_ in P if k_ is not None]); tube(p, P, .0028, lea, 5) if len(P) > 2 else None
+                    q, n = at(mid - ln * .05, y1 - .50)
+                    if q is not None and q[1] > c.yb(mid) + .15: torus(p, q, n, .055, .004, CHR, 40, 6); [torus(p, q + n * .001, n, r_, .002, BLK, 32, 5) for r_ in (.012, .022, .032, .042)]
             hd = D.get("hang", "front"); hy = float(c.yb(hz)) + .25; zq = hz if hd == "front" else rz; q, _ = c.tprobe.side(zq, .62 if y1 > .62 else y1 - .1); hp = [float(q[0]) - .02 if q is not None else .7, .6, zq]
             c.hinge[nm] = dict(pivot=hp, axis=[0, 1 if hd == "rear" else -1, 0] if D.get("kind") != "gull" else [0, 0, 1], openDegrees=D.get("open", 62))
             if hd == "slide": c.hinge[nm] = dict(pivot=hp, axis=[0, -1, 0], openDegrees=0, slide=[.13, 0, -round((hz - rz) * .92, 3)])   # out off its seal, then back along the side on its rails
@@ -237,12 +261,16 @@ class Car:
         c.doors(); c.glasshouse(); c.lids(); 
         if "after" in S: S["after"](c)
         c.finish(); B = Part("body"); c.half.both(); B.ext(c.half, c.lone); C = S["cab"]; zc = C["hip"][0]; w = C.get("w", float(c.W(zc)) - .10)
+        Dd = next((k for k in S["doors"] if k["name"].startswith("door")), None)   # the front door's sill: where its scuff plate goes
+        if Dd is not None:
+            z0_, z1_ = sorted((float(c.z(Dd["f"][0])), float(c.z(Dd["r"][0])))); zm_ = (z0_ + z1_) / 2
+            S["_sill"] = (z0_, z1_, float(c.yb(zm_)) + Dd.get("sill", .07), float(c.W(zm_)))
         zq = C["dash"] + .30; S["_cowl"] = float(min(c.yc(zq), c.ys(zq))) - .035; zt = S["zr"] - .62 if c.L2 + S["zr"] > .95 else S["zr"] + .5; S["_tank"] = float(c.yb(max(zt - .22, -c.L2 + .1))) + .075
         if c.lod < 2: B.ext(cabin(w, S, c.fine))
         if c.lod < 2: B.ext(running(S, c.fine))
         if c.lod < 1 and "engine" in S:
-            e = S["engine"]; ze = float(c.z(e["d"])); ab = dict(v8=.52, v12=.52, ev=.36, flat=.32).get(e["kind"], .46); lo = S["clr"] + .02; roof_ = e.get("under", float(c.yc(ze)) - .055); k = min(1., (roof_ - lo) / (ab + .24)); q = engine(e["kind"], (0, 0, 0), c.fine, e.get("cov", RED), e.get("block"), flathead=e.get("flathead", e["kind"] in ("i6", "i8") and S["year"] < 1950))
-            R = rot(Yu, 180) if e.get("rear") else np.eye(3); t_ = (0, min(roof_ - ab * k, e["y"] + .10), ze); Eg = Part("engine"); Eg.ch += [(ch[0] @ R.T * k + t_, ch[1] @ R.T, *ch[2:]) for ch in q.ch]
+            e = S["engine"]; ze = float(c.z(e["d"])); ab = dict(v8=.52, v12=.52, ev=.36, flat=.32).get(e["kind"], .46); lo = S["clr"] + .02; roof_ = e.get("under", float(c.yc(ze)) - .055); k = min(1., (roof_ - lo) / (ab + .24)); q = engine(e["kind"], (0, 0, 0), c.fine, e.get("cov", RED), e.get("block"), flathead=e.get("flathead", e["kind"] in ("i6", "i8") and S["year"] < 1950), yr=S["year"], cover=e.get("cover_top"))
+            R = rot(Yu, 180) if e.get("rear") else np.eye(3); t_ = (0, min(roof_ - ab * k, e["y"] + .10), ze); Eg = Part("engine"); Eg.ch += [(ch[0] @ R.T * k + t_, ch[1] @ R.T, *ch[2:]) for ch in q.ch]; Eg.ncore = getattr(q, "ncore", len(q.ch))
             c.pivots["engine"] = [0.0, float(t_[1] + .30 * ab * k), float(ze)]  # about the crank: the block rocks on its mounts
         if S.get("radiator") and c.lod < 1: r = S["radiator"]; radiator(B, r[0], r[1], min(r[2], float(c.yc(c.z(r[3] + .03))) - .085), float(c.z(r[3])), c.fine)
         M = {"body": B, "glass": c.glass.both()}
