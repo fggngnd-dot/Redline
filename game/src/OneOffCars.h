@@ -90,6 +90,11 @@ public:
     // you stand beside); the 110k light body takes over beyond, and it already has the cabin.
     static constexpr float kLoadPieces = 20.0f, kShowPieces = 9.0f;
     static constexpr size_t kMost = 8; // only the nearest few are ever held (~30 MB each on the card)
+    // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
+    // level take ~65 MB a car. Four of those, or eight older ones.
+    static constexpr size_t kBudgetBytes = size_t(280) << 20;
+    // What the held cars take on the card just now (vertices and indices).
+    size_t heldBytes() const;
     bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
               const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out);
     // Its wheels and brakes, if it is loaded (null pointers if not).
@@ -115,6 +120,7 @@ private:
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
         bool ready = false, failed = false;
         double used = 0.0;
+        size_t bytes = 0; // on the card so far
     };
     void upload(Entry& e, const CarModelData& data, bool all);
     std::unordered_map<int, Entry> m_cars;
@@ -124,6 +130,7 @@ private:
     };
     std::unordered_map<int, Wanted> m_wanted; // the models near enough this frame
     std::unordered_map<int, const CarModelData*> m_data;
+    std::unordered_map<int, size_t> m_bytes; // each model's full car on the card (a guess until it has loaded once)
     double m_now = 0.0;
 };
 

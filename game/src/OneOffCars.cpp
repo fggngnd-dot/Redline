@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 
 #include "../../engine/third_party/stb_image.h" // stbi_zlib_decode (built into the engine with stb_image)
@@ -447,6 +448,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         auto [name, m] = std::move(e.waiting.back());
         e.waiting.pop_back();
         vertices += m.vertices.size();
+        e.bytes += m.vertices.size() * sizeof(redline::Vertex) + m.indices.size() * sizeof(uint32_t);
         if (name == "wheel_front" || name == "wheel_rear" || name == "brake_front" || name == "brake_rear") {
             (startsWith(name, "wheel") ? e.wheel : e.brake)[name.back() == 'r' ? 1 : 0] = std::make_unique<redline::Mesh>(m);
             continue;
@@ -511,8 +513,34 @@ void OneOffDetail::beginFrame(double now)
     std::sort(near.begin(), near.end());
     if (near.size() > kMost)
         near.resize(kMost);
+    // And only as many as fit the card's budget for them, nearest first (the car you're in or beside is the
+    // nearest, so it always gets its cabin): a cabin at the detail raise's level is ~65 MB, so ten different
+    // ones in a busy street would be ~650 MB. A car not loaded yet counts at its pack's size on disk times 13.
+    size_t budget = 0, keep = 0;
+    for (const auto& [dist, model] : near) {
+        const auto b = m_bytes.find(model);
+        size_t cost = b != m_bytes.end() ? b->second : 0;
+        if (cost == 0) {
+            std::error_code ec;
+            const auto onDisk = std::filesystem::file_size(m_wanted[model].data->nearPack, ec);
+            cost = ec ? size_t(30) << 20 : size_t(onDisk) * 13;
+            m_bytes[model] = cost;
+        }
+        if (keep > 0 && budget + cost > kBudgetBytes)
+            break;
+        budget += cost;
+        ++keep;
+    }
+    near.resize(keep);
     auto chosen = [&](int model) { return std::any_of(near.begin(), near.end(), [&](const auto& n) { return n.second == model; }); };
-    const bool full = m_cars.size() + size_t(std::count_if(near.begin(), near.end(), [&](const auto& n) { return !m_cars.count(n.second); })) > kMost;
+    // Room is short when the nearest want more cars than may be held, or more memory than the budget left by
+    // the ones held that aren't wanted now.
+    size_t others = 0;
+    for (const auto& [model, e] : m_cars)
+        if (!chosen(model))
+            others += e.bytes;
+    const bool full = m_cars.size() + size_t(std::count_if(near.begin(), near.end(), [&](const auto& n) { return !m_cars.count(n.second); })) > kMost ||
+                      others + budget > kBudgetBytes;
     bool uploaded = false;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         Entry& e = it->second;
@@ -523,6 +551,8 @@ void OneOffDetail::beginFrame(double now)
         if (!e.waiting.empty() && !uploaded) {
             upload(e, *m_data[it->first], false);
             uploaded = true;
+            if (e.waiting.empty())
+                m_bytes[it->first] = e.bytes; // its real size from now on
         }
         // Nobody near it for 20 seconds, or nearer ones need the room: give the memory back (a clock that
         // jumped back counts as away, too).
@@ -546,6 +576,7 @@ void OneOffDetail::beginFrame(double now)
             e.waiting = readOneOffPack(data->nearPack);
             e.failed = e.waiting.empty();
             upload(e, *data, true);
+            m_bytes[model] = e.bytes;
         } else {
             e.loading = std::async(std::launch::async, readOneOffPack, data->nearPack);
             ++busy;
@@ -623,6 +654,14 @@ OneOffDetail::Wheels OneOffDetail::wheels(int model) const
             w.brake[k] = it->second.brake[k].get();
         }
     return w;
+}
+
+size_t OneOffDetail::heldBytes() const
+{
+    size_t n = 0;
+    for (const auto& [model, e] : m_cars)
+        n += e.bytes;
+    return n;
 }
 
 size_t OneOffDetail::loaded() const

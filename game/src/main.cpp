@@ -10394,6 +10394,18 @@ int run(int argc, char** argv, bool timeTravel)
             }
         };
         oneOffDetail.beginFrame(double(sim.time()));
+        {
+            // The log says when the full cars held change (how many, and what they take on the card).
+            static size_t heldCars = 0, heldMB = 0;
+            const size_t n = oneOffDetail.loaded(), mb = oneOffDetail.heldBytes() >> 20;
+            if (n != heldCars || (mb > heldMB + 8 || mb + 8 < heldMB)) {
+                heldCars = n;
+                heldMB = mb;
+                char msg[96];
+                std::snprintf(msg, sizeof msg, "Full-detail cars held: %zu, %zu MB on the card", n, mb);
+                redline::log::info(msg);
+            }
+        }
         float cabinView = 0.0f; // set by the cars' loop below
         {
         redline::profile::Scope carsScope("draw list: cars");
