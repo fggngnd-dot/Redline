@@ -136,8 +136,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Airport set, its cars** (`addAirportSetCars`, catalogue 320-324): the 1996 Garland Homeward and 2023 Hoshida
   Fernway minivans (sliding back doors), the 1995 Hoshida Thimble and 2022 Pembrey Tuppence hatchbacks in everyday
   traffic, and the Garland Trailmaster Pathlight, the airport's yellow-and-black follow-me car with its FOLLOW ME
-  roof sign, which never joins town traffic. The set's twelve ground machines follow at 325 on; its four planes
-  are the aircraft thread's. Packs in `assets/vehicle-lists/airport-set.txt`.
+  roof sign, which never joins town traffic. Its four planes are the aircraft thread's. Packs in
+  `assets/vehicle-lists/airport-set.txt`.
+- **Airport set, its ground machines** (`addAirportSetMachines`, catalogue 325-334, class "Airport ground
+  machines" in the dev menu's VEHICLES tab, never in town traffic): the Kessel Towline 25 baggage tug, Beltline 75
+  belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
+  truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
+  Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
+  baggage carts and the towed ground power unit come later as towed vehicles of their own.
+  `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
+  speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
+  The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
+  only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the

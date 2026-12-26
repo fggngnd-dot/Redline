@@ -268,7 +268,7 @@ AXLE_AT = {"bagtug": (0.801, -0.72)}
 # theirs too over the lot bump.
 # How far a wheel hangs below rest (m), where the file's own drawing allows less than a truck's 9 cm: the Kessel tug's
 # and belt loader's back axles are bolted to the frame (as on the real machines), with only the tyres' give.
-DROOP = {"bagtug": 0.03, "beltloader": 0.03}
+DROOP = {"bagtug": 0.044, "beltloader": 0.03}
 # A tug handed over with its train behind it: the pieces left off (drawbars, carts, their wheels and loads).
 TRAIN = {"bagtug": ("drawbar_", "cart_")}
 BUMP_AIRPORT = {"bagtug": 0.06, "beltloader": 0.06, "uldloader": 0.06, "apronbus": 0.05, "stairs": 0.05, "medlift": 0.07}
