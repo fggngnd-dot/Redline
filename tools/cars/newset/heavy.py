@@ -442,7 +442,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     still = lambda p: not p.startswith(("wheel_", "knuckle_")) and p not in work  # noqa: E731  (lift wheels: in work)
     body1 = join(*[s for p, (s, gl) in lod[1].items() if still(p)])
     glass1 = join(*[gl for p, (s, gl) in lod[1].items() if still(p)])
-    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]))
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]), "drop")
     far = opaque(join(*[m for p, (s, gl) in lod[3].items() if still(p) for m in (s, gl)]))
     light = [("body", body1.arrays())]
     if glass1.P:
@@ -452,7 +452,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     for level in (1, 2, 3):
         for p, (s, gl) in sorted(lod[level].items()):
             if p in work:
-                m = (join(s, gl) if level == 1 else opaque(join(s, gl)))
+                m = (join(s, gl) if level == 1 else opaque(join(s, gl), "drop" if level == 2 else "tint"))
                 if m.P:
                     light.append(("lp%d:%s" % (level, p), m.arrays()))
                     cut[level] += m.triangles()

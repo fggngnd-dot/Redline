@@ -561,16 +561,21 @@ def thinned_far(a, limit=FAR_LIMIT):
     return (P2, N2, C[first], M[first], U[first], T2)
 
 
-def opaque(mesh):
-    """Glass made solid and dark (far bodies: it casts the car's shadow)."""
+def opaque(mesh, glass="tint"):
+    """A distance body's glass. glass="drop": left out (the middle body is drawn with the clear glass of the near
+    one, so a solid copy on top of it fought it into black and blue speckles). glass="tint": kept as car glass in a
+    dark tint (far bodies have no cabin to see into, and it casts the car's shadow); it was flat black paint."""
     o = Mesh()
     for k in range(len(mesh.P)):
         M = mesh.M[k].copy()
         C = mesh.C[k].copy()
-        C[M == GLASS] = (0.02, 0.022, 0.025)
-        M[M == GLASS] = PLAIN
+        T = mesh.T[k] - sum(len(p) for p in mesh.P[:k])
+        if glass == "drop":
+            T = T[~np.all(M[T] == GLASS, axis=1)]
+        else:
+            C[M == GLASS] = (0.02, 0.022, 0.025)
         o.P.append(mesh.P[k]); o.N.append(mesh.N[k]); o.C.append(C); o.M.append(M); o.U.append(mesh.U[k])
-        o.T.append(mesh.T[k] - sum(len(p) for p in mesh.P[:k]) + o.n)
+        o.T.append(T + o.n)
         o.n += len(mesh.P[k])
     return o
 
@@ -934,7 +939,7 @@ def convert(src, out_root, slug=None):
         lod[level] = parts
     body1 = join(arch, *[s for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
     glass1 = join(*[gl for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
-    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]), "drop")
     far = opaque(join(*[m for p, (s, gl) in lod[3].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
     light.append(("body", body1.arrays()))
     if glass1.P:
