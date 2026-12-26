@@ -26,6 +26,11 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 
 # The minimap and the full map: every place on it, land shapes that match the
 # island, GPS routes that stay on the roads, and drawing that stays light.
+# The shut schools and the scrapyards: every school has its site, the main school's bus lane is
+# clear, the scrapyards hold the old school buses, colleges stay open.
+add_executable(RedlineSchoolChecks SchoolChecks.cpp)
+target_link_libraries(RedlineSchoolChecks PRIVATE RedlineGame)
+
 add_executable(RedlineMapChecks MapChecks.cpp)
 target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 # The player's body: cores, habits and withdrawal, injuries healing, sickness,

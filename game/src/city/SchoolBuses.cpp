@@ -10,6 +10,8 @@
 // lanes each way, traffic coming the other way doesn't have to. Drivers here
 // wait in both lanes behind the bus; anyone on lights and siren still goes
 // round. Children are never shown: they're aboard or meet the bus out of sight.
+//
+// Shut down: the schools closed (schools/ShutSchools.h), so schoolBusHours() is never true.
 
 #include "CityServices.h"
 
@@ -35,9 +37,14 @@ constexpr int kStopsPerRun = 3;   // stops acted out near the player
 
 bool CityServices::schoolBusHours() const
 {
-    if (weekday(m_clock) >= 5)
-        return false;
-    return (m_hour >= kAmFrom && m_hour < kAmTo) || (m_hour >= kPmFrom && m_hour < kPmTo);
+    // No bus runs any more: Redline has no children, and the city's schools are shut for good
+    // (schools/ShutSchools.h). The buses rust in the scrapyards. The runs below are kept for the
+    // record (and the bus model for the showroom); no hour of any day is a bus hour now.
+    (void)kAmFrom;
+    (void)kAmTo;
+    (void)kPmFrom;
+    (void)kPmTo;
+    return false;
 }
 
 void CityServices::busDirector(const World& w, const CityInput& in, TrafficSystem& traffic)

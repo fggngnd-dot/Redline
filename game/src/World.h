@@ -165,6 +165,31 @@ struct FuelSite {
     float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
 };
 
+// A school the city shut (schools/ShutSchools.h): grade and high schools stand empty, boarded and
+// chained, since the school money went missing and the families left. The children's museum too.
+enum class ShutKind : uint8_t { HighSchool, Museum };
+struct SchoolSite {
+    std::string name;
+    ShutKind kind = ShutKind::HighSchool;
+    bool main = false;      // the biggest, most detailed one (Steinhaus High): the empty lot and the dumped bus are here
+    glm::vec2 want{0.0f};   // where the map draft puts it
+    PlaceSite plot;         // the block's lots it took
+    glm::vec2 centre{0.0f}; // the grounds' middle
+    glm::vec2 half{0.0f};   // half size in its own frame (x along the street, y back from it; +y is the street side)
+    float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
+};
+
+// A scrapyard or junkyard (schools/ShutSchools.h draws them): stacks of crushed cars, wrecks, the
+// city's old school buses rusting in rows.
+struct ScrapSite {
+    std::string name;
+    glm::vec2 want{0.0f};
+    PlaceSite plot;
+    glm::vec2 centre{0.0f};
+    glm::vec2 half{0.0f};
+    float yaw = 0.0f;
+};
+
 // The island towns with a look of their own (coast/CoastHouses.h).
 enum class CoastTown : uint8_t { None, Deadbolt, KittySquawk, DamFine };
 
@@ -338,6 +363,9 @@ public:
     const std::vector<UtilitySite>& utilitySites() const { return m_utility; }
     // The gas stations.
     const std::vector<FuelSite>& fuelSites() const { return m_fuel; }
+    // The shut schools and the scrapyards (schools/).
+    const std::vector<SchoolSite>& schoolSites() const { return m_schools; }
+    const std::vector<ScrapSite>& scrapSites() const { return m_scrap; }
 
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
@@ -401,6 +429,8 @@ private:
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;
+    std::vector<SchoolSite> m_schools;
+    std::vector<ScrapSite> m_scrap;
     std::unique_ptr<roads::RoadNetwork> m_roads;
     std::unique_ptr<coast::Coast> m_coast;
 };

@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "schools/ShutSchools.h"
 #include "weather/SnowCover.h"
 
 #include "CarPacks.h"
@@ -1922,7 +1923,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
         return best && m_city->sendCoroner(*m_world, *m_traffic, *m_peds, best);
     }
     case city::CrewKind::Mail: return m_city->sendMailCarrier(*m_world, *m_traffic, *m_peds, near);
-    case city::CrewKind::SchoolBus: return m_city->sendSchoolBus(*m_world, *m_traffic, near);
+    case city::CrewKind::SchoolBus: return false; // no school buses run: the schools are shut (schools/ShutSchools.h)
     case city::CrewKind::Landscaper: return m_city->sendLandscapers(*m_world, *m_traffic, *m_peds, near);
     default: break;
     }
@@ -2231,6 +2232,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         { RL_SIM_SCOPE("sim: speaking"); playerSpeaks(input.antagonize); }
+    shutSchoolRemarks();
 
     // Keep solid ground under the player, and ahead of a fast car.
     RL_SIM_SECTION_BEGIN(collisionSection, "sim: collision");
@@ -4523,6 +4525,37 @@ void Simulation::showOff(Shock kind, const glm::vec3& at, uint32_t source)
 float Simulation::groundUnder(glm::vec2 p) const
 {
     return m_world->groundHeight(p);
+}
+
+void Simulation::shutSchoolRemarks()
+{
+    // Walking past a shut school, now and then someone going by says something about it (the
+    // city's story, lightly: schools/ShutSchools.h). Not more than once every few minutes.
+    if (m_playerCar || m_time < m_nextSchoolRemark || m_world->schoolSites().empty())
+        return;
+    m_nextSchoolRemark = m_time + 2.0f;
+    const glm::vec3 me = m_player->feet();
+    bool near = false;
+    for (const SchoolSite& s : m_world->schoolSites())
+        if (glm::length(s.centre - glm::vec2(me.x, me.z)) < glm::length(s.half) + 15.0f)
+            near = true;
+    if (!near)
+        return;
+    const Pedestrian* best = nullptr;
+    float bestD = 12.0f;
+    for (const auto& p : m_peds->people())
+        if (p->role == Pedestrian::Role::Civilian && (p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle)) {
+            const float d = glm::length(p->position - me);
+            if (d < bestD) {
+                bestD = d;
+                best = p.get();
+            }
+        }
+    if (!best)
+        return;
+    const auto& lines = schools::passingLines();
+    m_peds->remark(best->id, lines[size_t(hashOf(uint64_t(m_time), best->id) % lines.size())]);
+    m_nextSchoolRemark = m_time + 240.0f;
 }
 
 PedestrianSystem::Exchange Simulation::playerSpeaks(bool antagonize)

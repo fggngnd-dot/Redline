@@ -327,6 +327,7 @@ public:
     std::vector<HornEvent> takeHorns();
     // The player greets (or, `antagonize`, needles) the person in front of them;
     // a hothead needled twice squares up for a fight (shocking events, step 10).
+    void shutSchoolRemarks();
     PedestrianSystem::Exchange playerSpeaks(bool antagonize);
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
@@ -1020,6 +1021,7 @@ private:
     float m_wokeAt = -100.0f;
     bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
+    float m_nextSchoolRemark = 30.0f; // (shutSchoolRemarks)
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
     float m_lastShot = -100.0f;

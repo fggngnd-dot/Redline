@@ -7,6 +7,7 @@
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
 #include "fuel/Forecourt.h"
+#include "schools/ShutSchools.h"
 #include "nuclear/Plant.h"
 #include "PowerLines.h"
 #include "IndustrialYards.h"
@@ -2739,6 +2740,31 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             boxes.transformFrom(first, R, o - out.origin);
         }
     }
+    // The shut schools and the scrapyards: buildings, fences, steps, the wrecks.
+    auto siteBoxes = [&](glm::vec2 centre, float yaw, const std::vector<redline::Bounds>& parts) {
+        const glm::vec3 o = schools::siteToWorld(world, centre, yaw, glm::vec3(0.0f));
+        const glm::mat3 R = schools::siteRotation(yaw);
+        for (const redline::Bounds& b : parts) {
+            const size_t first = boxes.vertexCount();
+            boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
+            boxes.transformFrom(first, R, o - out.origin);
+        }
+    };
+    auto inChunk = [&](glm::vec2 c) {
+        return c.x >= out.origin.x && c.x < out.origin.x + world.chunkSize() && c.y >= out.origin.z && c.y < out.origin.z + world.chunkSize();
+    };
+    for (const SchoolSite& site : world.schoolSites())
+        if (inChunk(site.centre)) {
+            std::vector<redline::Bounds> parts;
+            schools::schoolColliders(site, parts);
+            siteBoxes(site.centre, site.yaw, parts);
+        }
+    for (const ScrapSite& site : world.scrapSites())
+        if (inChunk(site.centre)) {
+            std::vector<redline::Bounds> parts;
+            schools::scrapColliders(site, parts);
+            siteBoxes(site.centre, site.yaw, parts);
+        }
     // Unit 0 at Kaskaw Point (drawn by NuclearView, so not in the chunk's own mesh).
     if (const LandmarkPlacement* pl = nuclear::plantPlacement(world)) {
         const nuclear::PlantLayout p = nuclear::plantLayout(world, *pl);
