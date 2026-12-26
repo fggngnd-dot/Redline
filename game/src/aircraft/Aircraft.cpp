@@ -1,6 +1,7 @@
 #include "aircraft/Aircraft.h"
 #include "aircraft/Airship.h"
 #include "aircraft/Helicopters.h"
+#include "aircraft/Planes.h"
 #include "aircraft/Rotorcraft.h"
 
 #include <redline/Log.h>
@@ -386,6 +387,7 @@ std::vector<AircraftDesign> makeCatalogue()
         c.push_back(std::move(d));
     }
     addHelicopters(c);
+    addPlanesOne(c);
     return c;
 }
 
@@ -586,6 +588,7 @@ constexpr SeatFacing kSeatFacing[] = {
     {"orlo-june-bug", "seat_troop_left", -0.5f * kHalfTurn},   {"kestren-wryneck", "seat_observer", kHalfTurn},
     {"orlo-bumblebee", "seat_bench_left", -0.5f * kHalfTurn},  {"orlo-carpenter-bee", "seat_bench_left", -0.5f * kHalfTurn},
     {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
+    {"kestren-whimbrel", "seat_club_rear", 0.0f}, // (the club seating's rear pair face forward)
 };
 
 // How far below each seat's eye point its cushion is (m), measured off the models by casting rays straight down
@@ -627,6 +630,9 @@ constexpr SeatCushion kSeatCushion[] = {
     {"orlo-bumblebee", "seat_pilot", 0.71f},  {"orlo-bumblebee", "seat_rear", 0.49f},
     {"orlo-titan-beetle", "seat_copilot", 0.71f},  {"orlo-titan-beetle", "seat_engineer", 0.72f},
     {"orlo-titan-beetle", "seat_pilot", 0.71f},  {"orlo-titan-beetle", "seat_troop", 0.88f},
+    {"kestren-wheatear", "seat_pilot", 0.70f},  {"kestren-wheatear", "seat_copilot", 0.70f},
+    {"kestren-wheatear", "seat_rear", 0.55f},  {"kestren-whimbrel", "seat_club_front", 0.74f},
+    {"kestren-whimbrel", "seat_club_rear", 0.74f},
 };
 
 } // namespace

@@ -345,6 +345,8 @@ void pilotChecks(int model)
         check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.tailwheel)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 1400.0f)
+        check(vapp > 31.0f && vapp < 52.0f, "approach speed with landing flaps: a light twin's or trainer's 60-100 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane)
         check(vapp > 25.0f && vapp < 36.0f, "approach speed with landing flaps: a light single's 50-70 kt (kt)", vapp / kKt);
     else
@@ -1615,6 +1617,145 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
                                       "orlo-luna-moth", "kestren-wryneck", "kestren-dipper", "kestren-phalarope", "orlo-bumblebee",
                                       "orlo-carpenter-bee", "orlo-titan-beetle"};
 
+// The Planes-01 set (propeller aeroplanes sized by planeFlight from their own types' tables): each one parks level
+// on its wheels, takes off, climbs, holds its height hands off, rolls, stalls about where its numbers say, and the
+// crew's pilot flies it round and lands it; Teo boards it and sits in each seat the way the seat faces.
+const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat"};
+
+void planeChecks(const char* slug)
+{
+    const int model = findAircraft(slug);
+    if (model < 0 || !aircraftAvailable(model)) {
+        std::printf("%s pack not in this build: its checks skipped\n", slug);
+        return;
+    }
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const FlightSpec& spec = *d.flight;
+    const char* name = d.model.c_str();
+    const AirPackInfo* info = airPackInfo(d.slug);
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    const float vs = Pilot::stallSpeed(spec, 0, 0.0f);
+    std::printf("%s (%s): parked (clean stall %.0f kt, cruise %.0f kt)\n", name, d.name.c_str(), vs / kKt, spec.cruiseSpeed / kKt);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, 0.0f}, 0.0f);
+        check(a != nullptr, "it parks", 1.0);
+        if (!a)
+            return;
+        f.run(6.0f);
+        const glm::vec3 start = a->position;
+        f.run(6.0f);
+        check(glm::length(glm::vec2(a->position.x - start.x, a->position.z - start.z)) < 0.05f, "brake set: it stays put (m)",
+              glm::length(a->position - start));
+        check(std::abs(a->position.y - (info->originAboveGround() - 0.22f)) < 0.15f, "it stands at its own height (m)", a->position.y);
+        check(std::abs(glm::degrees(pitchOf(*a)) - glm::degrees(spec.restPitch)) < 2.0f, "at its own attitude, nose to tail (deg)",
+              glm::degrees(pitchOf(*a)));
+        check(std::abs(glm::degrees(bankOf(*a))) < 0.5f, "level, wing to wing (deg)", glm::degrees(bankOf(*a)));
+        int touching = 0;
+        for (const auto& l : a->legs)
+            touching += l.touching ? 1 : 0;
+        check(touching == int(a->legs.size()), "every wheel on the ground", touching);
+    }
+    std::printf("%s: take-off\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, -3000.0f}, 0.0f);
+        f.run(kDt, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
+        f.run(kDt, [](Aircraft&, FlightInput& in) { in.flaps = 1; });
+        f.run(10.0f);
+        const float startZ = a->position.z;
+        const float vs1 = Pilot::stallSpeed(spec, 1, 0.0f);
+        bool rotated = false, off = false, gearUp = false;
+        float offAt = 0.0f, offSpeed = 0.0f;
+        f.run(70.0f, [&](Aircraft& a, FlightInput& in) {
+            in.throttleFull = true;
+            const float ias = a.state.airspeed;
+            if (!rotated && ias > 1.15f * vs1)
+                rotated = true;
+            if (rotated)
+                hold(a, in, glm::radians(a.state.onGround ? 7.0f : 8.0f), 0.0f, a.state.onGround ? 14.0f : 8.0f);
+            else
+                in.roll = std::clamp(-2.0f * bankOf(a), -1.0f, 1.0f);
+            if (a.state.onGround)
+                in.yaw = std::clamp(0.2f * a.position.x - 2.0f * wrap(headingOf(a)), -1.0f, 1.0f);
+            if (!off && !a.state.onGround && a.position.y > info->originAboveGround() + 1.0f) {
+                off = true;
+                offAt = a.position.z - startZ;
+                offSpeed = ias;
+            }
+            if (off && !gearUp && !spec.fixedGear && a.position.y > 30.0f) {
+                in.gear = true;
+                gearUp = true;
+            }
+            if (trace && int(f.time * 60.0f + 0.5f) % 60 == 0)
+                std::printf("    t %5.1f  x %6.0f  ias %5.1f kt  pitch %5.1f  vy %5.1f  ground %d\n", f.time, a.position.z - startZ,
+                            ias / kKt, glm::degrees(pitchOf(a)), a.velocity.y, int(a.state.onGround));
+        });
+        check(off && offAt < 1100.0f, "off the ground inside 1,100 m (m)", offAt);
+        check(offSpeed > 1.05f * vs1 && offSpeed < 1.6f * vs1, "lifts off a little over its flaps-1 stall (kt)", offSpeed / kKt);
+        check(a->velocity.y > 2.5f && a->velocity.y < 22.0f, "climbs (m/s)", a->velocity.y);
+        check(!a->state.stalled, "never stalled", 0.0);
+        if (!spec.fixedGear)
+            check(a->state.gear < 0.05f, "its wheels fold away", a->state.gear);
+    }
+    std::printf("%s: in the air\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, spec.cruiseSpeed);
+        a->state.throttleLever = 0.75f;
+        a->state.n1.fill(0.75f);
+        float lo = 1e9f, hi = -1e9f, worstBank = 0.0f;
+        f.run(60.0f, [&](Aircraft& a, FlightInput&) {
+            lo = std::min(lo, a.position.y);
+            hi = std::max(hi, a.position.y);
+            worstBank = std::max(worstBank, std::abs(bankOf(a)));
+        });
+        check(hi - lo < 200.0f, "holds its height within 200 m for a minute, hands off (m)", hi - lo);
+        check(glm::degrees(worstBank) < 6.0f, "wings stay level (deg)", glm::degrees(worstBank));
+        // (Rolled about its own nose: a fast-rolling trainer goes past 90 deg inside the second, where the bank
+        // angle folds back.)
+        float rolled = 0.0f;
+        f.run(1.0f, [&rolled](Aircraft& a, FlightInput& in) {
+            in.roll = 1.0f;
+            rolled += std::abs(glm::dot(a.angularVelocity, a.rotation * glm::vec3(0.0f, 0.0f, 1.0f))) * kDt;
+        });
+        const float rate = glm::degrees(rolled);
+        check(rate > 15.0f && rate < 220.0f, "full aileron: rolls 15-220 deg/s (deg in 1 s)", rate);
+        f.run(15.0f, [](Aircraft& a, FlightInput& in) { hold(a, in, 0.02f, 0.0f, 3.0f); });
+        check(std::abs(glm::degrees(bankOf(*a))) < 5.0f, "and back level again (deg)", glm::degrees(bankOf(*a)));
+        f.run(40.0f, [](Aircraft& a, FlightInput& in) {
+            in.throttleFull = true;
+            hold(a, in, 0.03f, 0.0f, 3.0f);
+        });
+        // (Its top speed is at sea level; at 1,500 m the thinner air takes some of the engines' power.)
+        check(a->state.airspeed > 0.72f * spec.cruiseSpeed / 0.78f, "full power, level at 1,500 m: near its top speed (kt)",
+              a->state.airspeed / kKt);
+    }
+    std::printf("%s: stall\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, 1.6f * vs);
+        a->state.throttleLever = 0.0f;
+        a->state.n1.fill(0.0f);
+        bool stalled = false;
+        float stallSpeed = 0.0f;
+        f.run(90.0f, [&](Aircraft& a, FlightInput& in) {
+            in.throttleIdle = true;
+            const float ias = a.state.airspeed * std::sqrt(airDensity(a.position.y) / airDensity(0.0f));
+            if (!stalled)
+                hold(a, in, std::clamp(0.004f * (1500.0f - a.position.y) - 0.02f * a.velocity.y, -0.1f, 0.4f), 0.0f, 3.0f);
+            if (!stalled && a.state.stalled) {
+                stalled = true;
+                stallSpeed = ias;
+            }
+        });
+        check(stalled, "held level at idle it slows and stalls", stallSpeed / kKt);
+        check(stallSpeed > 0.85f * vs && stallSpeed < 1.2f * vs, "near its clean stall speed (kt)", stallSpeed / kKt);
+    }
+    pilotChecks(model);
+    zephyrineGameChecks(model, name, spec.cruiseSpeed * 0.8f, 0.7f);
+}
+
 // The Cumulus blimp: on its mast, floating, its hull, fins, engines and the crew's pilot.
 void cumulusChecks()
 {
@@ -1825,6 +1966,16 @@ int main()
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "audio") { // (tuning)
         audioChecks(model);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "planes") {
+        for (const char* p : kPlanes01)
+            planeChecks(p);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && (std::string(only) == "kestren-wheatear" ||
+        std::string(only) == "kestren-whimbrel" || std::string(only) == "kestren-stonechat")) {
+        planeChecks(only);
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "helis") {

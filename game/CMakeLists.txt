@@ -330,6 +330,7 @@ add_library(RedlineGame STATIC
     src/aircraft/Pilot.cpp
     src/aircraft/Rotorcraft.cpp
     src/aircraft/Helicopters.cpp
+    src/aircraft/Planes.cpp
     src/aircraft/Airship.cpp
     src/aircraft/Rotorcraft.h
     src/aircraft/Pilot.h

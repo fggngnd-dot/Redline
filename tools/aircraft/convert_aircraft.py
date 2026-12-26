@@ -372,6 +372,11 @@ SPECS = {
     "carpenter_bee": {"name": "Orlo Rotorcraft Carpenter Bee"},
     "titan_beetle": {"name": "Orlo Rotorcraft Titan Beetle"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
+    # Planes-01 (12-26): seats only. The eleven the files call "Vvslov Aircraft" are KESTREN, re-exported from the
+    # handoff's scripts with Kestren badges and lettering (Redline-Vehicles originals/planes-01-kestren-rework).
+    "wheatear": {"name": "Kestren Aerospace Wheatear"},
+    "whimbrel": {"name": "Kestren Aerospace Whimbrel"},
+    "stonechat": {"name": "Kestren Aerospace Stonechat"},
     # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
     "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
                 # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the

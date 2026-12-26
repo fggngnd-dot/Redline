@@ -193,7 +193,7 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return (1.0f - s.gear) * lim;
     if (starts("body_bogie"))
         return (1.0f - s.gear) * lim;
-    if (n.find("gear_door") != std::string::npos)
+    if (n.find("gear_door") != std::string::npos || n.find("leg_door") != std::string::npos || n.find("wheel_door") != std::string::npos)
         return s.gearDoors * lim;
     if (starts("thrust_lever_")) {
         const int e = n.back() - '1';
