@@ -2221,104 +2221,101 @@ void museum(const Ctx& c, const Plan& p)
         lamp(c, {x0 + 6.5f, top - 0.4f, zf + 3.0f}, glm::vec3(1.0f, 0.95f, 0.88f) * 3.5f, 7.0f, glm::normalize(glm::vec3(0.0f, -0.8f, -1.0f)), 80.0f,
              {5.0f, 0.0f, 0.0f});
     }
-    // 5e. The urban playground: the city in soft play pieces for children to climb, on a poured
-    //     rubber floor printed with its street grid, at the end of the walk. Every piece is vinyl
-    //     over foam: rounded edges, a seam round its middle where the covers are sewn, a darker
-    //     welt along the top.
+    // 5e. The lounge at the end of the walk: a low, dark seating corner in the museum's own
+    //     materials (black steel, walnut, deep teal leather, the resin floor under a wool rug), where
+    //     people sit a while before the lift up. Two long sofas face each other across a walnut table,
+    //     a bench runs along the wall under a strip of prints, and brass reading lamps pool light on
+    //     the rug. (It was a children's soft play once: Redline has no children.)
     {
         const float x0 = 0.5f, x1 = 10.5f, z0 = 15.5f, z1 = 26.5f;
-        // The floor: rubber tiles of 1 m, two blues, fine seams, the grid's streets in yellow, a
-        // padded border round it.
-        for (float x = x0; x < x1 - 0.01f; x += 1.0f)
-            for (float z = z0; z < z1 - 0.01f; z += 1.0f) {
-                const bool alt = (int(x - x0) + int(z - z0)) % 2 == 0;
-                floorQuad(c, x + 0.006f, z + 0.006f, std::min(x + 1.0f, x1) - 0.006f, std::min(z + 1.0f, z1) - 0.006f, y + 0.012f,
-                          alt ? glm::vec3(0.1f, 0.18f, 0.42f) : glm::vec3(0.12f, 0.21f, 0.46f), Material::Interior);
-            }
-        floorQuad(c, x0, z0, x1, z1, y + 0.008f, glm::vec3(0.03f, 0.05f, 0.1f), Material::Interior); // the seams
-        for (float x = x0 + 2.0f; x < x1 - 0.5f; x += 2.0f)
-            floorQuad(c, x - 0.05f, z0 + 0.3f, x + 0.05f, z1 - 0.3f, y + 0.014f, glm::vec3(0.72f, 0.6f, 0.14f), Material::Interior);
-        for (float z = z0 + 2.0f; z < z1 - 0.5f; z += 2.0f)
-            floorQuad(c, x0 + 0.3f, z - 0.05f, x1 - 0.3f, z + 0.05f, y + 0.014f, glm::vec3(0.72f, 0.6f, 0.14f), Material::Interior);
-        for (int e = 0; e < 4; ++e) { // the border: a soft kerb 0.1 high, its corners round
-            const bool alongX = e < 2;
-            const float zz = e == 0 ? z0 : z1, xx = e == 2 ? x0 : x1;
-            if (alongX)
-                boxL(c, {x0, y, zz - 0.15f}, {x1, y + 0.1f, zz + 0.15f}, glm::vec3(0.75f, 0.2f, 0.15f), Material::Interior);
+        const glm::vec3 leather{0.05f, 0.17f, 0.19f}, walnut{0.16f, 0.09f, 0.05f}, steel{0.025f, 0.025f, 0.028f},
+            brass{0.55f, 0.42f, 0.2f}, wool{0.09f, 0.09f, 0.1f};
+        // The rug: charcoal wool, a teal border inset from its edge, its edge a hair proud of the floor.
+        floorQuad(c, x0 + 1.0f, z0 + 1.5f, x1 - 1.0f, z1 - 2.0f, y + 0.012f, wool, Material::Interior);
+        for (int e = 0; e < 4; ++e) {
+            const float i0 = 0.25f, i1 = 0.33f;
+            const float rx0 = x0 + 1.0f, rx1 = x1 - 1.0f, rz0 = z0 + 1.5f, rz1 = z1 - 2.0f;
+            if (e == 0)
+                floorQuad(c, rx0 + i0, rz0 + i0, rx1 - i0, rz0 + i1, y + 0.014f, teal * 0.7f, Material::Interior);
+            else if (e == 1)
+                floorQuad(c, rx0 + i0, rz1 - i1, rx1 - i0, rz1 - i0, y + 0.014f, teal * 0.7f, Material::Interior);
+            else if (e == 2)
+                floorQuad(c, rx0 + i0, rz0 + i1, rx0 + i1, rz1 - i1, y + 0.014f, teal * 0.7f, Material::Interior);
             else
-                boxL(c, {xx - 0.15f, y, z0}, {xx + 0.15f, y + 0.1f, z1}, glm::vec3(0.75f, 0.2f, 0.15f), Material::Interior);
+                floorQuad(c, rx1 - i1, rz0 + i1, rx1 - i0, rz1 - i1, y + 0.014f, teal * 0.7f, Material::Interior);
         }
-        // A soft block: rounded upright edges, the top's edge eased, a seam round the middle and a
-        // welt round the top.
-        auto soft = [&](glm::vec3 lo, glm::vec3 hi, glm::vec3 col) {
-            const float r = std::min(0.1f, std::min(hi.x - lo.x, hi.z - lo.z) * 0.25f), e = r * 0.6f;
-            boxL(c, {lo.x + r, lo.y, lo.z}, {hi.x - r, hi.y - e, hi.z}, col, Material::Interior);
-            boxL(c, {lo.x, lo.y, lo.z + r}, {hi.x, hi.y - e, hi.z - r}, col, Material::Interior);
-            for (float cx : {lo.x + r, hi.x - r})
-                for (float cz : {lo.z + r, hi.z - r})
-                    c.mb.cylinder(c.P(cx, lo.y, cz), r, hi.y - e - lo.y, col, Material::Interior, 10, false, false);
-            boxL(c, {lo.x + r * 0.7f, hi.y - e, lo.z + r * 0.7f}, {hi.x - r * 0.7f, hi.y, hi.z - r * 0.7f}, col * 1.04f, Material::Interior);
-            const float sy = lo.y + (hi.y - lo.y) * 0.5f;
-            const glm::vec3 seam = col * 0.6f;
-            boxL(c, {lo.x + r, sy, lo.z - 0.003f}, {hi.x - r, sy + 0.012f, hi.z + 0.003f}, seam, Material::Interior);
-            boxL(c, {lo.x - 0.003f, sy, lo.z + r}, {hi.x + 0.003f, sy + 0.012f, hi.z - r}, seam, Material::Interior);
-            boxL(c, {lo.x + r * 0.7f, hi.y - e - 0.006f, lo.z + r * 0.4f}, {hi.x - r * 0.7f, hi.y - e + 0.006f, hi.z - r * 0.4f}, seam, Material::Interior);
-            boxL(c, {lo.x + r * 0.4f, hi.y - e - 0.006f, lo.z + r * 0.7f}, {hi.x - r * 0.4f, hi.y - e + 0.006f, hi.z - r * 0.7f}, seam, Material::Interior);
-        };
-        // A soft ramp: a wedge rising along +X (or -X), its sides and seams.
-        auto ramp = [&](float xa, float xb, float za, float zb, float h, glm::vec3 col) {
-            const float yb = y + 0.012f, xl = std::min(xa, xb), xh = std::max(xa, xb), hx = xb; // high at xb
-            const float lx = xa;
-            quadFacing(c.mb, c.P(lx, yb, za), c.P(lx, yb, zb), c.P(hx, yb + h, zb), c.P(hx, yb + h, za),
-                       glm::normalize(glm::vec3((xb > xa ? -1.0f : 1.0f) * h, xh - xl, 0.0f)), col, Material::Interior);
-            quadFacing(c.mb, c.P(hx, yb, za), c.P(hx, yb, zb), c.P(hx, yb + h, zb), c.P(hx, yb + h, za), {xb > xa ? 1.0f : -1.0f, 0, 0}, col * 0.9f,
-                       Material::Interior);
-            for (float zz : {za, zb}) {
-                const glm::vec3 n{0.0f, 0.0f, zz == za ? -1.0f : 1.0f};
-                const glm::vec3 A = c.P(lx, yb, zz), B = c.P(hx, yb, zz), C = c.P(hx, yb + h, zz);
-                if (glm::dot(glm::cross(B - A, C - A), n) > 0.0f)
-                    c.mb.triangle(A, B, C, col * 0.85f, Material::Interior);
-                else
-                    c.mb.triangle(A, C, B, col * 0.85f, Material::Interior);
+        // A sofa along X, its back on the side `back` (-1: -Z, +1: +Z): a black steel plinth on
+        // short legs, three seat cushions with seams between, a back of two rolls, square arms.
+        auto sofa = [&](float sx0, float sx1, float sz, float back) {
+            const float d = 0.92f, fz = sz - back * d * 0.5f, bz = sz + back * d * 0.5f;
+            const float lo = std::min(fz, bz), hi = std::max(fz, bz);
+            for (float lx : {sx0 + 0.08f, sx1 - 0.12f})
+                for (float lz : {lo + 0.08f, hi - 0.12f})
+                    boxL(c, {lx, y, lz}, {lx + 0.04f, y + 0.12f, lz + 0.04f}, steel, Material::Interior);
+            boxL(c, {sx0, y + 0.12f, lo}, {sx1, y + 0.2f, hi}, steel, Material::Interior);
+            const float ax = 0.16f, cw = (sx1 - sx0 - 2.0f * ax) / 3.0f;
+            for (int k = 0; k < 3; ++k) {
+                const float cx0 = sx0 + ax + float(k) * cw + 0.006f, cx1 = cx0 + cw - 0.012f;
+                const float cz0 = back < 0 ? lo + 0.2f : lo + 0.02f, cz1 = back < 0 ? hi - 0.02f : hi - 0.2f;
+                boxL(c, {cx0, y + 0.2f, cz0}, {cx1, y + 0.42f, cz1}, leather * (0.96f + 0.04f * float(k % 2)), Material::Interior);
+                boxL(c, {cx0 + 0.02f, y + 0.42f, cz0 + 0.02f}, {cx1 - 0.02f, y + 0.44f, cz1 - 0.02f}, leather * 1.06f, Material::Interior);
+                // the back roll behind this cushion, leaning back a little (two stacked boxes)
+                const float rz0 = back < 0 ? lo : hi - 0.2f, rz1 = back < 0 ? lo + 0.2f : hi;
+                boxL(c, {cx0, y + 0.2f, rz0}, {cx1, y + 0.62f, rz1}, leather * 0.9f, Material::Interior);
+                boxL(c, {cx0 + 0.01f, y + 0.62f, rz0 + (back < 0 ? 0.0f : 0.03f)}, {cx1 - 0.01f, y + 0.8f, rz1 - (back < 0 ? 0.03f : 0.0f)}, leather * 0.95f,
+                     Material::Interior);
             }
-            for (float t = 0.33f; t < 0.9f; t += 0.33f) { // the cover's seams across the slope
-                const float sx = glm::mix(lx, hx, t), sy = yb + h * t;
-                boxL(c, {sx - 0.006f, sy - 0.004f, za + 0.02f}, {sx + 0.006f, sy + 0.01f, zb - 0.02f}, col * 0.6f, Material::Interior);
+            for (float axx : {sx0, sx1 - ax}) {
+                boxL(c, {axx, y + 0.2f, lo}, {axx + ax, y + 0.6f, hi}, leather * 0.85f, Material::Interior);
+                boxL(c, {axx + 0.01f, y + 0.6f, lo + 0.01f}, {axx + ax - 0.01f, y + 0.62f, hi - 0.01f}, leather * 0.95f, Material::Interior);
             }
         };
-        const glm::vec3 red{0.72f, 0.18f, 0.14f}, green{0.16f, 0.5f, 0.3f}, yellow{0.85f, 0.68f, 0.18f}, white{0.82f, 0.82f, 0.84f}, sky{0.3f, 0.55f, 0.8f};
-        // The tower to climb: our own bundle of nine soft tubes stepping up, as the Sentinel's.
-        {
-            const float bx = 6.2f, bz = 19.0f, t = 0.6f;
-            const int tiers[3][3] = {{1, 2, 1}, {2, 4, 3}, {1, 3, 2}};
-            for (int r = 0; r < 3; ++r)
-                for (int q = 0; q < 3; ++q) {
-                    const float h = 0.3f * float(tiers[r][q]);
-                    soft({bx + float(q) * t, y + 0.012f, bz + float(r) * t}, {bx + float(q + 1) * t - 0.01f, y + 0.012f + h, bz + float(r + 1) * t - 0.01f},
-                         tiers[r][q] == 4 ? glm::vec3(0.12f, 0.12f, 0.14f) : white * (0.85f + 0.05f * float(tiers[r][q])));
-                }
+        sofa(2.4f, 5.4f, 18.0f, -1.0f); // its back to the walk, facing +Z
+        sofa(2.4f, 5.4f, 22.6f, 1.0f);  // facing it
+        // The walnut table between them: a slab on a black steel frame, two books and a bowl on it.
+        boxL(c, {2.7f, y + 0.36f, 19.25f}, {5.1f, y + 0.41f, 21.35f}, walnut, Material::Interior);
+        boxL(c, {2.72f, y + 0.41f, 19.27f}, {5.08f, y + 0.412f, 21.33f}, walnut * 1.2f, Material::Interior);
+        for (float lx : {2.8f, 4.97f})
+            for (float lz : {19.35f, 21.22f})
+                boxL(c, {lx, y, lz}, {lx + 0.03f, y + 0.36f, lz + 0.03f}, steel, Material::Interior);
+        boxL(c, {3.1f, y + 0.412f, 19.8f}, {3.5f, y + 0.45f, 20.1f}, glm::vec3(0.55f, 0.52f, 0.46f), Material::Interior);
+        boxL(c, {3.13f, y + 0.45f, 19.84f}, {3.46f, y + 0.47f, 20.08f}, glm::vec3(0.12f, 0.22f, 0.3f), Material::Interior);
+        c.mb.cylinder(c.P(4.4f, y + 0.412f, 20.6f), 0.17f, 0.07f, glm::vec3(0.75f, 0.72f, 0.66f), Material::Interior, 18, false, true);
+        // Two low armchairs at the table's open end, turned in.
+        for (float cz : {19.4f, 21.2f}) {
+            const float ax0 = 6.2f, ax1 = 7.0f;
+            boxL(c, {ax0, y + 0.1f, cz - 0.4f}, {ax1, y + 0.18f, cz + 0.4f}, steel, Material::Interior);
+            boxL(c, {ax0 + 0.02f, y + 0.18f, cz - 0.38f}, {ax1 - 0.12f, y + 0.4f, cz + 0.38f}, leather, Material::Interior);
+            boxL(c, {ax1 - 0.18f, y + 0.18f, cz - 0.4f}, {ax1, y + 0.78f, cz + 0.4f}, leather * 0.9f, Material::Interior);
+            for (float s2 : {-0.4f, 0.32f})
+                boxL(c, {ax0, y + 0.18f, cz + s2}, {ax1, y + 0.56f, cz + s2 + 0.08f}, leather * 0.85f, Material::Interior);
+            for (float lx : {ax0 + 0.05f, ax1 - 0.09f})
+                for (float lz : {cz - 0.35f, cz + 0.31f})
+                    boxL(c, {lx, y, lz}, {lx + 0.04f, y + 0.1f, lz + 0.04f}, steel, Material::Interior);
         }
-        // Steps up to a soft platform with a ramp down the far side (the river's bridges).
-        soft({1.4f, y + 0.012f, 17.0f}, {2.2f, y + 0.25f, 19.0f}, yellow);
-        soft({2.2f, y + 0.012f, 17.0f}, {3.0f, y + 0.5f, 19.0f}, green);
-        soft({3.0f, y + 0.012f, 17.0f}, {4.4f, y + 0.5f, 19.0f}, sky);
-        ramp(5.8f, 4.4f, 17.0f, 19.0f, 0.488f, red);
-        // An arch to crawl through: two soft piers and a soft lintel.
-        soft({1.6f, y + 0.012f, 21.6f}, {2.0f, y + 0.6f, 22.6f}, red);
-        soft({3.0f, y + 0.012f, 21.6f}, {3.4f, y + 0.6f, 22.6f}, red);
-        soft({1.6f, y + 0.6f, 21.6f}, {3.4f, y + 0.85f, 22.6f}, yellow);
-        // Round soft stools (the bollards and planters of the street) and a balance beam.
-        for (int k = 0; k < 4; ++k) {
-            const float sx = 4.6f + float(k) * 0.9f, sz = 24.6f + 0.25f * float(k % 2);
-            c.mb.cylinder(c.P(sx, y + 0.012f, sz), 0.28f, 0.32f, k % 2 ? green : yellow, Material::Interior, 20, false, false);
-            c.mb.cylinder(c.P(sx, y + 0.332f, sz), 0.25f, 0.03f, (k % 2 ? green : yellow) * 1.05f, Material::Interior, 20, false, true);
-            c.mb.cylinder(c.P(sx, y + 0.17f, sz), 0.283f, 0.012f, (k % 2 ? green : yellow) * 0.6f, Material::Interior, 20, false, false);
+        // Brass reading lamps at the sofas' outer ends: a round black foot, a slim stem, a
+        // drum shade lit from inside, each with its pool of light on the rug.
+        for (const glm::vec2 l : {glm::vec2(1.9f, 18.0f), glm::vec2(1.9f, 22.6f), glm::vec2(7.4f, 23.8f)}) {
+            c.mb.cylinder(c.P(l.x, y, l.y), 0.16f, 0.02f, steel, Material::Interior, 16, false, true);
+            c.mb.cylinder(c.P(l.x, y + 0.02f, l.y), 0.012f, 1.38f, brass, Material::Interior, 8);
+            c.mb.cylinder(c.P(l.x, y + 1.32f, l.y), 0.2f, 0.26f, glm::vec3(0.9f, 0.82f, 0.62f) * 0.9f, Material::Emissive, 20, true, true);
+            lamp(c, {l.x, y + 1.3f, l.y}, glm::vec3(1.0f, 0.8f, 0.55f) * 2.2f, 3.5f);
+            glows.push_back({l, glm::vec3(0.22f, 0.16f, 0.09f), 1.8f});
         }
-        soft({1.2f, y + 0.012f, 24.3f}, {3.8f, y + 0.22f, 24.6f}, sky);
-        // Its sign on a slim black board hung from the ceiling over the play floor's north edge.
+        // The bench along the north wall under a strip of three lit prints of the city.
+        boxL(c, {x0 + 1.5f, y, z1 - 0.9f}, {x1 - 1.5f, y + 0.4f, z1 - 0.45f}, walnut * 0.9f, Material::Interior);
+        boxL(c, {x0 + 1.55f, y + 0.4f, z1 - 0.88f}, {x1 - 1.55f, y + 0.46f, z1 - 0.47f}, leather, Material::Interior);
+        for (int k = 0; k < 3; ++k) {
+            const float px = x0 + 2.2f + float(k) * 2.2f;
+            boxL(c, {px - 0.05f, y + 1.15f, z1 - 0.06f}, {px + 1.85f, y + 2.35f, z1 - 0.02f}, steel, Material::Interior);
+            print(c, prints, c.P(px, y + 1.2f, z1 - 0.065f), glm::vec3(1.8f, 0.0f, 0.0f), glm::vec3(0.0f, 1.1f, 0.0f), printUV(k + 3),
+                  printUV(k + 3) + glm::vec2(0.25f, 0.5f), 1, 1, 0.3f);
+            glows.push_back({{px + 0.9f, z1 - 1.0f}, glm::vec3(0.06f, 0.06f, 0.07f), 1.6f});
+        }
+        // Its name on a slim black board hung from the ceiling over the lounge's north edge.
         boxL(c, {x0 + 2.0f, top - 1.3f, z1 - 0.1f}, {x1 - 2.0f, top - 0.5f, z1}, glm::vec3(0.03f), Material::Interior);
-        signAt(c, "PLAY SHY TOWN", {(x0 + x1) * 0.5f, top - 0.9f, z1 - 0.11f}, {0, 0, -1}, 0.45f, 5.0f);
-        lamp(c, {(x0 + x1) * 0.5f, top - 0.4f, (z0 + z1) * 0.5f}, glm::vec3(1.0f, 0.95f, 0.88f) * 3.5f, 8.0f, {0.0f, -1.0f, 0.0f}, 130.0f, {4.0f, 0.0f, 4.0f});
+        signAt(c, "SKYDECK LOUNGE", {(x0 + x1) * 0.5f, top - 0.9f, z1 - 0.11f}, {0, 0, -1}, 0.45f, 5.0f);
+        lamp(c, {(x0 + x1) * 0.5f, top - 0.4f, (z0 + z1) * 0.5f}, glm::vec3(1.0f, 0.92f, 0.8f) * 2.4f, 8.0f, {0.0f, -1.0f, 0.0f}, 120.0f, {4.0f, 0.0f, 4.0f});
     }
     // 6. The theatre: a dark room, a screen, five tiers of benches.
     {
