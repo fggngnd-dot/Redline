@@ -10,6 +10,7 @@
 #include "water/Boats.h"
 
 #include <redline/MeshBuilder.h>
+#include <redline/Profiler.h>
 #include <redline/Neon.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -541,6 +542,7 @@ void VehicleShowroom::close(Simulation& sim)
 {
     if (!m_open)
         return;
+    redline::profile::Scope scope("showroom close");
     removeAll(sim);
     // Its cars' light copies go at the next step, not a minute later (any still out on the streets stay).
     for (const ShowroomSlot& s : m_layout.slots)

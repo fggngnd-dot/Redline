@@ -519,6 +519,7 @@ bool writeRadioDemo(const std::string& path)
 //   --showroom                 line every car model up along the street by the start
 //   --one-offs                 a car show: The Collection's one-off cars, parked at an angle
 //   --vehicle-showroom [ROW]   start in the vehicle showroom (every vehicle, off the map), at that row if named
+//   --teleport-at N X Z        at frame N, the dev menu teleport to X Z (closes the vehicle showroom first)
 //   --open-up                  ... with every door, hood and trunk open
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
@@ -891,6 +892,8 @@ struct Options {
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
+    long teleportAt = -1; // --teleport-at N X Z: the dev menu's teleport at frame N (leaves the showroom too)
+    glm::vec2 teleportTo{0.0f};
     bool showroom = false;
     bool vehicleShowroom = false; // --vehicle-showroom [ROW]
     std::string vehicleShowroomRow;
@@ -1264,6 +1267,10 @@ Options parseOptions(int argc, char** argv)
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--land-at") && i + 1 < argc) {
             o.landAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--teleport-at") && i + 3 < argc) {
+            o.teleportAt = std::strtol(argv[++i], nullptr, 10);
+            o.teleportTo.x = std::strtof(argv[++i], nullptr);
+            o.teleportTo.y = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
         } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
@@ -3174,6 +3181,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<LightPiece> lightPieces;
     };
     std::vector<CarMeshes> carMeshes;
+    constexpr float kCarUploadMsPerFrame = 4.0f; // time a frame may spend putting newly read car models on the GPU (one at least)
     // (A supercar's meshes come and go with its light copy, CarPacks.h: an empty set until it's in.)
     // A wheel's shadow is a drum of its size (64 triangles): its spokes, treads and lettering never
     // show in one, and most of it falls under the body anyway. The far wheel alone is ~1,400.
@@ -4030,12 +4038,35 @@ int run(int argc, char** argv, bool timeTravel)
         const float y = sim.player().yaw();
         return sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * d;
     };
+    // How far round a teleport's arrival the streets must be in (as the old blocking preload), and how long a frame
+    // may spend putting them on the GPU meanwhile (the screen's black: more than in play, never all of it at once).
+    constexpr float kArrivalRadius = 400.0f;
+    constexpr float kArrivalUploadMs = 8.0f;
+    const float uploadBudgetMs = streamer.settings().uploadBudgetMs;
+    struct Arrival {
+        bool active = false;
+        glm::vec2 at{0.0f};
+        float yaw = 0.0f;
+        std::string name;
+        double started = 0.0;
+        float black = 0.0f; // the black screen over it (1 while loading, then fading out)
+        long frames = 0;    // frames it took (logged)
+        void begin(glm::vec2 where, float y, const std::string& n, double now)
+        {
+            active = true, at = where, yaw = y, name = n, started = now, black = 1.0f, frames = 0;
+        }
+    } arrival;
+    // A dev menu jump (a teleport, leaving the vehicle showroom) doesn't freeze the frame while the place
+    // loads (12-26 night playtest: 990 ms in one frame, 708 meshes and 408 MB): Teo goes there at once, the
+    // game holds behind a black screen, and the ground and streets come in a frame at a time (Arrival below).
     auto teleport = [&](glm::vec2 at, const std::string& name) {
+        redline::profile::Scope scope("teleport");
         flying = false;
-        sim.dropPlayerAt(at.x, at.y, sim.player().yaw());
+        const float ground = std::max(world.world->groundHeight(at), 0.0f);
+        sim.spawnPlayer({at.x, ground + 0.5f, at.y}, sim.player().yaw(), false);
         faceCameraBehindPlayer();
-        streamer.preload(sim.player().focus(), 400.0f);
-        frontEnd.dev().notify("Teleported to " + name);
+        streamer.jumped(sim.player().focus());
+        arrival.begin(at, sim.player().yaw(), name, window.time());
     };
     // Saving, loading and the story from the menus.
     // --- Time travel: another year's city, swapped in under the car ---
@@ -6309,6 +6340,8 @@ int run(int argc, char** argv, bool timeTravel)
     // which anyone notices at 60).
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
                                                          : (testRun ? 1e9f : 50.0f);
+    // REDLINE_HITCH_SECTIONS=N lists N sections per hitch (default 6), for tracing one.
+    const int hitchSections = std::getenv("REDLINE_HITCH_SECTIONS") ? std::max(1, std::atoi(std::getenv("REDLINE_HITCH_SECTIONS"))) : 6;
     redline::UploadCounters secondUploads; // for live stats, summed over each second
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
@@ -6348,7 +6381,7 @@ int run(int argc, char** argv, bool timeTravel)
             std::string cause;
             int listed = 0;
             for (const redline::profile::Section& s : redline::profile::lastFrame()) {
-                if (s.ms < 2.0f || listed == 6)
+                if (s.ms < 2.0f || listed == hitchSections)
                     break;
                 cause += std::string(listed++ ? ", " : "") + s.name + " " + std::to_string(int(s.ms + 0.5f));
             }
@@ -7199,6 +7232,11 @@ int run(int argc, char** argv, bool timeTravel)
             const float a = sim.player().yaw() + glm::radians(opt.orbit[0]);
             camera.position = focus + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * opt.orbit[1] + glm::vec3(0, opt.orbit[2], 0);
             camera.lookAt(focus);
+        }
+        if (frame == opt.teleportAt) {
+            if (vehicleShowroom.isOpen())
+                vehicleShowroom.close(sim);
+            teleport(opt.teleportTo, "--teleport-at");
         }
         if (window.wasKeyPressed(redline::Key::V) || (frame == opt.landAt && flying)) {
             redline::profile::Scope landing("fly camera toggle");
@@ -8446,7 +8484,32 @@ int run(int argc, char** argv, bool timeTravel)
             gearView.update(gearSys, float(dt), ear, earRight, pausedG || warming);
         }
         in.cameraYaw = follow.yawRadians();
-        const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
+        if (arrival.active) {
+            // A teleport loading in (Arrival): ask for the ground and the streets there, a frame at a time, until
+            // both are in (or 8 s, a world that can't make it). The game holds meanwhile.
+            redline::profile::Scope scope("teleport: arriving");
+            ++arrival.frames;
+            const glm::vec3 there{arrival.at.x, sim.player().feet().y, arrival.at.y};
+            const bool ground = sim.warmCollision(there, 60.0f);
+            const float streets = streamer.areaReady(sim.player().focus(), kArrivalRadius);
+            streamer.setUploadBudget(kArrivalUploadMs);
+            const double waited = window.time() - arrival.started;
+            const bool giveUp = waited > 8.0 && arrival.frames >= 30; // (frames too: a slow test machine's frame can take seconds)
+            if ((ground && streets >= 1.0f) || giveUp) {
+                if (giveUp)
+                    redline::log::warn("Teleport: gave up waiting for " + arrival.name);
+                sim.dropPlayerAt(arrival.at.x, arrival.at.y, arrival.yaw); // the ground's there: no wait now
+                faceCameraBehindPlayer();
+                streamer.setUploadBudget(uploadBudgetMs);
+                arrival.active = false;
+                frontEnd.dev().notify("Teleported to " + arrival.name);
+                redline::log::info("Teleport: " + arrival.name + " ready in " + std::to_string(int(waited * 1000.0 + 0.5)) +
+                                   " ms over " + std::to_string(arrival.frames) + " frames");
+            }
+        } else if (arrival.black > 0.0f) {
+            arrival.black = std::max(0.0f, arrival.black - float(rawDt) / 0.35f);
+        }
+        const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame() || arrival.active;
         {
             // The pause menu just opened: a picture of the world for a save made from it.
             static bool menuWasUp = false;
@@ -9131,7 +9194,9 @@ int run(int argc, char** argv, bool timeTravel)
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
         } else {
-            if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
+            if (arrival.active) {
+                lastFollowed = sim.player().feet(); // a teleport loading in over frames (Arrival): no wait here
+            } else if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
                 // Moved a long way at once (a mission's teleport, a checkpoint, a load).
                 faceCameraBehindPlayer();
                 streamer.preload(sim.player().focus(), 400.0f);
@@ -10232,12 +10297,26 @@ int run(int argc, char** argv, bool timeTravel)
         // A supercar's light copy came in or was let go (CarPacks.h): its GPU meshes follow.
         if (oneOffDetail.waitForLoads)
             sandbox::carpacks::finishLoads();
-        for (size_t m = 0; m < carMeshes.size(); ++m)
-            if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
-                carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
-                carMeshVersions[m] = sim.carModels()[m].packVersion;
-                sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
-            }
+        // Put on the GPU a few models a frame, not every one that came in at once (12-26 night playtest: 298 meshes,
+        // 157 MB in one 250 ms frame at the start, 88-96 ms ones later): the rest wait a frame or two, unseen as
+        // they already were until their pack came in. Letting go is cheap and always done. A screenshot run
+        // takes them all at once (the same picture whatever the machine's speed).
+        {
+            const auto uploadsFrom = std::chrono::steady_clock::now();
+            const bool all = oneOffDetail.waitForLoads;
+            int uploaded = 0;
+            for (size_t m = 0; m < carMeshes.size(); ++m)
+                if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
+                    const bool upload = !sim.carModels()[m].body.empty();
+                    if (upload && !all && uploaded > 0 &&
+                        std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - uploadsFrom).count() > kCarUploadMsPerFrame)
+                        continue; // next frame
+                    carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
+                    carMeshVersions[m] = sim.carModels()[m].packVersion;
+                    sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
+                    uploaded += upload ? 1 : 0;
+                }
+        }
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
         bool heavyPiecesDrawn = false; // its full model drew them already
@@ -12073,6 +12152,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (!warming && frontEnd.playing())
             death.draw(renderer, size, settings.reduceMotion);
         fightView.drawCurtain(sim, renderer, size, "SPACE");
+        if (arrival.black > 0.0f)
+            fightView.drawBlack(renderer, size, arrival.black, arrival.active ? "LOADING" : "");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
