@@ -14,15 +14,22 @@
 # the same with the older crowd (crowd.txt names packs that aren't there, so those looks stay
 # as they were).
 #
-# REDLINE_CHARACTERS_REF pins the commit of Redline-Characters this version of the game was
-# checked with: a newer one goes in with the game code it needs. A file already fetched with
+# REDLINE_CHARACTERS_REF (below) pins the commit of Redline-Characters this version of the game
+# was checked with: a newer one goes in with the game code it needs. A file already fetched with
 # the right SHA-256 is never fetched again.
 #
 # Working on the packs themselves: -DREDLINE_CHARACTER_PACKS_DIR=<folder of <name>/ folders>
 # (a clone's packs/) copies them in instead (no download).
 option(REDLINE_DOWNLOAD_CHARACTERS "Fetch the street people (needs a GitHub sign-in with access)" ON)
 set(REDLINE_CHARACTERS_REPO "fggngnd-dot/Redline-Characters" CACHE STRING "The private repository the street people's packs are in")
-set(REDLINE_CHARACTERS_REF "f31b17684547f51ed9829d626f9403a96a825421" CACHE STRING "The commit of it whose packs/ this game was checked with")
+# The commit of Redline-Characters whose packs/ this game was checked with. A newer version of the
+# people is this one line (not a cache setting, so every build folder follows it); to try another
+# commit without changing it: -DREDLINE_CHARACTERS_REF_OVERRIDE=<commit>.
+set(REDLINE_CHARACTERS_REF "f31b17684547f51ed9829d626f9403a96a825421")
+set(REDLINE_CHARACTERS_REF_OVERRIDE "" CACHE STRING "Fetch the street people from this commit of Redline-Characters instead")
+if(REDLINE_CHARACTERS_REF_OVERRIDE)
+    set(REDLINE_CHARACTERS_REF "${REDLINE_CHARACTERS_REF_OVERRIDE}")
+endif()
 set(REDLINE_CHARACTER_PACKS_DIR "" CACHE PATH "A local folder of character packs (<name>/) to use instead of downloading them")
 
 function(redline_character_packs)

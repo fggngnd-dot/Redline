@@ -1068,6 +1068,8 @@ void main()
         vec4 c0 = uViewProj * vec4(worldPos, 1.0), c1 = uViewProj * vec4(worldPos + W * 0.001, 1.0);
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * uScreenSize) * 1000.0;
         float halfW = 0.00011 * abs(aUV.x) * (1.0 - 0.55 * aUV.y); // |uv.x|: this strand's width (lashes finer)
+        if ((int(max(aInstParams.w, 0.0) + 0.5) & 524288) != 0)
+            halfW *= 4.0; // a person's middle copy keeps every fourth strand (CrowdMeshes): each covers for four
         float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.

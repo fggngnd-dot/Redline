@@ -195,6 +195,7 @@ struct MeshInstance {
     // 4096 with 1024: z also carries the snow on its branches (trees thread).
     // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
+    // 524288 on a person: strand hair (Material::Strands) drawn four times as wide (their middle copy keeps every fourth).
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.
