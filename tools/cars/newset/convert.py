@@ -531,7 +531,6 @@ def thicken(nodes, plates, groups, g, index, strip):
 
 def collect(g, groups, strip="", only=None):
     """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
-    faced(g, only)  # (first: reading the nodes adds the patterns' colours to the materials)
     looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
     # A modern car (one with LED running lights) lights its headlamps' rings with them: kind 5 for both.
     names = [g.material(i)["name"] for i in range(len(g.j["materials"]))]
@@ -954,7 +953,6 @@ def convert(src, out_root, slug=None):
 
     full = Glb(os.path.join(src, key + ".glb"))
     lods = Glb(os.path.join(src, key + "_lods.glb"))
-    lods.bake = False
     index = {n.get("name", ""): k for k, n in enumerate(full.j["nodes"])}
     centre = {c: full.world[index["wheel_" + c]][:3, 3].copy() for c in CORNERS}
     tf = r.get("tyre_front") or r.get("tyre")

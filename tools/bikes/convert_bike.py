@@ -110,7 +110,6 @@ def convert(src, key, out_root, slug):
     game = os.path.join(src, key + "_game.glb")
     near = Glb(game if os.path.exists(game) else os.path.join(src, key + ".glb"))
     lods = Glb(os.path.join(src, key + "_lods.glb"))
-    lods.bake = False
     wheels = {}
     for wn, w in r["wheels"].items():
         grp = GROUPS.get(wn, wn)
