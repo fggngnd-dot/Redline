@@ -74,7 +74,7 @@ struct BodyFile {
 // The length of every strand is kept. REDLINE_HAIR_SETTLE=0 leaves the grooms as built (compare), 0..1 sets how much.
 void settleScalp(HairSet& h)
 {
-    float squash = 0.45f; // how much of the height off the head goes (0 none .. 1 flat)
+    float squash = 0.30f; // how much of the height off the head goes (0 none .. 1 flat)
     if (const char* e = std::getenv("REDLINE_HAIR_SETTLE"))
         squash = std::clamp(std::strtof(e, nullptr), 0.0f, 1.0f); // (any number 0..1: how much)
     if (h.hairs == 0 || h.points < 3 || squash <= 0.0f)
@@ -235,7 +235,7 @@ void groomScalp(HairSet& h)
         const float lock = groomHash(uint32_t(int(std::floor(p[0].x / 7.0f)) * 7919 + int(std::floor(p[0].z / 7.0f)) * 104729 + int(std::floor(p[0].y / 7.0f))), 3);
         const glm::vec3 drop = p[P - 1] - p[0];
         const float fringe = glm::smoothstep(0.0f, 0.6f, std::cos(az)) * glm::smoothstep(0.0f, 8.0f, drop.z - std::max(drop.y, 0.0f)); // (hanging forward over the brow)
-        const float cut = (1.0f - (0.20f + 0.18f * fringe) * lock - (0.12f + 0.10f * fringe) * groomHash(i, 4)) * (0.55f + 0.45f * dense);
+        const float cut = (1.0f - (0.34f + 0.12f * fringe) * lock - (0.12f + 0.10f * fringe) * groomHash(i, 4)) * (0.55f + 0.45f * dense); // (locks of uneven length)
         if (cut < 0.995f)
             shortenStrand(p, P, cut, was);
     }
@@ -273,8 +273,16 @@ void groomScalp(HairSet& h)
             ++loose; // (a stray, on its own)
             continue;
         }
-        if (i < h.colour.size() && groomHash(i, 7) < 0.85f)
-            h.colour[i] = lockColour[cellOf(p[0])];
+        {
+            // One colour for the lock (to a 64th, which the shader reads as the lock's), each strand a shade off it;
+            // fewer strands join toward the lock's edge, so neighbouring locks blend instead of meeting on a line.
+            const glm::vec3 f = glm::fract(p[0] / cell) * 2.0f - 1.0f, edge = glm::abs(f);
+            const float centreness = 1.0f - std::max(edge.x, std::max(edge.y, edge.z));
+            if (i < h.colour.size() && groomHash(i, 7) < 0.45f + 0.45f * centreness) {
+                const glm::vec3 q = (glm::floor(lockColour[cellOf(p[0])] * 64.0f) + 0.5f) / 64.0f;
+                h.colour[i] = q + (glm::vec3(groomHash(i, 8), groomHash(i, 9), groomHash(i, 10)) - 0.5f) * (0.8f / 64.0f);
+            }
+        }
         const float pull = 0.55f + 0.3f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 6);
         const glm::vec3 lockRoot = sum[0] / float(n);
         const float root = shell(p[0]);
@@ -287,6 +295,14 @@ void groomScalp(HairSet& h)
                 q = centre + (q - centre) * (root * 0.995f / k);
             p[j] = q;
         }
+        // Some lift: on top and at the fringe a lock rises off the head before it lies down (its middle most).
+        float az, el;
+        place(p[0], az, el);
+        const float top = glm::smoothstep(0.35f, 0.9f, el) + 0.6f * glm::smoothstep(0.3f, 0.9f, std::cos(az)) * glm::smoothstep(0.0f, 0.5f, el);
+        const float rise = std::min(top, 1.0f) * lengthOf(i) * (0.06f + 0.08f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 11));
+        const glm::vec3 out = glm::normalize((p[0] - centre) / (radii * radii) + glm::vec3(0.0f, 1e-6f, 0.0f));
+        for (uint32_t j = 1; j < P; ++j)
+            p[j] += out * (rise * std::sin(3.14159265f * float(j) / float(P - 1)));
     }
     // Drop the thinned-out ones (scalp hair has no expression offsets, so the order is free).
     uint32_t w = 0;
@@ -307,6 +323,11 @@ void groomScalp(HairSet& h)
         h.colour.resize(w);
     if (h.weights.size() > w)
         h.weights.resize(w);
+    glm::vec3 mean(0.0f);
+    for (uint32_t i = 0; i < w; ++i)
+        mean += i < h.colour.size() ? h.colour[i] : glm::vec3(0.0f);
+    mean /= float(std::max(w, 1u));
+    redline::log::info("Scalp colour (sRGB mean): " + std::to_string(mean.r) + " " + std::to_string(mean.g) + " " + std::to_string(mean.b));
     redline::log::info("Scalp groomed: " + std::to_string(dropped) + " thinned at the hairline, " + std::to_string(locks.size()) + " locks, " +
                        std::to_string(loose) + " strays, " + std::to_string(w) + " hairs left");
     h.hairs = w;
