@@ -106,9 +106,10 @@ struct FrameConstants {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
     glm::mat4 prevViewProj; // temporal AA
-    glm::mat4 lightViewProj[4];
-    glm::vec4 cascadeSplits;
-    glm::vec4 cascadeTexel;
+    glm::mat4 lightViewProj[5];
+    glm::vec4 cascadeSplits;   // far ends of cascades 0-3
+    glm::vec4 cascadeTexel;    // metres per shadow pixel, cascades 0-3
+    glm::vec4 cascadeLast;     // cascade 4: far end (the shadow distance), texel; z: the blend share
     glm::vec3 cameraPos;     float time;
     glm::vec3 sunDir;        float sunIntensity;
     glm::vec3 sunColor;      float ambientIntensity;
@@ -1529,7 +1530,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[2].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE; // outside the map = lit
     // Surface textures: repeat, and stay sharp at grazing angles (streets seen far ahead).
     samplers[3].Filter = D3D12_FILTER_ANISOTROPIC;
-    samplers[3].MaxAnisotropy = 8;
+    // 16x: road markings, pavement and grass 30-150 m ahead stay crisp (on current
+    // cards it costs next to nothing over 8x). REDLINE_ANISOTROPY=1..16 overrides.
+    samplers[3].MaxAnisotropy = 16;
+    if (const char* an = std::getenv("REDLINE_ANISOTROPY"))
+        samplers[3].MaxAnisotropy = UINT(std::clamp(std::atoi(an), 1, 16));
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     // Cloud noise (clouds C1): linear, repeating, with mips.
     samplers[4].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1656,8 +1661,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
-        // See-through glass: same shaders, blended over the colour target, the
-        // surface target left alone, depth tested but not written.
+        // See-through glass: same shaders, blended over the colour and ambient
+        // targets, the surface target left alone, depth tested but not written.
         d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         d.BlendState.IndependentBlendEnable = TRUE;
@@ -1675,6 +1680,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
+        // The ambient target is dimmed with the colour (the lit shader writes a pane's ambient as black at its alpha).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[0];
         if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
         // Under DLSS, smoke, flames, rain and snow go to a layer of their own
@@ -3268,13 +3275,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
     // Far cascades kept between redraws (m_cascadeKept): they use the light
-    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all four every frame.
+    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
     static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
     bool drawCascade[kCascades];
     {
-        static constexpr uint32_t kEvery[kCascades] = {1, 1, 2, 4};
-        static constexpr uint32_t kPhase[kCascades] = {0, 0, 1, 2}; // cascades 2 and 3 never on the same frame
+        static constexpr uint32_t kEvery[kCascades] = {1, 1, 1, 2, 4};
+        static constexpr uint32_t kPhase[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
         const glm::vec3 sunNow = glm::normalize(env.sunDirection);
         const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
         ++m_cascadeFrame;
@@ -3315,6 +3322,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
     fc.cascadeTexel = {cascadeTexel[0], cascadeTexel[1], cascadeTexel[2], cascadeTexel[3]};
+    fc.cascadeLast = {splits[4], cascadeTexel[4], kCascadeBlend, 0.0f};
     fc.cameraPos = camPos;
     fc.sunDir = toSun;
     fc.sunIntensity = env.sunIntensity;
@@ -3364,7 +3372,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
-        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
+        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
             fc.waves[w] = env.water.waves[w];
@@ -3373,14 +3381,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        fc.waveLook.z = std::clamp(env.lampHaloReach, 0.05f, 1.0f); // (z was spare): lamp halo reach, share of the light's reach
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
-        // DLSS: sharper texture mips, as if drawn at the window's size (NVIDIA:
-        // log2(render / display width) - 1). REDLINE_DLSS_MIP_BIAS overrides.
+        // DLSS: sharper texture mips, as if drawn closer to the window's size.
+        // NVIDIA suggests log2(render / display width) - 1 (-1.58 at Quality); on the
+        // RTX 5060 Ti (12-25 stills) -1.0 looked the same after DLSS and cut the street's
+        // scene pass from 4.05 to 3.21 ms, so half a mip less: log2(r / d) - 0.5.
+        // REDLINE_DLSS_MIP_BIAS overrides.
         float mipBias = 0.0f;
         if (dlss) {
-            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 1.0f;
+            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 0.5f;
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
@@ -4859,13 +4871,17 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
         }
     }
 
-    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes,
+    // and only what is drawn: a shadow stand-in (a car's or boat's coarser far body, a prop's simple
+    // shape) sits in the same place as the real thing, a little bigger or smaller, so ambient-occlusion
+    // rays hit it where nothing shows. That was the black, speckled patches with straight edges on
+    // the vehicle showroom's floor, walls and boats (vvslov's 12-25 and 12-26 playtests).
     constexpr float kReach = 120.0f;
     m_rtPicked.clear();
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         const int flags = int(d.params.w + 0.5f);
-        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+        if (d.coarseOnly || d.shadowProxy || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
             continue;
         const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)

@@ -22,7 +22,7 @@ public:
 
     void loadHud();
     void draw(const World& world, const story::StoryState& story, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
-    // A back-lot car (OneOff::backLot) waiting in its yard: under a dust cover until you walk up to it
+    // A covered car (OneOff::covered) waiting at its spot: under a dust cover until you walk up to it
     // (kUncoverRange) or it moves; then the sheet is off for good.
     void drawBackLots(const World& world, const CollectionSystem& system, const Simulation& sim, const story::StoryState& story,
                       const glm::vec3& playerFeet, std::vector<redline::MeshInstance>& out);

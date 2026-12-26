@@ -594,6 +594,8 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
     const float speed = closingSpeed * share;
     if (closingSpeed < kMinCrashSpeed || speed < kMinCrashSpeed * 0.5f)
         return;
+    if (!(glm::dot(normal, normal) > 1e-12f) || !std::isfinite(point.x + point.y + point.z + velocity.x + velocity.y + velocity.z))
+        return; // a contact with no direction: a NaN hit would poison the whole lattice
     if (!car.crash)
         car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
     if (m_time - car.crash->lastHitAt < kHitGap && speed < car.crash->lastHitSpeed * 1.5f + 2.0f)

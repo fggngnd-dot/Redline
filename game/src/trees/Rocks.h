@@ -117,6 +117,13 @@ private:
     std::array<std::shared_ptr<redline::Mesh>, kRockKinds * kRockVariants * kRockLods> m_rocks;
     bool m_built = false;
     std::unordered_map<uint64_t, Block> m_blocks;
+    // Blocks past the boulders with no mountain in them (nothing to show there):
+    // remembered, so the noise isn't asked again every frame.
+    std::unordered_map<uint64_t, bool> m_flat;
+    // How far above the ground the camera was at the last update (beyond a rooftop's
+    // height): distances count it, so from a plane the boulders below drop out.
+    float m_lift = 0.0f;
+    float slant(float d) const { return m_lift > 0.0f ? std::sqrt(d * d + m_lift * m_lift) : d; }
     mutable Stats m_stats;
 };
 
