@@ -930,6 +930,8 @@ private:
     std::string m_boatPrompt;
     std::unique_ptr<aircraft::AircraftSystem> m_aircraft;
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
+    glm::vec3 m_cabinStand{0.0f}; // where he stopped in the cabin (its frame): held there, not slid off a banked floor
+    bool m_cabinStandHeld = false;
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;

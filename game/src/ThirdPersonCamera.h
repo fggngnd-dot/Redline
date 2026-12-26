@@ -49,6 +49,7 @@ public:
     void carry(const glm::mat4& move, float turn);
 
     glm::vec3 position() const { return m_position; }
+    float boom() const { return m_currentDistance; } // how far behind the focus it got (walls pull it in)
     glm::vec3 forward() const;
     float yawRadians() const;
     glm::mat4 view() const;

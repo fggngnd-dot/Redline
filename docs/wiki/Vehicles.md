@@ -308,7 +308,9 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
   island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
-  wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
+  wings near level and the turns gentle, and holds its height. Standing still in a flying cabin, Teo keeps his
+  place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
+  first class seat where there is one. Up close in a cabin the camera goes to his eyes. Take-offs and landings on the tour come with Kaskaw International's
   runways.
 - **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
   aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its

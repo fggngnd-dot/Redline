@@ -720,7 +720,19 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     if (!grounded)
         m_fallSpeed = std::max(m_fallSpeed, -current.y);
 
+    const float heightBefore = m_controller.position().y;
     m_controller.update(dt, v);
+    // Held up without standing on anything (on the edge of a floor seam in a cabin, his toes on a lip): he doesn't
+    // fall, so his speed doesn't build up as if he did. Left to build, it reached 9 m/s while he stood still in the
+    // Brambling and knocked him down when the floor took him again.
+    if (!m_controller.onGround()) {
+        const float sank = (m_controller.position().y - heightBefore) / dt;
+        glm::vec3 vel = m_controller.velocity();
+        if (vel.y < sank - 0.5f) {
+            vel.y = sank;
+            m_controller.setVelocity(vel);
+        }
+    }
 
     // What actually happened (walls stop you; don't keep pushing into them).
     const glm::vec3 actual = m_controller.velocity();
