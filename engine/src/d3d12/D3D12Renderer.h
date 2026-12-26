@@ -333,7 +333,6 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
-    ComPtr<ID3D12PipelineState> m_glassDimPso; // ... and the same filter on what the composite pass uses behind it
     // Volumetric clouds (clouds C1): half-size light + see-through, and where
     // the cloud starts / turns opaque; last frame's light for the temporal blend.
     ComPtr<ID3D12PipelineState> m_cloudPso;   // null if it failed: the sky's old flat layer then

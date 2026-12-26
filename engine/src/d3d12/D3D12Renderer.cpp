@@ -525,8 +525,6 @@ private:
 
 const D3D_SHADER_MACRO kSkinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
 const D3D_SHADER_MACRO kProbeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
-const D3D_SHADER_MACRO kGlassDefines[] = {{"GLASSPASS", "1"}, {nullptr, nullptr}};
-const D3D_SHADER_MACRO kGlassDimDefines[] = {{"GLASSPASS", "1"}, {"GLASSDIM", "1"}, {nullptr, nullptr}};
 
 // Every shader the renderer uses, in one place, so the build's bake step and
 // the renderer compile exactly the same list.
@@ -539,7 +537,7 @@ struct ShaderSources {
 };
 
 struct SceneShaders {
-    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS, *glassPS, *glassDimPS,
+    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
@@ -556,8 +554,6 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.litSkinnedVS = &b.add(src.scene, "LitVS", "vs_5_0", kSkinnedDefines);
     s.probeVS = &b.add(src.scene, "LitVS", "vs_5_0", kProbeDefines);
     s.probePS = &b.add(src.scene, "LitPS", "ps_5_0", kProbeDefines);
-    s.glassPS = &b.add(src.scene, "LitPS", "ps_5_0", kGlassDefines);
-    s.glassDimPS = &b.add(src.scene, "LitPS", "ps_5_0", kGlassDimDefines);
     s.probeSkyPS = &b.add(src.post, "ProbeSkyPS", "ps_5_0");
     s.probeDownPS = &b.add(src.post, "ProbeDownPS", "ps_5_0");
     s.fullVS = &b.add(src.post, "FullscreenVS", "vs_5_0");
@@ -1619,8 +1615,6 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& litSkinnedVS = *sh.litSkinnedVS;
     const auto& probeVS = *sh.probeVS;
     const auto& probePS = *sh.probePS;
-    const auto& glassPS = *sh.glassPS;
-    const auto& glassDimPS = *sh.glassDimPS;
     const auto& probeSkyPS = *sh.probeSkyPS;
     const auto& probeDownPS = *sh.probeDownPS;
     const auto& fullVS = *sh.fullVS;
@@ -1712,47 +1706,29 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
-        // See-through glass: the same shader, onto the colour target alone, depth tested but not written. It gives two
-        // colours: what the glass adds, and how much red, green and blue of what is behind comes through (blue glass
-        // is blue, not grey). Blending with a second colour allows only one target.
+        // See-through glass: same shaders, blended over the colour and ambient
+        // targets, the surface target left alone, depth tested but not written.
         d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        d.PS = bytecode(glassPS);
-        d.NumRenderTargets = 1;
-        d.RTVFormats[1] = d.RTVFormats[2] = d.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        d.BlendState.IndependentBlendEnable = TRUE;
         D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
         b.BlendEnable = TRUE;
-        b.SrcBlend = D3D12_BLEND_ONE;
-        b.DestBlend = D3D12_BLEND_SRC1_COLOR;
+        b.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = D3D12_BLEND_OP_ADD;
         b.SrcBlendAlpha = D3D12_BLEND_ZERO;
         b.DestBlendAlpha = D3D12_BLEND_ONE;
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        // REDLINE_NO_GLASS_PASS=1: no glass pass (to find what takes WARP down in CI's skyscraper-collapse).
-        if (const char* g = std::getenv("REDLINE_NO_GLASS_PASS"); g && *g && *g != '0')
-            m_glassPso.Reset();
-        else if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
+        d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];
+        d.BlendState.RenderTarget[1].BlendEnable = FALSE;
+        d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
+        d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
+        // The ambient target is dimmed with the colour (the lit shader writes a pane's ambient as black at its alpha).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[0];
+        if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
-        // The composite pass comes later and works on what stands behind the glass: it takes the shaded part of the
-        // ambient light back out and adds bounce light and reflections. Those must be filtered by the glass too, or
-        // things behind a dark table top lose light they no longer have (black patches) and chrome shines through it.
-        d.PS = bytecode(glassDimPS);
-        d.NumRenderTargets = 2;
-        d.RTVFormats[0] = kAmbientFormat;
-        d.RTVFormats[1] = kSurfaceFormat;
-        d.BlendState.IndependentBlendEnable = TRUE;
-        b.SrcBlend = D3D12_BLEND_ZERO;
-        b.DestBlend = D3D12_BLEND_SRC_COLOR;
-        D3D12_RENDER_TARGET_BLEND_DESC& w = d.BlendState.RenderTarget[1];
-        w = b;
-        w.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        w.DestBlendAlpha = D3D12_BLEND_SRC_ALPHA;
-        // Not the surface target's w any more: it also tags people (+-2, see LitPS), and a tag dimmed by the glass
-        // in front of it read as a mirror weight. Reflections behind glass keep their full weight.
-        w.RenderTargetWriteMask = 0;
-        if (!m_glassPso || FAILED(createPipeline(d, m_glassDimPso, "Glass dimming pipeline")))
-            m_glassDimPso.Reset();
     }
     // Full-screen passes.
     auto fullscreen = [&](const ComPtr<ID3DBlob>& ps, DXGI_FORMAT format, bool additive, ComPtr<ID3D12PipelineState>& pso,
@@ -4165,15 +4141,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
-            cl->OMSetRenderTargets(1, &m_sceneColor.rtv, FALSE, &m_depth.rtv);
             cl->SetPipelineState(m_glassPso.Get());
             drawBatches(cl, glassBegin, probeBegin, nullptr);
-            if (m_glassDimPso) {
-                const D3D12_CPU_DESCRIPTOR_HANDLE behind[] = {m_ambient.rtv, m_surface.rtv};
-                cl->OMSetRenderTargets(2, behind, FALSE, &m_depth.rtv);
-                cl->SetPipelineState(m_glassDimPso.Get());
-                drawBatches(cl, glassBegin, probeBegin, nullptr);
-            }
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

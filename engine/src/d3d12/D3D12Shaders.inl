@@ -1904,15 +1904,11 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
 struct LitOut
 {
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
-#ifdef GLASSPASS // see-through things: what they add, and how much of each colour behind them comes through
-    float4 through : SV_Target1;
-#else
 #ifndef PROBE // a scene probe face has only the colour
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
 #endif
     float4 motion : SV_Target3;  // xy: screen motion since last frame (uv units); z: 1 = inside a mouth, or an eye (TaaPS)
-#endif
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -2131,7 +2127,6 @@ LitOut LitPS(LitVSOut i)
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
-    float3 paneThrough = -1.0; // coloured glass: how much of each colour comes through (below 0: 1 - paneAlpha of all)
     // Fur: the undercoat, or a shell showing only the hairs that reach its height.
     bool fur = i.mat == 27u;
     float furH = 0.0, furShade = 1.0, furTone = 1.0;
@@ -3809,7 +3804,6 @@ LitOut LitPS(LitVSOut i)
             float through = luminance(through3);
             float shine = min(Fp * 1.5, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
             paneAlpha = 1.0 - through * (1.0 - shine);
-            paneThrough = through3 * (1.0 - shine);
             color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.03) * roomLight / max(paneAlpha, 0.02);
         }
         reflectWeight = 0.0;
@@ -3838,28 +3832,18 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= lining;
     }
     LitOut o;
-#ifdef GLASSPASS
-    float3 comesThrough = paneThrough.x < 0.0 ? (1.0 - paneAlpha).xxx : paneThrough;
-#ifdef GLASSDIM // onto the ambient target and the surface target's reflection weight, which multiply by it
-    o.color = float4(saturate(comesThrough), 1.0);
-    o.through = float4(0.0, 0.0, 0.0, saturate(luminance(comesThrough)));
-#else
-    o.color = float4(color * paneAlpha, 1.0);
-    o.through = float4(comesThrough, 1.0);
-#endif
-#else
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
     // at all: -2 a person indoors (for bounceLight), +2 their clothes outdoors (for applyContactShadow).
     o.surface = float4(N, indoors && body ? -2.0 : fabric && !pane ? 2.0 : reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0));
-    o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+    // A pane dims the sky light behind it with its colour (the GL shader says why).
+    o.ambient = pane ? float4(0.0, 0.0, 0.0, paneAlpha) : float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
     const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
-#endif
     return o;
 }
 )HLSL";
