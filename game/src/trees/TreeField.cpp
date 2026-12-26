@@ -19,6 +19,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include <redline/Parallel.h>
 
 namespace sandbox::trees {
 
@@ -503,9 +504,19 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
     if (!m_library.built() || m_library.season() != m_season)
         m_library.build(m_season);
     const glm::vec2 v(view.x, view.z);
+    // Height counts the way the streamer counts it (WorldStreamer::distanceToChunk):
+    // from high up (a plane at 1-2 km) the woods' far chunks are all that is
+    // drawn, so blocks further than that along the ground aren't worked out,
+    // and the near blocks' merged meshes (never drawn up there) aren't built.
+    const float lift = std::max(0.0f, std::abs(view.y - streamer.groundLevel) - 60.0f);
+    const auto flat = [lift](float r) { return r > lift ? std::sqrt(r * r - lift * lift) : 0.0f; };
+    const auto slant = [lift](float d) { return std::sqrt(d * d + lift * lift); };
     const float nearReach = range(streamer);
-    const float reach = farRange(streamer);
+    const float reach = flat(farRange(streamer));
     const float pitch = world.pitch();
+    // Fast (a plane, a car on the expressway): what lies ahead is worked out first.
+    const glm::vec2 ahead(streamer.predictedPosition().x, streamer.predictedPosition().z);
+    const float aheadMetres = glm::length(ahead - v);
     const int bx0 = world.blockX(v.x - reach), bx1 = world.blockX(v.x + reach);
     const int bz0 = world.blockZ(v.y - reach), bz1 = world.blockZ(v.y + reach);
     const int last = world.blocksPerSide() - 1;
@@ -515,21 +526,31 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
     for (int bz = std::max(bz0, 0); bz <= std::min(bz1, last); ++bz)
         for (int bx = std::max(bx0, 0); bx <= std::min(bx1, last); ++bx) {
             const glm::vec2 lo = world.blockMin(bx, bz);
-            const float d = blockDistance(lo, lo + glm::vec2(pitch), v);
+            float d = blockDistance(lo, lo + glm::vec2(pitch), v);
             if (d > reach || m_blocks.count(key(bx, bz)))
                 continue;
+            if (aheadMetres > 1.0f)
+                d = std::min(d, blockDistance(lo, lo + glm::vec2(pitch), ahead) + aheadMetres * 0.5f);
             missing.push_back({d, {bx, bz}});
         }
     std::sort(missing.begin(), missing.end());
     int work = 0;
-    for (const auto& m : missing) {
-        if (work >= budget)
-            break;
-        const BlockPlan plan = world.planBlock(m.second.first, m.second.second);
-        Block b;
-        b.lo = {plan.x0, plan.z0};
-        b.hi = {plan.x1, plan.z1};
-        wildTreeSpots(world, plan, b.spots);
+    // The trees of the next few blocks, worked out side by side (planBlock and
+    // the tree spots only read the world, like the chunk builders do).
+    const size_t newBlocks = std::min(missing.size(), size_t(std::max(budget, 0)));
+    std::vector<Block> built(newBlocks);
+    redline::parallelFor(newBlocks, 1, [&](size_t begin, size_t end, size_t) {
+        for (size_t i = begin; i < end; ++i) {
+            const BlockPlan plan = world.planBlock(missing[i].second.first, missing[i].second.second);
+            Block& b = built[i];
+            b.lo = {plan.x0, plan.z0};
+            b.hi = {plan.x1, plan.z1};
+            wildTreeSpots(world, plan, b.spots);
+        }
+    });
+    for (size_t i = 0; i < newBlocks; ++i) {
+        const auto& m = missing[i];
+        Block b = std::move(built[i]);
         if (!b.spots.empty()) {
             if (const weather::WeatherSystem* ws = activeWeather()) {
                 const glm::vec2 c = (b.lo + b.hi) * 0.5f;
@@ -549,7 +570,7 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
         if (b.mergedBuilt || b.spots.empty())
             continue;
         const float d = blockDistance(b.lo, b.hi, v);
-        if (d < kMergedFrom - 25.0f || d > nearReach)
+        if (d < kMergedFrom - 25.0f || slant(d) > nearReach)
             continue;
         const redline::MeshData data = mergeFarShapes(m_library, b.spots);
         if (!data.indices.empty())
@@ -570,8 +591,8 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
                 continue;
             const glm::vec2 lo = world.blockMin(cx * per, cz * per);
             const glm::vec2 hi = world.blockMin(std::min(cx * per + per - 1, last), std::min(cz * per + per - 1, last)) + glm::vec2(pitch);
-            const float d = blockDistance(lo, hi, v);
-            if (d < farFrom || d > reach)
+            const float d = slant(blockDistance(lo, hi, v));
+            if (d < farFrom || d > farRange(streamer))
                 continue;
             bool ready = true;
             for (int z = cz * per; z < cz * per + per && ready; ++z)
