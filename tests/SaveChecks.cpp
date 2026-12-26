@@ -477,7 +477,7 @@ int main()
         refs.seasons = &seasons;
         registerGameSections(reg, refs);
         for (const char* key : {"clock", "grid", "destruction", "fuel", "reactor", "construction", "heroes", "spans", "weather",
-                                "places", "record", "story", "residents", "cases", "body", "hunting", "stats", "impound", "seasons", "player"})
+                                "places", "record", "story", "residents", "cases", "body", "hunting", "stats", "impound", "seasons", "player", "boats"})
             check(reg.has(key), key);
 
         for (int i = 0; i < 30; ++i)
@@ -502,6 +502,20 @@ int main()
             sim.city().setPlayerCar(mine->id);
         }
         const uint32_t mineId = mine ? mine->id : 0;
+        // Teo's boat: one of the marina's, taken out and left at anchor off the pier.
+        water::Boat* myBoat = sim.marinaBoats().empty() ? nullptr : sim.marinaBoats().front();
+        check(myBoat != nullptr, "a boat at the marina to take");
+        glm::vec3 boatAt{0.0f}, boatHome{0.0f};
+        int boatModel = -1;
+        if (myBoat) {
+            boatHome = myBoat->home;
+            boatModel = myBoat->model;
+            boatAt = boatHome + glm::vec3(0.0f, 0.0f, -45.0f);
+            sim.boats().relocate(*myBoat, boatAt, 1.0f);
+            sim.boats().dropAnchor(*myBoat);
+            myBoat->owned = true;
+            myBoat->uid = 7;
+        }
         const std::string text = writeArchive(reg.capture(makeMeta("Test Spot", "Free roam", session, cash), buildName()));
         check(commitSlot(manualSlot(1), text), "the game saved to slot 1", double(text.size()));
         std::printf("    %zu bytes; build line: %s\n", text.size(), buildName().c_str());
@@ -515,6 +529,12 @@ int main()
         sim.city().clearImpound();
         if (mine)
             sim.cars().remove(mine);
+        if (myBoat) {
+            // Run back to its slip (as a new game would have it).
+            sim.boats().relocate(*myBoat, boatHome, 0.0f);
+            sim.boats().moor(*myBoat);
+            myBoat->owned = false;
+        }
         seasons.startDay = 10.0f;
         stats().clear();
         session = SessionState{};
@@ -547,6 +567,28 @@ int main()
         check(session.timeOfDay == 2 && session.playSeconds > 776.0f, "time of day and play time back", session.playSeconds);
         const float off = glm::length(glm::vec2(sim.player().feet().x - where.x, sim.player().feet().z - where.z));
         check(off < 3.0f, "Teo back where he saved (m off)", off);
+        {
+            const water::Boat* back = nullptr;
+            int owned = 0;
+            for (const auto& b : sim.boats().boats())
+                if (b->owned) {
+                    ++owned;
+                    back = b.get();
+                }
+            check(owned == 1 && back && back->uid == 7 && back->model == boatModel &&
+                      glm::length(glm::vec2(back->current.position.x - boatAt.x, back->current.position.z - boatAt.z)) < 1.0f,
+                  "his boat is back where he left it, still his", double(owned));
+            check(back && back->anchored && !back->moored, "at anchor, the way he left it");
+            check(back == myBoat, "it's the marina's own boat, moved (no second copy in its slip)");
+            size_t inWater = 0;
+            for (const auto& b : sim.boats().boats())
+                inWater += b->model == boatModel ? 1 : 0;
+            check(inWater == 1, "one of that boat in the water", double(inWater));
+            check(water::boatModelByKey(water::boatModelKey(boatModel)) == boatModel, "its model key reads back",
+                  double(boatModel));
+            check(water::boatModelKey(int(water::BoatModel::BigShoulders25)) == "halcyon-gannet-21-dual",
+                  "a handed-over boat is kept by its pack's name");
+        }
 
         // A PR 52 save (v2 flat file) still loads through the new code.
         const std::string v2 = "redline-save 2\nmeta place Old Place\nmeta stamp 5\nmeta playtime 120\nplayer " +
