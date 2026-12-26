@@ -29,6 +29,26 @@ namespace {
 // shaders draw four times as wide (MeshInstance flag 524288), so the hair covers as much at a quarter of the triangles.
 // REDLINE_CROWD_ALL_STRANDS=1 keeps them all (for comparisons).
 const bool kAllStrands = std::getenv("REDLINE_CROWD_ALL_STRANDS") != nullptr;
+// Video memory the shared GPU-skinned copies take (40-byte vertices, ~16 bytes of skin weights each, 4-byte indices), for the log.
+size_t gpuBytes(const redline::Mesh* m) { return m ? m->vertexCount() * (40 + 16) + m->triangleCount() * 12 : 0; }
+size_t g_sharedGpuBytes = 0;
+std::unique_ptr<redline::Mesh> sharedGpuMesh(const redline::SkinnedMeshData& data)
+{
+    auto mesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(data));
+    g_sharedGpuBytes += gpuBytes(mesh.get());
+    return mesh;
+}
+// A look's close copies nobody has drawn for this long are let go (made again when someone wears it near by), so walking
+// past every one of the ~40 sculpted people doesn't leave all their full bodies in video memory (about 1.1 GB together).
+// REDLINE_CROWD_COPY_SECONDS=S changes the wait (a negative wait keeps them).
+const float kUnusedCopySeconds = std::getenv("REDLINE_CROWD_COPY_SECONDS") ? float(std::atof(std::getenv("REDLINE_CROWD_COPY_SECONDS"))) : 20.0f;
+void letGo(std::unique_ptr<redline::Mesh>& mesh, float used, float now)
+{
+    if (mesh && kUnusedCopySeconds >= 0.0f && now - used > kUnusedCopySeconds) {
+        g_sharedGpuBytes -= gpuBytes(mesh.get());
+        mesh.reset();
+    }
+}
 
 std::vector<uint32_t> everyFourthStrand(const std::vector<redline::Vertex>& v, const std::vector<uint32_t>& idx)
 {
@@ -336,10 +356,10 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                     mid.weights.resize(n);
                 mid.bindPose.indices = shared.midIndices;
                 mid.bindPose.clusters = {};
-                gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(mid));
+                gpuMesh = sharedGpuMesh(mid);
             }
             if (!gpuMesh)
-                gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(skin));
+                gpuMesh = sharedGpuMesh(skin);
             const glm::vec3 anchor = at(Pelvis).position;
             for (int b = 0; b < BoneCount; ++b) {
                 const BoneTransform t = at(b);
@@ -348,6 +368,8 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             const float clothDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock; // (before the hair moves the clock on)
             simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
             simulateCloth(slot, look, skin, anchor, it.dist, at(Chest).position, clothDt);
+            if (&gpuMesh != &shared.farGpu)
+                (&gpuMesh == &shared.fullGpu ? shared.fullUsed : &gpuMesh == &shared.midGpu ? shared.midUsed : shared.lightUsed) = hairClock;
             redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
             if (!kAllStrands && !look.midIndices.empty() && &gpuMesh != &shared.fullGpu)
                 inst.params.w = 524288.0f; // a sculpted person short of really close: their strands each stand for four
@@ -356,8 +378,9 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             if (detailed && look.light.inverseBind.size() == skin.inverseBind.size()) {
                 // Far shadow cascades: the light model, bent by the same bones.
                 if (!shared.lightGpu)
-                    shared.lightGpu = std::make_unique<redline::Mesh>(redline::skinnedMeshData(look.light));
+                    shared.lightGpu = sharedGpuMesh(look.light);
                 inst.shadowMesh = shared.lightGpu.get();
+                shared.lightUsed = hairClock;
             }
             if (tally) {
                 const int tier = farOff ? 4 : !detailed ? 3 : close ? 1 : 2;
@@ -410,12 +433,18 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             for (int k = 1; k <= 4; ++k)
                 line += " " + std::to_string((*t)[size_t(k)].people) + "/" + std::to_string((*t)[size_t(k)].triangles / 1000);
         }
+        line += "; shared GPU copies " + std::to_string(g_sharedGpuBytes >> 20) + " MB";
         redline::log::info(line);
     }
     if (tally)
         *tally = Tally{tally->frames};
     if (gore)
         gore->endFrame();
+    for (Look& look : m_looks) {
+        letGo(look.fullGpu, look.fullUsed, hairClock);
+        letGo(look.midGpu, look.midUsed, hairClock);
+        letGo(look.lightGpu, look.lightUsed, hairClock);
+    }
     // Forget the people who are gone (or off screen for now).
     for (auto it = m_slots.begin(); it != m_slots.end();)
         it = it->second.seen ? std::next(it) : m_slots.erase(it);

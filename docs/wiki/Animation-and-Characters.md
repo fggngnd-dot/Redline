@@ -79,6 +79,9 @@
   a set at full texture quality (four below it; `TextureLibrary::addToAtlas`, their coordinates moved into their cell), so
   they add about 27 sets (about 290 MB at 2048 px) instead of 107; eyes and tiling weaves keep a set each
   (`REDLINE_NO_PEOPLE_ATLAS=1` turns it off, `REDLINE_PEOPLE_ATLAS_GRID=2|3|4` forces a grid). `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
+  Each look's close-up copies on the GPU are let go once nobody has worn them near by for 20 s, so walking past all
+  40 doesn't leave about 1.1 GB of full bodies in video memory (`REDLINE_CROWD_COPY_SECONDS=S` changes the wait, a
+  negative one keeps them).
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real

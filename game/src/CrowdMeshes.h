@@ -92,6 +92,7 @@ private:
         ClothBones clothBones;  // ...as skin bones of both bodies
         redline::SkinnedMeshData far; // the sculpted people past sculptedFarDistance (empty for the older looks)
         std::unique_ptr<redline::Mesh> fullGpu, lightGpu, midGpu, farGpu; // shared GPU-skinned copies (made on first use)
+        float fullUsed = 0.0f, lightUsed = 0.0f, midUsed = 0.0f; // when each was last drawn (hair clock): unused ones are let go
         std::unique_ptr<redline::Mesh> lensGpu; // the clear lenses of their glasses (OwnBody.h), or null
     };
     struct Tier {
