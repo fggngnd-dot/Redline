@@ -219,6 +219,18 @@ Car* wallCrash(Site& site, int model, float kmh)
 
 } // namespace
 
+void setDebug(bool on)
+{
+#ifdef _WIN32
+    _putenv_s("REDLINE_CRASH_DEBUG", on ? "1" : "");
+#else
+    if (on)
+        setenv("REDLINE_CRASH_DEBUG", "1", 1);
+    else
+        unsetenv("REDLINE_CRASH_DEBUG");
+#endif
+}
+
 int main()
 {
     const char* only = std::getenv("REDLINE_CAR");
@@ -296,6 +308,7 @@ int main()
             view.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out);
             view.endFrame();
             const float partMs = view.lastBendMs();
+            const size_t partRedone = view.lastBendRedone(), partAll = view.lastBendVertices();
             const auto* bentPart = out.empty() || !out[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out[0].mesh->gpu());
             // The same car bent from scratch.
             DamageView fresh(game, site.cars->crashes());
@@ -307,9 +320,12 @@ int main()
             if (worst == 0.0f)
                 for (size_t i = 0; i < bentAll->vertices.size(); ++i)
                     worst = std::max(worst, glm::length(bentPart->vertices[i].position - bentAll->vertices[i].position));
-            std::printf("    first bend %.1f ms, the knock's %.1f ms, from scratch %.1f ms\n", double(fullMs), double(partMs), double(fresh.lastBendMs()));
+            std::printf("    first bend %.1f ms, the knock's %.1f ms (%zu of %zu vertices worked out again), from scratch %.1f ms\n",
+                        double(fullMs), double(partMs), partRedone, partAll, double(fresh.lastBendMs()));
             check(worst < 1e-4f, "the knock's re-bend matches bending the whole car again (m off at most)", worst);
-            check(partMs < fresh.lastBendMs(), "and costs less than bending it all (ms)", partMs);
+            // (Counted, not timed: on a shared CI machine half a millisecond either way is noise.)
+            check(partAll > 0 && partRedone * 10 < partAll * 8, "and works out under 80% of the vertices again (share)",
+                  partAll ? double(partRedone) / double(partAll) : 1.0);
         }
         redline::setMeshUploader(nullptr);
     }
@@ -482,12 +498,16 @@ int main()
         // Offset so only the left front corner meets the wall's end (the wall spans z = -20..20).
         Car* car = site.cars->spawn(0, 1, {-2.5f - half, 0.05f, 20.0f + 0.55f}, 1.5707963f);
         site.steps(car, 20);
+        // (Where each hit landed, its reach and the wheels' distance from it, in the log: CI's car packs differ.)
+        const bool debugWas = std::getenv("REDLINE_CRASH_DEBUG") != nullptr;
+        setDebug(true);
         site.launch(car, {70.0f / 3.6f, 0, 0});
         site.steps(car, 60);
         site.cars->finishCrashes();
+        setDebug(debugWas);
         float worstToe = 0.0f, worstMove = 0.0f;
         int off = 0;
-        if (car->crash && std::getenv("REDLINE_CRASH_DEBUG"))
+        if (car->crash) // (always: see above)
             for (int w = 0; w < 4; ++w) {
                 const WheelDef& wd = car->crash->structure().wheels[size_t(w)];
                 const auto& n = car->crash->structure().lattice.nodes;

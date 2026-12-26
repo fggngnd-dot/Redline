@@ -58,6 +58,9 @@ public:
 
     // How long the last re-bend took (ms, main thread + helpers).
     float lastBendMs() const { return m_lastBendMs; }
+    // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
+    size_t lastBendRedone() const { return m_lastBendRedone; }
+    size_t lastBendVertices() const { return m_lastBendVertices; }
 
 private:
     // One model's meshes split into the shell and each part, tied to the lattice.
@@ -139,6 +142,8 @@ private:
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
     std::unique_ptr<redline::Mesh> m_shardMesh[size_t(ShardKind::Count)]; // glass and bits on the road (one unit-sized mesh a kind)
     float m_lastBendMs = 0.0f;
+    std::atomic<size_t> m_lastBendRedone{0};
+    size_t m_lastBendVertices = 0;
     // Re-bending a car is ~1-3 ms. A wreck that keeps getting knocked (lying on rubble,
     // in a pile of other wrecks, burning) changed its shape every frame and was bent every
     // frame: "car damage: bend" 12-26 ms in the Tuesday playtest. Each car is bent at most

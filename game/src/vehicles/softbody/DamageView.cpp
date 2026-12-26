@@ -408,6 +408,7 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
     std::atomic<bool> shattered{false};
     WorkerPool::shared().parallelFor(src.vertices.size(), 4096, [&](size_t b, size_t e) {
         bool broke = false;
+        size_t redone = 0;
         for (size_t i = b; i < e; ++i) {
             if (only) {
                 const SkinWeights& sw = piece.skin[i];
@@ -425,6 +426,7 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 if (!redo)
                     continue; // as bent last time
             }
+            ++redone;
             Vertex v = src.vertices[i];
             glm::vec3 X = v.position + src.origin;
             glm::vec3 n = v.normal;
@@ -492,7 +494,9 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
         }
         if (broke)
             shattered = true;
+        m_lastBendRedone += redone;
     });
+    m_lastBendVertices += src.vertices.size();
     if (shatteredOut && shattered)
         *shatteredOut = true;
     const redline::Bounds bounds = boundsOf(out.vertices);
@@ -513,6 +517,8 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
 {
     redline::profile::Scope scope("car damage: bend");
     const auto start = std::chrono::steady_clock::now();
+    m_lastBendRedone = 0;
+    m_lastBendVertices = 0;
     const CarStructure& st = car.crash->structure();
     const DamageSnapshot& snap = car.crash->view();
     Split& split = m_split[size_t(car.model)];
@@ -550,7 +556,7 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
                 changes.dents.push_back(was.dents[k]);
         }
         // Most of the car moved (a roll, a blast): no point picking vertices one by one.
-        changes.all = moved * 2 > nodes;
+        changes.all = moved * 5 > nodes * 4;
     }
     bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr, &changes);
     for (size_t p = 0; p < st.parts.size(); ++p) {
