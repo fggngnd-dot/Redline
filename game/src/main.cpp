@@ -3852,6 +3852,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::CinematicDriving driveCam; // hold N while driving: auto-directed angles on the car
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
+    bool seatEyeView = false; // looking from his eyes in an aircraft's seat (see the camera's eyeView)
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -4635,7 +4636,8 @@ int run(int argc, char** argv, bool timeTravel)
                         const int model = models[size_t(devAircraftPick) % models.size()];
                         const glm::vec3 me = sim.player().feet();
                         sandbox::aircraft::Aircraft* a =
-                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(),
+                                                         std::min(130.0f, sandbox::aircraft::aircraftCatalogue()[size_t(model)].flight->cruiseSpeed));
                         if (a) {
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
@@ -4651,13 +4653,16 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
                                       }
                                   });
-                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge; a small one: sat in it). F takes a seat.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
                                           const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
                                           const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
-                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          if (sim.aircraft().walkable(*a))
+                                              sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          else // (too low to stand in: sat in the cabin)
+                                              sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
@@ -4668,8 +4673,7 @@ int run(int argc, char** argv, bool timeTravel)
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? "seat_first" : "seat_lounge");
+                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -5977,7 +5981,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_first") ? "seat_first" : "seat_lounge");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -9209,10 +9213,31 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                    ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
+                    ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else if (ca)
+                    // A cockpit or cabin you only sit in: the camera keeps inside its box (never out in the skin
+                    // or behind the window frames, looking in).
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().insideRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // A seat with no room behind him (a tandem cockpit, a jump seat against the wall): from his eyes.
+                float eyeWanted = 0.0f;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && !sim.aircraft().walkable(*sa)) {
+                    // (Measured behind the way he sits, not the way the camera happens to look.)
+                    const float faces = sim.player().yaw();
+                    const glm::vec3 ahead{std::sin(faces), 0.0f, std::cos(faces)};
+                    if (sim.aircraft().insideRay(*sa, focus, focus - ahead * 2.0f) * 2.0f < 0.95f)
+                        eyeWanted = 1.0f;
+                    follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    // Just sat down there: look the way he faces (not into the seat back or the wall beside him).
+                    if (eyeWanted > 0.0f && !seatEyeView)
+                        faceCameraBehindPlayer();
+                }
+                seatEyeView = eyeWanted > 0.0f;
+                follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
+                if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
+                    follow.eyeView = 0.0f;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }

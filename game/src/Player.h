@@ -166,6 +166,10 @@ public:
     void ignoreBodies(std::vector<JPH::BodyID> bodies) { m_controller.setIgnored(std::move(bodies)); }
     const std::vector<JPH::BodyID>& ignoredBodies() const { return m_controller.ignored(); }
     JPH::BodyID innerBody() const { return m_controller.innerBody(); }
+    // His walking capsule's radius (narrower down an aircraft's aisle, his shoulders turned in).
+    bool setWalkRadius(float r) { return m_controller.setRadius(r); }
+    float walkRadius() const { return m_controller.radius(); }
+    float normalWalkRadius() const { return m_controller.settings().radius; }
     // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
     // The game keeps `climbFrame` (the boat's hull frame to world) up to date every step.
     void climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld);
