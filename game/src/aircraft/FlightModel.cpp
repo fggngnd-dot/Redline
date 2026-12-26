@@ -66,6 +66,86 @@ const FlightSpec& solsticeFlight()
     return s;
 }
 
+const FlightSpec& leewardFlight()
+{
+    // The Leeward was studied from the 737-800 class of single-aisle airliner: 124.6 m^2 of wing on a 34.3 m
+    // span (3.96 m mean chord), 79,000 kg at most, two 121 kN (27,300 lbf) turbofans, flaps 1, 2, 5, 10, 15, 25,
+    // 30 and 40 with their placards (250, 250, 250, 210, 200, 190, 175, 162 kt), Vref about 140 kt at a typical
+    // landing weight, 10-11 deg of pitch on the runway before the tail touches. No full set of its stability and
+    // control derivatives is published: these are ESTIMATES, the 747's set (Roskam, the defaults above) taken to
+    // this wing's aspect ratio (9.4) and tail volumes, tuned so it handles as pilots describe the type (a
+    // nimbler roll than the 747 on ailerons and flight spoilers, a quick short-period). Inertias scaled from
+    // the 747's by mass and size (an estimate).
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 124.6f;
+        f.span = 34.3f;
+        f.chord = 3.96f;
+        f.mass = 62000.0f; // a typical landing weight: 150 aboard, fuel for an hour
+        f.inertia = {1.33e6f, 3.75e6f, 4.9e6f};
+        f.inertiaXZ = 0.08e6f;
+        f.centreOfMass = {0.0f, -0.3f, 0.25f}; // 6% of the weight on the nosewheel (a mid-range centre of gravity)
+        f.CL0 = 0.24f;
+        f.CLalpha = 5.5f;
+        f.CLq = 6.0f;
+        f.CLadot = 2.4f;
+        f.CLde = 0.36f;
+        f.CLmax = 1.42f;
+        f.CD0 = 0.020f;
+        f.inducedK = 0.042f; // aspect ratio 9.4, span efficiency 0.8
+        f.Cm0 = 0.02f;
+        f.Cmalpha = -1.1f;
+        f.Cmq = -22.0f;
+        f.Cmadot = -6.0f;
+        f.Cmde = -1.6f;
+        f.CYbeta = -0.85f;
+        f.CYdr = 0.18f;
+        f.Clbeta = -0.15f;
+        f.Clp = -0.42f;
+        f.Clr = 0.14f;
+        f.Clda = 0.045f;
+        f.rollSpoilerCl = 0.022f;
+        f.Cldr = 0.012f;
+        f.Cnbeta = 0.16f;
+        f.Cnp = -0.03f;
+        f.Cnr = -0.26f;
+        f.Cnda = 0.002f;
+        f.Cndr = -0.10f;
+        f.elevatorMax = 0.35f; // 20 deg
+        f.aileronMax = 0.35f;  // 20 deg
+        f.rudderMax = 0.45f;   // 26 deg
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.42f, 0.0f, 999.0f},
+            {1, 0.14f, 0.002f, 1.62f, -0.010f, 250.0f * kKt}, // slats out with flaps 1
+            {2, 0.20f, 0.003f, 1.68f, -0.014f, 250.0f * kKt},
+            {5, 0.34f, 0.006f, 1.82f, -0.024f, 250.0f * kKt},
+            {10, 0.44f, 0.011f, 1.95f, -0.036f, 210.0f * kKt},
+            {15, 0.52f, 0.016f, 2.05f, -0.046f, 200.0f * kKt},
+            {25, 0.62f, 0.030f, 2.18f, -0.062f, 190.0f * kKt},
+            {30, 0.72f, 0.042f, 2.26f, -0.072f, 175.0f * kKt},
+            {40, 0.84f, 0.062f, 2.36f, -0.086f, 162.0f * kKt},
+        };
+        f.gearCD = 0.016f;
+        f.gearMaxSpeed = 270.0f * kKt;
+        f.spoilerCL = -0.55f;
+        f.spoilerCD = 0.08f;
+        f.engines = 2;
+        f.thrust = 121400.0f;
+        f.idleShare = 0.05f;
+        f.reverseShare = 0.32f;
+        f.spoolUp = 5.0f;
+        f.spoolDown = 3.5f;
+        f.brakeMu = 0.42f;
+        f.rollingMu = 0.015f;
+        f.tillerMax = 1.36f;      // 78 deg
+        f.pedalSteerMax = 0.12f;  // 7 deg
+        f.cruiseSpeed = 120.0f;
+        f.tourHeight = 700.0f;
+        return f;
+    }();
+    return s;
+}
+
 const FlightSpec& zephyrineFlight()
 {
     // The Zephyrine was studied from the Learjet 45: 28.95 m^2 of wing on a 14.58 m span, 9,752 kg at most,

@@ -59,7 +59,7 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
     auto clampDeg = [&](float deg) { return std::clamp(deg, std::min(p.lo, p.hi), std::max(p.lo, p.hi)) * kDeg; };
     if (p.kind == AirPiece::Kind::Spin) {
         if (starts("engine_fan_")) {
-            const int e = n.back() - '1';
+            const int e = n.back() == 'L' ? 0 : n.back() == 'R' ? 1 : n.back() - '1'; // (a twin's are L and R)
             return e >= 0 && e < 4 ? s.fanAngle[size_t(e)] : 0.0f;
         }
         if (n == "mirror_ball")
@@ -178,8 +178,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return s.gearLeverDown ? p.hi * kDeg : 0.0f;
     if (n == "door_L1_arm")
         return a.door * p.lo * kDeg;
-    if (n == "door_L1")
-        return a.door * p.hi * kDeg;
+    if (n == "door_L1") // (out and round against the skin: the far end of its swing, whichever way it's signed)
+        return a.door * lim;
     if (n == "door_upper" || n == "door_lower") // the business jet's two-part door: up, and down onto its steps
         return a.door * lim;
     return 0.0f; // cargo door, cowls, wipers: shut and parked

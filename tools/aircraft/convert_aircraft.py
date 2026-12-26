@@ -56,15 +56,40 @@ class Lit:
         self.g = g
         self.cache = {}
 
+    def mean(self, texture, srgb=False):
+        """The average of a texture's RGB (0-1; linear, from an sRGB colour texture)."""
+        key = ("tex", texture, srgb)
+        if key not in self.cache:
+            from PIL import Image
+            v = self.g.j["bufferViews"][self.g.j["images"][self.g.j["textures"][texture]["source"]]["bufferView"]]
+            data = self.g.bin[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+            a = np.asarray(Image.open(io.BytesIO(data)).convert("RGB").resize((64, 64)), np.float64) / 255.0
+            if srgb:
+                a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+            self.cache[key] = a.reshape(-1, 3).mean(0)
+        return self.cache[key]
+
     def __call__(self, i):
         if i in self.cache:
             return self.cache[i]
         m = self.g.j["materials"][i] if i >= 0 else {"name": ""}
         name = m.get("name", "")
         pbr = m.get("pbrMetallicRoughness", {})
-        info = {"name": name, "color": list(pbr.get("baseColorFactor", [0.8, 0.8, 0.8, 1])),
+        info = {"name": name, "color": list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1])),
                 "metal": pbr.get("metallicFactor", 1.0), "rough": pbr.get("roughnessFactor", 1.0),
                 "emit": m.get("emissiveFactor", [0, 0, 0]), "alpha": m.get("alphaMode", "OPAQUE")}
+        # A textured material (the Leeward's cabin: fabric, panels, carpet) leaves its factors at glTF's 1.0 and
+        # keeps its look in the textures: metallic 1 would draw every seat as chrome. The game draws these in one
+        # colour, so they take the textures' averages (the factors multiply them, as glTF says).
+        if "baseColorTexture" in pbr:
+            c = self.mean(pbr["baseColorTexture"]["index"], srgb=True)
+            info["color"] = [info["color"][k] * c[k] for k in range(3)] + [1]
+        elif "baseColorFactor" not in pbr:
+            info["color"] = [0.8, 0.8, 0.8, 1]
+        if "metallicRoughnessTexture" in pbr:
+            mr = self.mean(pbr["metallicRoughnessTexture"]["index"])
+            info["metal"] *= mr[2]
+            info["rough"] *= mr[1]
         if name in SKINS:
             r = (SKIN_BASE + SKINS.index(name), (1.0, 1.0, 1.0), None)
         elif "KHR_materials_transmission" in m.get("extensions", {}) and name not in car.SEE_THROUGH:
@@ -309,6 +334,12 @@ SPECS = {
     "goldcrest": {"name": "Vvslov Aircraft Goldcrest"},
     "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
+    # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
+    "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
+                # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the
+                # armrests' aisle edges are opened out for it (Teo brushes them as people do), and so is the
+                # fold-down jump seat left across the aisle at the front (z 12.2-12.7).
+                "passages": [(-0.31, 0.31, -0.86, 0.16, -12.3, 12.8)]},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.

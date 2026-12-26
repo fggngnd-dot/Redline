@@ -237,6 +237,41 @@ std::vector<AircraftDesign> makeCatalogue()
         };
         c.push_back(std::move(d));
     }
+    {
+        AircraftDesign d;
+        d.slug = "kestren-leeward";
+        d.name = "Kestren Aerospace Leeward";
+        d.maker = "Kestren Aerospace";
+        d.model = "Leeward";
+        d.kind = AircraftKind::Airliner;
+        d.year = 2014;
+        d.flight = &leewardFlight();
+        // A 737-sized single-aisle's gear: a two-wheel steerable nose leg and two two-wheel main legs under the
+        // wing roots (94% of the weight on the mains). Axles from the pack's pieces.
+        d.legs = {
+            {"nose_gear", "nose_wheels", {0.0f, -3.357f, 14.98f}, 0.345f, 0.40f, 0.06f, true, false},
+            {"main_gear_L", "main_wheels_", {2.89f, -3.135f, -0.69f}, 0.565f, 0.45f, 0.47f, false, true},
+            {"main_gear_R", "main_wheels_", {-2.89f, -3.135f, -0.69f}, 0.565f, 0.45f, 0.47f, false, true},
+        };
+        // Door L1, at the front on the left: its sill on the cabin floor (2.6 m over the apron), a stair truck or a
+        // jet bridge at it.
+        d.doorSill = {1.25f, -0.91f, 13.99f};
+        d.doorOutside = {2.6f, -0.91f, 13.99f};
+        d.doorWidth = 0.85f;
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, -0.25f, -11.5f}, {0.0f, -0.25f, 14.0f}, 1.95f, 1.95f, 0.0f}, // the barrel
+            {H::Kind::Capsule, {0.0f, -0.25f, 14.0f}, {0.0f, -0.8f, 18.0f}, 1.95f, 0.75f, 0.0f},   // the nose
+            {H::Kind::Capsule, {0.0f, -0.2f, -11.5f}, {0.0f, 0.9f, -19.0f}, 1.9f, 0.35f, 0.0f},    // the tail cone, swept up
+            {H::Kind::Box, {9.0f, -1.25f, -2.2f}, {7.6f, 0.22f, 1.9f}, 0.0f, 0.0f, 0.436f},     // wings: 25 deg of sweep
+            {H::Kind::Box, {-9.0f, -1.25f, -2.2f}, {7.6f, 0.22f, 1.9f}, 0.0f, 0.0f, -0.436f},
+            {H::Kind::Box, {4.83f, -1.98f, 3.7f}, {0.95f, 0.95f, 1.75f}, 0.0f, 0.0f, 0.0f},     // the engines
+            {H::Kind::Box, {-4.83f, -1.98f, 3.7f}, {0.95f, 0.95f, 1.75f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 4.6f, -17.6f}, {0.16f, 3.4f, 1.7f}, 0.0f, 0.0f, 0.0f},        // the fin
+            {H::Kind::Box, {0.0f, 1.25f, -17.4f}, {6.6f, 0.15f, 1.4f}, 0.0f, 0.0f, 0.0f},       // the tailplane
+        };
+        c.push_back(std::move(d));
+    }
     return c;
 }
 
@@ -389,7 +424,7 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     const AirPackInfo* i = info(a);
     if (!i)
         return design(a).captainSeat;
-    for (const char* best : {"seat_lounge", "seat_first", "seat_cabin_front"})
+    for (const char* best : {"seat_lounge", "seat_first", "seat_cabin_front", "seat_window"})
         if (i->point(best))
             return best;
     for (const auto& [name, p] : i->points)

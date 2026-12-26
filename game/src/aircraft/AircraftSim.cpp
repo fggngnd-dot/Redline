@@ -95,8 +95,9 @@ void Simulation::standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& l
     // Onto the floor under that point (the cabin is a body that moves, so look at everything solid).
     const glm::vec3 from = a.toWorld(local + glm::vec3(0.0f, 0.9f, 0.0f));
     const glm::vec3 down = a.rotation * glm::vec3(0.0f, -1.0f, 0.0f);
-    const RayHit h = m_physics->castRay(from, from + down * 2.6f, false);
-    const glm::vec3 feet = h.hit ? h.point + glm::vec3(0.0f, 0.03f, 0.0f) : a.toWorld(local);
+    // (Its own floor only: the ray starts inside the hull's solid pieces, which would stop it at once.)
+    const float t = m_aircraft->cabinRay(a, from, from + down * 2.6f);
+    const glm::vec3 feet = t < 1.0f ? from + down * (2.6f * t) - down * 0.03f : a.toWorld(local);
     const glm::vec3 nose = a.rotation * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
     m_player->ignoreBodies({a.body});
     // (No velocity of its own: the aircraft's move carries whoever stands in it.)
@@ -344,6 +345,9 @@ void Simulation::stepAircraftBefore(const SimInput& input)
             }
         if (skip != m_player->ignoredBodies())
             m_player->ignoreBodies(std::move(skip));
+        // Down an airliner's aisle (0.5-0.6 m between the seat backs) a person turns their shoulders in: his
+        // capsule narrows inside a cabin and widens back once there's room again.
+        m_player->setWalkRadius(inside ? std::min(0.22f, m_player->normalWalkRadius()) : m_player->normalWalkRadius());
         // His rigid copy (what bodies bump into) rides clear of that hull too, or the hull would meet it as a
         // wall standing still in the air.
         const JPH::BodyID inner = m_player->innerBody();

@@ -291,6 +291,16 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   are estimates from its size (named in `goldcrestFlight()`). Teo climbs in over the left wing root under the
   side-hinged canopy; the pilot in command sits in the back seat. The crew's pilot lifts its tail on the
   take-off roll, wheel-lands it and holds the stick back once it's slow. Sound: the light aircraft recordings.
+- **Kestren Aerospace Leeward**: a 154-seat single-aisle airliner (the class of a 737-800) in Coastline
+  colours, built for Kaskaw International's Terminal 1 gates: 34.3 m of wing (35.8 m over the winglets), 38.8 m
+  long, two 121 kN turbofans, flaps 1-40 on the 737's detents and placards, spoilers and reversers. Its
+  numbers are estimates from that class (named in `leewardFlight()`): it lifts off at ~165 kt with flaps 5
+  and approaches at ~147 kt. It parks level on its oleos with the L1 door's sill 2.56 m over the apron (0.99
+  m behind the nose wheel, 1.80 m left of the centreline, where Terminal 1's jet bridges dock). Walk it from
+  the flight deck down the aisle to the rear galley: inside any aircraft cabin Teo turns his shoulders in
+  (his walking capsule narrows to 0.22 m), as people do between seat backs ~0.6 m apart. Sit in any seat
+  with **F**; the captain's seat flies it, and **Y** has the crew's pilot take it round Kaskaw. Sound: the
+  airliner recordings.
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
