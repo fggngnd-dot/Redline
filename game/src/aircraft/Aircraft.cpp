@@ -3,7 +3,10 @@
 #include <redline/Log.h>
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
@@ -352,6 +355,7 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     if (!a)
         return nullptr;
     a->state.onGround = false;
+    a->snowLoad = 0.0f; // (blown clean)
     a->state.parkingBrake = false;
     a->state.gear = 0.0f;
     a->state.gearLeverDown = false;
@@ -496,7 +500,10 @@ void AircraftSystem::beforePhysics(float dt, float time)
             continue;
         a.previousPosition = a.position;
         a.previousRotation = a.rotation;
-        if (!a.piloted) {
+        if (!a.piloted && a.pilot.engaged() && !a.wrecked) {
+            // The crew's pilot at the controls.
+            a.pilot.step(a, f, groundHeight, dt, a.input);
+        } else if (!a.piloted) {
             // Left alone: hands off the controls. On the ground the levers come back and the brakes go on once
             // it's slow; in the air the thrust stays where it was set (it flies on, trimmed, a while).
             a.input = FlightInput{};
@@ -510,8 +517,9 @@ void AircraftSystem::beforePhysics(float dt, float time)
         a.input.gear = a.input.parkingBrake = a.input.spoilers = false;
         a.input.flaps = 0;
         // The airstairs go when it moves and come back when it's parked with its brakes on.
-        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !a.piloted;
-        a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !a.piloted);
+        const bool crewed = a.piloted || a.pilot.flying();
+        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !crewed;
+        a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !crewed);
         if (a.wrecked) {
             a.state.throttleLever = 0.0f;
             continue;
@@ -542,6 +550,15 @@ std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
         a.rotation = glm::normalize(toGlm(q));
         a.velocity = toGlm(bi.GetLinearVelocity(a.body));
         a.angularVelocity = toGlm(bi.GetAngularVelocity(a.body));
+        // Its snow: blown off above a fast taxi (most of it in the first few seconds of a take-off run), settling
+        // again (over half an hour or so) while it stands still on the ground.
+        {
+            const float v = glm::length(a.velocity);
+            if (v > 12.0f)
+                a.snowLoad = std::max(0.0f, a.snowLoad - dt * (v - 12.0f) / 90.0f);
+            else if (v < 0.3f && a.state.onGround)
+                a.snowLoad = std::min(1.0f, a.snowLoad + dt / 1800.0f);
+        }
         // Load factor: lift over weight.
         const float g = a.state.lift / (std::max(1.0f, design(a).flight ? design(a).flight->mass : 1.0f) * kG);
         a.maxG = std::max(g, a.maxG * std::exp(-dt * 0.5f));
@@ -604,6 +621,19 @@ bool AircraftSystem::ensureCabin(Aircraft& a)
     cabinShape(a.model).wait();
     prepareCabins(a.position);
     return !a.cabin.IsInvalid();
+}
+
+float AircraftSystem::cabinRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const
+{
+    if (a.cabin.IsInvalid())
+        return 1.0f;
+    const JPH::TransformedShape ts = m_physics.bodies().GetTransformedShape(a.cabin);
+    const JPH::RRayCast ray{jv(from), jv(to - from)};
+    JPH::RayCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> hit;
+    ts.CastRay(ray, settings, hit);
+    return hit.HadHit() ? std::clamp(hit.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }
 
 void AircraftSystem::prepareCabins(const glm::vec3& p)
