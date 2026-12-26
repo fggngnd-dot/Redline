@@ -143,6 +143,7 @@ struct FlightInput {
     int flaps = 0;        // pressed: +1 a detent down, -1 a detent up
     bool spoilers = false; // pressed: speed brake lever out / in (on the ground: arms the ground spoilers)
     bool reverse = false; // held: reverse thrust (on the ground, levers at idle)
+    float tug = 0.0f;     // the pushback tug at the nose wheel: how fast it pushes the aircraft backwards (m/s)
 };
 
 // Everything that moves and its own pace: the levers, the surfaces, the gear, the engines.

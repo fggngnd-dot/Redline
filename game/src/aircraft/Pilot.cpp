@@ -97,6 +97,8 @@ const char* pilotPhaseName(PilotPhase p)
     case PilotPhase::Rollout: return "rollout";
     case PilotPhase::TaxiIn: return "taxiing in";
     case PilotPhase::Parked: return "parked";
+    case PilotPhase::Pushback: return "pushing back";
+    case PilotPhase::TaxiOut: return "taxiing out";
     }
     return "?";
 }
@@ -134,6 +136,13 @@ const Waypoint* Pilot::nextWaypoint() const
     return &m_plan.route[size_t(m_leg)];
 }
 
+bool Pilot::takeArrived()
+{
+    const bool r = m_arrived;
+    m_arrived = false;
+    return r;
+}
+
 int Pilot::takeReached()
 {
     const int r = m_reached;
@@ -168,7 +177,8 @@ void Pilot::fly(const Aircraft& a, const FlightPlan& plan)
 {
     m_plan = plan;
     m_landWanted = false;
-    m_taxiPoint = 0;
+    m_taxiPoint = m_pushPoint = m_outPoint = 0;
+    m_arrived = false;
     m_phase = PilotPhase::Off;
     resume(a);
 }
@@ -198,7 +208,10 @@ void Pilot::resume(const Aircraft& a)
         if (a.speed() > kTaxiSpeed * 1.5f) {
             setPhase(PilotPhase::Rollout);
         } else if (m_plan.hasDeparture && !m_landWanted) {
-            setPhase(PilotPhase::LineUp);
+            // (From a gate: pushed back, then taxied out, unless it's already done those.)
+            setPhase(m_pushPoint < int(m_plan.pushback.size()) ? PilotPhase::Pushback
+                     : m_outPoint < int(m_plan.taxiOut.size()) ? PilotPhase::TaxiOut
+                                                               : PilotPhase::LineUp);
         } else {
             setPhase(PilotPhase::Parked);
         }
@@ -588,20 +601,73 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         return;
     }
 
+    case PilotPhase::Pushback: {
+        in.throttleIdle = true;
+        if (a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        if (m_pushPoint >= int(m_plan.pushback.size())) {
+            // The tug's off: brakes on, then away on its own engines.
+            in.brakes = 1.0f;
+            if (a.speed() < 0.3f)
+                setPhase(m_outPoint < int(m_plan.taxiOut.size()) ? PilotPhase::TaxiOut : PilotPhase::LineUp);
+            return;
+        }
+        // Tail first: the nose points away from where it's going, and the tug turns the nose wheel the other
+        // way to swing the tail round.
+        const glm::vec2 to = m_plan.pushback[size_t(m_pushPoint)] - here;
+        const float err = wrap(headingOf(-to) - heading);
+        in.tiller = std::clamp(-2.5f * err, -1.0f, 1.0f);
+        const bool last = m_pushPoint + 1 == int(m_plan.pushback.size());
+        // (A tug pushes at a walking pace, slowing onto the last point.)
+        in.tug = last ? std::clamp(glm::length(to) * 0.2f, 0.3f, 1.5f) : 1.5f;
+        in.brakes = 0.0f;
+        if (glm::length(to) < (last ? 1.0f : 5.0f))
+            ++m_pushPoint;
+        return;
+    }
+
+    case PilotPhase::TaxiOut: {
+        if (m_outPoint >= int(m_plan.taxiOut.size())) {
+            setPhase(PilotPhase::LineUp);
+            return;
+        }
+        if (a.state.parkingBrake && m_pressWait <= 0.0f) {
+            in.parkingBrake = true;
+            m_pressWait = 0.5f;
+        }
+        const glm::vec2 to = m_plan.taxiOut[size_t(m_outPoint)] - here;
+        const float err = wrap(headingOf(to) - heading);
+        in.tiller = std::clamp(2.5f * err, -1.0f, 1.0f);
+        const float want = kTaxiSpeed * (1.0f - 0.6f * smooth(0.3f, 1.2f, std::abs(err)));
+        in.throttle = a.speed() < want ? (a.state.throttleLever < 0.25f ? 1.0f : 0.0f) : -1.0f;
+        in.brakes = a.speed() > want + 1.5f ? 0.5f : 0.0f;
+        if (glm::length(to) < 25.0f)
+            ++m_outPoint;
+        return;
+    }
+
     case PilotPhase::TaxiIn: {
         if (m_taxiPoint >= int(m_plan.taxiIn.size())) {
             setPhase(PilotPhase::Parked);
+            m_arrived = !m_plan.arrivalStand.empty();
             return;
         }
         const glm::vec2 to = m_plan.taxiIn[size_t(m_taxiPoint)] - here;
         const float err = wrap(headingOf(to) - heading);
         in.tiller = std::clamp(2.5f * err, -1.0f, 1.0f);
         const bool last = m_taxiPoint + 1 == int(m_plan.taxiIn.size());
+        // (Onto the last point, the stand's stop mark, it creeps in and stops on it.)
         const float want = std::min(kTaxiSpeed * (1.0f - 0.6f * smooth(0.3f, 1.2f, std::abs(err))),
-                                    last ? std::max(1.5f, glm::length(to) * 0.15f) : kTaxiSpeed);
+                                    last ? std::clamp(glm::length(to) * 0.2f, 0.5f, kTaxiSpeed) : kTaxiSpeed);
         in.throttle = a.speed() < want ? (a.state.throttleLever < 0.22f ? 1.0f : 0.0f) : -1.0f;
-        in.brakes = a.speed() > want + 1.5f ? 0.5f : 0.0f;
-        if (glm::length(to) < (last ? 6.0f : 25.0f))
+        in.brakes = a.speed() > want + (last ? 0.4f : 1.5f) ? 0.5f : 0.0f;
+        if (last && glm::length(to) < 8.0f)
+            in.tiller = 0.0f; // (lined up by then: straight on to the mark)
+        // (Past the mark: as good as on it.)
+        const bool past = last && glm::dot(to, glm::vec2(nose(a).x, nose(a).z)) < 0.0f && glm::length(to) < 3.0f;
+        if (glm::length(to) < (last ? 0.5f : 25.0f) || past)
             ++m_taxiPoint;
         return;
     }

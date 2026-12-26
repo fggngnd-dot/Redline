@@ -246,7 +246,15 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
   wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
-  runways; scheduled passenger flights will use the same pilot.
+  runways.
+- **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
+  aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
+  boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.
+  `Simulation::startFlight` hands it to the crew's pilot on a `FlightPlan` with `pushback` points (a tug at the
+  nose wheel pushes it back tail first at a walking pace, `FlightInput::tug`), `taxiOut` points to the
+  runway, the route, the landing, and `taxiIn` onto the arrival gate's mark (`arrivalStand`,
+  `arrivalNoseWheel`, `arrivalFacing`: a 60 m straight lead-in). Once it stops there, `Aircraft::arrivedAt`
+  names the gate and `Simulation::takeAircraftArrivals()` reports it once; anyone aboard hears the pilot.
 - **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
   touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**

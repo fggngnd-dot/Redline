@@ -56,6 +56,8 @@ std::vector<AircraftDesign> makeCatalogue()
             {"body_gear_R", "body_gear_", {-1.92f, -4.63f, 0.13f}, 0.62f, 0.50f, 0.2325f, false, true},
         };
         d.doorSill = {2.35f, -0.445f, 28.18f};
+        d.doorFace = 3.2f;   // the skin at door L1
+        d.doorHeight = 1.93f;
         d.doorOutside = {3.95f, -0.445f, 28.18f};
         d.doorWidth = 1.1f;
         c.push_back(std::move(d));
@@ -258,6 +260,8 @@ std::vector<AircraftDesign> makeCatalogue()
         d.doorSill = {1.25f, -0.91f, 13.99f};
         d.doorOutside = {2.6f, -0.91f, 13.99f};
         d.doorWidth = 0.85f;
+        d.doorFace = 1.80f;  // the skin at door L1 (its jet bridge's cab meets it there)
+        d.doorHeight = 1.83f;
         using H = AircraftDesign::HullPart;
         d.hull = {
             {H::Kind::Capsule, {0.0f, -0.25f, -11.5f}, {0.0f, -0.25f, 14.0f}, 1.95f, 1.95f, 0.0f}, // the barrel
@@ -774,6 +778,13 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
                 Fs = std::clamp(-kHold * glm::dot(off, side) - cHold * vs, -0.75f * N, 0.75f * N);
             }
         }
+        // The pushback tug at the nose wheel: it pushes back at its own pace (up to a quarter of the
+        // aircraft's weight: a tug's drawbar pull) and steers the nose wheel as it goes.
+        if (leg.steers && a.input.tug > 0.0f && leg.axle.z > 0.0f) {
+            ls.held = false;
+            const float most = 0.25f * f.mass * kG;
+            Fl = std::clamp(f.mass * 0.8f * (-a.input.tug - vl), -most, most);
+        }
         const glm::vec3 F = n * N + fwd * Fl + side * Fs;
         bi.AddForce(a.body, jv(F), JPH::RVec3(jv(contact)));
         ls.wheelSpeed = vl / leg.radius;
@@ -800,6 +811,10 @@ void AircraftSystem::beforePhysics(float dt, float time)
         if (!a.piloted && a.pilot.engaged() && !a.wrecked) {
             // The crew's pilot at the controls.
             a.pilot.step(a, f, groundHeight, dt, a.input);
+            if (a.pilot.takeArrived()) {
+                a.arrivedAt = a.pilot.plan().arrivalStand;
+                m_arrivals.push_back({a.id, a.arrivedAt});
+            }
         } else if (!a.piloted) {
             // Left alone: hands off the controls. On the ground the levers come back and the brakes go on once
             // it's slow; in the air the thrust stays where it was set (it flies on, trimmed, a while).
@@ -1008,6 +1023,37 @@ void AircraftSystem::placeCabin(Aircraft& a)
     const glm::vec3 doorAt = d.doorSill + glm::vec3(0.62f, 1.0f, 0.0f);
     const glm::vec3 w = a.door > 0.85f ? a.position + glm::vec3(0.0f, -500.0f, 0.0f) : a.toWorld(doorAt);
     bi.SetPositionAndRotation(a.doorBlock, JPH::RVec3(jv(w)), toJolt(a.rotation), JPH::EActivation::DontActivate);
+}
+
+AircraftSystem::DoorAt AircraftSystem::doorWorld(const Aircraft& a) const
+{
+    const AircraftDesign& d = design(a);
+    DoorAt out;
+    const float face = d.doorFace != 0.0f ? d.doorFace : d.doorSill.x + 0.55f;
+    out.sill = a.toWorld({face, d.doorSill.y, d.doorSill.z});
+    glm::vec3 o = a.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+    o.y = 0.0f;
+    out.outward = glm::length(o) > 1e-4f ? glm::normalize(o) : glm::vec3(1.0f, 0.0f, 0.0f);
+    out.width = d.doorWidth;
+    out.height = d.doorHeight;
+    if (const AirPackInfo* inf = airPackInfo(d.slug))
+        out.sillAboveGround = inf->originAboveGround() - kStaticSquash + d.doorSill.y;
+    out.ownStairs = !d.airstairs && !walkable(a);
+    out.open = a.door > 0.85f;
+    return out;
+}
+
+glm::vec2 AircraftSystem::originForNoseWheel(int model, glm::vec2 noseWheel, glm::vec2 facing) const
+{
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    glm::vec3 axle(0.0f);
+    for (const auto& l : d.legs)
+        if (l.steers && l.axle.z > 0.0f)
+            axle = l.axle;
+    const glm::vec2 f = glm::length(facing) > 1e-4f ? glm::normalize(facing) : glm::vec2(0.0f, 1.0f);
+    const glm::quat rot = glm::angleAxis(std::atan2(f.x, f.y), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 off = rot * glm::vec3(axle.x, 0.0f, axle.z);
+    return noseWheel - glm::vec2(off.x, off.z);
 }
 
 float AircraftSystem::stairs(const Aircraft& a, glm::vec3& at, glm::quat& q) const

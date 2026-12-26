@@ -538,6 +538,108 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
 // The Zephyrine (business jet, Learjet 45 class): parks on its own three legs, taxis, takes off on flaps 8 at a
 // small jet's speeds, rolls like one, stalls where one does, and the crew's pilot flies it round and lands.
 // The Leeward: the normal-size airliner (Terminal 1's gates), walked through from the flight deck to the rear galley.
+// A scheduled flight from one gate to another (the airport's boarding, Terminal 1): parked with the nose wheel
+// on the stand's mark, its door where the jet bridge goes, pushed back by the tug, taxied out, flown, landed,
+// taxied in onto the other gate's mark, and told as arrived.
+void gateToGateChecks(int model)
+{
+    std::printf("Gate to gate\n");
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    Field f;
+    f.hands = false;
+    // The departure gate east of the runway (36, from z -3000 north), the nose pointing east at the pier.
+    const glm::vec2 standA(260.0f, -3150.0f), facingA(1.0f, 0.0f);
+    const glm::vec2 originA = f.air.originForNoseWheel(model, standA, facingA);
+    Aircraft* a = f.air.spawnParked(model, {originA.x, 0.0f, originA.y}, std::atan2(facingA.x, facingA.y));
+    if (!a)
+        return;
+    f.run(3.0f);
+    glm::vec3 axle(0.0f);
+    for (const auto& l : d.legs)
+        if (l.steers && l.axle.z > 0.0f)
+            axle = l.axle;
+    auto noseWheel = [&] { const glm::vec3 w = a->toWorld(axle); return glm::vec2(w.x, w.z); };
+    check(glm::length(noseWheel() - standA) < 0.3f, "parked with its nose wheel on the stand's mark (m off)",
+          glm::length(noseWheel() - standA));
+    const AircraftSystem::DoorAt door = f.air.doorWorld(*a);
+    // (The Leeward's L1: 0.99 m behind the nose wheel, 1.80 m left, its sill 2.56 m over the apron.)
+    const glm::vec2 rel = glm::vec2(door.sill.x, door.sill.z) - standA;
+    check(std::abs(glm::dot(rel, facingA) + 0.99f) < 0.15f, "door L1 0.99 m behind the nose wheel (m)", -glm::dot(rel, facingA));
+    check(std::abs(glm::dot(rel, glm::vec2(facingA.y, -facingA.x)) - 1.80f) < 0.1f, "and 1.80 m left of the centreline (m)",
+          glm::dot(rel, glm::vec2(facingA.y, -facingA.x)));
+    check(std::abs(door.sill.y - 2.56f) < 0.12f, "its sill 2.56 m over the apron (m)", door.sill.y);
+    check(std::abs(door.sillAboveGround - door.sill.y) < 0.12f, "as doorWorld says (m)", door.sillAboveGround);
+    check(glm::dot(door.outward, glm::vec3(0.0f, 0.0f, -1.0f)) > 0.99f, "the door opens to the left (north here)",
+          glm::dot(door.outward, glm::vec3(0.0f, 0.0f, -1.0f)));
+
+    FlightPlan plan;
+    plan.hasDeparture = plan.hasArrival = true;
+    plan.departure.name = plan.arrival.name = "36";
+    plan.departure.start = plan.arrival.start = {0.0f, 0.0f, -3000.0f};
+    plan.departure.end = plan.arrival.end = {0.0f, 0.0f, 600.0f};
+    plan.route = {{{0.0f, 12000.0f}, 600.0f, 110.0f, "north"},
+                  {{-10000.0f, 4000.0f}, 900.0f, 115.0f, "west"},
+                  {{-6000.0f, -20000.0f}, 700.0f, 110.0f, "south"}};
+    // Pushed straight back 45 m, then the tail swung north so the nose points south down the taxiway.
+    plan.pushback = {originA - facingA * 45.0f, originA - facingA * 75.0f + glm::vec2(0.0f, -25.0f)};
+    plan.taxiOut = {{90.0f, -3120.0f}};
+    // In: off the runway's east side to the arrival gate, nose east (the same lead-in as Simulation::startFlight).
+    const glm::vec2 standB(260.0f, -700.0f), facingB(1.0f, 0.0f);
+    plan.arrivalStand = "E3";
+    plan.taxiIn = {{60.0f, -700.0f}};
+    const glm::vec2 originB = f.air.originForNoseWheel(model, standB, facingB);
+    plan.taxiIn.push_back(originB - facingB * 60.0f);
+    plan.taxiIn.push_back(originB);
+    a->pilot.fly(*a, plan);
+    check(a->pilot.phase() == PilotPhase::Pushback, "at the gate it starts with the pushback", int(a->pilot.phase()));
+    bool backwards = true, pushed = false, taxiedOut = false, airborne = false, arrived = false;
+    float pushMoved = 0.0f, worstPushSpeed = 0.0f;
+    std::string arrivedAt;
+    PilotPhase last = a->pilot.phase();
+    for (int i = 0; i < 60 * 1800 && !arrived; ++i) {
+        f.run(kDt);
+        const PilotPhase ph = a->pilot.phase();
+        if (ph == PilotPhase::Pushback) {
+            const glm::vec3 n = a->rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            if (a->speed() > 0.3f)
+                backwards = backwards && glm::dot(a->velocity, n) < 0.1f;
+            pushMoved = glm::length(glm::vec2(a->position.x, a->position.z) - originA);
+            worstPushSpeed = std::max(worstPushSpeed, a->speed());
+        }
+        if (ph != last) {
+            if (trace)
+                std::printf("    t %.0f %s -> %s at %.0f %.0f heading %.0f\n", f.time, pilotPhaseName(last), pilotPhaseName(ph),
+                            a->position.x, a->position.z, glm::degrees(headingOf(*a)));
+            if (last == PilotPhase::Pushback)
+                pushed = true;
+            if (last == PilotPhase::TaxiOut)
+                taxiedOut = true;
+            last = ph;
+        }
+        airborne = airborne || !a->state.onGround;
+        for (const auto& arr : f.air.takeArrivals())
+            if (arr.aircraft == a->id) {
+                arrived = true;
+                arrivedAt = arr.stand;
+            }
+    }
+    check(pushed && backwards, "the tug pushes it back tail first", int(pushed) + int(backwards));
+    check(pushMoved > 60.0f, "clear of the gate (m)", pushMoved);
+    check(worstPushSpeed < 2.2f, "at a walking pace (m/s)", worstPushSpeed);
+    check(taxiedOut, "then it taxis out to the runway on its own engines", int(taxiedOut));
+    check(airborne, "takes off, flies the route and lands", int(airborne));
+    check(arrived && arrivedAt == "E3", "taxies in and is told as arrived at gate E3", int(arrived));
+    check(a->arrivedAt == "E3", "and remembers it", int(a->arrivedAt == "E3"));
+    f.run(5.0f);
+    check(glm::length(noseWheel() - standB) < 1.5f, "nose wheel stopped on the gate's mark (m off)", glm::length(noseWheel() - standB));
+    check(std::abs(glm::degrees(std::acos(std::clamp(glm::dot(glm::vec2(glm::vec3(a->rotation * glm::vec3(0, 0, 1)).x,
+                                                                         glm::vec3(a->rotation * glm::vec3(0, 0, 1)).z), facingB), -1.0f, 1.0f)))) < 4.0f,
+          "lined up with the gate (deg off)", glm::degrees(std::acos(std::clamp(glm::dot(glm::vec2((a->rotation * glm::vec3(0, 0, 1)).x,
+                                                                                                (a->rotation * glm::vec3(0, 0, 1)).z), facingB), -1.0f, 1.0f))));
+    check(a->speed() < 0.3f && a->state.parkingBrake, "stopped, parking brake set", a->speed());
+}
+
 void leewardChecks()
 {
     const int model = findAircraft("kestren-leeward");
@@ -1477,6 +1579,11 @@ int main()
         pilotChecks(model);
         return g_failures ? 1 : 0;
     }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "gate") {
+        if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
+            gateToGateChecks(m);
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "leeward") {
         leewardChecks();
         return g_failures ? 1 : 0;
@@ -1710,6 +1817,8 @@ int main()
     lacewingChecks();
     cumulusChecks();
     leewardChecks();
+    if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
+        gateToGateChecks(m);
     whinchatChecks();
     goldcrestChecks();
 

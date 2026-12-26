@@ -49,6 +49,13 @@ struct FlightPlan {
     std::vector<Waypoint> route;
     bool repeat = false;            // fly the route again until asked to land (a tour on a loop)
     std::vector<glm::vec2> taxiIn;  // after landing: off the runway to the stand (world x, z), then stop
+    // From a gate: the tug pushes it back, tail first, through these points (where the aircraft's origin goes,
+    // world x, z), then it taxis out on its own engines through `taxiOut` to the departure runway.
+    std::vector<glm::vec2> pushback, taxiOut;
+    std::string arrivalStand;       // the gate it taxis in to ("E3"), told when it gets there (Aircraft::arrivedAt)
+    // That gate's stop mark for the nose wheel and the way the nose points there (x, z): Simulation::startFlight
+    // ends taxiIn with a straight lead-in onto it (where the origin goes). Facing (0, 0): taxiIn as given.
+    glm::vec2 arrivalNoseWheel{0.0f}, arrivalFacing{0.0f};
 };
 
 enum class PilotPhase {
@@ -62,6 +69,8 @@ enum class PilotPhase {
     Rollout,    // on the runway: spoilers, reversers, brakes, slowing to a taxi
     TaxiIn,
     Parked,     // stopped, brake set, engines at idle
+    Pushback,   // off the gate behind the tug, tail first
+    TaxiOut,    // to the departure runway (then LineUp)
 };
 const char* pilotPhaseName(PilotPhase p);
 
@@ -90,6 +99,8 @@ public:
     const Waypoint* nextWaypoint() const;
     // Each time it reaches a waypoint, its index (for announcements); -1 when none since the last call.
     int takeReached();
+    // Once, when it has taxied in and stopped at the plan's arrival stand: true.
+    bool takeArrived();
 
     // One step at the controls: sets `in` (as a person's hands would) from the aircraft's state.
     // `ground(x, z)` is the ground's height.
@@ -114,7 +125,8 @@ private:
     float m_lastYoke = 0.0f, m_flareYoke = 0.0f;
     bool m_onFinal = false;
     float m_gearHeight = 0.0f;   // the wheels' bottom under the origin (m), measured on the ground
-    int m_taxiPoint = 0;
+    int m_taxiPoint = 0, m_pushPoint = 0, m_outPoint = 0;
+    bool m_arrived = false;
 
     void setPhase(PilotPhase p);
     // A helicopter: lift off where it stands, fly the route low and slow, come to a hover over the arrival

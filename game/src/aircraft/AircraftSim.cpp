@@ -47,6 +47,41 @@ aircraft::Aircraft* Simulation::parkAircraft(int model, glm::vec2 ground, float 
     return m_aircraft->spawnParked(model, {ground.x, y, ground.y}, yaw);
 }
 
+aircraft::Aircraft* Simulation::parkAtStand(int model, glm::vec2 noseWheel, glm::vec2 facing)
+{
+    const glm::vec2 at = m_aircraft->originForNoseWheel(model, noseWheel, facing);
+    aircraft::Aircraft* a = parkAircraft(model, at, std::atan2(facing.x, facing.y));
+    if (a) {
+        // (At a gate the bridge or the stairs come to a shut door, and the gate agent opens it.)
+        a->doorWanted = false;
+        a->door = 0.0f;
+    }
+    return a;
+}
+
+bool Simulation::startFlight(aircraft::Aircraft& a, const aircraft::FlightPlan& plan)
+{
+    if (a.wrecked || a.id == m_pilotAircraft)
+        return false;
+    a.arrivedAt.clear();
+    a.doorWanted = false;
+    a.pilot.gentle = m_cabinAircraft == a.id;
+    aircraft::FlightPlan p = plan;
+    if (glm::length(p.arrivalFacing) > 1e-4f) {
+        // Onto the gate's mark: 60 m straight in along the way the nose points there, then the mark itself.
+        const glm::vec2 f = glm::normalize(p.arrivalFacing);
+        const glm::vec2 at = m_aircraft->originForNoseWheel(a.model, p.arrivalNoseWheel, f);
+        p.taxiIn.push_back(at - f * 60.0f);
+        p.taxiIn.push_back(at);
+    }
+    a.pilot.fly(a, p);
+    if (!a.pilot.engaged())
+        return false;
+    if (m_seatAircraft == a.id || m_cabinAircraft == a.id)
+        m_messages.push_back("Pilot: \"Cabin crew, doors to automatic and cross-check.\"");
+    return true;
+}
+
 void Simulation::putPlayerInCockpit(aircraft::Aircraft& a)
 {
     seatPlayerInAircraft(a, m_aircraft->design(a).captainSeat);
@@ -370,6 +405,12 @@ void Simulation::stepAircraftBefore(const SimInput& input)
 void Simulation::stepAircraftAfter()
 {
     const auto carries = m_aircraft->afterPhysics(kStep);
+    for (auto& arrived : m_aircraft->takeArrivals()) {
+        if (arrived.aircraft == m_seatAircraft || arrived.aircraft == m_cabinAircraft)
+            m_messages.push_back("Pilot: \"Welcome to Kaskaw. We've arrived at gate " + arrived.stand +
+                                 ": please stay seated until the seat-belt sign is off.\"");
+        m_aircraftArrivals.push_back(std::move(arrived));
+    }
     // Standing in a cabin: carried along by its aircraft's move. Which cabin: the one he stands on, or whose
     // walkable box he's in.
     if (m_player->state() == Player::State::OnFoot) {

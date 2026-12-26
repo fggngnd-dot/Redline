@@ -32,6 +32,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sandbox::aircraft {
@@ -62,6 +63,8 @@ struct AircraftDesign {
     glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
                                        // stand on the ground to climb aboard (the door's own steps)
     float doorWidth = 1.1f;
+    float doorHeight = 1.85f;          // the opening, sill to head (m)
+    float doorFace = 0.0f;             // the skin's outer face at the door (aircraft frame x); 0: the sill + 0.55
     bool airstairs = true;             // a stair truck comes to the door when it's parked (the airliners)
     // The seats at the controls (the pack's seat points).
     std::string captainSeat = "seat_captain", firstOfficerSeat = "seat_first_officer";
@@ -130,6 +133,8 @@ struct Aircraft {
     // is going faster than a fast taxi (gone a few seconds into the take-off run).
     float snowLoad = 1.0f;
     float maxG = 1.0f;          // the most load factor felt lately
+    // The stand it last taxied in to on a flight plan (FlightPlan::arrivalStand); empty until it has.
+    std::string arrivedAt;
 
     glm::mat4 transform() const;
     glm::vec3 toWorld(const glm::vec3& local) const { return position + rotation * local; }
@@ -156,6 +161,27 @@ public:
     Aircraft* spawnFlying(int model, const glm::vec3& position, float yaw, float speed);
     void remove(uint32_t id);
     void clear();
+
+    // The boarding door in the world, for a jet bridge or a stair truck: the middle of the sill at the skin's
+    // outer face, which way is out of the door (level, unit), the opening's size, and whether it's open.
+    struct DoorAt {
+        glm::vec3 sill{0.0f};
+        glm::vec3 outward{1.0f, 0.0f, 0.0f};
+        float width = 0.0f, height = 0.0f;
+        float sillAboveGround = 0.0f; // parked on its wheels (m)
+        bool ownStairs = false;       // a door with its own steps (the business jet's): no bridge
+        bool open = false;
+    };
+    DoorAt doorWorld(const Aircraft& a) const;
+    // Where the aircraft's origin goes for its nose wheel's axle to stand on `noseWheel` (world x, z), heading
+    // along `facing` (x, z): Simulation::parkAtStand parks it there.
+    glm::vec2 originForNoseWheel(int model, glm::vec2 noseWheel, glm::vec2 facing) const;
+    // Each aircraft that has just taxied in to its plan's arrival stand (once each).
+    struct Arrival {
+        uint32_t aircraft = 0;
+        std::string stand;
+    };
+    std::vector<Arrival> takeArrivals() { return std::exchange(m_arrivals, {}); }
 
     void beforePhysics(float dt, float time);
     // After the physics step: reads the bodies back, sets each cabin onto its aircraft and returns, per aircraft
@@ -205,6 +231,7 @@ public:
     float legDown(const Aircraft& a) const { return a.state.gear; }
 
 private:
+    std::vector<Arrival> m_arrivals;
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Aircraft>> m_aircraft;
     uint32_t m_nextId = 1;

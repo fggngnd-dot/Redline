@@ -666,6 +666,15 @@ public:
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
     aircraft::Aircraft* parkAircraft(int model, glm::vec2 ground, float yaw);
+    // Parked at a gate: its nose wheel's axle on the stand's stop point (x, z), heading along `facing` (the
+    // way the nose points, x, z). Door shut until someone opens it; doorWorld() says where it is.
+    aircraft::Aircraft* parkAtStand(int model, glm::vec2 noseWheel, glm::vec2 facing);
+    // The crew's pilot takes it on this flight: doors shut, pushed back, taxied out, flown, landed and taxied
+    // in (a plan's pushback/taxiOut/taxiIn points, aircraft/Pilot.h). False if it can't go (wrecked, or Teo has
+    // the controls).
+    bool startFlight(aircraft::Aircraft& a, const aircraft::FlightPlan& plan);
+    // The aircraft that have taxied in to their plan's arrival stand since the last call (once each).
+    std::vector<aircraft::AircraftSystem::Arrival> takeAircraftArrivals() { return std::exchange(m_aircraftArrivals, {}); }
     // In the captain's seat of this aircraft, wherever the player was.
     void putPlayerInCockpit(aircraft::Aircraft& a);
     // Sat down in a named seat ("seat_lounge") of this aircraft, wherever the player was.
@@ -1052,6 +1061,7 @@ private:
     std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
+    std::vector<aircraft::AircraftSystem::Arrival> m_aircraftArrivals;
     std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
     std::vector<Explosion> m_explosions;
