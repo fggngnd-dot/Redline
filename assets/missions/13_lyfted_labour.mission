@@ -2,8 +2,8 @@
 #
 # A rider in labour (the ambulance was going to take forty minutes, and
 # cost four thousand dollars). A countdown to the hospital, and the bumps
-# hurt. Make it and there's a tip and a thank-you; don't, and the baby is
-# born in the back seat (still five stars, plus the cleaning fee).
+# hurt. Make it and there's a tip and a thank-you; don't, and it's a
+# scramble at the hospital door (still five stars, plus the cleaning fee).
 # The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
 # in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
 # cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
@@ -68,10 +68,10 @@ say fare "It's happening. It's happening right now!"
 say teo "Okay. Okay okay okay. Somebody! We need help out here!"
 wait_talk
 wait 4
-say fare "...Hi, baby. Hi."
+say fare "They're coming. They've got a chair. Go, I've got them. Thank you. Thank you!"
 set gig.fee 150
 set gig.mood 1
-log "RideLine: a baby was born in the back seat outside the hospital."
+log "RideLine: got a rider in labour to the hospital door, only just. The back seat needs cleaning."
 drop fare any at dest_door
 wait_talk
 pass

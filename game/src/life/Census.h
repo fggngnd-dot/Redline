@@ -5,7 +5,7 @@
 // Every city block holds homes by what kind of district it is (towers
 // downtown, two-flats in the neighbourhoods, bungalows with yards, a few
 // lofts among the warehouses), towns and farms hold houses, and each home
-// holds a household: adults who share a family name, sometimes children,
+// holds a household: adults who share a family name (grown sons and daughters too; no children),
 // sometimes a grandparent. A resident's id is their block and unit, and
 // everything else about them (name, age, heritage, look, chronotype,
 // hobbies, car, dog) comes from that id's seed.
@@ -45,7 +45,7 @@ constexpr ResidentId kNobody = 0;
 class LifeChanges;
 
 enum class Occupation : uint8_t {
-    Child,      // under 16: at school or at home, not out on their own
+    Child,      // (none any more: Redline has no children; kept so the numbering stays)
     Student,    // high school and college: classes, then out
     Retired,
     Unemployed,
