@@ -3,6 +3,7 @@
 // the city's sidewalks. (Members of Simulation, kept here with the bike code.)
 
 #include "Simulation.h"
+#include "vehicles/Occupants.h"
 #include "bikes/BikePacks.h"
 #include "Random.h"
 #include "StreetProps.h"
@@ -578,7 +579,13 @@ void Simulation::seatPlayerIn(const Car& car)
 {
     const CarModelData& md = m_carModels[size_t(car.model)];
     if (!md.astride.on) {
-        m_player->sitIn(seatPosition(car), car.current.rotation);
+        // At the wheel as the traffic's drivers sit (vehicles/Occupants): hands on the rim turning with it,
+        // looking into the turn. Seen through the glass, and in an open car.
+        const float steer = car.vehicle->steerAngleSmoothed();
+        const glm::vec3 v = car.vehicle->state().velocity;
+        const float sway = std::clamp(glm::dot(v, car.current.rotation * glm::vec3(1, 0, 0)) * 0.04f, -0.2f, 0.2f);
+        m_driveLook += (-steer * 0.9f + sway - m_driveLook) * 0.08f;
+        m_player->sitIn(seatPosition(car), car.current.rotation, Occupants::driving(steer, m_driveLook));
         return;
     }
     const CarModelData::Astride& a = md.astride;

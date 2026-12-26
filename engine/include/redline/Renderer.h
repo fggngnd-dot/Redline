@@ -73,6 +73,11 @@ struct Environment {
     float fogDensity = 0.0011f;      // haze at ground level
     float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
     float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
+    // Lamp halos in the haze (Renderer::volumetricLamps): how bright, and how far
+    // round each lamp the glow reaches as a share of the light's reach. Clear,
+    // dry nights keep them small and faint; rain and fog let them spread.
+    float lampHaloStrength = 1.0f;
+    float lampHaloReach = 0.5f;
     float exposure = 1.0f;
     // Auto exposure (Renderer::autoExposure): how bright a typical scene at
     // this time of day looks with `exposure` (average after exposure, before
@@ -197,6 +202,8 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // 32768: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
+    // soft, person-biased sun shadow (without it their clothes took the world's hard lookup: shadow acne).
     // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
     // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
     // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).

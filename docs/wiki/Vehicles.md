@@ -29,6 +29,17 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Some wait under a dust cover that comes off when you walk up. No two share a street, a yard or a building;
   parked cars and street furniture keep clear of their kerbs and ways out. Drive one into Marina Towers and
   it's yours for good (story flag `collection.<id>`), parked in its own bay. None of them is ever in traffic.
+- **Marina Towers' big-vehicle garage** (`game/src/buildings/MarinaGarage.*`): one level dug under the plaza
+  between the two cobs, 5.5 m clear (4.9 m under its beams), for what the spirals can't take: buses, semis with
+  their trailers, RVs, fire engines, the city's trucks. The way in is a two-way ramp off the east street (6.2 m
+  down over 67 m, at most 14%, eased at both ends so long overhangs don't scrape). Inside: 12 pull-through bays
+  5 x 26 m (a semi with a 53 ft trailer drives in from the north aisle and out onto the south one; the traffic
+  goes one way round: west along the north aisle, east along the south one), 5 long bays along the south wall,
+  a drive-through wash bay, a workshop corner, stairs up to the plaza, and both cobs' lifts stop there. Anything
+  left standing in a bay is kept (save lines `biggarage ...`, a semi with its trailer) and back when you return.
+  The Collection's cars too long for a petal bay (over 6.2 m or 2.45 m wide) have their plaqued bays down
+  here, and the school bus has its own yellow bay. Drive a big vehicle into the towers' drive-in and you're
+  told to take the ramp. Dev flag `--marina-garage` fills a few bays for pictures.
 - **Cabins at the detail raise's level** (first: the Halden Brawler 440; the rest follow in batches): the
   seats, dash, console, door cards and floor are sculpted from closed lofted parts (`tools/cars/oneoffs/eracab.py`
   for production cars, `supercab.py` for supercars) with stitched seams, a door sill plate with the car's name and
@@ -197,6 +208,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
   drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
   From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Teo at the wheel**: in a car he sits in the driver's seat with his hands on the wheel, turning it with the
+  front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
+  see him through the glass. He is hidden only while ducking. Inside a car the wind leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)
