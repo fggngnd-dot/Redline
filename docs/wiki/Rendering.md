@@ -17,7 +17,8 @@ the same data; a feature normally lands in both.
 
 - **Physically based shading**: metal and roughness, PBR texture sets (colour, normal, and an "ARM"
   map of ambient occlusion, roughness and metalness), from photo-scanned CC0 sets, mipmapped and
-  BC-compressed. Up to 512 texture sets in one array (`TextureLibrary::kMaxLayers`; the street people alone bring 119).
+  BC-compressed. Up to 512 texture sets in one array (`TextureLibrary::kMaxLayers`). Sets that each cover their 0-1 square once can share a layer as an atlas of
+  2x2 to 4x4 cells with a border against mip bleeding (`TextureLibrary::addToAtlas`; the street people use it).
 - **Materials** as a number on every vertex (`Material` in `Mesh.h`): facade, window, glass, skin, hair strands, car paint with clear coat, metal, car glass, lamps,
   signs, water, terrain (height-blended grass, rock and sand, triplanar rock on slopes), leaves, rain,
   ice, eyes, gems, rock, fur, neon and more.

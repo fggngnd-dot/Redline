@@ -75,7 +75,10 @@
   (`makeBodyLod`, surface within 3 mm, eyes whole), within 10 m, and as the full sculpt only once the head is over 400
   pixels a metre on screen; a light copy to 30 m, a coarser one beyond. Short of the full sculpt their strand hair keeps
   every fourth strand, drawn four times as wide (instance flag 524288), so it covers the same: altogether the street
-  draws no more triangles than with the older crowd. `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
+  draws no more triangles than with the older crowd. Their faces, scalps, skin and clothes share texture sets, nine to
+  a set at full texture quality (four below it; `TextureLibrary::addToAtlas`, their coordinates moved into their cell), so
+  they add about 27 sets (about 290 MB at 2048 px) instead of 107; eyes and tiling weaves keep a set each
+  (`REDLINE_NO_PEOPLE_ATLAS=1` turns it off, `REDLINE_PEOPLE_ATLAS_GRID=2|3|4` forces a grid). `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real
