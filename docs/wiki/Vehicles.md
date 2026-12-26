@@ -146,6 +146,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   glass that reflects the sky. Packs made before 12-26 carried a solid black copy of the windows in the middle body
   and black paint in the far one; the game drops and retints those as it reads the pack (`clearSolidGlass` in
   `OneOffCars.cpp`), and the converters (`opaque(..., "drop")` for the middle body) no longer write them.
+- **Doors, hood and trunk**: up close a car's real panels swing on its pack's hinges. Past that, and on a dented
+  or crashed car, they're cut from its lighter body: `vehicles/DoorCuts` matches each triangle of the light,
+  glass and far bodies to the real door, hood or trunk it belongs to in the full pack (handed-over cars by their
+  `.parts`, Collection cars by their named pieces and hinges). `softbody/DamageView` swings exactly those triangles
+  on the same hinges, so a door no longer carries bits of fender, sill or seat, and it doesn't jump at 9 m. With a
+  door open, the full car shows out to 20 m. A wreck's doors still on their hinges open too, and a torn-off door
+  is the real door. `RedlineDoorChecks` fails a panel that gets no triangles, reaches more than 3 cm past its own
+  piece, or turns on a hinge more than 15 cm off it. It also lists the models it can't check (the old drawn police
+  cars and ambulance, and the time car, which use the generic door boxes). Car show: `--doors-open F`, `--show-shot`.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
