@@ -140,7 +140,7 @@ int main()
                     adults, kids, retired, withWork, median, p90);
         for (const auto& [o, n] : jobs)
             std::printf("      %-18s %d\n", occupationName(o), n);
-        check(kids > int(people.size()) / 20 && kids < int(people.size()) / 3, "some children and teens", kids);
+        check(kids == 0, "no children: everyone in the census is 18 or over", kids);
         check(retired > int(people.size()) / 25, "retirees", retired);
         check(workersFound == withWork, "every worker is on their workplace's list", double(withWork - workersFound));
         check(median > 400.0f && median < 7000.0f, "median commute (m)", median);
