@@ -119,7 +119,11 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         glm::vec3 rest = world(rig.tip[gi]);
         // How near the middle of the head it may come: hair cut close lies nearer than the average skull, so no nearer than it lies at rest.
         const float nearest = glm::mix(headR * 1.05f, std::min(headR * 1.05f, glm::length(rest - headC) * 0.98f), rig.loose);
+        // ...and how far off it: hair lies on the head and slides over it as it swings; short hair barely lifts off
+        // (vvslov's 12-26 playtest: jogging stood a 3 cm cut's ends up 15 mm, "like a washboard"). Long hair, or a
+        // real wind getting under it, lifts more.
         const float len = std::max(glm::length(rest - pivot), 1e-3f);
+        const float farthest = glm::length(rest - headC) + len * glm::mix(0.10f, 0.60f, longness) * (1.0f + 1.5f * under);
         // A mess: each guide pushed its own way (outward and up a little).
         Random r(hashOf(seed, 0xa1, g));
         const glm::vec3 out = glm::normalize(rest - headC + glm::vec3(0.0f, 1e-4f, 0.0f));
@@ -163,6 +167,8 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
             const float lc = glm::length(fromC);
             if (lc < nearest && lc > 1e-5f)
                 x = headC + fromC / lc * nearest;
+            else if (lc > farthest)
+                x = headC + fromC / lc * farthest;
         }
         s.tip[gi] = x;
         s.previous[gi] = xo;

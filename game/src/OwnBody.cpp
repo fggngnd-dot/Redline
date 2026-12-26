@@ -481,12 +481,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = std::min(1.0f, mobility * (0.75f + 0.35f * own + 0.15f * strand)) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
                     w.bone = {uint8_t(Head), uint8_t(firstGuide + a), uint8_t(firstGuide + b), 0};
-                    f = std::clamp(f + 0.4f * (own - 0.5f), 0.0f, 1.0f);
+                    f = std::clamp(f + 0.25f * (own - 0.5f), 0.0f, 1.0f); // (locks part a little, never into teeth)
                     w.weight = {1.0f - follow, follow * (1.0f - f), follow * f, 0.0f};
                 }
                 to.weights.push_back(w);
