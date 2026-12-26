@@ -718,8 +718,8 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
-    // do, at that frame (an aircraft 600 m over Teo); then Y at +90 frames (hand over / take back), out of the seat
-    // at +180 and Y again at +240. (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +25 frames (hand over / take back), out of the seat
+    // at +50 and Y again at +70 (close together: the CI's software renderer takes ~20 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
     long takeoverAt = -1;
     bool takeoverPilot = false;
     std::string takeoverModel = "kestren-solstice";
@@ -8207,9 +8207,9 @@ int run(int argc, char** argv, bool timeTravel)
                         redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
                         break;
                     }
-            } else if (t == 90 || t == 240) {
+            } else if (t == 25 || t == 70) {
                 in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
-            } else if (t == 180 && sim.seatAircraft()) {
+            } else if (t == 50 && sim.seatAircraft()) {
                 in.enterExit = true; // F: up out of the seat
                 redline::log::info("Take-over: out of the seat");
             }
