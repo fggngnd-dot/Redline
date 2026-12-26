@@ -477,7 +477,7 @@ bool writeRadioDemo(const std::string& path)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
-//   --doors-open F             ... with its doors held open F (0..1)
+//   --doors-open F             ... with its doors held open F (0..1); the car show's cars too
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
@@ -2244,6 +2244,9 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
+// Blender-built cars keep their middle body and clear glass out to here (the far body only past it, where a car
+// is a few dozen pixels across): at 32 m the swap to the far body's tinted windows and thinner shell showed.
+constexpr float kCarMidReach = 60.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
@@ -6132,6 +6135,12 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
                                                          yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
                     car->keep = true;
+                    if (opt.doorsOpen > 0.0f)
+                        for (int k = 0; k < 4; ++k) {
+                            car->openDoor(k, 1e9f);
+                            car->door[size_t(k)] = opt.doorsOpen;
+                            car->doorTarget[size_t(k)] = opt.doorsOpen;
+                        }
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
                     if (opt.showLights) {
@@ -10227,7 +10236,8 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
                                          : glm::length(pos - viewPos);
-            const bool near = dist < kCarDetailDistance;
+            const CarMeshes& cm = carMeshes[size_t(model)];
+            const bool near = dist < (cm.bodyMid ? kCarMidReach : kCarDetailDistance);
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
             const bool wheelNear = dist < kCarMidDistance;
@@ -10235,7 +10245,6 @@ int run(int argc, char** argv, bool timeTravel)
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
             const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
-            const CarMeshes& cm = carMeshes[size_t(model)];
             if (!cm.body)
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             const glm::mat3 r = glm::mat3_cast(rot);

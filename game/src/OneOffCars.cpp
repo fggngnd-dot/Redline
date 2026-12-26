@@ -179,6 +179,81 @@ bool lazyOneOffModel(const CarDesign& d, CarModelData& out)
     return true;
 }
 
+// The packs' mid and far bodies (tools/cars/newset/convert.py opaque()) carry the windows as solid near-black plain
+// faces, sRGB (0.02, 0.022, 0.025): they gave the far car its shadow, but from 14 m out every window went black and
+// then snapped clear up close (vvslov's 12-26 playtest). The mid body is drawn with the see-through glass in front of
+// it, so its solid copy goes: the cabin shows through as it does nearer. The far body has no glass drawn with it, so
+// its windows become the game's own car glass, drawn solid (dark, mirror-like: sky and street in it), not matte
+// black. The far body's corners were merged (convert.py thinned_far), so its windows no longer carry their own
+// colour: they're the dark plain faces lying on the near glass.
+static bool solidGlassColour(const Vertex& v)
+{
+    return v.material == float(Material::Plain) && std::abs(v.color.r * 255.0f - 5.0f) < 0.5f &&
+           std::abs(v.color.g * 255.0f - 6.0f) < 0.5f && std::abs(v.color.b * 255.0f - 6.0f) < 0.5f;
+}
+
+static void dropSolidGlass(MeshData& m)
+{
+    std::vector<uint32_t> keep;
+    keep.reserve(m.indices.size());
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+        const uint32_t a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
+        if (solidGlassColour(m.vertices[a]) && solidGlassColour(m.vertices[b]) && solidGlassColour(m.vertices[c]))
+            continue;
+        keep.insert(keep.end(), {a, b, c});
+    }
+    m.indices = std::move(keep);
+}
+
+static void glassyFarWindows(MeshData& far, const MeshData& glass)
+{
+    if (glass.vertices.empty() || far.vertices.empty())
+        return;
+    // Points over the near glass every 4 cm, in a 5 cm grid: a far corner within 5 cm of one lies on a window.
+    constexpr float cell = 0.05f;
+    auto key = [](const glm::vec3& p) {
+        const glm::ivec3 k = glm::ivec3(glm::floor(p / cell));
+        return (uint64_t(uint32_t(k.x + 1048576)) << 42) ^ (uint64_t(uint32_t(k.y + 1048576)) << 21) ^ uint64_t(uint32_t(k.z + 1048576));
+    };
+    std::vector<uint64_t> on;
+    for (size_t t = 0; t + 2 < glass.indices.size(); t += 3) {
+        const glm::vec3 a = glass.vertices[glass.indices[t]].position, b = glass.vertices[glass.indices[t + 1]].position,
+                        c = glass.vertices[glass.indices[t + 2]].position;
+        const int n = std::clamp(int(std::max(glm::length(b - a), glm::length(c - a)) / 0.04f) + 1, 1, 200);
+        for (int i = 0; i <= n; ++i)
+            for (int j = 0; i + j <= n; ++j)
+                on.push_back(key(a + (b - a) * (float(i) / float(n)) + (c - a) * (float(j) / float(n))));
+    }
+    std::sort(on.begin(), on.end());
+    on.erase(std::unique(on.begin(), on.end()), on.end());
+    auto nearGlass = [&](const glm::vec3& p) {
+        const glm::ivec3 k = glm::ivec3(glm::floor(p / cell));
+        for (int x = -1; x <= 1; ++x)
+            for (int y = -1; y <= 1; ++y)
+                for (int z = -1; z <= 1; ++z)
+                    if (std::binary_search(on.begin(), on.end(), key((glm::vec3(k + glm::ivec3(x, y, z)) + 0.5f) * cell)))
+                        return true;
+        return false;
+    };
+    for (Vertex& v : far.vertices)
+        if (v.material == float(Material::Plain) && std::max({v.color.r, v.color.g, v.color.b}) < 13.0f / 255.0f && nearGlass(v.position)) {
+            v.material = float(Material::CarGlass);
+            v.uv = glm::vec2(0.0f);
+        }
+}
+
+static void clearSolidGlass(CarModelData& m)
+{
+    dropSolidGlass(m.bodyMid);
+    glassyFarWindows(m.bodyFar, m.glass);
+    for (auto& lp : m.lightPieces) {
+        if (lp.level == 2)
+            dropSolidGlass(lp.mesh);
+        else if (lp.level == 3)
+            glassyFarWindows(lp.mesh, m.glass);
+    }
+}
+
 bool loadOneOffModel(const CarDesign& d, CarModelData& out)
 {
     MeshData body, glass, mid, far, wheel, wheelRear, wheelFar, wheelRearFar, brake, brakeRear;
@@ -204,6 +279,7 @@ bool loadOneOffModel(const CarDesign& d, CarModelData& out)
     out.wheelRearFar = std::move(wheelRearFar);
     out.caliper = std::move(brake);
     out.caliperRear = std::move(brakeRear);
+    clearSolidGlass(out);
     // Who sits where: the modelled seats, not the everyday cabin's.
     oneOffFrame(d, out);
     return true;
