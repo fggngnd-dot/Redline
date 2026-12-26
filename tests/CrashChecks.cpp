@@ -65,6 +65,8 @@ const std::vector<CarModelData>& models() { return editableModels(); }
 // Holds the pedals for `seconds` (throttle, and optionally the brake too: a burnout keeps the revs up standing still).
 void holdPedals(struct Site& site, Car* car, float throttle, float brake, float seconds);
 
+constexpr float kWallHalfLength = 24.0f; // the test wall runs z = -24..24
+
 // A flat test site with a concrete wall (its face at x = 0, facing -X) and a lamp post.
 struct Site {
     PhysicsWorld world;
@@ -73,7 +75,7 @@ struct Site {
     {
         JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(500, 1, 500));
         world.addStatic(floor.GetPtr(), {0, -1, 0});
-        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, 24));
+        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, kWallHalfLength));
         world.addStatic(wall.GetPtr(), {1, 2, 0});
         JPH::RefConst<JPH::Shape> post = new JPH::BoxShape(JPH::Vec3(0.09f, 4, 0.09f));
         world.addStatic(post.GetPtr(), {-100, 4, 0});
@@ -495,8 +497,9 @@ int main()
     {
         Site site;
         const float half = cat[0].length * 0.5f;
-        // Offset so only the left front corner meets the wall's end (the wall spans z = -20..20).
-        Car* car = site.cars->spawn(0, 1, {-2.5f - half, 0.05f, 20.0f + 0.55f}, 1.5707963f);
+        // Offset so only the left front corner meets the wall's end (the wall spans z = -24..24: kWallHalfLength;
+        // at 20 m, from when it was shorter, this had become a full frontal hit that leaves the wheels in line).
+        Car* car = site.cars->spawn(0, 1, {-2.5f - half, 0.05f, kWallHalfLength + 0.55f}, 1.5707963f);
         site.steps(car, 20);
         // (Where each hit landed, its reach and the wheels' distance from it, in the log: CI's car packs differ.)
         const bool debugWas = std::getenv("REDLINE_CRASH_DEBUG") != nullptr;
