@@ -74,6 +74,20 @@ struct BoatDesign {
     // Azimuth thrusters (a modern tug): the engines are inboard, but the propellers swing with the helm
     // and push where they point; no rudder.
     bool azimuth = false;
+    // A hovercraft: a lift fan blows a cushion of air under a skirt, the craft rides on it over water, mud,
+    // ice and land alike. Off the cushion it floats on its raft (or sits on its skids ashore).
+    bool hover = false;
+    float cushionArea = 0.0f;  // m², the skirt's footprint
+    float hoverGap = 0.25f;    // m: how far above the surface the cushion's pressure has leaked away
+    float liftFlow = 0.0f;     // m³/s the lift fan blows (it costs momentum drag: the air is brought up to speed)
+    // A submarine: main ballast tanks that flood to take her down (and blow with air to bring her up), vertical
+    // thrusters to fly her up and down (they hold her depth when let go), a lateral thruster to turn her.
+    bool submarine = false;
+    float ballastMass = 0.0f;    // kg of water in the main tanks, flooded
+    glm::vec3 ballastAt{0.0f};   // hull frame: where it sits (low, in the pontoons: it keeps her upright)
+    float verticalThrust = 0.0f; // N, both vertical thrusters together
+    float sideThrust = 0.0f;     // N, the lateral thruster
+    glm::vec3 sideThrustAt{0.0f};
     glm::vec3 rudder{0.0f};                   // hull frame, inboards
     float propDisc = 0.12f;                   // m², the prop's swept area (wash over the rudder)
     float topSpeed = 20.0f;                   // m/s it should make flat out on calm water (the checks hold it to this)
@@ -157,6 +171,8 @@ enum class BoatModel : int {
     // Marine Unit RIB's places above.
     RiverCat31,       // river patrol boat
     GladeRunner17,    // swamp airboat
+    SkirlH6,          // passenger hovercraft
+    Nautilid3,        // three-seat submarine
     Count
 };
 const std::vector<BoatDesign>& boatCatalogue();
@@ -170,6 +186,7 @@ const HullModel& boatHull(int model);
 struct BoatControls {
     float throttle = 0.0f; // -1 full astern .. +1 full ahead
     float steer = 0.0f;    // -1 full left .. +1 full right
+    float dive = 0.0f;     // a submarine's: +1 down (vent the tanks, thrusters down) .. -1 up (thrusters up, blow near the top)
 };
 
 // A hole in the hull (hull frame), and how big it is.
@@ -242,6 +259,10 @@ struct Boat {
     std::vector<Load> loads;
     bool aground = false;      // the hull is on the bottom (beached)
     bool helmLeft = false;     // the helmsman got up with the engine running (it idles on, wheel as left)
+    float cushion = 0.0f;      // a hovercraft's lift fan, how far it is up (0 off .. 1 full)
+    float mainBallast = 0.0f;  // a submarine's main tanks: share flooded (0 surfaced .. 1 dived)
+    float depth = 0.0f;        // and how far her top is under the surface (m, 0 surfaced)
+    float hoverGap = 0.0f;     // and how high the skirt rides over what is under it (m, last step)
     // Teo's: he took the helm of it. Kept (saved) where he leaves it, tied up or at anchor.
     bool owned = false;
     uint32_t uid = 0;          // its number in the save (ids change from run to run)
@@ -317,6 +338,8 @@ public:
     void raiseAnchor(Boat& b);
     // The bottom's height under a point (world xz); the game sets it (the terrain). Below it: the lake bed.
     std::function<float(glm::vec2)> seabed;
+    // A hovercraft's cushion over land: the ground's height at a point (world xz); unset, it only rides on water.
+    std::function<float(glm::vec2)> ground;
     // What the bottom is made of at a point: holding power per kg of anchor (sand ~ 20 N/kg x g; mud
     // less, weed and rock much less). Default: sand shallow, mud deep.
     float holdingPerKg(glm::vec2 xz, float depth) const;

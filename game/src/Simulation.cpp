@@ -486,6 +486,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         m_sea = std::make_unique<water::SeaSampler>(*m_water);
     }
     m_boats = std::make_unique<water::BoatSystem>(*m_physics);
+    m_boats->ground = [this](glm::vec2 p) { return m_world->groundHeight(p); }; // a hovercraft rides ashore too
     m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
     m_aircraft = std::make_unique<aircraft::AircraftSystem>(*m_physics);
     m_aircraft->groundHeight = [this](float x, float z) { return m_world->groundHeight({x, z}); };
@@ -1093,6 +1094,8 @@ void Simulation::placeMarina()
     };
     tieUpNear("Saltmarsh Airboat Tours", BoatModel::GladeRunner17, 3000.0f);
     tieUpNear("Pike's Landing Fuel Dock", BoatModel::RiverCat31, 3000.0f);
+    tieUpNear("Elm Street Beach", BoatModel::SkirlH6, 3000.0f);
+    tieUpNear("Deep Lake Divers Dock", BoatModel::Nautilid3, 3000.0f);
     if (!m_marina.empty())
         redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
                            std::to_string(int(m_marina.front()->current.position.x)) + ".." +
@@ -1471,6 +1474,11 @@ void Simulation::getInOrOut(bool instant)
     if (m_ride.phase != ExcavatorRide::Phase::None)
         return; // (halfway in or out already)
     if (m_playerBoat) {
+        // A submarine under the surface: the hatch stays shut until she's up.
+        if (m_boats->design(*m_playerBoat).submarine && m_playerBoat->depth > 0.05f) {
+            m_messages.push_back("Surface first (hold Space).");
+            return;
+        }
         // Slow alongside a dock or the shore: step off and tie her up. Anywhere else: up from the wheel.
         if (glm::length(m_playerBoat->velocity) > 1.2f || !getOffBoat())
             standUpFromHelm();
@@ -2481,6 +2489,7 @@ void Simulation::step(const SimInput& rawInput)
         // W/S: throttle ahead and astern; A/D: the wheel.
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
         m_playerBoat->controls.steer = input.drive.steer;
+        m_playerBoat->controls.dive = input.boatDive; // (a submarine's)
     }
     {
         RL_SIM_SCOPE("sim: boats before");
@@ -4694,7 +4703,8 @@ void Simulation::stepBoatDamage()
         m_toldEngine = true;
     }
     const glm::vec3 helm = m_boats->helmPosition(boat);
-    if (helm.y < m_water->heightAt({helm.x, helm.z}) - 0.25f) {
+    const bool dryInside = m_boats->design(boat).submarine && boat.holes.empty() && boat.flood <= 0.0f; // (a sound sub's sphere)
+    if (!dryInside && helm.y < m_water->heightAt({helm.x, helm.z}) - 0.25f) {
         // Under at the helm: off the boat and into the water (swim for it).
         const glm::vec3 fwd = boat.current.rotation * glm::vec3(0, 0, 1);
         m_player->exitCar(helm, std::atan2(fwd.x, fwd.z), boat.velocity);

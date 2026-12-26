@@ -1,6 +1,7 @@
 # The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
 # <file> <sha256> <bytes>, one vehicle a line. Fetched by cmake/VehiclePacks.cmake into
 # bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-abyssal-nautilid-3-3518f0e5.zip 3518f0e55934cc50e08e4fa035477d409fa1606c043fe02ce4a267d18b072b54 4273673
 vehicle-aeon-c2169dcf.zip c2169dcf757b8d6e59574697b8553c68f81683fe9748c2f55a2c3a4a4578a3a0 12460845
 vehicle-am-general-ly-hum-drum-troop-carrier-8aa40937.zip 8aa40937ccaf6a80d50dab723f4e93b53f0c6327c84c810228fa8bae4961967e 5220063
 vehicle-ashcombe-apex-gt3-r-f117d060.zip f117d0607aca7bb8f58c259f2511f96852521175e3fe39be7775dfdbfb94cba7 8417350
@@ -172,6 +173,7 @@ vehicle-serafino-lama-520214e0.zip 520214e04c4b8294a936dcd15e6dd392903c93a5a18ac
 vehicle-serafino-v12-903f84db.zip 903f84db2f3b2b66f66f07d58c74a2981e137099b22957fcefd1f701d3134ce0 8310453
 vehicle-skagen-bulwark-0acea580.zip 0acea580cee2f500965e3d4fd855e43404fe023db4fd24d8162e9f548cd440c4 7471885
 vehicle-skagen-sentry-rib-80111893.zip 8011189326d221a0e87a6718d2e76a91c0306bbd80bb97cb9eded1fef237555e 4737586
+vehicle-skagen-skirl-h6-3b322624.zip 3b32262442313d943fe56c5f8b3b5fde89fafcee8222a34574067a0d4b82001c 4369684
 vehicle-sovrano-type-a-8d5b88f6.zip 8d5b88f691536bb19b0e707c6504654e917e15a415c2450e6a0e673e55fffd94 7473836
 vehicle-sovrano-w16-630e6514.zip 630e65147bce4cfb79e251d0af2a806bc0be551d886fb1f941532cfb06261e64 8376271
 vehicle-stelvar-mx-250-175c77ff.zip 175c77ffa8a8a605579c47b15ac02b7bf5f3805552a055b1f7303a41a8fc873c 5039934
