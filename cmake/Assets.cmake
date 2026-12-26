@@ -4,6 +4,9 @@
 # assets/assets.txt (with SHA-256 sums, so a file can never be swapped);
 # credits in assets/CREDITS.md.
 #
+# The hand-built furniture comes separately, from private storage: see
+# cmake/FurniturePacks.cmake.
+#
 # No internet? The game still builds and runs, with plain stand-in surfaces
 # and the old placeholder character. Configure again later to fetch them.
 option(REDLINE_DOWNLOAD_ASSETS "Download the free (CC0) textures and models the game uses" ON)

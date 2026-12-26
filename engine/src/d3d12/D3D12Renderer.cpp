@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -195,6 +196,42 @@ std::string hex(HRESULT hr)
 // ---- GPU crashes (device removed): DRED's report -------------------------
 
 ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+// REDLINE_D3D12_DEBUG=1: the Direct3D debug layer's messages, printed as they come (needs Windows'
+// optional "Graphics Tools"; CI installs it for the scenes that use it).
+ID3D12InfoQueue* g_infoQueue = nullptr;
+bool debugLayerWanted()
+{
+    static const bool on = [] {
+        const char* v = std::getenv("REDLINE_D3D12_DEBUG");
+        return v && *v && std::strcmp(v, "0") != 0;
+    }();
+    return on;
+}
+void drainDebugMessages()
+{
+    if (!g_infoQueue)
+        return;
+    static int printed = 0;
+    const UINT64 n = g_infoQueue->GetNumStoredMessages();
+    for (UINT64 k = 0; k < n && printed < 400; ++k) {
+        SIZE_T size = 0;
+        if (FAILED(g_infoQueue->GetMessage(k, nullptr, &size)) || size == 0)
+            continue;
+        std::vector<char> buf(size);
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(buf.data());
+        if (FAILED(g_infoQueue->GetMessage(k, m, &size)))
+            continue;
+        if (m->Severity > D3D12_MESSAGE_SEVERITY_WARNING)
+            continue; // info and chatter
+        const char* sev = m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION ? "CORRUPTION"
+                          : m->Severity == D3D12_MESSAGE_SEVERITY_ERROR    ? "ERROR"
+                                                                           : "WARNING";
+        std::printf("[d3d12 debug] %s #%d: %.*s\n", sev, int(m->ID), int(m->DescriptionByteLength), m->pDescription);
+        ++printed;
+    }
+    g_infoQueue->ClearStoredMessages();
+    std::fflush(stdout);
+}
 
 const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
 {
@@ -298,6 +335,7 @@ bool isDeviceLost(HRESULT hr)
 // Returns " GPU crash report: <path>." or "".
 std::string reportDeviceLost()
 {
+    drainDebugMessages();
     static std::atomic<bool> done{false};
     if (!g_dredDevice || done.exchange(true))
         return {};
@@ -1301,16 +1339,23 @@ D3D12Renderer::~D3D12Renderer()
 void D3D12Renderer::createDevice()
 {
     UINT factoryFlags = 0;
+    // Debug builds, or REDLINE_D3D12_DEBUG=1: ask Direct3D to check every call (needs Windows' optional
+    // "Graphics Tools" feature; skipped without it).
 #if defined(_DEBUG)
-    // Debug builds: ask Direct3D to check every call (needs Windows' optional
-    // "Graphics Tools" feature; silently skipped without it).
-    ComPtr<ID3D12Debug> debug;
-    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
-        debug->EnableDebugLayer();
-        factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-        log::info("Direct3D 12 debug layer on");
-    }
+    const bool wantDebug = true;
+#else
+    const bool wantDebug = debugLayerWanted();
 #endif
+    if (wantDebug) {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
+            debug->EnableDebugLayer();
+            factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            log::info("Direct3D 12 debug layer on");
+        } else {
+            log::warn("Direct3D 12 debug layer asked for but not installed (Windows optional feature Graphics Tools)");
+        }
+    }
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
 
@@ -1377,6 +1422,14 @@ void D3D12Renderer::createDevice()
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
     g_dredDevice = m_device.Get();
+    if (debugLayerWanted()) {
+        ComPtr<ID3D12InfoQueue> queue;
+        if (SUCCEEDED(m_device.As(&queue))) {
+            queue->SetMuteDebugOutput(FALSE);
+            queue->SetMessageCountLimit(4096);
+            g_infoQueue = queue.Detach(); // (kept for the run; read every frame and on a crash)
+        }
+    }
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
@@ -1656,8 +1709,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
-        // See-through glass: same shaders, blended over the colour target, the
-        // surface target left alone, depth tested but not written.
+        // See-through glass: same shaders, blended over the colour and ambient
+        // targets, the surface target left alone, depth tested but not written.
         d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         d.BlendState.IndependentBlendEnable = TRUE;
@@ -1675,6 +1728,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
+        // The ambient target is dimmed with the colour (the lit shader writes a pane's ambient as black at its alpha).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[0];
         if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
         // Under DLSS, smoke, flames, rain and snow go to a layer of their own
@@ -2694,6 +2749,13 @@ void D3D12Renderer::writeSurfaceTextureViews()
             writeSrv(T_SHADOW, 4 + i, m_surfaceTextures[i].Get(), formats[i],
                      uint32_t(m_surfaceTextures[i]->GetDesc().DepthOrArraySize));
         }
+    const uint32_t slots[3] = {10, 11, 14}; // (the cloud passes' slots, in their own table)
+    for (uint32_t i = 0; i < 3; ++i) {
+        ID3D12Resource* spare = m_spareTextures[i].Get();
+        const uint32_t layers = spare ? uint32_t(spare->GetDesc().DepthOrArraySize) : 1u;
+        writeSrv(T_LIT, slots[i], spare, formats[i], layers);
+        writeSrv(T_SHADOW, slots[i], spare, formats[i], layers);
+    }
 }
 
 // ---- The texture cache in the GPU's own layout (DirectStorage) -------------
@@ -2870,7 +2932,11 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     signalAndWait(); // nothing may still be drawing with the old textures
     for (auto& t : m_surfaceTextures)
         t.Reset();
+    for (auto& t : m_spareTextures)
+        t.Reset();
+    m_firstSpareLayer = tex.layerCount;
     m_layerParams = tex.params;
+    m_layerParams.resize(tex.layerCount + tex.spareLayers);
     m_textureBytes = 0;
     fillTablesWithNulls();
     writeOverlayView();
@@ -2901,10 +2967,18 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
                                                 IID_PPV_ARGS(&m_surfaceTextures[i])),
               "Creating a texture array");
+        if (tex.spareLayers > 0) {
+            D3D12_RESOURCE_DESC spare = d;
+            spare.DepthOrArraySize = UINT16(tex.spareLayers);
+            check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &spare, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                    nullptr, IID_PPV_ARGS(&m_spareTextures[i])),
+                  "Creating the spare texture layers");
+        }
+
         layouts[i] = sliceLayout(m_device.Get(), i, tex.size, mips);
         UINT64 total = 0;
         m_device->GetCopyableFootprints(&d, 0, mips * tex.layerCount, 0, nullptr, nullptr, nullptr, &total);
-        m_textureBytes += size_t(total);
+        m_textureBytes += size_t(total) + size_t(total / std::max(tex.layerCount, 1u)) * tex.spareLayers; // (the spare layers too)
     }
 
     // 1) DirectStorage: every cached layer's three slices, straight from disk
@@ -3038,6 +3112,84 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         if (layer < tex.cacheIds.size() && !tex.cacheIds[layer].empty() && !hasOwnTextureCache(tex.cacheIds[layer]))
             toSave.push_back(layer);
     writeGpuTextureCache(tex, toSave);
+}
+
+bool D3D12Renderer::updateTextureLayer(uint32_t layer, const TextureSetData& one)
+{
+    if (!m_surfaceTextures[0] || one.layerCount != 1 || layer >= m_layerParams.size())
+        return false;
+    const bool spare = layer >= m_firstSpareLayer; // (they have arrays of their own)
+    const auto& textures = spare ? m_spareTextures : m_surfaceTextures;
+    if (!textures[0])
+        return false;
+    const D3D12_RESOURCE_DESC have = textures[0]->GetDesc();
+    if (have.Width != one.size || have.MipLevels != one.mipCount)
+        return false;
+    const std::vector<uint8_t>* sources[3] = {&one.albedo, &one.normal, &one.arm};
+    const uint32_t blockBytes[3] = {8, 16, 8};
+    const UINT first = (spare ? layer - m_firstSpareLayer : layer) * one.mipCount;
+    // All three maps' mips go through one upload buffer.
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(size_t(one.mipCount) * 3);
+    std::vector<UINT> rows(footprints.size());
+    std::vector<UINT64> rowBytes(footprints.size());
+    UINT64 total = 0;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const D3D12_RESOURCE_DESC d = textures[i]->GetDesc();
+        const size_t at = size_t(i) * one.mipCount;
+        UINT64 bytes = 0;
+        m_device->GetCopyableFootprints(&d, first, one.mipCount, total, &footprints[at], &rows[at], &rowBytes[at], &bytes);
+        total = (total + bytes + 511) & ~UINT64(511); // each copy's start must be 512-aligned
+    }
+    ComPtr<ID3D12Resource> staging;
+    const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+    const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+    if (FAILED(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                 IID_PPV_ARGS(&staging))))
+        return false;
+    uint8_t* mapped = nullptr;
+    const D3D12_RANGE noRead{0, 0};
+    check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture layer's upload buffer");
+    for (uint32_t i = 0; i < 3; ++i) {
+        size_t offset = 0;
+        for (uint32_t mip = 0; mip < one.mipCount; ++mip) {
+            const size_t s = size_t(i) * one.mipCount + mip;
+            const size_t srcRow = size_t(std::max(one.size >> mip, 4u) / 4) * blockBytes[i];
+            for (UINT r = 0; r < rows[s]; ++r)
+                std::memcpy(mapped + footprints[s].Offset + size_t(r) * footprints[s].Footprint.RowPitch,
+                            sources[i]->data() + offset + size_t(r) * srcRow, std::min<size_t>(srcRow, size_t(rowBytes[s])));
+            offset += TextureSetData::mipBytes(one.size, mip, blockBytes[i]);
+        }
+    }
+    staging->Unmap(0, nullptr);
+
+    // On the frame's own upload list, like a mesh: earlier frames (same queue) are
+    // done with the layer before the copy starts, and this frame sees it filled.
+    openUploadList();
+    std::vector<D3D12_RESOURCE_BARRIER> barriers(footprints.size());
+    for (size_t s = 0; s < footprints.size(); ++s) {
+        barriers[s].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barriers[s].Transition.pResource = textures[s / one.mipCount].Get();
+        barriers[s].Transition.Subresource = first + UINT(s % one.mipCount);
+        barriers[s].Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        barriers[s].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    }
+    m_uploadList->ResourceBarrier(UINT(barriers.size()), barriers.data());
+    for (size_t s = 0; s < footprints.size(); ++s) {
+        D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+        dst.pResource = barriers[s].Transition.pResource;
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = barriers[s].Transition.Subresource;
+        src.pResource = staging.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = footprints[s];
+        m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        std::swap(barriers[s].Transition.StateBefore, barriers[s].Transition.StateAfter);
+    }
+    m_uploadList->ResourceBarrier(UINT(barriers.size()), barriers.data());
+    m_frames[m_frameIndex].staging.push_back(std::move(staging));
+    m_pendingUploadBytes += size_t(total);
+    m_layerParams[layer] = one.params[0];
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -3363,7 +3515,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
-        fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
+        // w: the first spare texture layer (the hand-built furniture's own arrays from there on).
+        static const bool noSpare = [] { const char* v = std::getenv("REDLINE_NO_SPARE_LAYERS"); return v && *v && *v != '0'; }();
+        fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime,
+                     noSpare ? 1.0e6f : float(m_firstSpareLayer)}; // (REDLINE_NO_SPARE_LAYERS: diagnosis, every layer from the main arrays)
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
@@ -3403,7 +3558,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {
-        const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
+        // REDLINE_NO_ROOM_LIGHTS=1: no lit rooms in the shaders (diagnosis, as above).
+        static const bool noRooms = [] { const char* v = std::getenv("REDLINE_NO_ROOM_LIGHTS"); return v && *v && *v != '0'; }();
+        const size_t n = noRooms ? 0 : std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
         for (size_t v = 0; v < n; ++v) {
             fc.indoorMin[v] = glm::vec4(indoorVolumes[v].box.min - camPos, 0.0f);
             fc.indoorMax[v] = glm::vec4(indoorVolumes[v].box.max - camPos, 0.0f);
@@ -4437,6 +4594,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         streamline::presentEnd();
     }
     m_stats.framesPresented = streamline::framesPresented();
+    drainDebugMessages();
     if (isDeviceLost(hr)) {
         const std::string gpu = reportDeviceLost();
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +

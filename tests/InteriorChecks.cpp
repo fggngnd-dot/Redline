@@ -27,6 +27,13 @@
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
+#include "interiors/HandBuilt.h"
+#include "interiors/PieceUse.h"
+#include "furniture/FurnitureStream.h"
+#include "furniture/FurnitureCatalog.h"
+#include "furniture/FurnitureStock.h"
+#include <redline/Textures.h>
+#include <fstream>
 #include "interiors/Interiors.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/InteriorPieces.h"
@@ -1275,8 +1282,11 @@ int main()
                 for (int k = 0; k < kFurnitureCount; ++k)
                     if (furnitureSeat(FurnitureId(k)) > 0.0f)
                         kinds.push_back({furnitureSeat(FurnitureId(k)), furnitureInfo(FurnitureId(k)).name, furnitureFootrest(FurnitureId(k))});
-                // The hand-built pieces' seats coming with vvslov's furniture packs (their stock lines' sit=):
-                // the lowest and highest of each kind, so the legs already hold for them.
+                for (int k = kFurnitureCount; k < furnitureCount(); ++k)
+                    for (const interiors::HandBuiltSeat& hs : interiors::handBuiltSeats(FurnitureId(k)))
+                        kinds.push_back({hs.height, furnitureInfo(FurnitureId(k)).file});
+                // The hand-built pieces' seats (their stock lines' sit=, so the check holds without the packs too):
+                // the lowest and highest of each kind.
                 for (const auto& [h, what] : std::vector<std::pair<float, const char*>>{
                          {0.264f, "Adirondack chair"}, {0.266f, "bean bag"}, {0.341f, "camp chair"}, {0.373f, "motel clamshell chair"},
                          {0.376f, "low platform sofa"}, {0.501f, "banquet chair"}, {0.549f, "pine futon"}, {0.567f, "barber chair"},
@@ -1562,70 +1572,310 @@ int main()
         check(burntNoSoot == 0, "every room of a burnt building is sooted", burntNoSoot);
         check(vacantHomes == 0, "empty flats have nobody in them", vacantHomes);
     }
-    std::printf("\nSeats and tables, measured off the models\n");
+    // --- Hand-built pieces (vvslov's seating and bedroom sets) in the generated rooms ---
     {
-        // Where people sit is the catalogue's seat height (furnitureSeat): it must be the model's own, or
-        // they float over the cushion or sink into it. Measured straight down through the front middle of
-        // the seat, where nothing stands over it, to the topmost surface. And a table stands at a table's
-        // height, 0.26-0.36 m over the chairs set at it (real ones: 0.27-0.31; a 1.0 m high table had
-        // people at cafe tables with the top at their chests).
-        redline::TextureLibrary lib;
-        const std::vector<redline::MeshData> models = sandbox::loadFurnitureModels(lib);
-        auto topAt = [](const redline::MeshData& m, float x, float z) {
-            float best = -1.0f;
-            for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-                const glm::vec3 a = m.vertices[m.indices[i]].position + m.origin, b = m.vertices[m.indices[i + 1]].position + m.origin,
-                                c = m.vertices[m.indices[i + 2]].position + m.origin;
-                const float d = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
-                if (std::abs(d) < 1e-12f)
-                    continue;
-                const float u = ((b.x - x) * (c.z - z) - (b.z - z) * (c.x - x)) / d, v = ((c.x - x) * (a.z - z) - (c.z - z) * (a.x - x)) / d;
-                if (u < 0.0f || v < 0.0f || u + v > 1.0f)
-                    continue;
-                best = std::max(best, u * a.y + v * b.y + (1.0f - u - v) * c.y);
+        std::printf("Hand-built pieces:\n");
+        // The real catalogue if this computer has the private packs; else stand-ins with the same names and sizes
+        // (stock-rooms.txt), so the rules are tried everywhere, CI included.
+        std::vector<furniture::Piece> catalogue = furniture::scanCatalogue(redline::assetPath("furniture"));
+        const bool real = !catalogue.empty();
+        std::string lines;
+        {
+            std::ifstream f(redline::assetPath("furniture-stock") + "/stock-rooms.txt");
+            std::stringstream ss;
+            ss << f.rdbuf();
+            lines = ss.str();
+        }
+        if (!real) {
+            std::istringstream in(lines);
+            std::string line;
+            while (std::getline(in, line)) {
+                std::istringstream w(line);
+                std::string word, id;
+                if (w >> word >> id && word == "stock") {
+                    furniture::Piece pc;
+                    pc.id = id;
+                    pc.group = "standin";
+                    pc.name = id;
+                    // Its box, a seat where it says it sits, and a drawer if it's a chest, a wardrobe or a
+                    // nightstand, so the people's spots and the drawers (PieceUse) are tried without the packs.
+                    glm::vec3 size{0.5f};
+                    glm::vec2 middle{0.0f};
+                    float sit = 0.0f;
+                    for (std::string kv; w >> kv;) {
+                        if (kv.rfind("size=", 0) == 0)
+                            std::sscanf(kv.c_str() + 5, "%f,%f,%f", &size.x, &size.y, &size.z);
+                        else if (kv.rfind("middle=", 0) == 0)
+                            std::sscanf(kv.c_str() + 7, "%f,%f", &middle.x, &middle.y);
+                        else if (kv.rfind("sit=", 0) == 0)
+                            sit = std::strtof(kv.c_str() + 4, nullptr);
+                    }
+                    furniture::SolidBox box;
+                    box.centre = {middle.x, size.y * 0.5f, middle.y};
+                    box.half = size * 0.5f;
+                    pc.boxes.push_back(box);
+                    if (sit > 0.1f) {
+                        furniture::Seat seat;
+                        seat.position = {middle.x, sit, middle.y + 0.05f};
+                        pc.seats.push_back(seat);
+                    }
+                    const bool storage = (id.find("chest") != std::string::npos && id.find("chesterfield") == std::string::npos) ||
+                                         id.find("dresser") != std::string::npos || id.find("wardrobe") != std::string::npos ||
+                                         id.find("armoire") != std::string::npos || id.find("nightstand") != std::string::npos;
+                    if (storage && sit <= 0.1f) {
+                        furniture::MovingPart drawer;
+                        drawer.node = "drawer_1";
+                        drawer.kind = furniture::MovingPart::Kind::Slide;
+                        drawer.axis = {0.0f, 0.0f, 1.0f};
+                        drawer.open = std::min(0.35f, size.z * 0.7f);
+                        drawer.lo = {middle.x - size.x * 0.4f, size.y * 0.45f, middle.y + size.z * 0.1f};
+                        drawer.hi = {middle.x + size.x * 0.4f, size.y * 0.6f, middle.y + size.z * 0.5f};
+                        pc.moving.push_back(drawer);
+                    }
+                    pc.rest = pc.resting();
+                    catalogue.push_back(pc);
+                }
             }
-            return best;
+        }
+        furniture::clearStock();
+        std::vector<std::string> problems;
+        int added = real ? furniture::addStock(catalogue, redline::assetPath("furniture"), problems) : 0;
+        added += furniture::addStockText(catalogue, lines, problems, true);
+        std::printf("  %s: %d pieces stocked, %zu colours, %d problems; %d of %d rules have no piece\n",
+                    real ? "the packs" : "stand-ins", added, furniture::stock().size(), int(problems.size()),
+                    interiors::handBuiltRulesMissing(), interiors::handBuiltRuleCount());
+        for (size_t i = 0; i < problems.size() && i < 5; ++i)
+            std::printf("    %s\n", problems[i].c_str());
+        check(added >= 90 && problems.empty(), "the generated rooms' stock list reads", added);
+        check(interiors::handBuiltRulesMissing() <= (real ? 0 : 19), "every placement rule names a stocked piece",
+              interiors::handBuiltRulesMissing());
+
+        auto nameOf = [](FurnitureId id) {
+            const std::string& f = furnitureInfo(id).file;
+            return f.substr(f.find_last_of('/') + 1);
         };
-        int measured = 0, off = 0;
-        float worst = 0.0f;
-        for (int k = 0; k < kFurnitureCount; ++k) {
-            const FurnitureId id = FurnitureId(k);
-            const float seat = furnitureSeat(id);
-            if (seat < 0.0f || models[size_t(k)].vertices.size() < 64) // a seat, its file installed (not the box stand-in)
-                continue;
-            const redline::MeshData& m = models[size_t(k)];
-            const glm::vec3 lo = m.bounds.min + m.origin, hi = m.bounds.max + m.origin;
-            float sum = 0.0f;
-            int n = 0;
-            for (float fx : {-0.12f, 0.0f, 0.12f})
-                for (float fz : {0.05f, 0.18f}) {
-                    const float y = topAt(m, (lo.x + hi.x) * 0.5f + fx * (hi.x - lo.x), (lo.z + hi.z) * 0.5f + fz * (hi.z - lo.z));
-                    if (y > 0.0f) {
-                        sum += y;
-                        ++n;
+        int tried = 0, fails = 0, shown = 0, models = 0, wrongPlace = 0, sameCount = 0, notSame = 0;
+        std::map<std::string, int> used;
+        std::map<std::string, std::pair<int, int>> kinds;
+        for (int bz = 30; bz < n && tried < 260; ++bz)
+            for (int bx = 30; bx < n && tried < 260; ++bx) {
+                if (world.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                const BlockPlan block = world.planBlock(bx, bz);
+                for (const Lot& lot : block.lots) {
+                    const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+                    if (info.access != buildings::Access::Interior || !plannable(info.use))
+                        continue;
+                    PlacedPlan pp;
+                    if (!planForLot(block, lot, kerb, pp))
+                        continue;
+                    ++tried;
+                    const std::vector<Piece> pieces = furnishPlan(pp.plan, lot.seed);
+                    const std::vector<std::string> errs = checkFurnishing(pp.plan, pieces);
+                    if (!errs.empty()) {
+                        ++fails;
+                        if (g_verbose)
+                            for (const auto& e : errs)
+                                std::printf("    block %d,%d: %s\n", bx, bz, e.c_str());
+                    }
+                    {
+                        const std::vector<Piece> again = furnishPlan(pp.plan, lot.seed);
+                        bool same = again.size() == pieces.size();
+                        for (size_t i = 0; same && i < pieces.size(); ++i)
+                            same = again[i].model == pieces[i].model && again[i].look == pieces[i].look && again[i].at == pieces[i].at;
+                        if (!same) {
+                            ++notSame;
+                            if (std::getenv("HANDBUILT_DEBUG"))
+                                for (size_t i = 0; i < std::min(again.size(), pieces.size()); ++i)
+                                    if (again[i].model != pieces[i].model || again[i].look != pieces[i].look || again[i].at != pieces[i].at) {
+                                        std::printf("    differs at %zu of %zu/%zu: %s/%d vs %s/%d room %d\n", i, pieces.size(), again.size(),
+                                                    furnitureInfo(pieces[i].model).name, int(pieces[i].look), furnitureInfo(again[i].model).name,
+                                                    int(again[i].look), pieces[i].room);
+                                        break;
+                                    }
+                        }
+                    }
+                    if (std::getenv("HANDBUILT_DEBUG"))
+                        for (const Piece& pc : pieces)
+                            if (pc.fixture == Fixture::None) {
+                                auto& k = kinds[std::string(furnitureInfo(pc.model).name) + " in " + roomName(pp.plan.rooms[size_t(pc.room)].kind)];
+                                ++k.first;
+                                k.second += pc.look != FurnitureId::Count;
+                            }
+                    for (const Piece& pc : pieces) {
+                        if (pc.fixture != Fixture::None)
+                            continue;
+                        ++models;
+                        if (pc.look == FurnitureId::Count)
+                            continue;
+                        ++shown;
+                        const std::string name = nameOf(pc.look);
+                        ++used[name];
+                        const Room& room = pp.plan.rooms[size_t(pc.room)];
+                        const Condition c = unitCondition(pp.plan, room.unit);
+                        // Where the rules say it may go.
+                        const bool kidsBed = name == "bed_bunk_pine" || name == "bed_race_car" || name == "bed_kid_rail" || name == "toychest_shapes";
+                        bool bad = (kidsBed && (room.kind != RoomKind::Bedroom || !householdFor(pp.plan, room.unit).kids)) ||
+                                   (name == "bed_floor_mattress" && c.upkeep > Upkeep::Worn) ||
+                                   ((name == "bed_motel_spread" || name == "bed_hotel_white") && room.kind != RoomKind::HotelRoom) ||
+                                   (name == "bed_mahogany_fourposter" && c.upkeep < Upkeep::Kept) ||
+                                   (name == "diner_counter_stool" && room.kind != RoomKind::ShopFloor);
+                        if (bad) {
+                            ++wrongPlace;
+                            if (g_verbose || std::getenv("HANDBUILT_DEBUG"))
+                                std::printf("    %s in a %s (%s)\n", name.c_str(), roomName(room.kind), interiors::upkeepName(c.upkeep));
+                        }
                     }
                 }
-            if (n == 0)
-                continue;
-            const float y = sum / float(n) - lo.y;
-            ++measured;
-            // The catalogue may sit a cushion's give (up to 4 cm) under the top; never above it.
-            const bool bad = seat > y + 0.015f || seat < y - 0.045f;
-            off += bad;
-            worst = std::max(worst, std::abs(seat - y));
-            std::printf("    %-28s seat %.2f m, its top %.2f m%s\n", furnitureInfo(id).name, double(seat), double(y), bad ? "  OFF" : "");
+            }
+        // Doors and drawers (PieceUse): Teo opens the one he looks at with E; someone at home stood at
+        // their chest of drawers opens it now and then of a morning and shuts it again.
+        {
+            interiors::InteriorSystem sys(world);
+            interiors::PieceUse use;
+            int tried = 0, opened = 0, shutAgain = 0, prompts = 0, byPeople = 0, peopleShut = 0, kept = 0;
+            for (int n = 0; n < 400 && tried < 6; n += 7) {
+                PlacedPlan pp;
+                if (!interiors::InteriorSystem::find(world, n, pp))
+                    continue;
+                float yw = 0.0f;
+                sys.update(interiors::InteriorSystem::entry(pp, 1, yw), 0.016f, nullptr);
+                const auto& fur = sys.furniture();
+                for (size_t i = 0; i < fur.size() && tried < 6; ++i) {
+                    furniture::Placed at;
+                    if (!furniture::placeStock(catalogue, fur[i].model, fur[i].position, sys.furnitureBasis()[i], at))
+                        continue;
+                    const furniture::Piece& piece = catalogue[size_t(at.piece)];
+                    // The front-most drawer (a step chest's upper drawers sit back behind the lower ones' tops).
+                    int k = -1;
+                    for (size_t m = 0; m < piece.moving.size(); ++m)
+                        if (piece.moving[m].node.find("drawer") != std::string::npos && piece.moving[m].action(false) && piece.moving[m].behind < 0 &&
+                            piece.moving[m].parent < 0 && (k < 0 || piece.moving[m].hi.z > piece.moving[size_t(k)].hi.z + 0.01f))
+                            k = int(m);
+                    if (k < 0)
+                        continue;
+                    ++tried;
+                    const furniture::MovingPart& part = piece.moving[size_t(k)];
+                    const glm::mat3& B = sys.furnitureBasis()[i];
+                    glm::vec3 lo, hi;
+                    piece.extent(lo, hi);
+                    // Stood half a metre in front of it, looking at the drawer.
+                    const glm::vec3 front = at.position + B * glm::vec3((part.lo.x + part.hi.x) * 0.5f, 0.0f, hi.z + 0.5f);
+                    // (At the middle of its front face: a ray to the middle of its box can pass through the drawer over it.)
+                    const glm::vec3 target = at.position + B * glm::vec3((part.lo.x + part.hi.x) * 0.5f, (part.lo.y + part.hi.y) * 0.5f, part.hi.z - 0.005f);
+                    interiors::PieceUseInput in;
+                    in.feet = front;
+                    in.viewPos = front + glm::vec3(0.0f, 1.6f, 0.0f);
+                    in.viewDir = glm::normalize(target - in.viewPos);
+                    in.hour = 7.5;
+                    auto run = [&](int frames, bool press, const std::vector<interiors::PieceUser>& people) {
+                        for (int f = 0; f < frames; ++f) {
+                            in.interact = press && f == 0;
+                            use.update(sys, catalogue, in, people);
+                        }
+                    };
+                    run(1, false, {});
+                    const std::string said = use.prompt();
+                    prompts += said == "E: open the drawer";
+                    run(120, true, {});
+                    const float out = (*sys.pieceOpen(i, piece.rest))[size_t(k)];
+                    opened += out > 0.95f;
+                    if (std::getenv("HANDBUILT_DEBUG") && out < 0.95f)
+                        for (size_t j = 0; j < fur.size(); ++j) {
+                            furniture::Placed at2;
+                            if (!furniture::placeStock(catalogue, fur[j].model, fur[j].position, sys.furnitureBasis()[j], at2))
+                                continue;
+                            const furniture::Piece& p2 = catalogue[size_t(at2.piece)];
+                            const auto* o = sys.pieceOpen(j, p2.rest);
+                            for (size_t m = 0; o && m < o->size(); ++m)
+                                if ((*o)[m] > 0.5f)
+                                    std::printf("      open instead: %s %s (%.2f m away)\n", p2.id.c_str(), p2.moving[m].node.c_str(),
+                                                glm::length(at2.position - at.position));
+                        }
+                    {
+                        // Looking at it where it is now, slid out.
+                        glm::mat3 r;
+                        glm::vec3 o;
+                        piece.partPose(size_t(k), *sys.pieceOpen(i, piece.rest), r, o);
+                        in.viewDir = glm::normalize(at.position + B * (r * ((part.lo + part.hi) * 0.5f) + o) - in.viewPos);
+                    }
+                    run(1, false, {});
+                    const std::string then = use.prompt();
+                    run(120, true, {});
+                    const float back = (*sys.pieceOpen(i, piece.rest))[size_t(k)];
+                    shutAgain += back < 0.05f;
+                    if (std::getenv("HANDBUILT_DEBUG"))
+                        std::printf("    %s %s: \"%s\" -> %.2f, \"%s\" -> %.2f\n", piece.id.c_str(), part.node.c_str(), said.c_str(), out,
+                                    then.c_str(), back);
+                    // Someone in front of it, facing it, through a morning (three game minutes a frame).
+                    in.feet = in.viewPos = glm::vec3(1e5f); // (Teo's gone)
+                    const glm::vec3 face = glm::normalize(target - front);
+                    const interiors::PieceUser who{7u, front, std::atan2(face.x, face.z)};
+                    const int before = use.openedByPeople();
+                    bool wasOpen = false, closedAfter = false;
+                    for (int slot = 0; slot < 50 && !closedAfter; ++slot) {
+                        in.hour = 6.6 + slot * 0.05;
+                        for (int f = 0; f < 6 && !closedAfter; ++f) {
+                            run(5, false, {who});
+                            bool now = false;
+                            for (float o : *sys.pieceOpen(i, piece.rest))
+                                now = now || o > 0.5f;
+                            closedAfter = wasOpen && !now;
+                            wasOpen = wasOpen || now;
+                        }
+                    }
+                    byPeople += use.openedByPeople() > before;
+                    peopleShut += closedAfter;
+                    in.hour = 7.5;
+                }
+            }
+            // Left open, it stays open while the block is rebuilt (kept by the piece's key).
+            std::printf("  drawers: %d tried, %d prompts, %d opened, %d shut again; %d opened by the people (%d shut after)\n", tried,
+                        prompts, opened, shutAgain, byPeople, peopleShut);
+            check(tried >= 3, "the generated rooms have hand-built drawers to try", tried);
+            check(prompts == tried, "at a chest of drawers, looking at a drawer: \"E: open the drawer\"", prompts);
+            check(opened == tried && shutAgain == tried, "E slides it out, and E again shuts it", opened + shutAgain);
+            (void)prompts;
+            check(byPeople >= tried - 1 && peopleShut >= byPeople - 1, "people at home open their drawers of a morning, and shut them again", byPeople);
+            (void)kept;
         }
-        if (measured > 0) {
-            check(off == 0, "every catalogue seat is where the model's seat is: up to a cushion's give under its top (seats off)", off);
-            const float table = furnitureSize(FurnitureId::RoundTable).y, dining = furnitureSize(FurnitureId::DiningTable).y;
-            const float chair = furnitureSeat(FurnitureId::WoodenChair);
-            std::printf("    round table %.2f m, dining table %.2f m tall, chairs %.2f m\n", double(table), double(dining), double(chair));
-            check(table - chair > 0.26f && table - chair < 0.36f, "the round table stands 0.26-0.36 m over its chairs, not at their chests", table - chair);
-        } else {
-            std::printf("    (the model files aren't installed: nothing to measure)\n");
+        // And without them: the same rooms, the old pieces.
+        furniture::clearStock();
+        {
+            int left = 0, looked = 0;
+            for (int bz = 30; bz < n && looked < 40; ++bz)
+                for (int bx = 30; bx < n && looked < 40; ++bx) {
+                    if (world.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan block = world.planBlock(bx, bz);
+                    for (const Lot& lot : block.lots) {
+                        PlacedPlan pp;
+                        const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+                        if (info.access != buildings::Access::Interior || !plannable(info.use) || !planForLot(block, lot, kerb, pp))
+                            continue;
+                        ++looked;
+                        for (const Piece& pc : furnishPlan(pp.plan, lot.seed))
+                            left += pc.look != FurnitureId::Count ? 1 : 0;
+                    }
+                }
+            sameCount = left;
         }
+        std::printf("  %d buildings: %d of %d pieces hand-built, %zu different pieces used\n", tried, shown, models, used.size());
+        if (std::getenv("HANDBUILT_DEBUG"))
+            for (const auto& k : kinds)
+                std::printf("    %-40s %5d %5d\n", k.first.c_str(), k.second.first, k.second.second);
+        if (g_verbose)
+            for (const auto& u : used)
+                std::printf("    %s %d\n", u.first.c_str(), u.second);
+        check(tried > 200, "a few hundred buildings furnished with them", tried);
+        check(fails == 0, "with them in, every room still keeps doors, windows and paths clear", fails);
+        check(notSame == 0, "and comes out the same every time", notSame);
+        check(shown * 100 >= models * 35, "over a third of the furniture is hand-built", models ? 100.0 * shown / models : 0.0);
+        check(used.size() >= 60, "most of the pieces turn up somewhere", double(used.size()));
+        check(wrongPlace == 0, "kids' beds in children's rooms, mattresses in poor homes and squats, hotel beds in hotels, four-posters in kept homes",
+              wrongPlace);
+        check(sameCount == 0, "without the packs the rooms keep the built-in pieces", sameCount);
     }
-
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;
 }

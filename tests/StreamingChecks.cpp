@@ -474,7 +474,7 @@ void textureCacheChecks()
 
     std::mutex asked;
     std::set<std::string> askedIds;
-    const TextureSetData second = lib.build(64, [&](const std::string& id) {
+    const TextureSetData second = lib.build(64, 0, [&](const std::string& id) {
         std::lock_guard lock(asked);
         askedIds.insert(id);
         return id == first.cacheIds[1]; // "the renderer has layer 1"

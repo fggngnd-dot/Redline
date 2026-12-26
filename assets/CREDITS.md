@@ -129,6 +129,22 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Cinzel by Natanael Gama, UnifrakturMaguntia by j. 'mach' wust, Herr Von Muellerhoff by Sudtipos (banknote and certificate lettering in assets/models/valuables; fetched by tools/valuables/make_valuables_art.py, not shipped as fonts) | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Banknote portraits (assets/models/valuables/paper.png) | The MakeHuman / MPFB base head (CC0) from vvslov's GemProject, re-dressed and rendered as clay in Blender, then line-engraved (tools/valuables/render_portraits.py); the founders are made up | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) via vvslov's GemProject | CC0 |
 | Gems (assets/models/valuables/gems.*) | 509 gem cuts, colours and facts made by vvslov for GemProject (converted by tools/gems/convert_gems.py) | vvslov | Own work |
+| Furniture (assets/furniture: 345 pieces) | Modelled for Redline in Blender from Python scripts; no outside models | vvslov | Own work |
+| Texture source (assets/furniture) | black_oak_veneer | [Poly Haven](https://polyhaven.com/a/black_oak_veneer) | CC0 |
+| Texture source (assets/furniture) | black_walnut_veneer_02 | [Poly Haven](https://polyhaven.com/a/black_walnut_veneer_02) | CC0 |
+| Texture source (assets/furniture) | cherry_veneer | [Poly Haven](https://polyhaven.com/a/cherry_veneer) | CC0 |
+| Texture source (assets/furniture) | european_walnut_veneer_04 | [Poly Haven](https://polyhaven.com/a/european_walnut_veneer_04) | CC0 |
+| Texture source (assets/furniture) | leather_white | [Poly Haven](https://polyhaven.com/a/leather_white) | CC0 |
+| Texture source (assets/furniture) | oak_veneer_01 | [Poly Haven](https://polyhaven.com/a/oak_veneer_01) | CC0 |
+| Texture source (assets/furniture) | oak_veneer_02 | [Poly Haven](https://polyhaven.com/a/oak_veneer_02) | CC0 |
+| Texture source (assets/furniture) | oak_veneer_05 | [Poly Haven](https://polyhaven.com/a/oak_veneer_05) | CC0 |
+| Texture source (assets/furniture) | rough_linen | [Poly Haven](https://polyhaven.com/a/rough_linen) | CC0 |
+| Texture source (assets/furniture) | sapele_veneer_02 | [Poly Haven](https://polyhaven.com/a/sapele_veneer_02) | CC0 |
+| Texture source (assets/furniture) | stretch_poplin | [Poly Haven](https://polyhaven.com/a/stretch_poplin) | CC0 |
+| Texture source (assets/furniture) | teak_veneer | [Poly Haven](https://polyhaven.com/a/teak_veneer) | CC0 |
+| Texture source (assets/furniture) | waffle_pique_cotton | [Poly Haven](https://polyhaven.com/a/waffle_pique_cotton) | CC0 |
+| Texture source (assets/furniture) | walnut_veneer_02 | [Poly Haven](https://polyhaven.com/a/walnut_veneer_02) | CC0 |
+| Texture source (assets/furniture) | white_maple_veneer | [Poly Haven](https://polyhaven.com/a/white_maple_veneer) | CC0 |
 | Sentinel museum letters and prints (assets/models/sentinel, assets/textures/sentinel) | SHY TOWN letters modelled in Blender in its built-in font (tools/blender/make_sentinel_letters.py); the prints, panorama, Wacker lounge print and letter photos are frames Redline itself rendered of Shy Town (tools/sentinel/make_museum_prints.py) | Redline | Own work |
 | Heavy trucks and trailers (assets/cars/: freightlurker-roadhog-590, great-drain-everlast-53-dry-van, heil-mary-petrolia-9200-tanker, fontainebleh-revoltin-48-flatbed, mack-n-cheese-granite-dump, mcneilus-bueller-bridgemaster-mixer, mani-tex-mex-40124-boom-truck, am-general-ly-hum-drum-troop-carrier, lenco-motive-barecat-armoured-car, internationale-strongbox, internationale-durastir-chip-dump, fraud-f-650-sump-thing-pump-truck, fraud-f-750-utility) | Modelled in Blender from Python scripts by vvslov for Redline (redline-heavy handoff), converted by tools/cars/newset/heavy.py | vvslov | Own work |
 | Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather, bi_stretch nylon twill, stretch_poplin cotton for shirts, chinos and shorts) painted into Teo's and the street wardrobe's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |

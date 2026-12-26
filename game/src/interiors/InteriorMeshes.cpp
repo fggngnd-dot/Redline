@@ -128,7 +128,9 @@ bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan&
     const bool homes = info.use == buildings::Use::TwoFlat || info.use == buildings::Use::Greystone ||
                        info.use == buildings::Use::Walkup || info.use == buildings::Use::MixedUse ||
                        info.use == buildings::Use::Apartments;
-    const float maxD = homes ? 22.0f : 34.0f, maxW = homes ? 18.5f : 40.0f;
+    // Hotels: rooms both sides of a corridor, about 8 m deep each (a deeper cut left 16 m bedrooms).
+    const bool hotel = info.use == buildings::Use::Hotel;
+    const float maxD = homes ? 22.0f : hotel ? 20.5f : 34.0f, maxW = homes ? 18.5f : 40.0f;
     auto cut = [&](int side, float len, float max, float& full, float& size) {
         if (len <= max + 0.5f)
             return false;
@@ -275,9 +277,9 @@ Palette paletteFor(const PlacedPlan& pp, int unit)
     p.metal = {s.metal, {0.55f, 0.56f, 0.58f}, Material::Interior};
     // I11b: the finishes follow the upkeep. Luxury: parquet, stained wood trim, stone in the
     // kitchen. Run down: tired floors, grubby carpet. Burnt: everything charred dark.
-    if (cond.upkeep >= Upkeep::Smart && !cond.burnt) {
-        // Fresh, smooth paint: a skim coat with no patches (the plaster texture is mottled,
-        // which reads as old). beige_wall's mean albedo differs from white_plaster's, so
+    if (cond.upkeep >= Upkeep::Worn && !cond.burnt) {
+        // Smooth paint: a skim coat with no patches (the plaster texture is mottled and
+        // stained, which reads as old: only run-down and derelict places keep it). beige_wall's mean albedo differs from white_plaster's, so
         // the tint is rescaled to keep the same colours.
         if (e.beigeWall >= 0) {
             const glm::vec3 rescale{0.9f, 0.967f, 1.02f};
@@ -754,7 +756,8 @@ public:
             stairHallFloor(r, in, y0, fl);
             stairHallCeiling(r, in, y1, pl.ceiling);
         } else if (!shaft) {
-            flat(in.u0, in.u1, in.v0, in.v1, y0, true, fl);
+            // (The ground floor drawn 12 mm up: the street paving runs under some buildings at the same height.)
+            flat(in.u0, in.u1, in.v0, in.v1, y0 + (!col && r.floor == 0 ? 0.012f : 0.0f), true, fl);
             if (!col)
                 flat(in.u0, in.u1, in.v0, in.v1, y1, false, ceilingFinish(r, pl));
             else
@@ -882,6 +885,111 @@ public:
             const glm::vec3 p = glm::mix(a, b, float(i) / float(n));
             beam(p - glm::vec3(0.0f, 0.0f, 0.0f), p + glm::vec3(0.001f, 0.001f, 0.0f), 0.025f, 0.92f, rail);
         }
+    }
+
+    // Curtains at a window: a rod over it, a pinch-pleated panel drawn back each side (hotel rooms
+    // always, floor length; homes most often, the same cloth all through a flat; sill length over a
+    // radiator). None in derelict, burnt or empty places, bathrooms, kitchens and halls.
+    void curtains(int index, const Room& r, const Hole& h, int side, float line, float inward, float y0, float y1,
+                  const std::vector<Hole>& holes, float a0, float a1, bool radiator)
+    {
+        const bool hotel = r.kind == RoomKind::HotelRoom;
+        const bool home = r.kind == RoomKind::Bedroom || r.kind == RoomKind::Living || r.kind == RoomKind::Dining;
+        if ((!hotel && !home) || r.unit < 0 || plan.condition.burnt || h.t1 - h.t0 < 0.6f)
+            return;
+        const Condition c = unitCondition(plan, r.unit);
+        if (c.vacant || c.burnt || c.upkeep == Upkeep::Derelict)
+            return;
+        // One cloth per hotel (its fit-out), per flat elsewhere.
+        Random cloth(hashOf(pp.lotSeed, 0xC0A7, hotel ? -1 : r.unit));
+        if (!hotel && cloth.unit() > (c.upkeep >= Upkeep::Worn ? 0.75f : 0.4f))
+            return;
+        static const glm::vec3 cloths[] = {
+            {0.62f, 0.57f, 0.5f},  // oatmeal linen
+            {0.36f, 0.4f, 0.45f},  // slate
+            {0.2f, 0.24f, 0.36f},  // deep blue
+            {0.55f, 0.3f, 0.2f},   // rust
+            {0.82f, 0.79f, 0.72f}, // cream
+            {0.3f, 0.36f, 0.28f},  // moss
+            {0.48f, 0.24f, 0.26f}, // wine
+        };
+        const glm::vec3 colour = cloths[cloth.next() % std::size(cloths)] * (surfaces().cotton >= 0 ? 1.7f : 1.0f);
+        const float rodY = std::min(h.y1 + 0.13f, y1 - 0.04f);
+        const float bottom = radiator ? h.y0 - 0.1f : y0 + 0.015f;
+        const bool alongU = side <= 1;
+        auto plan3 = [&](float t, float d, float y) { return alongU ? P(t, line + inward * d, y) : P(line + inward * d, t, y); };
+        const glm::vec3 nIn = alongU ? fr.dir(0, inward) : fr.dir(inward, 0);
+        const glm::vec3 tdir = alongU ? fr.dir(1, 0) : fr.dir(0, 1);
+        // Clear of the doors in this wall and the face's ends.
+        float lo = a0 + 0.02f, hi = a1 - 0.02f;
+        for (const Hole& o : holes)
+            if (o.door) {
+                if (o.t1 <= h.t0) lo = std::max(lo, o.t1 + 0.1f);
+                if (o.t0 >= h.t1) hi = std::min(hi, o.t0 - 0.1f);
+            }
+        const float r0 = std::max(lo, h.t0 - 0.24f), r1 = std::min(hi, h.t1 + 0.24f);
+        // The rod, its brackets and finials (dark bronze).
+        const Finish rod{-1, {0.16f, 0.13f, 0.1f}, Material::Interior};
+        auto pbox3 = [&](float t0, float t1, float d0, float d1, float yy0, float yy1, const Finish& f) {
+            const float m0 = line + inward * d0, m1 = line + inward * d1;
+            if (alongU) box(t0, t1, std::min(m0, m1), std::max(m0, m1), yy0, yy1, f);
+            else box(std::min(m0, m1), std::max(m0, m1), t0, t1, yy0, yy1, f);
+        };
+        pbox3(r0, r1, 0.1f, 0.12f, rodY - 0.01f, rodY + 0.01f, rod);
+        for (float t : {r0 + 0.06f, r1 - 0.06f})
+            pbox3(t - 0.012f, t + 0.012f, 0.0f, 0.11f, rodY - 0.006f, rodY + 0.006f, rod);
+        pbox3(r0 - 0.03f, r0, 0.095f, 0.125f, rodY - 0.016f, rodY + 0.016f, rod);
+        pbox3(r1, r1 + 0.03f, 0.095f, 0.125f, rodY - 0.016f, rodY + 0.016f, rod);
+        // A panel: pleats 11 cm apart, the cloth hanging in deeper folds towards the hem.
+        const int layer = surfaces().cotton;
+        auto panel = [&](float t0, float t1, float phase) {
+            if (t1 - t0 < 0.15f)
+                return;
+            // Five columns a pleat and seven rows: enough for the folds' shading, and light in the shadow maps.
+            const int cols = std::max(8, int((t1 - t0) / 0.022f)), rows = 7;
+            const float top = rodY - 0.025f;
+            for (int face = 0; face < 2; ++face) {
+                const uint32_t base = uint32_t(mb.vertexCount());
+                for (int j = 0; j <= rows; ++j) {
+                    const float fy = float(j) / float(rows), y = top + (bottom - top) * fy;
+                    const float amp = 0.022f + 0.016f * fy;
+                    for (int i = 0; i <= cols; ++i) {
+                        const float t = t0 + (t1 - t0) * float(i) / float(cols);
+                        const float k = 6.2832f / 0.11f;
+                        const float a = (t - t0) * k + phase + fy * 0.6f * std::sin((t - t0) * 9.0f);
+                        const float d = 0.09f + amp * std::sin(a);
+                        const float slope = amp * k * std::cos(a);
+                        redline::Vertex v{};
+                        v.position = plan3(t, d - (face ? 0.004f : 0.0f), y);
+                        v.normal = glm::normalize(nIn - tdir * slope) * (face ? -1.0f : 1.0f);
+                        v.color = colour * (face ? 0.85f : 1.0f);
+                        v.material = float(uint32_t(Material::Interior));
+                        v.uv = glm::vec2(t * 1.6f, y * 1.6f);
+                        v.layer = float(layer);
+                        mb.vertex(v);
+                    }
+                }
+                const uint32_t w = uint32_t(cols + 1);
+                for (int j = 0; j < rows; ++j)
+                    for (int i = 0; i < cols; ++i) {
+                        const uint32_t q = base + uint32_t(j) * w + uint32_t(i);
+                        // Wound to face into the room (face 0) or the window (face 1).
+                        const glm::vec3 A = mb.data().vertices[q].position, B = mb.data().vertices[q + 1].position,
+                                        C = mb.data().vertices[q + w].position;
+                        const bool ccw = glm::dot(glm::cross(B - A, C - A), face ? -nIn : nIn) > 0.0f;
+                        if (ccw) {
+                            mb.addTriangle(q, q + 1, q + w + 1);
+                            mb.addTriangle(q, q + w + 1, q + w);
+                        } else {
+                            mb.addTriangle(q, q + w + 1, q + 1);
+                            mb.addTriangle(q, q + w, q + w + 1);
+                        }
+                    }
+            }
+        };
+        panel(r0 + 0.02f, std::min(h.t0 + 0.16f, (h.t0 + h.t1) * 0.5f), 0.0f);
+        panel(std::max(h.t1 - 0.16f, (h.t0 + h.t1) * 0.5f), r1 - 0.02f, 1.3f);
+        (void)index;
     }
 
     // One wall face of a room, with its door and window openings.
@@ -1028,8 +1136,11 @@ public:
             const float lo = std::min(d0, d1), hi = std::max(d0, d1);
             if (alongU) box(h.t0 - 0.05f, h.t1 + 0.05f, lo, hi, h.y0 - 0.03f, h.y0, pl.trim);
             else box(lo, hi, h.t0 - 0.05f, h.t1 + 0.05f, h.y0 - 0.03f, h.y0, pl.trim);
-            if (oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen && r.kind != RoomKind::StairHall &&
-                h.t1 - h.t0 > 0.8f) {
+            const bool radiator = oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen &&
+                                  r.kind != RoomKind::StairHall && h.t1 - h.t0 > 0.8f;
+            if (!h.court)
+                curtains(index, r, h, side, line, inward, y0, y1, holes, a0, a1, radiator);
+            if (radiator) {
                 // A cast-iron radiator under the window.
                 const Finish iron{-1, plan.condition.burnt ? glm::vec3(0.16f, 0.14f, 0.12f) : glm::vec3(0.62f, 0.61f, 0.57f), Material::Interior};
                 const float rw = std::min(1.0f, h.t1 - h.t0 - 0.1f), c = (h.t0 + h.t1) * 0.5f;
@@ -1116,9 +1227,25 @@ public:
             else box(l0, l1, hinge, hinge + th, y0 + 0.01f, y0 + d.height - 0.01f, leaf);
             // Knob.
             const float kn = into * (w - 0.07f);
-            const Finish brass{-1, {0.85f, 0.68f, 0.3f}, Material::Interior};
-            if (d.alongU) box(hinge - 0.03f, hinge + th + 0.03f, face + kn - 0.025f, face + kn + 0.025f, y0 + 0.93f, y0 + 0.98f, brass);
-            else box(face + kn - 0.025f, face + kn + 0.025f, hinge - 0.03f, hinge + th + 0.03f, y0 + 0.93f, y0 + 0.98f, brass);
+            // Knobs, one each face: a round rose on the leaf, a neck, a turned ball (aged brass).
+            if (!col) {
+                const glm::vec3 brass(0.62f, 0.49f, 0.29f);
+                const float ky = y0 + 0.955f;
+                auto at = [&](float t, float n) { return d.alongU ? P(t, n, ky) : P(n, t, ky); };
+                const glm::vec3 across = glm::normalize(at(hinge + 1.0f, face + kn) - at(hinge, face + kn));
+                const glm::vec3 sideA = glm::normalize(glm::cross(across, glm::vec3(0.0f, 1.0f, 0.0f))), sideB(0.0f, 1.0f, 0.0f);
+                for (float side : {-1.0f, 1.0f}) {
+                    const glm::vec3 o = at(side < 0.0f ? hinge : hinge + th, face + kn), out = across * side;
+                    // (Few rings and sides: every door in a block has two, and they're drawn into the shadow maps.)
+                    static const float prof[][2] = {{0.0f, 0.0f},   {0.0f, 0.027f},  {0.008f, 0.024f}, {0.011f, 0.01f},
+                                                    {0.03f, 0.008f}, {0.042f, 0.022f}, {0.058f, 0.027f}, {0.07f, 0.016f},
+                                                    {0.074f, 0.0f}};
+                    std::vector<redline::LoftRing> rings;
+                    for (const auto& r : prof)
+                        rings.push_back({o + out * r[0], r[1], r[1], brass});
+                    mb.loft(rings, sideA, sideB, 10, Material::Interior, false, false);
+                }
+            }
             break;
         }
         case DoorKind::Lift: {

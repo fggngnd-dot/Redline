@@ -279,8 +279,11 @@ void wallOccluders(const PlacedPlan& pp, const PortalGraph& g, const PortalView&
         // Floor and ceiling (not over a stair well or a court open to the sky).
         if (r.kind == RoomKind::StairHall || r.kind == RoomKind::LightCourt || r.kind == RoomKind::LiftShaft)
             continue;
-        push(r.r.u0, r.r.v0, r.r.u1, r.r.v1, y0 - p.shell.slab, y0);
-        push(r.r.u0, r.r.v0, r.r.u1, r.r.v1, y1, y1 + p.shell.slab);
+        // Kept a few centimetres off the walking surface and the ceiling: flush with them, the
+        // software depth test counted a piece standing on the floor as under it (a nightstand
+        // vanished from across the room, leaving its lamp in the air).
+        push(r.r.u0, r.r.v0, r.r.u1, r.r.v1, y0 - p.shell.slab, y0 - 0.06f);
+        push(r.r.u0, r.r.v0, r.r.u1, r.r.v1, y1 + 0.06f, y1 + p.shell.slab);
     }
     std::sort(boxes.begin(), boxes.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
     for (size_t k = 0; k < boxes.size() && k < maxBoxes; ++k)

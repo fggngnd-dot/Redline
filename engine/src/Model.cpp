@@ -80,6 +80,8 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
     // One texture set per material.
     std::vector<int> layerOf(data->materials_count, -1);
     std::vector<glm::vec3> tintOf(data->materials_count, glm::vec3(1.0f));
+    std::vector<float> glowOf(data->materials_count, 1.0f);
+    std::vector<Material> shadingOf(data->materials_count, opt.material);
     for (size_t m = 0; m < data->materials_count; ++m) {
         const cgltf_material& mat = data->materials[m];
         TextureLayerDesc d;
@@ -94,6 +96,9 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
             d.flatRoughness = pbr.roughness_factor;
             const float* c = pbr.base_color_factor;
             tintOf[m] = {linearToSrgb(c[0]), linearToSrgb(c[1]), linearToSrgb(c[2])};
+            const float *e = mat.emissive_factor, plain = std::max({c[0], c[1], c[2]});
+            if (d.albedo.empty() && plain > 1e-4f)
+                glowOf[m] = std::clamp(std::max({e[0], e[1], e[2]}) / plain, 1.0f, 12.0f);
             if (d.albedo.empty()) { // colour only: keep it in the vertices
                 d.flatColor = glm::vec3(1.0f);
             }
@@ -101,6 +106,12 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
         d.normal = imagePath(dir, mat.normal_texture);
         if (mat.normal_texture.texture)
             d.normalStrength = mat.normal_texture.scale;
+        if (mat.name)
+            if (const auto tint = opt.tints.find(mat.name); tint != opt.tints.end())
+                tintOf[m] = tint->second;
+        if (mat.name)
+            if (const auto s = opt.materials.find(mat.name); s != opt.materials.end())
+                shadingOf[m] = s->second;
         // No textures at all: no layer needed, the vertex colour does it.
         if (!d.albedo.empty() || !d.normal.empty() || !d.arm.empty())
             layerOf[m] = textures.add(d);
@@ -123,18 +134,22 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
             const cgltf_primitive& prim = node.mesh->primitives[p];
             if (prim.type != cgltf_primitive_type_triangles)
                 continue;
-            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr;
+            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr, *occ = nullptr;
             for (size_t a = 0; a < prim.attributes_count; ++a) {
                 const cgltf_attribute& at = prim.attributes[a];
                 if (at.type == cgltf_attribute_type_position) pos = at.data;
                 else if (at.type == cgltf_attribute_type_normal) nrm = at.data;
                 else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) tex = at.data;
+                else if (at.type == cgltf_attribute_type_color && at.index == 0 && opt.vertexOcclusion) occ = at.data;
             }
             if (!pos)
                 continue;
             const size_t matIndex = prim.material ? size_t(prim.material - data->materials) : size_t(-1);
             const float layer = matIndex < layerOf.size() ? float(layerOf[matIndex]) : -1.0f;
             const glm::vec3 tint = matIndex < tintOf.size() ? tintOf[matIndex] : glm::vec3(0.8f);
+
+            if (matIndex < glowOf.size())
+                result.glow = std::max(result.glow, glowOf[matIndex]);
 
             const auto base = uint32_t(result.vertices.size());
             for (size_t v = 0; v < pos->count; ++v) {
@@ -151,7 +166,13 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
                     vx.uv = {f[0], f[1]};
                 }
                 vx.color = tint;
-                vx.material = float(opt.material);
+                if (occ) { // as strong as the ARM map's occlusion in the shader
+                    float c[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    cgltf_accessor_read_float(occ, v, c, 4);
+                    const float ao = 1.0f + (std::clamp(c[0], 0.0f, 1.0f) - 1.0f) * 0.8f;
+                    vx.color = tint * linearToSrgb(ao); // (colours are near enough a power curve for this to be a linear multiply)
+                }
+                vx.material = float(prim.material ? shadingOf[size_t(prim.material - data->materials)] : opt.material);
                 vx.layer = layer;
                 result.vertices.push_back(vx);
             }
@@ -248,6 +269,44 @@ bool loadGltfParts(const std::string& path, TextureLibrary& textures, std::vecto
         return it == names.end() ? -1 : int(it - names.begin());
     };
     return loadParts(path, textures, out, names.size(), pick, opt, error);
+}
+
+bool gltfNodeBounds(const std::string& path, std::vector<std::string>& names, std::vector<Bounds>& out)
+{
+    names.clear();
+    out.clear();
+    cgltf_options options{};
+    cgltf_data* data = nullptr;
+    if (!fileExists(path) || cgltf_parse_file(&options, path.c_str(), &data) != cgltf_result_success)
+        return false;
+    for (size_t n = 0; n < data->nodes_count; ++n) {
+        const cgltf_node& node = data->nodes[n];
+        if (!node.mesh)
+            continue;
+        float world[16];
+        cgltf_node_transform_world(&node, world);
+        const glm::mat4 M = glm::make_mat4(world);
+        Bounds b;
+        bool any = false;
+        for (size_t p = 0; p < node.mesh->primitives_count; ++p)
+            for (size_t a = 0; a < node.mesh->primitives[p].attributes_count; ++a) {
+                const cgltf_attribute& at = node.mesh->primitives[p].attributes[a];
+                if (at.type != cgltf_attribute_type_position || !at.data->has_min || !at.data->has_max)
+                    continue;
+                for (int c = 0; c < 8; ++c) {
+                    const glm::vec4 corner(c & 1 ? at.data->max[0] : at.data->min[0], c & 2 ? at.data->max[1] : at.data->min[1],
+                                           c & 4 ? at.data->max[2] : at.data->min[2], 1.0f);
+                    b.include(glm::vec3(M * corner));
+                }
+                any = true;
+            }
+        if (any) {
+            names.push_back(node.name ? node.name : "");
+            out.push_back(b);
+        }
+    }
+    cgltf_free(data);
+    return true;
 }
 
 } // namespace redline

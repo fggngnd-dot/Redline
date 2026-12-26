@@ -1,0 +1,28 @@
+# The tenth batch: the garage set (compressors, creepers, engine stands, jacks, drums, wheels, work lights).
+# Rooms pick them for workshops and warehouse floors (interiors/HandBuilt.cpp); all sold in the furniture shop. Read by make_batch.py.
+# piece                         like          use            category  looks   made        kilos (- = as the piece says)
+air_compressor_blue             decor         garage         garage    012345  metal       32
+air_compressor_charcoal         decor         garage         garage    012345  metal       32
+air_compressor_red              decor         garage         garage    012345  metal       32
+creeper_black                   decor         garage         garage    012345  metal       9
+creeper_blue                    decor         garage         garage    012345  metal       9
+creeper_red                     decor         garage         garage    012345  metal       9
+engine_stand_blue               decor         garage         garage    012345  metal       24
+engine_stand_orange             decor         garage         garage    012345  metal       24
+engine_stand_turquoise          decor         garage         garage    012345  metal       24
+floor_jack_black                decor         garage         garage    012345  metal       30
+floor_jack_blue                 decor         garage         garage    012345  metal       30
+floor_jack_red                  decor         garage         garage    012345  metal       30
+jack_stands_black               decor         garage         garage    012345  metal       9
+jack_stands_blue                decor         garage         garage    012345  metal       9
+jack_stands_red                 decor         garage         garage    012345  metal       9
+oil_drum_blue                   decor         garage         garage    012345  metal       19
+oil_drum_red                    decor         garage         garage    012345  metal       19
+oil_drum_yellow                 decor         garage         garage    012345  metal       19
+wheel_stack_cream               decor         garage         garage    012345  metal       44
+wheel_stack_gold                decor         garage         garage    012345  metal       44
+wheel_stack_mag                 decor         garage         garage    012345  metal       44
+wheel_stack_steel               decor         garage         garage    012345  metal       44
+work_light_green                decor         garage         garage    012345  metal       6
+work_light_red                  decor         garage         garage    012345  metal       6
+work_light_yellow               decor         garage         garage    012345  metal       6

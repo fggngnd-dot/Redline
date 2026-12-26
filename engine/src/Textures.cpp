@@ -356,116 +356,148 @@ cache::Key layerKey(const TextureLayerDesc& d, uint32_t size, uint32_t mips)
     return h.key();
 }
 
-} // namespace
-
-TextureSetData TextureLibrary::build(uint32_t size, const ElsewhereProbe& elsewhere) const
+// Loads one set and writes its compressed mips and numbers at layer `i` of `out`
+// (whose arrays are already the right size). False if a file it names is missing.
+// `elsewhere`: see TextureLibrary::build (true: these pixels are left to the renderer's own cache, `*leftOut` set).
+bool encodeLayer(const TextureLayerDesc& d, uint32_t size, uint32_t mips, size_t i, TextureSetData& out,
+                 const TextureLibrary::ElsewhereProbe* elsewhere = nullptr, bool* leftOut = nullptr)
 {
-    TextureSetData out;
+    const size_t bc1 = out.layerBytes(8), bc5 = out.layerBytes(16);
+    TextureLayerParams& p = out.params[i];
+    p.uvScale = d.tileMetres > 0.0f ? 1.0f / d.tileMetres : 1.0f;
+    p.normalStrength = d.normalStrength;
+    p.roughness = d.roughness;
+    p.metalness = d.metalness;
+
+    // Built before (same files, same size)? Read it back: the slow
+    // part of start-up (decoding and compressing) is skipped.
+    const cache::Key key = layerKey(d, size, mips);
+    const std::string id = key.hex();
+    if (elsewhere && *elsewhere && cache::enabled() && (*elsewhere)(id)) {
+        out.cacheIds[i] = id;
+        out.loadedElsewhere[i] = 1;
+        if (leftOut)
+            *leftOut = true;
+        return true;
+    }
+    {
+        std::vector<uint8_t> cached;
+        if (cache::load("textures", key, cached) && cached.size() == bc1 * 2 + bc5) {
+            std::memcpy(out.albedo.data() + bc1 * i, cached.data(), bc1);
+            std::memcpy(out.normal.data() + bc5 * i, cached.data() + bc1, bc5);
+            std::memcpy(out.arm.data() + bc1 * i, cached.data() + bc1 + bc5, bc1);
+            out.cacheIds[i] = id;
+            return true;
+        }
+    }
+
+    Image albedo, normal, arm;
+    bool ok = true;
+    if (d.albedoPixels && d.pixelsWidth > 0 && d.pixelsHeight > 0 &&
+        d.albedoPixels->size() >= size_t(d.pixelsWidth) * size_t(d.pixelsHeight) * 4) {
+        albedo.w = d.pixelsWidth;
+        albedo.h = d.pixelsHeight;
+        albedo.rgba = *d.albedoPixels;
+    } else if (!loadImage(d.albedo, albedo)) {
+        if (!d.albedo.empty())
+            ok = false;
+        albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
+    }
+    const size_t pixelBytes = size_t(std::max(d.pixelsWidth, 0)) * size_t(std::max(d.pixelsHeight, 0)) * 4;
+    auto fromPixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px, Image& img) {
+        if (!px || pixelBytes == 0 || px->size() < pixelBytes)
+            return false;
+        img.w = d.pixelsWidth;
+        img.h = d.pixelsHeight;
+        img.rgba = *px;
+        return true;
+    };
+    if (fromPixels(d.normalPixels, normal)) {
+    } else if (!loadImage(d.normal, normal)) {
+        if (!d.normal.empty())
+            ok = false;
+        normal = flatImage(8, 128, 128, 255);
+    }
+    if (fromPixels(d.armPixels, arm)) {
+    } else if (!loadImage(d.arm, arm)) {
+        if (!d.arm.empty())
+            ok = false;
+        arm = flatImage(8, 255, uint8_t(d.flatRoughness * 255.0f), 0);
+    }
+    encodeChain(std::move(albedo), size, mips, Codec::BC1, true, false, out.albedo.data() + bc1 * i);
+    encodeChain(std::move(normal), size, mips, Codec::BC5, false, true, out.normal.data() + bc5 * i);
+    encodeChain(std::move(arm), size, mips, Codec::BC1, false, false, out.arm.data() + bc1 * i);
+    if (ok)
+        out.cacheIds[i] = id;
+    if (ok && cache::enabled()) {
+        // (A set with missing files isn't kept: it'll be built properly once they arrive.)
+        std::vector<uint8_t> entry(bc1 * 2 + bc5);
+        std::memcpy(entry.data(), out.albedo.data() + bc1 * i, bc1);
+        std::memcpy(entry.data() + bc1, out.normal.data() + bc5 * i, bc5);
+        std::memcpy(entry.data() + bc1 + bc5, out.arm.data() + bc1 * i, bc1);
+        cache::store("textures", key, entry.data(), entry.size());
+    }
+    return ok;
+}
+
+// The largest power of two up to `size` (64..4096), and how many mips it has.
+uint32_t arraySize(uint32_t size, uint32_t& mips)
+{
     size = std::clamp(size, 64u, 4096u);
     uint32_t pow2 = 64;
     while (pow2 * 2 <= size)
         pow2 *= 2;
-    size = pow2;
+    mips = 1;
+    while ((pow2 >> mips) >= 4)
+        ++mips;
+    return pow2;
+}
+
+void allocateLayers(TextureSetData& out, uint32_t layers)
+{
+    out.layerCount = layers;
+    out.albedo.resize(out.layerBytes(8) * layers);
+    out.normal.resize(out.layerBytes(16) * layers);
+    out.arm.resize(out.layerBytes(8) * layers);
+    out.params.resize(layers);
+    out.cacheIds.assign(layers, std::string());
+    out.loadedElsewhere.assign(layers, 0);
+}
+
+} // namespace
+
+bool TextureLibrary::buildOne(const TextureLayerDesc& desc, uint32_t size, TextureSetData& out)
+{
+    out = {};
+    out.size = arraySize(size, out.mipCount);
+    allocateLayers(out, 1);
+    return encodeLayer(desc, out.size, out.mipCount, 0, out);
+}
+
+TextureSetData TextureLibrary::build(uint32_t size, uint32_t spareLayers, const ElsewhereProbe& elsewhere) const
+{
+    TextureSetData out;
+    size = arraySize(size, out.mipCount);
     out.size = size;
-    out.mipCount = 1;
-    while ((size >> out.mipCount) >= 4)
-        ++out.mipCount;
     out.layerCount = uint32_t(m_layers.size());
     if (m_layers.empty())
         return out;
+    allocateLayers(out, uint32_t(m_layers.size()));
+    out.spareLayers = std::min(spareLayers, uint32_t(kMaxLayers) - out.layerCount);
 
-    const size_t bc1 = out.layerBytes(8), bc5 = out.layerBytes(16);
-    out.albedo.resize(bc1 * out.layerCount);
-    out.normal.resize(bc5 * out.layerCount);
-    out.arm.resize(bc1 * out.layerCount);
-    out.params.resize(out.layerCount);
-    out.cacheIds.resize(out.layerCount);
-    out.loadedElsewhere.assign(out.layerCount, 0);
     std::atomic<uint32_t> elsewhereCount{0};
-
     std::atomic<size_t> next{0};
     std::mutex logMutex;
     std::vector<std::string> missing;
     auto worker = [&] {
         for (size_t i = next++; i < m_layers.size(); i = next++) {
-            const TextureLayerDesc& d = m_layers[i];
-            TextureLayerParams& p = out.params[i];
-            p.uvScale = d.tileMetres > 0.0f ? 1.0f / d.tileMetres : 1.0f;
-            p.normalStrength = d.normalStrength;
-            p.roughness = d.roughness;
-            p.metalness = d.metalness;
-
-            // Built before (same files, same size)? Read it back: the slow
-            // part of start-up (decoding and compressing) is skipped.
-            const cache::Key key = layerKey(d, size, out.mipCount);
-            const std::string id = key.hex();
-            if (elsewhere && cache::enabled() && elsewhere(id)) {
-                out.cacheIds[i] = id;
-                out.loadedElsewhere[i] = 1;
-                ++elsewhereCount;
-                continue;
-            }
-            {
-                std::vector<uint8_t> cached;
-                if (cache::load("textures", key, cached) && cached.size() == bc1 * 2 + bc5) {
-                    std::memcpy(out.albedo.data() + bc1 * i, cached.data(), bc1);
-                    std::memcpy(out.normal.data() + bc5 * i, cached.data() + bc1, bc5);
-                    std::memcpy(out.arm.data() + bc1 * i, cached.data() + bc1 + bc5, bc1);
-                    out.cacheIds[i] = id;
-                    continue;
-                }
-            }
-
-            Image albedo, normal, arm;
-            bool ok = true;
-            if (d.albedoPixels && d.pixelsWidth > 0 && d.pixelsHeight > 0 &&
-                d.albedoPixels->size() >= size_t(d.pixelsWidth) * size_t(d.pixelsHeight) * 4) {
-                albedo.w = d.pixelsWidth;
-                albedo.h = d.pixelsHeight;
-                albedo.rgba = *d.albedoPixels;
-            } else if (!loadImage(d.albedo, albedo)) {
-                if (!d.albedo.empty())
-                    ok = false;
-                albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
-            }
-            const size_t pixelBytes = size_t(std::max(d.pixelsWidth, 0)) * size_t(std::max(d.pixelsHeight, 0)) * 4;
-            auto fromPixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px, Image& img) {
-                if (!px || pixelBytes == 0 || px->size() < pixelBytes)
-                    return false;
-                img.w = d.pixelsWidth;
-                img.h = d.pixelsHeight;
-                img.rgba = *px;
-                return true;
-            };
-            if (fromPixels(d.normalPixels, normal)) {
-            } else if (!loadImage(d.normal, normal)) {
-                if (!d.normal.empty())
-                    ok = false;
-                normal = flatImage(8, 128, 128, 255);
-            }
-            if (fromPixels(d.armPixels, arm)) {
-            } else if (!loadImage(d.arm, arm)) {
-                if (!d.arm.empty())
-                    ok = false;
-                arm = flatImage(8, 255, uint8_t(d.flatRoughness * 255.0f), 0);
-            }
-            if (!ok) {
+            bool leftOut = false;
+            if (!encodeLayer(m_layers[i], size, out.mipCount, i, out, &elsewhere, &leftOut)) {
                 std::lock_guard lock(logMutex);
-                missing.push_back(d.name);
+                missing.push_back(m_layers[i].name);
             }
-            encodeChain(std::move(albedo), size, out.mipCount, Codec::BC1, true, false, out.albedo.data() + bc1 * i);
-            encodeChain(std::move(normal), size, out.mipCount, Codec::BC5, false, true, out.normal.data() + bc5 * i);
-            encodeChain(std::move(arm), size, out.mipCount, Codec::BC1, false, false, out.arm.data() + bc1 * i);
-            if (ok)
-                out.cacheIds[i] = id;
-            if (ok && cache::enabled()) {
-                // (A set with missing files isn't kept: it'll be built properly once they arrive.)
-                std::vector<uint8_t> entry(bc1 * 2 + bc5);
-                std::memcpy(entry.data(), out.albedo.data() + bc1 * i, bc1);
-                std::memcpy(entry.data() + bc1, out.normal.data() + bc5 * i, bc5);
-                std::memcpy(entry.data() + bc1 + bc5, out.arm.data() + bc1 * i, bc1);
-                cache::store("textures", key, entry.data(), entry.size());
-            }
+            if (leftOut)
+                ++elsewhereCount;
         }
     };
     const cache::Counters before = cache::counters("textures");

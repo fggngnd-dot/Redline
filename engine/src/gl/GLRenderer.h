@@ -37,6 +37,7 @@ public:
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
+    bool updateTextureLayer(uint32_t layer, const TextureSetData& one) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     using Renderer::render;
@@ -111,6 +112,7 @@ private:
     int m_allocatedShadowSize = 0;
     GLuint m_surfaceTextures[3] = {}; // colour, normal, ARM arrays
     std::vector<glm::vec4> m_layerParams;
+    uint32_t m_layerSize = 0, m_layerMips = 0; // the arrays' size
     std::string m_deviceName;
     // The 2D overlay.
     std::unique_ptr<Shader> m_overlayShader;

@@ -239,16 +239,17 @@ HumanoidPose kneelPose(float time)
 HumanoidPose lyingPose()
 {
     HumanoidPose p;
-    // Arms by the sides, a little out; legs straight; head back.
-    p.local[UpperArmL] = rotZ(0.12f);
-    p.local[UpperArmR] = rotZ(-0.12f);
+    // Arms close by the sides; legs straight and together (under covers, on a stretcher); head back.
+    p.local[UpperArmL] = rotZ(0.04f);
+    p.local[UpperArmR] = rotZ(-0.04f);
     p.local[ForeArmL] = rotX(-0.15f);
     p.local[ForeArmR] = rotX(-0.15f);
-    p.local[ThighL] = rotZ(0.04f);
-    p.local[ThighR] = rotZ(-0.04f);
+    p.local[ThighL] = rotZ(-0.035f);
+    p.local[ThighR] = rotZ(0.035f);
     p.local[FootL] = rotX(0.35f);
     p.local[FootR] = rotX(0.35f);
-    p.local[Head] = rotX(-0.1f);
+    // Head lifted forward a little, as on a pillow.
+    p.local[Head] = rotX(0.22f);
     return p;
 }
 

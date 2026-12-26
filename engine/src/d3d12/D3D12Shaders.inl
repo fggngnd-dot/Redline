@@ -49,7 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
-    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength
+    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength, w: the first spare texture layer
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
     float4 gStorm;           // weather here: x storm severity, y towering cloud, z stratus deck, w lightning flash
@@ -118,10 +118,88 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
+// The spare layers (from layer gBounce.w on: textures loaded while the game runs), in arrays of their own.
+// Only a mesh's own texture can be one, so only the main surface lookup and the shadows' cut-outs ask.
+Texture2DArray tSpareAlbedo : register(t10);
+Texture2DArray tSpareNormal : register(t11);
+Texture2DArray tSpareArm : register(t14);
 Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
 // The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
 // transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
+// The box of the room a point is in, from the point; a middling room round it if it isn't in a known one.
+void roomAround(float3 rel, out float3 lo, out float3 hi)
+{
+    lo = float3(-2.6, -1.0, -2.2);
+    hi = float3(2.6, 1.8, 2.2);
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            lo = gIndoorMin[k].xyz - rel;
+            hi = gIndoorMax[k].xyz - rel;
+            break;
+        }
+}
+
+// What a surface inside a room mirrors: the room itself. The ray is traced to
+// the room's box (`lo`/`hi` from the point: its real walls, so the picture
+// slides over a table top as you walk past), and the walls, floor and ceiling
+// are painted in: rows of light panels overhead, walls brighter near the
+// ceiling, one side a tall window. `rough` blurs it all together. 1 = the room's light.
+float3 roomReflection(float3 R, float rough, float3 lo, float3 hi)
+{
+    float3 inv = 1.0 / (abs(R) + 1e-4);
+    float3 t3 = float3(R.x > 0.0 ? hi.x : -lo.x, R.y > 0.0 ? hi.y : -lo.y, R.z > 0.0 ? hi.z : -lo.z);
+    t3 = max(t3, float3(0.02, 0.02, 0.02)) * inv;
+    float t = min(t3.x, min(t3.y, t3.z));
+    float3 q = R * t;                                       // where it lands, from the point
+    float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
+    float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
+    // Walls, floor, ceiling, running into each other as the blur grows.
+    float3 wall = lerp(float3(0.33, 0.32, 0.31), float3(0.62, 0.605, 0.585), high);
+    // What stands along the walls, or polished chrome (whose upright parts see nothing else) turns flat grey: each wall
+    // has its own light (the window's is the darkest), corners are dim, there is a dark doorway opposite the window and
+    // tall dark things and low furniture along the others.
+    {
+        bool side = t3.x < t3.z;
+        float along = side ? q.z - (lo.z + hi.z) * 0.5 : q.x - (lo.x + hi.x) * 0.5;
+        float halfWide = (side ? hi.z - lo.z : hi.x - lo.x) * 0.5;
+        float up = q.y - lo.y;
+        float turn = saturate(0.5 + (t3.z - t3.x) / ((t3.x + t3.z) * (0.02 + rough * 1.5))); // (a dull surface sees both walls at a corner)
+        wall *= lerp(R.z > 0.0 ? 0.98 : 0.84, R.x > 0.0 ? 0.72 : 1.12, turn);
+        wall *= lerp(0.62, 1.0, smoothstep(0.0, 0.5 + soft, halfWide - abs(along)));
+        float tall = 1.0 - smoothstep(-soft, soft, max(abs(along - halfWide * (side ? -0.35 : 0.4)) - 0.45, up - 2.05));
+        float stands = side && R.x > 0.0 ? 0.0 : tall / (1.0 + soft * soft * 4.0);
+        wall = lerp(wall, float3(0.055, 0.05, 0.045), stands * 0.9);
+        float low = (1.0 - smoothstep(-soft, soft, up - 0.78)) * smoothstep(-soft, soft, 0.34 - abs(frac(along / 1.9 + 0.2) - 0.5));
+        wall *= 1.0 - 0.6 * low / (1.0 + soft * soft * 4.0);
+    }
+    float3 c = wall;
+    float edge = 0.02 + rough * 0.35;
+    c = lerp(c, float3(0.11, 0.096, 0.085), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = lerp(c, float3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
+    // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
+    if (R.y > 0.0) {
+        float up = hi.y * inv.y;
+        float2 p = R.xz * up - (lo.xz + hi.xz) * 0.5;
+        float2 g = abs(p - floor(p / 2.4 + 0.5) * 2.4) - 0.3;
+        float d = max(g.x, g.y);
+        float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
+        float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
+        c += float3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
+        c += float3(1.0, 0.95, 0.86) * 0.15 * rough * R.y; // very rough: just "bright above"
+    }
+    // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
+    if (R.x > 0.0) {
+        float3 w = R * (max(hi.x, 0.02) * inv.x);
+        float2 g = abs(float2(w.z - (lo.z + hi.z) * 0.5, w.y - lo.y - 1.55)) - float2(0.7, 0.65);
+        float d = max(g.x, g.y);
+        float bars = smoothstep(0.015, 0.03 + soft, abs(w.z - (lo.z + hi.z) * 0.5));
+        c += float3(0.78, 0.88, 1.0) * 2.6 * (1.0 - smoothstep(-soft, soft, d)) * lerp(bars, 1.0, clamp(rough * 2.0, 0.0, 1.0)) / (1.0 + soft * soft * 3.0);
+    }
+    return c;
+}
+
 // One cloud density for the ground, fog, reflections and sky light (Bauer 2019).
 Texture2D tCloudShadow : register(t15);
 
@@ -1127,9 +1205,13 @@ ShadowVSOut ShadowVS(VSIn i)
 // Leaves cast shadows with their gaps: cut out where the outline says so.
 void ShadowPS(ShadowVSOut i)
 {
-    if (i.cutout >= 0 && gIndoorInfo.y > 0.5 &&
-        tArm.Sample(sAniso, float3(i.uv * gLayers[i.cutout].uvScale, i.cutout)).r < 0.5)
-        discard;
+    if (i.cutout >= 0 && gIndoorInfo.y > 0.5) {
+        float2 uv = i.uv * gLayers[i.cutout].uvScale;
+        float shape;
+        [branch] if (i.cutout >= int(gBounce.w)) shape = tSpareArm.Sample(sAniso, float3(uv, i.cutout - int(gBounce.w))).r;
+        else shape = tArm.Sample(sAniso, float3(uv, i.cutout)).r;
+        if (shape < 0.5) discard;
+    }
 }
 
 struct LitVSOut
@@ -1867,6 +1949,19 @@ static const bool kNoLocalLights = false;
 // energy but lowers the peak, which is what made glass and wet streets glare.
 static const float kLampRadius = 0.2;
 
+// A lamp in a room (LocalLight::kRoomLamp) lights that room only; the rest light the world outside.
+static bool gInRoom = false;
+static float3 gRoomLo = 0.0, gRoomHi = 0.0; // the room's box, from the point
+bool lightReaches(uint li, float3 rel)
+{
+    if (indoorLamp(li)) return true; // a room's own ceiling lamp (only ever asked for indoors)
+    float mark = asfloat(gLights[li * 3u + 1u]).w;
+    bool lamp = mark < -2.1 && mark > -2.4;
+    if (lamp != gInRoom) return false;
+    float3 to = asfloat(gLights[li * 3u]).xyz - rel;
+    return !lamp || (all(to > gRoomLo - 0.05) && all(to < gRoomHi + 0.05));
+}
+
 float3 localLightsOf(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV, bool indoor)
 {
     float3 sum = 0.0;
@@ -1878,6 +1973,7 @@ float3 localLightsOf(float3 rel, float2 pixel, float3 N, float3 V, float3 diffus
         uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
         if (indoorLamp(li) != indoor)
             continue;
+        if (!lightReaches(li, rel)) continue;
         float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -1996,6 +2092,7 @@ float3 indoorLight(float3 rel)
     return light;
 }
 
+
 LitOut LitPS(LitVSOut i)
 {
     float4 drawParams = i.params; // this instance's MeshInstance::params
@@ -2061,6 +2158,7 @@ LitOut LitPS(LitVSOut i)
     // fresh blood, a swim), in place of the street's.
     bool ownWet = i.ownWet > 0.001;
     if (ownWet) wet = saturate((i.ownWet - 0.002) / 0.998);
+    else if (i.mat == MAT_INTERIOR || any(indoorLight(i.rel) > 0.0)) wet = 0.0; // the rain stays outside
     // Tattoo ink sits in the skin: lit as skin.
     bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
 
@@ -2102,10 +2200,20 @@ LitOut LitPS(LitVSOut i)
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
-        float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
+        float3 a, arm; // a: BC1 sRGB, already linear here
+        float2 nxy;
+        [branch] if (i.layer >= int(gBounce.w)) {
+            float3 tc = float3(tuv, i.layer - int(gBounce.w));
+            a = tSpareAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+            nxy = tSpareNormal.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+            arm = tSpareArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        } else {
+            float3 tc = float3(tuv, i.layer);
+            a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+            nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+            arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        }
         albedo *= a;
-        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         if (skinDetail) {
             float3 dc = float3(tuv, i.layer + 1);
@@ -2127,7 +2235,6 @@ LitOut LitPS(LitVSOut i)
         }
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
@@ -2146,7 +2253,9 @@ LitOut LitPS(LitVSOut i)
                 // A lash or brow hair is narrower than a pixel up close: thicken each
                 // strand with its own blurred coverage (a mip up), so
                 // the row reads as hairs in a soft band rather than scattered dots.
-                float soft = tArm.SampleBias(sAniso, tc, gUpscale.x + 1.0).r;
+                float soft = i.layer >= int(gBounce.w)
+                                 ? tSpareArm.SampleBias(sAniso, float3(tuv, i.layer - int(gBounce.w)), gUpscale.x + 1.0).r
+                                 : tArm.SampleBias(sAniso, float3(tuv, i.layer), gUpscale.x + 1.0).r;
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
                 if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
@@ -2725,6 +2834,8 @@ LitOut LitPS(LitVSOut i)
         if (!textured) roughness = 0.7;
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
+        if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 4194304u) != 0u) // a lamp or a screen that switches on and off
+            emissive = albedo * drawParams.x;
     } else if (i.mat == MAT_LIGHTSPRITE) {
         float r = length(i.uv);
         if (r > 1.0 || gNightLights < 0.02) discard;
@@ -3327,6 +3438,7 @@ LitOut LitPS(LitVSOut i)
     // (for the ground: people near a car keep their own shade)
     float contact = body ? 1.0 : groundOcclusion(i.rel, N);
     ao *= contact;
+    float tubeRough = roughness; // for a room's chrome: a thin tube keeps its streaks until it is a few pixels wide
     // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
     // swings within a pixel (ripples, rain rings, window reveals, far-off
     // bumps) the highlight is spread over the pixel instead of flashing as one
@@ -3335,7 +3447,9 @@ LitOut LitPS(LitVSOut i)
         float3 dNx = ddx(N), dNy = ddy(N);
         float kernel = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.18);
         float a2 = roughness * roughness * roughness * roughness;
-        roughness = sqrt(sqrt(saturate(a2 + kernel)));
+        float wide = sqrt(sqrt(saturate(a2 + kernel)));
+        tubeRough = lerp(roughness, wide, smoothstep(0.010, 0.035, kernel));
+        roughness = wide;
     }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
@@ -3358,24 +3472,45 @@ LitOut LitPS(LitVSOut i)
                                                 : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) * lerp(1.0, 0.2, gNightLights))
                                              : volumeLight;
     bool indoors = any(roomLight > 0.0);
+    float roomMirror = 0.0;
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
-        float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
+        float lightAmount = 0.75 + 0.55 * up - 0.35 * down + 0.16 * N.x + 0.07 * N.z; // a little stronger from the window side
         float3 Lc = normalize(float3(0.2, 1.0, 0.3));
         float3 H = normalize(Lc + V);
         float NdotL = saturate(dot(N, Lc));
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
-        ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
-        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        // The room in its shine: a glint on lacquer and leather, and all there is to see of bare metal.
+        float3 roomLo, roomHi;
+        roomAround(i.rel, roomLo, roomHi);
+#ifndef PROBE
+        if (metal > 0.9 && gReflections > 0.0) roughness = tubeRough; // (temporal AA smooths what the mirror pass adds)
+#endif
+        float2 roomBrdf = envBRDF(NdotV, roughness);
+        float3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
+        shine *= saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao); // creases don't gleam (Lagarde 2014)
+#ifndef PROBE
+        // A mirror (or polished chrome): the composite pass adds what it reflects, as it can see what stands about.
+        // (Bit by bit as it gets smoother: chrome's own smears cross any hard limit and showed as blotches.)
+        roomMirror = metal > 0.9 && gReflections > 0.0 ? 1.0 - smoothstep(0.08, 0.26, roughness) : 0.0;
+        float mirrored = saturate(luminance(f0 * roomBrdf.x + roomBrdf.y) * gReflections);
+        shine *= (1.0 - roomMirror) / max(1.0 - mirrored * roomMirror, 0.05); // (what it mirrors is mixed in over this)
+#endif
+        gInRoom = true;
+        gRoomLo = roomLo;
+        gRoomHi = roomHi;
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.15 + shine) * roomLight + emissive +
+                localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao; // the furniture's own lamps, in this room
+        // The room's own ceiling lamps: pools of light under each fitting, falling off to the corners.
         color += localLightsOf(i.rel, i.svPos.xy, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
+        ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (strandRibbon) {
             // Hair under the ceiling lights: the same lobes as in the sun (lit like plaster, a dark head went flat black).
             float3 T = normalize(strandT), s1, s2;
             float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
-            float3 shine = hairLobes(T, V, Lc, albedo, 0.48, s1) + hairLobes(T, V, normalize(float3(-0.5, 0.8, -0.35)), albedo, 0.48, s2) * 0.7;
-            color = ((s1 + 0.7 * s2) * (0.55 + 0.75 * frac(one * 7.31)) + shine * i.strand * (0.15 + 1.1 * one * one)) * PI * 3.2 * ao * roomLight + emissive;
+            float3 hshine = hairLobes(T, V, Lc, albedo, 0.48, s1) + hairLobes(T, V, normalize(float3(-0.5, 0.8, -0.35)), albedo, 0.48, s2) * 0.7;
+            color = ((s1 + 0.7 * s2) * (0.55 + 0.75 * frac(one * 7.31)) + hshine * i.strand * (0.15 + 1.1 * one * one)) * PI * 3.2 * ao * roomLight + emissive;
             ambientPart = color * 0.5;
         }
         if (i.mat == MAT_INTERIOR) {
@@ -3548,13 +3683,13 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotVenv, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
-    // and the people on it); everything else indoors has none.
-    // Floors only (a polished ceiling or wall mirrored the room's dark upper half). The composite
+    // Indoors: polished metal mirrors the room (roomMirror), and polished stone floors keep their
+    // reflections (a lobby's honed floor shows the lamps and the people on it); nothing else does.
+    // Floors only for stone (a polished ceiling or wall mirrored the room's dark upper half). The composite
     // pass gives these screen-space reflections only: where the ray finds nothing on screen it
     // keeps the floor's own colour (the scene probe outside knows nothing of the rooms, so it
     // filled the miss with black: the ragged black patches on the PC, which DLSS spread).
-    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
+    if (indoors) reflectWeight *= max(roomMirror, i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? 1.0 - roughness / 0.2 : 0.0);
     float3 R = reflect(-V, N);
     if (indoors && i.mat == MAT_EYE) {
         // Nothing else indoors mirrors the room, but an eye that catches no light looks dead: the ceiling's strip lights
@@ -3596,7 +3731,13 @@ LitOut LitPS(LitVSOut i)
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
-    if (pane && flame) {
+    if (pane && (((uint)(max(drawParams.w, 0.0) + 0.5)) & 8388608u) != 0u) {
+        // The shade furniture throws on the floor (flags 32 + 8388608): only darkens, by uv.x.
+        color = float3(0.0, 0.0, 0.0);
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = saturate(i.uv.x) * 0.92;
+        reflectWeight = 0.0;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));
@@ -3656,6 +3797,15 @@ LitOut LitPS(LitVSOut i)
             color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
             paneAlpha = clamp((i.uv.x > 2.5 ? 0.58 : 0.36) + (i.uv.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
+        if (indoors && i.mat != MAT_CARGLASS) {
+            // Glass in a room: what is behind it, and the room on top of that. Its colour is what comes through the
+            // sheet; you look through two faces, so each takes the square root.
+            float3 through3 = 0.985 * sqrt(saturate(albedo));
+            float through = luminance(through3);
+            float shine = min(Fp * 1.5, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
+            paneAlpha = 1.0 - through * (1.0 - shine);
+            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.03) * roomLight / max(paneAlpha, 0.02);
+        }
         reflectWeight = 0.0;
     }
 
@@ -3687,7 +3837,8 @@ LitOut LitPS(LitVSOut i)
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
     // at all: -2 a person indoors (for bounceLight), +2 their clothes outdoors (for applyContactShadow).
     o.surface = float4(N, indoors && body ? -2.0 : fabric && !pane ? 2.0 : reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0));
-    o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+    // A pane dims the sky light behind it with its colour (the GL shader says why).
+    o.ambient = pane ? float4(0.0, 0.0, 0.0, paneAlpha) : float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
@@ -3704,15 +3855,27 @@ constexpr const char* kPost = R"HLSL(
 // pass): rays over the hemisphere march the screen and pick up the lit
 // colour of what they hit; the ambient target (t7 = albedo x sky light)
 // divided by the lit shader's hemisphere term gives the albedo.
-float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, bool indoorBody)
+// Indoors the ambient target holds the room's light instead of the sky's (LitPS): dividing by the sky
+// there made every surface shine back several times what it got, most of all at night.
+float3 roomLightAt(float3 rel)
+{
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz))
+            return gIndoorLight[k].rgb;
+    return 0.0;
+}
+float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, float3 room, bool indoorBody)
 {
     float dist = length(rel);
     if (dist > 90.0 || gBounce.x <= 0.0)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
-    // Indoors the ambient part is the room's lamps, not this sky: at night that made skin 'reflect' many times
-    // the light it got (orange sparks in the ears). Nothing gives back more than it gets (see the OpenGL copy).
-    float3 albedo = min(ambientRaw / max(hemi, (1e-4).xxx), float3(1.0, 1.0, 1.0));
+    // Indoors the ambient part is the room's lamps, not this sky (at night skin 'reflected' many times the
+    // light it got: orange sparks in the ears). Nothing gives back more than it gets (see the OpenGL copy).
+    bool indoors = any(room > 0.0);
+    if (indoors) hemi = room;
+    float3 albedo = min(ambientRaw / max(hemi, (1e-4).xxx), float3(0.9, 0.9, 0.9));
     if (indoorBody) albedo /= max(1.0, max(albedo.r, max(albedo.g, albedo.b)));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
@@ -3748,7 +3911,8 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, bool i
             }
         }
     }
-    float3 bounce = albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    // (a room's own light already counts some of its bounces)
+    float3 bounce = albedo * gathered * 0.25 * gBounce.x * (indoors ? 0.45 : 1.0) * (1.0 - smoothstep(60.0, 90.0, dist));
     // A bad value (a leaf card with no normal, say) must not reach the frame (see the OpenGL copy).
     return (any(isnan(bounce)) || any(isinf(bounce))) ? float3(0.0, 0.0, 0.0) : min(bounce, (cap * 2.0).xxx);
 }
@@ -3803,6 +3967,23 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     return color - max(color - ambient, 0.0) * shade;
 }
 
+// The room's real floor colour, for the upright parts of chrome: they look down at the floor in front of them, mostly just
+// below the picture, where the walk along the ray finds nothing and a painted-in floor is the wrong colour. The same for
+// the whole picture (the mean of the floor seen at fixed spots), so it leaves no seams. a = how sure (0: no floor in sight).
+float4 roomFloorSeen(float floorY)
+{
+    float4 sum = 0.0;
+    [loop] for (int k = 0; k < 28; ++k) {
+        float2 uv = float2((k % 7 + 0.5) / 7.0, 0.34 + (k / 7) * 0.2 + (k % 2) * 0.05);
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        if (d <= 0.0) continue;
+        float w = (1.0 - smoothstep(0.03, 0.08, abs(relFromDepth(uv, d).y - floorY))) *
+                  smoothstep(0.7, 0.9, tSrc2.SampleLevel(sPoint, uv, 0).y);
+        sum += float4(tSrc0.SampleLevel(sLinear, uv, 0).rgb, 1.0) * w;
+    }
+    return float4(sum.rgb / max(sum.a, 0.001), saturate(sum.a / 3.0));
+}
+
 // Below the horizon where the world has run out (the sea stops at the far plane, but from
 // high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
 // under the same aerial perspective the scene's fog gives, instead of a flat pale band.
@@ -3841,8 +4022,9 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         const float tag = tSrc2.Load(px).w; // (see LitPS: beyond +-1.5 a person)
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5);
-        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tag < -1.5);
+        float3 room = roomLightAt(rel);
+        if (!any(room > 0.0)) color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5);
+        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, room, tag < -1.5);
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
@@ -3853,13 +4035,44 @@ float4 CompositeScene(FullscreenOut i)
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = indoorFloor ? color / max(1.0 - weight, 0.25) // a miss: the floor as it was
-                                  : (gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R)); // where the screen has nothing
+        float3 refl; // where the screen has nothing
+        float3 room = roomLightAt(rel);
+        if (indoorFloor && (N.y > 0.7 || !any(room > 0.0))) {
+            refl = color / max(1.0 - weight, 0.25); // a miss on a stone floor: the floor as it was (chrome mirrors the room)
+        } else if (any(room > 0.0)) {
+            float3 lo, hi;
+            roomAround(rel, lo, hi);
+            refl = roomReflection(R, 0.05, lo, hi) * room; // a mirror indoors: the room, not the sky
+            if (R.y < 0.0) {
+                float3 inv = 1.0 / (abs(R) + 1e-4);
+                float walls = min((R.x > 0.0 ? hi.x : -lo.x) * inv.x, (R.z > 0.0 ? hi.z : -lo.z) * inv.z);
+                float down = 1.0 - smoothstep(0.92, 1.04, -lo.y * inv.y / max(walls, 0.01)); // it meets the floor before a wall
+                if (down > 0.0) {
+                    float4 ground = roomFloorSeen(rel.y + lo.y);
+                    refl = lerp(refl, ground.rgb, ground.a * down);
+                    // The very spot it meets the floor, when that is in the picture: its boards and rugs, without the gaps
+                    // the walk below leaves far out along the ray. (Whatever stands in between, the walk finds.)
+                    float4 c = mul(gViewProj, float4(rel + R * (-lo.y * inv.y), 1.0));
+                    float2 at = c.xy / max(c.w, gNearPlane) * float2(0.5, -0.5) + 0.5;
+                    if (c.w > gNearPlane && all(at > 0.0) && all(at < 1.0)) {
+                        float d = tSrc1.SampleLevel(sPoint, at, 0).r;
+                        float off = d > 0.0 ? abs(relFromDepth(at, d).y - (rel.y + lo.y)) : 1.0;
+                        float seen = (1.0 - smoothstep(0.03, 0.08, off)) * smoothstep(0.7, 0.9, tSrc2.SampleLevel(sPoint, at, 0).y);
+                        float edge = saturate(min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y)) * 10.0);
+                        refl = lerp(refl, tSrc0.SampleLevel(sLinear, at, 0).rgb, seen * edge * down);
+                    }
+                }
+            }
+        } else
+            refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R);
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
         float3 start = rel + N * (0.03 + dist * 0.002);
-        float stepLen = max(0.3, dist * 0.015);
+        bool inRoom = any(room > 0.0); // things stand close together there: short steps, thin things
+        float stepLen = inRoom ? 0.04 : max(0.3, dist * 0.015);
+        float slack = inRoom ? 0.04 : 0.25;
+        if (inRoom) start = rel + N * 0.01;
         float t = stepLen, prevT = 0.0;
         [loop] for (int s = 0; s < 40; ++s) {
             float3 p = start + R * t;
@@ -3870,7 +4083,7 @@ float4 CompositeScene(FullscreenOut i)
             float sceneDepth = tSrc1.SampleLevel(sPoint, uv, 0).r;
             float sceneDist = sceneDepth > 0.0 ? gNearPlane / sceneDepth : 1e9;
             float behind = clip.w - sceneDist;
-            if (behind > 0.0 && behind < (t - prevT) * 1.5 + 0.25) {
+            if (behind > 0.0 && behind < (t - prevT) * 1.5 + slack) {
                 // Close in on the exact hit point.
                 float lo = prevT, hi = t;
                 [unroll] for (int b = 0; b < 5; ++b) {
@@ -3885,9 +4098,15 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                // A thing whose near side is all the screen has, met from behind (a stool's base under its seat): chrome
+                // shows the room instead of a wrong, hard-edged patch. A flat mirror keeps it: better its front than nothing.
+                if (inRoom) {
+                    float3 there = tSrc2.SampleLevel(sPoint, hitUV, 0).xyz;
+                    fade *= lerp(smoothstep(-0.15, 0.25, -dot(there, R)), 1.0, smoothstep(0.8, 0.88, weight));
+                }
                 // Indoors a polished floor is no mirror: what stands far off blurs out of it
                 // (and a long ray over thin things, a wall of letters, catches only bits of them).
-                if (indoorFloor)
+                if (indoorFloor && N.y > 0.7)
                     fade *= saturate(1.4 - hi / 9.0);
                 float3 hitColor = tSrc0.SampleLevel(sLinear, hitUV, 0).rgb;
                 refl = lerp(refl, hitColor, fade);
@@ -4446,6 +4665,14 @@ float3 relAt(float2 uv, out bool sky)
     return relFromDepth(uv, max(d, 1e-7));
 }
 
+// Two values per pixel from interleaved gradient noise: any few pixels side by side hold evenly spread ones,
+// so the small blur after the ambient occlusion leaves neither grain (random noise) nor bands (a 4x4 pattern).
+float2 aoNoise(float2 at)
+{
+    const float2 k = float2(0.06711056, 0.00583715);
+    return float2(frac(52.9829189 * frac(dot(at, k))), frac(52.9829189 * frac(dot(at.yx + 47.0, k))));
+}
+
 // Ground-truth ambient occlusion (GTAO; see the OpenGL kSsaoFragment): in a
 // few slices through the view direction, find the highest horizon on each
 // side and integrate the cosine-weighted sky the normal can still see.
@@ -4467,8 +4694,9 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
     if (radiusPx < 1.0) return 1.0;
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(i.pos.xy);
-    float spin = noise * 3.14159265;
+    float2 even = aoNoise(i.pos.xy + 5.588238 * floor(frac(gTime * 0.9375) * 64.0));
+    float noise = even.y;
+    float spin = even.x * 3.14159265;
     float visibility = 0.0;
     [unroll] for (int s = 0; s < 2; ++s) {
         float phi = spin + s * 1.5707963;
@@ -4487,7 +4715,7 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
             float2 sd2 = side2 == 0 ? d : -d;
             float best = -1.0;
             [loop] for (int k = 0; k < 6; ++k) {
-                float f = (k + frac(noise * 7.0 + k * 0.618)) / 6.0;
+                float f = (k + frac(noise + k * 0.618)) / 6.0;
                 float2 uv = i.uv + sd2 * (f * f * radiusPx + 1.5) * gInvScreenSize;
                 if (any(uv < 0.0) || any(uv > 1.0)) break;
                 bool sky;
@@ -4523,6 +4751,7 @@ float4 SsaoBlurPS(FullscreenOut i) : SV_Target
             float d = tSrc1.Load(q).r;
             float dist = d > 0.0 ? gNearPlane / d : 1e6;
             float w = 1.0 / (1.0 + abs(dist - dist0) * 8.0 / max(dist0, 0.5));
+            w *= (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             sum += tSrc0.Load(q).r * w;
             weight += w;
         }
@@ -4789,8 +5018,9 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float3 origin = P + N * (0.02 + viewDist * 0.0015);
     float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
     float3 B = cross(N, T);
-    float noise = hash12(i.pos.xy + frac(gTime * 7.31) * 113.0);
-    float noise2 = hash12(i.pos.yx * 1.7 + 19.3);
+    // (it moves on from frame to frame without the whole wall changing at once)
+    float2 even = aoNoise(i.pos.xy + 5.588238 * floor(frac(gTime * 0.9375) * 64.0));
+    float noise = even.x, noise2 = even.y;
     const int kRays = 6;
     float occlusion = 0.0;
     [loop] for (int r = 0; r < kRays; ++r) {

@@ -31,7 +31,7 @@ enum class FurnitureId : int {
     DiningTable,    // dining_table
     DiningChair,    // dining_chair_02
     RoundTable,     // round_wooden_table_01
-    WoodenChair,    // WoodenChair_01
+    WoodenChair,    // dining_chair_02 too (WoodenChair_01 is a 2.3 m hall chair)
     Bed,            // GothicBed_01
     Nightstand,     // ClassicNightstand_01
     Dresser,        // drawer_cabinet
@@ -85,6 +85,17 @@ struct FurnitureInfo {
 
 const FurnitureInfo& furnitureInfo(FurnitureId id);
 const char* furnitureCategoryName(FurnitureCategory c);
+
+// Pieces that join the catalogue as the game starts (the hand-built ones: furniture/FurnitureStock.h). Their ids
+// follow the built-in ones, and furnitureInfo, furnitureSize and furnitureDrop know them; each says which built-in
+// piece it is `like`, so a rule written for "a bed" holds for every bed: switch on furnitureLike(id), not on id.
+// Their numbers depend on what is installed: never save one (furnitureInfo(id).file names the piece).
+// Add them all before anything reads the catalogue from another thread.
+FurnitureId addFurniture(FurnitureInfo info, FurnitureId like);
+int furnitureCount();                       // the built-in ones and those added
+inline bool furnitureAdded(FurnitureId id) { return int(id) >= kFurnitureCount; }
+FurnitureId furnitureLike(FurnitureId id);  // a built-in piece is like itself
+void clearAddedFurniture();                 // tests
 
 // Loads every model (registering their textures: call before the texture
 // library is built). Index = FurnitureId. Also records each model's real

@@ -65,6 +65,15 @@ target_link_libraries(RedlineGoreChecks PRIVATE RedlineGame)
 add_executable(RedlineHudChecks HudChecks.cpp)
 target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 
+# The hand-built furniture catalogue: parts files, detail levels, doors and
+# drawers, solid boxes in a home, and saving pieces by name.
+add_executable(RedlineFurnitureChecks FurnitureChecks.cpp)
+target_link_libraries(RedlineFurnitureChecks PRIVATE RedlineGame)
+
+# Tries every door, lamp and seat of a furniture folder as a player would.
+add_executable(RedlineFurnitureTryout FurnitureTryout.cpp)
+target_link_libraries(RedlineFurnitureTryout PRIVATE RedlineGame)
+
 # Hand-to-hand fighting: styles and combos, fight poses, punches landing,
 # brawlers hitting back (yellow HUD arrows), disarms, dropped guns going off.
 add_executable(RedlineFightChecks FightChecks.cpp)

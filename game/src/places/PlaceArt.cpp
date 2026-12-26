@@ -358,7 +358,7 @@ std::vector<Item> items()
                      c.fit("WGN-OPE 9  ·  LAKE EFFECT SNOW 6-10 IN  ·  THE EL IS LATE AGAIN", Tall, 8, float(c.h - 24),
                            float(c.w - 8), float(c.h - 4), 0xF2C230);
                      c.disc(380.0f, 90.0f, 40.0f, 0xF2C230);
-                     c.fit("28°", Bold, 40, 40, 220, 150, 0xFFFFFF);
+                     c.fit("28\xB0", Bold, 40, 40, 220, 150, 0xFFFFFF);
                  }});
     v.push_back({A::Calendar, 192, 256, [](const Canvas& c) {
                      c.all(0xFAFAF7);

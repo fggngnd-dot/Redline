@@ -1,6 +1,10 @@
 # Build output
 /build/
 /out/
+# The hand-built furniture is private: only its list (assets/furniture.txt) belongs here
+/assets/furniture/
+/redline/
+furniture-*.zip
 /.vs/
 CMakeSettings.json
 CMakeUserPresets.json

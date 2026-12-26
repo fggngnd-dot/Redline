@@ -1282,6 +1282,19 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // energy but lowers the peak, which is what made glass and wet streets glare.
 const float kLampRadius = 0.2;
 
+// A lamp in a room lights that room only (see the D3D12 twin).
+bool gInRoom = false;
+vec3 gRoomLo = vec3(0.0), gRoomHi = vec3(0.0);
+bool lightReaches(int li, vec3 P)
+{
+    if (indoorLamp(li)) return true; // a room's own ceiling lamp (only ever asked for indoors)
+    float mark = gridRow(li * 3 + 1).w;
+    bool lamp = mark < -2.1 && mark > -2.4;
+    if (lamp != gInRoom) return false;
+    vec3 to = gridRow(li * 3).xyz - P;
+    return !lamp || (all(greaterThan(to, gRoomLo - 0.05)) && all(lessThan(to, gRoomHi + 0.05)));
+}
+
 vec3 localLightsOf(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV, bool indoor)
 {
     vec3 sum = vec3(0.0);
@@ -1294,6 +1307,7 @@ vec3 localLightsOf(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, 
             continue;
         vec3 L;
         float d2;
+        if (!lightReaches(li, P)) continue;
         vec3 radiance = lightAt(li, P, L, d2);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -1746,6 +1760,78 @@ vec3 indoorLight(vec3 P)
 
 float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
+// The box of the room a point is in, from the point; a middling room round it if it isn't in a known one.
+void roomAround(vec3 P, out vec3 lo, out vec3 hi)
+{
+    lo = vec3(-2.6, -1.0, -2.2);
+    hi = vec3(2.6, 1.8, 2.2);
+    for (int k = 0; k < uIndoorCount; ++k)
+        if (all(greaterThanEqual(P, uIndoorMin[k].xyz)) && all(lessThanEqual(P, uIndoorMax[k].xyz))) {
+            lo = uIndoorMin[k].xyz - P;
+            hi = uIndoorMax[k].xyz - P;
+            break;
+        }
+}
+
+// What a surface inside a room mirrors: the room itself. The ray is traced to
+// the room's box (`lo`/`hi` from the point: its real walls, so the picture
+// slides over a table top as you walk past), and the walls, floor and ceiling
+// are painted in: rows of light panels overhead, walls brighter near the
+// ceiling, one side a tall window. `rough` blurs it all together. 1 = the room's light.
+vec3 roomReflection(vec3 R, float rough, vec3 lo, vec3 hi)
+{
+    vec3 inv = 1.0 / (abs(R) + 1e-4);
+    vec3 t3 = vec3(R.x > 0.0 ? hi.x : -lo.x, R.y > 0.0 ? hi.y : -lo.y, R.z > 0.0 ? hi.z : -lo.z);
+    t3 = max(t3, vec3(0.02, 0.02, 0.02)) * inv;
+    float t = min(t3.x, min(t3.y, t3.z));
+    vec3 q = R * t;                                       // where it lands, from the point
+    float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
+    float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
+    // Walls, floor, ceiling, running into each other as the blur grows.
+    vec3 wall = mix(vec3(0.33, 0.32, 0.31), vec3(0.62, 0.605, 0.585), high);
+    // What stands along the walls, or polished chrome (whose upright parts see nothing else) turns flat grey: each wall
+    // has its own light (the window's is the darkest), corners are dim, there is a dark doorway opposite the window and
+    // tall dark things and low furniture along the others.
+    {
+        bool side = t3.x < t3.z;
+        float along = side ? q.z - (lo.z + hi.z) * 0.5 : q.x - (lo.x + hi.x) * 0.5;
+        float halfWide = (side ? hi.z - lo.z : hi.x - lo.x) * 0.5;
+        float up = q.y - lo.y;
+        float turn = clamp(0.5 + (t3.z - t3.x) / ((t3.x + t3.z) * (0.02 + rough * 1.5)), 0.0, 1.0); // (a dull surface sees both walls at a corner)
+        wall *= mix(R.z > 0.0 ? 0.98 : 0.84, R.x > 0.0 ? 0.72 : 1.12, turn);
+        wall *= mix(0.62, 1.0, smoothstep(0.0, 0.5 + soft, halfWide - abs(along)));
+        float tall = 1.0 - smoothstep(-soft, soft, max(abs(along - halfWide * (side ? -0.35 : 0.4)) - 0.45, up - 2.05));
+        float stands = side && R.x > 0.0 ? 0.0 : tall / (1.0 + soft * soft * 4.0);
+        wall = mix(wall, vec3(0.055, 0.05, 0.045), stands * 0.9);
+        float low = (1.0 - smoothstep(-soft, soft, up - 0.78)) * smoothstep(-soft, soft, 0.34 - abs(fract(along / 1.9 + 0.2) - 0.5));
+        wall *= 1.0 - 0.6 * low / (1.0 + soft * soft * 4.0);
+    }
+    vec3 c = wall;
+    float edge = 0.02 + rough * 0.35;
+    c = mix(c, vec3(0.11, 0.096, 0.085), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = mix(c, vec3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
+    // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
+    if (R.y > 0.0) {
+        float up = hi.y * inv.y;
+        vec2 p = R.xz * up - (lo.xz + hi.xz) * 0.5;
+        vec2 g = abs(p - floor(p / 2.4 + 0.5) * 2.4) - 0.3;
+        float d = max(g.x, g.y);
+        float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
+        float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
+        c += vec3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
+        c += vec3(1.0, 0.95, 0.86) * 0.15 * rough * R.y; // very rough: just "bright above"
+    }
+    // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
+    if (R.x > 0.0) {
+        vec3 w = R * (max(hi.x, 0.02) * inv.x);
+        vec2 g = abs(vec2(w.z - (lo.z + hi.z) * 0.5, w.y - lo.y - 1.55)) - vec2(0.7, 0.65);
+        float d = max(g.x, g.y);
+        float bars = smoothstep(0.015, 0.03 + soft, abs(w.z - (lo.z + hi.z) * 0.5));
+        c += vec3(0.78, 0.88, 1.0) * 2.6 * (1.0 - smoothstep(-soft, soft, d)) * mix(bars, 1.0, clamp(rough * 2.0, 0.0, 1.0)) / (1.0 + soft * soft * 3.0);
+    }
+    return c;
+}
+
 // Weathering (look step 10): one tileable set of masks baked in Blender
 // (tools/blender/bake_grime.py): R rain streaks, G stains, B grit.
 vec3 grimeMasks(vec2 uv) { return texture(uArmMaps, vec3(uv, uGrime.x)).rgb; }
@@ -1913,6 +1999,7 @@ void main()
     // fresh blood, a swim), in place of the street's.
     bool ownWet = vOwnWet > 0.001;
     if (ownWet) wet = clamp((vOwnWet - 0.002) / 0.998, 0.0, 1.0);
+    else if (vMaterial == MAT_INTERIOR || any(greaterThan(indoorLight(P), vec3(0.0)))) wet = 0.0; // the rain stays outside
     // Tattoo ink sits in the skin: lit as skin.
     bool skinLit = vMaterial == MAT_SKIN || (vMaterial == MAT_DECAL && ownWet);
 
@@ -2554,6 +2641,8 @@ void main()
         if (!textured) roughness = 0.7;
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
+        if ((int(max(vDrawParams.w, 0.0) + 0.5) & 4194304) != 0) // a lamp or a screen that switches on and off
+            emissive = albedo * vDrawParams.x;
     } else if (vMaterial == MAT_LIGHTSPRITE) {
         float r = length(vUV);
         if (r > 1.0 || uNightLights < 0.02) discard;
@@ -3223,15 +3312,25 @@ void main()
     float shadow = 1.0;
     if (indoors) {
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
-        float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
+        float lightAmount = 0.75 + 0.55 * up - 0.35 * down + 0.16 * N.x + 0.07 * N.z; // a little stronger from the window side
         vec3 Lc = normalize(vec3(0.2, 1.0, 0.3));
         vec3 H = normalize(Lc + V);
         float NdotL = clamp(dot(N, Lc), 0.0, 1.0);
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
-        ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
-        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        // The room in its shine (see the D3D12 twin).
+        vec3 roomLo, roomHi;
+        roomAround(P, roomLo, roomHi);
+        vec2 roomBrdf = envBRDF(NdotV, roughness);
+        vec3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
+        shine *= clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+        gInRoom = true;
+        gRoomLo = roomLo;
+        gRoomHi = roomHi;
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.15 + shine) * roomLight + emissive +
+                localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao; // the furniture's own lamps, in this room
+        // The room's own ceiling lamps: pools of light under each fitting, falling off to the corners.
         color += localLightsOf(P, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
+        ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(vUV * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
@@ -3415,7 +3514,12 @@ void main()
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
-    if (pane && flame) {
+    if (pane && (int(max(vDrawParams.w, 0.0) + 0.5) & 8388608) != 0) {
+        // The shade furniture throws on the floor (see the D3D12 twin).
+        color = vec3(0.0);
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(vUV.x, 0.0, 1.0) * 0.92;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3485,6 +3589,12 @@ void main()
             // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
             color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
             paneAlpha = clamp((vUV.x > 2.5 ? 0.58 : 0.36) + (vUV.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
+        } else if (indoors) {
+            // Clear glass in a room (see the D3D12 twin).
+            float through = 0.985 * sqrt(clamp(luminance(albedo), 0.0, 1.0));
+            float shine = min(Fp * 1.8, 1.0);
+            paneAlpha = 1.0 - through * (1.0 - shine);
+            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.03) * roomLight / max(paneAlpha, 0.02);
         }
     }
 
@@ -3514,7 +3624,11 @@ void main()
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
-    fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
+    // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
+    // ambient target back out of the colour, so behind glass it must shrink by the same (1 - alpha) as the colour did
+    // (blended in the glass pass). Left whole, the full sky light of a seat came out of a colour the glass had already
+    // dimmed to a half: clamped at zero channel by channel, the cabin behind every car window turned to coloured noise.
+    fragAmbient = pane ? vec4(0.0, 0.0, 0.0, paneAlpha) : vec4(ambientPart * (1.0 - fog), 1.0);
     fragMotion = vec4((vCurClip.xy / vCurClip.w - vPrevClip.xy / max(vPrevClip.w, 1e-4)) * 0.5, 0.0, 1.0);
 }
 )GLSL";
@@ -3688,8 +3802,10 @@ void main()
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
     if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(gl_FragCoord.xy);
-    float spin = noise * 3.14159265;
+    // Interleaved gradient noise (see aoNoise in D3D12Shaders.inl): the small blur leaves no grain.
+    float evenA = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.yx + 47.0, vec2(0.06711056, 0.00583715))));
+    float spin = evenA * 3.14159265;
     const int kSlices = 2, kSteps = 6;
     float visibility = 0.0;
     for (int s = 0; s < kSlices; ++s) {
@@ -3711,7 +3827,7 @@ void main()
             vec2 sd2 = side2 == 0 ? d : -d;
             float best = -1.0;
             for (int k = 0; k < kSteps; ++k) {
-                float f = (float(k) + fract(noise * 7.0 + float(k) * 0.618)) / float(kSteps);
+                float f = (float(k) + fract(noise + float(k) * 0.618)) / float(kSteps);
                 vec2 uv = vUv + sd2 * (f * f * radiusPx + 1.5) / screen;
                 if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
                 float sdist = texture(uSurface, uv).w;
@@ -3751,6 +3867,7 @@ void main()
             vec2 uv = vUv + vec2(x, y) * uTexel;
             float d = texture(uSurface, uv).w;
             float w = 1.0 / (1.0 + abs(d - d0) * 8.0 / max(d0, 0.5));
+            w *= (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             sum += texture(uAo, uv).r * w;
             weight += w;
         }
@@ -3888,7 +4005,7 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
     vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5) * uAmbientIntensity;
     // (Indoors the ambient is the room's light, not the sky's: divided by the sky it gave
     // an "albedo" many times over 1, and leaves by a bright wall threw white sparks round them.)
-    vec3 albedo = min(ambientRaw / max(hemi, vec3(1e-4)), vec3(1.0));
+    vec3 albedo = min(ambientRaw / max(hemi, vec3(1e-4)), vec3(0.9));
     if (dot(albedo, vec3(1.0)) <= 1e-4)
         return vec3(0.0);
     vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));

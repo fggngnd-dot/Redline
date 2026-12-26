@@ -1,0 +1,6 @@
+# The third batch: a desk, a back bar and a display table for shops.
+# Sold in the furniture shop and placed by hand. Read by make_batch.py.
+# piece                         like          use            category  looks   made        kilos (- = as the piece says)
+reception_desk                  decor         -              tables    -       wood        160
+bar_back_shelving               decor         -              storage   -       wood        190
+shop_display_table              decor         -              tables    -       wood        58

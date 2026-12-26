@@ -109,6 +109,7 @@ public:
     std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
     void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;
+    bool updateTextureLayer(uint32_t layer, const TextureSetData& one) override;
     bool hasOwnTextureCache(const std::string& cacheId) const override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
@@ -403,6 +404,10 @@ private:
     Texture m_probeDepth;   // its depth while a face is drawn (reversed-Z)
     // Surface textures: colour, normal and ARM arrays (one layer per texture set).
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
+    // The spare layers (TextureSetData::spareLayers) in arrays of their own: one long array makes every surface slower to
+    // draw (RTX 5060 Ti, 2048 px sets, a bar indoors: 136 layers 16.3 ms a frame, 144 18.0, 256 26.6).
+    std::array<ComPtr<ID3D12Resource>, 3> m_spareTextures;
+    uint32_t m_firstSpareLayer = 0;
     std::vector<TextureLayerParams> m_layerParams;
     void writeSurfaceTextureViews();
     // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.

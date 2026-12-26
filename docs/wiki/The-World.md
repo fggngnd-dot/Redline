@@ -45,6 +45,9 @@ colours, bridges, river walls and a lakeshore.
 - **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
   with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **Furnishing a home.** The home shop also sells hand-built furniture from `assets/furniture/`: pick a colour or finish, place
+  it, and it is saved with the home. E works the door, drawer, tap, lamp or television you look at, or sits you down.
+  Cushions give, desk chairs turn, rocking chairs rock, cinema seats tip up. How a piece is made: `docs/FURNITURE.md`.
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
 - **Generated interiors** (`game/src/interiors/`): every interior-tier building gets a real floor plan
@@ -52,15 +55,32 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-use hotel|offices|...`,
+  `--interior-upkeep luxury|rundown|burnt|...`.
+- **Hand-built pieces in generated rooms** (`interiors/HandBuilt.cpp`): with the private furniture packs
+  installed, about half the furniture in generated rooms is hand-built, picked by room, building, wealth
+  and trade: floor mattresses and crates in squats, laminate in motels, hotel sets in hotels, bunk and
+  race-car beds in children's rooms, four-posters and bombe chests in kept homes. The room layout is the
+  same either way; without the packs the built-in pieces stand in. People sit on each piece's own seats
+  (legs placed by code to the seat and the floor or a stool's footring), sleep under covers sized to its
+  mattress, and open their wardrobes and drawers now and then; E opens the door or drawer Teo looks at
+  (`interiors/PieceUse.cpp`).
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
-  held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
-  upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
-  everything from a low sofa to a tall metal stool. On a stool the heels go on its ring about 0.48 m
-  under the seat. Bars are 1.05 m high, with the top running 0.22 m out over a recessed front and a brass
-  foot rail, and stools stand out far enough for the knees to go under. InteriorChecks sits short,
-  middling and tall people on every seat height in the game and checks their knees, their feet and the
-  clearance under a table.
+  held to the files by FurnitureChecks; hand-built pieces carry their own seat points). Sitting, the
+  legs follow how real people sit: shins near upright, feet a touch forward, the thigh taking up the rest,
+  so knees come out at 85-130 degrees on everything from a bean bag to a drafting stool. On a stool the
+  heels go on its ring about 0.48 m under the seat. Bars are 1.05 m high, with the top running 0.22 m out
+  over a recessed front and a brass foot rail, and stools stand out far enough for the knees to go under.
+  InteriorChecks sits short, middling and tall people on every seat height in the game and checks their
+  knees, their feet and the clearance under a table.
+- **One style per home** (`HandBuilt.cpp` `styleFor`): each flat, and each hotel, office or warehouse as a
+  whole, rolls one style (classic, glam, mid-century, modern, rustic or industrial) weighted by its use and
+  upkeep, so a room looks furnished by one person. Pieces of that style come first, then near ones
+  (classic with glam or rustic, modern with mid-century or industrial...). Run-down homes mix half the time.
+  Hotel rooms get the TV across from the bed, a wardrobe or luggage rack, a lamp and a lounge chair;
+  windows in hotel rooms and most kept living rooms and bedrooms get curtains on a rod (sill length over
+  a radiator). Some workshops are motor workshops: bays with jobs on stands, jacks, tool chests and benches.
+  Decor follows the household (an arcade cabinet for a gamer, a piano for a musician, an aquarium for pets).
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,

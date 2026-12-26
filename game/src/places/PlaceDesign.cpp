@@ -1332,9 +1332,9 @@ void designTwoFlat(Designer& g, const Finishes& f, uint64_t seed)
     g.spot(SpotKind::Decorate, (a0 + a1) * 0.5f, (av0 + livingEnd) * 0.5f, f2, 2.5f);
 
     // Where furniture can go, and what's in it when you move in.
-    g.floorArea(a0 + 0.1f, a1 - 0.1f, av0 + 0.1f, livingEnd - 0.1f, f2, top);
-    g.floorArea(bu0 + t + 0.1f, a1 - 0.75f, livingEnd + 0.2f, diningEnd - 0.1f, f2, top);
-    g.floorArea(bu0 + t + 0.1f, bedU1 - 0.1f, diningEnd + 0.2f, av1 - 0.1f, f2, top);
+    g.floorArea(a0 + 0.1f, a1 - 0.1f, av0 + 0.1f, livingEnd - 0.1f, f2 + 0.02f, top);
+    g.floorArea(bu0 + t + 0.1f, a1 - 0.75f, livingEnd + 0.2f, diningEnd - 0.1f, f2 + 0.02f, top);
+    g.floorArea(bu0 + t + 0.1f, bedU1 - 0.1f, diningEnd + 0.2f, av1 - 0.1f, f2 + 0.02f, top);
     auto& s = g.d.starterFurniture;
     g.fit(FurnitureId::Sofa, a1 - 0.45f, (av0 + livingEnd) * 0.5f + 0.4f, f2, -1, 0, &s);
     g.fit(FurnitureId::CoffeeTable, a0 + (a1 - a0) * 0.55f, (av0 + livingEnd) * 0.5f + 0.4f, f2, 0, 1, &s);
@@ -1508,9 +1508,9 @@ void designBungalow(Designer& g, const Finishes& f, uint64_t seed)
     g.hang(FurnitureId::Chandelier, (i0 + splitU) * 0.5f, (kitchenV0 + bedV0) * 0.5f, top, 0.8f);
     g.spot(SpotKind::SaveBed, (i0 + splitU) * 0.5f, (bedV0 + iv1) * 0.5f, fl, 1.8f);
     g.spot(SpotKind::Decorate, (i0 + i1) * 0.5f, (iv0 + kitchenV0) * 0.5f, fl, 2.5f);
-    g.floorArea(i0 + 0.1f, i1 - 0.1f, iv0 + 0.1f, kitchenV0 - 0.1f, fl, top);
-    g.floorArea(i0 + 0.1f, splitU - 0.1f, kitchenV0 + 0.2f, bedV0 - 0.1f, fl, top);
-    g.floorArea(i0 + 0.1f, splitU - 0.1f, bedV0 + 0.2f, iv1 - 0.1f, fl, top);
+    g.floorArea(i0 + 0.1f, i1 - 0.1f, iv0 + 0.1f, kitchenV0 - 0.1f, fl + 0.02f, top);
+    g.floorArea(i0 + 0.1f, splitU - 0.1f, kitchenV0 + 0.2f, bedV0 - 0.1f, fl + 0.02f, top);
+    g.floorArea(i0 + 0.1f, splitU - 0.1f, bedV0 + 0.2f, iv1 - 0.1f, fl + 0.02f, top);
     auto& s = g.d.starterFurniture;
     g.fit(FurnitureId::SofaChesterfield, (i0 + i1) * 0.5f + 0.6f, kitchenV0 - 0.55f, fl, 0, -1, &s);
     g.fit(FurnitureId::CoffeeTable, (i0 + i1) * 0.5f + 0.6f, kitchenV0 - 1.8f, fl, 0, -1, &s);
@@ -2909,7 +2909,8 @@ void registerPlaceSurfaces(redline::TextureLibrary& lib)
     e.kitchenWood = add("kitchen_wood", 1.2f, {0.62f, 0.5f, 0.36f}, 0.5f);
     e.granite = add("granite_tile", 1.2f, {0.35f, 0.35f, 0.36f}, 0.3f);
     e.marble = add("marble_01", 2.4f, {0.85f, 0.84f, 0.8f}, 0.2f);
-    e.bathTile = add("large_grey_tiles", 1.2f, {0.8f, 0.8f, 0.8f}, 0.3f);
+    e.bathTile = add("large_grey_tiles", 0.7f, // smaller: bathroom-sized tiles, not flagstones
+                      {0.8f, 0.8f, 0.8f}, 0.3f);
     e.beigeWall = add("beige_wall_001", 2.5f, {0.8f, 0.74f, 0.64f}, 0.85f);
     e.panelWood = add("dark_paneled_wood", 2.0f, {0.3f, 0.2f, 0.13f}, 0.5f);
     e.garageFloor = add("concrete_floor_painted", 3.0f, {0.55f, 0.55f, 0.55f}, 0.6f);

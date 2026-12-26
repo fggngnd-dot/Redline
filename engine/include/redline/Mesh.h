@@ -262,6 +262,9 @@ struct MeshData {
     std::vector<uint32_t> indices;
     Bounds bounds;
     glm::vec3 origin{0.0f};
+    // How much brighter it shines when lit than its own colour (a glTF material's
+    // emissive factor over its base colour): a dark bulb or pixel that lights up.
+    float glow = 1.0f;
     // Optional, one per vertex: a skinned mesh (people, animals), bent by
     // bones on the GPU. Draw it with MeshInstance::bones set.
     std::vector<SkinVertex> skin;
