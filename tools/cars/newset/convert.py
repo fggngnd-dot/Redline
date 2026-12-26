@@ -271,7 +271,7 @@ MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "
 
 
 # vvslov's true-to-life cars (handover.py puts them in as t1<key>: some of their keys are taken by earlier cars).
-TRUE_TO_LIFE = ("t1", "t2")
+TRUE_TO_LIFE = ("t1", "t2", "t3")
 
 
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
@@ -813,7 +813,8 @@ TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "
 # The Serene's rear arch lip had a corner 3 mm inside the tyre's outer edge with the wheel hanging; it moves out.
 # The Shirane's low side skirts reach 4 cm in over the tyre's outer edge below its hubs: a third figure, how far in
 # from the tyre's outer face points move out (1.5 cm when not given).
-HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045)}
+# The Halyard Aft's front arch wraps in low ahead of the tyre, 3 cm in from its outer face.
+HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045), "t3halaft": (0.06, 0.006, 0.04)}
 
 
 def clear_hanging(body, drop, margin, band=0.015):
@@ -849,6 +850,10 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "
                                                 "t2g1sport", "t2zephmk1", "t2zephr1", "t2zephvtr", "t2pulce", "t2leggera",
                                                 "t2muster")})
 STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
+STEER_CLEAR["t3regatta"] = (0.006, 0.07)  # a soft 2-tonne 1971 coupe: 5 cm of bump left it on its stops over a lot bump
+# Group 3 (12-26): the cars whose tyre brushed its arch somewhere in its travel (the Rampart 400 at 22 degrees of lock).
+STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3lareinass", "t3ramp67", "t3kurier", "t3hopper",
+                                                "t3coyle34", "t3halaft")})
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 

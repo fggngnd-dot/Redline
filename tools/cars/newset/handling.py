@@ -512,6 +512,48 @@ CARS = {
         "street", "rear", 745, 0.45, 0.02, 1.6, 1.7, 0.4, 13000, 0.45, 1.0, 1.0, 2200, 142, 850, 7000, -3.01, 4.56, 6600, 3200, 0.28, 0.38, 1.6, "3.30 1.99 1.35 1.00 0.79", extra_droop=0.05)),
     "Harlan Cayuse Wagon": ("1984 two-door compact 4x4 (follows the XJ Cherokee): 2.8 V6, five-speed, part-time four-wheel drive", 0.05, 30, R(
         "mud", "all", 1387, 0.62, 0.08, 1.4, 1.5, 0.4, 12000, 0.45, 0.88, 0.88, 2500, 197, 700, 5200, -3.74, 3.73, 4800, 1800, 0.35, 0.46, 2.4, "3.93 2.33 1.45 1.00 0.85", extra_droop=-0.04)),
+    # vvslov's true-to-life cars, group 3 (12-26, catalogue 300-319): weights and engines from the handoff's research
+    # sheets; gearboxes are the followed cars' published ratios; bump and lock from check.py --fit.
+    "Ashcombe Croft 90": ("1995 short-wheelbase 4x4 (follows the Defender 90 300Tdi): 2.5 turbo-diesel four, five-speed, permanent four-wheel drive", 0.05, 30, R(
+        "mud", "all", 1746, 0.68, 0.1, 1.3, 1.4, 0.38, 9000, 0.45, 0.86, 0.86, 2400, 265, 750, 4200, -3.54, 4.32, 3800, 1600, 0.45, 0.55, 3.2, "3.69 2.08 1.38 1.00 0.77", extra_droop=0.02)),
+    "Hoshida Tableland": ("1993 big 4x4 wagon (follows the Land Cruiser 80): 4.5 straight six, four-speed automatic, permanent four-wheel drive", 0.05, 30, R(
+        "mud", "all", 2260, 0.68, 0.12, 1.3, 1.4, 0.4, 13000, 0.45, 0.88, 0.88, 3000, 373, 700, 5000, -2.7, 4.1, 4600, 1800, 0.3, 0.45, 3.1, "2.95 1.53 1.00 0.71", extra_droop=0.02)),
+    "Sorano Treble": ("2004 roadster (follows the S2000 AP2): 2.2 high-revving twin-cam four, six-speed", 0.05, 30, R(
+        "performance", "rear", 1250, 0.45, 0.04, 2.0, 2.2, 0.48, 26000, 0.55, 1.05, 1.06, 3200, 221, 850, 8200, -2.8, 4.1, 8000, 4500, 0.24, 0.33, 1.75, "3.13 2.05 1.48 1.16 0.97 0.81", extra_droop=-0.04, diff_lock=1.1)),
+    "Kazehara Ronin GTR-6 mk2": ("2009 four-wheel-drive coupe (follows the R35 GT-R): 3.8 twin-turbo V6, six-speed twin-clutch at the back", 0.045, 30, R(
+        "performance", "all", 1740, 0.48, 0.1, 2.0, 2.1, 0.5, 34000, 0.55, 1.1, 1.12, 4400, 588, 800, 7000, -3.38, 3.7, 6800, 3500, 0.1, 0.27, 2.05, "4.06 2.30 1.59 1.25 1.00 0.80", extra_droop=-0.04, diff_lock=1.1, launch_rpm=4000)),
+    "Corliss Halyard Aft": ("2020 mid-engine sports car (follows the C8 Corvette): 6.2 V8 behind the seats, eight-speed twin-clutch", 0.045, 30, R(
+        "performance", "rear", 1735, 0.43, -0.12, 2.0, 2.2, 0.5, 32000, 0.58, 1.08, 1.12, 4200, 637, 700, 6500, -2.9, 5.56, 6300, 3200, 0.1, 0.32, 2.0, "2.91 1.76 1.22 0.88 0.65 0.51 0.40 0.33", extra_droop=-0.03, diff_lock=1.1, launch_rpm=3500)),
+    "Kazehara Itachi": ("2021 rally hatch (follows the GR Yaris): 1.6 turbo three, six-speed, four-wheel drive", 0.05, 30, R(
+        "performance", "all", 1280, 0.5, 0.2, 2.0, 2.1, 0.48, 26000, 0.5, 1.06, 1.06, 3400, 360, 850, 7000, -3.3, 3.83, 6800, 3500, 0.24, 0.32, 2.1, "3.54 2.24 1.55 1.16 0.86 0.69", extra_droop=-0.04, diff_lock=1.1)),
+    "Corliss La Reina SS": ("1996 big rear-drive V8 saloon (follows the Impala SS): 5.7 V8, four-speed automatic", 0.05, 30, R(
+        "street", "rear", 1915, 0.54, 0.1, 1.5, 1.6, 0.42, 18000, 0.5, 0.97, 0.98, 3000, 447, 650, 5500, -2.3, 3.08, 5000, 2000, 0.3, 0.33, 2.35, "3.06 1.63 1.00 0.70", extra_droop=-0.03)),
+    "Hoshida Sprig": ("2016 hybrid hatch (follows the fourth Prius): 1.8 four and an electric motor, power-split automatic", 0.05, 30, R(
+        "street", "front", 1375, 0.52, 0.25, 1.5, 1.65, 0.4, 16000, 0.55, 0.97, 0.97, 2300, 200, 700, 5200, -3.0, 3.27, 4800, 2000, 0.0, 0.24, 2.2, "1.8 1.3 1.0 0.8 0.6", extra_droop=-0.03)),
+    "Harlan Cottonmouth": ("2003 V10 roadster (follows the Viper SRT-10): 8.3 V10, six-speed, side pipes", 0.05, 30, R(
+        "performance", "rear", 1526, 0.43, 0.08, 2.0, 2.2, 0.48, 30000, 0.58, 1.06, 1.1, 4000, 712, 750, 6000, -2.9, 3.07, 5800, 2800, 0.3, 0.42, 1.9, "2.66 1.78 1.30 1.00 0.74 0.50", extra_droop=-0.04, diff_lock=1.1)),
+    "Harlan Cottonmouth II": ("2013 V10 coupe (follows the Viper GTS): 8.4 V10, six-speed", 0.05, 30, R(
+        "performance", "rear", 1558, 0.43, 0.08, 2.1, 2.3, 0.5, 32000, 0.58, 1.09, 1.12, 4300, 813, 750, 6200, -2.9, 3.55, 6000, 3000, 0.28, 0.37, 1.9, "2.26 1.58 1.19 1.00 0.77 0.63", extra_droop=-0.04, diff_lock=1.1)),
+    "Hartwin Kurier": ("1977 V8 grand tourer (follows the 928): 4.5 V8 in front, five-speed at the back, 2+2", 0.05, 30, R(
+        "street", "rear", 1450, 0.48, 0.0, 1.7, 1.85, 0.44, 22000, 0.5, 1.0, 1.02, 3200, 348, 750, 6000, -3.17, 2.75, 5600, 2400, 0.35, 0.39, 1.9, "3.60 2.43 1.67 1.23 1.00", extra_droop=-0.04)),
+    "Harlan Hexen Four": ("2006 V8 family saloon (follows the Charger SRT8): 6.1 V8, five-speed automatic", 0.05, 30, R(
+        "performance", "rear", 1891, 0.54, 0.12, 1.75, 1.9, 0.44, 26000, 0.55, 1.0, 0.98, 3400, 569, 650, 6200, -3.16, 3.06, 5800, 2600, 0.25, 0.35, 2.35, "3.59 2.19 1.41 1.00 0.83", extra_droop=-0.02)),
+    "Corliss Regatta": ("1971 boat-tail personal coupe (follows the Riviera): 7.5 V8, three-speed automatic", 0.07, 30, R(
+        "street", "rear", 2012, 0.55, 0.1, 1.2, 1.3, 0.34, 12000, 0.45, 0.9, 0.9, 2600, 691, 600, 4600, -2.08, 2.93, 4200, 1800, 0.4, 0.45, 2.3, "2.48 1.48 1.00", extra_droop=0.05)),
+    "Minato Zephyr VT": ("1990 two-seat sport hatch (follows the CR-X 1.6i-VT): 1.6 variable-valve twin-cam four, five-speed", 0.05, 30, R(
+        "street", "front", 1010, 0.47, 0.25, 1.8, 2.0, 0.44, 17000, 0.6, 1.0, 0.98, 2500, 143, 850, 8000, -3.0, 4.27, 7700, 4000, 0.26, 0.3, 1.75, "3.23 1.90 1.25 0.97 0.81", extra_droop=-0.04)),
+    "Corliss Rampart 400": ("1967 mid-size muscle coupe (follows the GTO 400): 6.6 V8, four-speed", 0.05, 30, R(
+        "street", "rear", 1633, 0.53, 0.12, 1.4, 1.5, 0.38, 14000, 0.45, 0.92, 0.92, 2400, 598, 700, 5400, -2.27, 3.55, 5000, 2200, 0.4, 0.45, 2.1, "2.20 1.64 1.28 1.00", extra_droop=0.04)),
+    "Pembrey Wren GTi": ("1998 small hot hatch (follows the 106 GTi): 1.6 sixteen-valve four, five-speed", 0.05, 30, R(
+        "street", "front", 950, 0.48, 0.25, 1.8, 2.0, 0.44, 16000, 0.6, 1.0, 0.98, 2300, 145, 850, 7000, -3.33, 4.29, 6700, 3500, 0.28, 0.34, 1.8, "3.42 1.81 1.28 0.98 0.77", extra_droop=-0.04)),
+    "Kazehara Raijin V10": ("2011 front-engine supercar (follows the LFA): 4.8 V10 behind the front axle, six-speed paddle gearbox at the back", 0.05, 30, R(
+        "performance", "rear", 1480, 0.42, 0.02, 2.2, 2.4, 0.5, 34000, 0.55, 1.1, 1.13, 4400, 480, 1000, 9000, -3.0, 4.1, 8800, 4800, 0.15, 0.31, 1.95, "3.23 2.19 1.71 1.39 1.16 0.93", extra_droop=-0.04, diff_lock=1.1, launch_rpm=4500)),
+    "Kazehara Tanuki Hopper": ("1978 small 4x4 pickup (follows the BRAT): 1.6 flat four, four-speed, lever-engaged four-wheel drive", 0.05, 30, R(
+        "street", "all", 1000, 0.58, 0.15, 1.4, 1.5, 0.36, 8000, 0.45, 0.88, 0.88, 1900, 110, 800, 5600, -3.67, 3.7, 5200, 2000, 0.4, 0.45, 2.1, "3.64 2.06 1.37 0.97", extra_droop=0.03)),
+    "Redfield Dustwolf Pup": ("1983 compact pickup (follows the first Ranger short bed): 2.8 V6, five-speed", 0.05, 30, R(
+        "street", "rear", 1200, 0.6, 0.15, 1.4, 1.5, 0.38, 10000, 0.4, 0.9, 0.88, 2200, 203, 750, 5000, -3.96, 3.45, 4600, 1800, 0.38, 0.45, 2.5, "3.96 2.08 1.39 1.00 0.84", extra_droop=0.03)),
+    "Redfield Coyle 34 Sedan": ("1934 four-door V8 saloon (follows the Model 40 Fordor DeLuxe): 3.6 flathead V8, three-speed, transverse-leaf axles, drum brakes", 0.05, 33, R(
+        "street", "rear", 1216, 0.6, 0.1, 1.2, 1.3, 0.3, 5000, 0.4, 0.82, 0.84, 1500, 203, 600, 3800, -3.62, 4.11, 3500, 1500, 0.5, 0.6, 2.3, "2.82 1.60 1.00", extra_droop=0.05, crumple_strength=0.65)),
 }
 
 

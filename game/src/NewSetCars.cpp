@@ -962,6 +962,37 @@ void addTrueToLifeCars2(std::vector<CarDesign>& list)
     addBlock(list, entries, 280);
 }
 
+void addTrueToLifeCars3(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's true-to-life cars, group 3 (made-up makes and names, each following one real car closely), catalogue
+    // numbers 300-319. The plain "Rampart" of the handoff is the Rampart 400 here (the military Rampart truck has the
+    // name). No flat-four sound: the Tanuki Hopper takes the flat six's with its own four cylinders.
+    static const HandedOver entries[] = {
+        {"Ashcombe", "Croft 90", "ashcombe-croft-90", 1995, BodyStyle::SUV, EngineSound::Diesel, 4, DriveLayout::AllWheel, true, true, false, VehicleClass::OffRoad},
+        {"Hoshida", "Tableland", "hoshida-tableland", 1993, BodyStyle::SUV, EngineSound::Inline6, 6, DriveLayout::AllWheel, false, true, false, VehicleClass::OffRoad},
+        {"Sorano", "Treble", "sorano-treble", 2004, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Kazehara", "Ronin GTR-6 mk2", "kazehara-ronin-gtr-6-mk2", 2009, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "Halyard Aft", "corliss-halyard-aft", 2020, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Kazehara", "Itachi", "kazehara-itachi", 2021, BodyStyle::Hatchback, EngineSound::Inline4, 3, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "La Reina SS", "corliss-la-reina-ss", 1996, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Muscle},
+        {"Hoshida", "Sprig", "hoshida-sprig", 2016, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Compact},
+        {"Harlan", "Cottonmouth", "harlan-cottonmouth", 2003, BodyStyle::Coupe, EngineSound::V10, 10, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Harlan", "Cottonmouth II", "harlan-cottonmouth-ii", 2013, BodyStyle::Coupe, EngineSound::V10, 10, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Hartwin", "Kurier", "hartwin-kurier", 1977, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Harlan", "Hexen Four", "harlan-hexen-four", 2006, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Muscle},
+        {"Corliss", "Regatta", "corliss-regatta", 1971, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Minato", "Zephyr VT", "minato-zephyr-vt", 1990, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, false, false, VehicleClass::Sports},
+        {"Corliss", "Rampart 400", "corliss-rampart-400", 1967, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Pembrey", "Wren GTi", "pembrey-wren-gti", 1998, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Compact},
+        {"Kazehara", "Raijin V10", "kazehara-raijin-v10", 2011, BodyStyle::Coupe, EngineSound::V10, 10, DriveLayout::RearWheel, true, false, true, VehicleClass::Supercar},
+        {"Kazehara", "Tanuki Hopper", "kazehara-tanuki-hopper", 1978, BodyStyle::Pickup, EngineSound::Flat6, 4, DriveLayout::AllWheel, true, false, false, VehicleClass::Pickup},
+        {"Redfield", "Dustwolf Pup", "redfield-dustwolf-pup", 1983, BodyStyle::Pickup, EngineSound::V6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Pickup},
+        {"Redfield", "Coyle 34 Sedan", "redfield-coyle-34-sedan", 1934, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Classic},
+    };
+    addBlock(list, entries, 300);
+}
+
 void addLuxuryCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;

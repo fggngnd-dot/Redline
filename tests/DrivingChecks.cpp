@@ -289,6 +289,10 @@ int main()
         // (The time travel town's period cars give their day as the years they were sold in.)
         const int dayOf = d.year > 0 ? d.year : d.madeFrom;
         const bool vintage = dayOf > 0 && dayOf < 1975 && !(d.exotic && dayOf > 1960);
+        // A working 4x4 or small pickup of before 2000 on a small engine (the Croft 90 follows a 111 hp Defender
+        // 90 Tdi: 0-100 in about 16 s and 135 km/h flat out; the Tanuki Hopper a 67 hp BRAT): judged by its day too.
+        const bool slowUtility = dayOf > 0 && dayOf < 2000 && s.engineTorque < 300.0f &&
+                                 (d.vehicleClass == sandbox::VehicleClass::OffRoad || d.vehicleClass == sandbox::VehicleClass::Pickup);
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;
@@ -356,7 +360,7 @@ int main()
                 // never reaches 100: held to its own class, 0-80 within 50 s and a top of 75-130.
                 check(zeroTo80 > 8.0f && zeroTo80 < 50.0f, name + ": 0-80 km/h in a believable time (a two-cylinder city car)", zeroTo80);
                 check(top > 75.0f && top < 130.0f, name + ": believable top speed (a two-cylinder city car)", top);
-            } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
+            } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV) || slowUtility) {
                 check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);
             } else {
