@@ -717,6 +717,12 @@ struct Options {
     int walkStop = -1;
     long ragdollAt = -1;
     long blastAt = -1;
+    // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +90 frames (hand over / take back), out of the seat
+    // at +180 and Y again at +240. (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    long takeoverAt = -1;
+    bool takeoverPilot = false;
+    std::string takeoverModel = "kestren-solstice";
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
@@ -1199,6 +1205,11 @@ Options parseOptions(int argc, char** argv)
             o.walkStop = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--takeover-at") && i + 2 < argc) {
+            o.takeoverAt = std::strtol(argv[++i], nullptr, 10);
+            o.takeoverPilot = !std::strcmp(argv[++i], "pilot");
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
@@ -8172,6 +8183,37 @@ int run(int argc, char** argv, bool timeTravel)
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
                       window.wasKeyPressed(redline::Key::Y);
+        if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
+            const long t = frame - opt.takeoverAt;
+            if (t == 0) {
+                const auto& cat = sandbox::aircraft::aircraftCatalogue();
+                for (size_t i = 0; i < cat.size(); ++i)
+                    if (cat[i].slug == opt.takeoverModel && sandbox::aircraft::aircraftAvailable(int(i))) {
+                        sandbox::aircraft::Aircraft* a = sim.aircraft().spawnFlying(
+                            int(i), sim.player().feet() + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                        if (!a)
+                            break;
+                        a->state.throttleLever = 0.6f;
+                        a->state.n1.fill(0.6f);
+                        streamer.preload(a->position, 600.0f);
+                        if (opt.takeoverPilot) {
+                            sim.askPilot(*a);
+                            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                        } else {
+                            sim.putPlayerInCockpit(*a);
+                        }
+                        flying = false;
+                        redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
+                        break;
+                    }
+            } else if (t == 90 || t == 240) {
+                in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
+            } else if (t == 180 && sim.seatAircraft()) {
+                in.enterExit = true; // F: up out of the seat
+                redline::log::info("Take-over: out of the seat");
+            }
+        }
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())

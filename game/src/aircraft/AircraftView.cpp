@@ -256,6 +256,14 @@ struct AircraftView::Slot {
     std::string slug;
     std::future<Pack> light, near;
     bool lightReady = false, nearReady = false;
+    // Asked for and not on the card yet (read, or going up a few a frame): not asked for again meanwhile. (Asked
+    // again while the first copy went up, the second replaced its meshes while the draws still held them: the
+    // 12-26 crash on taking over the Solstice.)
+    bool lightAsked = false, nearAsked = false;
+    // Meshes put out of use (replaced, or the full model forgotten): freed at the next update, after the frame that
+    // may still draw them is on the screen.
+    std::vector<std::unique_ptr<redline::Mesh>> retired;
+    int retireWait = 0;
     // Read and waiting to go onto the card, a few a frame (`pendingNear`: those are the full model's).
     Pack pending;
     size_t pendingAt = 0;
@@ -281,8 +289,12 @@ struct AircraftView::Slot {
         const auto start = std::chrono::steady_clock::now();
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
-            if (!e.second.indices.empty() && e.first != "collide@0")
-                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+            if (!e.second.indices.empty() && e.first != "collide@0") {
+                std::unique_ptr<redline::Mesh>& at = meshes[e.first];
+                if (at)
+                    retired.push_back(std::move(at));
+                at = std::make_unique<redline::Mesh>(e.second);
+            }
             e.second = {};
             if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
                 break;
@@ -336,12 +348,16 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
         s->slug = cat[size_t(model)].slug;
     }
     s->lastUsed = m_clock;
-    if (!s->lightReady && !s->light.valid())
+    if (!s->lightReady && !s->lightAsked) {
+        s->lightAsked = true;
         s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
+    }
     if (wantNear) {
         s->nearUsed = m_clock;
-        if (!s->nearReady && !s->near.valid())
+        if (!s->nearReady && !s->nearAsked) {
+            s->nearAsked = true;
             s->near = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, true); });
+        }
     }
     return s.get();
 }
@@ -354,6 +370,9 @@ void AircraftView::update(float seconds, double budget)
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         Slot& s = *it->second;
         using namespace std::chrono_literals;
+        // (Once the draws have moved on to the new meshes and a frame drawing the old ones has been rendered.)
+        if (!s.retired.empty() && s.pending.empty() && s.retireWait-- <= 0)
+            s.retired.clear();
         bool changed = false;
         // One pack at a time onto the card: the light one first (the aircraft shows), then the full one.
         if (s.pending.empty()) {
@@ -369,18 +388,27 @@ void AircraftView::update(float seconds, double budget)
             const bool near = s.pendingNear;
             if (s.upload(budget)) {
                 (near ? s.nearReady : s.lightReady) = true;
+                (near ? s.nearAsked : s.lightAsked) = false;
                 changed = true;
             }
         }
         if (s.nearReady && m_clock - s.nearUsed > kForget) {
-            for (auto m = s.meshes.begin(); m != s.meshes.end();)
-                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            for (auto m = s.meshes.begin(); m != s.meshes.end();) {
+                if (m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0) {
+                    s.retired.push_back(std::move(m->second));
+                    m = s.meshes.erase(m);
+                } else {
+                    ++m;
+                }
+            }
             s.nearReady = false;
             changed = true;
         }
-        if (changed)
+        if (changed) {
             if (const AirPackInfo* info = airPackInfo(s.slug))
                 s.index(*info);
+            s.retireWait = 1;
+        }
         if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
             it = m_slots.erase(it);
         else

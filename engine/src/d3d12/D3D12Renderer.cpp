@@ -4370,7 +4370,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const uint64_t copied = copyCompleted();
         uint64_t need = 0;
         auto note = [&](const Mesh* mesh) {
-            if (mesh && mesh->gpu()) {
+            // (A freed one is dropped from the draws in gatherDraws: never read it here either.)
+            if (mesh && meshAlive(mesh) && mesh->gpu()) {
                 const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
                 if (v > copied)
                     need = std::max(need, v);
