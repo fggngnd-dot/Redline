@@ -435,6 +435,15 @@ bool DamageView::cutReady(int model, int variant)
     return split.built[variant];
 }
 
+void DamageView::finishCuts()
+{
+    for (auto& [key, job] : m_cuts)
+        if (job.result.valid()) {
+            job.result.wait();
+            cutReady(int(key / 3), int(key % 3));
+        }
+}
+
 void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
                            const std::vector<Dent>& dents, int part, Bent& out, bool* shatteredOut, const Changes* changes)
 {

@@ -948,6 +948,12 @@ int main()
                 ++tried;
                 std::vector<redline::MeshInstance> out;
                 const glm::vec3 at = car->current.position;
+                // (A handed-over car's pieces are cut in the background at its first hit: wait for them here.)
+                if (!view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out)) {
+                    view.endFrame();
+                    view.finishCuts();
+                }
+                out.clear();
                 view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out);
                 view.endFrame();
                 size_t drawn = 0;
@@ -1079,9 +1085,16 @@ int main()
                     site.step(pile.front());
                     if (i % 4 == 0) {
                         std::vector<redline::MeshInstance> out;
-                        for (Car* c : pile)
-                            view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, middle + glm::vec3(0, 6, 30), 1.0f, out);
-                        view.endFrame();
+                        // (A handed-over truck's pieces are cut in the background at its first hit, and the game
+                        // draws it as it was meanwhile: the first time, wait for them and draw again.)
+                        for (int pass = 0; pass < 2 && (pass == 0 || out.empty()); ++pass) {
+                            for (Car* c : pile)
+                                view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true,
+                                              middle + glm::vec3(0, 6, 30), 1.0f, out);
+                            view.endFrame();
+                            if (out.empty())
+                                view.finishCuts();
+                        }
                         drewAll = drewAll && !out.empty();
                     }
                     worstMs = std::max(worstMs, float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
