@@ -93,7 +93,8 @@ int main(int argc, char** argv)
                 const CarDesign& d = cars[size_t(s.model)];
                 std::snprintf(buf, sizeof buf, ", \"kind\": \"car\", \"length\": %.2f, \"width\": %.2f, \"height\": %.2f, \"mass\": %.0f, \"cylinders\": %d, \"year\": %d",
                               d.length, d.width, d.roofHeight, d.physics.mass, d.cylinders, d.year ? d.year : d.madeFrom);
-                o += ", \"make\": " + quoted(d.make) + ", \"model\": " + quoted(d.model) + buf;
+                // slug: the model's id, matched to the vehicle repository's packs by the wiki builder (never shown).
+                o += ", \"make\": " + quoted(d.make) + ", \"model\": " + quoted(d.model) + ", \"slug\": " + quoted(d.slug) + buf;
                 std::string flags;
                 auto flag = [&](bool on, const char* what) {
                     if (on)
@@ -120,11 +121,14 @@ int main(int argc, char** argv)
         std::fprintf(f, "\n ]}");
     }
     // The secret ones (the time car): never shown, named only so the wiki doesn't call them "coming next".
-    std::string hidden;
+    std::string hidden, hiddenSlugs;
     for (const CarDesign& d : cars)
-        if (d.hidden)
+        if (d.hidden) {
             hidden += std::string(hidden.empty() ? "" : ", ") + quoted(d.make + " " + d.model);
-    std::fprintf(f, "\n], \"hidden\": [%s], \"total\": %zu}\n", hidden.c_str(), total);
+            hiddenSlugs += std::string(hiddenSlugs.empty() ? "" : ", ") + quoted(d.slug);
+        }
+    std::fprintf(f, "\n], \"hidden\": [%s], \"hidden_slugs\": [%s], \"total\": %zu}\n", hidden.c_str(), hiddenSlugs.c_str(),
+                 total);
     if (f != stdout)
         std::fclose(f);
     std::fprintf(stderr, "%zu vehicles in %zu rows\n", total, lay.rows.size());

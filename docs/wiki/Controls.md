@@ -27,6 +27,7 @@ matches the game.
 | **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
 | **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
+| **W/S, A/D, Q/E, Shift/Ctrl, G, X/Z, P, B, R, Space** | At an aircraft's controls | Pitch, roll, rudder, thrust, gear, flaps, parking brake, speed brake, reverse, brakes. See [[Vehicles]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)

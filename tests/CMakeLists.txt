@@ -199,6 +199,11 @@ target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 add_executable(RedlineBikeChecks BikeChecks.cpp)
 target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
 
+# Aircraft (fleet A1): the Solstice airliner parks, taxis, takes off inside
+# a 3.25 km runway, holds cruise hands off, rolls, yaws and stalls like a 747.
+add_executable(RedlineAircraftChecks AircraftChecks.cpp)
+target_link_libraries(RedlineAircraftChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)

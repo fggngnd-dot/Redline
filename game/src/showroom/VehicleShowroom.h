@@ -71,12 +71,23 @@ public:
     ~VehicleShowroom();
 
     bool isOpen() const { return m_open; }
-    // Builds the hall where the world has open water, its walls and floor, and every vehicle in its place.
-    // Returns how many vehicles stand in it (boats included).
+    // Builds the hall where the world has open water, its walls and floor, and the boats on their cradles.
+    // Returns how many vehicles have a place in it (boats included). The cars and bikes come with update():
+    // only the ones whose places are near the player stand there for real, and they arrive a couple a frame,
+    // their packs read ahead on a worker (all 180 at once hitched 9.4 s and filled an 8 GB card, 12-25).
     int open(Simulation& sim);
+    // Once a frame while open: brings in the vehicles whose places are within kNear of `focus` (the player),
+    // at most kPerFrame of them, and takes away the ones further than kFar (never the player's own).
+    void update(Simulation& sim, const glm::vec3& focus);
+    // Everything within `radius` of `focus` in its place now, packs read on this thread (a still, the checks).
+    void fill(Simulation& sim, const glm::vec3& focus, float radius);
+    static constexpr float kNear = 75.0f, kFar = 100.0f; // m, from the player to a place
+    static constexpr int kPerFrame = 2;
+    int standing() const; // how many real cars and bikes stand in it now
     // Takes the vehicles and the hall away (not the one the player is in: that one stays theirs).
     void close(Simulation& sim);
-    // Every vehicle back in its place, as new (any that was driven off, crashed or blown up).
+    // Every vehicle back in its place, as new (any that was driven off, crashed or blown up): they come back with
+    // update() (or fill()). Returns how many places there are.
     int reset(Simulation& sim);
 
     bool contains(const glm::vec3& p) const; // inside the hall (world)
@@ -100,8 +111,10 @@ public:
               std::vector<redline::IndoorVolume>& rooms) const;
 
 private:
-    void spawnAll(Simulation& sim);
+    bool spawnSlot(Simulation& sim, size_t slot);
+    void removeSlot(Simulation& sim, size_t slot);
     void removeAll(Simulation& sim);
+    float slotDistance(size_t slot, const glm::vec3& focus) const;
 
     bool m_open = false;
     glm::vec3 m_origin{0.0f}; // the hall's corner (world): floor level
@@ -109,8 +122,7 @@ private:
     redline::MeshData m_hallData;                 // built on open (no renderer needed: the checks open it too)
     mutable std::unique_ptr<redline::Mesh> m_hall; // uploaded the first time it's drawn
     std::vector<JPH::BodyID> m_bodies;
-    std::vector<uint32_t> m_cars;  // car ids
-    std::vector<uint32_t> m_bikes; // bike ids
+    std::vector<uint32_t> m_ids;   // per slot: the car or bike standing there now (0: none)
     int m_boats = 0;               // boats on their cradles (drawn by the game from layout().slots)
     std::vector<glm::vec3> m_lamps; // ceiling lamps (world)
 };
