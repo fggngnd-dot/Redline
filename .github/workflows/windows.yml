@@ -150,6 +150,7 @@ jobs:
             @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
             @{ name = "winter-snowfall-city"; part = 2; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu"; part = 2;      args = "--textures 512 --menu dev" },
+            @{ name = "dlss-smoke-emulated"; part = 2; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1 --dlss quality"; dlss = $true }, # the gas station fire through the DLSS path: smoke and flames drawn into their own layer and laid over the (stretched) picture, lined up with the scene
             @{ name = "dlss-path-emulated"; part = 1; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
             @{ name = "noon-sm5-fxc"; part = 2;  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; part = 2; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO

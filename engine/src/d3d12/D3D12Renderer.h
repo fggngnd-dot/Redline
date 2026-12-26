@@ -331,6 +331,8 @@ private:
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_foliageDepthPso; // foliage pre-pass: depth only, cut out like LitPS
     ComPtr<ID3D12PipelineState> m_litEqualPso;     // foliage after its pre-pass: lit where its depth is the front
+    ComPtr<ID3D12PipelineState> m_particlePso;     // DLSS: smoke, flames, rain and snow into m_particles (glass's, own alpha)
+    ComPtr<ID3D12PipelineState> m_particleOverPso; // DLSS: m_particles laid over DLSS's picture
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
     ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
     ComPtr<ID3D12PipelineState> m_shadowOpaquePso; // solid casters: depth only, no pixel shader
@@ -388,6 +390,7 @@ private:
     // m_composite (and every pass after it: depth of field, motion blur,
     // bloom, exposure, tone mapping runs at the window's size).
     Texture m_dlssColor;    // render size, HDR: the composite before DLSS
+    Texture m_particles;    // render size, DLSS only: smoke, flames, rain and snow, premultiplied; alpha = how much they cover
     Texture m_dlssMotion;   // render size: motion vectors for every pixel, sky included (last frame minus now, UV)
     bool m_postAtDisplay = false; // the targets above are made for DLSS (m_composite at the window's size, UAV)
     bool m_dlssFailed = false;    // DLSS failed this session: back to TAA

@@ -66,7 +66,10 @@ public:
 // The real world's layers worth copying: everything solid except ragdolls.
 class CopyLayers final : public JPH::ObjectLayerFilter {
 public:
-    bool ShouldCollide(JPH::ObjectLayer l) const override { return l != redline::physics::Layers::Ragdoll; }
+    bool ShouldCollide(JPH::ObjectLayer l) const override
+    {
+        return l != redline::physics::Layers::Ragdoll && l != redline::physics::Layers::PeopleOnly;
+    }
 };
 
 float friction(Family f)

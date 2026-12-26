@@ -4180,6 +4180,15 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
     return float4(-motionAt(i.uv, depth), 0.0, 1.0);
 }
 
+// DLSS: the particle layer (smoke, flames, rain, snow: premultiplied colour,
+// alpha = how much they cover) laid over DLSS's picture, stretched from the
+// render size. Blended ONE / INV_SRC_ALPHA. t0 = the layer; gDrawParams.xy =
+// this frame's jitter in UV units (the picture moved that far: read it back).
+float4 ParticleOverPS(FullscreenOut i) : SV_Target
+{
+    return tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+}
+
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
 // is emulated (REDLINE_DLSS_EMULATE, CI) or has just failed.
 float4 StretchPS(FullscreenOut i) : SV_Target

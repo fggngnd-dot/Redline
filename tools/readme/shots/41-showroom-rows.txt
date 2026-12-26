@@ -1,0 +1,27 @@
+# The vehicle showroom, one shot per row (class), for the wiki's vehicle catalogue (tools/wiki/build_wiki.py
+# shows showroom-<row> above that class). Hidden: kept out of the README gallery. A row the game doesn't
+# have yet just draws the hall. Add a line when a new class row appears.
+showroom-compacts | The compacts row in the vehicle showroom | --vehicle-showroom compacts --hour 12.5 | at=30,hidden
+showroom-sedans-wagons | The sedans & wagons row in the vehicle showroom | --vehicle-showroom sedans-wagons --hour 12.5 | at=30,hidden
+showroom-sports-cars | The sports cars row in the vehicle showroom | --vehicle-showroom sports-cars --hour 12.5 | at=30,hidden
+showroom-muscle | The muscle row in the vehicle showroom | --vehicle-showroom muscle --hour 12.5 | at=30,hidden
+showroom-supercars | The supercars row in the vehicle showroom | --vehicle-showroom supercars --hour 12.5 | at=30,hidden
+showroom-classics | The classics row in the vehicle showroom | --vehicle-showroom classics --hour 12.5 | at=30,hidden
+showroom-luxury | The luxury row in the vehicle showroom | --vehicle-showroom luxury --hour 12.5 | at=30,hidden
+showroom-suvs-off-road | The suvs & off-road row in the vehicle showroom | --vehicle-showroom suvs-off-road --hour 12.5 | at=30,hidden
+showroom-pickups | The pickups row in the vehicle showroom | --vehicle-showroom pickups --hour 12.5 | at=30,hidden
+showroom-vans | The vans row in the vehicle showroom | --vehicle-showroom vans --hour 12.5 | at=30,hidden
+showroom-emergency | The emergency row in the vehicle showroom | --vehicle-showroom emergency --hour 12.5 | at=30,hidden
+showroom-taxis-buses | The taxis & buses row in the vehicle showroom | --vehicle-showroom taxis-buses --hour 12.5 | at=30,hidden
+showroom-city-service | The city & service row in the vehicle showroom | --vehicle-showroom city-service --hour 12.5 | at=30,hidden
+showroom-construction-work | The construction & work row in the vehicle showroom | --vehicle-showroom construction-work --hour 12.5 | at=30,hidden
+showroom-military | The military row in the vehicle showroom | --vehicle-showroom military --hour 12.5 | at=30,hidden
+showroom-semi-trucks | The semi trucks row in the vehicle showroom | --vehicle-showroom semi-trucks --hour 12.5 | at=30,hidden
+showroom-trailers | The trailers row in the vehicle showroom | --vehicle-showroom trailers --hour 12.5 | at=30,hidden
+showroom-the-collection | The the collection row in the vehicle showroom | --vehicle-showroom the-collection --hour 12.5 | at=30,hidden
+showroom-motorcycles | The motorcycles row in the vehicle showroom | --vehicle-showroom motorcycles --hour 12.5 | at=30,hidden
+showroom-quads-side-by-sides | The quads & side-by-sides row in the vehicle showroom | --vehicle-showroom quads-side-by-sides --hour 12.5 | at=30,hidden
+showroom-special | The special row in the vehicle showroom | --vehicle-showroom special --hour 12.5 | at=30,hidden
+showroom-bicycles-scooters | The bicycles & scooters row in the vehicle showroom | --vehicle-showroom bicycles-scooters --hour 12.5 | at=30,hidden
+showroom-motorbikes | The motorbikes row in the vehicle showroom | --vehicle-showroom motorbikes --hour 12.5 | at=30,hidden
+showroom-boats | The boats row in the vehicle showroom | --vehicle-showroom boats --hour 12.5 | at=30,hidden

@@ -89,7 +89,9 @@
 #include "bikes/BikeAudio.h"
 #include "bikes/BikeMeshes.h"
 #include "bikes/BikePackView.h"
+#include "aircraft/AircraftView.h"
 #include "water/BoatAudio.h"
+#include "aircraft/AircraftAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
 #include "camera/ActionBeats.h"
@@ -823,6 +825,17 @@ struct Options {
     float seaWind = -1.0f;             // --sea WIND [FROM]
     bool boat = false;                 // --boat
     std::string boatModel;             // --boat MODEL
+    std::string aircraft;              // --aircraft MODEL: an aircraft parked at --aircraft-at (or ahead of the player)
+    glm::vec3 aircraftAt{0.0f};        // --aircraft-at X Z YAW (degrees, 0 = nose to +Z)
+    bool aircraftAtSet = false;
+    std::string aircraftSeat;          // --aircraft-seat NAME: sat in it (seat_captain: flying it)
+    glm::vec3 aircraftStand{0.0f};     // --aircraft-stand X Y Z: standing in its cabin there (aircraft frame)
+    bool aircraftStandSet = false;
+    glm::vec2 aircraftFly{0.0f};       // --aircraft-fly ALT SPEED: in the air instead, at the controls
+    float aircraftCam[5] = {0, 0, 0, 0, 0}; // --aircraft-cam X Y Z YAW PITCH: a camera riding with the aircraft
+    bool aircraftCamSet = false;           //   (its frame, metres; yaw from the nose, + right; degrees)
+    float flightThrottle = -1.0f;      // --flight-throttle F: the thrust levers set there at the start
+    int flightFlaps = -1;              // --flight-flaps N: flap detent at the start
     bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
     std::string bikeModel;
     bool bikeDocks = true;             // --no-bike-docks
@@ -1707,6 +1720,31 @@ Options parseOptions(int argc, char** argv)
             o.boatHoles = std::max(std::atoi(argv[++i]), 0);
         } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
             o.boatTraffic = false;
+        } else if (!std::strcmp(argv[i], "--aircraft") && i + 1 < argc) {
+            o.aircraft = argv[++i];
+        } else if (!std::strcmp(argv[i], "--aircraft-at") && i + 3 < argc) {
+            o.aircraftAt.x = std::strtof(argv[++i], nullptr);
+            o.aircraftAt.y = std::strtof(argv[++i], nullptr);
+            o.aircraftAt.z = std::strtof(argv[++i], nullptr);
+            o.aircraftAtSet = true;
+        } else if (!std::strcmp(argv[i], "--aircraft-seat") && i + 1 < argc) {
+            o.aircraftSeat = argv[++i];
+        } else if (!std::strcmp(argv[i], "--aircraft-stand") && i + 3 < argc) {
+            o.aircraftStand.x = std::strtof(argv[++i], nullptr);
+            o.aircraftStand.y = std::strtof(argv[++i], nullptr);
+            o.aircraftStand.z = std::strtof(argv[++i], nullptr);
+            o.aircraftStandSet = true;
+        } else if (!std::strcmp(argv[i], "--aircraft-fly") && i + 2 < argc) {
+            o.aircraftFly.x = std::strtof(argv[++i], nullptr);
+            o.aircraftFly.y = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--aircraft-cam") && i + 5 < argc) {
+            for (float& v : o.aircraftCam)
+                v = std::strtof(argv[++i], nullptr);
+            o.aircraftCamSet = true;
+        } else if (!std::strcmp(argv[i], "--flight-throttle") && i + 1 < argc) {
+            o.flightThrottle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--flight-flaps") && i + 1 < argc) {
+            o.flightFlaps = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--bike")) {
             o.bike = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -2449,6 +2487,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
+    sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
@@ -3061,6 +3100,7 @@ int run(int argc, char** argv, bool timeTravel)
         bikeMeshes.push_back(std::move(set));
     }
     sandbox::bikes::BikePackView bikePacks; // vvslov's handed-over motorbikes, read as they come near
+    sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
     std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
@@ -3190,6 +3230,8 @@ int run(int argc, char** argv, bool timeTravel)
     int gameRadioYear = 0; // the year on the dial (time travel; 0: not tuned yet)
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
+    // Jet engines outside and in the cabin, touchdowns (aircraft/AircraftAudio.h).
+    sandbox::aircraft::AircraftAudio aircraftAudio(*audio);
     // Freewheel, chain, tyres, bells, kickstands and crashes (bikes/BikeAudio.h).
     sandbox::bikes::BikeAudio bikeAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -3735,7 +3777,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.combat().select(id);
     }
 
-    bool flying = opt.fly || opt.hasCamera;
+    bool flying = opt.fly || opt.hasCamera || opt.aircraftCamSet;
     redline::FlyCamera camera;
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
@@ -3931,7 +3973,7 @@ int run(int argc, char** argv, bool timeTravel)
     int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     std::vector<int> devClassPick;       // dev menu VEHICLES: the pick on each class's list (by VehicleClass)
-    int devBikePick = 0, devBoatPick = 0; // and on the bikes' and boats' lists
+    int devBikePick = 0, devBoatPick = 0, devAircraftPick = 0; // and on the bikes', boats' and aircraft lists
     int devShowroomRow = 0;               // the vehicle showroom's row to go to
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
     auto playerAhead = [&](float d) {
@@ -4528,6 +4570,52 @@ int run(int argc, char** argv, bool timeTravel)
                             frontEnd.dev().notify("No Navel Pier on this map");
                         }
                     });
+                }
+            }
+            {
+                const auto& planes = sandbox::aircraft::aircraftCatalogue();
+                std::vector<std::string> names;
+                std::vector<int> models;
+                for (size_t i = 0; i < planes.size(); ++i)
+                    if (sandbox::aircraft::aircraftAvailable(int(i))) {
+                        names.push_back(planes[i].name);
+                        models.push_back(int(i));
+                    }
+                if (!names.empty()) {
+                    dev.addHeader("VEHICLES", "AIRCRAFT (" + std::to_string(names.size()) + ")");
+                    dev.addChoice("VEHICLES", "Aircraft", "", names, [&] { return devAircraftPick; }, [&](int v) { devAircraftPick = v; });
+                    // In the air 600 m over where you stand, flying the way you face at 250 kt, trimmed.
+                    auto inTheAir = [&, models]() -> sandbox::aircraft::Aircraft* {
+                        const int model = models[size_t(devAircraftPick) % models.size()];
+                        const glm::vec3 me = sim.player().feet();
+                        sandbox::aircraft::Aircraft* a =
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                        if (a) {
+                            a->state.throttleLever = 0.6f;
+                            a->state.n1.fill(0.6f);
+                            streamer.preload(a->position, 600.0f);
+                        }
+                        return a;
+                    };
+                    dev.addButton("VEHICLES", "Fly it from here", "In the air 600 m up, you at the controls (W/S pitch, A/D roll, Shift/Ctrl thrust, G gear, X/Z flaps).",
+                                  [&, inTheAir, names] {
+                                      if (sandbox::aircraft::Aircraft* a = inTheAir()) {
+                                          sim.putPlayerInCockpit(*a);
+                                          flying = false;
+                                          frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
+                                      }
+                                  });
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                                  [&, inTheAir] {
+                                      if (sandbox::aircraft::Aircraft* a = inTheAir()) {
+                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                                          const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
+                                          const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
+                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          flying = false;
+                                          frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
+                                      }
+                                  });
                 }
             }
             dev.addHeader("SPAWN", "WEAPONS");
@@ -5795,6 +5883,43 @@ int run(int argc, char** argv, bool timeTravel)
     }
     sim.boatTrafficEnabled = opt.boatTraffic;
     sim.bikeDocksEnabled = opt.bikeDocks;
+    if (!opt.aircraft.empty()) {
+        // An aircraft parked (or flying), and the player in it if asked.
+        const int model = sandbox::aircraft::findAircraft(opt.aircraft);
+        sandbox::aircraft::Aircraft* a = nullptr;
+        const glm::vec3 me = sim.player().feet();
+        const float yaw = std::atan2(std::sin(sim.player().yaw()), std::cos(sim.player().yaw()));
+        if (model < 0 || !sandbox::aircraft::aircraftAvailable(model)) {
+            redline::log::warn("No aircraft " + opt.aircraft + " (or its pack isn't here)");
+        } else if (opt.aircraftFly.y > 0.0f) {
+            const glm::vec3 at = opt.aircraftAtSet ? glm::vec3(opt.aircraftAt.x, opt.aircraftFly.x, opt.aircraftAt.y) : me + glm::vec3(0.0f, opt.aircraftFly.x, 0.0f);
+            a = sim.aircraft().spawnFlying(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw, opt.aircraftFly.y);
+            if (a)
+                sim.putPlayerInCockpit(*a);
+        } else {
+            const glm::vec2 at = opt.aircraftAtSet ? glm::vec2(opt.aircraftAt.x, opt.aircraftAt.y)
+                                                   : glm::vec2(me.x, me.z) + glm::vec2(std::sin(yaw), std::cos(yaw)) * 60.0f;
+            a = sim.parkAircraft(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw);
+        }
+        if (a) {
+            if (opt.flightThrottle >= 0.0f) {
+                a->state.throttleLever = std::clamp(opt.flightThrottle, 0.0f, 1.0f);
+                a->state.n1.fill(a->state.throttleLever);
+            }
+            if (opt.flightFlaps >= 0) {
+                a->state.flapLever = opt.flightFlaps;
+                const auto& det = sim.aircraft().design(*a).flight->detents;
+                a->state.flapDegrees = float(det[size_t(std::clamp(opt.flightFlaps, 0, int(det.size()) - 1))].degrees);
+                a->state.slats = opt.flightFlaps > 0 ? 1.0f : 0.0f;
+            }
+            if (!opt.aircraftSeat.empty())
+                sim.seatPlayerInAircraft(*a, opt.aircraftSeat);
+            else if (opt.aircraftStandSet)
+                sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
+            redline::log::info("Aircraft: " + sim.aircraft().design(*a).name + " at " + std::to_string(int(a->position.x)) + " " +
+                               std::to_string(int(a->position.y)) + " " + std::to_string(int(a->position.z)));
+        }
+    }
     if (opt.bike) {
         int model = int(sandbox::bikes::BikeModel::DivvyUp);
         const auto& cat = sandbox::bikes::bikeCatalogue();
@@ -5908,6 +6033,7 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::warn("--vehicle-showroom: no row called '" + opt.vehicleShowroomRow + "'");
         sim.spawnPlayer(at, yaw);
         faceCameraBehindPlayer();
+        vehicleShowroom.fill(sim, at, sandbox::showroom::VehicleShowroom::kNear); // a still: all there in the first frame
         const glm::vec3 o = vehicleShowroom.origin(), size = vehicleShowroom.layout().size;
         std::printf("[redline] vehicle showroom: %d vehicles in %zu rows, hall %.0f x %.0f x %.0f m at %.0f %.0f %.0f\n", n,
                     vehicleShowroom.layout().rows.size(), double(size.x), double(size.y), double(size.z), double(o.x), double(o.y), double(o.z));
@@ -7963,7 +8089,29 @@ int run(int argc, char** argv, bool timeTravel)
             in.bikeGearDown = window.wasKeyPressed(redline::Key::Z);
             in.bikeSiren = window.wasKeyPressed(redline::Key::G) || (frame == 1 && opt.bikeSiren);
         }
-        in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
+        const bool piloting = sim.playerAircraft() != nullptr;
+        if (!flying && piloting) {
+            // At an aircraft's controls: W/S push and pull (nose down / up), A/D roll (and the nosewheel
+            // tiller while taxiing), Q/E the rudder pedals, Shift/Ctrl thrust up and down (held), Space the
+            // brakes, P the parking brake, G the gear, X/Z flaps down/up a detent, B the speed brake (on the
+            // ground: arms the ground spoilers), R held: reverse thrust.
+            sandbox::aircraft::FlightInput& f = in.flight;
+            f.pitch = float(window.isKeyDown(redline::Key::S)) - float(window.isKeyDown(redline::Key::W));
+            f.roll = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
+            f.yaw = float(window.isKeyDown(redline::Key::E)) - float(window.isKeyDown(redline::Key::Q));
+            f.tiller = f.roll;
+            f.throttle = float(window.isKeyDown(redline::Key::LeftShift)) - float(window.isKeyDown(redline::Key::LeftControl));
+            f.brakes = window.isKeyDown(redline::Key::Space) ? 1.0f : 0.0f;
+            f.parkingBrake = window.wasKeyPressed(redline::Key::P);
+            f.gear = window.wasKeyPressed(redline::Key::G);
+            f.flaps = int(window.wasKeyPressed(redline::Key::X)) - int(window.wasKeyPressed(redline::Key::Z));
+            f.spoilers = window.wasKeyPressed(redline::Key::B);
+            f.reverse = window.isKeyDown(redline::Key::R);
+            in.move = glm::vec2(0.0f);
+            in.jump = in.sprint = in.crouch = false;
+            in.drive = {};
+        }
+        in.blast = !piloting && (window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt);
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())
@@ -7976,7 +8124,7 @@ int run(int argc, char** argv, bool timeTravel)
             else
                 in.greet = true;
         }
-        if (!flying && !driving && window.wasKeyPressed(redline::Key::X)) {
+        if (!flying && !driving && !piloting && window.wasKeyPressed(redline::Key::X)) {
             // Put the weapon away (fists), or take the last one out again.
             static sandbox::combat::WeaponId stowed = sandbox::combat::WeaponId::Pistol;
             const sandbox::combat::WeaponId now = sim.combat().current();
@@ -8803,10 +8951,42 @@ int run(int argc, char** argv, bool timeTravel)
         if (flying) {
             if (!mapOpen)
                 camera.update(window, dt);
+            if (opt.aircraftCamSet && !sim.aircraft().aircraft().empty()) {
+                // --aircraft-cam: riding with the (first) aircraft, in its frame.
+                const sandbox::aircraft::Aircraft& ac = *sim.aircraft().aircraft().front();
+                const glm::vec3 pos = glm::mix(ac.previousPosition, ac.position, blend);
+                const glm::quat rot = glm::slerp(ac.previousRotation, ac.rotation, blend);
+                camera.position = pos + rot * glm::vec3(opt.aircraftCam[0], opt.aircraftCam[1], opt.aircraftCam[2]);
+                const float yr = glm::radians(opt.aircraftCam[3]), pr = glm::radians(opt.aircraftCam[4]);
+                const glm::vec3 dir = rot * glm::vec3(-std::sin(yr) * std::cos(pr), std::sin(pr), std::cos(yr) * std::cos(pr));
+                camera.yaw = glm::degrees(std::atan2(dir.x, -dir.z));
+                camera.pitch = glm::degrees(std::asin(std::clamp(dir.y, -1.0f, 1.0f)));
+            }
             if (opt.autopilot > 0.0f) {
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
             }
+        } else if (const sandbox::aircraft::Aircraft* plane = sim.playerAircraft()) {
+            // At an aircraft's controls: the chase camera well behind and above, following the heading
+            // and the pitch, not the bank.
+            const glm::vec3 pos = glm::mix(plane->previousPosition, plane->position, blend);
+            const glm::quat rot = glm::slerp(plane->previousRotation, plane->rotation, blend);
+            const bool jumped = glm::length(pos - lastFollowed) > 120.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 600.0f);
+            const glm::vec3 f = rot * glm::vec3(0, 0, 1);
+            const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0)) *
+                                    glm::angleAxis(-std::asin(std::clamp(f.y, -1.0f, 1.0f)), glm::vec3(1, 0, 0));
+            const uint32_t chaseId = 0x20000000u | plane->id;
+            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*plane);
+            const glm::vec2 size = info ? glm::vec2(info->length() * 0.8f, 7.0f) : glm::vec2(55.0f, 7.0f);
+            if (chaseCar != chaseId || jumped) {
+                chase.snapBehind(pos, level, size);
+                chaseCar = chaseId;
+                handoff.cancel();
+            }
+            chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 2.0f, 0.0f), level, plane->velocity, size, sim.physics());
         } else if (const sandbox::water::Boat* boat = sim.playerBoat()) {
             const sandbox::water::BoatDesign& d = sim.boats().design(*boat);
             const glm::vec3 pos = glm::mix(boat->previous.position, boat->current.position, blend);
@@ -8918,7 +9098,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr || sim.playerBike() != nullptr);
+        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr || sim.playerBike() != nullptr || sim.playerAircraft() != nullptr);
         // Pulled over: the patrol car's dash cam (C switches back to the normal camera).
         stopView.update(sim, !flying && !paused && window.wasKeyPressed(redline::Key::C) && sim.services().trafficStop().active());
         bool dashNow = !flying && !shotCam && !titleShot && stopView.showing(sim);
@@ -9828,6 +10008,46 @@ int run(int argc, char** argv, bool timeTravel)
         }
         bikePacks.update(dt);
         drawLap("dl: bikes");
+        // --- Aircraft (aircraft/): the whole model close by or from inside, its lamps, its cabin's lights ---
+        for (const auto& ap : sim.aircraft().aircraft()) {
+            const sandbox::aircraft::Aircraft& a = *ap;
+            const float dist = glm::length(a.position - viewPos);
+            if (dist > 9000.0f)
+                continue;
+            const bool inside = sim.aircraft().insideCabin(a, viewPos, 0.6f);
+            aircraftView.draw(instances, sim.aircraft(), a, dist, inside, float(sim.time()));
+            if (dist > 160.0f)
+                continue;
+            std::vector<sandbox::aircraft::AircraftView::Lamp> lamps;
+            aircraftView.lamps(lamps, sim.aircraft(), a, float(sim.time()));
+            for (const auto& l : lamps) {
+                redline::LocalLight ll;
+                ll.position = l.position;
+                ll.color = l.color;
+                ll.radius = l.range;
+                renderer.localLights.push_back(ll);
+            }
+            // The cabins' ceiling lights: warm white down the main deck and the upper deck.
+            if (const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(a); info && info->hasCabin) {
+                for (float z = info->cabinLoZ + 6.0f; z < info->cabinHiZ - 4.0f; z += 6.5f) {
+                    redline::LocalLight ll;
+                    ll.position = a.toWorld({0.0f, 1.75f, z});
+                    ll.direction = a.rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+                    ll.color = glm::vec3(1.0f, 0.9f, 0.76f) * 2.4f;
+                    ll.radius = 6.5f;
+                    renderer.localLights.push_back(ll);
+                }
+                for (float z = 13.0f; z < 29.0f; z += 5.0f) {
+                    redline::LocalLight ll;
+                    ll.position = a.toWorld({0.0f, 4.1f, z});
+                    ll.color = glm::vec3(1.0f, 0.86f, 0.7f) * 1.6f;
+                    ll.radius = 5.0f;
+                    renderer.localLights.push_back(ll);
+                }
+            }
+        }
+        aircraftView.update(dt);
+        drawLap("dl: aircraft");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(night); // traffic switches on at dusk; the player's car follows its own switch (Auto, On, Off)
@@ -10656,6 +10876,7 @@ int run(int argc, char** argv, bool timeTravel)
         // lamps and room light.
         if (vehicleShowroom.isOpen() && !vehicleShowroom.contains(sim.player().focus()))
             vehicleShowroom.close(sim);
+        vehicleShowroom.update(sim, sim.player().focus()); // the rows near the player, a couple of cars a frame
         vehicleShowroom.draw(viewPos, instances, renderer.localLights, renderer.indoorVolumes);
         {
             // Every room near the camera (the towers' floors and lift cars, the places' rooms, the
@@ -12088,6 +12309,7 @@ int run(int argc, char** argv, bool timeTravel)
                 gameMusic.reset();
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
+            aircraftAudio.update(sim, viewPos, right, paused);
             bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
