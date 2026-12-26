@@ -28,6 +28,9 @@ void loadNow(int model);
 // Take in what the worker read, and let go of the models no car has used for a while. inUse[m]: a car of
 // model m is in the world now (physics or traffic ghost). Main thread, once a step.
 void update(const std::vector<bool>& inUse, float seconds);
+// Let go of it at the next update() if no car of it is about then, instead of a minute later (a room of them
+// left behind: the showroom on the way out). Main thread.
+void letGoSoon(int model);
 // How many models are resident now, and how much their meshes take (for the memory log).
 int residentCount();
 size_t residentBytes();

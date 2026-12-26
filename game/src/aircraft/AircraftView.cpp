@@ -1,0 +1,427 @@
+#include "aircraft/AircraftView.h"
+
+#include "bikes/BikeMeshKit.h"
+
+#include <redline/Mesh.h>
+#include <redline/MeshBuilder.h>
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <chrono>
+#include <cmath>
+
+namespace sandbox::aircraft {
+
+namespace {
+
+using Pack = std::vector<std::pair<std::string, redline::MeshData>>;
+using redline::Material;
+
+constexpr float kNear = 70.0f;     // the full model inside this (or from inside the cabin)
+constexpr float kLod1 = 260.0f;    // LOD1 (~150,000 triangles) inside this, LOD2 (~40,000) to kLod2, then LOD3
+constexpr float kLod2 = 900.0f;
+constexpr double kForget = 90.0;   // s a model stays in memory after it was last drawn
+constexpr float kDeg = 3.14159265f / 180.0f;
+constexpr float kBeat = 60.0f / 124.0f; // the lounge's music: 124 beats a minute
+
+struct Xf {
+    glm::quat q{1, 0, 0, 0};
+    glm::vec3 t{0.0f};
+    Xf operator*(const Xf& b) const { return {q * b.q, q * b.t + t}; }
+};
+Xf about(const glm::vec3& pivot, const glm::vec3& axis, float radians)
+{
+    const glm::quat q = glm::angleAxis(radians, glm::normalize(axis));
+    return {q, pivot - q * pivot};
+}
+
+// The end of a piece's travel away from rest (the limit that isn't 0, or the larger one).
+float farEnd(const AirPiece& p) { return std::abs(p.hi) >= std::abs(p.lo) ? p.hi : p.lo; }
+
+// How far each piece is turned (radians) or slid (0..1 of its travel) for this aircraft's state.
+float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
+{
+    const FlightState& s = a.state;
+    const std::string& n = p.name;
+    auto starts = [&](const char* w) { return n.rfind(w, 0) == 0; };
+    auto ends = [&](const char* w) {
+        const size_t k = std::char_traits<char>::length(w);
+        return n.size() >= k && n.compare(n.size() - k, k, w) == 0;
+    };
+    const bool left = ends("_L");
+    const float lim = farEnd(p) * kDeg;
+    auto clampDeg = [&](float deg) { return std::clamp(deg, std::min(p.lo, p.hi), std::max(p.lo, p.hi)) * kDeg; };
+    if (p.kind == AirPiece::Kind::Spin) {
+        if (starts("engine_fan_")) {
+            const int e = n.back() - '1';
+            return e >= 0 && e < 4 ? s.fanAngle[size_t(e)] : 0.0f;
+        }
+        if (n == "mirror_ball")
+            return a.mirrorBall;
+        // Wheels: the leg they hang on.
+        for (size_t k = 0; k < d.legs.size(); ++k) {
+            const auto& leg = d.legs[k];
+            const bool sameSide = leg.piece.back() == n.back() || leg.steers;
+            if (starts(leg.wheels.c_str()) && (sameSide || n.find("nose") != std::string::npos))
+                return a.legs[k].wheelAngle;
+        }
+        return 0.0f;
+    }
+    if (p.kind != AirPiece::Kind::Turn)
+        return 0.0f;
+    if (starts("aileron"))
+        return -(left ? s.aileronL : s.aileronR) / 0.35f * 20.0f * kDeg; // (- = trailing edge down)
+    if (starts("spoilers_"))
+        return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
+    if (starts("slats"))
+        return s.slats * lim;
+    if (starts("flap_"))
+        return std::clamp(s.flapDegrees / 30.0f, 0.0f, 1.0f) * lim;
+    if (starts("elevator"))
+        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg); // (+ = trailing edge up)
+    if (n == "tailplane")
+        return 0.0f;
+    if (starts("rudder"))
+        return clampDeg(-s.rudder / 0.35f * 30.0f);
+    if (n == "nose_gear_steering")
+        return clampDeg(-s.nosewheel / kDeg);
+    if (ends("_gear_L") || ends("_gear_R") || n == "nose_gear")
+        return (1.0f - s.gear) * lim;
+    if (starts("body_bogie"))
+        return (1.0f - s.gear) * lim;
+    if (n.find("gear_door") != std::string::npos)
+        return s.gearDoors * lim;
+    if (starts("thrust_lever_")) {
+        const int e = n.back() - '1';
+        (void)e;
+        return clampDeg(s.throttleLever * p.hi - s.reverse * std::abs(p.lo));
+    }
+    if (starts("yoke_"))
+        return clampDeg(-a.input.roll * 60.0f);
+    if (starts("control_column"))
+        return clampDeg(a.input.pitch * (a.input.pitch > 0.0f ? p.hi : -p.lo) * -1.0f);
+    if (starts("pedals_"))
+        return clampDeg(a.input.yaw * 14.0f);
+    if (n == "gear_lever")
+        return s.gearLeverDown ? p.hi * kDeg : 0.0f;
+    if (n == "door_L1_arm")
+        return a.door * p.lo * kDeg;
+    if (n == "door_L1")
+        return a.door * p.hi * kDeg;
+    return 0.0f; // cargo door, cowls, wipers: shut and parked
+}
+
+// The airstairs (stair frame: +X away from the door, +Y up, origin on the sill): a platform with a hand rail,
+// the flight of steps on two stringers with rails, on a small tow truck's chassis.
+redline::MeshData stairsMesh()
+{
+    namespace kit = sandbox::bikes::kit;
+    redline::MeshBuilder mb;
+    const float h = AircraftSystem::kStairRise, rise = AircraftSystem::kStairStep, tread = AircraftSystem::kStairTread;
+    const float w = AircraftSystem::kStairWidth * 0.5f, plat = AircraftSystem::kStairPlatform;
+    const int n = int(std::round(h / rise));
+    const float run = float(n) * tread;
+    const glm::vec3 grey(0.78f, 0.79f, 0.80f), dark(0.18f, 0.19f, 0.2f), yellow(0.86f, 0.66f, 0.10f), rubber(0.05f);
+    mb.box({0.05f, -0.12f, -w}, {plat, 0.0f, w}, grey, Material::Metal);
+    for (int i = 0; i < n; ++i) {
+        const float x0 = plat + float(i) * tread, y = -float(i + 1) * rise;
+        mb.box({x0, y - 0.04f, -w + 0.06f}, {x0 + tread + 0.02f, y, w - 0.06f}, grey, Material::Metal);
+        mb.box({x0, y - 0.006f, -w + 0.08f}, {x0 + 0.06f, y + 0.004f, w - 0.08f}, yellow, Material::Plain); // nosing stripe
+    }
+    for (int side = -1; side <= 1; side += 2) {
+        const float z = float(side) * (w - 0.03f);
+        // Stringers, posts and rails.
+        kit::obox(mb, {plat + run * 0.5f, -h * 0.5f - 0.15f, z}, glm::normalize(glm::vec3(run, -h, 0.0f)) * (std::sqrt(run * run + h * h) * 0.5f),
+                  glm::normalize(glm::vec3(h, run, 0.0f)) * 0.14f, {0, 0, 0.03f}, dark, Material::Metal);
+        kit::tube(mb, {0.1f, 1.05f, z}, {plat, 1.05f, z}, 0.025f, grey, Material::Metal);
+        kit::tube(mb, {plat, 1.05f, z}, {plat + run, 1.05f - h, z}, 0.025f, grey, Material::Metal);
+        for (int k = 0; k <= 6; ++k) {
+            const float x = plat + run * float(k) / 6.0f, y = -h * float(k) / 6.0f;
+            kit::tube(mb, {x, y - 0.1f, z}, {x, y + 1.05f, z}, 0.02f, grey, Material::Metal, 8);
+        }
+        kit::tube(mb, {0.1f, 0.0f, z}, {0.1f, 1.05f, z}, 0.022f, grey, Material::Metal, 8);
+    }
+    // The truck under it: a chassis, a cab at the bottom end, four wheels.
+    const float gy = -h - 0.05f; // the ground
+    mb.box({plat - 0.2f, gy + 0.45f, -1.05f}, {plat + run + 1.6f, gy + 0.85f, 1.05f}, yellow, Material::Paint);
+    mb.box({plat + run - 0.2f, gy + 0.85f, -1.05f}, {plat + run + 1.6f, gy + 2.3f, 1.05f}, yellow, Material::Paint);
+    mb.box({plat + run + 1.0f, gy + 1.5f, -1.0f}, {plat + run + 1.62f, gy + 2.2f, 1.0f}, glm::vec3(0.1f, 0.12f, 0.14f), Material::CarGlass);
+    for (int k = 0; k < 2; ++k)
+        for (int side = -1; side <= 1; side += 2) {
+            const glm::vec3 c(k ? plat + run + 0.8f : plat + 0.6f, gy + 0.42f, float(side) * 1.05f);
+            kit::tube(mb, c - glm::vec3(0, 0, 0.14f), c + glm::vec3(0, 0, 0.14f), 0.42f, rubber, Material::Plain, 18);
+        }
+    // Stabiliser legs down at the top end (it's parked).
+    for (int side = -1; side <= 1; side += 2)
+        kit::tube(mb, {plat + 0.3f, gy + 0.5f, float(side) * 0.95f}, {plat + 0.3f, gy + 0.02f, float(side) * 0.95f}, 0.06f, dark,
+                  Material::Metal, 8);
+    redline::MeshData m = std::move(mb.data());
+    for (redline::Vertex& v : m.vertices)
+        if (v.material == float(Material::Paint))
+            v.uv.x = -1.0f; // a fixed colour (the instance doesn't tint it)
+    for (const redline::Vertex& v : m.vertices)
+        m.bounds.include(v.position);
+    return m;
+}
+
+redline::MeshData lampMesh(const glm::vec3& colour)
+{
+    redline::MeshBuilder mb;
+    mb.ellipsoid(glm::vec3(0.0f), glm::vec3(0.14f), colour, Material::Emissive, 10, 6);
+    redline::MeshData m = std::move(mb.data());
+    for (const redline::Vertex& v : m.vertices)
+        m.bounds.include(v.position);
+    return m;
+}
+
+} // namespace
+
+struct AircraftView::Slot {
+    std::string slug;
+    std::future<Pack> light, near;
+    bool lightReady = false, nearReady = false;
+    std::map<std::string, std::unique_ptr<redline::Mesh>> meshes;
+    // Per piece (AirPackInfo::pieces order, then the body), its meshes by level: [piece][lod][glass].
+    std::vector<std::array<std::array<const redline::Mesh*, 2>, 4>> byPiece;
+    const redline::Mesh* body[4][2]{};
+    struct Tile {
+        const redline::Mesh *on = nullptr, *off = nullptr;
+    };
+    std::vector<Tile> tiles;
+    double lastUsed = 0.0, nearUsed = 0.0;
+
+    const redline::Mesh* mesh(const std::string& name) const
+    {
+        auto it = meshes.find(name);
+        return it == meshes.end() ? nullptr : it->second.get();
+    }
+    void take(Pack&& p)
+    {
+        for (auto& e : p)
+            if (!e.second.indices.empty() && e.first != "collide@0")
+                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+    }
+    void index(const AirPackInfo& info)
+    {
+        byPiece.assign(info.pieces.size(), {});
+        for (size_t i = 0; i < info.pieces.size(); ++i)
+            for (int lod = 0; lod < 4; ++lod)
+                for (int g = 0; g < 2; ++g)
+                    byPiece[i][size_t(lod)][size_t(g)] =
+                        mesh(info.pieces[i].name + (g ? "_glass@" : "@") + std::to_string(lod));
+        for (int lod = 0; lod < 4; ++lod)
+            for (int g = 0; g < 2; ++g)
+                body[lod][g] = mesh(std::string(g ? "body_glass@" : "body@") + std::to_string(lod));
+        tiles.clear();
+        for (char c = 'a'; c <= 'z'; ++c) {
+            Tile t;
+            t.on = mesh(std::string("dance_tile_") + c + "@0");
+            t.off = mesh(std::string("dance_tile_") + c + "_off@0");
+            if (t.on || t.off)
+                tiles.push_back(t);
+        }
+    }
+};
+
+AircraftView::AircraftView()
+{
+    m_stairs = std::make_unique<redline::Mesh>(stairsMesh());
+    m_lamps[0] = std::make_unique<redline::Mesh>(lampMesh({1.0f, 0.05f, 0.03f}));
+    m_lamps[1] = std::make_unique<redline::Mesh>(lampMesh({0.05f, 1.0f, 0.2f}));
+    m_lamps[2] = std::make_unique<redline::Mesh>(lampMesh({1.0f, 1.0f, 1.0f}));
+}
+
+AircraftView::~AircraftView() { finishLoads(); }
+
+AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
+{
+    const auto& cat = aircraftCatalogue();
+    if (model < 0 || size_t(model) >= cat.size() || !airPackInfo(cat[size_t(model)].slug))
+        return nullptr;
+    std::unique_ptr<Slot>& s = m_slots[model];
+    if (!s) {
+        s = std::make_unique<Slot>();
+        s->slug = cat[size_t(model)].slug;
+    }
+    s->lastUsed = m_clock;
+    if (!s->lightReady && !s->light.valid())
+        s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
+    if (wantNear) {
+        s->nearUsed = m_clock;
+        if (!s->nearReady && !s->near.valid())
+            s->near = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, true); });
+    }
+    return s.get();
+}
+
+void AircraftView::update(float seconds)
+{
+    m_clock += double(seconds);
+    for (auto it = m_slots.begin(); it != m_slots.end();) {
+        Slot& s = *it->second;
+        using namespace std::chrono_literals;
+        bool changed = false;
+        if (s.light.valid() && s.light.wait_for(0s) == std::future_status::ready) {
+            s.take(s.light.get());
+            s.lightReady = true;
+            changed = true;
+        }
+        if (s.near.valid() && s.near.wait_for(0s) == std::future_status::ready) {
+            s.take(s.near.get());
+            s.nearReady = true;
+            changed = true;
+        }
+        if (s.nearReady && m_clock - s.nearUsed > kForget) {
+            for (auto m = s.meshes.begin(); m != s.meshes.end();)
+                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            s.nearReady = false;
+            changed = true;
+        }
+        if (changed)
+            if (const AirPackInfo* info = airPackInfo(s.slug))
+                s.index(*info);
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid())
+            it = m_slots.erase(it);
+        else
+            ++it;
+    }
+}
+
+void AircraftView::finishLoads()
+{
+    for (auto& e : m_slots) {
+        if (e.second->light.valid())
+            e.second->light.wait();
+        if (e.second->near.valid())
+            e.second->near.wait();
+    }
+    update(0.0f);
+}
+
+int AircraftView::resident() const
+{
+    int n = 0;
+    for (const auto& e : m_slots)
+        n += e.second->lightReady ? 1 : 0;
+    return n;
+}
+
+bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const Aircraft& a, float dist,
+                        bool inside, float time)
+{
+    Slot* s = slot(a.model, inside || dist < kNear * 1.4f);
+    if (!s || !s->lightReady)
+        return false;
+    const AirPackInfo* info = sys.info(a);
+    if (!info)
+        return false;
+    const AircraftDesign& d = sys.design(a);
+    const int lod = (inside || dist < kNear) && s->nearReady ? 0 : dist < kLod1 ? 1 : dist < kLod2 ? 2 : 3;
+    // Every piece's move, parents first (a parent may be listed after its child: resolve by recursion).
+    const size_t n = info->pieces.size();
+    std::vector<Xf> xf(n);
+    std::vector<char> done(n, 0);
+    std::function<const Xf&(size_t)> solve = [&](size_t i) -> const Xf& {
+        if (done[i])
+            return xf[i];
+        done[i] = 1; // (guards a loop in a broken file)
+        const AirPiece& p = info->pieces[i];
+        const float v = pieceValue(p, a, d);
+        Xf local = p.kind == AirPiece::Kind::Slide ? Xf{{1, 0, 0, 0}, p.slide * v} : about(p.pivot, p.axis, v);
+        xf[i] = p.parentIndex >= 0 ? solve(size_t(p.parentIndex)) * local : local;
+        return xf[i];
+    };
+    const glm::mat3 R = glm::mat3_cast(a.rotation);
+    auto put = [&](const redline::Mesh* m, const Xf& x, bool glass, const redline::Mesh* shadow) {
+        if (!m)
+            return;
+        redline::MeshInstance inst;
+        inst.mesh = m;
+        inst.rotation = glm::mat3_cast(a.rotation * x.q);
+        inst.position = a.position + a.rotation * x.t;
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f);
+        if (lod <= 1 && !glass && shadow) {
+            inst.shadowMesh = shadow;
+            inst.shadowMeshEverywhere = true;
+        }
+        out.push_back(inst);
+    };
+    (void)R;
+    put(s->body[lod][0], {}, false, s->body[2][0]);
+    put(s->body[lod][1], {}, true, nullptr);
+    for (size_t i = 0; i < n; ++i) {
+        const Xf& x = solve(i);
+        put(s->byPiece[i][size_t(lod)][0], x, false, s->byPiece[i][2][0]);
+        put(s->byPiece[i][size_t(lod)][1], x, true, nullptr);
+    }
+    // The lounge's dance floor: two of its colours lit on each beat, in a pattern that walks round.
+    if (lod == 0 && !s->tiles.empty()) {
+        const int beat = int(std::floor(a.partyTime / kBeat));
+        for (size_t k = 0; k < s->tiles.size(); ++k) {
+            const uint32_t h = uint32_t(beat) * 2654435761u + uint32_t(k) * 40503u;
+            const bool lit = a.partyOn && (((h >> 13) & 3u) < 2u);
+            put(lit ? s->tiles[k].on : s->tiles[k].off, {}, false, nullptr);
+        }
+    }
+    // The airstairs.
+    if (a.stairsAt > 0.0f) {
+        glm::vec3 at;
+        glm::quat q;
+        sys.stairs(a, at, q);
+        // Driving up: along its own length from 14 m out.
+        const glm::vec3 out3 = q * glm::vec3(1.0f, 0.0f, 0.0f);
+        redline::MeshInstance inst;
+        inst.mesh = m_stairs.get();
+        inst.rotation = glm::mat3_cast(q);
+        inst.position = at + out3 * (1.0f - a.stairsAt) * 14.0f;
+        inst.params = glm::vec4(0.9f, 0.9f, 0.9f, 0.0f);
+        out.push_back(inst);
+    }
+    // Lamps: red left, green right and white tail position lights always; the red beacons with an engine
+    // turning; the white strobes in the air.
+    const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted;
+    const float strobe = std::fmod(time, 1.2f), beacon = std::fmod(time + 0.3f, 1.0f);
+    auto lampAt = [&](const glm::vec3& local, int colour) { // 0 red, 1 green, 2 white
+        redline::MeshInstance inst;
+        inst.mesh = m_lamps[colour].get();
+        inst.rotation = glm::mat3(1.0f);
+        inst.position = a.toWorld(local);
+        out.push_back(inst);
+    };
+    if (const glm::vec3* p = info->point("light_nav_red"))
+        lampAt(*p, 0);
+    if (const glm::vec3* p = info->point("light_nav_green"))
+        lampAt(*p, 1);
+    if (engines && beacon < 0.12f) {
+        if (const glm::vec3* p = info->point("light_beacon_1"))
+            lampAt(*p, 0);
+        if (const glm::vec3* p = info->point("light_beacon_2"))
+            lampAt(*p, 0);
+    }
+    if (!a.state.onGround && (strobe < 0.05f || (strobe > 0.12f && strobe < 0.16f))) {
+        for (const char* n2 : {"light_nav_red", "light_nav_green"})
+            if (const glm::vec3* p = info->point(n2))
+                lampAt(*p + glm::vec3(0.0f, 0.0f, -0.4f), 2);
+    }
+    return true;
+}
+
+void AircraftView::lamps(std::vector<Lamp>& out, const AircraftSystem& sys, const Aircraft& a, float time) const
+{
+    const AirPackInfo* info = sys.info(a);
+    if (!info)
+        return;
+    // The lounge's party light over the dance floor (its colour follows the tiles' beat).
+    if (const glm::vec3* p = info->point("seat_lounge")) {
+        const int beat = int(std::floor(a.partyTime / kBeat));
+        static const glm::vec3 colours[4] = {{1.0f, 0.1f, 0.5f}, {0.1f, 0.6f, 1.0f}, {1.0f, 0.45f, 0.05f}, {0.4f, 0.1f, 1.0f}};
+        out.push_back({a.toWorld(*p + glm::vec3(0.0f, 0.3f, 1.5f)), colours[size_t(beat) & 3u] * 2.0f, 7.0f});
+    }
+    (void)time;
+}
+
+} // namespace sandbox::aircraft

@@ -640,7 +640,8 @@ void checkPatrols()
     std::puts("Usual patrols");
     int shot = 0, raided = 0;
     for (int i = 0; i < 4; ++i) {
-        Table t(-1, true, 180 + i * 211); // (a different moment, so a different game)
+        Table t(-1, true, 180 + i * 211); // (a different moment and different throws, so a different game)
+        t.sim->dice().reseed(0xd1ce + uint64_t(i) * 7919u); // (the throws don't follow the moment by themselves)
         t.join();
         t.until([&] { return !t.sim->dice().playerIn(); }, 150.0f);
         shot += t.hisRolls > 0;
