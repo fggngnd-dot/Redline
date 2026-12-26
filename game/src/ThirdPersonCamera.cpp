@@ -63,6 +63,18 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const float solid = physics.sphereCast(m_target, pivot - f * wanted, 0.22f, false);
     if (solid > 0.02f)
         fraction = std::min(fraction, solid);
+    if (walls) {
+        // A bundle of rays (a ray alone slips past a seat back the camera's sphere wouldn't), the sphere's
+        // radius kept off what they meet.
+        const glm::vec3 end = pivot - f * wanted;
+        const glm::vec3 upV = glm::normalize(glm::cross(right, f));
+        const float span = glm::length(end - m_target);
+        float w = walls(m_target, end);
+        for (const glm::vec3& o : {right, -right, upV, -upV})
+            w = std::min(w, walls(m_target, end + o * 0.22f));
+        if (span > 0.01f)
+            fraction = std::min(fraction, std::max(w - 0.25f / span, 0.0f));
+    }
     const float allowed = std::max(fraction * (wanted + shoulderNow) - 0.05f, 0.3f);
     const float target = std::min(wanted, allowed);
     if (target < m_currentDistance)

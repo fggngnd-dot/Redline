@@ -1,4 +1,6 @@
 #pragma once
+
+#include <functional>
 // The on-foot camera: orbits behind the player's shoulder, follows them
 // smoothly, and slides in rather than going through walls.
 
@@ -18,7 +20,10 @@ public:
     float pitch = -10.0f;   // degrees, negative looks down
     float distance = 3.3f;  // metres behind the focus point (mouse wheel)
     float shoulder = 0.42f; // metres to the right, over the shoulder
-    float closeIn = 0.0f;   // > 0: no further back than this (in a cabin: close behind him), whatever the wheel says
+    float closeIn = 0.0f;
+    // Walls the physics casts can't see (an aircraft's cabin from inside it: the sweep starts within the hull's
+    // body, so it's skipped): how far along from..to a ray gets, 0..1. Unset: none.
+    std::function<float(const glm::vec3&, const glm::vec3&)> walls;   // > 0: no further back than this (in a cabin: close behind him), whatever the wheel says
     float fovY = 62.0f;
     float nearPlane = 0.12f;
     float farPlane = 16000.0f; // the whole island
