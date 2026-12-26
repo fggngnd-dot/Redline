@@ -156,7 +156,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the converter turns parts built inside out and doubles thin sheets seen from both sides, since the game draws
   only a triangle's front, with `tools/cars/newset/facing.py`: it needs Blender's Python module),
   check it (`check.py`, `check_heavy.py`; with `REDLINE_VEHICLE_PACKS=<folder>` they read packs from another
-  folder), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
+  folder; `check.py` also looks round from both front seats the way the game draws, with `inside.py`, and fails a
+  vehicle more than 2% see-through from there, or 1% looking up at the roof and pillars; `reface.py` runs the
+  facing fix over a finished pack, which is how 43 vehicles converted before it were fixed on 12-25), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
   add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
   `GAME-PACKS.md`, push that, then commit `assets/vehicles.txt` here. Configure with
   `-DREDLINE_VEHICLE_PACKS_DIR=<folder>` to use your local packs without downloading.
