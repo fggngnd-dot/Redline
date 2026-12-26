@@ -1,4 +1,6 @@
 #pragma once
+
+#include <cstddef>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -348,6 +350,9 @@ class Mesh;
 bool meshAlive(const Mesh* mesh);
 uint64_t meshesDrawnAfterFree();
 void noteMeshDrawnAfterFree(const Mesh* mesh = nullptr);
+// Window::endFrame calls this: the memory of meshes destroyed two or more frames ago goes back to the system.
+// all = everything held (the renderer is stopping: nothing can be drawn any more).
+void releaseFreedMeshes(bool all = false);
 
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
@@ -366,6 +371,12 @@ public:
     bool tracksMotion() const { return m_tracksMotion; }
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
+    // A destroyed Mesh's memory is held back until two frames have ended (releaseFreedMeshes), wherever it was
+    // destroyed from: a draw list made earlier in the frame may still name it, and the renderer skips it
+    // (meshAlive) instead of finding a new mesh, or another object, at the same address. Make shared ones with
+    // std::shared_ptr<Mesh>(new Mesh(...)), not std::make_shared, which goes round this.
+    static void* operator new(std::size_t size);
+    static void operator delete(void* p) noexcept;
 
     const GpuMesh* gpu() const { return m_gpu.get(); }
     // Its data has reached video memory (always, except just after a streamed upload).
