@@ -58,6 +58,9 @@ public:
     void endFrame();
 
     // How long the last re-bend took (ms, main thread + helpers).
+    // Waits for every body still being cut in the background and puts the pieces in (for checks and tools: the
+    // game draws a car as it was meanwhile).
+    void finishCuts();
     float lastBendMs() const { return m_lastBendMs; }
     // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
     size_t lastBendRedone() const { return m_lastBendRedone; }
