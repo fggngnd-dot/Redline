@@ -635,6 +635,8 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-whimbrel", "seat_club_rear", 0.74f},  {"kestren-turnstone", "seat_pilot", 0.82f},
     {"kestren-turnstone", "seat_copilot", 0.82f},  {"kestren-turnstone", "seat_cabin", 0.75f},
     {"kestren-redstart", "seat_pilot", 0.71f},  {"kestren-sanderling", "seat_pilot", 0.74f},
+    {"kestren-godwit", "seat_pilot", 0.53f},  {"kestren-godwit", "seat_passenger", 0.58f},
+    {"kestren-dabchick", "seat_pilot", 0.62f},  {"kestren-dabchick", "seat_passenger", 0.62f},
 };
 
 } // namespace

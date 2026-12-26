@@ -89,7 +89,8 @@ FlightSpec planeFlight(const PlaneNumbers& n)
     f.fixedGear = n.fixedGear;
     if (!n.fixedGear) {
         f.gearCD = 0.012f;
-        f.gearMaxSpeed = 0.55f * n.topSpeed;
+        // (A slow one's placard is nearer its top speed: the gear comes down above its approach speed.)
+        f.gearMaxSpeed = std::max(0.55f * n.topSpeed, std::min(0.85f * n.topSpeed, 45.0f));
     }
     f.tailwheel = n.tailwheel;
     f.restPitch = n.restPitch;
@@ -275,6 +276,85 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {H::Kind::Box, {0.0f, 0.282f, -1.68f}, {0.48f, 0.608f, 0.78f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.16f, -0.11f}, {3.46f, 0.52f, 0.78f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.2f, 1.45f}, {0.62f, 0.6f, 0.78f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Godwit (1979), sized from the Rutan Long-EZ.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 322.0f; n.maxKg = 601.0f; n.wingArea = 7.62f; n.span = 7.96f; n.length = 5.12f;
+        n.powerKw = 86.0f; n.engines = 1; n.propDiameter = 1.52f; n.topSpeed = 82.7778f; // 298 km/h
+        n.turbine = false; n.fixedGear = true; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.2272f};
+        AircraftDesign d = plane("kestren-godwit", "Kestren Aerospace", "Godwit", 1979, n);
+        d.legs = {
+            {"main_wheel_L", "main_wheel_", {0.86f, -0.9054f, -0.52f}, 0.18f, 0.16f, 0.44f, false, true},
+            {"main_wheel_R", "main_wheel_", {-0.86f, -0.9054f, -0.52f}, 0.18f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.9474f, 1.92f}, 0.138f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, -0.26f, 0.02f};
+        d.doorOutside = {1.2f, -1.05f, 0.0f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_passenger";
+        d.insideLo = {-0.5f, -0.46f, -1.63f};
+        d.insideHi = {0.5f, 0.78f, 0.92f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.23f, -1.88f}, {3.94f, 0.76f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.34f, -0.19f}, {0.81f, 0.56f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.23f, 1.5f}, {1.21f, 0.31f, 0.84f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Dabchick (2014), sized from the ICON A5.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 490.0f; n.maxKg = 685.0f; n.wingArea = 12.6f; n.span = 10.61f; n.length = 7.01f;
+        n.powerKw = 75.0f; n.engines = 1; n.propDiameter = 1.75f; n.topSpeed = 48.8889f; // 176 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.0768f};
+        AircraftDesign d = plane("kestren-dabchick", "Kestren Aerospace", "Dabchick", 2014, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {0.69f, -0.8954f, -0.3f}, 0.19f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-0.69f, -0.8954f, -0.3f}, 0.19f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.9204f, 1.56f}, 0.165f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, -0.12f, 0.2f};
+        d.doorOutside = {1.3f, -1.05f, 0.2f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_passenger";
+        d.insideLo = {-0.77f, -0.32f, -0.5f};
+        d.insideHi = {0.77f, 0.88f, 1.1f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.41f, -3.23f}, {1.25f, 0.78f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.18f, -1.49f}, {0.51f, 0.85f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.06f, 0.26f}, {1.09f, 0.85f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.29f, 2.01f}, {0.59f, 0.5f, 0.87f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Treecreeper (1982), sized from the Quicksilver MX.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 113.0f; n.maxKg = 238.0f; n.wingArea = 14.5f; n.span = 8.53f; n.length = 5.51f;
+        n.powerKw = 22.0f; n.engines = 1; n.propDiameter = 1.52f; n.topSpeed = 24.1667f; // 87 km/h
+        n.turbine = false; n.fixedGear = true; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.0538f};
+        AircraftDesign d = plane("kestren-treecreeper", "Kestren Aerospace", "Treecreeper", 1982, n);
+        d.legs = {
+            {"main_wheel_L", "main_wheel_", {0.75f, -0.8854f, -0.25f}, 0.2f, 0.16f, 0.44f, false, true},
+            {"main_wheel_R", "main_wheel_", {-0.75f, -0.8854f, -0.25f}, 0.2f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.9154f, 1.385f}, 0.17f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "";
+        d.doorSill = {0.3f, -0.17f, 0.12f};
+        d.doorOutside = {1.0f, -1.05f, 0.12f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, -0.37f, -0.58f};
+        d.insideHi = {0.5f, 0.83f, 1.02f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.33f, -3.09f}, {1.32f, 0.67f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.41f, -1.34f}, {3.56f, 0.91f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.26f, 0.4f}, {3.79f, 1.18f, 0.87f}, 0.0f, 0.0f, 0.0f},
         };
         c.push_back(std::move(d));
     }

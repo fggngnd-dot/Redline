@@ -337,7 +337,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         // (Someone up and about: held near level the first while, then gentle turns.)
         const float maxBank = gentle ? (m_gentleTime < 45.0f ? kSteadyBank : kGentleBank) : kMaxBank;
         // Rolled into and out of turns at a passenger's pace (about 4 deg/s), never snapped.
-        const float bankWanted = track ? std::clamp(1.6f * herr, -maxBank, maxBank) : 0.0f;
+        // (Below 25 m/s a bank turns it far quicker: an ultralight banks less for the same error, or it weaves.)
+        const float slow = std::clamp(a.state.airspeed / 25.0f, 0.35f, 1.0f);
+        const float bankWanted = track ? std::clamp(1.6f * slow * slow * herr, -maxBank, maxBank) : 0.0f;
         m_bankCmd += std::clamp(bankWanted - m_bankCmd, -0.07f * dt, 0.07f * dt);
         bankTo(a, m_bankCmd, dt, in);
         // (Gentle: climbs and descents of 600 ft/min, the floor within a degree or two of level.)
@@ -518,7 +520,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             return;
         }
         if (!onFinal) {
-            const glm::vec2 ip = aim - d * (20000.0f * k);
+            // (Far enough out for a clean, quick light aircraft to turn onto the centreline and settle by 2 km out:
+            // three and a half minutes at its approach speed.)
+            const glm::vec2 ip = aim - d * std::max(20000.0f * k, 220.0f * approachSpeed(spec));
             flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, std::min(105.0f, spec.cruiseSpeed)), 8.0f);
             return;
         }
@@ -556,7 +560,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const glm::vec2 d = rw.dir();
         // Levers back, wings level, nose along the runway (the rudder takes out any crab), and the sink
         // checked to a firm touch of a metre a second or so.
-        in.throttleIdle = agl < 9.0f;
+        // (A draggy slow one, an ultralight, keeps a little power on till it's nearly down, or it bleeds off
+        // to the stall in the flare.)
+        in.throttleIdle = agl < 9.0f && a.state.airspeed > 1.12f * stallSpeed(spec, a.state.flapLever, a.position.y);
         if (!in.throttleIdle)
             speedTo(a, approachSpeed(spec) - 2.0f, dt, in);
         const float right = glm::dot(here - xz(rw.start), rightOf(d));

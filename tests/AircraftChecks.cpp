@@ -345,6 +345,10 @@ void pilotChecks(int model)
         check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.tailwheel && spec.mass < 1400.0f)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass < 300.0f)
+        check(vapp > 9.0f && vapp < 18.0f, "approach speed: an ultralight's 18-35 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass < 800.0f && spec.fixedGear == false)
+        check(vapp > 20.0f && vapp < 33.0f, "approach speed with landing flaps: a light sport aircraft's 40-65 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.mass > 1400.0f)
         check(vapp > 31.0f && vapp < 52.0f, "approach speed with landing flaps: a light twin's or trainer's 60-100 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane)
@@ -495,7 +499,9 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     if (kind == AircraftKind::Airship || kind == AircraftKind::LightPlane || kind == AircraftKind::Helicopter) {
         const glm::vec2 tries[] = {{300.0f, 2600.0f}, {-2600.0f, 300.0f}, {1800.0f, 2200.0f}, {-1500.0f, -1500.0f}};
         for (const glm::vec2& t : tries) {
-            if (a->state.onGround && a->position.y > -0.3f && a->speed() < 0.2f && std::abs(glm::degrees(bankOf(*a))) < 3.0f &&
+            // (On the ground itself: not sat level on something by the road, a shelter's roof or the like.)
+            const float onLand = a->position.y - world->groundHeight({a->position.x, a->position.z});
+            if (a->state.onGround && a->position.y > -0.3f && onLand < 2.5f && a->speed() < 0.2f && std::abs(glm::degrees(bankOf(*a))) < 3.0f &&
                 std::abs(glm::degrees(pitchOf(*a) - sim.aircraft().design(*a).flight->restPitch)) < 6.0f)
                 break;
             sim.aircraft().remove(a->id);
@@ -1629,7 +1635,8 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
 // on its wheels, takes off, climbs, holds its height hands off, rolls, stalls about where its numbers say, and the
 // crew's pilot flies it round and lands it; Teo boards it and sits in each seat the way the seat faces.
 const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
-                                 "kestren-redstart", "kestren-sanderling"};
+                                 "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
+                                 "kestren-treecreeper"};
 
 void planeChecks(const char* slug)
 {
