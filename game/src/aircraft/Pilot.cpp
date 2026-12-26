@@ -412,16 +412,34 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::TakeoffRoll: {
         in.throttleFull = true;
         const float vr = 1.21f * stallSpeed(spec, flapsNow, a.position.y);
-        if (a.state.airspeed > vr) {
+        // (A wing as lightly loaded as the 1903 flyer's, under 12 kg a square metre, has barely more power than it
+        // needs: off the ground it stays low, nose only just up, gathering speed in ground effect to climb.)
+        const bool lightWing = spec.mass / spec.wingArea < 12.0f;
+        if (lightWing && !a.state.onGround) {
+            const float vs = stallSpeed(spec, flapsNow, a.position.y);
+            pitchTo(a, glm::radians(std::clamp(3.0f + 1.5f * (a.state.airspeed - 1.45f * vs), 1.0f, 9.0f)), 6.0f, in);
+            // It can't climb out of ground effect (nor could the real one: its flights were 12 to 59 s, a few
+            // metres up), so it flies a hop down the runway and lands on its skids: forty seconds in the air, or
+            // half a kilometre of runway left.
+            const float left = glm::dot(xz(m_plan.departure.end) - here, m_plan.departure.dir());
+            if (a.sinceGround > 40.0f || left < 500.0f) {
+                setPhase(PilotPhase::Flare);
+                return;
+            }
+        } else if (a.state.airspeed > vr) {
             // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying. (A taildragger
             // flies itself off from tail-up at 6.)
-            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : lightWing ? 0.12f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
         } else if (spec.tailwheel && a.state.airspeed > 0.45f * vr) {
             pitchTo(a, 0.03f, 10.0f, in); // stick forward: the tail up, the nose down to see over it
         }
         bankTo(a, 0.0f, dt, in);
         if (a.state.onGround)
             steerOnGround(a, m_plan.departure, in);
+        if (spec.dropsGear && !a.state.onGround && a.sinceGround > 1.0f && a.state.gearLeverDown && m_pressWait <= 0.0f) {
+            in.gear = true; // (its trolley let go, as soon as it's flying)
+            m_pressWait = 0.5f;
+        }
         if (!a.state.onGround && agl > 10.0f)
             setPhase(PilotPhase::Climb);
         return;
@@ -441,7 +459,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             in.throttle = 0.0f;
             m_leverTrim = 0.6f; // (the climb thrust it settles on once clear)
         }
-        if (!a.state.onGround && a.velocity.y > 2.0f && agl > 25.0f && a.state.gearLeverDown && m_pressWait <= 0.0f) {
+        // (A trolley it takes off from is let go as soon as it's flying: the 1903 flyer left its own on the rail.)
+        const bool clear = spec.dropsGear ? a.sinceGround > 1.0f : a.velocity.y > 2.0f && agl > 25.0f;
+        if (!a.state.onGround && clear && a.state.gearLeverDown && m_pressWait <= 0.0f) {
             in.gear = true;
             m_pressWait = 0.5f;
         }
@@ -558,6 +578,19 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::Flare: {
         const Runway& rw = m_plan.arrival;
         const glm::vec2 d = rw.dir();
+        if (spec.mass / spec.wingArea < 12.0f) {
+            // The 1903 flyer's hop ends with the power eased back, the nose held just up, and it settles onto its
+            // skids at little more than its flying speed (no flare to speak of: pull up and it stalls).
+            const float vs = stallSpeed(spec, 0, a.position.y);
+            in.throttleIdle = agl < 1.2f;
+            if (!in.throttleIdle)
+                in.throttle = std::clamp((std::clamp(0.7f + 0.3f * (1.35f * vs - a.state.airspeed), 0.4f, 1.0f) - a.state.throttleLever) * 6.0f, -1.0f, 1.0f);
+            pitchTo(a, glm::radians(std::clamp(2.0f + 1.5f * (a.state.airspeed - 1.4f * vs), 0.0f, 6.0f)), 6.0f, in);
+            bankTo(a, 0.0f, dt, in);
+            if (a.state.onGround)
+                setPhase(PilotPhase::Rollout);
+            return;
+        }
         // Levers back, wings level, nose along the runway (the rudder takes out any crab), and the sink
         // checked to a firm touch of a metre a second or so.
         // (A draggy slow one, an ultralight, keeps a little power on till it's nearly down, or it bleeds off

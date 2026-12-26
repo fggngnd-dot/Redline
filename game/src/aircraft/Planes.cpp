@@ -74,24 +74,48 @@ FlightSpec planeFlight(const PlaneNumbers& n)
         f.idleShare = 0.08f;
         f.reverseShare = 0.35f; // beta range: the blades past flat on the ground
     }
-    // Drag from the top speed: the power through the propeller at full throttle balances the drag there.
+    if (n.rocketKn > 0.0f) {
+        // A rocket: its chamber's thrust, lit in a second, off at idle, for as long as the fuel lasts.
+        f.engines = 1;
+        f.propPower = 0.0f;
+        f.thrust = n.rocketKn * 1000.0f;
+        f.rocketBurn = n.rocketBurn;
+        f.spoolUp = 1.0f;
+        f.spoolDown = 0.5f;
+        f.idleShare = 0.0f;
+        f.reverseShare = 0.0f;
+    }
+    // Drag from the top speed: the power through the propeller at full throttle (a rocket's thrust) balances the
+    // drag there.
     const float aspect = n.span * n.span / n.wingArea;
     f.inducedK = 1.0f / (kPi * 0.8f * aspect);
+    if (n.biplane) {
+        f.inducedK *= 0.8f;
+        f.CL0 = 0.5f;
+    }
     const float v = n.topSpeed, q = 0.5f * kRho * v * v;
     const float cl = f.mass * kG / (q * n.wingArea);
-    const float powerDrag = f.propEfficiency * f.propPower * float(n.engines) / (v * q * n.wingArea);
+    const float powerDrag = n.rocketKn > 0.0f ? f.thrust / (q * n.wingArea)
+                                              : f.propEfficiency * f.propPower * float(n.engines) / (v * q * n.wingArea);
     f.CD0 = std::clamp(powerDrag - f.inducedK * cl * cl, 0.016f, 0.06f);
     // Gear and flaps: the Whinchat's flap detents with placards scaled by speed; folding gear adds its drag down.
     const float ks = n.topSpeed / 63.8f;
     for (FlightSpec::Detent& d : f.detents)
         if (d.maxSpeed < 900.0f)
             d.maxSpeed *= ks;
+    if (!n.flaps)
+        for (FlightSpec::Detent& d : f.detents) {
+            const int degrees = d.degrees;
+            d = f.detents.front();
+            d.degrees = degrees;
+        }
     f.fixedGear = n.fixedGear;
     if (!n.fixedGear) {
         f.gearCD = 0.012f;
         // (A slow one's placard is nearer its top speed: the gear comes down above its approach speed.)
         f.gearMaxSpeed = std::max(0.55f * n.topSpeed, std::min(0.85f * n.topSpeed, 45.0f));
     }
+    f.dropsGear = n.dropsGear;
     f.tailwheel = n.tailwheel;
     f.restPitch = n.restPitch;
     f.cruiseSpeed = 0.78f * n.topSpeed;
@@ -124,8 +148,8 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.79f, -0.14f, -1.7f};
         d.insideHi = {0.79f, 1.12f, 0.92f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 1.01f, -4.36f}, {2.52f, 0.94f, 0.82f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.24f, -2.72f}, {1.86f, 0.46f, 0.82f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.064f, -4.36f}, {2.52f, 0.886f, 0.82f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.265f, -2.72f}, {1.86f, 0.435f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.23f, -1.08f}, {5.12f, 0.68f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.25f, 0.56f}, {4.89f, 0.63f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.11f, 2.19f}, {1.96f, 0.43f, 0.82f}, 0.0f, 0.0f, 0.0f},
@@ -153,9 +177,9 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.8f, 0.02f, -2.05f};
         d.insideHi = {0.8f, 1.24f, 1.72f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 1.4f, -4.71f}, {2.71f, 1.31f, 0.82f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.4f, -3.07f}, {0.56f, 0.68f, 0.82f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.31f, -1.42f}, {2.34f, 0.75f, 0.82f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.499f, -4.71f}, {2.71f, 1.211f, 0.82f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.51f, -3.07f}, {0.56f, 0.57f, 0.82f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.325f, -1.42f}, {2.34f, 0.735f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.3f, 0.22f}, {5.16f, 0.75f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.32f, 1.87f}, {2.27f, 0.62f, 0.82f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.08f, 3.51f}, {0.52f, 0.43f, 0.82f}, 0.0f, 0.0f, 0.0f},
@@ -182,9 +206,9 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.5f, 0.3f, -1.89f};
         d.insideHi = {0.5f, 1.7f, 0.98f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 1.13f, -5.41f}, {1.8f, 0.87f, 0.79f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.47f, -3.83f}, {0.36f, 0.47f, 0.79f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.47f, -2.26f}, {0.48f, 0.75f, 0.79f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.218f, -5.41f}, {1.8f, 0.782f, 0.79f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.52f, -3.83f}, {0.36f, 0.42f, 0.79f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.493f, -2.26f}, {0.48f, 0.727f, 0.79f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.33f, -0.68f}, {3.06f, 0.64f, 0.79f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.44f, 0.9f}, {3.95f, 0.76f, 0.79f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.26f, 2.47f}, {0.54f, 0.52f, 0.79f}, 0.0f, 0.0f, 0.0f},
@@ -299,8 +323,8 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.5f, -0.46f, -1.63f};
         d.insideHi = {0.5f, 0.78f, 0.92f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 0.23f, -1.88f}, {3.94f, 0.76f, 0.84f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, -0.34f, -0.19f}, {0.81f, 0.56f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.294f, -1.88f}, {3.94f, 0.696f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.271f, -0.19f}, {0.81f, 0.491f, 0.84f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, -0.23f, 1.5f}, {1.21f, 0.31f, 0.84f}, 0.0f, 0.0f, 0.0f},
         };
         c.push_back(std::move(d));
@@ -325,8 +349,8 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.77f, -0.32f, -0.5f};
         d.insideHi = {0.77f, 0.88f, 1.1f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 0.41f, -3.23f}, {1.25f, 0.78f, 0.87f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.18f, -1.49f}, {0.51f, 0.85f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.564f, -3.23f}, {1.25f, 0.626f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.299f, -1.49f}, {0.51f, 0.731f, 0.87f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.06f, 0.26f}, {1.09f, 0.85f, 0.87f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, -0.29f, 2.01f}, {0.59f, 0.5f, 0.87f}, 0.0f, 0.0f, 0.0f},
         };
@@ -352,9 +376,108 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         d.insideLo = {-0.5f, -0.37f, -0.58f};
         d.insideHi = {0.5f, 0.83f, 1.02f};
         d.hull = {
-            {H::Kind::Box, {0.0f, 0.33f, -3.09f}, {1.32f, 0.67f, 0.87f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.41f, -1.34f}, {3.56f, 0.91f, 0.87f}, 0.0f, 0.0f, 0.0f},
-            {H::Kind::Box, {0.0f, 0.26f, 0.4f}, {3.79f, 1.18f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.459f, -3.09f}, {1.32f, 0.541f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.433f, -1.34f}, {3.56f, 0.887f, 0.87f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.32f, 0.4f}, {3.79f, 1.12f, 0.87f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Hoopoe (1963), sized from the Curtiss-Wright X-19 (flown as an aeroplane, propellers forward).
+    {
+        PlaneNumbers n;
+        n.emptyKg = 4423.0f; n.maxKg = 6690.0f; n.wingArea = 16.7f; n.span = 7.16f; n.length = 13.54f;
+        n.powerKw = 1976.0f; n.engines = 2; n.propDiameter = 5.6f; n.topSpeed = 205.5556f; // 740 km/h
+        n.turbine = true; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.5012f};
+        AircraftDesign d = plane("kestren-hoopoe", "Kestren Aerospace", "Hoopoe", 1963, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {0.985f, -0.8454f, -1.16f}, 0.24f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-0.985f, -0.8454f, -1.16f}, 0.24f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.9014f, 4.33f}, 0.184f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "cabin_door";
+        d.doorSill = {0.56f, 0.61f, 0.53f};
+        d.doorOutside = {1.86f, -1.05f, 0.53f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_copilot";
+        d.insideLo = {-0.93f, 0.26f, -1.12f};
+        d.insideHi = {0.83f, 1.61f, 3.88f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 2.27f, -7.09f}, {0.34f, 1.61f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.416f, -5.41f}, {0.67f, 1.204f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.82f, -3.73f}, {3.24f, 0.85f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.6f, -2.05f}, {1.15f, 0.93f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.67f, -0.37f}, {1.14f, 0.98f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.7f, 1.31f}, {2.61f, 0.94f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.63f, 2.99f}, {0.89f, 0.94f, 0.84f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.41f, 4.67f}, {0.68f, 0.68f, 0.84f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Whitethroat (1944), sized from the Messerschmitt Me 163B.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 1905.0f; n.maxKg = 4309.0f; n.wingArea = 19.6f; n.span = 9.3f; n.length = 5.7f;
+        n.powerKw = 0.0f; n.engines = 1; n.propDiameter = 1.0f; n.topSpeed = 250.0f; // 900 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = true; n.centreOfMass = {0.0f, -0.05f, -0.08f};
+        n.rocketKn = 16.7f; n.rocketBurn = 270.0f; // the Walter motor: 1,700 kgf, 4.5 minutes flat out
+        n.dropsGear = true;
+        n.restPitch = 0.0f; // 0.0 deg nose up on its wheels
+        AircraftDesign d = plane("kestren-whitethroat", "Kestren Aerospace", "Whitethroat", 1944, n);
+        d.legs = {
+            {"takeoff_trolley", "trolley_wheel_", {0.715f, -0.7354f, 0.15f}, 0.35f, 0.16f, 0.45f, false, true},
+            {"takeoff_trolley", "trolley_wheel_", {-0.715f, -0.7354f, 0.15f}, 0.35f, 0.16f, 0.45f, false, true},
+            {"tail_wheel_fork", "tail_wheel", {0.0f, -0.9354f, -2.185f}, 0.15f, 0.16f, 0.1f, true, false, false, true},
+            {"landing_skid", "", {0.0f, -0.7154f, 0.9f}, 0.05f, 0.16f, 0.35f, false, true, true, true},
+            {"landing_skid", "", {0.0f, -0.7154f, -0.2f}, 0.05f, 0.16f, 0.35f, false, true, true, true},
+        };
+        d.door = "canopy";
+        d.dropped = {"takeoff_trolley"};
+        d.doorSill = {0.3f, 0.14f, 0.27f};
+        d.doorOutside = {1.0f, -1.05f, 0.27f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, -0.06f, -0.43f};
+        d.insideHi = {0.5f, 1.14f, 1.17f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.363f, -1.84f}, {4.26f, 0.627f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.004f, -0.11f}, {3.86f, 0.636f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.02f, 1.61f}, {0.45f, 0.44f, 0.86f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Marrable Brothers No. 1 (1903), sized from the Wright Flyer.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 274.0f; n.maxKg = 338.0f; n.wingArea = 47.0f; n.span = 12.29f; n.length = 6.43f;
+        n.powerKw = 4.5f; n.engines = 2; n.propDiameter = 2.59f; n.topSpeed = 13.3333f; // 48 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, 0.25f};
+        n.dropsGear = true;
+        AircraftDesign d = plane("marrable-no1", "Marrable Brothers", "No. 1", 1903, n);
+        d.legs = {
+            {"launch_trolley", "trolley_wheel_front", {0.3f, -1.0284f, 0.52f}, 0.057f, 0.16f, 0.3f, true, true},
+            {"launch_trolley", "trolley_wheel_front", {-0.3f, -1.0284f, 0.52f}, 0.057f, 0.16f, 0.3f, true, true},
+            {"launch_trolley", "trolley_wheel_rear", {0.3f, -1.0284f, -0.06f}, 0.057f, 0.16f, 0.2f, false, true},
+            {"launch_trolley", "trolley_wheel_rear", {-0.3f, -1.0284f, -0.06f}, 0.057f, 0.16f, 0.2f, false, true},
+            {"body", "", {0.47f, -0.7354f, 1.8f}, 0.05f, 0.16f, 0.25f, false, true, true, true},
+            {"body", "", {-0.47f, -0.7354f, 1.8f}, 0.05f, 0.16f, 0.25f, false, true, true, true},
+            {"body", "", {0.47f, -0.7354f, -0.5f}, 0.05f, 0.16f, 0.25f, false, true, true, true},
+            {"body", "", {-0.47f, -0.7354f, -0.5f}, 0.05f, 0.16f, 0.25f, false, true, true, true},
+        };
+        d.door = "";
+        d.dropped = {"launch_trolley"};
+        d.leftBehind = {"launch_rail_1", "launch_rail_2", "launch_rail_3", "launch_rail_4", "launch_post", "wing_stand"};
+        d.doorSill = {0.3f, -0.52f, 0.8f};
+        d.doorOutside = {1.0f, -1.05f, 0.8f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.proneSeat = "seat_pilot";
+        d.insideLo = {-0.2f, -0.72f, 0.1f};
+        d.insideHi = {0.8f, 0.48f, 1.7f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.541f, -2.26f}, {0.41f, 0.789f, 0.73f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.446f, -0.8f}, {3.98f, 1.004f, 0.73f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.415f, 0.65f}, {5.77f, 1.045f, 0.73f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.195f, 2.11f}, {0.63f, 0.435f, 0.73f}, 0.0f, 0.0f, 0.0f},
         };
         c.push_back(std::move(d));
     }

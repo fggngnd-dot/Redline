@@ -22,6 +22,13 @@ struct PlaneNumbers {
     bool fixedGear = true;
     bool tailwheel = false;
     float restPitch = 0.0f;      // radians nose up, parked (a taildragger)
+    bool biplane = false;        // two wings, one above the other: less induced drag for the span (Munk's biplane
+                                 // factor, about 0.8 at the flyer's gap), and the era's thin, deeply cambered wing
+                                 // (1 in 20) lifts more at no angle
+    bool flaps = true;           // has flaps (the 1903 flyer has none: every notch flies as the first)
+    bool dropsGear = false;      // its wheels are a trolley it lets go of (FlightSpec::dropsGear)
+    float rocketKn = 0.0f;       // a rocket motor's thrust (kN) instead of propellers; and its fuel, as seconds
+    float rocketBurn = 0.0f;     // at full throttle
     glm::vec3 centreOfMass{0.0f};
 };
 

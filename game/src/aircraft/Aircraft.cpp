@@ -637,6 +637,9 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-redstart", "seat_pilot", 0.71f},  {"kestren-sanderling", "seat_pilot", 0.74f},
     {"kestren-godwit", "seat_pilot", 0.53f},  {"kestren-godwit", "seat_passenger", 0.58f},
     {"kestren-dabchick", "seat_pilot", 0.62f},  {"kestren-dabchick", "seat_passenger", 0.62f},
+    {"kestren-hoopoe", "seat_pilot", 0.75f},  {"kestren-hoopoe", "seat_copilot", 0.75f},
+    {"kestren-hoopoe", "seat_cabin", 0.79f},  {"kestren-whitethroat", "seat_pilot", 0.82f},
+    {"marrable-no1", "seat_pilot", 0.42f}, // (lying in the hip cradle: the eye that far above the wing's cloth)
 };
 
 } // namespace
@@ -899,7 +902,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         const AircraftDesign::Leg& leg = d.legs[k];
         Aircraft::LegState& ls = a.legs[k];
         ls.touching = false;
-        if (a.state.gear < 0.98f) { // folding or up: nothing to stand on
+        if (a.state.gear < 0.98f && !leg.stays) { // folding or up: nothing to stand on
             ls.compression = 0.0f;
             ls.wheelSpeed *= std::exp(-dt * 0.8f);
             ls.wheelAngle += ls.wheelSpeed * dt;
@@ -1002,6 +1005,12 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         a.touchdownSink = worstSink;
     a.state.onGround = any;
     a.sinceGround = any ? 0.0f : a.sinceGround + dt;
+    // (On its wheels, with them fitted, and still: where it's standing now.)
+    if (any && a.state.gear > 0.98f && glm::length(a.velocity) < 0.2f) {
+        a.stoodAt = a.position;
+        a.stoodRotation = a.rotation;
+        a.stood = true;
+    }
 }
 
 void AircraftSystem::beforePhysics(float dt, float time)
@@ -1056,6 +1065,7 @@ void AircraftSystem::beforePhysics(float dt, float time)
             continue;
         }
         const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
+        a.state.wingAgl = groundHeight ? a.position.y - groundHeight(a.position.x, a.position.z) : 100.0f;
         if (f.rotor.present) {
             const glm::vec3 hub = a.toWorld(f.rotor.hub);
             a.state.hubAgl = groundHeight ? hub.y - groundHeight(hub.x, hub.z) : hub.y;

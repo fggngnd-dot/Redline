@@ -112,7 +112,9 @@ void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& 
         a.pilot.standDown();
         m_messages.push_back("Pilot: \"Your aircraft.\" You have the controls (Y hands them back).");
     }
-    if (m_pilotAircraft)
+    if (seat == m_aircraft->design(a).proneSeat)
+        m_player->lieProne(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
+    else if (m_pilotAircraft)
         m_player->sitIn(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
     else
         m_player->sitInAsPassenger(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
@@ -447,6 +449,8 @@ void Simulation::stepAircraftAfter()
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
         if (m_player->state() != Player::State::InCar)
             m_seatAircraft = m_pilotAircraft = 0;
+        else if (m_seatName == m_aircraft->design(*a).proneSeat)
+            m_player->lieProne(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
         else if (m_pilotAircraft)
             m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
         else

@@ -104,6 +104,9 @@ public:
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
     // The same for a seat with nothing to hold (an aircraft's passenger seats): hands rest on the thighs.
     void sitInAsPassenger(const glm::vec3& hips, const glm::quat& rotation);
+    // Lying face down along `rotation`'s forward, head first, hands out ahead on the levers (the 1903 flyer's
+    // pilot, in the hip cradle on the lower wing).
+    void lieProne(const glm::vec3& hips, const glm::quat& rotation);
     // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
     // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
     void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);

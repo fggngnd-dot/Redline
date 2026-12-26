@@ -345,8 +345,12 @@ void pilotChecks(int model)
         check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.tailwheel && spec.mass < 1400.0f)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
-    else if (kind == AircraftKind::LightPlane && spec.mass < 300.0f)
-        check(vapp > 9.0f && vapp < 18.0f, "approach speed: an ultralight's 18-35 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.rocketBurn > 0.0f)
+        check(vapp > 41.0f && vapp < 72.0f, "approach speed: a rocket plane's glide in, 80-140 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 4000.0f)
+        check(vapp > 46.0f && vapp < 70.0f, "approach speed: a heavy turboprop's 90-135 kt, on short wings (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass < 400.0f)
+        check(vapp > 7.0f && vapp < 18.0f, "approach speed: an ultralight's or the 1903 flyer's 14-35 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.mass < 800.0f && spec.fixedGear == false)
         check(vapp > 20.0f && vapp < 33.0f, "approach speed with landing flaps: a light sport aircraft's 40-65 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.mass > 1400.0f)
@@ -389,9 +393,9 @@ void pilotChecks(int model)
             inOrder = inOrder && r == order;
             order = r + 1;
         }
-        if (!airborne && !a->state.onGround) {
+        if (!airborne && !a->state.onGround && a->sinceGround > 1.0f) { // (flying: not a hop off a bump in the roll)
             airborne = true;
-            liftoffZ = a->position.z + 3000.0f;
+            liftoffZ = a->position.z - glm::dot(a->velocity, glm::vec3(0, 0, 1)) * a->sinceGround + 3000.0f;
         }
         // (In the air: a taildragger sat on its tail wheel has its wing past the stall, as the real ones do.)
         const bool stallNow = a->state.stalled && !a->state.onGround;
@@ -449,6 +453,19 @@ void pilotChecks(int model)
         last = ph;
     }
     check(airborne && liftoffZ < 3000.0f, "takes off inside 3 km of runway (m)", liftoffZ);
+    if (spec.mass / spec.wingArea < 12.0f) {
+        // The 1903 flyer: a hop down the runway in ground effect (its longest flight was 260 m in 59 s), down on
+        // its skids, stopped.
+        check(touched && touchZ - liftoffZ > 200.0f, "flies a hop down the runway, a few metres up (m in the air)", touchZ - liftoffZ);
+        check(!stalled, "never stalls", 0.0);
+        check(touched && sink < 3.0f, "a firm, safe touchdown on its skids (m/s sink)", sink);
+        check(touched && std::abs(touchX) < 8.0f, "on the centreline (m off)", touchX);
+        check(a->pilot.phase() == PilotPhase::Parked && a->speed() < 0.5f, "slides to a stop", a->speed());
+        check(a->position.z < 600.0f && std::abs(a->position.x) < 25.0f, "on the runway still (m from its far end)", 600.0f - a->position.z);
+        f.run(3.0f);
+        check(a->state.parkingBrake, "parking brake set", 0.0);
+        return;
+    }
     check(reached == 3 && inOrder, "flies the route, every waypoint in order (reached)", reached);
     check(tookBack, "Teo takes the controls in flight and hands them back: the pilot flies on", 0.0);
     check(glm::degrees(worstBank) < 32.0f, "banks like an airliner, 25-30 deg at most (deg)", glm::degrees(worstBank));
@@ -1636,7 +1653,7 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
 // crew's pilot flies it round and lands it; Teo boards it and sits in each seat the way the seat faces.
 const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
                                  "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
-                                 "kestren-treecreeper"};
+                                 "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1"};
 
 void planeChecks(const char* slug)
 {
@@ -1670,10 +1687,14 @@ void planeChecks(const char* slug)
         check(std::abs(glm::degrees(pitchOf(*a)) - glm::degrees(spec.restPitch)) < 2.0f, "at its own attitude, nose to tail (deg)",
               glm::degrees(pitchOf(*a)));
         check(std::abs(glm::degrees(bankOf(*a))) < 0.5f, "level, wing to wing (deg)", glm::degrees(bankOf(*a)));
-        int touching = 0;
-        for (const auto& l : a->legs)
-            touching += l.touching ? 1 : 0;
-        check(touching == int(a->legs.size()), "every wheel on the ground", touching);
+        // (Every wheel: not the skids it lands on once it's let its trolley go.)
+        int touching = 0, wheels = 0;
+        for (size_t k = 0; k < a->legs.size(); ++k) {
+            const bool landingSkid = d.legs[k].skid && d.legs[k].stays;
+            wheels += landingSkid ? 0 : 1;
+            touching += a->legs[k].touching && !landingSkid ? 1 : 0;
+        }
+        check(touching == wheels, "every wheel on the ground", touching);
     }
     std::printf("%s: take-off\n", name);
     {
@@ -1684,6 +1705,7 @@ void planeChecks(const char* slug)
         f.run(10.0f);
         const float startZ = a->position.z;
         const float vs1 = Pilot::stallSpeed(spec, 1, 0.0f);
+        const bool flyer = spec.mass < 400.0f && spec.wingArea > 30.0f;
         bool rotated = false, off = false, gearUp = false;
         float offAt = 0.0f, offSpeed = 0.0f;
         f.run(70.0f, [&](Aircraft& a, FlightInput& in) {
@@ -1692,7 +1714,8 @@ void planeChecks(const char* slug)
             if (!rotated && ias > 1.15f * vs1)
                 rotated = true;
             if (rotated)
-                hold(a, in, glm::radians(a.state.onGround ? 7.0f : 8.0f), 0.0f, a.state.onGround ? 14.0f : 8.0f);
+                // (The 1903 flyer climbs only a little faster than it flies: nose barely up, gathering speed.)
+                hold(a, in, glm::radians(a.state.onGround ? 7.0f : flyer ? std::clamp(3.0f + 1.5f * (ias - 12.0f), 1.0f, 9.0f) : 8.0f), 0.0f, a.state.onGround ? 14.0f : 8.0f);
             else
                 in.roll = std::clamp(-2.0f * bankOf(a), -1.0f, 1.0f);
             if (a.state.onGround)
@@ -1702,7 +1725,7 @@ void planeChecks(const char* slug)
                 offAt = a.position.z - startZ;
                 offSpeed = ias;
             }
-            if (off && !gearUp && !spec.fixedGear && a.position.y > 30.0f) {
+            if (!gearUp && !spec.fixedGear && ((off && a.position.y > 30.0f) || (spec.dropsGear && a.sinceGround > 1.0f && !a.state.onGround))) {
                 in.gear = true;
                 gearUp = true;
             }
@@ -1711,8 +1734,10 @@ void planeChecks(const char* slug)
                             ias / kKt, glm::degrees(pitchOf(a)), a.velocity.y, int(a.state.onGround));
         });
         check(off && offAt < 1100.0f, "off the ground inside 1,100 m (m)", offAt);
-        check(offSpeed > 1.05f * vs1 && offSpeed < 1.6f * vs1, "lifts off a little over its flaps-1 stall (kt)", offSpeed / kKt);
-        check(a->velocity.y > 2.5f && a->velocity.y < 30.0f, "climbs (m/s; a racing Bearcat's 26)", a->velocity.y);
+        check(offSpeed > 1.05f * vs1 && offSpeed < (flyer ? 1.8f : 1.6f) * vs1, "lifts off a little over its flaps-1 stall (kt; the 1903 flyer gathers speed low first)", offSpeed / kKt);
+        // (The 1903 flyer barely: it flew a few feet up. A rocket plane goes up like one.)
+        const float climbLo = flyer ? 0.05f : 2.5f, climbHi = spec.rocketBurn > 0.0f ? 90.0f : 30.0f;
+        check(a->velocity.y > climbLo && a->velocity.y < climbHi, "climbs (m/s; a racing Bearcat's 26, a rocket plane's 80)", a->velocity.y);
         check(!a->state.stalled, "never stalled", 0.0);
         if (!spec.fixedGear)
             check(a->state.gear < 0.05f, "its wheels fold away", a->state.gear);
@@ -1721,8 +1746,15 @@ void planeChecks(const char* slug)
     {
         Field f;
         Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, spec.cruiseSpeed);
-        a->state.throttleLever = 0.75f;
-        a->state.n1.fill(0.75f);
+        // (A rocket's thrust doesn't fall off with speed: left at the share that holds its cruise.)
+        float lever = 0.75f;
+        if (spec.rocketBurn > 0.0f) {
+            const float q = 0.5f * airDensity(1500.0f) * spec.cruiseSpeed * spec.cruiseSpeed;
+            const float cl = spec.mass * 9.81f / (q * spec.wingArea);
+            lever = std::clamp(q * spec.wingArea * (spec.CD0 + spec.inducedK * cl * cl + spec.gearCD * 0.0f) / spec.thrust, 0.1f, 1.0f);
+        }
+        a->state.throttleLever = lever;
+        a->state.n1.fill(lever);
         float lo = 1e9f, hi = -1e9f, worstBank = 0.0f;
         f.run(60.0f, [&](Aircraft& a, FlightInput&) {
             if (trace && int(f.time * 60.0f + 0.5f) % 300 == 0)
@@ -1745,7 +1777,9 @@ void planeChecks(const char* slug)
             rolled += std::abs(glm::dot(a.angularVelocity, a.rotation * glm::vec3(0.0f, 0.0f, 1.0f))) * kDt;
         });
         const float rate = glm::degrees(rolled);
-        check(rate > 15.0f && rate < 260.0f, "full aileron: rolls 15-260 deg/s (deg in 1 s)", rate);
+        // (Wing warping on the 1903 flyer: a few degrees a second.)
+        const float rollLo = spec.mass < 400.0f && spec.wingArea > 30.0f ? 4.0f : 15.0f;
+        check(rate > rollLo && rate < 330.0f, "full aileron: rolls 15-330 deg/s (deg in 1 s; the 1903 flyer's warping 4)", rate);
         f.run(15.0f, [](Aircraft& a, FlightInput& in) { hold(a, in, 0.02f, 0.0f, 3.0f); });
         check(std::abs(glm::degrees(bankOf(*a))) < 5.0f, "and back level again (deg)", glm::degrees(bankOf(*a)));
         f.run(40.0f, [](Aircraft& a, FlightInput& in) {
