@@ -76,6 +76,27 @@ FifthWheel::~FifthWheel()
             bi.SetCollisionGroup(id, JPH::CollisionGroup());
 }
 
+void letPassUnder(PhysicsWorld& world, Vehicle& tractor, Vehicle& trailer, bool pass)
+{
+    JPH::BodyInterface& bi = world.bodies();
+    if (!bi.IsAdded(tractor.body()) || !bi.IsAdded(trailer.body()))
+        return;
+    if (!pass) {
+        tractor.ignoreForWheels(JPH::BodyID());
+        trailer.ignoreForWheels(JPH::BodyID());
+        bi.SetCollisionGroup(tractor.body(), JPH::CollisionGroup());
+        bi.SetCollisionGroup(trailer.body(), JPH::CollisionGroup());
+        return;
+    }
+    tractor.ignoreForWheels(trailer.body());
+    trailer.ignoreForWheels(tractor.body());
+    JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(2);
+    filter->DisableCollision(0, 1);
+    const JPH::CollisionGroup::GroupID group = g_nextGroup++;
+    bi.SetCollisionGroup(tractor.body(), JPH::CollisionGroup(filter, group, 0));
+    bi.SetCollisionGroup(trailer.body(), JPH::CollisionGroup(filter, group, 1));
+}
+
 float FifthWheel::articulation() const
 {
     const JPH::BodyInterface& bi = m_world.bodies();

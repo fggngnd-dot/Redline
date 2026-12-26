@@ -88,6 +88,24 @@ private:
         std::vector<bool> shattered;           // per part: its window has gone
         bool seen = false;
         float bentAt = -1e9f;                  // when it was last bent (drawBody's time)
+        // What each variant was last bent from: the next bend redoes only the vertices whose nodes or dents changed
+        // since (a crash bends the metal where it hit; the rest of the body keeps last time's vertices).
+        struct Basis {
+            std::vector<glm::vec3> pos;
+            std::vector<glm::mat3> grad;
+            std::vector<float> crumple;
+            std::vector<glm::mat3> partRot;
+            std::vector<glm::vec3> partPos;
+            std::vector<Dent> dents;
+        };
+        Basis basis[3];
+    };
+    // The nodes and dents that changed since a variant's last bend (all of them: nothing to keep).
+    struct Changes {
+        bool all = true;
+        std::vector<uint8_t> nodes;    // per node: 1 = moved or folded since
+        std::vector<Dent> dents;       // dents new, grown or gone since (their reach is redone)
+        std::vector<uint8_t> parts;    // per part: 1 = swung since (its piece is redone)
     };
     struct DebrisMesh {
         std::unique_ptr<redline::Mesh> mesh;
@@ -99,7 +117,7 @@ private:
     void build(int model, int variant, bool parallel = true);
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
-                   int part, Bent& out, bool* shatteredOut);
+                   int part, Bent& out, bool* shatteredOut, const Changes* changes = nullptr);
 
     const std::vector<CarModelData>& m_models;
     const CrashSystem& m_crashes;

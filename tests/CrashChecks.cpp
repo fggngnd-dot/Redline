@@ -193,6 +193,18 @@ public:
     bool effects = true;
 };
 
+// Meshes that keep their vertices (to compare two bends of the same car).
+class KeepingGpu final : public redline::GpuMesh {
+public:
+    explicit KeepingGpu(const redline::MeshData& d) : vertices(d.vertices) {}
+    void updateVertices(const redline::Vertex* v, size_t n) override { vertices.assign(v, v + n); }
+    std::vector<redline::Vertex> vertices;
+};
+class KeepingUploader final : public redline::MeshUploader {
+public:
+    std::unique_ptr<redline::GpuMesh> upload(const redline::MeshData& d, redline::MeshUsage) override { return std::make_unique<KeepingGpu>(d); }
+};
+
 // Into the wall, nose first, at `kmh`. Returns the car (still in the site).
 Car* wallCrash(Site& site, int model, float kmh)
 {
@@ -210,6 +222,98 @@ Car* wallCrash(Site& site, int model, float kmh)
 int main()
 {
     const char* only = std::getenv("REDLINE_CAR");
+    // Damage only where it's hit (vvslov 12-26: rear-ended, the car's front showed dents and paint chips).
+    std::printf("Rear-ended at 40 and 70 km/h: the damage stays at the back\n");
+    for (float kmh : {40.0f, 70.0f}) {
+        Site site;
+        const auto& cats = carCatalogue();
+        const float halfA = cats[0].length * 0.5f, halfB = cats[1].length * 0.5f;
+        Car* a = site.cars->spawn(0, 1, {-60.0f, 0.05f, 0.0f}, 1.5707963f); // facing +X
+        Car* b = site.cars->spawn(1, 2, {-60.0f - halfA - halfB - 1.5f, 0.05f, 0.0f}, 1.5707963f);
+        site.steps(nullptr, 20);
+        site.launch(b, {kmh / 3.6f, 0.0f, 0.0f});
+        site.steps(nullptr, 90);
+        site.cars->finishCrashes();
+        if (!a->crash) {
+            check(false, "the car hit from behind gets a soft body", 0);
+            continue;
+        }
+        const CarCrash& c = *a->crash;
+        const CarStructure& st = c.structure();
+        float frontMove = 0.0f, frontCrumple = 0.0f, rearMove = 0.0f;
+        for (size_t i = 0; i < st.lattice.nodes.size(); ++i) {
+            const Node& n = st.lattice.nodes[i];
+            if (n.gone)
+                continue;
+            const float moved = glm::length(c.view().pos[i] - n.rest);
+            if (n.rest.z > st.zNose * 0.25f) {
+                frontMove = std::max(frontMove, moved);
+                frontCrumple = std::max(frontCrumple, c.view().crumple[i]);
+            } else if (n.rest.z < st.zTail * 0.6f) {
+                rearMove = std::max(rearMove, moved);
+            }
+        }
+        int frontOpen = 0;
+        for (size_t p = 0; p < st.parts.size(); ++p)
+            if ((st.parts[p].kind == PartKind::Hood || st.parts[p].kind == PartKind::BumperFront) && c.view().parts[p] != PartState::Shut)
+                ++frontOpen;
+        const std::string at = std::to_string(int(kmh)) + " km/h";
+        std::printf("    %s: rear moved %.0f cm, front moved %.1f cm, front crumple %.2f\n", at.c_str(), double(rearMove * 100.0f),
+                    double(frontMove * 100.0f), double(frontCrumple));
+        check(rearMove > 0.02f, at + ": the back is pushed in (m)", rearMove);
+        check(frontMove < 0.03f, at + ": the front half keeps its shape (m moved at most)", frontMove);
+        check(frontCrumple < 0.02f, at + ": no folds at the front, so no chipped paint or smashed headlamps there", frontCrumple);
+        check(frontOpen == 0, at + ": the hood and the front bumper stay on their latches", frontOpen);
+    }
+
+    // A second knock re-bends only the metal it touched (vvslov's 12-26 drive log: 132-189 ms "car damage: bend"
+    // stalls in pile-ups, every crash redoing the whole body), and comes out the same as bending it all again.
+    std::printf("\nA knock on a crashed car re-bends only where it hit\n");
+    {
+        KeepingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game = models();
+        game[0] = buildCarModel(carCatalogue()[0], true);
+        {
+            Site site(game);
+            Car* car = wallCrash(site, 0, 40.0f);
+            site.cars->finishCrashes();
+            DamageView view(game, site.cars->crashes());
+            std::vector<redline::MeshInstance> out;
+            const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
+            const glm::vec3 eye = car->current.position + glm::vec3(0, 2, 6);
+            view.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 1.0f, out);
+            view.endFrame();
+            const float fullMs = view.lastBendMs();
+            // Backed into at 20 km/h from behind.
+            const glm::vec3 back = car->current.position - car->current.rotation * glm::vec3(0, 0, carCatalogue()[0].length * 0.5f + carCatalogue()[1].length * 0.5f + 1.2f);
+            Car* other = site.cars->spawn(1, 3, back + glm::vec3(0, 0.05f, 0), 1.5707963f);
+            site.steps(nullptr, 10);
+            site.launch(other, car->current.rotation * glm::vec3(0, 0, 20.0f / 3.6f));
+            site.steps(nullptr, 60);
+            site.cars->finishCrashes();
+            out.clear();
+            view.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out);
+            view.endFrame();
+            const float partMs = view.lastBendMs();
+            const auto* bentPart = out.empty() || !out[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out[0].mesh->gpu());
+            // The same car bent from scratch.
+            DamageView fresh(game, site.cars->crashes());
+            std::vector<redline::MeshInstance> out2;
+            fresh.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out2);
+            fresh.endFrame();
+            const auto* bentAll = out2.empty() || !out2[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out2[0].mesh->gpu());
+            float worst = bentPart && bentAll && bentPart->vertices.size() == bentAll->vertices.size() ? 0.0f : 1e9f;
+            if (worst == 0.0f)
+                for (size_t i = 0; i < bentAll->vertices.size(); ++i)
+                    worst = std::max(worst, glm::length(bentPart->vertices[i].position - bentAll->vertices[i].position));
+            std::printf("    first bend %.1f ms, the knock's %.1f ms, from scratch %.1f ms\n", double(fullMs), double(partMs), double(fresh.lastBendMs()));
+            check(worst < 1e-4f, "the knock's re-bend matches bending the whole car again (m off at most)", worst);
+            check(partMs < fresh.lastBendMs(), "and costs less than bending it all (ms)", partMs);
+        }
+        redline::setMeshUploader(nullptr);
+    }
+
     std::printf("%-26s %9s %9s %8s %8s %6s %6s %9s %8s\n", "car (56 km/h wall)", "crush cm", "cabin cm", "engine", "wheels",
                 "loose", "off", "job ms", "substeps");
     const auto& cat = carCatalogue();

@@ -54,6 +54,11 @@ private:
     JPH::Ref<JPH::GroupFilterTable> m_filter; // the tractor's deck and the trailer's nose don't collide
 };
 
+// A tractor backing under a trailer: the plate runs in under the trailer's nose before the jaws close,
+// so for that while the two bodies (and the tractor's tyres) don't find each other. `pass` false puts
+// them back as any two cars (unless a FifthWheel holds them by then: it has its own group).
+void letPassUnder(PhysicsWorld& world, Vehicle& tractor, Vehicle& trailer, bool pass);
+
 class TankSlosh {
 public:
     // `liquidMass`: the load (kg). `fill`: 0..1 of the tank's depth. `width`:

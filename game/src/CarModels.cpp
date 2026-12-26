@@ -1111,6 +1111,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 8600.0f;   // a sleeper tractor with fuel and a driver (about 19,000 lb)
         d.physics.drive = DriveLayout::RearWheel;
         d.physics.engineTorque = 2500.0f; // 1,850 lb-ft, a 15 litre diesel
+        d.physics.governedSpeed = 108.0f / 3.6f; // a fleet governor (67 mph), like the new set's heavy trucks
         d.physics.idleRpm = 600.0f;
         d.physics.redlineRpm = 2100.0f;
         d.physics.shiftUpRpm = 1750.0f;

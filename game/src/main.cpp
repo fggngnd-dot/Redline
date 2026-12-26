@@ -3563,7 +3563,9 @@ int run(int argc, char** argv, bool timeTravel)
             towerViews.back()->loadHud();
         }
         // Indoors (the towers' floors, the places' rooms): no snow prints there, no rain.
-        sim.indoorsAt = [&towers, &places](const glm::vec3& p) {
+        sim.indoorsAt = [&towers, &places, &vehicleShowroom](const glm::vec3& p) {
+            if (vehicleShowroom.isOpen() && vehicleShowroom.contains(p))
+                return true; // the dev hall: a dry floor (vvslov 12-26: its cars drove in snow)
             for (const auto& t : towers)
                 if (t->inRoom(p))
                     return true;
