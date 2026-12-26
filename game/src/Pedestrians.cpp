@@ -2228,13 +2228,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         // Another stopped car hard up against this one's end or side (parked
                         // nose to door): no way through there, so go round the other way
                         // (pressing on into the gap left them pinned between the two).
+                        // (A gap narrower than a person's width plus a hand counts as shut: parked nose to tail
+                        // with under a metre between them, a paramedic pressed into the gap and stood there.)
                         auto shut = [&](glm::vec2 at) {
                             for (const TrafficObstacle& other : cars) {
                                 if (&other == &car || other.person || glm::length(other.velocity) > 1.0f)
                                     continue;
                                 const glm::vec2 r = at - other.position;
-                                if (std::abs(glm::dot(r, other.forward)) < other.halfLength + 0.35f &&
-                                    std::abs(glm::dot(r, rightOf(other.forward))) < other.halfWidth + 0.35f)
+                                if (std::abs(glm::dot(r, other.forward)) < other.halfLength + 0.8f &&
+                                    std::abs(glm::dot(r, rightOf(other.forward))) < other.halfWidth + 0.8f)
                                     return true;
                             }
                             return false;
@@ -2244,7 +2246,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         // straight to; crossing toward it there turned them to and fro on the spot.)
                         if (endOfItOrCorner(along, across, hl, hw) && std::abs(gAcross) >= hw &&
                             !(std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) &&
-                            gAlong * (along >= 0.0f ? 1.0f : -1.0f) < hl && !(across * gAcross > 0.0f && std::abs(across) >= hw - 0.3f)) {
+                            gAlong * (along >= 0.0f ? 1.0f : -1.0f) < hl && !(across * gAcross > 0.0f && std::abs(across) >= hw - 0.3f) &&
+                            !shut(car.position + car.forward * ((along >= 0.0f ? 1.0f : -1.0f) * (hl - 0.45f)))) {
                             // Round the end, the goal on the far side: cross the end to that side
                             // (heading straight at the goal from the corner only turned them back
                             // along the side they came from, to and fro at the corner).
