@@ -2414,7 +2414,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 // Someone running blind barges into a person in the way: shoved, they stagger.
                 const float closing = glm::dot(p.velocity - o->velocity, -d / std::max(len, 1e-3f));
                 if (p.state == S::Fleeing && len < 0.5f && closing > 3.0f && o->state != S::Fleeing &&
-                    o->role == Pedestrian::Role::Civilian && !o->stationed) {
+                    o->role == Pedestrian::Role::Civilian && !o->stationed && !o->keep) { // (not someone in a street event: they hold their ground)
                     motion::Hit h;
                     h.kind = motion::Hit::Kind::Push;
                     h.bone = Chest;

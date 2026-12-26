@@ -45,7 +45,7 @@ const ShockInfo kShocks[] = {
 };
 // To people who had never seen a machine leave the ground without wings: they run, and some drop.
 const ShockInfo kPastFlying{"a flying saucer", 8, 80.0f, 3.0f, {0, 0.4f, 2.6f, 0, 1.2f, 0.5f, 1.6f, 2.4f, 2.6f, 0.22f}, {nullptr}, true, 11.0f, 26.0f};
-const ShockInfo kPastArrival{"a car out of thin air", 7, 70.0f, 5.0f, {0.1f, 1.4f, 2.6f, 0, 1.8f, 0, 2.0f, 2.2f, 1.6f, 0.14f}, {nullptr}};
+const ShockInfo kPastArrival{"a car out of thin air", 7, 70.0f, 5.0f, {0.1f, 1.4f, 2.6f, 0, 1.8f, 0, 2.0f, 2.2f, 1.6f, 0.3f}, {nullptr}}; // (a thunderclap and a car out of nowhere at arm's length: now and then the knees go)
 constexpr int kSeenEverything = 1970; // (after a moon landing, on television: people stare more than they run)
 
 static_assert(sizeof(kShocks) / sizeof(kShocks[0]) == size_t(Shock::Count));
