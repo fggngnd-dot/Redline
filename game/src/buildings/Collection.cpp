@@ -6,6 +6,10 @@
 #include "ShyTown.h"
 #include "Simulation.h"
 #include "IndustrialYards.h"
+#include "GroundMeshes.h"
+#include "Signs.h"
+#include "WorldMeshes.h"
+#include "buildings/Catalog.h"
 #include "buildings/MarinaPity.h"
 #include "story/StoryState.h"
 
@@ -14,7 +18,11 @@
 #include <cmath>
 #include <vector>
 #include <string>
+#include <memory>
 #include <mutex>
+#include <set>
+#include <unordered_map>
+#include <redline/MeshBuilder.h>
 #include <glm/glm.hpp>
 
 namespace sandbox::buildings {
@@ -199,10 +207,79 @@ std::vector<OneOff> makeCollection()
     for (const Row& r : rows) {
         OneOff o{r.id, r.plaque, r.name, r.maker, r.year, r.story, r.slug, rgb(r.paint), r.metallic, {r.mx, r.my},
                  2 + k / 2 + (2 + k / 2 >= kBridgeTurn ? 1 : 0), (k % 2) ? 12 : 4}; // the skybridge's turn is skipped
-        o.backLot = std::string(r.id) == "tangle-taxi"; // (OneOff::backLot)
         out.push_back(o);
         ++k;
     }
+    // Each car's spot (vvslov 12-26: one fixed spawn each), picked from its story; where the story's place isn't
+    // a modelled building, a sign at the spot says what it is. Map points move to where the story says it is.
+    using S = OneOff::Spot;
+    struct Place {
+        const char* id;
+        S spot;
+        float mx, my;
+        const char* clue;
+        bool covered;
+    };
+    // clang-format off
+    const Place places[] = {
+        {"widowmaker",          S::Garage,   840, 430, "COACH HOUSE", true},              // a Gold Shore mansion's coach house
+        {"lakefront-special",   S::Kerb,     742, 520, "RESERVED: KESSICK MOTOR WORKS", false},
+        {"night-mayor",         S::Garage,   615, 650, "CITY HALL - OFFICIAL CARS ONLY", false},
+        {"stockyard-bull",      S::Yard,     330, 930, "UNION PACKING CO.", true},
+        {"blew-island",         S::Garage,   345, 1010, "DELIVERIES AT REAR", false},     // by Packers Tavern, a speakeasy once
+        {"northern-ghost",      S::Yard,     300, 870, "FORKLIFT SALES & SERVICE", true},
+        {"hustle-street",       S::Kerb,     470, 560, "TYRES NEW & USED", false},
+        {"ward-boss",           S::Kerb,     650, 760, "14TH WARD ALDERMAN", false},
+        {"marcade-flyer",       S::Garage,   820, 620, "MONTHLY PARKING ONLY", false},
+        {"snowbird",            S::Garage,   700, 300, "STREETS & SANITATION", false},
+        {"pullmine-parlor",     S::Garage,   600, 1180, "COACH HOUSE", true},
+        {"corner-kid",          S::Garage,   455, 470, "KESLER PARK AUTO REPAIR", false},
+        {"gilt-coast",          S::Kerb,     690, 410, "HOTEL AMBASSADEUR VALET", false},
+        {"fireball",            S::Yard,     305, 1050, "SPEED SHOP - RACE PARTS", true}, // by Lead Foot Raceway
+        {"pemberton-bespoke",   S::Garage,   590, 600, "PEMBERTON - PRIVATE", false},
+        {"south-shoar",         S::Kerb,     860, 980, nullptr, false},                   // outside a bungalow, in plain sight
+        {"orifice-courier",     S::Garage,   520, 720, "OLD POST ORIFICE DOCK", false},
+        {"lincoln-ghost",       S::Garage,   640, 250, "COACH HOUSE", true},              // off Lakeview Field's park
+        {"tangle-taxi",         S::Yard,     570, 690, "TANGLE CAB CO.", true},
+        {"magnificent",         S::Garage,   660, 470, "STORE DELIVERIES", false},
+        {"riverboat",           S::Kerb,     790, 560, "BOAT LAUNCH - NO PARKING", false},
+        {"ironside",            S::Landmark, 669.5f, 718.4f, nullptr, false},             // outside the 1st District station
+        {"millennial",          S::Landmark, 777, 601, nullptr, false},                   // Millennial Park, by the Mirror
+        {"last-run",            S::Yard,     750, 1300, "CALAMITY MOTORS", true},
+        {"garland-wrecker",     S::Yard,     280, 960, "GARLAND TOWING 24 HR", false},
+        {"garland-ambulance",   S::Garage,   325, 850, "ST. ANSELM'S AMBULANCE", false},
+        {"garland-stepvan",     S::Kerb,     700, 645, "BOARD OF TRADE", false},
+        {"calloway-formal",     S::Landmark, 700, 612, nullptr, false},                   // outside Union Lake Bank
+        {"calloway-yacht",      S::Garage,   600, 875, "UNION HALL LOCAL 14", false},
+        {"calloway-limo",       S::Kerb,     775, 975, "LIMOUSINE - RESERVED", false},
+        {"halden-lakeshore-58", S::Kerb,     850, 900, nullptr, true},                    // under its own Sunday cover
+        {"halden-brawler-87",   S::Landmark, 785, 769, nullptr, false},                   // outside Lakefront Stadium
+        {"halden-brawler-09",   S::Kerb,     450, 275, "HALDEN NEW CARS", false},
+        {"kessick-woodie",      S::Kerb,     880, 450, "BEACH PARKING", false},
+        {"kessick-wayfarer",    S::Kerb,     475, 1075, nullptr, false},
+        {"kessick-voyager",     S::Kerb,     900, 1050, "TOUR BUS PARKING", false},
+        {"holloway-1250",       S::Garage,   325, 575, "HOLLOWAY COACHWORKS", false},
+        {"holloway-spectre",    S::Garage,   725, 725, "PRIVATE GARAGE", true},
+        {"holloway-1250r",      S::Yard,     850, 1300, "HOLLOWAY COACHWORKS", true},
+        {"sorano-komachi",      S::Kerb,     375, 375, "SORANO SALES & SERVICE", false},
+        {"sorano-tenbin",       S::Kerb,     775, 225, "FRESH FLOWERS", false},
+        {"sorano-kaze",         S::Landmark, 857, 585, nullptr, false},                   // the Navel Pier car park
+        {"voltaic-spark",       S::Kerb,     525, 1150, "VOLTAIC MOTORS", false},
+        {"voltaic-current",     S::Yard,     600, 1250, "VOLTAIC LEASING DEPOT", true},
+        {"voltaic-arc",         S::Garage,   625, 1100, "MOTOR SHOW STORAGE", true},
+        {"packwood-carlisle",   S::Kerb,     650, 700, "JUDGES' PARKING ONLY", false},
+        {"packwood-clermont",   S::Garage,   875, 1125, "PRIVATE GARAGE", false},
+        {"packwood-ashgrove",   S::Garage,   725, 1050, "FUNERAL HOME", false},
+    };
+    // clang-format on
+    for (OneOff& o : out)
+        for (const Place& p : places)
+            if (std::string(p.id) == o.id) {
+                o.spot = p.spot;
+                o.hideout = {p.mx, p.my};
+                o.clue = p.clue;
+                o.covered = p.covered || p.spot == S::Yard;
+            }
     return out;
 }
 
@@ -277,103 +354,448 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
 }
 
 namespace {
-// A back lot's yard, worked out once per world (the search reaches far past
-// the hideout, so it isn't redone every frame).
-struct BackLotSpot {
-    std::pair<uint64_t, int> world;
-    std::string car;
-    bool found = false;
-    glm::vec3 at{0.0f};
-    float yaw = 0.0f;
-};
-std::mutex g_backLotLock;
-std::vector<BackLotSpot> g_backLots;
-} // namespace
 
-static bool findBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
+// ---- Finding each car's spot -------------------------------------------------
+//
+// Worked out once per world, every car in turn (collection() order), so no two
+// share a street, a yard or a building: each takes the nearest free spot of its
+// kind to its map point.
 
-bool collectionBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
+constexpr float kWalk = 4.5f;      // the sidewalk: a block's lots stand this far in from its kerb
+constexpr float kApart = 40.0f;    // no two cars nearer than this
+constexpr float kDoorW = 3.8f, kDoorH = 3.1f; // a collection garage's roll-up door (fits the Collection's widest, 2.05 m)
+
+glm::vec2 outward(int side)
 {
-    if (!car.backLot)
-        return false;
-    const auto key = world.settings().key();
-    {
-        std::lock_guard<std::mutex> lock(g_backLotLock);
-        for (const BackLotSpot& s : g_backLots)
-            if (s.world == key && s.car == car.id) {
-                at = s.at;
-                yaw = s.yaw;
-                return s.found;
-            }
+    switch (side) {
+    case 0: return {0.0f, -1.0f};
+    case 1: return {0.0f, 1.0f};
+    case 2: return {-1.0f, 0.0f};
+    default: return {1.0f, 0.0f};
     }
-    BackLotSpot s;
-    s.world = key;
-    s.car = car.id;
-    s.found = findBackLot(world, car, s.at, s.yaw);
-    at = s.at;
-    yaw = s.yaw;
-    std::lock_guard<std::mutex> lock(g_backLotLock);
-    g_backLots.push_back(s);
-    return s.found;
+}
+// Parked along a kerb on this side of a block, the kerb on the car's right (right-hand traffic, as Cars.cpp's kerb slots).
+float kerbYaw(int side)
+{
+    const glm::vec2 n = outward(side);
+    return std::atan2(-n.y, n.x);
+}
+RoadKind roadBeside(const World& w, int bx, int bz, int side)
+{
+    switch (side) {
+    case 0: return w.roadX(bx, bz);
+    case 1: return w.roadX(bx, bz + 1);
+    case 2: return w.roadZ(bx, bz);
+    default: return w.roadZ(bx + 1, bz);
+    }
+}
+bool elBeside(const World& w, int bx, int bz, int side)
+{
+    switch (side) {
+    case 0: return w.elX(bx, bz);
+    case 1: return w.elX(bx, bz + 1);
+    case 2: return w.elZ(bx, bz);
+    default: return w.elZ(bx + 1, bz);
+    }
+}
+// A block's kerb as WorldMeshes' sidewalkProps walks it: lamps at 9 + 22n metres along it, street trees at 20 + 22n.
+struct Edge {
+    glm::vec2 start, dir;
+    float length;
+    float t(glm::vec2 p) const { return glm::dot(p - start, dir); }
+    glm::vec2 at(float t) const { return start + dir * t; }
+};
+Edge edgeOf(const BlockPlan& b, int side)
+{
+    switch (side) {
+    case 0: return {{b.x0, b.z0}, {1.0f, 0.0f}, b.x1 - b.x0};
+    case 1: return {{b.x1, b.z1}, {-1.0f, 0.0f}, b.x1 - b.x0};
+    case 2: return {{b.x0, b.z1}, {0.0f, -1.0f}, b.z1 - b.z0};
+    default: return {{b.x1, b.z0}, {0.0f, 1.0f}, b.z1 - b.z0};
+    }
+}
+bool lotOnEdge(const BlockPlan& b, const Lot& lot, int side)
+{
+    const float e = kWalk + 0.5f; // (WorldMeshes' streetSides)
+    switch (side) {
+    case 0: return lot.z0 < b.z0 + e;
+    case 1: return lot.z1 > b.z1 - e;
+    case 2: return lot.x0 < b.x0 + e;
+    default: return lot.x1 > b.x1 - e;
+    }
+}
+// The lot's wall on that side (its door plane): a point on it level with `along`, and how deep the lot goes.
+glm::vec2 lotWall(const Lot& lot, int side, glm::vec2 along)
+{
+    switch (side) {
+    case 0: return {along.x, lot.z0};
+    case 1: return {along.x, lot.z1};
+    case 2: return {lot.x0, along.y};
+    default: return {lot.x1, along.y};
+    }
+}
+float lotDepth(const Lot& lot, int side) { return side < 2 ? lot.z1 - lot.z0 : lot.x1 - lot.x0; }
+
+struct Taken {
+    std::vector<glm::vec2> at;
+    std::set<uint64_t> lots;
+    bool clear(glm::vec2 p) const
+    {
+        for (const glm::vec2& q : at)
+            if (glm::length(p - q) < kApart)
+                return false;
+        return true;
+    }
+};
+
+const CarDesign* designOf(const OneOff& car)
+{
+    const int m = collectionModel(car);
+    return m >= 0 ? &carCatalogue()[size_t(m)] : nullptr;
 }
 
-static bool findBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
+// Squares of blocks round the map point, nearest first; `visit` returns true to stop.
+template <class F> void rings(const World& w, glm::vec2 p, int reach, F visit)
 {
-    // The nearest industrial block to the hideout with an open yard whose gate
-    // opens onto one of its streets. The hideout can sit well inside a district
-    // with no industry (the Tangle Taxi's is downtown), so look a long way out.
-    const glm::vec2 p = world.fromDraft(car.hideout);
-    const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
-    for (int r = 0; r <= 48; ++r)
+    const int bx0 = w.blockX(p.x), bz0 = w.blockZ(p.y);
+    for (int r = 0; r <= reach; ++r)
         for (int dz = -r; dz <= r; ++dz)
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dz)) != r || !world.isUrban(bx0 + dx, bz0 + dz))
+            for (int dx = -r; dx <= r; ++dx)
+                if (std::max(std::abs(dx), std::abs(dz)) == r && visit(bx0 + dx, bz0 + dz, r))
+                    return;
+}
+
+// A kerb: the nearest free stretch of a street beside a city block to `p` (for a landmark, to its ground).
+bool findKerb(const World& w, glm::vec2 p, const glm::vec2* rectMin, const glm::vec2* rectMax, float length, const Taken& taken, CollectionSpot& out)
+{
+    float best = 1e9f;
+    int bestRing = -1;
+    const float kerb = 1.25f; // car centre off the kerb (Cars.cpp)
+    rings(w, p, 8, [&](int bx, int bz, int r) {
+        if (bestRing >= 0 && r > bestRing + 1)
+            return true;
+        const bool urban = w.isUrban(bx, bz);
+        if (!urban && !rectMin)
+            return false;
+        const BlockPlan b = w.planBlock(bx, bz);
+        if (!urban && b.kind != BlockKind::Landmark && b.kind != BlockKind::Park)
+            return false;
+        for (int side = 0; side < 4; ++side) {
+            if (roadBeside(w, bx, bz, side) != RoadKind::Street || elBeside(w, bx, bz, side))
+                continue;
+            const Edge e = edgeOf(b, side);
+            for (float f : {0.5f, 0.62f, 0.38f, 0.72f, 0.28f}) {
+                const float t = e.length * f;
+                if (t < length * 0.5f + 9.0f || t > e.length - length * 0.5f - 9.0f)
+                    continue; // clear of the corners' crossings
+                const glm::vec2 c = e.at(t) + outward(side) * kerb;
+                if (!taken.clear(c))
                     continue;
-                const BlockPlan b = world.planBlock(bx0 + dx, bz0 + dz);
-                if (b.style != DistrictKind::Industrial)
-                    continue;
-                for (const Lot& lot : b.lots) {
-                    glm::vec2 c;
-                    int side = 0;
-                    if (!isYardLot(b, lot) || !yardGateBay(lot, c, yaw, side))
-                        continue;
-                    const float edge = 4.5f + 0.5f; // the sidewalk (Catalog.cpp's street test)
-                    const bool street = side == 0 ? lot.z0 < b.z0 + edge : side == 1 ? lot.z1 > b.z1 - edge
-                                        : side == 2 ? lot.x0 < b.x0 + edge : lot.x1 > b.x1 - edge;
-                    if (!street)
-                        continue;
-                    at = {c.x, world.groundHeight(c) + 0.1f, c.y};
-                    return true;
+                float d = glm::length(c - p);
+                if (rectMin) // to the landmark's ground
+                    d = glm::length(c - glm::clamp(c, *rectMin, *rectMax));
+                if (d < best) {
+                    best = d;
+                    bestRing = r;
+                    out.found = true;
+                    out.at = {c.x, w.groundHeight(c), c.y};
+                    out.yaw = kerbYaw(side);
+                    out.bx = bx;
+                    out.bz = bz;
+                    out.side = side;
+                    // The clue: on a post at the kerb's edge beside the car, as a parking sign stands, facing the street.
+                    const glm::vec2 s = e.at(t + length * 0.5f + 1.1f) - outward(side) * 0.45f; // (just past its nose)
+                    out.sign = {s.x, w.settings().kerbHeight + 2.05f, s.y};
+                    out.signFacing = glm::vec3(outward(side).x, 0.0f, outward(side).y);
                 }
             }
-    return false;
+        }
+        return false;
+    });
+    return out.found;
+}
+
+// A yard: the gateway bay of the nearest free fenced yard in an industrial block that opens onto a street.
+bool findYard(const World& w, glm::vec2 p, const Taken& taken, CollectionSpot& out)
+{
+    rings(w, p, 48, [&](int bx, int bz, int) {
+        if (!w.isUrban(bx, bz))
+            return false;
+        const BlockPlan b = w.planBlock(bx, bz);
+        if (b.style != DistrictKind::Industrial)
+            return false;
+        for (const Lot& lot : b.lots) {
+            glm::vec2 c;
+            float yaw = 0.0f;
+            int side = 0;
+            if (taken.lots.count(lot.seed) || !isYardLot(b, lot) || !yardGateBay(lot, c, yaw, side) || !lotOnEdge(b, lot, side) ||
+                !taken.clear(c) || roadBeside(w, bx, bz, side) != RoadKind::Street)
+                continue;
+            out.found = true;
+            out.at = {c.x, w.groundHeight(c) + 0.1f, c.y};
+            out.yaw = yaw;
+            out.bx = bx;
+            out.bz = bz;
+            out.lot = lot.seed;
+            out.side = side;
+            // The clue: on its own post outside the gate, on the sidewalk, facing the street.
+            const glm::vec2 n = outward(side);
+            const glm::vec2 along(-n.y, n.x);
+            const glm::vec2 s = lotWall(lot, side, c) + n * 0.6f + along * 3.4f;
+            out.sign = {s.x, w.settings().kerbHeight + 1.95f, s.y};
+            out.signFacing = glm::vec3(n.x, 0.0f, n.y);
+            return true;
+        }
+        return false;
+    });
+    return out.found;
+}
+
+// A garage: the nearest free city building with a wall on a street, deep enough for the car, whose ground
+// floor can take an open roll-up door (not a shop, a glass tower, a real interior, a house or a place). The door
+// goes between the sidewalk's lamps and trees, so the car drives straight out to the street.
+bool findGarage(const World& w, glm::vec2 p, float length, const Taken& taken, CollectionSpot& out)
+{
+    float best = 1e9f;
+    int bestRing = -1;
+    rings(w, p, 10, [&](int bx, int bz, int r) {
+        if (bestRing >= 0 && r > bestRing + 1)
+            return true;
+        if (!w.isUrban(bx, bz))
+            return false;
+        const BlockPlan b = w.planBlock(bx, bz);
+        if (b.kind != BlockKind::Urban)
+            return false;
+        for (const Lot& lot : b.lots) {
+            if (lot.house || lot.shop != ShopKind::None || lot.place != PlaceId::None || lot.utility || lot.fuel || lot.front != Front::None ||
+                taken.lots.count(lot.seed) || isYardLot(b, lot) || lotShape(lot, b.density).glass)
+                continue;
+            const BuildingInfo info = catalogEntry(b, lot);
+            if (info.access == Access::Interior || info.use == Use::Place || info.use == Use::Yard)
+                continue;
+            for (int side = 0; side < 4; ++side) {
+                if (!lotOnEdge(b, lot, side) || roadBeside(w, bx, bz, side) != RoadKind::Street || elBeside(w, bx, bz, side))
+                    continue;
+                const float depth = std::min(lotDepth(lot, side) - 0.8f, length + 2.4f);
+                if (depth < length + 1.4f)
+                    continue;
+                const Edge e = edgeOf(b, side);
+                const float ta = e.t(glm::vec2(lot.x0, lot.z0)), tb = e.t(glm::vec2(lot.x1, lot.z1));
+                const float t0 = std::min(ta, tb) + kDoorW * 0.5f + 0.9f, t1 = std::max(ta, tb) - kDoorW * 0.5f - 0.9f;
+                for (int k = 0; k < 12; ++k) {
+                    const float t = 14.5f + 11.0f * float(k); // halfway between a lamp and a tree
+                    if (t < t0 || t > t1 || t > e.length - 9.0f)
+                        continue;
+                    const glm::vec2 door = lotWall(lot, side, e.at(t));
+                    const glm::vec2 n = outward(side);
+                    const glm::vec2 c = door - n * (length * 0.5f + 0.55f);
+                    if (!taken.clear(c))
+                        continue;
+                    const float d = glm::length(c - p);
+                    if (d >= best)
+                        continue;
+                    best = d;
+                    bestRing = r;
+                    out.found = true;
+                    out.at = {c.x, w.settings().kerbHeight + 0.04f, c.y}; // (on the garage's floor slab)
+                    out.yaw = std::atan2(n.x, n.y); // nose out through the door
+                    out.bx = bx;
+                    out.bz = bz;
+                    out.lot = lot.seed;
+                    out.side = side;
+                    out.depth = depth;
+                    out.door = door;
+                    out.sign = {door.x + n.x * 0.05f, w.settings().kerbHeight + kDoorH + 0.62f, door.y + n.y * 0.05f};
+                    out.signFacing = glm::vec3(n.x, 0.0f, n.y);
+                    out.signOnWall = true;
+                }
+            }
+        }
+        return false;
+    });
+    return out.found;
+}
+
+// The modelled landmark or place nearest the map point: its ground.
+void nearestLandmark(const World& w, glm::vec2 p, glm::vec2& lo, glm::vec2& hi)
+{
+    float best = 1e9f;
+    auto consider = [&](glm::vec2 a, glm::vec2 b) {
+        const float d = glm::length(p - glm::clamp(p, a, b));
+        if (d < best) {
+            best = d;
+            lo = a;
+            hi = b;
+        }
+    };
+    for (const LandmarkPlacement& l : w.landmarks())
+        consider(l.min, l.max);
+    for (const PlaceSite& s : w.placeSites())
+        if (s.valid())
+            consider({s.x0, s.z0}, {s.x1, s.z1});
+}
+
+std::vector<CollectionSpot> findSpots(const World& w)
+{
+    const auto& list = collection();
+    std::vector<CollectionSpot> spots(list.size());
+    if (!marinaPlacement(w))
+        return spots; // (not Shy Town)
+    Taken taken;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const OneOff& car = list[i];
+        const CarDesign* d = designOf(car);
+        const float length = d ? d->length : 5.0f;
+        const glm::vec2 p = w.fromDraft(car.hideout);
+        CollectionSpot& s = spots[i];
+        switch (car.spot) {
+        case OneOff::Spot::Garage:
+            if (findGarage(w, p, length, taken, s))
+                break;
+            [[fallthrough]]; // (no building deep enough near: its kerb)
+        case OneOff::Spot::Kerb: findKerb(w, p, nullptr, nullptr, length, taken, s); break;
+        case OneOff::Spot::Landmark: {
+            glm::vec2 lo(0.0f), hi(0.0f);
+            nearestLandmark(w, p, lo, hi);
+            findKerb(w, (lo + hi) * 0.5f, &lo, &hi, length, taken, s);
+            break;
+        }
+        case OneOff::Spot::Yard:
+            if (!findYard(w, p, taken, s))
+                findKerb(w, p, nullptr, nullptr, length, taken, s);
+            break;
+        }
+        if (s.found) {
+            taken.at.push_back({s.at.x, s.at.z});
+            if (s.lot)
+                taken.lots.insert(s.lot);
+        }
+    }
+    return spots;
+}
+
+struct SpotCache {
+    std::pair<uint64_t, int> world;
+    std::vector<CollectionSpot> spots;
+};
+std::mutex g_spotLock;
+std::vector<std::unique_ptr<SpotCache>> g_spotCache;
+// Every world's collection garages (lot seed -> door side, depth and middle), for World's buildings.
+struct Garage {
+    int side;
+    float depth;
+    glm::vec2 door;
+};
+std::mutex g_garageLock;
+std::unordered_map<uint64_t, Garage> g_garages;
+
+} // namespace
+
+const std::vector<CollectionSpot>& collectionSpots(const World& world)
+{
+    const auto key = world.settings().key();
+    std::lock_guard<std::mutex> lock(g_spotLock);
+    for (const auto& c : g_spotCache)
+        if (c->world == key)
+            return c->spots;
+    auto c = std::make_unique<SpotCache>();
+    c->world = key;
+    c->spots = findSpots(world);
+    {
+        std::lock_guard<std::mutex> g(g_garageLock);
+        const auto& list = collection();
+        for (size_t i = 0; i < c->spots.size(); ++i)
+            if (c->spots[i].found && c->spots[i].depth > 0.0f && list[i].spot == OneOff::Spot::Garage)
+                g_garages[c->spots[i].lot] = {c->spots[i].side, c->spots[i].depth, c->spots[i].door};
+    }
+    g_spotCache.push_back(std::move(c));
+    return g_spotCache.back()->spots;
+}
+
+int collectionGarageSide(uint64_t lotSeed, float* depth, glm::vec2* door)
+{
+    std::lock_guard<std::mutex> g(g_garageLock);
+    const auto it = g_garages.find(lotSeed);
+    if (it == g_garages.end())
+        return -1;
+    if (depth)
+        *depth = it->second.depth;
+    if (door)
+        *door = it->second.door;
+    return it->second.side;
 }
 
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
 {
-    if (collectionBackLot(world, car, at, yaw))
-        return true;
-    const glm::vec2 p = world.fromDraft(car.hideout);
-    const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
-    const float kerbSide = world.roadWidth() * 0.5f - 1.25f;
-    for (int r = 0; r <= 4; ++r)
-        for (int dz = -r; dz <= r; ++dz)
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dz)) != r)
-                    continue;
-                const int bx = bx0 + dx, bz = bz0 + dz;
-                if (world.roadX(bx, bz) != RoadKind::Street || !world.isUrban(bx, bz))
-                    continue;
-                // The street on the block's low-Z side; parked at its kerb, nose along +X, a
-                // little past the middle of the block (clear of the corners).
-                const glm::vec2 m = world.blockMin(bx, bz);
-                const float x = m.x + world.settings().blockSize * 0.62f;
-                const float z = m.y - world.roadWidth() * 0.5f + kerbSide;
-                at = {x, world.groundHeight({x, z}), z};
-                yaw = 1.5707963f;
+    const auto& list = collection();
+    size_t i = 0;
+    while (i < list.size() && std::string(list[i].id) != car.id)
+        ++i;
+    if (i >= list.size())
+        return false;
+    const CollectionSpot& s = collectionSpots(world)[i];
+    at = s.at;
+    yaw = s.yaw;
+    return s.found;
+}
+
+bool collectionKeepsClear(const World& world, glm::vec2 p, float radius, bool kerbs)
+{
+    if (!marinaPlacement(world))
+        return false;
+    const auto& spots = collectionSpots(world);
+    const auto& list = collection();
+    for (size_t i = 0; i < spots.size(); ++i) {
+        const CollectionSpot& s = spots[i];
+        if (!s.found)
+            continue;
+        const glm::vec2 c(s.at.x, s.at.z);
+        if (list[i].spot == OneOff::Spot::Kerb || list[i].spot == OneOff::Spot::Landmark || s.lot == 0) {
+            if (kerbs && glm::length(p - c) < 7.5f + radius) // its stretch of kerb
                 return true;
-            }
+            continue;
+        }
+        // A garage's or a yard's way out: from the car to the far side of the kerb lane.
+        const glm::vec2 n = outward(s.side), along(-n.y, n.x);
+        const glm::vec2 d = p - c;
+        const float out = glm::dot(d, n), across = std::abs(glm::dot(d, along));
+        if (out > -4.0f && out < 12.0f + radius && across < 2.6f + radius)
+            return true;
+    }
     return false;
+}
+
+void collectionDressing(redline::MeshBuilder& mb, const World& world, int bx, int bz)
+{
+    const auto& spots = collectionSpots(world);
+    const auto& list = collection();
+    for (size_t i = 0; i < spots.size(); ++i) {
+        const CollectionSpot& s = spots[i];
+        if (!s.found || !list[i].clue || s.bx != bx || s.bz != bz)
+            continue;
+        const SignRef* sign = signNamed(list[i].clue);
+        const glm::vec3 n = s.signFacing, side(n.z, 0.0f, -n.x);
+        const float k = world.settings().kerbHeight;
+        mb.texture = -1;
+        if (s.signOnWall) {
+            // A painted board over the garage door, screwed to the wall.
+            const float half = kDoorW * 0.5f + 0.1f;
+            const glm::vec3 a = s.sign - side * half - glm::vec3(0, 0.27f, 0), b = s.sign + side * half + n * 0.05f + glm::vec3(0, 0.27f, 0);
+            mb.box(glm::min(a, b), glm::max(a, b), glm::vec3(0.05f, 0.05f, 0.045f), redline::Material::Plain);
+            if (sign)
+                wallSign(mb, s.sign + n * 0.03f, n, 0.46f, *sign, kDoorW + 0.1f);
+            continue;
+        }
+        // A sign on a square steel post at the back of the sidewalk, a backing board a little bigger than the panel.
+        const glm::vec3 post = s.sign - n * 0.05f;
+        mb.box(glm::vec3(post.x - 0.035f, k, post.z - 0.035f), glm::vec3(post.x + 0.035f, s.sign.y + 0.2f, post.z + 0.035f),
+               glm::vec3(0.06f, 0.07f, 0.06f), redline::Material::Metal);
+        const glm::vec3 a = s.sign - side * 0.72f - glm::vec3(0, 0.2f, 0), b = s.sign + side * 0.72f - n * 0.03f + glm::vec3(0, 0.2f, 0);
+        mb.box(glm::min(a, b), glm::max(a, b), glm::vec3(0.05f, 0.05f, 0.045f), redline::Material::Metal);
+        if (sign)
+            wallSign(mb, s.sign, n, 0.34f, *sign, 1.38f);
+        // (and its back, plain, for whoever walks past the other way)
+    }
 }
 
 bool inMarinaPity(const World& world, const glm::vec3& p)
@@ -466,11 +888,16 @@ void CollectionSystem::update(Simulation& sim, story::StoryState& story, std::ve
             // Waiting at its kerb for whoever finds it.
             glm::vec3 at;
             float yaw = 0.0f;
-            if (!s.wild && collectionHideout(m_world, c, at, yaw) && flatLen(me, at) < kHideoutRange)
-                if (Car* car = sim.spawnCar(model, 0u, at, yaw)) {
+            if (!s.wild && collectionHideout(m_world, c, at, yaw) && flatLen(me, at) < kHideoutRange) {
+                // In a garage straight onto its floor (a ray from above would find the roof); elsewhere onto the ground.
+                Car* car = c.spot == OneOff::Spot::Garage && collectionSpots(m_world)[i].depth > 0.0f
+                               ? sim.cars().spawn(model, 0u, at + glm::vec3(0.0f, 0.05f, 0.0f), yaw)
+                               : sim.spawnCar(model, 0u, at, yaw);
+                if (car) {
                     s.wild = car->id;
                     paintIt(s.wild, c);
                 }
+            }
             if (s.wild) {
                 const Car* car = findCar(sim, s.wild);
                 const bool mine = driving && driving->id == s.wild;
