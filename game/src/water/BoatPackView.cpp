@@ -159,6 +159,10 @@ void BoatPackView::update(float seconds) { update(seconds, kUploadBudget); }
 
 void BoatPackView::update(float seconds, double budget)
 {
+    // What the last update let go of: the frame since has been drawn without it, so it can go now. Never freed in
+    // the update that lets it go, which runs after the boats were put in this frame's draw list (a mesh freed there
+    // is read by the renderer later in the frame: the 12-26 showroom crash).
+    m_retired.clear();
     m_clock += double(seconds);
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         Slot& s = *it->second;
@@ -181,16 +185,25 @@ void BoatPackView::update(float seconds, double budget)
             }
         }
         if (s.nearReady && m_clock - s.nearUsed > kForget) {
-            for (auto m = s.meshes.begin(); m != s.meshes.end();)
-                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            for (auto m = s.meshes.begin(); m != s.meshes.end();) {
+                if (m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0) {
+                    m_retired.push_back(std::move(m->second)); // (drawn this frame, maybe: freed at the next update)
+                    m = s.meshes.erase(m);
+                } else {
+                    ++m;
+                }
+            }
             s.nearReady = false;
             changed = true;
         }
         if (changed)
             if (const BoatPackInfo* info = boatPackInfo(s.slug))
                 s.index(*info);
-        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty()) {
+            for (auto& [name, mesh] : s.meshes)
+                m_retired.push_back(std::move(mesh));
             it = m_slots.erase(it);
+        }
         else
             ++it;
     }

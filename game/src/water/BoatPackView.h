@@ -61,6 +61,7 @@ private:
     std::map<std::string, std::unique_ptr<Slot>> m_slots;
     std::unordered_map<uint32_t, std::pair<float, float>> m_props; // per boat: propeller angle, time last drawn
     double m_clock = 0.0;
+    std::vector<std::unique_ptr<redline::Mesh>> m_retired; // let go of by the last update(), freed at the next
     Slot* slot(const std::string& slug, bool wantNear);
     void put(std::vector<redline::MeshInstance>& out, Slot& s, const BoatPackInfo& info, const BoatDesign& d, const Boat* b,
              const glm::vec3& pos, const glm::quat& rot, float dist, bool aboard, float propAngle);

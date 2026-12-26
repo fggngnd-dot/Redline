@@ -694,6 +694,17 @@ void packLoaderChecks()
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             check(drawn && view.fullModelReady(d.pack), d.name + ": its model comes in a mesh a frame (frames)", frames);
+            // Let go of in the frame it was drawn (a long frame: past the time a model stays): what was drawn stays
+            // alive through that update, freed only at the next.
+            int freedOnLetGo = 0;
+            for (int k = 0; k < 3; ++k) {
+                out.clear();
+                view.drawStill(out, d, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 10.0f);
+                view.update(k == 1 ? 61.0f : 1.0f / 60.0f, 1.0e-9);
+                for (const redline::MeshInstance& i : out)
+                    freedOnLetGo += (i.mesh && !redline::meshAlive(i.mesh)) || (i.shadowMesh && !redline::meshAlive(i.shadowMesh));
+            }
+            check(freedOnLetGo == 0, d.name + ": a model let go of isn't freed in the frame it was drawn", freedOnLetGo);
         }
         check(freedWhileDrawn == 0, d.name + ": no mesh it drew was freed that frame", freedWhileDrawn);
         break; // one model is enough (each takes a few thousand frames)
