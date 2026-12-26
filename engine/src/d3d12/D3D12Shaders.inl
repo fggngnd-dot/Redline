@@ -27,9 +27,10 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProj;        // camera-relative, reversed-Z
     float4x4 gInvViewProj;
     float4x4 gPrevViewProj;    // temporal AA: last frame's view-projection, from this frame's camera-relative positions
-    float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
-    float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
-    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
+    float4x4 gLightViewProj[5]; // per shadow cascade, camera-relative (0: the close one round the camera)
+    float4 gCascadeSplits;      // far end of cascades 0-3 (metres along the view direction)
+    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, cascades 0-3
+    float4 gCascadeLast;        // cascade 4: x far end (the shadow distance), y its texel; z the blend share
     float3 gCameraPos;   float gTime;
     float3 gSunDir;      float gSunIntensity;
     float3 gSunColor;    float gAmbientIntensity;
@@ -93,6 +94,18 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
+
+// The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
+float cascadeSplit(uint c) { return c < 4 ? gCascadeSplits[c] : gCascadeLast.x; }
+float cascadeTexel(uint c) { return c < 4 ? gCascadeTexel[c] : gCascadeLast.y; }
+uint cascadeOf(float viewDepth)
+{
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 4; ++k)
+        if (viewDepth > cascadeSplit(k)) c = k + 1;
+    return c;
+}
+
 
 cbuffer DrawConstants : register(b1)
 {
@@ -1365,16 +1378,15 @@ static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0
 // thin part lit? (see the GL shader's sunShadowAt).
 float sunShadowAt(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
     [unroll] for (int k = 0; k < 4; ++k)
-        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - 0.0002);
+        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - bias);
     return sum * 0.25;
 }
 
@@ -1389,20 +1401,19 @@ float receiverPlane(float3 dx, float3 dy, float2 off)
     float2 dz = float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
     return clamp(dot(dz, off), -0.002, 0.002);
 }
-float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+
+// One cascade's filtered look-up (3x3, or the people's disc when spread > 0); -1 when the point is off its map.
+float cascadeShadow(uint c, float3 rel, float3 N, float spread)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
     // Look the point up a little off the surface, scaled to the cascade's
     // pixel size, to avoid "shadow acne".
-    float3 p = rel + N * gCascadeTexel[c] * 1.5;
+    float3 p = rel + N * cascadeTexel(c) * 1.5;
     float4 ls = mul(gLightViewProj[c], float4(p, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    if (any(uv < 0.0) || any(uv > 1.0)) return -1.0;
+    // The depth bias: about 12 cm over a cascade's ~700 m depth, but only ~2.5 cm on the close one (its pixels are a centimetre).
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
-    float s;
     if (spread > 0.0) {
         // The light's projection is orthographic: screen-space steps map straight through it.
         float3 dx = mul((float3x3)gLightViewProj[c], gRelDx), dy = mul((float3x3)gLightViewProj[c], gRelDy);
@@ -1410,16 +1421,30 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
         dy.xy *= float2(0.5, -0.5);
         [unroll] for (int k = 0; k < 12; ++k) {
             float2 off = kShadowDisc[k] * spread * gShadowTexel;
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - 0.0002);
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - bias);
         }
-        s = sum / 12.0;
-    } else {
-        [unroll] for (int y = -1; y <= 1; ++y)
-            [unroll] for (int x = -1; x <= 1; ++x)
-                sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
-        s = sum / 9.0;
+        return sum / 12.0;
     }
-    float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - bias);
+    return sum / 9.0;
+}
+
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
+    float s = cascadeShadow(c, rel, N, spread);
+    // Over the last part of a slice, fade into the next cascade, so no line shows where they meet.
+    float n0 = c == 0 ? 0.0 : cascadeSplit(c - 1), f0 = cascadeSplit(c);
+    float t = c < 4 ? saturate((viewDepth - lerp(n0, f0, 1.0 - gCascadeLast.z)) / max((f0 - n0) * gCascadeLast.z, 1e-3)) : 0.0;
+    if (t > 0.0) {
+        float s2 = cascadeShadow(c + 1, rel, N, spread);
+        if (s2 >= 0.0) s = s < 0.0 ? s2 : lerp(s, s2, t);
+    }
+    if (s < 0.0) return 1.0;
+    float fade = saturate((viewDepth - gCascadeLast.x * 0.85) / (gCascadeLast.x * 0.15));
     return lerp(s, 1.0, fade);
 }
 
@@ -3930,10 +3955,8 @@ float4 CompositeScene(FullscreenOut i)
 // each pixel's ray through the height fog, jittered per frame for TAA.
 float volumeShadow(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;

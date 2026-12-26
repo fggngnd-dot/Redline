@@ -106,9 +106,10 @@ struct FrameConstants {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
     glm::mat4 prevViewProj; // temporal AA
-    glm::mat4 lightViewProj[4];
-    glm::vec4 cascadeSplits;
-    glm::vec4 cascadeTexel;
+    glm::mat4 lightViewProj[5];
+    glm::vec4 cascadeSplits;   // far ends of cascades 0-3
+    glm::vec4 cascadeTexel;    // metres per shadow pixel, cascades 0-3
+    glm::vec4 cascadeLast;     // cascade 4: far end (the shadow distance), texel; z: the blend share
     glm::vec3 cameraPos;     float time;
     glm::vec3 sunDir;        float sunIntensity;
     glm::vec3 sunColor;      float ambientIntensity;
@@ -3274,13 +3275,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
     // Far cascades kept between redraws (m_cascadeKept): they use the light
-    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all four every frame.
+    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
     static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
     bool drawCascade[kCascades];
     {
-        static constexpr uint32_t kEvery[kCascades] = {1, 1, 2, 4};
-        static constexpr uint32_t kPhase[kCascades] = {0, 0, 1, 2}; // cascades 2 and 3 never on the same frame
+        static constexpr uint32_t kEvery[kCascades] = {1, 1, 1, 2, 4};
+        static constexpr uint32_t kPhase[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
         const glm::vec3 sunNow = glm::normalize(env.sunDirection);
         const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
         ++m_cascadeFrame;
@@ -3321,6 +3322,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
     fc.cascadeTexel = {cascadeTexel[0], cascadeTexel[1], cascadeTexel[2], cascadeTexel[3]};
+    fc.cascadeLast = {splits[4], cascadeTexel[4], kCascadeBlend, 0.0f};
     fc.cameraPos = camPos;
     fc.sunDir = toSun;
     fc.sunIntensity = env.sunIntensity;

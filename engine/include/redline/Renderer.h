@@ -295,7 +295,7 @@ struct RenderStats {
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
-    size_t cascadeTriangles[4] = {}; // Direct3D 12: per cascade, nearest first
+    size_t cascadeTriangles[5] = {}; // per cascade, nearest first (OpenGL: only the close one, [0])
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
@@ -829,9 +829,12 @@ protected:
     static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
-    // The sun's shadow cascades (Direct3D 12): four slices of the view, each
-    // with an orthographic map fitted around a sphere enclosing it.
-    static constexpr uint32_t kShadowCascades = 4;
+    // The sun's shadow cascades: a close one round the camera (both renderers: OpenGL keeps it beside its one
+    // big map) and four slices of the view to the shadow distance (Direct3D 12), each with an orthographic map
+    // fitted around a sphere enclosing it. Each blends into the next over the last kCascadeBlend of its slice.
+    static constexpr uint32_t kShadowCascades = 5;
+    static constexpr float kCloseShadowReach = 8.0f;  // m along the view: the close cascade's far end
+    static constexpr float kCascadeBlend = 0.2f;      // share of a slice where it fades into the next
     struct CascadeFit {
         glm::mat4 lightViewProj[kShadowCascades]; // world space
         float splits[kShadowCascades] = {};       // far end of each slice (metres from the camera)
