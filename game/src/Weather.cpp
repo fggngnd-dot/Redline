@@ -251,7 +251,10 @@ FogHere fogAt(const glm::vec3& camera, const redline::Environment& env)
     const glm::vec2 q = glm::vec2(camera.x, camera.z) / 1800.0f + glm::vec2(env.time * 0.002f, -env.time * 0.0013f);
     const float banks = 0.55f + 0.9f * (noise2(q + glm::vec2(31.0f, 7.0f)) - 0.5f);
     const float lowland = 1.0f - smooth(60.0f, 260.0f, camera.y);
-    f.mist = std::clamp(lowSun * (0.25f + 0.55f * wet) * banks * lowland + 0.1f * rain * lowland, 0.0f, 1.0f);
+    // A dry, clear night has next to none: the air is clean and the street's blacks stay black.
+    const float dryNight = std::clamp(env.nightLights, 0.0f, 1.0f) * (1.0f - wet) * (1.0f - rain);
+    f.mist = std::clamp(lowSun * (0.25f * (1.0f - 0.8f * dryNight) + 0.55f * wet) * banks * lowland + 0.1f * rain * lowland,
+                        0.0f, 1.0f);
     return f;
 }
 
@@ -260,6 +263,19 @@ FogHere applyCloudFog(const glm::vec3& camera, redline::Environment& env)
     const FogHere f = fogAt(camera, env);
     const float overcast = smooth(0.5f, 0.95f, env.cloudCover);
     const float rain = std::clamp(env.rain, 0.0f, 1.0f);
+    // A dry, clear night: clean air, so less haze (blacks stay black) and lamp
+    // halos that stay close to the lamp. Rain, snow, wet streets, cloud and
+    // true fog (already in fogDensity) keep the thick, glowing look.
+    {
+        const float wet = std::clamp(env.wetness, 0.0f, 1.0f);
+        const float snowing = smooth(0.05f, 0.6f, env.snow.x);
+        const float foggy = smooth(0.0015f, 0.006f, env.fogDensity);
+        const float clear = std::clamp(env.nightLights, 0.0f, 1.0f) * (1.0f - smooth(0.0f, 0.3f, rain)) *
+                            (1.0f - wet) * (1.0f - snowing) * (1.0f - overcast) * (1.0f - foggy);
+        env.fogDensity *= 1.0f - 0.5f * clear;
+        env.lampHaloStrength *= 1.0f - 0.55f * clear;
+        env.lampHaloReach = glm::mix(env.lampHaloReach, 0.22f, clear);
+    }
     // A grey sky: thicker haze that reaches higher, in the sky's own grey.
     env.fogDensity *= 1.0f + 0.9f * overcast + 0.4f * rain; // the rain's own murk is in the shaders (rainSigma)
     env.fogHeightFalloff *= 1.0f - 0.45f * overcast;

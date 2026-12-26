@@ -420,8 +420,11 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                     continue;
                 const float f = 1.0f - dist / d.radius;
                 X += d.direction * (d.depth * f * f);
-                if (dist > 1e-4f)
-                    n = glm::normalize(n - r / dist * (3.0f * d.depth * f / d.radius));
+                if (dist > 1e-4f) {
+                    const glm::vec3 nd = n - r / dist * (3.0f * d.depth * f / d.radius);
+                    if (glm::dot(nd, nd) > 1e-12f)
+                        n = glm::normalize(nd);
+                }
                 dentDepth = std::max(dentDepth, d.depth * f);
             }
             glm::mat3 f;
@@ -439,7 +442,9 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 const Crease c = crease(X);
                 x += n * (amp * c.height);
                 const glm::vec3 slope = c.slope - n * glm::dot(c.slope, n);
-                n = glm::normalize(n - slope * amp * 0.85f);
+                const glm::vec3 nc = n - slope * amp * 0.85f;
+                if (glm::dot(nc, nc) > 1e-12f)
+                    n = glm::normalize(nc);
                 // Paint scraped and cracked off where it folded hardest.
                 if (mat == Material::Paint && crumple > 0.25f && noise3(X * 3.0f) > 1.05f - crumple * 0.7f) {
                     v.material = float(Material::Metal);
@@ -467,8 +472,13 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 x = rt * (x - t);
                 n = rt * n;
             }
-            v.position = x - src.origin;
-            v.normal = n;
+            // Never a NaN corner or normal (a crushed lattice cell, a zero-length tilt): the lit
+            // shader turned one into a NaN pixel, and DLSS and bloom spread it into black boxes
+            // round damaged cars (vvslov's 12-26 playtest). Such a vertex keeps its built shape.
+            if (std::isfinite(x.x + x.y + x.z))
+                v.position = x - src.origin;
+            if (std::isfinite(n.x + n.y + n.z))
+                v.normal = n;
             out.vertices[i] = v;
         }
         if (broke)

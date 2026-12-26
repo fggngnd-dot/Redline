@@ -287,6 +287,7 @@
 #include <ctime>
 #include <future>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -507,6 +508,8 @@ bool writeRadioDemo(const std::string& path)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
 //   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
+//   --debug-view N             2: red = lit as outdoors, green = indoors, blue = lamps in the light grid's cluster
+//                              (Direct3D 12); 3: the ambient occlusion alone (Direct3D 12)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
 //   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
@@ -810,6 +813,7 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
+    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
@@ -1290,6 +1294,8 @@ Options parseOptions(int argc, char** argv)
             o.clusters = false;
         } else if (!std::strcmp(argv[i], "--pbr-range")) {
             o.pbrRange = true;
+        } else if (!std::strcmp(argv[i], "--debug-view") && i + 1 < argc) {
+            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
@@ -2489,6 +2495,15 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.grassLayer = sandbox::surfaces().grassCards; // grass bends from its roots in the wind
     const auto rainDrops = std::make_unique<redline::Mesh>(sandbox::rainMesh(9000));
     const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
+    // REDLINE_FX_POISON=1 (a CI check, windows.yml "dlss-fx-poison"): a flame with an
+    // overflowing brightness and a smoke puff whose fire glow is +Inf (Inf times 0 = NaN in
+    // the shader) hang in front of the camera. Neither may turn into a black or white box.
+    std::unique_ptr<redline::Mesh> poisonPuff;
+    if (const char* p = std::getenv("REDLINE_FX_POISON"); p && *p == '1') {
+        redline::MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.3f, 0.3f, 0.3f}, redline::Material::Plain, 14, 10);
+        poisonPuff = std::make_unique<redline::Mesh>(mb.data());
+    }
     renderer.grime = opt.grimeStrength;
     sandbox::setSkinDetailEnabled(opt.skinDetail);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
@@ -3364,7 +3379,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
-    renderer.debugView = opt.pbrRange ? 1 : 0;
+    renderer.debugView = opt.pbrRange ? 1 : opt.debugView;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
@@ -5498,6 +5513,12 @@ int run(int argc, char** argv, bool timeTravel)
                           "Paints surfaces by base colour: red too dark for any real surface, yellow only for tyres/coal/black paint, "
                           "blue brighter than snow, magenta a metal too dark; the rest in grey.",
                           [&] { return renderer.debugView == 1; }, [&](bool v) { renderer.debugView = v ? 1 : 0; });
+            dev.addToggle("DEBUG", "Indoors / outdoors view",
+                          "Flat colours: red where a surface is lit as outdoors (sun, shadows), green where it takes a room's light; "
+                          "blue for how many lamps the light grid gives it (Direct3D 12).",
+                          [&] { return renderer.debugView == 2; }, [&](bool v) { renderer.debugView = v ? 2 : 0; });
+            dev.addToggle("DEBUG", "Ambient occlusion view", "Only the ambient occlusion: white open, black shut (Direct3D 12).",
+                          [&] { return renderer.debugView == 3; }, [&](bool v) { renderer.debugView = v ? 3 : 0; });
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
@@ -12228,6 +12249,14 @@ int run(int argc, char** argv, bool timeTravel)
                         instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                              glm::vec4((0.05f + 0.08f * frameEnv.rain) * frameEnv.snow.w, 0.0f, 3.5f, 32.0f + 256.0f)});
                 }
+            }
+            if (poisonPuff) {
+                const glm::vec3 f = viewFwd, r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)) + glm::vec3(1e-4f, 0, 0));
+                const float inf = std::numeric_limits<float>::infinity();
+                instances.push_back({poisonPuff.get(), glm::mat3(1.2f), viewPos + f * 9.0f - r * 2.2f,
+                                     glm::vec4(0.8f, 0.6f, 1e30f, 32.0f + 512.0f)}); // a flame past half-float range
+                instances.push_back({poisonPuff.get(), glm::mat3(1.4f), viewPos + f * 9.0f + r * 2.2f,
+                                     glm::vec4(0.9f, 2.0f, inf, 32.0f + 256.0f)}); // billow smoke, fire glow +Inf
             }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;

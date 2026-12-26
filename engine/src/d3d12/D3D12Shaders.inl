@@ -77,7 +77,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveInfo;        // x waves, y steepness Q, z seconds ahead of the phases, w 1 = wave patch drawn
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
-    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z lamp halo reach (share of each light's reach), w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w water on the lens (lensDrops)
@@ -172,6 +172,21 @@ float cloudDensity(float3 p)
 }
 
 
+// The light of the room this camera-relative point is in (0 = not in one): the lit shader, and
+// the composite (no sun contact shadows indoors).
+float3 indoorLight(float3 rel)
+{
+    float3 light = 0.0;
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k) {
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            light = gIndoorLight[k].rgb;
+            break;
+        }
+    }
+    return light;
+}
+
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
 // it. Light rows hold float bits; positions are camera-relative.
@@ -244,7 +259,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;
     float d2 = dot(Lv, Lv);
-    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = P.w * P.w * gWaveLook.z * gWaveLook.z; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return 0.0;
     float fall = 1.0 - d2 / r2;
@@ -1611,10 +1626,8 @@ float2 envBRDF(float NdotV, float roughness)
 // Normal maps use the OpenGL convention (green = up = toward smaller v).
 // ddy runs down the screen here (up it in GL), which turns both crosses round:
 // without the minus signs every dent is lit as a bump.
-float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
+float3 perturbNormalD(float3 N, float3 dp1, float3 dp2, float2 duv1, float2 duv2, float3 tn)
 {
-    float3 dp1 = ddx(p), dp2 = ddy(p);
-    float2 duv1 = ddx(uv), duv2 = ddy(uv);
     float3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
@@ -1622,6 +1635,10 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
     if (m < 1e-20) return N;
     float invmax = rsqrt(m);
     return normalize(-tn.x * T * invmax + tn.y * B * invmax + tn.z * N);
+}
+float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
+{
+    return perturbNormalD(N, ddx(p), ddy(p), ddx(uv), ddy(uv), tn);
 }
 
 // The folds of bunched cloth, 0 in a crease .. 1 on a ridge; m = metres on the fabric, folds running
@@ -2016,18 +2033,6 @@ float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
     return col;
 }
 
-float3 indoorLight(float3 rel)
-{
-    float3 light = 0.0;
-    uint n = (uint)gIndoorInfo.x;
-    [loop] for (uint k = 0; k < n; ++k) {
-        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
-            light = gIndoorLight[k].rgb;
-            break;
-        }
-    }
-    return light;
-}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -2143,9 +2148,18 @@ LitOut LitPS(LitVSOut i)
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
+        // Leaf, needle and grass cards: the cut-out is read first, and the gaps (about half of
+        // every card) are dropped before their colour and normal are read (see the GL shader).
+        // The slopes are taken before the cut (times the upscaler's mip bias, as SampleBias
+        // would apply it), so the reads after it pick the same mip and the normal the same tilt.
+        float2 tdx = ddx(tuv), tdy = ddy(tuv);
+        float3 pdx = ddx(P), pdy = ddy(P);
+        float gs = exp2(gUpscale.x);
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        if (leaves && arm.r < 0.5) discard;
+        float3 a = tAlbedo.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         if (skinDetail) {
             float3 dc = float3(tuv, i.layer + 1);
@@ -2166,8 +2180,7 @@ LitOut LitPS(LitVSOut i)
             skinCavity = lerp(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
-        N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        N = perturbNormalD(N, pdx, pdy, tdx, tdy, tn);
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
@@ -2190,8 +2203,6 @@ LitOut LitPS(LitVSOut i)
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
                 if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
-            } else if (arm.r < 0.5) {
-                discard;
             }
             texAO = 1.0;
         }
@@ -3746,6 +3757,13 @@ LitOut LitPS(LitVSOut i)
     // is checked as paint, not as bare metal.
     if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+    // Debug view 2 (where each pixel thinks it is): red = lit as outdoors (sun, shadows, sky),
+    // green = indoors (the room's light); blue = how many lamps the light grid lists for its cluster
+    // (full at 32). Flat colours, no light, so a speckle that stays is not in the lighting.
+    if (gUpscale.y > 1.5 && gUpscale.y < 2.5 && !pane) {
+        uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
+        color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -3754,6 +3772,16 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= lining;
     }
     LitOut o;
+    // Never hand on a NaN or an overflow: under DLSS smoke and flames skip DLSS (the particle
+    // layer) and go straight into bloom and local exposure, whose blurs spread one bad pixel
+    // into screen-wide black (NaN) or white (Inf) boxes (vvslov's 12-26 playtest).
+    if (any(isnan(color)) || any(isinf(color)))
+        color = float3(0.0, 0.0, 0.0);
+    color = min(color, 30000.0);
+    if (pane) {
+        color = max(color, 0.0); // (negative light in the layer would dim what is behind it)
+        paneAlpha = isnan(paneAlpha) ? 0.0 : saturate(paneAlpha);
+    }
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
@@ -3837,6 +3865,10 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
+    // No sun indoors: marched toward it inside a room, every boat, car or person nearby on screen
+    // "shaded" what stood under it with a jittered, speckled patch (the vehicle showroom, 12-26).
+    if (any(indoorLight(rel) > 0.0))
+        return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
@@ -3907,6 +3939,9 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
+    if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
+        return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
     {
@@ -4231,7 +4266,12 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    return tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
+    // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
+    if (any(isnan(c)))
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it

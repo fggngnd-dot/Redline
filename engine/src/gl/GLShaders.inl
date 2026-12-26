@@ -23,6 +23,7 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform float uHaloReach; // lamp halos in the haze: how far round a lamp the glow reaches, as a share of its light's reach (resolve pass)
 uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
 
 // The cloud shadow map (clouds C2), shared by everything the sun lights: the
@@ -161,7 +162,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
     float d2 = dot(Lv, Lv);
-    float r2 = Pr.w * Pr.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = Pr.w * Pr.w * uHaloReach * uHaloReach; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return vec3(0.0);
     float fall = 1.0 - d2 / r2;
@@ -1488,10 +1489,8 @@ vec2 envBRDF(float NdotV, float roughness)
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+vec3 perturbNormalD(vec3 N, vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 tn)
 {
-    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
-    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
     vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
@@ -1499,6 +1498,10 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
     if (m < 1e-20) return N;
     float invmax = inversesqrt(m);
     return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+{
+    return perturbNormalD(N, dFdx(p), dFdy(p), dFdx(uv), dFdy(uv), tn);
 }
 
 // One window's light (look step 5): who is in, and what lamp they use.
@@ -1975,8 +1978,16 @@ void main()
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
         vec3 tc = vec3(tuv, float(vLayer));
-        albedo *= texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
-        vec2 nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+        // Leaf, needle and grass cards: the cut-out is read first, and the gaps (about half of
+        // every card) are dropped before their colour and normal are read: the forest's
+        // costliest step. The slopes are taken before the cut, so the reads after it pick
+        // the same mip, and the normal the same tilt, as before (a quad may lose pixels there).
+        vec2 tdx = dFdx(tuv), tdy = dFdy(tuv);
+        vec3 pdx = dFdx(P), pdy = dFdy(P);
+        vec3 arm = texture(uArmMaps, tc).rgb;
+        if (leaves && arm.r < 0.5) discard;
+        albedo *= textureGrad(uAlbedoMaps, tc, tdx, tdy).rgb; // sRGB texture: already linear
+        vec2 nxy = (textureGrad(uNormalMaps, tc, tdx, tdy).xy * 2.0 - 1.0) * lp.y;
         if (skinDetail) {
             vec3 dc = vec3(tuv, float(vLayer + 1));
             vec3 dm = texture(uAlbedoMaps, dc).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
@@ -1996,8 +2007,7 @@ void main()
             skinCavity = mix(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
-        N = perturbNormal(N, P, tuv, tn);
-        vec3 arm = texture(uArmMaps, tc).rgb;
+        N = perturbNormalD(N, pdx, pdy, tdx, tdy, tn);
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
@@ -2019,8 +2029,6 @@ void main()
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
                 if (cov <= 0.02 + 0.96 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0)) discard;
-            } else if (arm.r < 0.5) {
-                discard;
             }
             texAO = 1.0;
         }
@@ -3594,6 +3602,17 @@ void main()
     // paint (a clear coat over coloured paint) is checked as paint.
     if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
+    if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
+        color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
+    // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
+    // pixel into a box.
+    if (any(isnan(color)) || any(isinf(color)))
+        color = vec3(0.0);
+    color = min(color, vec3(30000.0));
+    if (pane) {
+        color = max(color, vec3(0.0));
+        paneAlpha = isnan(paneAlpha) ? 0.0 : clamp(paneAlpha, 0.0, 1.0);
+    }
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
@@ -3855,6 +3874,9 @@ uniform int uAoEnabled;
 // Volumetric light (look step 6): sun shafts through the haze and halos
 // round lamps, marched along each pixel's ray through the height fog.
 uniform sampler2D uSurface;       // w: distance to the surface (0 = sky)
+uniform int uResolveIndoorCount;  // the rooms with their own light (world boxes): no sun contact shadows in them
+uniform vec4 uResolveIndoorMin[16];
+uniform vec4 uResolveIndoorMax[16];
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uLightViewProj;
 uniform int uShadowsEnabled;
@@ -3930,6 +3952,9 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
         return color;
+    for (int k = 0; k < uResolveIndoorCount; ++k) // no sun indoors (see D3D12Shaders.inl)
+        if (all(greaterThanEqual(P, uResolveIndoorMin[k].xyz)) && all(lessThanEqual(P, uResolveIndoorMax[k].xyz)))
+            return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
