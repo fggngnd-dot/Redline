@@ -328,6 +328,8 @@ add_library(RedlineGame STATIC
     src/aircraft/AircraftView.h
     src/aircraft/FlightModel.cpp
     src/aircraft/FlightModel.h
+    src/aircraft/Pilot.cpp
+    src/aircraft/Pilot.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshKit.cpp

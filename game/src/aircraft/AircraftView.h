@@ -26,10 +26,16 @@ public:
     AircraftView();
     ~AircraftView();
 
-    // One aircraft, `dist` metres from the camera; `inside`: the camera is in its cabin (the full model always).
-    // False while its pack isn't in memory yet (asked for now).
+    // One aircraft, `dist` metres from the camera; `inside`: the camera is in its cabin; `aboard`: the player
+    // is (the full model always, wherever the camera is). False while its pack isn't in memory yet (asked for
+    // now). The full model is read well before it's needed (within kPreload) and put on the graphics card a
+    // few meshes a frame, so an aircraft coming close never stalls a frame.
     bool draw(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const Aircraft& a, float dist, bool inside,
-              float time);
+              float time, bool aboard = false);
+    // Whether this aircraft's full model (cabin and all) is on the card (for the checks and the boarding).
+    bool fullModelReady(int model) const;
+    // Reads and uploads a model's full pack now, waiting for it (a load screen: an aircraft placed at the start).
+    void prefetch(int model);
     // The lamps as lights for the renderer (cabin lights, the lounge's colours, the landing lights).
     struct Lamp {
         glm::vec3 position{0.0f}, color{1.0f};
@@ -38,6 +44,7 @@ public:
     void lamps(std::vector<Lamp>& out, const AircraftSystem& sys, const Aircraft& a, float time) const;
     // Once a frame after drawing: takes in what the workers read, lets go of models not drawn for a minute.
     void update(float seconds);
+    void update(float seconds, double uploadBudget);
     void finishLoads();
     int resident() const;
 

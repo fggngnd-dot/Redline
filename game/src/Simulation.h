@@ -113,6 +113,7 @@ struct SimInput : PlayerInput {
     bool bikeSiren = false;              // on a police bike: G turns the lights and siren on or off
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
     aircraft::FlightInput flight;        // in an aircraft's captain's seat: the controls (AircraftSim.cpp)
+    bool askPilot = false;               // Y in an aircraft: the crew's pilot flies (a tour), or takes the controls back
 };
 
 // Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
@@ -651,6 +652,18 @@ public:
     aircraft::Aircraft* playerAircraft() { return m_aircraft->find(m_pilotAircraft); }
     const aircraft::Aircraft* seatAircraft() const { return m_aircraft->find(m_seatAircraft); }
     const aircraft::Aircraft* cabinAircraft() const { return m_aircraft->find(m_cabinAircraft); }
+    // How far the aircraft he's in (standing or seated in its cabin) has carried him since the last call
+    // (world -> world, and its heading change): the camera moves with it. False if it hasn't.
+    bool takeCabinCarry(glm::mat4& move, float& turn)
+    {
+        const bool any = m_cabinCarried;
+        move = m_cabinCarry;
+        turn = m_cabinCarryTurn;
+        m_cabinCarry = glm::mat4(1.0f);
+        m_cabinCarryTurn = 0.0f;
+        m_cabinCarried = false;
+        return any;
+    }
     const std::string& aircraftSeat() const { return m_seatName; }
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
@@ -663,6 +676,12 @@ public:
     void standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw);
     // "F: take the captain's seat", or empty.
     const std::string& aircraftPrompt() const { return m_aircraftPrompt; }
+    // The crew's pilot (aircraft/Pilot.h) flies it for you: a tour round Kaskaw, over every town and the city,
+    // round and round until you take the controls (sit in the captain's seat) or ask to land. Picks up from
+    // wherever it is; the plan carries on when you hand the controls back.
+    void askPilot(aircraft::Aircraft& a);
+    // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
+    aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
@@ -896,6 +915,9 @@ private:
     std::string m_boatPrompt;
     std::unique_ptr<aircraft::AircraftSystem> m_aircraft;
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
+    glm::mat4 m_cabinCarry{1.0f};
+    float m_cabinCarryTurn = 0.0f;
+    bool m_cabinCarried = false;
     std::string m_seatName, m_aircraftPrompt;
     void stepAircraftBefore(const SimInput& input);
     void stepAircraftAfter();
