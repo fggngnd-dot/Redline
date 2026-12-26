@@ -1,4 +1,5 @@
 #include "CrowdMeshes.h"
+#include "Animation.h"
 #include "Random.h"
 #include "Weather.h"
 #include "HumanBody.h"
@@ -192,9 +193,23 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             hands.right = A::gripPose(grip, A::Side::Right, dr);
             if (i == 0)
                 redline::log::info(std::string("Lineup grips from ") + A::gripName(grip));
-        } else {
+        } else if (std::getenv("REDLINE_LINEUP_REST")) { // the pose the bodies are modelled in
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+        } else {
+            // Standing about as they do on the street while they wait: each their own captured idle, a few seconds apart.
+            LocomotionState idle;
+            idle.time = hairClock + 3.7f * float(i);
+            idle.seed = uint32_t(hashOf(0x1d1e, i));
+            HumanoidPose pose = locomotionPose(idle);
+            // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
+            pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
+            const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
+            pose.local[Pelvis] = glm::angleAxis(-std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];
+            std::array<BoneTransform, BoneCount> world;
+            rig.poseToWorld(pose, feet, turn, world);
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
         }
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
