@@ -2075,17 +2075,23 @@ void main()
         emissive = room * (1.0 - F * 0.6);
         textured = false;
     } else if (vMaterial == MAT_GLASS && wall && !pane) {
+        // Curtain wall: box-filtered frame lines and, past a pixel an office, the offices'
+        // average glow (same as the Direct3D 12 shader).
         vec2 gc = vec2(across / 1.6, P.y / 3.4);
-        vec2 g = fract(gc);
         vec2 fw = fwidth(gc);
-        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
-        float frame = mix(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        float cx = pulseCover(gc.x, fw.x, 0.0, 0.05), cy = pulseCover(gc.y, fw.y, 0.0, 0.04);
+        float frame = 1.0 - (1.0 - cx) * (1.0 - cy);
         albedo = mix(vAlbedo * 0.25, vec3(0.12), frame);
         roughness = mix(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(vAlbedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        vec4 wl = windowLight(tower, floor(vec2(across / 4.8, P.y / 3.4)), uNightLights, uTime);
-        emissive = wl.rgb * uNightLights * 0.2 * (1.0 - frame);
+        vec2 lc = vec2(across / 4.8, P.y / 3.4);
+        vec4 wl = windowLight(tower, floor(lc), uNightLights, uTime);
+        vec2 lfw = fwidth(lc);
+        float tiny = smoothstep(0.5, 1.5, max(lfw.x, lfw.y));
+        float occ = mix(0.75, 0.32, uNightLights) * mix(0.7, 1.3, fract(tower * 9.73)) * 0.9 + 0.06 * step(0.5, uNightLights);
+        vec3 avgLit = min(occ, 1.0) * 0.675 * vec3(0.88, 0.90, 0.92);
+        emissive = mix(wl.rgb, avgLit, tiny) * uNightLights * 0.2 * (1.0 - frame);
     } else if (vMaterial == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);
