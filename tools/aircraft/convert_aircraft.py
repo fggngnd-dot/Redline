@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Turns one of vvslov's handed-over aircraft (aircraft-models-*.zip: <key>.glb, <key>_lods.glb, <key>.json) into
+the game's aircraft packs:
+
+  <out>/<slug>/<slug>.airpack        light: LOD1, LOD2 and LOD3, every moving piece on its own ("<piece>@<lod>"),
+                                     its windows apart ("<piece>_glass@<lod>": drawn see-through)
+  <out>/<slug>/<slug>.near.airpack   the full model ("<piece>@0"), its lounge's dance floor split out by colour
+                                     ("dance_<tile>@0" lit, "dance_<tile>_off@0" dark), and "collide@0": the cabin's
+                                     floors, stairs, walls and furniture that people walk on and bump into.
+  <out>/<slug>/<slug>.air            how the pieces move (pivot, axis, limits, parent), the named points (seats,
+                                     lamps, hubs), the ground data and the painted skins.
+  <out>/<slug>/skin_<x>_{color,normal,orm}.<jpg|png>
+                                     the drawn paint, shrunk to 2048 pixels (the game's texture size).
+
+    python3 tools/aircraft/convert_aircraft.py /tmp/air/sol solstice --slug kestren-solstice --out DIR
+
+The packs are the cars' RLCARPK3 layout (tools/cars/newset/convert.py write_pack), read by readOneOffPack. The files
+stand nose +Z, up +Y, the aircraft's left +X (the .json's Blender frame is nose +X, left +Y, up +Z), origin on the
+thrust line in level flight: the game keeps that frame and origin. A painted surface carries its real texture
+coordinates and the material number 200 + k for skin k (a, b, c), which the game turns into its texture layer.
+No Blender needed.
+"""
+import argparse
+import io
+import json
+import os
+import re
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "cars", "newset"))
+import convert as car  # noqa: E402
+from glb import Glb  # noqa: E402
+
+SKINS = ("skin_a", "skin_b", "skin_c")
+SKIN_BASE = 200
+TEX_SIZE = 2048
+# Lit dance-floor tiles (the Solstice's lounge): drawn lit or dark by the game to the music's beat.
+TILES = re.compile(r"^tile_[a-z]$")
+# Lamps the game lights itself at the named points (nav lights, beacons, strobes): the lenses keep their colour.
+LAMP_GLOW = ("nav_red", "nav_green", "nav_white")
+
+
+def blender_to_game(v):
+    """Blender (nose +X, left +Y, up +Z) to the game's frame (nose +Z, left +X, up +Y)."""
+    x, y, z = v
+    return [float(y), float(z), float(x)]
+
+
+class Lit:
+    """A glTF material as the game draws it: (engine material, sRGB colour, uv.x)."""
+
+    def __init__(self, g):
+        self.g = g
+        self.cache = {}
+
+    def __call__(self, i):
+        if i in self.cache:
+            return self.cache[i]
+        m = self.g.j["materials"][i] if i >= 0 else {"name": ""}
+        name = m.get("name", "")
+        pbr = m.get("pbrMetallicRoughness", {})
+        info = {"name": name, "color": list(pbr.get("baseColorFactor", [0.8, 0.8, 0.8, 1])),
+                "metal": pbr.get("metallicFactor", 1.0), "rough": pbr.get("roughnessFactor", 1.0),
+                "emit": m.get("emissiveFactor", [0, 0, 0]), "alpha": m.get("alphaMode", "OPAQUE")}
+        if name in SKINS:
+            r = (SKIN_BASE + SKINS.index(name), (1.0, 1.0, 1.0), None)
+        elif "KHR_materials_transmission" in m.get("extensions", {}) and name not in car.SEE_THROUGH:
+            # Lenses and other clear covers: the cars leave them out so the lamp behind shows; here they are
+            # mostly window glass and instrument covers, drawn as the see-through glass.
+            r = (car.GLASS, tuple(car.srgb(info["color"][:3])), 3.0)
+        elif max(info["emit"] or [0, 0, 0]) > 0.01:
+            # Lit in its own colour all the time (cabin LEDs, screens, neon, the nav lamps' lenses).
+            r = (car.EMIT, tuple(car.srgb(info["emit"])), 0.0)
+        else:
+            mat, col, u = car.look(info)
+            if mat == car.LAMP:  # a car's ignition-lit display: an aircraft's is lit while anyone's aboard
+                mat = car.EMIT
+            r = (mat, col, u)
+        self.cache[i] = r
+        return r
+
+
+def texcoords(g, prim_index_map):
+    """TEXCOORD_0 of every primitive, keyed (mesh, primitive)."""
+    out = {}
+    for mi, mesh in enumerate(g.j["meshes"]):
+        for pi, p in enumerate(mesh["primitives"]):
+            if "TEXCOORD_0" in p["attributes"]:
+                out[(mi, pi)] = g._acc(p["attributes"]["TEXCOORD_0"])
+    return out
+
+
+def pieces_of(g, strip=""):
+    """[(piece name, [(P, N, UV, T, material)])] in the game frame, every node with a mesh."""
+    uvs = texcoords(g, None)
+    out = []
+    for i, n in enumerate(g.j["nodes"]):
+        if "mesh" not in n:
+            continue
+        w = g.world[i]
+        rot = w[:3, :3]
+        nrm = np.linalg.inv(rot).T
+        prims = []
+        for pi, p in enumerate(g.j["meshes"][n["mesh"]]["primitives"]):
+            if p.get("mode", 4) != 4:
+                continue
+            P = g._acc(p["attributes"]["POSITION"])
+            N = g._acc(p["attributes"]["NORMAL"]) if "NORMAL" in p["attributes"] else np.zeros_like(P)
+            T = g._acc(p["indices"]).reshape(-1, 3) if "indices" in p else np.arange(len(P)).reshape(-1, 3)
+            P = P @ rot.T + w[:3, 3]
+            N = N @ nrm.T
+            N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+            U = uvs.get((n["mesh"], pi), np.zeros((len(P), 2)))
+            prims.append((P, N, U, T, p.get("material", -1)))
+        name = n.get("name", "")
+        if strip and name.endswith(strip):
+            name = name[: -len(strip)]
+        out.append((name, prims))
+    return out
+
+
+class Mesh:
+    def __init__(self):
+        self.P, self.N, self.C, self.M, self.U, self.T = [], [], [], [], [], []
+        self.n = 0
+
+    def add(self, P, N, U, T, mat, col, u):
+        if not len(T):
+            return
+        f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+        keep = (f * f).sum(1) > 1e-16
+        T = T[keep]
+        if not len(T):
+            return
+        self.P.append(P); self.N.append(N); self.T.append(T + self.n)
+        self.C.append(np.tile(col, (len(P), 1))); self.M.append(np.full(len(P), mat, np.uint8))
+        if mat >= SKIN_BASE:
+            self.U.append(U[:, :2].astype(np.float64))
+        else:
+            self.U.append(np.tile([u or 0.0, 0.0], (len(P), 1)))
+        self.n += len(P)
+
+    def arrays(self):
+        if not self.P:
+            return None
+        return (np.concatenate(self.P), np.concatenate(self.N), np.concatenate(self.C), np.concatenate(self.M),
+                np.concatenate(self.U), np.concatenate(self.T))
+
+    def triangles(self):
+        return sum(len(t) for t in self.T)
+
+
+def compact(a):
+    """Drops the points no triangle uses (a primitive keeps all of its points even when its triangles are split)."""
+    P, N, C, M, U, T = a
+    used = np.zeros(len(P), bool)
+    used[T.ravel()] = True
+    remap = np.cumsum(used) - 1
+    return P[used], N[used], C[used], M[used], U[used], remap[T]
+
+
+def cabin_box(spec):
+    """The fuselage's inside where people walk (game frame): x half width, y range, z range."""
+    c = spec.get("cabin")
+    return c if c else None
+
+
+def collision(prims_body, box, passages=()):
+    """Triangles of the body inside the cabin box: floors, stairs, walls, seats, bars, the lounge. A passage
+    (x0, x1, y0, y1, z0, z1) clears the triangles inside it: a doorway modelled narrower than the walking
+    capsule (0.56 m wide, 1.78 m tall) is opened out for it, though it's still drawn as modelled."""
+    hx, y0, y1, z0, z1 = box
+    Ps, Ts, n = [], [], 0
+    for P, N, U, T, m in prims_body:
+        c = P[T].mean(1)
+        ins = (np.abs(c[:, 0]) < hx) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > z0) & (c[:, 2] < z1)
+        lo, hi = P[T].min(1), P[T].max(1)
+        for px0, px1, py0, py1, pz0, pz1 in passages:
+            # Any triangle reaching into the passage (a lintel spanning it goes with the jambs' edges).
+            ins &= ~((lo[:, 0] < px1) & (hi[:, 0] > px0) & (lo[:, 1] < py1) & (hi[:, 1] > py0) & (lo[:, 2] < pz1) & (hi[:, 2] > pz0))
+        if not ins.any():
+            continue
+        t = T[ins]
+        Ps.append(P); Ts.append(t + n); n += len(P)
+    P = np.concatenate(Ps); T = np.concatenate(Ts)
+    a = compact((P, np.tile([0.0, 1.0, 0.0], (len(P), 1)), np.zeros((len(P), 3)), np.zeros(len(P), np.uint8),
+                 np.zeros((len(P), 2)), T))
+    return a
+
+
+def write_textures(g, out_dir):
+    from PIL import Image
+    have = {}
+    for img in g.j.get("images", []):
+        name = img.get("name", "")
+        m = re.match(r"^(skin_[a-z])_(color|normal|orm)$", name)
+        if not m:
+            continue
+        v = g.j["bufferViews"][img["bufferView"]]
+        data = g.bin[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+        im = Image.open(io.BytesIO(data))
+        im = im.convert("RGB")
+        if im.size[0] > TEX_SIZE:
+            im = im.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
+        if m.group(2) == "normal":
+            path = f"{name}.png"
+            im.save(os.path.join(out_dir, path))
+        else:
+            path = f"{name}.jpg"
+            im.save(os.path.join(out_dir, path), quality=92)
+        have.setdefault(m.group(1), {})[m.group(2)] = path
+    return have
+
+
+def convert(src, key, slug, out_root, spec):
+    full = Glb(os.path.join(src, f"{key}.glb"))
+    lods = Glb(os.path.join(src, f"{key}_lods.glb"))
+    info = json.load(open(os.path.join(src, f"{key}.json")))
+    out = os.path.join(out_root, slug)
+    os.makedirs(out, exist_ok=True)
+    pieces = set(info["pieces"]) | {"body"}
+
+    def build(g, lod, strip):
+        lit = Lit(g)
+        meshes = {}
+        for name, prims in pieces_of(g, strip):
+            if name not in pieces:
+                continue
+            m = meshes.setdefault(name, Mesh())
+            for P, N, U, T, mi in prims:
+                mat, col, u = lit(mi)
+                mname = g.j["materials"][mi]["name"] if mi >= 0 else ""
+                if lod == 0 and TILES.match(mname):
+                    on = meshes.setdefault(f"dance_{mname}", Mesh())
+                    off = meshes.setdefault(f"dance_{mname}_off", Mesh())
+                    on.add(P, N, U, T, car.EMIT, col, 0.0)
+                    off.add(P, N, U, T, car.PLAIN, tuple(np.asarray(col) * 0.12 + 0.02), 0.0)
+                    continue
+                if mat == car.GLASS:  # drawn see-through, after everything else (the cars' and bikes' "_glass")
+                    meshes.setdefault(f"{name}_glass", Mesh()).add(P, N, U, T, mat, col, u)
+                    continue
+                m.add(P, N, U, T, mat, col, u)
+        return [(f"{n}@{lod}", compact(mm.arrays())) for n, mm in sorted(meshes.items()) if mm.arrays() is not None]
+
+    near = build(full, 0, "")
+    box = cabin_box(spec)
+    stats = {"near": sum(len(a[5]) for _, a in near)}
+    if box:
+        body = [p for n, p in pieces_of(full) if n == "body"][0]
+        col = collision(body, box, spec.get("passages", ()))
+        near.append(("collide@0", col))
+        stats["collide"] = len(col[5])
+    car.write_pack(os.path.join(out, f"{slug}.near.airpack"), near)
+    light = []
+    for lod in (1, 2, 3):
+        light += build(lods, lod, f"_LOD{lod}")
+        stats[f"lod{lod}"] = sum(len(a[5]) for n, a in light if n.endswith(f"@{lod}"))
+    car.write_pack(os.path.join(out, f"{slug}.airpack"), light)
+    skins = write_textures(full, out)
+
+    # The moving pieces, points and ground, in the game frame.
+    lines = [f"# {info['name']}: written by tools/aircraft/convert_aircraft.py from {key}.json",
+             f"name {spec.get('name', info['name'])}", f"key {key}"]
+    allP = np.concatenate([a[0] for n, a in light if n.endswith("@1")])
+    lo, hi = allP.min(0), allP.max(0)
+    lines.append("bounds %.3f %.3f %.3f %.3f %.3f %.3f" % (*lo, *hi))
+    gr = info.get("ground", {})
+    if gr:
+        mw = blender_to_game(gr["main_wheel_centre"])
+        lines.append("ground %.3f %.3f %.3f %.3f %.3f" % (gr.get("nose_up_deg", 0.0), gr["wheel_radius"], *mw))
+    for name, p in sorted(info["pieces"].items()):
+        piv = blender_to_game(p["pivot"])
+        ax = blender_to_game(p.get("axis", [0, 0, 1]))
+        lim = p.get("limits")
+        parent = p.get("parent", "body")
+        if lim == "spin":
+            kind = "spin 0 0"
+        elif isinstance(lim, list):
+            kind = "turn %g %g" % (lim[0], lim[1])
+        elif isinstance(lim, dict) and "vector" in lim:
+            v = blender_to_game(lim["vector"])
+            kind = "slide %g %g %g" % tuple(v)
+        elif isinstance(lim, dict) and "path" in lim:
+            pts = [blender_to_game(q) for q in lim["path"]]
+            kind = "path " + " ".join("%g %g %g" % tuple(q) for q in pts)
+        else:
+            kind = "fixed 0 0"
+        lines.append("piece %s %s %.5f %.5f %.5f %.5f %.5f %.5f %s" % (name, parent, *piv, *ax, kind))
+    for name, v in sorted(info.get("points", {}).items()):
+        lines.append("point %s %.4f %.4f %.4f" % (name, *blender_to_game(v)))
+    for s, files in sorted(skins.items()):
+        lines.append("skin %d %s %s %s" % (SKINS.index(s), files.get("color", "-"), files.get("normal", "-"),
+                                           files.get("orm", "-")))
+    if box:
+        lines.append("cabin %.3f %.3f %.3f %.3f %.3f" % tuple(box))
+    open(os.path.join(out, f"{slug}.air"), "w").write("\n".join(lines) + "\n")
+    print(slug, stats, "meshes", len(near), len(light))
+
+
+# Per aircraft: the game's name and the cabin's walkable inside (half width, floor-to-ceiling range, length range;
+# game frame) for the ones you walk through, and passages opened in the walking collision.
+SPECS = {
+    "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
+                 # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
+                 # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.
+                 "passages": [(-0.3, 0.3, 2.68, 4.45, 27.1, 27.55)]},
+}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src")
+    ap.add_argument("key")
+    ap.add_argument("--slug", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    convert(a.src, a.key, a.slug, a.out, SPECS.get(a.key, {}))
+
+
+if __name__ == "__main__":
+    main()

@@ -2793,8 +2793,12 @@ void PedestrianSystem::afterPhysics()
         if (m_time < p.outColdUntil && !p.wounds.hurt())
             continue; // fainted
         const bool dead = p.active && p.active->dead();
+        // (The 6 and 12 s fallbacks are for a ragdoll that never quite settles; they wait out a longer stay-down,
+        // so someone pinned under Teo in a ground fight, held down for 30 s, doesn't stand up from under him.)
+        const float hold = p.active ? p.active->stayDown() : 0.0f;
         const bool settled = p.active ? (p.active->readyToGetUp() || (dead && p.stillTime > 1.0f) ||
-                                         (p.stillTime > 1.0f && p.stateTime > 6.0f) || p.stateTime > 12.0f)
+                                         (p.stillTime > 1.0f && p.stateTime > std::max(6.0f, hold)) ||
+                                         p.stateTime > std::max(12.0f, hold))
                                       : ((p.stillTime > 1.0f && p.stateTime > 1.5f) || p.stateTime > 8.0f);
         if (!settled)
             continue;

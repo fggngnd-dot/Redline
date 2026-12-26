@@ -464,6 +464,9 @@ int main()
         }
     }
 
+    std::printf("Physics step: %.3f ms on average over %d steps (the streets' traffic)\n",
+                redline::physics::PhysicsWorld::stepSeconds() * 1000.0 / std::max(1, redline::physics::PhysicsWorld::stepsTaken()),
+                redline::physics::PhysicsWorld::stepsTaken());
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -3,6 +3,18 @@
   "maxSteerDegrees": 22,
   "suspensionTravel": 0.189
  },
+ "calloway-formal": {
+  "maxSteerDegrees": 24,
+  "suspensionTravel": 0.16
+ },
+ "calloway-limo": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "calloway-yacht": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
  "corner-kid": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.119
@@ -11,9 +23,45 @@
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.198
  },
+ "garland-ambulance": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "garland-stepvan": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "garland-wrecker": {
+  "maxSteerDegrees": 22,
+  "suspensionTravel": 0.16
+ },
  "gilt-coast": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.275
+ },
+ "halden-brawler-09": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.14
+ },
+ "halden-brawler-87": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.14
+ },
+ "halden-lakeshore-58": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "holloway-1250": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.12
+ },
+ "holloway-1250r": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.08
+ },
+ "holloway-spectre": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.12
  },
  "hustle-street": {
   "maxSteerDegrees": 34,
@@ -22,6 +70,18 @@
  "ironside": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.188
+ },
+ "kessick-voyager": {
+  "maxSteerDegrees": 32,
+  "suspensionTravel": 0.16
+ },
+ "kessick-wayfarer": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "kessick-woodie": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
  },
  "lakefront-special": {
   "maxSteerDegrees": 34,
@@ -59,6 +119,18 @@
   "maxSteerDegrees": 30,
   "suspensionTravel": 0.147
  },
+ "packwood-ashgrove": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "packwood-carlisle": {
+  "maxSteerDegrees": 24,
+  "suspensionTravel": 0.16
+ },
+ "packwood-clermont": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
  "pemberton-bespoke": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.086
@@ -75,6 +147,18 @@
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.163
  },
+ "sorano-kaze": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.1
+ },
+ "sorano-komachi": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.18
+ },
+ "sorano-tenbin": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.1
+ },
  "south-shoar": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.136
@@ -86,6 +170,18 @@
  "tangle-taxi": {
   "maxSteerDegrees": 34,
   "suspensionTravel": 0.223
+ },
+ "voltaic-arc": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.14
+ },
+ "voltaic-current": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.16
+ },
+ "voltaic-spark": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.18
  },
  "ward-boss": {
   "maxSteerDegrees": 34,

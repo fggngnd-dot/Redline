@@ -103,6 +103,7 @@ private:
         int part = -1; // a handed-over car's piece (CarModelData::parts): moved by its driver instead
         glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
         float degrees = 0.0f;
+        glm::vec3 slide{0.0f}; // a sliding door: its full travel (left side; x mirrored on the right)
     };
     struct Entry {
         std::future<Pack> loading;

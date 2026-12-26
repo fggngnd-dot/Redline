@@ -225,6 +225,8 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
     if (prompt.empty())
         prompt = sim.bikePrompt();    // a bike within reach (bikes/)
     if (prompt.empty())
+        prompt = sim.aircraftPrompt(); // a seat in an aircraft (aircraft/)
+    if (prompt.empty())
         prompt = sim.excavatorPrompt(); // an excavator's cab door (city/Excavators.cpp)
     if (prompt.empty())
         prompt = extraPrompt;         // something to pocket in a home (interiors/)

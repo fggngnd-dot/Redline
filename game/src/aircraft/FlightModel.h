@@ -1,0 +1,144 @@
+#pragma once
+// Fixed-wing flight (fleet F6): the aerodynamic forces and moments on an aeroplane from its stability and control
+// derivatives, the way flight simulators for training do it (a "derivative" model: each force is a coefficient
+// that grows with the angle of attack, sideslip, turn rates and control deflections, times the dynamic pressure),
+// with a stall past the wing's maximum lift, the high-lift devices, landing gear, spoilers and the engines.
+//
+// Numbers for the Solstice come from the Boeing 747 it was studied from:
+//   - geometry, mass and inertia, and every derivative at low-altitude cruise: Heffley & Jewell, "Aircraft
+//     Handling Qualities Data", NASA CR-2144 (1972), the 747 at 636,636 lb (as the UIUC/FlightGear linear model
+//     quotes it);
+//   - flap detents 1-5-10-20-25-30, Vref about 150 kt at a typical landing weight (CLmax with flaps 30 about 2.5);
+//   - four Pratt & Whitney PW4062-class engines, 63,300 lbf (281.6 kN) of take-off thrust each, about 5 s from
+//     idle to take-off thrust (the certification rule for engine acceleration, 14 CFR 33.73).
+//
+// Frames: the aircraft frame is +Z the nose, +Y up, +X the left wing. The usual flight-mechanics body axes
+// (x forward, y right wing, z down) are used inside for the coefficients: p roll right, q pitch up, r yaw right.
+//
+// Pure maths: no Jolt, no game. Aircraft.cpp applies the result to the body every physics step.
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <vector>
+
+namespace sandbox::aircraft {
+
+struct FlightSpec {
+    // Geometry and mass.
+    // (The reference area and span are the 747-100's that the derivatives were measured on; the -400's
+    // winglets add 6 m of span and little else to these numbers.)
+    float wingArea = 511.0f;     // m^2 (reference area)
+    float span = 59.7f;          // m (reference span)
+    float chord = 8.32f;         // m (mean aerodynamic chord)
+    float mass = 288773.0f;      // kg (as flown in the game: a light landing weight)
+    glm::vec3 inertia{24.68e6f, 44.88e6f, 67.38e6f}; // kg m^2 about the body x (roll), y (pitch), z (yaw)
+    float inertiaXZ = 1.315e6f;
+    glm::vec3 centreOfMass{0.0f, 0.5f, 4.3f}; // aircraft frame: on the fuselage's axis, 7% of the weight on the nosewheel
+    // Lift and drag, clean.
+    float CL0 = 0.21f, CLalpha = 4.4f, CLq = 6.6f, CLadot = 7.0f, CLde = 0.32f;
+    float CLmax = 1.45f;         // clean wing
+    float CD0 = 0.0164f, inducedK = 0.048f, CDmach = 0.0f;
+    // Pitch.
+    float Cm0 = 0.0f, Cmalpha = -1.0f, Cmq = -20.5f, Cmadot = -4.0f, Cmde = -1.3f;
+    // Lateral-directional.
+    float CYbeta = -0.90f, CYdr = 0.12f;
+    float Clbeta = -0.16f, Clp = -0.34f, Clr = 0.13f, Clda = 0.013f, Cldr = 0.008f;
+    float rollSpoilerCl = 0.025f; // the flight spoilers rising on the down-going wing (the 747 rolls on both)
+    float Cnbeta = 0.16f, Cnp = -0.026f, Cnr = -0.28f, Cnda = 0.0018f, Cndr = -0.10f;
+    // Control travel (radians): elevator, ailerons, rudder.
+    float elevatorMax = 0.35f, aileronMax = 0.35f, rudderMax = 0.35f;
+    // High lift: each detent's flap angle (degrees, what the game shows), added lift, drag, max lift and pitch.
+    struct Detent {
+        int degrees = 0;
+        float dCL = 0.0f, dCD = 0.0f, CLmax = 0.0f, dCm = 0.0f;
+        float maxSpeed = 999.0f; // placard (m/s): above it the flaps blow back up a notch
+    };
+    std::vector<Detent> detents;
+    float gearCD = 0.012f, gearMaxSpeed = 139.0f; // 270 kt
+    float spoilerCL = -0.55f, spoilerCD = 0.075f; // fully up (on the ground)
+    // Engines.
+    int engines = 4;
+    float thrust = 281600.0f;    // N each, static, sea level, take-off
+    float idleShare = 0.045f;    // of take-off thrust at idle
+    float reverseShare = 0.38f;  // reverse thrust at full reverse, of take-off thrust
+    float spoolUp = 5.0f, spoolDown = 3.5f; // s idle to take-off and back
+    // On the ground.
+    float brakeMu = 0.42f;       // best braking with anti-skid on a dry runway (friction share of the load)
+    float rollingMu = 0.015f;
+    float tillerMax = 1.22f, pedalSteerMax = 0.12f; // nosewheel: 70 deg by the tiller, 7 deg by the pedals
+};
+
+// The Solstice's numbers (Boeing 747-400 class).
+const FlightSpec& solsticeFlight();
+
+// What the pilot asks for this step (each -1..1 unless said).
+struct FlightInput {
+    float pitch = 0.0f;   // + pull back (nose up)
+    float roll = 0.0f;    // + roll right
+    float yaw = 0.0f;     // + right rudder (and right on the nosewheel)
+    float throttle = 0.0f; // + more thrust, - less (rate of the levers), held
+    bool throttleIdle = false, throttleFull = false;
+    float tiller = 0.0f;  // the nosewheel tiller (taxiing), + right
+    float brakes = 0.0f;  // 0..1 toe brakes, both
+    bool parkingBrake = false; // pressed: set or release
+    bool gear = false;    // pressed: gear lever up or down
+    int flaps = 0;        // pressed: +1 a detent down, -1 a detent up
+    bool spoilers = false; // pressed: speed brake lever out / in (on the ground: arms the ground spoilers)
+    bool reverse = false; // held: reverse thrust (on the ground, levers at idle)
+};
+
+// Everything that moves and its own pace: the levers, the surfaces, the gear, the engines.
+struct FlightState {
+    // Levers.
+    float throttleLever = 0.0f;  // 0 idle .. 1 take-off
+    int flapLever = 0;           // detent index
+    bool gearLeverDown = true;
+    bool speedBrake = false;     // lever out
+    bool groundSpoilersArmed = true;
+    bool parkingBrake = true;
+    // Surfaces (radians): elevator trailing edge down +, each aileron trailing edge down +, rudder + = nose right.
+    float elevator = 0.0f, aileronL = 0.0f, aileronR = 0.0f, rudder = 0.0f;
+    float pitchTrim = 0.0f;      // radians of elevator the trim holds
+    float flapDegrees = 0.0f;    // the flaps' actual position (degrees, follows the lever at their own speed)
+    float slats = 0.0f;          // 0..1
+    float spoilers = 0.0f;       // 0..1 (speed brake or ground spoilers)
+    float spoilerRollL = 0.0f, spoilerRollR = 0.0f; // flight spoilers helping a roll (0..1)
+    float gear = 1.0f;           // 0 up and locked .. 1 down and locked
+    float gearDoors = 0.0f;      // 0 shut .. 1 open
+    float nosewheel = 0.0f;      // radians, + right
+    float brakes = 0.0f;
+    std::array<float, 4> n1{};   // each engine's spool 0 (idle) .. 1 (take-off)
+    std::array<float, 4> fanAngle{}; // radians, for the fans' turn
+    float reverse = 0.0f;        // 0..1 reversers deployed
+    bool onGround = true;
+    // Readings (for the HUD, sounds and checks).
+    float airspeed = 0.0f, alpha = 0.0f, beta = 0.0f, mach = 0.0f;
+    float lift = 0.0f;           // N
+    float alphaPrev = 0.0f;      // (for the rate of change of the angle of attack)
+    bool stalled = false;
+    bool overspeedFlaps = false, overspeedGear = false;
+};
+
+// Moves the levers and everything they drive by one step.
+void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s, float dt);
+
+struct AeroForces {
+    glm::vec3 force{0.0f};   // world, at the centre of mass (aerodynamics + thrust)
+    glm::vec3 torque{0.0f};  // world, about the centre of mass
+};
+
+// Air at a height (International Standard Atmosphere): density (kg/m^3) and the speed of sound (m/s).
+float airDensity(float altitude);
+float speedOfSound(float altitude);
+
+// The forces on the aircraft this step. rot: aircraft frame to world; velocity, angularVelocity: world (of the
+// centre of mass); wind: world (m/s). Fills s's readings.
+AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& rot, const glm::vec3& velocity,
+                      const glm::vec3& angularVelocity, const glm::vec3& wind, float altitude, float dt);
+
+// The engines' thrust (N, all of them, along the nose; negative in reverse).
+float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, float altitude);
+
+} // namespace sandbox::aircraft

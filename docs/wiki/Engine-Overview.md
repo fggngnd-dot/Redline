@@ -36,7 +36,7 @@ hash, so a fresh clone builds with nothing preinstalled but Visual Studio.
 | [GLFW 3.4](https://www.glfw.org/) | Windows, input, gamepads | zlib |
 | [GLM 1.0.1](https://github.com/g-truc/glm) | Maths | MIT |
 | [Jolt Physics 5.7.0](https://github.com/jrouwe/JoltPhysics) | Rigid bodies, collision, constraints, character, ragdolls, vehicles | MIT |
-| [miniaudio 0.11.22](https://miniaud.io/) | Audio output and decoding (FLAC) | Public domain / MIT-0 |
+| [miniaudio 0.11.22](https://miniaud.io/) | Audio output and decoding (FLAC); its header is kept in `engine/third_party/miniaudio/`, not downloaded | Public domain / MIT-0 |
 | [DXC](https://github.com/microsoft/DirectXShaderCompiler) | Shader Model 6 compiler for Direct3D 12 | NCSA / MIT |
 | [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline) | DLSS, Frame Generation, Reflex (downloaded per build, never committed) | NVIDIA RTX SDK licence |
 | stb_image, stb_dxt, stb_truetype | Images, BC texture compression, fonts | Public domain |

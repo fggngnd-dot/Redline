@@ -182,6 +182,13 @@ void update(const std::vector<bool>& inUse, float seconds)
     }
 }
 
+void letGoSoon(int model)
+{
+    std::lock_guard<std::mutex> l(g_lock);
+    if (lazy(model) && size_t(model) < g_slots.size() && g_slots[size_t(model)].state == Slot::State::Ready)
+        g_slots[size_t(model)].unused = kKeepSeconds;
+}
+
 int residentCount()
 {
     std::lock_guard<std::mutex> l(g_lock);

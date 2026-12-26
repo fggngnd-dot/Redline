@@ -1228,8 +1228,9 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
-        // Colour only: the surface and ambient targets keep what's behind the glass.
-        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
+        // Colour and ambient: the surface target keeps what's behind the glass; its sky light is dimmed with its
+        // colour (the lit shader writes a pane's ambient as black at the pane's alpha).
+        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_COLOR_ATTACHMENT0 + 2, GL_NONE};
         glDrawBuffers(4, colourOnly);
         // Fire from baked flipbooks fades out where it meets the car or the road
         // (soft particles): it reads the solid scene's distances, copied here
@@ -1304,6 +1305,19 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     applyEnvironment(*m_resolveShader, env);
     bindTexture(3, m_sceneSurface);
     m_resolveShader->set("uSurface", 3);
+    {
+        const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
+        std::vector<glm::vec4> mins(n), maxs(n);
+        for (size_t v = 0; v < n; ++v) {
+            mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
+            maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
+        }
+        m_resolveShader->set("uResolveIndoorCount", int(n));
+        if (n > 0) {
+            glUniform4fv(m_resolveShader->location("uResolveIndoorMin"), GLsizei(n), &mins[0].x);
+            glUniform4fv(m_resolveShader->location("uResolveIndoorMax"), GLsizei(n), &maxs[0].x);
+        }
+    }
     glActiveTexture(GL_TEXTURE0 + 4);
     glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
     m_resolveShader->set("uShadowMap", 4);

@@ -29,6 +29,10 @@ def write(path, meshes):
         f.write(b"RLCARPK3" + struct.pack("<I", len(meshes)))
         for name, part in meshes.items():
             P, N, C, M, U, T = part.arrays(); lo = P.min(0).astype("<f4"); ex = np.maximum(P.max(0) - lo, 1e-6).astype("<f4"); Q = np.clip(np.round((P - lo) / ex * 65535), 0, 65535)
+            # slivers that collapse to nothing once the points are stored as 16-bit steps (hems, bolt edges): drop them
+            Pq = Q * (ex / 65535) + lo; fq = np.cross(Pq[T[:, 1]] - Pq[T[:, 0]], Pq[T[:, 2]] - Pq[T[:, 0]]); T = T[np.linalg.norm(fq, axis=1) >= 2e-12]
+            # and every face wound the way its points' normals face (a hem strip turned the wrong way would be culled)
+            Pq = Q * (ex / 65535) + lo; fq = np.cross(Pq[T[:, 1]] - Pq[T[:, 0]], Pq[T[:, 2]] - Pq[T[:, 0]]); fl = np.einsum("ij,ij->i", fq, N[T].sum(1)) < 0; T = T.copy(); T[fl] = T[fl][:, [0, 2, 1]]
             raw = b"".join([_planes(Q[:, k], "<u2") for k in range(3)] + [_planes(o, "<u2") for o in _oct(N)] + [_planes(np.round(np.clip(C[:, k], 0, 1) * 255), "u1") for k in range(3)]
                            + [_planes(M, "u1")] + [_planes(U[:, k].astype("<f4").view("<u4"), "<u4") for k in range(2)] + [_planes(T.ravel(), "<u4")])
             z = zlib.compress(raw, 9); b = name.encode(); f.write(struct.pack("<I", len(b)) + b + struct.pack("<II", len(P), T.size) + lo.tobytes() + ex.tobytes() + struct.pack("<I", len(z)) + z)
@@ -48,6 +52,53 @@ def read(path):
 
 
 def merge(name, parts): o = Part(name); [o.ext(p) for p in parts]; return o
+
+
+def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
+    """The game draws only the front of a triangle, Blender's renders draw both: a shell built inside out (a strip, a
+    bracket, a seat back) shows from here and is see-through in the game. Sight lines go in from all round, from under
+    the car and from the seats; where a shell (welded surface of one chunk) is seen from behind it is given a back of its
+    own, in place. Glass is left alone. {name: triangles added}"""
+    from mathutils.bvhtree import BVHTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    keys = [(k, j) for k, p in M.items() if "glass" not in k for j, ch in enumerate(p.ch) if len(ch[5])]
+    if not keys: return {}
+    Vs = [M[k].ch[j][0] for k, j in keys]; Ts = [M[k].ch[j][5] for k, j in keys]; st = np.cumsum([0] + [len(v) for v in Vs])
+    V = np.concatenate(Vs).astype(float); F = np.concatenate([t + o for t, o in zip(Ts, st)]); n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    tree = BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True); r = np.random.default_rng(seed); lo, hi = V.min(0), V.max(0); size = float((hi - lo).max())
+    fr = np.zeros(len(F), int); bk = np.zeros(len(F), int); eyes = [np.asarray(q, float) + (0, .65, .05) for q in seats]
+    for k in range(rays):
+        if eyes and k % 3 == 0: e = eyes[k % len(eyes)] + r.uniform(-.08, .08, 3); d = r.normal(size=3)
+        else:
+            a, up = r.uniform(0, 2 * np.pi), r.uniform(-.5, 1.3); e = (lo + hi) / 2 + size * np.array([np.cos(a) * np.cos(up), np.sin(up), np.sin(a) * np.cos(up)]); d = r.uniform(lo, hi) - e
+        d = d / np.linalg.norm(d); i = tree.ray_cast(e.tolist(), d.tolist())[2]
+        if i is not None: (bk if n[i] @ d > 0 else fr)[i] += 1
+    did = {}; at = 0
+    for (k, j), T in zip(keys, Ts):
+        f, b = fr[at:at + len(T)], bk[at:at + len(T)]; at += len(T)
+        if not b.any(): continue
+        P, N, C, Mm, U, _ = M[k].ch[j]; _, same = np.unique(np.round(P, 5), axis=0, return_inverse=True); t = same.reshape(-1)[T]; nv = int(t.max()) + 1
+        _, lab = connected_components(coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 1]], np.r_[t[:, 1], t[:, 2]])), (nv, nv)), directed=False)
+        who = np.unique(lab[t[:, 0]], return_inverse=True)[1].reshape(-1); ks = int(who.max()) + 1; F_, B_ = np.bincount(who, f, ks), np.bincount(who, b, ks)
+        # A shell is never turned round, only given a back: turning one changes which side the clipping checks
+        # (check_swing.depth) take for its inside. The triangles of a shell seen from behind get a second side of
+        # their own on the same spot, wound the other way: the game draws one side from each side, and the clipping checks
+        # read the pair as a sheet with no thickness, not a 1 mm slab standing out of it.
+        turn = np.zeros(len(T), bool)
+        seen = (b > 0) & ((B_ >= 3)[who]); both = np.zeros(len(T), bool)
+        if seen.any():   # every triangle of the shell within 6 cm of one seen from behind (the rays only sample it)
+            from scipy.spatial import cKDTree
+            ctr = P[T].mean(1); d_, j_ = cKDTree(ctr[seen]).query(ctr, distance_upper_bound=max(double_reach, 1e-6)); same_shell = np.isfinite(d_)
+            both[same_shell] = who[np.flatnonzero(seen)[j_[same_shell]]] == who[same_shell]
+        if turn.any() or both.any():
+            T2 = T.copy(); T2[turn] = T[turn][:, ::-1]; vs = np.unique(T[turn]); N2 = N.copy(); N2[vs] = -N[vs]   # (a shell's corners are its own: only its triangles use them)
+            if both.any():
+                own, inv = np.unique(T[both], return_inverse=True); o = len(P)
+                P = np.concatenate([P, P[own]]); N2 = np.concatenate([N2, -N[own]]); C = np.concatenate([C, C[own]]); Mm = np.concatenate([Mm, Mm[own]]); U = np.concatenate([U, U[own]])
+                T2 = np.concatenate([T2, (inv.reshape(-1, 3) + o)[:, ::-1]])
+            M[k].ch[j] = (P, N2, C, Mm, U, T2); did[k] = did.get(k, 0) + int(turn.sum() + both.sum())
+    return did
 
 
 def clean(part):

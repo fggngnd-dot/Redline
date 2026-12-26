@@ -214,23 +214,48 @@ void applyFace(const FaceRig& rig, const FaceState& s, const redline::SkinnedMes
 {
     if (s.weight.size() != rig.units.size())
         return;
+    bool any = false;
+    for (size_t u = 0; u < rig.units.size() && !any; ++u)
+        any = s.weight[u] >= 0.002f;
+    if (!any)
+        return; // a still face: nothing to move
+    // Every unit's push on each vertex added up first (in the bind pose), then turned with the vertex's
+    // bones once: the same as turning each unit's push on its own, without doing it for every unit.
+    static thread_local std::vector<glm::vec3> push;
+    static thread_local std::vector<uint32_t> touched;
+    if (push.size() < skinned.size())
+        push.resize(skinned.size(), glm::vec3(0.0f));
+    touched.clear();
+    const size_t limit = std::min(skinned.size(), skin.weights.size());
     for (size_t u = 0; u < rig.units.size(); ++u) {
         const float w = s.weight[u];
         if (w < 0.002f)
             continue;
         for (const auto& [v, d] : rig.units[u].offsets) {
-            if (v >= skinned.size() || v >= skin.weights.size())
+            if (v >= limit)
                 continue;
-            const redline::SkinWeights& sw = skin.weights[v];
-            glm::mat3 m(0.0f);
-            for (int k = 0; k < 4; ++k) {
-                const float bw = sw.weight[size_t(k)];
-                const size_t b = sw.bone[size_t(k)];
-                if (bw > 0.0f && b < boneMatrices.size() && b < skin.inverseBind.size())
-                    m += glm::mat3(boneMatrices[b] * skin.inverseBind[b]) * bw;
-            }
-            skinned[v].position += m * (d * w);
+            glm::vec3& p = push[v];
+            if (p.x == 0.0f && p.y == 0.0f && p.z == 0.0f)
+                touched.push_back(v);
+            p += d * w;
         }
+    }
+    const size_t bones = std::min(boneMatrices.size(), skin.inverseBind.size());
+    static thread_local std::vector<glm::mat3> palette;
+    palette.resize(bones);
+    for (size_t b = 0; b < bones; ++b)
+        palette[b] = glm::mat3(boneMatrices[b] * skin.inverseBind[b]);
+    for (const uint32_t v : touched) {
+        const redline::SkinWeights& sw = skin.weights[v];
+        glm::mat3 m(0.0f);
+        for (int k = 0; k < 4; ++k) {
+            const float bw = sw.weight[size_t(k)];
+            const size_t b = sw.bone[size_t(k)];
+            if (bw > 0.0f && b < bones)
+                m += palette[b] * bw;
+        }
+        skinned[v].position += m * push[v];
+        push[v] = glm::vec3(0.0f);
     }
 }
 

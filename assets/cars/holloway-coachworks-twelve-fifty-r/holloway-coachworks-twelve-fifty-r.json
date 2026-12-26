@@ -1,0 +1,174 @@
+{
+ "id": "holloway-1250r",
+ "name": "Twelve-Fifty R",
+ "maker": "Holloway Coachworks",
+ "year": 1997,
+ "slug": "holloway-coachworks-twelve-fifty-r",
+ "length": 3.96,
+ "width": 1.8,
+ "height": 1.1,
+ "wheelbase": 2.42,
+ "frontOverhang": 0.78,
+ "frontTrack": 1.52,
+ "rearTrack": 1.52,
+ "wheelRadius": 0.32,
+ "rearWheelRadius": 0.33,
+ "rimRadius": 0.23,
+ "tyreWidth": 0.225,
+ "rearTyreWidth": 0.265,
+ "clearance": 0.1,
+ "box": [
+  [
+   -0.946,
+   0.1005,
+   -1.9874
+  ],
+  [
+   0.946,
+   1.1425,
+   1.9592
+  ]
+ ],
+ "driverHips": [
+  0.32,
+  0.335,
+  -0.16
+ ],
+ "steeringWheel": [
+  0.32,
+  0.6,
+  0.02
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.863386410178072,
+    0.6,
+    0.43183905113182447
+   ],
+   "axis": [
+    0.043898032817266265,
+    -0.9990360167255105,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.676320393445055,
+    0.2692218684817337
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.32,
+    0.6,
+    0.02
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4220519960509561,
+   1.12
+  ],
+  "exhaust": [
+   0.0,
+   0.2,
+   0.6499999999999999
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.22,
+    1.7535743713378906
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.22,
+    1.7535738945007324
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.76,
+    0.12000000000000001,
+    0.6599999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.76,
+    0.12000000000000001,
+    0.6599999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.76,
+    0.12000000000000001,
+    -0.6699999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.76,
+    0.12000000000000001,
+    -0.6699999999999999
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 306422,
+   "glass": 10272,
+   "engine": 18504,
+   "exhaust": 3728,
+   "door_left": 13823,
+   "door_right": 13823,
+   "hood": 33990,
+   "steering": 3182,
+   "wheel_front": 28626,
+   "wheel_rear": 28626,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 58319,
+   "glass": 2356,
+   "far": 3789,
+   "wheel_front": 3982,
+   "wheel_front_far": 699,
+   "wheel_rear": 3982,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 530984,
+ "movingParts": 14
+}
