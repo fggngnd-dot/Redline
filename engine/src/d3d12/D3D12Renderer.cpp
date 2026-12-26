@@ -1550,7 +1550,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[2].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE; // outside the map = lit
     // Surface textures: repeat, and stay sharp at grazing angles (streets seen far ahead).
     samplers[3].Filter = D3D12_FILTER_ANISOTROPIC;
-    samplers[3].MaxAnisotropy = 8;
+    // 16x: road markings, pavement and grass 30-150 m ahead stay crisp (on current
+    // cards it costs next to nothing over 8x). REDLINE_ANISOTROPY=1..16 overrides.
+    samplers[3].MaxAnisotropy = 16;
+    if (const char* an = std::getenv("REDLINE_ANISOTROPY"))
+        samplers[3].MaxAnisotropy = UINT(std::clamp(std::atoi(an), 1, 16));
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     // Cloud noise (clouds C1): linear, repeating, with mips.
     samplers[4].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -3416,11 +3420,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
-        // DLSS: sharper texture mips, as if drawn at the window's size (NVIDIA:
-        // log2(render / display width) - 1). REDLINE_DLSS_MIP_BIAS overrides.
+        // DLSS: sharper texture mips, as if drawn closer to the window's size.
+        // NVIDIA suggests log2(render / display width) - 1 (-1.58 at Quality); on the
+        // RTX 5060 Ti (12-25 stills) -1.0 looked the same after DLSS and cut the street's
+        // scene pass from 4.05 to 3.21 ms, so half a mip less: log2(r / d) - 0.5.
+        // REDLINE_DLSS_MIP_BIAS overrides.
         float mipBias = 0.0f;
         if (dlss) {
-            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 1.0f;
+            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 0.5f;
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
