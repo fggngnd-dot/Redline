@@ -1486,10 +1486,8 @@ vec2 envBRDF(float NdotV, float roughness)
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+vec3 perturbNormalD(vec3 N, vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 tn)
 {
-    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
-    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
     vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
@@ -1497,6 +1495,10 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
     if (m < 1e-20) return N;
     float invmax = inversesqrt(m);
     return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+{
+    return perturbNormalD(N, dFdx(p), dFdy(p), dFdx(uv), dFdy(uv), tn);
 }
 
 // One window's light (look step 5): who is in, and what lamp they use.
@@ -1963,8 +1965,16 @@ void main()
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
         vec3 tc = vec3(tuv, float(vLayer));
-        albedo *= texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
-        vec2 nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+        // Leaf, needle and grass cards: the cut-out is read first, and the gaps (about half of
+        // every card) are dropped before their colour and normal are read: the forest's
+        // costliest step. The slopes are taken before the cut, so the reads after it pick
+        // the same mip, and the normal the same tilt, as before (a quad may lose pixels there).
+        vec2 tdx = dFdx(tuv), tdy = dFdy(tuv);
+        vec3 pdx = dFdx(P), pdy = dFdy(P);
+        vec3 arm = texture(uArmMaps, tc).rgb;
+        if (leaves && arm.r < 0.5) discard;
+        albedo *= textureGrad(uAlbedoMaps, tc, tdx, tdy).rgb; // sRGB texture: already linear
+        vec2 nxy = (textureGrad(uNormalMaps, tc, tdx, tdy).xy * 2.0 - 1.0) * lp.y;
         if (skinDetail) {
             vec3 dc = vec3(tuv, float(vLayer + 1));
             vec3 dm = texture(uAlbedoMaps, dc).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
@@ -1984,8 +1994,7 @@ void main()
             skinCavity = mix(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
-        N = perturbNormal(N, P, tuv, tn);
-        vec3 arm = texture(uArmMaps, tc).rgb;
+        N = perturbNormalD(N, pdx, pdy, tdx, tdy, tn);
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
@@ -2007,8 +2016,6 @@ void main()
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
                 if (cov <= 0.02 + 0.96 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0)) discard;
-            } else if (arm.r < 0.5) {
-                discard;
             }
             texAO = 1.0;
         }
