@@ -72,8 +72,10 @@
   (no fold lines round the mouth as they talk), `clear_hem on` (jacket kept outside the shirt and jeans, trouser backs
   outside the heels: `findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`), and clear glasses lenses drawn as glass
   (`OwnBody.h`). Up close (within 16 m, the nearest 8) they are drawn as a middle copy made of their own vertices
-  (`makeBodyLod`, surface within 3 mm, hair and eyes whole), and as the full sculpt only once the head is over 400 pixels
-  a metre on screen; further out, a light copy. `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
+  (`makeBodyLod`, surface within 3 mm, eyes whole), within 10 m, and as the full sculpt only once the head is over 400
+  pixels a metre on screen; a light copy to 30 m, a coarser one beyond. Short of the full sculpt their strand hair keeps
+  every fourth strand, drawn four times as wide (instance flag 524288), so it covers the same: altogether the street
+  draws no more triangles than with the older crowd. `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real
