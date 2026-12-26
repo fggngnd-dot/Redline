@@ -1660,8 +1660,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
-        // See-through glass: same shaders, blended over the colour target, the
-        // surface target left alone, depth tested but not written.
+        // See-through glass: same shaders, blended over the colour and ambient
+        // targets, the surface target left alone, depth tested but not written.
         d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         d.BlendState.IndependentBlendEnable = TRUE;
@@ -1679,6 +1679,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
+        // The ambient target is dimmed with the colour (the lit shader writes a pane's ambient as black at its alpha).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[0];
         if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
         // Under DLSS, smoke, flames, rain and snow go to a layer of their own
