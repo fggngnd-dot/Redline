@@ -409,6 +409,8 @@ const std::vector<PedLook>& pedLooks()
             if (s.look < 0 || s.look >= int(out.size()) || !pack || pack->bodyFile.empty())
                 continue;
             PedLook& l = out[size_t(s.look)];
+            l.before = l.look;
+            l.beforeRig = l.rig;
             l.female = s.female;
             l.older = s.older;
             l.rig = own;
@@ -562,8 +564,23 @@ std::vector<PedLook> dressedLooks(DressTier tier)
 {
     std::vector<PedLook> out = pedLooks();
     if (periodClothes(dressYear())) { // the time travel game, in the past
-        for (size_t i = 0; i < out.size(); ++i)
-            dressForPeriod(out[i], int(i), tier);
+        // A hoodie in 1871 won't do: a sculpted person wears an older body of their own sex, in the period's clothes
+        // (on their own skeleton), until the sculpts have period outfits of their own.
+        std::vector<CharacterLook> men, women;
+        for (const PedLook& l : out)
+            if (l.beforeRig >= 0)
+                (l.before.female ? women : men).push_back(l.before);
+        for (size_t i = 0; i < out.size(); ++i) {
+            PedLook& l = out[i];
+            const std::vector<CharacterLook>& same = l.female ? women : men;
+            if (!l.look.pack.empty() && l.beforeRig >= 0 && !same.empty()) {
+                const LookStyle style = lookStyle(l);
+                l.look = same[i % same.size()];
+                l.style = style == LookStyle::Office ? 'o' : style == LookStyle::Sporty ? 's' : 'c';
+                l.top.clear(), l.over.clear(), l.legs.clear();
+            }
+            dressForPeriod(l, int(i), tier);
+        }
         return out;
     }
     for (size_t i = 0; i < out.size(); ++i)

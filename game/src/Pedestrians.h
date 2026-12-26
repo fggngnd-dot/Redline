@@ -126,6 +126,10 @@ struct PedLook {
     // A sculpted person's garments by name ("crew", "coat", "skirt"...; empty for the others, whose look says it all).
     std::string top, over, legs;
     char style = 0; // theirs from crowd.txt (c casual, o office, s sporty), which wins over what the look suggests
+    // A sculpted person's look before their sculpt took it over (rig < 0: none): in the past (time travel) they dress
+    // in the period's clothes, which only the older bodies can wear, until the sculpts have period outfits of their own.
+    CharacterLook before;
+    int beforeRig = -1;
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();
