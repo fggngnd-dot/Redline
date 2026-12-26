@@ -155,8 +155,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Where vvslov's vehicles are kept**: not in this repository. Every handed-over vehicle lives in the private
   repository **Redline-Vehicles**: the models and Blender scripts it was made from (`models/`, `scripts/`) and the
   game packs converted from them, one zip a vehicle in `packs/` (its `GAME-PACKS.md` lists them). This
-  repository keeps only the list, `assets/vehicles.txt` (`<zip> <sha256> <bytes>`), and `cmake/VehiclePacks.cmake`
-  downloads what it lists into `bin/assets/vehicles/<slug>/` with your own GitHub sign-in (see
+  repository keeps only the lists, `assets/vehicles.txt` (the sets from before 12-25) and one small file a set from
+  then on in `assets/vehicle-lists/` (`<zip> <sha256> <bytes>` a line; one file a set, so two pull requests that
+  bring in different sets never edit the same lines), and `cmake/VehiclePacks.cmake` downloads what they list into `bin/assets/vehicles/<slug>/` with your own GitHub sign-in (see
   [Getting Started](Getting-Started)). The game reads a car's files from there first, then from `assets/cars/`.
   Without access a vehicle falls back to the car this repository has under its name, and the supercars are left
   out (their catalogue numbers stay, hidden). CI reads them with the secret `REDLINE_PACKS_TOKEN` and fails its
@@ -164,13 +165,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   The game downloads them from Redline-Vehicles' `main` branch (`REDLINE_VEHICLES_REF`).
   To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`;
   the converter turns parts built inside out and doubles thin sheets seen from both sides, since the game draws
-  only a triangle's front, with `tools/cars/newset/facing.py`: it needs Blender's Python module),
+  only a triangle's front, with `tools/cars/newset/facing.py`: it needs Blender's Python module; it leaves out the
+  lone one- or two-triangle flecks that thinning leaves, and never doubles a sheet onto a lining lying under it),
   check it (`check.py`, `check_heavy.py`; with `REDLINE_VEHICLE_PACKS=<folder>` they read packs from another
-  folder; `check.py` also looks round from both front seats the way the game draws, with `inside.py`, and fails a
-  vehicle more than 2% see-through from there, or 1% looking up at the roof and pillars; `reface.py` runs the
-  facing fix over a finished pack, which is how 43 vehicles converted before it were fixed on 12-25), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
+  folder; `check.py` also looks round from every seat and from all round outside (through the glass into the
+  cabin, the showroom's view) the way the game draws, with `inside.py`, and fails a vehicle more than 2%
+  see-through from a seat, or 1% looking up at the roof and pillars, or 2% from outside; `reface.py` runs the
+  facing fix over a finished pack, which is how 43 vehicles converted before it were fixed on 12-25), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list --set <set>`
+  (a rebuilt vehicle takes its new line in whichever list has it; a new one goes in `assets/vehicle-lists/<set>.txt`),
   add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
-  `GAME-PACKS.md`, push that, then commit `assets/vehicles.txt` here. Configure with
+  `GAME-PACKS.md`, push that, then commit the list here. Configure with
   `-DREDLINE_VEHICLE_PACKS_DIR=<folder>` to use your local packs without downloading.
 - **Launch control** on cars that have it (`launch_rpm` in the handling file): stop, hold the brake and
   the throttle together, and the engine holds at the launch rpm; let go of the brake to launch. Traction

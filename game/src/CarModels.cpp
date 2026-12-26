@@ -1447,6 +1447,7 @@ std::vector<CarDesign> makeCatalogue()
     addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): numbers 170-179
     const size_t luxury = list.size();
     addLuxuryCars(list);          // vvslov's luxury pack (NewSetCars.h): numbers 220-239
+    addTrueToLifeCars2(list);     // vvslov's true-to-life cars, group 2 (NewSetCars.h): numbers 280-299
     bigEngines(luxury);
     return list;
 }
@@ -5364,7 +5365,18 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     uint32_t seed = 2166136261u;
     for (char ch : carSlug(d)) // (the id, not the shown name: a rename keeps its look)
         seed = (seed ^ uint32_t(uint8_t(ch))) * 16777619u;
-    {
+    // A lazy model (a supercar, heavy truck or lazy light pack: CarPacks.h) draws only its pack, whose light copy comes
+    // in when one is about to appear; the everyday body below would be thrown away unseen (see loadPiecePackModel's
+    // caller). So its near body, cabin and wheels are never built: only what the frame needs (the far grid's physics
+    // hull and crash shape, the exhaust tips, the kit's hull points and light bar).
+    // (Only where its pack is here: without one, the everyday body is what is drawn.)
+    const bool lazyModel = (d.oneOff || d.piecePack) && (d.exotic || d.heavyPack || d.lazyLight) && lazyPacks &&
+                           redline::fileExists(oneOffPackPath(d.slug, false));
+    if (lazyModel) {
+        redline::MeshBuilder scratch;
+        addExhausts(scratch, d, b, &out.exhausts);
+        addEmergencyKit(scratch, d, out, false);
+    } else {
         BodyDresser fine(d, b);
         fine.setFine(true);
         const BodyGrid g = b.build(std::max(120, int(d.length / 0.02f)), nearSeg, fine.gapStations());
@@ -5455,11 +5467,13 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         sh.roofBackZ = b.zOf(dress.tRB());
         sh.backlightZ = b.zOf(dress.tBB());
     }
-    out.wheel = buildWheel(d, false);
-    out.wheelFar = buildWheel(d, true);
-    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
-    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
-    out.caliper = buildCaliper(d);
+    if (!lazyModel) {
+        out.wheel = buildWheel(d, false);
+        out.wheelFar = buildWheel(d, true);
+        splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+        splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+        out.caliper = buildCaliper(d);
+    }
 
     // Physics: the design's engine and handling, with wheels where the body puts them.
     redline::physics::VehicleSettings& ps = out.physics;

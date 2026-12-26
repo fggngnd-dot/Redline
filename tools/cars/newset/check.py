@@ -326,13 +326,17 @@ def main(argv):
             swing.append("%s %d" % (nm, worst))
             if worst > 200:
                 problems.append("%s touches the body on its way open (%d points within 4 mm)" % (nm, worst))
-        # From the front seats, the way the game draws it (backs culled): nothing see-through (inside.py).
+        # From every seat and from outside, the way the game draws it (backs culled): nothing see-through (inside.py).
         try:
             if HERE not in sys.path:
                 sys.path.insert(0, HERE)
             import inside
-            for seat, (every, up, _, _) in inside.look(slug, folder).items():
-                if every > inside.MAX_BACK or up > inside.MAX_UP:
+            looks = inside.look(slug, folder)
+            for seat, (every, up, _, _) in looks.items():
+                if seat == "outside":
+                    if every > inside.MAX_OUT:
+                        problems.append("%.1f%% see-through from outside: run reface.py" % (100 * every))
+                elif every > inside.MAX_BACK or up > inside.MAX_UP:
                     problems.append("%s: %.1f%% see-through from inside (%.1f%% looking up): run reface.py" % (seat, 100 * every, 100 * up))
         except ImportError as e:
             print("    (no %s here: the see-through check from the seats is left out)" % e.name)
