@@ -127,6 +127,24 @@ struct ExcavatorRide {
     static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
+// Getting into a car and out of it, as people do it (CarBoarding.cpp): to the driver's door and
+// open it, duck in and sit, pull it shut; and out the same way back. The car is his from the first
+// moment (the police, the radio, the camera), but it doesn't drive until he is in the seat.
+struct CarBoarding {
+    enum class Phase : uint8_t { None, Walk, In, Out }; // Walk: on foot, to the door (the car isn't his yet)
+    Phase phase = Phase::None;
+    uint32_t carId = 0;
+    int door = 0;                 // softbody PartKind order: 0 front left (+x), 1 front right
+    float t = 0.0f;               // seconds into it
+    glm::vec3 startPelvis{0.0f};  // car frame
+    float startYaw = 0.0f;        // car frame (0 = facing the way the car points)
+    float standY = 0.0f;          // car frame: the ground where he stands at the door
+    float approach = 0.4f;        // seconds to the door from where he was (a step, or a few)
+    bool across = false;          // in by the passenger's door: a slide over to the wheel at the end
+    float length() const { return phase == Phase::In ? kIn + (approach - 0.4f) + (across ? 0.45f : 0.0f) : kOut; }
+    static constexpr float kIn = 2.0f, kOut = 1.7f;
+};
+
 // Something to draw that moved this step: where it was and where it is now.
 struct Moving {
     redline::physics::BoneTransform previous, current;
@@ -685,6 +703,11 @@ public:
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // Getting in or out of a car: under way (the wheel isn't his yet, or any more).
+    bool boarding() const { return m_board.phase != CarBoarding::Phase::None; }
+    bool walkingToCar() const { return m_board.phase == CarBoarding::Phase::Walk; }
+    // Off in tests (Simulation::deterministic) unless a check turns it on: in and out at once.
+    bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
@@ -737,7 +760,7 @@ public:
 private:
     void noteCarDamage(Car& car, bool hurtDriver);
     void step(const SimInput& input);
-    void getInOrOut();
+    void getInOrOut(bool instant = false); // instant: thrown out, wasted, a mission's teleport
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
     void serviceStep(const std::vector<Disturbance>& seen);
@@ -945,6 +968,12 @@ private:
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
+    CarBoarding m_board;
+    void startBoarding(Car& car, int door);
+    void startLeaving(int door);
+    bool stepBoarding(Car& car); // true: it placed him this step (not in the seat yet, or not any more)
+    void finishLeaving(Car& car);
+    void stepWalkToCar(SimInput& input); // walks him up to the door, then gets in
     std::string m_excavatorPrompt;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;

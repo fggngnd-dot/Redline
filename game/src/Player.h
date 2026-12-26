@@ -112,7 +112,7 @@ public:
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
-    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
+    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity, bool easeFromPose = false); // ease: from the pose he's in (stepped out), over 0.3 s
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
 

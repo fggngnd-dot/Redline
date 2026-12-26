@@ -437,7 +437,7 @@ void Player::placePosed(const redline::physics::HumanoidPose& pose, const glm::v
     m_controller.park(pelvis);
 }
 
-void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity)
+void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity, bool easeFromPose)
 {
     m_yaw = yaw;
     if (glm::length(carVelocity) > 7.0f) {
@@ -448,7 +448,15 @@ void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVeloc
         startRagdoll(carVelocity * 0.85f + side * 2.0f + glm::vec3(0.0f, 1.0f, 0.0f));
         return;
     }
+    m_loco = LocomotionState{}; // stood still (not mid-stride from whenever he last walked)
+    m_loco.time = m_time;
+    const auto from = m_bones;
     teleport(feet, yaw);
+    if (easeFromPose) { // (out of the getting-out pose, not a snap to standing)
+        m_blendFrom = from;
+        m_recoverBlend = 0.0f;
+        m_bones = from;
+    }
 }
 
 void Player::ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity)
