@@ -2,7 +2,7 @@
 # Do not edit by hand: change the sculpt and rebuild.
 name teo2
 body teo2.body
-haircolour 0.150 0.104 0.076
+haircolour 0.060 0.043 0.032
 skin face face_albedo.jpg face_normal.jpg face_arm.jpg
 skin scalp scalp_albedo.jpg scalp_normal.jpg scalp_arm.jpg
 skin body body_albedo.jpg body_normal.jpg body_arm.jpg
