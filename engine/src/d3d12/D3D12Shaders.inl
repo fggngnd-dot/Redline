@@ -2000,6 +2000,32 @@ float3 indoorLight(float3 rel)
     return light;
 }
 
+// The foliage pre-pass (trees, undergrowth, grass: only Plain, Foliage and
+// Leaves in the mesh): depth only, cut out exactly where LitPS cuts those out,
+// so the lit pass after it (depth EQUAL) shades each pixel of a canopy once.
+// Keep every discard here in step with LitPS's.
+void FoliageDepthPS(LitVSOut i)
+{
+    float4 drawParams = i.params;
+    float dist = length(i.rel);
+    uint flags = (uint)(max(drawParams.w, 0.0) + 0.5);
+    if ((flags & 16u) != 0u && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    if (i.fade != 0.0) {
+        static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+        uint2 q = uint2(i.svPos.xy) & 3u;
+        float b = (kBayer[q.y * 4u + q.x] + 0.5) / 16.0;
+        if (i.fade > 0.0 ? b >= i.fade : b < -i.fade) discard;
+    }
+    bool grassDraw = (flags & 128u) != 0u;
+    if (grassDraw && hash12(floor(i.svPos.xy)) < smoothstep(40.0, 62.0, dist)) discard;
+    if (i.mat == MAT_LEAVES && i.layer >= 0 && gIndoorInfo.y > 0.5) {
+        float3 tc = float3(i.uv * gLayers[i.layer].uvScale, i.layer);
+        if (tArm.SampleBias(sAniso, tc, gUpscale.x).r < 0.5) discard;
+    }
+    float3 P = i.rel + gCameraPos;
+    if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
+}
+
 LitOut LitPS(LitVSOut i)
 {
     float4 drawParams = i.params; // this instance's MeshInstance::params

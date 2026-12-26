@@ -66,6 +66,9 @@ public:
     // shadow: drawn into the cascades with the pixel shader that cuts them. Everything
     // else casts with no pixel shader at all (depth only, the GPU's fast path).
     bool shadowCutout = true;
+    // Only bark and leaf cards (trees, undergrowth, grass): drawn into the depth
+    // buffer first (the foliage pre-pass), then lit only where it is in front.
+    bool foliage = false;
 
     // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
     // vertices into shared memory, one copy per frame in flight, and each
@@ -180,7 +183,7 @@ private:
         size_t lightGridBytes = 0;
     };
     // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
-    static constexpr uint32_t kMaxTimestamps = 16;
+    static constexpr uint32_t kMaxTimestamps = 20; // 16 passes + the scene pass's foliage split
     ComPtr<ID3D12QueryHeap> m_timestamps;
     ComPtr<ID3D12Resource> m_timestampReadback; // mapped
     const uint64_t* m_timestampData = nullptr;
@@ -326,6 +329,8 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_localLumPso, m_localBlurPso, m_taaPso,
         m_dofPso, m_motionBlurPso;
+    ComPtr<ID3D12PipelineState> m_foliageDepthPso; // foliage pre-pass: depth only, cut out like LitPS
+    ComPtr<ID3D12PipelineState> m_litEqualPso;     // foliage after its pre-pass: lit where its depth is the front
     ComPtr<ID3D12PipelineState> m_particlePso;     // DLSS: smoke, flames, rain and snow into m_particles (glass's, own alpha)
     ComPtr<ID3D12PipelineState> m_particleOverPso; // DLSS: m_particles laid over DLSS's picture
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame

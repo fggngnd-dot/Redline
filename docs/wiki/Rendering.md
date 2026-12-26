@@ -51,6 +51,12 @@ the same data; a feature normally lands in both.
 - **Culling**: frustum, CPU occlusion against big occluders, and **virtual-geometry clusters**
   (`Clusters.h`): big static meshes cut into small pieces with bounds and normal cones, culled per
   piece on the CPU or, by default, on the GPU in two passes.
+- **Foliage depth pre-pass** (Direct3D 12): meshes made only of bark, grass and leaf cards (trees,
+  undergrowth, grass) go into the depth buffer first with a pixel shader that only cuts out the
+  leaf gaps, then are lit where their depth is the front one, so each pixel of a canopy runs the
+  big scene shader once instead of once per overlapping card. `FoliageDepthPS` must cut out
+  exactly what `LitPS` cuts out for those materials; `REDLINE_NO_FOLIAGE_PREPASS=1` turns it off
+  to compare.
 - **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
