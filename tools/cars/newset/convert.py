@@ -260,7 +260,9 @@ RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # Sliding doors stepped further out than the file's track (metres, sideways): the Access Cab's rear doors are about
 # 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
 # file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
-SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
+# The airport set's minivans (12-26): on the files' 11.5 and 12.5 cm steps their sliding doors ran back along the
+# quarter panels 1-4 mm off them; 18 and 20 cm clear them.
+SLIDE_OUT = {"accesscab": {"door_rear": 0.2}, "homeward": {"door_rear": 0.18}, "fernway": {"door_rear": 0.2}}
 # Handed-over sizes that are off from the model (m): the Fleetway's sheet gave 1.6 wide, its body is 1.87 over the
 # fenders; the Coyle 32's gave 3.48 long, its body is 3.63 nose to tail (and 1.87 over its rear tyres).
 SIZE_FIX = {"fleetway": (None, 1.868), "coyle32": (3.635, 1.87)}
@@ -851,6 +853,9 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "
                                                 "t2muster")})
 STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
 STEER_CLEAR["t3regatta"] = (0.006, 0.07)  # a soft 2-tonne 1971 coupe: 5 cm of bump left it on its stops over a lot bump
+# The airport set's minivans and old hatch (12-26): tyres 6-9 mm into the arch liner at full lock (the Fernway's handoff
+# notes it: "within millimetres of the plastic under the hood").
+STEER_CLEAR.update({k: (0.006, None) for k in ("homeward", "fernway", "thimble")})
 # Group 3 (12-26): the cars whose tyre brushed its arch somewhere in its travel (the Rampart 400 at 22 degrees of lock).
 STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3lareinass", "t3ramp67", "t3kurier", "t3hopper",
                                                 "t3coyle34", "t3halaft")})

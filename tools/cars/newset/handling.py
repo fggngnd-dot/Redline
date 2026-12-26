@@ -554,6 +554,18 @@ CARS = {
         "street", "rear", 1200, 0.6, 0.15, 1.4, 1.5, 0.38, 10000, 0.4, 0.9, 0.88, 2200, 203, 750, 5000, -3.96, 3.45, 4600, 1800, 0.38, 0.45, 2.5, "3.96 2.08 1.39 1.00 0.84", extra_droop=0.03)),
     "Redfield Coyle 34 Sedan": ("1934 four-door V8 saloon (follows the Model 40 Fordor DeLuxe): 3.6 flathead V8, three-speed, transverse-leaf axles, drum brakes", 0.05, 33, R(
         "street", "rear", 1216, 0.6, 0.1, 1.2, 1.3, 0.3, 5000, 0.4, 0.82, 0.84, 1500, 203, 600, 3800, -3.62, 4.11, 3500, 1500, 0.5, 0.6, 2.3, "2.82 1.60 1.00", extra_droop=0.05, crumple_strength=0.65)),
+    # vvslov's airport set (12-26, catalogue 320-324): weights from the handoff, engines and gearboxes of the cars
+    # each one was studied from; bump and lock from check.py --fit.
+    "Garland Homeward": ("1996 long minivan (studied from the Grand Caravan): 3.3 V6 across the nose, four-speed automatic", 0.05, 32, R(
+        "street", "front", 1770, 0.62, 0.22, 1.35, 1.5, 0.38, 14000, 0.5, 0.94, 0.94, 2400, 275, 700, 5800, -2.21, 3.62, 5200, 2000, 0.35, 0.36, 2.75, "2.84 1.57 1.00 0.69", extra_droop=0.0)),
+    "Hoshida Fernway": ("2023 minivan (studied from the Odyssey): 3.5 V6 across the nose, ten-speed automatic", 0.05, 32, R(
+        "street", "front", 2090, 0.62, 0.22, 1.4, 1.55, 0.4, 17000, 0.55, 0.97, 0.97, 2800, 355, 650, 6500, -3.84, 3.58, 6000, 2200, 0.2, 0.33, 2.9, "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64", extra_droop=-0.06)),
+    "Hoshida Thimble": ("1995 three-door economy hatch (studied from the Civic hatch): 1.5 four, five-speed", 0.05, 32, R(
+        "street", "front", 1045, 0.5, 0.25, 1.6, 1.75, 0.4, 14000, 0.55, 0.95, 0.94, 2100, 129, 750, 6500, -3.0, 4.06, 6000, 2600, 0.32, 0.34, 1.9, "3.25 1.90 1.25 0.91 0.75", extra_droop=-0.02)),
+    "Pembrey Tuppence": ("2022 five-door city hatch (studied from the Yaris): 1.5 three, six-speed", 0.06, 32, R(
+        "street", "front", 1030, 0.52, 0.25, 1.6, 1.75, 0.4, 15000, 0.55, 0.96, 0.95, 2200, 153, 750, 6500, -3.2, 4.06, 6000, 2500, 0.3, 0.32, 2.05, "3.54 2.05 1.36 1.03 0.82 0.69", extra_droop=-0.02)),
+    "Garland Trailmaster Pathlight": ("the 2020 Trailmaster as the airport's follow-me car: roof sign, beacons, radios", 0.06, 32, R(
+        "street", "rear", 2090, 0.72, 0.18, 1.4, 1.55, 0.42, 21000, 0.55, 0.97, 0.97, 2800, 353, 650, 6500, -4.87, 3.58, 6000, 2300, 0.22, 0.36, 3.0, "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64", extra_droop=0.0)),
 }
 
 

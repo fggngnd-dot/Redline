@@ -993,6 +993,26 @@ void addTrueToLifeCars3(std::vector<CarDesign>& list)
     addBlock(list, entries, 300);
 }
 
+void addAirportSetCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's airport set (12-25): its four everyday cars and the follow-me car, catalogue numbers 320-324 (the
+    // airport's ground vehicles follow from 325).
+    static const HandedOver entries[] = {
+        {"Garland", "Homeward", "garland-homeward", 1996, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Hoshida", "Fernway", "hoshida-fernway", 2023, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Hoshida", "Thimble", "hoshida-thimble", 1995, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Compact},
+        {"Pembrey", "Tuppence", "pembrey-tuppence", 2022, BodyStyle::Hatchback, EngineSound::Inline4, 3, DriveLayout::FrontWheel, false, true, false, VehicleClass::Compact},
+        {"Garland", "Trailmaster Pathlight", "garland-pathlight", 2020, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::RearWheel, false, true, false, VehicleClass::CityService},
+    };
+    addBlock(list, entries, 320);
+    // The follow-me car works the airport's aprons: never in town traffic, and only ever in its yellow and black.
+    CarDesign& pathlight = list[324];
+    pathlight.share = 0.0f;
+    if (pathlight.paints.size() > 1)
+        pathlight.paints.resize(1);
+}
+
 void addLuxuryCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;

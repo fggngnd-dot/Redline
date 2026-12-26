@@ -1,0 +1,8 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set airport-set. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-garland-homeward-b9dc0d40.zip b9dc0d40a159596b85c9203d8dc800fadfc43a73e8fd89b6f4fb153e0d410abe 7147173
+vehicle-garland-pathlight-a4d84df8.zip a4d84df88554d0583dcfc06b75be6fa77525b27df4a87cda02a6b6a72f12f1a5 7206164
+vehicle-hoshida-fernway-02eb352d.zip 02eb352ddf2d23a4ac1dfdc12b157544597d9ba2475ccfc773d68b7688c9bc8c 7293375
+vehicle-hoshida-thimble-ecdb0c2f.zip ecdb0c2f7da89b261afaff996a6d2afd5e3465911ca81bfc532e9c52f7963f17 7361230
+vehicle-pembrey-tuppence-fb49c21f.zip fb49c21f2460061621996843e57d168912f2ab16daec67c398c8f64c4b940bf5 7365295

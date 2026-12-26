@@ -63,6 +63,8 @@ void addLuxuryCars(std::vector<CarDesign>& list);
 void addTrueToLifeCars2(std::vector<CarDesign>& list);
 // vvslov's true-to-life cars, group 3, the last 20: catalogue numbers 300-319.
 void addTrueToLifeCars3(std::vector<CarDesign>& list);
+// vvslov's airport set: its four everyday cars and the follow-me car at 320-324 (its ground vehicles after).
+void addAirportSetCars(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before
