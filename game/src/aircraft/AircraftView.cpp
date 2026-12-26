@@ -178,7 +178,7 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return s.gearLeverDown ? p.hi * kDeg : 0.0f;
     if (n == "door_L1_arm")
         return a.door * p.lo * kDeg;
-    if (n == "door_L1") // (out and round against the skin: the far end of its swing, whichever way it's signed)
+    if (n == "door_L1" || n == d.door) // (out and round against the skin: the far end of its swing, whichever way it's signed)
         return a.door * lim;
     if (n == "door_upper" || n == "door_lower") // the business jet's two-part door: up, and down onto its steps
         return a.door * lim;

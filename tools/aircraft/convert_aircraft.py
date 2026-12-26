@@ -340,6 +340,12 @@ SPECS = {
                 # armrests' aisle edges are opened out for it (Teo brushes them as people do), and so is the
                 # fold-down jump seat left across the aisle at the front (z 12.2-12.7).
                 "passages": [(-0.31, 0.31, -0.86, 0.16, -12.3, 12.8)]},
+    # The twin turboprop (its make Kestren: the files say "Vvslov", vvslov 12-25 asked for a real maker's name):
+    # four abreast, boarded by the rear door L2, walked to the front baggage room and the flight deck.
+    "brambling": {"name": "Kestren Aerospace Brambling", "cabin": [1.4, -1.3, 1.5, -7.2, 10.0],
+                  # (And the low doorway from the cabin to the baggage room ahead, 1.68 m under its lintel: the
+                  # lintel and the exit sign under it go, as a person ducks through.)
+                  "passages": [(-0.31, 0.31, -0.86, 0.16, -5.0, 6.0), (-0.285, 0.285, 0.5, 1.0, 5.3, 5.85)]},
     # The regional jet: four abreast, walked from the flight deck to the rear galley (doors L1, L2).
     "flurry": {"name": "Kestren Aerospace Flurry", "cabin": [1.5, -1.3, 1.6, -9.8, 15.2],
                # (Its aisle, as the Leeward's: the armrests' aisle edges opened out for the walking capsule.)

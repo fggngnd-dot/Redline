@@ -223,6 +223,81 @@ const FlightSpec& flurryFlight()
     return s;
 }
 
+const FlightSpec& bramblingFlight()
+{
+    // The Brambling was studied from the 48-seat twin turboprop class (the ATR 42's size): 54.5 m^2 of high,
+    // straight wing on 24.6 m of span (2.3 m chord, aspect ratio 11), 18,600 kg at most, two 1.8 MW (2,400 shp)
+    // turboprops on six-blade propellers, flaps 15, 25 and 35 (placards 185, 170, 150 kt), Vref about 105 kt.
+    // The derivatives are ESTIMATES (the Flurry's taken to a straight high wing and a T-tail); inertias scaled
+    // from the Flurry's by mass and size.
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 54.5f;
+        f.span = 24.6f;
+        f.chord = 2.3f;
+        f.mass = 16000.0f; // a typical landing weight: 48 aboard, fuel for an hour
+        f.inertia = {0.17e6f, 0.47e6f, 0.62e6f};
+        f.inertiaXZ = 0.01e6f;
+        f.centreOfMass = {0.0f, 0.0f, 1.18f}; // 8% of the weight on the nosewheel
+        f.CL0 = 0.30f;
+        f.CLalpha = 5.6f;
+        f.CLq = 6.0f;
+        f.CLadot = 2.2f;
+        f.CLde = 0.40f;
+        f.CLmax = 1.55f;
+        f.CD0 = 0.025f;
+        f.inducedK = 0.036f; // aspect ratio 11, span efficiency 0.8
+        f.Cm0 = 0.02f;
+        f.Cmalpha = -1.0f;
+        f.Cmq = -20.0f;
+        f.Cmadot = -6.0f;
+        f.Cmde = -1.6f;
+        f.CYbeta = -0.8f;
+        f.CYdr = 0.18f;
+        f.Clbeta = -0.10f; // (a high wing: more dihedral effect than its 2.5 deg of dihedral alone)
+        f.Clp = -0.48f;
+        f.Clr = 0.14f;
+        f.Clda = 0.055f;
+        f.rollSpoilerCl = 0.015f;
+        f.Cldr = 0.012f;
+        f.Cnbeta = 0.14f;
+        f.Cnp = -0.04f;
+        f.Cnr = -0.24f;
+        f.Cnda = 0.002f;
+        f.Cndr = -0.10f;
+        f.elevatorMax = 0.40f;
+        f.aileronMax = 0.30f;
+        f.rudderMax = 0.45f;
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.55f, 0.0f, 999.0f},
+            {15, 0.62f, 0.010f, 2.05f, -0.030f, 185.0f * kKt},
+            {25, 0.80f, 0.022f, 2.35f, -0.050f, 170.0f * kKt},
+            {35, 0.95f, 0.040f, 2.55f, -0.070f, 150.0f * kKt},
+        };
+        f.gearCD = 0.018f;
+        f.gearMaxSpeed = 170.0f * kKt;
+        f.spoilerCL = -0.40f;
+        f.spoilerCD = 0.05f;
+        f.engines = 2;
+        // Turboprops: the propeller's pull at full power standing, then what the engine's power can give.
+        f.thrust = 34000.0f;
+        f.propPower = 1.79e6f;
+        f.propEfficiency = 0.82f;
+        f.idleShare = 0.06f;
+        f.reverseShare = 0.25f; // (the propellers go into reverse pitch)
+        f.spoolUp = 3.0f;
+        f.spoolDown = 2.0f;
+        f.brakeMu = 0.42f;
+        f.rollingMu = 0.015f;
+        f.tillerMax = 1.05f;      // 60 deg
+        f.pedalSteerMax = 0.12f;
+        f.cruiseSpeed = 100.0f;
+        f.tourHeight = 500.0f;
+        return f;
+    }();
+    return s;
+}
+
 const FlightSpec& zephyrineFlight()
 {
     // The Zephyrine was studied from the Learjet 45: 28.95 m^2 of wing on a 14.58 m span, 9,752 kg at most,
@@ -550,7 +625,12 @@ float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, 
             const float power = spec.idleShare + (1.0f - spec.idleShare) * s.n1[size_t(e)];
             const float pull = spec.thrust * power * sigma * std::max(0.3f, 1.0f - 0.25f * airspeed / 60.0f);
             const float most = spec.propEfficiency * spec.propPower * power * std::pow(sigma, 1.1f) / std::max(airspeed, 5.0f);
-            total += std::min(pull, most);
+            float t = std::min(pull, most);
+            // A turboprop's reverse: the blades go past flat into negative pitch and push the air forward (about
+            // a quarter of the static pull at the reverse power the engines spool up to).
+            if (s.reverse > 0.05f)
+                t = -spec.thrust * spec.reverseShare * s.reverse * s.n1[size_t(e)] * sigma + t * (1.0f - s.reverse) * spec.idleShare;
+            total += t;
         }
         return total;
     }

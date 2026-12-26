@@ -337,7 +337,9 @@ void pilotChecks(int model)
     const FlightSpec& spec = *aircraftCatalogue()[size_t(model)].flight;
     const float vapp = Pilot::approachSpeed(spec);
     const AircraftKind kind = aircraftCatalogue()[size_t(model)].kind;
-    if (kind == AircraftKind::Airliner && spec.mass < 45000.0f)
+    if (kind == AircraftKind::Airliner && spec.propPower > 0.0f)
+        check(vapp > 48.0f && vapp < 62.0f, "approach speed with landing flaps: a turboprop commuter's 95-120 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::Airliner && spec.mass < 45000.0f)
         check(vapp > 59.0f && vapp < 72.0f, "approach speed with landing flaps: a regional jet's 115-140 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::Airliner)
         check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
@@ -656,6 +658,8 @@ struct AirlinerExpect {
     float stallLo, stallHi;   // clean 1 g stall (m/s)
     glm::vec3 tailPoint;      // the tail's lowest point (aircraft frame): the tail strike check
     float halfWidth;          // the cabin's (walking checks)
+    float cruise = 130.0f, cruiseLever = 0.55f; // the hands-off minute: its speed (m/s) and thrust levers
+    float stallFrom = 110.0f; // where the stall check starts (m/s)
 };
 
 void airlinerChecks(const AirlinerExpect& e)
@@ -689,7 +693,7 @@ void airlinerChecks(const AirlinerExpect& e)
             touching += l.touching ? 1 : 0;
         check(touching == 3, "nose and both main legs on the ground", touching);
         const glm::vec3 sill = a->toWorld(aircraftCatalogue()[size_t(model)].doorSill);
-        check(sill.y > e.sillLo && sill.y < e.sillHi, (std::string("door L1's sill over the apron, as ") + e.likeA + " (m)").c_str(), sill.y);
+        check(sill.y > e.sillLo && sill.y < e.sillHi, (std::string("the boarding door's sill over the apron, as ") + e.likeA + " (m)").c_str(), sill.y);
         f.run(kDt, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
         f.run(15.0f);
         check(a->speed() > 0.2f && a->speed() < 6.0f, "brake off at idle: it creeps forward (m/s)", a->speed());
@@ -751,9 +755,9 @@ void airlinerChecks(const AirlinerExpect& e)
     std::printf("%s: in the air\n", e.label);
     {
         Field f;
-        Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, 130.0f);
-        a->state.throttleLever = 0.55f;
-        a->state.n1.fill(0.55f);
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, e.cruise);
+        a->state.throttleLever = e.cruiseLever;
+        a->state.n1.fill(e.cruiseLever);
         float lo = 1e9f, hi = -1e9f, worstBank = 0.0f;
         f.run(60.0f, [&](Aircraft& a, FlightInput&) {
             lo = std::min(lo, a.position.y);
@@ -772,7 +776,7 @@ void airlinerChecks(const AirlinerExpect& e)
     std::printf("%s: stall\n", e.label);
     {
         Field f;
-        Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, 110.0f);
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 3000.0f, 0.0f}, 0.0f, e.stallFrom);
         a->state.throttleLever = 0.0f;
         a->state.n1.fill(0.0f);
         bool stalled = false;
@@ -802,6 +806,17 @@ void leewardChecks()
 {
     airlinerChecks({"kestren-leeward", "Leeward", "a 737's", 2.3f, 2.9f, 3, 5.0f, 70.0f, 88.0f, 2400.0f, 9.0f, 65.0f, 82.0f,
                     {0.0f, -0.83f, -15.0f}, 1.9f});
+}
+
+// The twin turboprop (an ATR 42's numbers): boarded by its rear door.
+void bramblingChecks()
+{
+    AirlinerExpect e{"kestren-brambling", "Brambling", "an ATR 42's", 1.0f, 1.7f, 1, 15.0f, 48.0f, 62.0f, 1300.0f, 5.0f, 47.0f, 60.0f,
+                     {0.0f, -1.1f, -8.0f}, 1.4f};
+    e.cruise = 100.0f;
+    e.cruiseLever = 0.6f;
+    e.stallFrom = 80.0f;
+    airlinerChecks(e);
 }
 
 void flurryChecks()
@@ -1615,6 +1630,10 @@ int main()
             gateToGateChecks(m);
         return g_failures ? 1 : 0;
     }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "brambling") {
+        bramblingChecks();
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "flurry") {
         flurryChecks();
         return g_failures ? 1 : 0;
@@ -1853,6 +1872,7 @@ int main()
     cumulusChecks();
     leewardChecks();
     flurryChecks();
+    bramblingChecks();
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         gateToGateChecks(m);
     whinchatChecks();

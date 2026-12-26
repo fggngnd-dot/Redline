@@ -315,6 +315,14 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   estimates from that class (`flurryFlight()`): it lifts off at ~150 kt with flaps 20 and approaches at ~135
   kt. Door L1's sill is ~2.3 m over the apron, 0.85 m behind the nose wheel. Walkable from the flight deck to
   the rear galley like the Leeward; any seat with **F**, the captain's flies it, **Y** for the tour.
+- **Kestren Aerospace Brambling**: a 48-seat twin turboprop (the class of an ATR 42) in Harbor Hop colours,
+  high wing and T-tail, four abreast: 24.6 m of wing, two 1.8 MW turboprops with six-blade propellers, flaps
+  0/15/25/35. Its numbers are estimates from that class (`bramblingFlight()`): it lifts off at ~115 kt with
+  flaps 15, approaches at ~110 kt, and stops on the runway with its propellers in reverse pitch. You board by
+  the rear left door (sill ~1.1 m over the apron; parked, a set of stairs stands at it) and can walk from there
+  through the cabin and the forward baggage room to the flight deck; any seat with **F**, the captain's flies
+  it, **Y** for the tour. Sound: for now the light-aircraft propeller recordings (a real turboprop recording
+  is still to find).
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)

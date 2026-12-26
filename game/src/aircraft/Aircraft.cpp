@@ -311,6 +311,43 @@ std::vector<AircraftDesign> makeCatalogue()
         };
         c.push_back(std::move(d));
     }
+    {
+        AircraftDesign d;
+        d.slug = "kestren-brambling";
+        // (Delivered as "Vvslov Brambling": vvslov asked for a real maker's name, and it's a Kestren.)
+        d.name = "Kestren Aerospace Brambling";
+        d.maker = "Kestren Aerospace";
+        d.model = "Brambling";
+        d.kind = AircraftKind::Airliner;
+        d.year = 2016;
+        d.flight = &bramblingFlight();
+        // A high-wing turboprop's short gear: a two-wheel steerable nose leg, the mains in fuselage pods.
+        d.legs = {
+            {"nose_gear", "nose_wheels", {0.0f, -2.025f, 8.96f}, 0.225f, 0.25f, 0.08f, true, false},
+            {"main_gear_L", "main_wheels_", {2.15f, -1.82f, 0.50f}, 0.43f, 0.35f, 0.46f, false, true},
+            {"main_gear_R", "main_wheels_", {-2.15f, -1.82f, 0.50f}, 0.43f, 0.35f, 0.46f, false, true},
+        };
+        // Boarded at the back, as these are: door L2 behind the wing, its sill ~1.3 m over the apron.
+        d.door = "door_L2";
+        d.doorSill = {0.87f, -0.92f, -5.42f};
+        d.doorOutside = {2.2f, -0.92f, -5.42f};
+        d.doorWidth = 0.74f;
+        d.doorFace = 1.42f;
+        d.doorHeight = 1.75f;
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, -0.25f, -6.0f}, {0.0f, -0.25f, 7.5f}, 1.38f, 1.38f, 0.0f},  // the barrel
+            {H::Kind::Capsule, {0.0f, -0.25f, 7.5f}, {0.0f, -0.9f, 10.6f}, 1.38f, 0.4f, 0.0f},    // the nose
+            {H::Kind::Capsule, {0.0f, -0.2f, -6.0f}, {0.0f, 1.0f, -11.4f}, 1.35f, 0.35f, 0.0f},   // the tail cone, swept up
+            {H::Kind::Box, {6.9f, 1.5f, 0.3f}, {5.6f, 0.2f, 0.95f}, 0.0f, 0.0f, 0.0f},           // the high wing
+            {H::Kind::Box, {-6.9f, 1.5f, 0.3f}, {5.6f, 0.2f, 0.95f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {4.05f, 0.7f, 1.0f}, {0.5f, 0.55f, 2.0f}, 0.0f, 0.0f, 0.0f},          // the nacelles
+            {H::Kind::Box, {-4.05f, 0.7f, 1.0f}, {0.5f, 0.55f, 2.0f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 3.0f, -10.2f}, {0.15f, 1.9f, 1.5f}, 0.0f, 0.0f, 0.0f},         // the fin
+            {H::Kind::Box, {0.0f, 5.0f, -10.5f}, {3.65f, 0.16f, 1.4f}, 0.0f, 0.0f, 0.0f},        // the T-tail
+        };
+        c.push_back(std::move(d));
+    }
     return c;
 }
 
