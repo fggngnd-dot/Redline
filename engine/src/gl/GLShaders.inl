@@ -935,6 +935,9 @@ out vec3 vAlbedo;
 out vec3 vRawColor;
 out vec2 vUV;
 out vec4 vLightSpacePos;
+out vec4 vCloseLightPos; // the close shadow cascade's look-up point
+uniform mat4 uCloseShadowViewProj;
+uniform vec4 uCloseShadowInfo;
 flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
@@ -1100,6 +1103,7 @@ void main()
     vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
     vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
+    vCloseLightPos = uCloseShadowViewProj * vec4(worldPos + normal * uCloseShadowInfo.w, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
@@ -1116,6 +1120,7 @@ in vec3 vAlbedo;
 in vec3 vRawColor;
 in vec2 vUV;
 in vec4 vLightSpacePos;
+in vec4 vCloseLightPos;
 flat in int vMaterial;
 flat in int vLayer;
 
@@ -1186,9 +1191,13 @@ vec3 probeLookup(vec3 d, float lod)
     return textureLod(uProbe, vec3(ndc * 0.5 + 0.5, float(f)), lod).rgb;
 }
 
-float sunShadow()
+// The close shadow cascade (GLRenderer: a sharp map of the first few metres round the camera, on unit 14).
+uniform sampler2DShadow uCloseShadow;
+uniform mat4 uCloseShadowViewProj;
+uniform vec4 uCloseShadowInfo; // x: on, y: reach (m), z: one pixel (map units), w: look-up offset off the surface (m)
+
+float bigMapShadow()
 {
-    if (uShadowsEnabled == 0) return 1.0;
     vec3 p = vLightSpacePos.xyz / vLightSpacePos.w * 0.5 + 0.5;
     if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
     float sum = 0.0;
@@ -1196,6 +1205,24 @@ float sunShadow()
         for (int x = -1; x <= 1; ++x)
             sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * uShadowTexel, p.z - 0.0004));
     return sum / 9.0;
+}
+
+float sunShadow()
+{
+    if (uShadowsEnabled == 0) return 1.0;
+    if (uCloseShadowInfo.x < 0.5) return bigMapShadow();
+    vec3 p = vCloseLightPos.xyz / vCloseLightPos.w * 0.5 + 0.5;
+    // How far out on the close map (its square holds the first few metres of the view): 0 at the middle, 1 at the edge.
+    float e = max(abs(p.x - 0.5), abs(p.y - 0.5)) * 2.0;
+    if (e >= 1.0 || p.z < 0.0 || p.z > 1.0) return bigMapShadow();
+    float sum = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            sum += texture(uCloseShadow, vec3(p.xy + vec2(x, y) * uCloseShadowInfo.z, p.z - 0.00002)); // ~1 cm over its ~620 m depth
+    float s = sum / 9.0;
+    // Over its outer fifth it fades into the big map, so no line shows where they meet.
+    float t = smoothstep(0.8, 1.0, e);
+    return t > 0.0 ? mix(s, bigMapShadow(), t) : s;
 }
 
 // People's sun shadow: a wider disc filter (12 taps; not turned per pixel,
@@ -2246,17 +2273,23 @@ void main()
         emissive = room * (1.0 - F * 0.6);
         textured = false;
     } else if (vMaterial == MAT_GLASS && wall && !pane) {
+        // Curtain wall: box-filtered frame lines and, past a pixel an office, the offices'
+        // average glow (same as the Direct3D 12 shader).
         vec2 gc = vec2(across / 1.6, P.y / 3.4);
-        vec2 g = fract(gc);
         vec2 fw = fwidth(gc);
-        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
-        float frame = mix(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        float cx = pulseCover(gc.x, fw.x, 0.0, 0.05), cy = pulseCover(gc.y, fw.y, 0.0, 0.04);
+        float frame = 1.0 - (1.0 - cx) * (1.0 - cy);
         albedo = mix(vAlbedo * 0.25, vec3(0.12), frame);
         roughness = mix(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(vAlbedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        vec4 wl = windowLight(tower, floor(vec2(across / 4.8, P.y / 3.4)), uNightLights, uTime);
-        emissive = wl.rgb * uNightLights * 0.2 * (1.0 - frame);
+        vec2 lc = vec2(across / 4.8, P.y / 3.4);
+        vec4 wl = windowLight(tower, floor(lc), uNightLights, uTime);
+        vec2 lfw = fwidth(lc);
+        float tiny = smoothstep(0.5, 1.5, max(lfw.x, lfw.y));
+        float occ = mix(0.75, 0.32, uNightLights) * mix(0.7, 1.3, fract(tower * 9.73)) * 0.9 + 0.06 * step(0.5, uNightLights);
+        vec3 avgLit = min(occ, 1.0) * 0.675 * vec3(0.88, 0.90, 0.92);
+        emissive = mix(wl.rgb, avgLit, tiny) * uNightLights * 0.2 * (1.0 - frame);
     } else if (vMaterial == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);
