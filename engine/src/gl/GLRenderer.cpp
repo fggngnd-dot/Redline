@@ -1207,8 +1207,9 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
-        // Colour only: the surface and ambient targets keep what's behind the glass.
-        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
+        // Colour and ambient: the surface target keeps what's behind the glass; its sky light is dimmed with its
+        // colour (the lit shader writes a pane's ambient as black at the pane's alpha).
+        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_COLOR_ATTACHMENT0 + 2, GL_NONE};
         glDrawBuffers(4, colourOnly);
         drawBatches(glassBegin, probeBegin, *m_litShader);
         const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
