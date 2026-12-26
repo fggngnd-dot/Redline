@@ -3487,7 +3487,39 @@ void main()
         // Deeper towards orange the cooler it is: green and blue fall away faster, so only
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
         glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
-        if (haze) {
+        if (haze && vDrawParams.y < 0.0) {
+            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
+            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
+            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float turn = -vDrawParams.y - 1.0;
+            vec2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
+            vec2 q = vec2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
+            float so = turn * 3.7;
+            float rr = length(cq);
+            vec2 rim = q / max(length(q), 1e-3);
+            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
+            float edge = 0.5 + 0.46 * bump;
+            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
+            vec2 lq = q * 2.6 + so;
+            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
+            float lump = valueNoise(lq) * 0.6 + mix(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
+            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
+            vec3 Vh = vec3(uCameraPos.x - P.x, 0.0, uCameraPos.z - P.z);
+            Vh = length(Vh) > 1e-4 ? normalize(Vh) : vec3(0.0, 0.0, 1.0);
+            vec3 Rh = vec3(Vh.z, 0.0, -Vh.x);
+            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
+            vec3 Nw = normalize(Rh * nx + vec3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            vec3 Ls = normalize(uSunDir);
+            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
+            vec3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
+            vec3 skyPart = indoors ? roomLight * 0.08 : uSkyZenith * uAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float flameGlow = 0.35 * max(vDrawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = vAlbedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + vec3(1.0, 0.36, 0.08) * flameGlow;
+        } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
             // simulation's own soot (black where it is thick and in its own shadow, lit at its

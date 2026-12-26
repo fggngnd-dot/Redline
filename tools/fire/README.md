@@ -33,9 +33,14 @@ The five simulations (`SIMS` in `bake_fire.py`):
 Every fire uses them: car fires (ServiceView), fuel pools and the gas
 station kiosk (FuelView), explosions (ExplosionFx) and burning buildings
 (DestructionView). The flames are cards from `fx::drawFireCard`; the smoke
-is a column of stacked plume cards from `fx::drawSmokeColumn`
-(`game/src/fx/SmokeColumn.h`): narrow at the fire, widening and thinning as
-it rises, leaning with the wind, its edges torn by noise in the shader.
+is a column of separate round puffs from `fx::drawSmokeColumn`
+(`game/src/fx/SmokeColumn.h`): each born just over the flames at its own
+time, with its own size, turn and speed, growing and drifting apart as it
+rises, leaning with the wind, lit like a lumpy ball from the sun's side by
+the shader. Under a roof the puffs roll outward along it. (The `plume`
+bake's stacked cards came first; the puffs replaced them because stacked
+cards read as a banded tube from above. The plume layer still carries the
+puffs' soot colour; the stacked-card shader path is kept for comparison.)
 `REDLINE_FX_PUFFS=1` brings back the old round puffs for comparison.
 
 ## Making them again

@@ -81,9 +81,10 @@ the same data; a feature normally lands in both.
   (default log2(render / window width) - 0.5, about -1.08 at Quality).
 - **Fire and smoke**: every fire (cars, fuel pools, explosions, buildings) draws its flames and its
   smoke column from Blender fire simulations baked into flipbooks (`tools/fire/README.md`). The
-  smoke column is stacked camera-facing cards (draw flags 32 + 256 + 32768): the texture says how
-  much sun, sky and fire light reaches each bit of soot, the shader tears the outline and lights the
-  lumps from above. The heat shimmer card is drawn before the other see-through effects, since it
+  smoke column is separate round puffs facing the camera (draw flags 32 + 256 + 32768 with
+  params.y < 0, its turn): each with its own size, speed and birth time, lit like a lumpy ball from
+  the sun's side, orange underneath over the flames; under a roof (`fx::setSmokeCeilings`) they roll
+  out along it. Every screenshot logs what the see-through effects cost against the effect budget. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
 - **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and

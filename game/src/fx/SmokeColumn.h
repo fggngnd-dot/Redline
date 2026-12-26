@@ -1,9 +1,9 @@
 #pragma once
-// A column of smoke from the baked 'plume' simulation (tools/fire, fx/FireFlipbooks.h):
-// camera-facing cards stacked up it (MeshInstance flags 32 + 256 + 32768), each at its own
-// point in the loop. Narrow where it leaves the fire, spreading as it climbs, curving over
-// with the wind and wandering a little even in still air, thick near its source and thinning
-// high up. Shared by every fire: cars, fuel spills and tankers, buildings, blasts.
+// A column of smoke: separate round puffs facing the camera (MeshInstance flags 32 + 256 + 32768,
+// params.y < 0), each born just over the flames at its own time, with its own size, turn and
+// speed, growing and drifting apart as it rises, curving over with the wind, thick near its
+// source and thinning high up; under a roof they roll out along it. Shared by every fire: cars,
+// fuel spills and tankers, buildings, blasts.
 
 #include "fx/FireFlipbooks.h"
 
@@ -15,12 +15,12 @@
 namespace sandbox::fx {
 
 struct SmokeColumn {
-    glm::vec3 base{0.0f};  // where it leaves the fire (the foot of its first card)
+    glm::vec3 base{0.0f};  // where it leaves the fire
     float width = 1.6f;    // across at its foot, metres (about three times that at its top)
     float thickness = 1.0f; // 0..1: how much it hides (1: fresh soot near the fire)
     float glow = 0.0f;     // 0..1: how strongly the flames under it light its foot
     bool black = true;     // soot from a fire, or grey from a smoulder or steam
-    int segments = 11;     // cards up it (each about 2 x width tall, overlapping)
+    int segments = 11;     // how tall and full it is: 4 puffs each (7 under a roof), ~0.75 x width of climb each
     float seed = 0.0f;     // its own point in the loop and its own wander
 };
 
