@@ -3664,19 +3664,19 @@ LitOut LitPS(LitVSOut i)
                                  : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(L.y, 0.0)) + gSkyZenith * gAmbientIntensity * 0.6;
         // Deeper towards orange the cooler it is: green and blue fall away faster, so only
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
-        glow = pow(max(glow, 0.0), float3(1.0, 1.4, 2.2));
+        glow = pow(max(glow, 0.0), float3(1.0, 1.3, 2.1));
         if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
             // simulation's own soot; the vertex colour is the soot's (near black, or grey).
-            soft *= smoothstep(1.0, 0.82, fuv.y) / max(smoothstep(0.0, 0.18, fuv.y), 1e-3) * smoothstep(0.0, 0.1, fuv.y)
+            soft *= smoothstep(1.0, 0.7, fuv.y) / max(smoothstep(0.0, 0.18, fuv.y), 1e-3) * smoothstep(0.0, 0.3, fuv.y)
                   / max(smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3) * smoothstep(0.0, 0.3, fuv.x) * smoothstep(1.0, 0.7, fuv.x);
             // The column's outline: see GLShaders.inl.
             float halfW = lerp(0.48, 0.24, fuv.y);
             float2 tq = float2(fuv.x * 4.0, fuv.y * 2.6 + clock * 0.045);
             float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + valueNoise(tq * 5.1 - 2.7) * 0.2;
             soft *= 1.0 - smoothstep(0.45, 1.0, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.1);
-            cover = saturate(fm.r * opacity * soft * 2.2); // (thick soot: opaque well inside its outline)
+            cover = saturate(fm.r * opacity * soft * 2.8); // (thick soot: opaque well inside its outline)
             float3 shares = tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb * (1.0 - fa) +
                             tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb * fa;
             float3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
@@ -3691,10 +3691,13 @@ LitOut LitPS(LitVSOut i)
             float topLit = clamp(0.5 + (lump - lumpUp) * 9.0, 0.0, 1.0); // brighter where the lump rises toward its top
             cover *= smoothstep(0.08, 0.45, lump + cover * 0.5);
             float3 soot = i.albedo;
-            float flameGlow = shares.b * max(drawParams.z, 0.0) * 0.3 * smoothstep(0.45, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            float flameGlow = shares.b * max(drawParams.z, 0.0) * 0.2 * smoothstep(0.74, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
             color = soot * (sunPart * (0.15 + 1.9 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + float3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
         } else {
             float3 light = glow * max(drawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
             color = float3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
         }
         ambientPart = float3(0.0, 0.0, 0.0);
@@ -3739,9 +3742,10 @@ LitOut LitPS(LitVSOut i)
             color += float3(1.0, 0.38, 0.09) * 0.3 * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
-            float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = saturate(drawParams.x) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
+            float3 q3 = P * 5.5 + float3(gTime * 0.6, -gTime * 1.0, gTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));

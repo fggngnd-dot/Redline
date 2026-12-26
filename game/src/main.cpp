@@ -603,6 +603,7 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
@@ -1035,6 +1036,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
     float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
     bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
@@ -1958,6 +1960,8 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
+            o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
         } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
             o.carFireAge = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--car-fire-out")) {
@@ -7738,7 +7742,8 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
-                redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+                for (int k = 0; k < (frame == opt.carFireAt ? opt.carFires : 1); ++k)
+                    redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
                 sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
             if (window.wasKeyPressed(redline::Key::Comma)) {
@@ -12298,6 +12303,17 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // The vehicle showroom is a lit hall off the map with no windows: the clock outside must not
+            // reach it. It took the time of day's exposure target (0.45 at noon, 0.12 at night) and its
+            // fog (the evening sky's colour over the hall's 100+ m), so over a long session it went
+            // steadily darker and redder as night fell outside: vvslov's 12-26 playtest, 19:20-21:55,
+            // put down to the explosions going off at the time.
+            if (vehicleShowroom.contains(viewPos)) {
+                frameEnv.exposureKey = std::max(frameEnv.exposureKey, 0.42f);
+                frameEnv.exposure = std::min(frameEnv.exposure, 1.2f);
+                frameEnv.fogDensity = 0.0f;
+                frameEnv.fogEnd = 0.0f;
+            }
             // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
             // pressed against the lens hid everything): a see-through puff fades out as the camera comes
             // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.

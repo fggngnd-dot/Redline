@@ -3486,7 +3486,7 @@ void main()
                                : uSunColor * uSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(normalize(uSunDir).y, 0.0)) + uSkyZenith * uAmbientIntensity * 0.6;
         // Deeper towards orange the cooler it is: green and blue fall away faster, so only
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
-        glow = pow(max(glow, 0.0), vec3(1.0, 1.4, 2.2));
+        glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
         if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
@@ -3494,7 +3494,7 @@ void main()
             // rim and on top, orange low down over the flames). The vertex colour is the soot's
             // (near black from a fire, grey from a smoulder); z = how strongly the fire lights it.
             // Faded at its top and foot as well: the column is a stack of these.
-            soft *= smoothstep(1.0, 0.82, fuv.y) / max(smoothstep(0.0, 0.18, fuv.y), 1e-3) * smoothstep(0.0, 0.1, fuv.y)
+            soft *= smoothstep(1.0, 0.7, fuv.y) / max(smoothstep(0.0, 0.18, fuv.y), 1e-3) * smoothstep(0.0, 0.3, fuv.y)
                   / max(smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3) * smoothstep(0.0, 0.3, fuv.x) * smoothstep(1.0, 0.7, fuv.x);
             // The column's outline: narrow at its foot, spreading as it climbs (the simulation's soot
             // fills its frame from side to side), its edges torn by rising turbulence.
@@ -3502,7 +3502,7 @@ void main()
             vec2 tq = vec2(fuv.x * 4.0, fuv.y * 2.6 + clock * 0.045);
             float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + valueNoise(tq * 5.1 - 2.7) * 0.2;
             soft *= 1.0 - smoothstep(0.45, 1.0, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.1);
-            cover = clamp(fm.r * opacity * soft * 2.2, 0.0, 1.0); // (thick soot: opaque well inside its outline)
+            cover = clamp(fm.r * opacity * soft * 2.8, 0.0, 1.0); // (thick soot: opaque well inside its outline)
             vec3 shares = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
             vec3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
                                    : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(normalize(uSunDir).y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
@@ -3516,10 +3516,13 @@ void main()
             float topLit = clamp(0.5 + (lump - lumpUp) * 9.0, 0.0, 1.0); // brighter where the lump rises toward its top
             cover *= smoothstep(0.08, 0.45, lump + cover * 0.5);
             vec3 soot = vAlbedo;
-            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.3 * smoothstep(0.45, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.2 * smoothstep(0.74, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
             color = soot * (sunPart * (0.15 + 1.9 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + vec3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
         } else {
             vec3 light = glow * max(vDrawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
             color = vec3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
         }
         ambientPart = vec3(0.0);
@@ -3573,9 +3576,11 @@ void main()
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.
-            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + vec2(uTime * 0.7, -uTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
+            // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
+            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));

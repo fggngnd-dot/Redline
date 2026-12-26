@@ -18,12 +18,25 @@ The game blends two frames along the motion, so the fire flows instead of
 stepping; the loop's last 12 frames are crossfaded into the frames before
 it, so it repeats without a jump.
 
-The four simulations (`SIMS` in `bake_fire.py`):
+The five simulations (`SIMS` in `bake_fire.py`):
 
 - `engine`: a big rolling fire out of an engine bay or a cabin
 - `licks`: tongues out of a window or a wheel arch
 - `small`: small flames on the ground or round a tyre
 - `wisps`: a pulsing source, so flames tear off and rise away
+- `plume`: the smoke column over a fire (6 m wide, rendered with `--smoke`).
+  Its colour texture holds no light of its own but how much of the sun (R),
+  the sky (G) and the fire below (B) reaches each pixel through the soot, so
+  the game can light it by day, by night and from the flames. It ran 2.4x
+  fast in Blender (`time_scale`) and plays back at its true speed.
+
+Every fire uses them: car fires (ServiceView), fuel pools and the gas
+station kiosk (FuelView), explosions (ExplosionFx) and burning buildings
+(DestructionView). The flames are cards from `fx::drawFireCard`; the smoke
+is a column of stacked plume cards from `fx::drawSmokeColumn`
+(`game/src/fx/SmokeColumn.h`): narrow at the fire, widening and thinning as
+it rises, leaning with the wind, its edges torn by noise in the shader.
+`REDLINE_FX_PUFFS=1` brings back the old round puffs for comparison.
 
 ## Making them again
 

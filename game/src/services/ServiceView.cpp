@@ -1,5 +1,6 @@
 #include "ServiceView.h"
 #include <cstdlib>
+#include "../fx/SmokeColumn.h"
 #include "HelicopterModel.h"
 
 #include "../Simulation.h"
@@ -70,7 +71,7 @@ ServiceView::ServiceView()
         // A card standing on its foot (x -0.5..0.5, y 0..1, facing +z), cut into rows so a
         // wind lean bends it smoothly; uv 0..1 across one flipbook frame (v down).
         const int layer = fx::fireFlipbookLayer(fx::FireSim(k));
-        if (layer < 0)
+        if (layer < 0 || fx::FireSim(k) == fx::FireSim::Plume) // (the smoke column: fx/SmokeColumn)
             continue;
         MeshData d;
         constexpr int kRows = 8;
@@ -80,7 +81,7 @@ ServiceView::ServiceView()
                 Vertex v{};
                 v.position = glm::vec3(float(c) - 0.5f, y, 0.0f);
                 v.normal = glm::vec3(0.0f, 0.0f, 1.0f);
-                v.color = fx::FireSim(k) == fx::FireSim::Plume ? glm::vec3(0.34f, 0.32f, 0.30f) : glm::vec3(1.0f); // (the plume's soot as it looks lit, in sRGB: ~0.09 linear)
+                v.color = glm::vec3(1.0f);
                 v.material = float(Material::Plain);
                 v.uv = glm::vec2(float(c), 1.0f - y);
                 v.layer = float(layer);
@@ -96,11 +97,6 @@ ServiceView::ServiceView()
                 d.indices.push_back(idx);
         }
         m_fireCards[size_t(k)] = upload(d);
-        if (fx::FireSim(k) == fx::FireSim::Plume) {
-            for (Vertex& v : d.vertices)
-                v.color = glm::vec3(0.62f, 0.62f, 0.64f); // a smoulder's, or a fire put out: grey
-            m_plumeGrey = upload(d);
-        }
     }
     {
         MeshBuilder mb;
@@ -560,6 +556,28 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                              glm::vec3(0.0f), 0.9f, bright);
                         card(fx::FireSim::Wisps, src.at + f.rotation * glm::vec3(0.2f, 0.15f, 0.55f), 0.9f * s + 0.3f, ph + 9.9f, false,
                              glm::vec3(0.0f), 0.8f, bright * 0.9f);
+                        // Fully involved (the reference car fires: flames pour out of the whole cabin two to
+                        // three times the car's height, and burning fuel spreads under it in a pool of low
+                        // flames): past half its burn, a blaze over the cabin and a ring of low flames round
+                        // its foot, growing with it.
+                        const float involved = std::clamp((burn - 0.45f) / 0.55f, 0.0f, 1.0f);
+                        if (involved > 0.0f) {
+                            const glm::vec3 cabin = f.carPosition + f.rotation * glm::vec3(0.0f, 1.15f * f.halfExtents.y, -0.1f * f.halfExtents.z);
+                            const glm::vec3 len = f.rotation * glm::vec3(0.0f, 0.0f, 0.45f * f.halfExtents.z);
+                            card(fx::FireSim::Engine, cabin - len * 0.5f, 0.6f + 0.9f * involved, ph + 3.1f, false, glm::vec3(0.0f), 0.95f, bright * 1.1f);
+                            card(fx::FireSim::Engine, cabin + len * 0.6f, 0.5f + 0.8f * involved, ph + 17.9f, true, glm::vec3(0.0f), 0.9f, bright);
+                            card(fx::FireSim::Licks, cabin + glm::vec3(0.0f, 0.4f, 0.0f), 0.8f + 1.0f * involved, ph + 26.3f, false, glm::vec3(0.0f), 0.85f, bright);
+                            card(fx::FireSim::Wisps, cabin + glm::vec3(0.0f, 1.2f + 0.8f * involved, 0.0f), 0.9f + 0.9f * involved, ph + 11.4f, true, glm::vec3(0.0f), 0.75f, bright * 0.9f);
+                            // The pool: low flames licking out from under the sills and bumpers.
+                            const glm::vec3 ground = f.carPosition + glm::vec3(0.0f, 0.02f, 0.0f);
+                            for (int q = 0; q < 6; ++q) {
+                                const float a = float(q) / 6.0f * 6.2831853f + seed;
+                                const glm::vec3 rim = f.rotation * glm::vec3(std::cos(a) * (f.halfExtents.x + 0.25f), 0.0f,
+                                                                             std::sin(a) * (f.halfExtents.z + 0.2f));
+                                card(fx::FireSim::Small, ground + rim, (0.45f + 0.35f * hash01(sseed + float(q))) * involved, ph + 4.7f * float(q),
+                                     q % 2 == 1, glm::vec3(0.0f), 0.85f, bright);
+                            }
+                        }
                         // Heat shimmer: the air over the fire wobbles what is behind it (params.y < 0).
                         {
                             glm::vec3 toCam = viewPos - src.at;
@@ -570,7 +588,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                             glm::mat3 m(glm::vec3(face.z, 0.0f, -face.x) * w, glm::vec3(0.0f, h, 0.0f), face);
                             m[1] += lean * h;
                             out.push_back({m_fireCards[size_t(fx::FireSim::Engine)].get(), m, src.at + glm::vec3(0.0f, 0.6f * s, 0.0f) + face * 0.3f,
-                                           glm::vec4(1.0f, -(0.6f + 0.6f * burn), 0.0f, fx::kFireFlags + fx::kFireFlag)});
+                                           glm::vec4(1.0f, -(0.3f + 0.35f * burn), 0.0f, fx::kFireFlags + fx::kFireFlag)}); // (stronger bent whole buildings)
                         }
                     } else {
                         const float sz = src.size;
@@ -654,41 +672,23 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         // outline with rising 3D turbulence so they merge into one mass.
         const float thick = f.out || burn <= 0.02f ? 0.35f : 0.5f + 0.5f * burn;
         static const bool oldPuffs = std::getenv("REDLINE_FX_PUFFS") != nullptr; // (the round puffs instead, to compare)
-        const redline::Mesh* plumeCard = oldPuffs ? nullptr : (burn > 0.02f ? m_fireCards[size_t(fx::FireSim::Plume)] : m_plumeGrey).get();
-        const int puffs = plumeCard ? 0 : burn > 0.02f ? 30 : 16;
+        const bool column = !oldPuffs && fx::smokeColumnReady();
+        const int puffs = column ? 0 : burn > 0.02f ? 30 : 16;
         const float windSpeed = glm::length(glm::vec2(wind.x, wind.z));
-        if (const redline::Mesh* plume = plumeCard) {
-            // The column from the baked smoke simulation (tools/fire 'plume'): cards stacked up
-            // it, each turned to the camera about the vertical, wider and thinner the higher they
-            // go, leaning further over with the wind, each at its own point in the loop so the
-            // stack never repeats in step. Black and lit orange at its foot by the flames while
-            // it burns, grey and thin from a smoulder. (Real car fires: the soot rises straight
-            // out of the flame tips, rolling, and spreads into a dark plume tens of metres up.)
-            const glm::vec3 dir = windSpeed > 0.3f ? glm::vec3(wind.x, 0.0f, wind.z) / windSpeed : glm::vec3(0.94f, 0.0f, 0.34f);
-            const float w0 = fx::fireSimWidth(fx::FireSim::Plume) * (burn > 0.02f ? 0.55f + 0.35f * burn : 0.45f);
-            const int segments = burn > 0.02f ? 8 : 5;
-            float y = burn > 0.02f ? 0.3f + 0.4f * burn : 0.4f; // the foot: in among the flames (they hide it)
-            for (int k = 0; k < segments; ++k) {
-                const float up = float(k) / float(segments);
-                const float w = w0 * (1.0f + 1.15f * up);
-                const float h = 2.0f * w;
-                const float lean = std::min(0.9f, windSpeed * 0.045f) * (0.35f + up);
-                glm::vec3 foot = f.position + dir * (lean * y) + glm::vec3(0.0f, y, 0.0f);
-                glm::vec3 toCam = viewPos - foot;
-                toCam.y = 0.0f;
-                const float d = glm::length(toCam);
-                const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
-                const glm::vec3 right(face.z, 0.0f, -face.x);
-                const bool mirror = (k + f.carId) % 2 == 1;
-                glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f) + dir * (lean * h), face);
-                const float clock = std::fmod(time * fx::kPlumeFps + seed * 11.0f + float(k) * 9.7f, float(fx::kFireFrames) * 1000.0f);
-                const float opacity = (burn > 0.02f ? 0.95f : 0.55f) * (1.0f - 0.55f * up * up) * thick / (0.5f + 0.5f * thick);
-                const float fireGlow = burn > 0.02f && k < 2 ? (k == 0 ? 1.2f : 0.4f) * burn : 0.0f;
-                // (the bake's source sits at the frame's foot: lowered so it starts inside the last stack)
-                out.push_back({plume, m, foot - glm::vec3(0.0f, 0.04f * h, 0.0f),
-                               glm::vec4(opacity, clock, fireGlow, 32.0f + 256.0f + fx::kFireFlag)});
-                y += h * 0.42f; // the next one starts well inside this one: no seams
-            }
+        if (column) {
+            // The column from the baked smoke simulation (fx/SmokeColumn): black and thick and lit
+            // orange at its foot by the flames while it burns, grey and thin from a smoulder. (Real
+            // car fires: the soot rises straight out of the flame tips, rolling, and spreads into a
+            // dark plume tens of metres up.)
+            fx::SmokeColumn c;
+            c.base = f.position + glm::vec3(0.0f, burn > 0.02f ? 0.3f + 0.4f * burn : 0.4f, 0.0f); // in among the flames (they hide it)
+            c.width = fx::fireSimWidth(fx::FireSim::Plume) * (burn > 0.02f ? 0.32f + 0.19f * burn : 0.27f);
+            c.thickness = (burn > 0.02f ? 1.0f : 0.55f) * thick / (0.5f + 0.5f * thick);
+            c.glow = burn > 0.02f ? burn : 0.0f;
+            c.black = burn > 0.02f;
+            c.segments = burn > 0.02f ? 9 : 5;
+            c.seed = seed + float(f.carId % 7);
+            fx::drawSmokeColumn(c, viewPos, wind, time, out);
         }
         for (int i = 0; i < puffs; ++i) {
             const float life = 9.0f;

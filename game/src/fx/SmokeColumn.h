@@ -1,0 +1,39 @@
+#pragma once
+// A column of smoke from the baked 'plume' simulation (tools/fire, fx/FireFlipbooks.h):
+// camera-facing cards stacked up it (MeshInstance flags 32 + 256 + 32768), each at its own
+// point in the loop. Narrow where it leaves the fire, spreading as it climbs, curving over
+// with the wind and wandering a little even in still air, thick near its source and thinning
+// high up. Shared by every fire: cars, fuel spills and tankers, buildings, blasts.
+
+#include "fx/FireFlipbooks.h"
+
+#include <redline/Renderer.h>
+
+#include <glm/vec3.hpp>
+#include <vector>
+
+namespace sandbox::fx {
+
+struct SmokeColumn {
+    glm::vec3 base{0.0f};  // where it leaves the fire (the foot of its first card)
+    float width = 1.6f;    // across at its foot, metres (about three times that at its top)
+    float thickness = 1.0f; // 0..1: how much it hides (1: fresh soot near the fire)
+    float glow = 0.0f;     // 0..1: how strongly the flames under it light its foot
+    bool black = true;     // soot from a fire, or grey from a smoulder or steam
+    int segments = 9;      // cards up it (each about 2 x width tall, overlapping)
+    float seed = 0.0f;     // its own point in the loop and its own wander
+};
+
+// False until the plume flipbook is loaded (textures off: callers draw their old puffs).
+bool smokeColumnReady();
+// Adds the column's cards to `out`. `wind` in m/s (horizontal part used).
+void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::vec3& wind, float time,
+                     std::vector<redline::MeshInstance>& out);
+
+// One flame card from a baked fire simulation (flags 32 + 512 + 32768): standing on `foot`,
+// turned to the camera about the vertical, `scale` x the simulation's own size, at `phase`
+// frames into its loop, leaning by `lean` (a share of its height). False with textures off.
+bool drawFireCard(FireSim sim, const glm::vec3& foot, float scale, float phase, bool mirror, const glm::vec3& lean,
+                  float opacity, float bright, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+
+} // namespace sandbox::fx

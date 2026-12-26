@@ -2690,7 +2690,7 @@ bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)
     float bestD = reach;
     for (const auto& c : m_cars->cars()) {
         const float d = glm::length(c->current.position - near);
-        if (c.get() != m_playerCar && d < bestD && d > 3.0f) {
+        if (c.get() != m_playerCar && d < bestD && d > 3.0f && !m_services->burning(c->id)) { // (the next one along: Shift+J again lights another)
             bestD = d;
             best = c.get();
         }

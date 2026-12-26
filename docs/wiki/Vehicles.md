@@ -228,7 +228,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
   they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
-  `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell).
+  `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
   headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
