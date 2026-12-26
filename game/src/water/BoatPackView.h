@@ -16,6 +16,7 @@
 
 #include <future>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -53,7 +54,13 @@ public:
     static constexpr float kNear = 35.0f;
     static constexpr float kLod1 = 140.0f;
     static constexpr float kLod2 = 450.0f;
-    static constexpr float kPreload = 160.0f; // the full model is read and put on the card from this far
+    // The full model is read and put on the card from this far (it's drawn inside kNear), and let go 20 s after
+    // it's last wanted. 160 m held every full model at Navel Pier on the card at once: ~530 MB for its fourteen
+    // handed-over boats (RedlineBoatChecks pack prints each one's cost), too much beside an 8 GB card's city.
+    static constexpr float kPreload = 60.0f;
+    // And no more than this many full models at once, the nearest (the boat Teo is aboard always): along a
+    // marina the rest show their LOD1 (~150,000 triangles), and the card holds ~200 MB of boats, not ~600.
+    static constexpr int kMaxFull = 3;
 
     struct Slot;
 
@@ -61,6 +68,9 @@ private:
     std::map<std::string, std::unique_ptr<Slot>> m_slots;
     std::unordered_map<uint32_t, std::pair<float, float>> m_props; // per boat: propeller angle, time last drawn
     double m_clock = 0.0;
+    std::map<std::string, float> m_wantFull;  // this frame: the models within kPreload, at their nearest (m)
+    std::set<std::string> m_allowFull;        // from the last frame: the nearest kMaxFull of them
+    bool fullWanted(const std::string& slug, float dist, bool aboard);
     Slot* slot(const std::string& slug, bool wantNear);
     void put(std::vector<redline::MeshInstance>& out, Slot& s, const BoatPackInfo& info, const BoatDesign& d, const Boat* b,
              const glm::vec3& pos, const glm::quat& rot, float dist, bool aboard, float propAngle);

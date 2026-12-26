@@ -16,6 +16,7 @@
 #include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatPackView.h"
 #include "water/BoatPacks.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
@@ -39,6 +40,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -636,6 +638,8 @@ void rosterChecks(int from = 0)
     }
 }
 
+std::map<size_t, std::pair<size_t, size_t>> g_boatCardMB; // per model: full, distance versions (MB)
+
 void packChecks()
 {
     std::printf("vvslov's boat models\n");
@@ -683,6 +687,17 @@ void packChecks()
                     darkGlass += v.material == float(redline::Material::CarGlass) ? 1 : 0;
         check(darkGlass == 0, d.name + ": no glass left in the far body (it's apart, see-through)", double(darkGlass));
         (void)glass;
+        // What it costs on the graphics card (40-byte vertices, 32-bit indices): the full model and the three
+        // lighter ones. (An 8 GB card: vvslov's.)
+        auto cardBytes = [](const std::vector<std::pair<std::string, redline::MeshData>>& meshes) {
+            size_t n = 0;
+            for (const auto& e : meshes)
+                n += e.second.vertices.size() * sizeof(redline::GpuVertex) + e.second.indices.size() * sizeof(uint32_t);
+            return n;
+        };
+        const size_t nearMB = cardBytes(readBoatPack(d.pack, true)) >> 20, lightMB = cardBytes(light) >> 20;
+        std::printf("    %-16s on the card: full model %zu MB, distance versions %zu MB\n", d.name.c_str(), nearMB, lightMB);
+        g_boatCardMB[size_t(m)] = {nearMB, lightMB};
     }
 }
 
@@ -975,6 +990,53 @@ void gameChecks()
             sim.takeMessages();
         }
     };
+    {
+        // What Navel Pier's boats hold on the graphics card, walking its length on both sides: every handed-over
+        // model's distance versions, and the full models of the ones within kPreload (from the pack check).
+        size_t worst = 0, all = 0;
+        glm::vec3 worstAt(0.0f);
+        float lo = 1e9f, hi = -1e9f, zs = 0.0f;
+        int n = 0;
+        for (const auto& b : sim.boats().boats()) {
+            lo = std::min(lo, b->current.position.x), hi = std::max(hi, b->current.position.x);
+            zs += b->current.position.z, ++n;
+        }
+        for (float x = lo; n > 0 && x <= hi; x += 5.0f) {
+            const glm::vec3 me(x, 0.0f, zs / float(n));
+            // (The nearest kMaxFull models within kPreload have their full model in, as BoatPackView does.)
+            std::map<size_t, float> nearest;
+            size_t mb = 0;
+            for (const auto& b : sim.boats().boats()) {
+                if (g_boatCardMB.find(size_t(b->model)) == g_boatCardMB.end())
+                    continue;
+                const float dist = glm::length(b->current.position - me);
+                if (dist < sandbox::water::BoatPackView::kPreload && (!nearest.count(size_t(b->model)) || dist < nearest[size_t(b->model)]))
+                    nearest[size_t(b->model)] = dist;
+            }
+            std::vector<std::pair<float, size_t>> order;
+            for (const auto& [m, dist] : nearest)
+                order.emplace_back(dist, m);
+            std::sort(order.begin(), order.end());
+            std::map<size_t, bool> nearModels;
+            for (size_t i = 0; i < order.size() && int(i) < sandbox::water::BoatPackView::kMaxFull; ++i)
+                nearModels[order[i].second] = true;
+            std::map<size_t, bool> seen;
+            for (const auto& b : sim.boats().boats())
+                if (const auto it = g_boatCardMB.find(size_t(b->model)); it != g_boatCardMB.end() && !seen[size_t(b->model)]) {
+                    seen[size_t(b->model)] = true;
+                    mb += it->second.second + (nearModels[size_t(b->model)] ? it->second.first : 0);
+                }
+            if (mb > worst)
+                worst = mb, worstAt = me;
+            all = 0;
+            for (const auto& [m, cost] : g_boatCardMB)
+                all += cost.first + cost.second;
+        }
+        if (!g_boatCardMB.empty()) {
+            std::printf("    Navel Pier's boats on the card: at most %zu MB (x %.0f), %zu MB if every full model were in\n", worst, worstAt.x, all);
+            check(worst < 350, "Navel Pier's boats fit beside the city on an 8 GB card (MB at the worst spot)", double(worst));
+        }
+    }
     Boat* moored = sim.boatOffPier(int(BoatModel::BigShoulders25));
     check(moored != nullptr, "a boat at Navel Pier", moored ? 1 : 0);
     if (!moored)
