@@ -260,6 +260,20 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
         "stats", 1, 1, [](std::ostream& f) { stats().save(f); },
         [](const std::string& l, int) { return stats().loadLine(l); }, [] { stats().clear(); }, order::People + 70);
 
+    // Teo's boats: where he left each one (tied up, at anchor), after the player so he can be put
+    // back at the helm if he saved there (Simulation::saveBoats).
+    {
+        SectionHooks h;
+        h.key = "boats";
+        h.order = order::Player + 10;
+        h.write = [&sim](std::ostream& f) { sim.saveBoats(f); };
+        h.read = [&sim](const std::string& l, int) { return sim.loadBoatLine(l); };
+        h.reset = [&sim] { sim.clearOwnedBoats(); };
+        h.finish = [&sim] { sim.finishBoatLoad(); };
+        h.readsLegacy = false;
+        reg.add(std::move(h));
+    }
+
     // --- the player ----------------------------------------------------------
     {
         auto pending = std::make_shared<PendingPlayer>();

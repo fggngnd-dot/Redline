@@ -1,0 +1,316 @@
+#include "water/BoatPackView.h"
+
+#include "water/Boats.h"
+
+#include <redline/Mesh.h>
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <functional>
+
+namespace sandbox::water {
+
+namespace {
+
+using Pack = std::vector<std::pair<std::string, redline::MeshData>>;
+
+constexpr double kForget = 60.0;        // s a model stays in memory after it was last drawn
+constexpr double kUploadBudget = 0.003; // s of mesh uploads a frame
+constexpr float kDeg = 3.14159265f / 180.0f;
+constexpr float kTwoPi = 6.2831853f;
+
+struct Xf {
+    glm::quat q{1, 0, 0, 0};
+    glm::vec3 t{0.0f};
+    Xf operator*(const Xf& b) const { return {q * b.q, q * b.t + t}; }
+};
+Xf about(const glm::vec3& pivot, const glm::vec3& axis, float radians)
+{
+    const glm::quat q = glm::angleAxis(radians, glm::normalize(axis));
+    return {q, pivot - q * pivot};
+}
+
+bool startsWith(const std::string& n, const char* w) { return n.rfind(w, 0) == 0; }
+
+// What the pieces show for one boat (or none: at rest).
+struct PoseState {
+    float steer = 0.0f;    // the drive's angle (rad, + = turning right)
+    float maxSteer = 0.5f; // its full lock
+    float throttle = 0.0f; // -1..1
+    float speed = 0.0f;    // m/s over the water
+    float topSpeed = 20.0f;
+    float revs = 0.0f;     // 0..1 of the engine's top
+    float prop = 0.0f;     // the propellers' angle (rad)
+    bool tilted = false;   // outboard up out of the water (beached, or tied up with nobody at the helm)
+};
+
+// How far each piece is turned (radians) or slid (0..1 of its travel).
+float pieceValue(const BoatPiece& p, const PoseState& s)
+{
+    const std::string& n = p.name;
+    auto clampDeg = [&](float deg) { return std::clamp(deg, std::min(p.lo, p.hi), std::max(p.lo, p.hi)) * kDeg; };
+    if (p.kind == BoatPiece::Kind::Spin)
+        return startsWith(n, "propeller") ? s.prop : 0.0f;
+    if (p.kind != BoatPiece::Kind::Turn)
+        return 0.0f;
+    if (n == "outboard_C" || startsWith(n, "drive_steer_"))
+        return clampDeg(s.steer / kDeg);
+    if (n == "outboard_tilt_C")
+        return s.tilted ? clampDeg(p.hi) : 0.0f;
+    if (n == "steering_wheel") // a turn and a half each way, lock to lock
+        return clampDeg(-s.steer / std::max(s.maxSteer, 0.05f) * 360.0f);
+    if (n == "throttle" || startsWith(n, "throttle_L") || startsWith(n, "throttle_R"))
+        return clampDeg(s.throttle >= 0.0f ? s.throttle * p.hi : -s.throttle * p.lo);
+    if (n == "throttle_grip")
+        return clampDeg(std::abs(s.throttle) * p.hi);
+    if (n == "gear_lever" || startsWith(n, "gear_L") || startsWith(n, "gear_R"))
+        return s.throttle > 0.02f ? clampDeg(p.hi) : s.throttle < -0.02f ? clampDeg(p.lo) : 0.0f;
+    if (n == "speed_needle")
+        return clampDeg(p.lo + (p.hi - p.lo) * std::clamp(s.speed / std::max(s.topSpeed * 1.25f, 1.0f), 0.0f, 1.0f));
+    if (n == "rev_needle" || n == "boost_needle" || n == "air_needle")
+        return clampDeg(p.lo + (p.hi - p.lo) * std::clamp(s.revs, 0.0f, 1.0f));
+    return 0.0f; // lids, hatches, doors, seats, tabs: shut and at rest
+}
+
+} // namespace
+
+struct BoatPackView::Slot {
+    std::string slug;
+    std::future<Pack> light, near;
+    bool lightReady = false, nearReady = false;
+    Pack pending;
+    size_t pendingAt = 0;
+    bool pendingNear = false;
+    std::map<std::string, std::unique_ptr<redline::Mesh>> meshes;
+    // Per piece (BoatPackInfo::pieces order), its meshes by level: [piece][lod][glass]; and the body's.
+    std::vector<std::array<std::array<const redline::Mesh*, 2>, 4>> byPiece;
+    const redline::Mesh* body[4][2]{};
+    double lastUsed = 0.0, nearUsed = 0.0;
+
+    const redline::Mesh* mesh(const std::string& name) const
+    {
+        auto it = meshes.find(name);
+        return it == meshes.end() ? nullptr : it->second.get();
+    }
+    bool upload(double budget)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        while (pendingAt < pending.size()) {
+            auto& e = pending[pendingAt++];
+            if (!e.second.indices.empty())
+                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+            e.second = {};
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
+                break;
+        }
+        if (pendingAt < pending.size())
+            return false;
+        pending.clear();
+        pendingAt = 0;
+        return true;
+    }
+    void index(const BoatPackInfo& info)
+    {
+        byPiece.assign(info.pieces.size(), {});
+        for (size_t i = 0; i < info.pieces.size(); ++i)
+            for (int lod = 0; lod < 4; ++lod)
+                for (int g = 0; g < 2; ++g)
+                    byPiece[i][size_t(lod)][size_t(g)] = mesh(info.pieces[i].name + (g ? "_glass@" : "@") + std::to_string(lod));
+        for (int lod = 0; lod < 4; ++lod)
+            for (int g = 0; g < 2; ++g)
+                body[lod][g] = mesh(std::string(g ? "body_glass@" : "body@") + std::to_string(lod));
+    }
+};
+
+BoatPackView::BoatPackView() = default;
+BoatPackView::~BoatPackView() { finishLoads(); }
+
+BoatPackView::Slot* BoatPackView::slot(const std::string& slug, bool wantNear)
+{
+    if (!boatPackInfo(slug))
+        return nullptr;
+    std::unique_ptr<Slot>& s = m_slots[slug];
+    if (!s) {
+        s = std::make_unique<Slot>();
+        s->slug = slug;
+    }
+    s->lastUsed = m_clock;
+    if (!s->lightReady && !s->light.valid())
+        s->light = std::async(std::launch::async, [slug] { return readBoatPack(slug, false); });
+    if (wantNear) {
+        s->nearUsed = m_clock;
+        if (!s->nearReady && !s->near.valid())
+            s->near = std::async(std::launch::async, [slug] { return readBoatPack(slug, true); });
+    }
+    return s.get();
+}
+
+void BoatPackView::update(float seconds) { update(seconds, kUploadBudget); }
+
+void BoatPackView::update(float seconds, double budget)
+{
+    m_clock += double(seconds);
+    for (auto it = m_slots.begin(); it != m_slots.end();) {
+        Slot& s = *it->second;
+        using namespace std::chrono_literals;
+        bool changed = false;
+        if (s.pending.empty()) {
+            if (s.light.valid() && s.light.wait_for(0s) == std::future_status::ready) {
+                s.pending = s.light.get();
+                s.pendingNear = false;
+            } else if (s.lightReady && s.near.valid() && s.near.wait_for(0s) == std::future_status::ready) {
+                s.pending = s.near.get();
+                s.pendingNear = true;
+            }
+        }
+        if (!s.pending.empty() || s.pendingAt > 0) {
+            const bool near = s.pendingNear;
+            if (s.upload(budget)) {
+                (near ? s.nearReady : s.lightReady) = true;
+                changed = true;
+            }
+        }
+        if (s.nearReady && m_clock - s.nearUsed > kForget) {
+            for (auto m = s.meshes.begin(); m != s.meshes.end();)
+                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            s.nearReady = false;
+            changed = true;
+        }
+        if (changed)
+            if (const BoatPackInfo* info = boatPackInfo(s.slug))
+                s.index(*info);
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
+            it = m_slots.erase(it);
+        else
+            ++it;
+    }
+}
+
+void BoatPackView::prefetch(const std::string& slug)
+{
+    if (slot(slug, true))
+        finishLoads();
+}
+
+bool BoatPackView::fullModelReady(const std::string& slug) const
+{
+    auto it = m_slots.find(slug);
+    return it != m_slots.end() && it->second->nearReady;
+}
+
+void BoatPackView::finishLoads()
+{
+    for (int pass = 0; pass < 4; ++pass) {
+        for (auto& e : m_slots) {
+            if (e.second->light.valid())
+                e.second->light.wait();
+            if (e.second->near.valid())
+                e.second->near.wait();
+        }
+        update(0.0f, 1.0e9);
+    }
+}
+
+int BoatPackView::resident() const
+{
+    int n = 0;
+    for (const auto& e : m_slots)
+        n += e.second->lightReady ? 1 : 0;
+    return n;
+}
+
+void BoatPackView::put(std::vector<redline::MeshInstance>& out, Slot& s, const BoatPackInfo& info, const BoatDesign& d,
+                       const Boat* b, const glm::vec3& pos, const glm::quat& rot, float dist, bool aboard, float propAngle)
+{
+    const int lod = (aboard || dist < kNear) && s.nearReady ? 0 : dist < kLod1 ? 1 : dist < kLod2 ? 2 : 3;
+    PoseState st;
+    st.prop = propAngle;
+    st.maxSteer = d.maxSteer;
+    st.topSpeed = d.topSpeed;
+    if (b) {
+        st.steer = b->steer;
+        st.throttle = b->throttle;
+        st.speed = glm::length(b->velocity);
+        st.revs = d.maxRpm > 0.0f ? b->rpm / d.maxRpm : 0.0f;
+        st.tilted = b->aground && !b->driven;
+    }
+    const size_t n = info.pieces.size();
+    std::vector<Xf> xf(n);
+    std::vector<char> done(n, 0);
+    std::function<const Xf&(size_t)> solve = [&](size_t i) -> const Xf& {
+        if (done[i])
+            return xf[i];
+        done[i] = 1;
+        const BoatPiece& p = info.pieces[i];
+        const float v = pieceValue(p, st);
+        const Xf local = p.kind == BoatPiece::Kind::Slide ? Xf{{1, 0, 0, 0}, p.slide * v} : about(p.pivot, p.axis, v);
+        xf[i] = p.parentIndex >= 0 ? solve(size_t(p.parentIndex)) * local : local;
+        return xf[i];
+    };
+    // The pack frame in the hull frame (BoatPacks.h): the model's keel on the hull's, centred along its length.
+    const Xf toHull{{1, 0, 0, 0}, info.packToHull()};
+    auto place = [&](const redline::Mesh* m, const Xf& x, bool glass, const redline::Mesh* shadow) {
+        if (!m)
+            return;
+        const Xf w = toHull * x;
+        redline::MeshInstance inst;
+        inst.mesh = m;
+        inst.rotation = glm::mat3_cast(rot * w.q);
+        inst.position = pos + rot * w.t;
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f, 0.0f);
+        if (lod <= 1 && !glass && shadow) {
+            inst.shadowMesh = shadow;
+            inst.shadowMeshEverywhere = true;
+        }
+        out.push_back(inst);
+    };
+    place(s.body[lod][0], {}, false, s.body[2][0]);
+    place(s.body[lod][1], {}, true, nullptr);
+    for (size_t i = 0; i < n; ++i) {
+        const Xf& x = solve(i);
+        place(s.byPiece[i][size_t(lod)][0], x, false, s.byPiece[i][2][0]);
+        place(s.byPiece[i][size_t(lod)][1], x, true, nullptr);
+    }
+}
+
+bool BoatPackView::draw(std::vector<redline::MeshInstance>& out, const Boat& b, const BoatDesign& d, const glm::vec3& pos,
+                        const glm::quat& rot, float dist, bool aboard, float time)
+{
+    if (d.pack.empty())
+        return false;
+    Slot* s = slot(d.pack, aboard || dist < kPreload);
+    if (!s || !s->lightReady)
+        return false;
+    const BoatPackInfo* info = boatPackInfo(d.pack);
+    if (!info)
+        return false;
+    // The propellers turn with the engine: the revs through the lower unit's gears (~2:1), ahead or astern.
+    auto& prop = m_props[b.id];
+    const float dt = std::clamp(time - prop.second, 0.0f, 0.1f);
+    prop.second = time;
+    const float shaft = b.rpm / 60.0f * kTwoPi * 0.5f * (b.throttle < -0.02f ? -1.0f : 1.0f);
+    prop.first = std::fmod(prop.first + shaft * dt, kTwoPi);
+    put(out, *s, *info, d, &b, pos, rot, dist, aboard, prop.first);
+    return true;
+}
+
+bool BoatPackView::drawStill(std::vector<redline::MeshInstance>& out, const BoatDesign& d, const glm::vec3& pos, const glm::quat& rot,
+                             float dist)
+{
+    if (d.pack.empty())
+        return false;
+    Slot* s = slot(d.pack, dist < kPreload);
+    if (!s || !s->lightReady)
+        return false;
+    const BoatPackInfo* info = boatPackInfo(d.pack);
+    if (!info)
+        return false;
+    put(out, *s, *info, d, nullptr, pos, rot, dist, false, 0.0f);
+    return true;
+}
+
+} // namespace sandbox::water
