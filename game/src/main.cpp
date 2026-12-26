@@ -4663,13 +4663,13 @@ int run(int argc, char** argv, bool timeTravel)
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, in a first class seat while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? "seat_first" : "seat_lounge");
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -5977,7 +5977,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_first") ? "seat_first" : "seat_lounge");
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -8196,7 +8196,7 @@ int run(int argc, char** argv, bool timeTravel)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? "seat_first" : "seat_lounge");
                         } else {
                             sim.putPlayerInCockpit(*a);
                         }
@@ -12243,7 +12243,10 @@ int run(int argc, char** argv, bool timeTravel)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
-                if (vehicleShowroom.contains(viewPos)) { // indoors: no rain or snow falling in the vehicle showroom
+                // Indoors: no rain or snow falling in the vehicle showroom, or in an aircraft's cabin round the camera
+                // (the box of drops goes with the camera, through the hull).
+                const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+                if (vehicleShowroom.contains(viewPos) || (aboardNow && sim.aircraft().insideCabin(*aboardNow, viewPos, 0.3f))) {
                     frameEnv.rain = 0.0f;
                     frameEnv.snow = glm::vec4(0.0f);
                 }
