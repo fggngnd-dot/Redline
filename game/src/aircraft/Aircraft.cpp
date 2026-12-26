@@ -5,7 +5,10 @@
 #include <redline/Log.h>
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
@@ -916,6 +919,19 @@ bool AircraftSystem::ensureCabin(Aircraft& a)
     cabinShape(a.model).wait();
     prepareCabins(a.position);
     return !a.cabin.IsInvalid();
+}
+
+float AircraftSystem::cabinRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const
+{
+    if (a.cabin.IsInvalid())
+        return 1.0f;
+    const JPH::TransformedShape ts = m_physics.bodies().GetTransformedShape(a.cabin);
+    const JPH::RRayCast ray{jv(from), jv(to - from)};
+    JPH::RayCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> hit;
+    ts.CastRay(ray, settings, hit);
+    return hit.HadHit() ? std::clamp(hit.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }
 
 void AircraftSystem::prepareCabins(const glm::vec3& p)

@@ -5631,6 +5631,7 @@ int run(int argc, char** argv, bool timeTravel)
             a = sim.parkAircraft(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw);
         }
         if (a) {
+            aircraftView.prefetch(a->model); // (placed at the start: its whole model, cabin and all, from the first frame)
             if (opt.flightThrottle >= 0.0f) {
                 a->state.throttleLever = std::clamp(opt.flightThrottle, 0.0f, 1.0f);
                 a->state.n1.fill(a->state.throttleLever);
@@ -8722,6 +8723,12 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sim.takeCabinCarry(move, turn))
                     follow.carry(move, turn);
                 follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
+                // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
+                if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+                    ca && sim.aircraft().walkable(*ca))
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else
+                    follow.walls = nullptr;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -9576,7 +9583,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (dist > 9000.0f)
                 continue;
             const bool inside = sim.aircraft().insideCabin(a, viewPos, 0.6f);
-            aircraftView.draw(instances, sim.aircraft(), a, dist, inside, float(sim.time()));
+            // Aboard (walking its cabin, in a seat or at the controls): the whole model, whatever the camera does.
+            const bool aboard = sim.cabinAircraft() == &a || sim.seatAircraft() == &a || sim.playerAircraft() == &a;
+            aircraftView.draw(instances, sim.aircraft(), a, dist, inside, float(sim.time()), aboard);
             if (dist > 160.0f)
                 continue;
             std::vector<sandbox::aircraft::AircraftView::Lamp> lamps;
