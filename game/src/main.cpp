@@ -188,6 +188,7 @@
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
 #include "buildings/Collection.h"
+#include "buildings/MarinaGarage.h"
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
@@ -681,6 +682,7 @@ struct Options {
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
     std::string interiorUpkeep; // --interior-upkeep derelict|rundown|worn|kept|smart|luxury|burnt|empty: that building's condition, overridden
     int leanAt = -1;         // --lean-at N: Handcuff 94's Lean tips out at frame N (screenshots)
+    bool marinaGarage = false; // --marina-garage: buses, a semi and its trailer, a fire engine parked in Marina Towers' big-vehicle garage (screenshots)
     int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
@@ -1140,6 +1142,8 @@ Options parseOptions(int argc, char** argv)
                 o.interior = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc)
                 o.leanAt = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--marina-garage"))
+                o.marinaGarage = true;
             else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc)
                 o.liftCall = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc)
@@ -3307,6 +3311,8 @@ int run(int argc, char** argv, bool timeTravel)
     std::vector<std::unique_ptr<sandbox::buildings::TowerView>> towerViews;
     // The Collection: one-off cars in Marina Towers' east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
+    // Marina Towers' big-vehicle garage: buses, semis, RVs left in its bays are kept (buildings/MarinaGarage.h).
+    std::unique_ptr<sandbox::buildings::MarinaGarageKeeper> bigGarage;
     sandbox::buildings::CollectionView collectionView;
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
@@ -3472,7 +3478,10 @@ int run(int argc, char** argv, bool timeTravel)
         // The body is saved in the same file as the places.
         if (!travelling)
             loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](std::ostream& f) {
+        bigGarage = std::make_unique<sandbox::buildings::MarinaGarageKeeper>(*world.world); // (before the save loads)
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](std::ostream& f) {
+            if (bigGarage)
+                bigGarage->save(f);          // big vehicles kept in Marina Towers' garage
             if (mapUi)
                 mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
@@ -3501,7 +3510,9 @@ int run(int argc, char** argv, bool timeTravel)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
             sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
-        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](const std::string& line) {
+            if (bigGarage && bigGarage->loadLine(line))
+                return;
             if (mapUi && mapUi->fog().loadLine(line))
                 return;
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
@@ -8709,6 +8720,32 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
+                if (bigGarage && opt.marinaGarage && frame == 3) {
+                    // A full garage for the pictures: by slug, in the bays the garage numbers (its school bus bay too).
+                    auto bySlug = [](const char* slug) {
+                        const auto& cat = sandbox::carCatalogue();
+                        for (size_t i = 0; i < cat.size(); ++i)
+                            if (cat[i].slug == slug)
+                                return int(i);
+                        return -1;
+                    };
+                    const auto& bays = sandbox::buildings::marinaGarageBays(*world.world);
+                    auto numbered = [&](int n) {
+                        for (size_t i = 0; i < bays.size(); ++i)
+                            if (bays[i].number == n)
+                                return int(i);
+                        return -1;
+                    };
+                    bigGarage->park(sim, sandbox::buildings::marinaGarageReserved(*world.world, "school-bus"),
+                                    sandbox::carModelWithLivery(sandbox::Livery::SchoolBus), 0u, -6.0f);
+                    bigGarage->park(sim, numbered(4), sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), 7u, 7.5f, semiTrailerModel(0));
+                    bigGarage->park(sim, numbered(5), bySlug("prairie-coach-metroline-40"), 3u, -6.0f);
+                    bigGarage->park(sim, numbered(8), bySlug("halberd-skyline-107"), 0u, -5.0f);
+                    bigGarage->park(sim, numbered(10), bySlug("mani-tex-mex-40124-boom-truck"), 0u, -6.0f);
+                    bigGarage->park(sim, numbered(13), bySlug("garland-g-650-mover-26"), 2u, 0.0f);
+                }
+                if (bigGarage && bigGarage->update(sim, said))
+                    places->persist(); // kept a big vehicle (or one was driven out): autosave
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }

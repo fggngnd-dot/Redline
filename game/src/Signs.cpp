@@ -249,6 +249,16 @@ const Brand kBrands[] = {
     {"Pruitt Wagon Works", SignKind::Street, 0x5A1A14, 0xEDE3C8, Face::Serif, 0, 1, 1885},
     {"TELEGRAPH & EXPRESS", SignKind::Street, 0xEDE3C8, 0x111111, Face::Wide, 0, 1, 1885},
     {"REAL ESTATE & LOANS", SignKind::Street, 0x16324F, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    // Marina Towers' big-vehicle garage (buildings/MarinaGarage.cpp).
+    {"BIG VEHICLE GARAGE", SignKind::Landmark, 0x1B2733, 0xF2F0E6, Face::Wide},
+    {"CLEARANCE 4.9 M", SignKind::Landmark, 0xF2C230, 0x141414, Face::Wide},
+    {"BUSES TRUCKS RVS", SignKind::Landmark, 0x1B2733, 0xF2C230, Face::Wide},
+    {"SCHOOL BUS", SignKind::Landmark, 0xF2B705, 0x141414, Face::Wide},
+    {"WASH BAY", SignKind::Landmark, 0x1E4F7A, 0xF2F0E6, Face::Wide},
+    {"TO THE TOWERS", SignKind::Landmark, 0x1F4A33, 0xF2F0E6, Face::Wide},
+    {"WORKSHOP", SignKind::Landmark, 0x2A2A2A, 0xF2C230, Face::Wide},
+    {"STAIRS", SignKind::Landmark, 0x1F4A33, 0xF2F0E6, Face::Wide},
+    {"EXIT", SignKind::Landmark, 0x0E6B2E, 0xF2F0E6, Face::Wide},
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 

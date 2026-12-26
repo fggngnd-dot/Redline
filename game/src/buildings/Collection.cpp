@@ -11,6 +11,7 @@
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
 #include "buildings/MarinaPity.h"
+#include "buildings/MarinaGarage.h"
 #include "story/StoryState.h"
 
 #include <algorithm>
@@ -339,7 +340,18 @@ int collectionModel(const OneOff& car)
     return own >= 0 ? own : catalogueIndex(car.slug);
 }
 
-glm::vec3 collectionBay(const World& world, const OneOff& car, float* yaw) { return cobBay(world, 1, car.turn, car.bay, yaw); }
+glm::vec3 collectionBay(const World& world, const OneOff& car, float* yaw)
+{
+    // Too long for a petal bay: its own bay down in the big-vehicle garage (MarinaGarage.h).
+    const int g = marinaPlacement(world) ? marinaGarageReserved(world, car.id) : -1;
+    if (g >= 0) {
+        const GarageBay& b = marinaGarageBays(world)[size_t(g)];
+        if (yaw)
+            *yaw = b.yaw;
+        return b.at;
+    }
+    return cobBay(world, 1, car.turn, car.bay, yaw);
+}
 
 glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* facing)
 {

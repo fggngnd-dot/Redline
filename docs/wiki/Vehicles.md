@@ -29,6 +29,17 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Some wait under a dust cover that comes off when you walk up. No two share a street, a yard or a building;
   parked cars and street furniture keep clear of their kerbs and ways out. Drive one into Marina Towers and
   it's yours for good (story flag `collection.<id>`), parked in its own bay. None of them is ever in traffic.
+- **Marina Towers' big-vehicle garage** (`game/src/buildings/MarinaGarage.*`): one level dug under the plaza
+  between the two cobs, 5.5 m clear (4.9 m under its beams), for what the spirals can't take: buses, semis with
+  their trailers, RVs, fire engines, the city's trucks. The way in is a two-way ramp off the east street (6.2 m
+  down over 67 m, at most 14%, eased at both ends so long overhangs don't scrape). Inside: 12 pull-through bays
+  5 x 26 m (a semi with a 53 ft trailer drives in from the north aisle and out onto the south one; the traffic
+  goes one way round: west along the north aisle, east along the south one), 5 long bays along the south wall,
+  a drive-through wash bay, a workshop corner, stairs up to the plaza, and both cobs' lifts stop there. Anything
+  left standing in a bay is kept (save lines `biggarage ...`, a semi with its trailer) and back when you return.
+  The Collection's cars too long for a petal bay (over 6.2 m or 2.45 m wide) have their plaqued bays down
+  here, and the school bus has its own yellow bay. Drive a big vehicle into the towers' drive-in and you're
+  told to take the ramp. Dev flag `--marina-garage` fills a few bays for pictures.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
