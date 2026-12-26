@@ -85,8 +85,80 @@ DoorCutSource doorCutSource(int model, const CarModelData& md)
         s.partParent.push_back(p.parent);
         s.partDriver.push_back(p.driver);
         s.partWhich.push_back(p.which);
+        const int panel = p.driver == PieceDriver::Door && p.which >= 0 && p.which < 4 ? 2 + p.which
+                          : p.driver == PieceDriver::Hood                              ? 0
+                          : p.driver == PieceDriver::Trunk                             ? 1
+                                                                                       : -1;
+        if (panel >= 0 && s.hinge[size_t(panel)].piece.empty()) {
+            s.hinge[size_t(panel)].piece = p.name;
+            s.hinge[size_t(panel)].pivot = p.pivot;
+            s.hinge[size_t(panel)].axis = p.axis;
+            s.hinge[size_t(panel)].degrees = p.degrees;
+        }
+    }
+    if (md.parts.empty() && md.oneOff) {
+        // A Collection one-off: its panels by name, each only if it has a hinge (as OneOffDetail::upload: hinges
+        // are measured on the left, the right side is their mirror image; a two-door car's are "door_left/right").
+        s.collection = true;
+        struct Named { const char* name; const char* hinge; PieceDriver driver; int which; };
+        static const Named kNamed[] = {
+            {"door_front_left", "door_front", PieceDriver::Door, 0}, {"door_front_right", "door_front", PieceDriver::Door, 1},
+            {"door_rear_left", "door_rear", PieceDriver::Door, 2},   {"door_rear_right", "door_rear", PieceDriver::Door, 3},
+            {"door_left", "door", PieceDriver::Door, 0},             {"door_right", "door", PieceDriver::Door, 1},
+            {"hood", "hood", PieceDriver::Hood, -1},                 {"trunk", "trunk", PieceDriver::Trunk, -1},
+        };
+        for (const Named& n : kNamed)
+            for (const PieceHinge& h : md.hinges) {
+                if (h.piece != n.hinge)
+                    continue;
+                const bool right = n.driver == PieceDriver::Door && (n.which & 1) != 0;
+                const int panel = n.driver == PieceDriver::Door ? 2 + n.which : n.driver == PieceDriver::Hood ? 0 : 1;
+                s.partNames.push_back(n.name);
+                s.partParent.push_back(-1);
+                s.partDriver.push_back(n.driver);
+                s.partWhich.push_back(n.which);
+                PieceHinge& out = s.hinge[size_t(panel)];
+                if (out.piece.empty()) {
+                    out = h;
+                    out.piece = n.name;
+                    if (right) {
+                        out.pivot = glm::vec3(-h.pivot.x, h.pivot.y, h.pivot.z);
+                        out.axis = glm::vec3(h.axis.x, -h.axis.y, -h.axis.z);
+                        out.slide = glm::vec3(-h.slide.x, h.slide.y, h.slide.z);
+                    }
+                    out.axis = glm::normalize(out.axis);
+                }
+                break;
+            }
     }
     return s;
+}
+
+bool doorCutWanted(const CarModelData& md)
+{
+    return !md.nearPack.empty() && !md.body.indices.empty() && (!md.parts.empty() || (md.oneOff && !md.hinges.empty()));
+}
+
+int doorPanelOf(const DoorCutSource& src, const std::string& piece)
+{
+    const std::string part = startsWith(piece, "glass_") ? piece.substr(6) : piece;
+    for (size_t i = 0; i < src.partNames.size(); ++i) {
+        if (src.partNames[i] != part)
+            continue;
+        int p = int(i);
+        for (int guard = 0; p >= 0 && size_t(p) < src.partNames.size() && guard < 8; ++guard) {
+            const PieceDriver d = src.partDriver[size_t(p)];
+            if (d == PieceDriver::Door && src.partWhich[size_t(p)] >= 0 && src.partWhich[size_t(p)] < 4)
+                return 2 + src.partWhich[size_t(p)];
+            if (d == PieceDriver::Hood)
+                return 0;
+            if (d == PieceDriver::Trunk)
+                return 1;
+            p = src.partParent[size_t(p)];
+        }
+        return -1;
+    }
+    return -1;
 }
 
 void makeDoorCut(const DoorCutSource& src, const std::vector<std::pair<std::string, redline::MeshData>>& full)
@@ -109,6 +181,8 @@ void makeDoorCut(const DoorCutSource& src, const std::vector<std::pair<std::stri
     };
     auto cut = std::make_shared<DoorCut>();
     cut->packVersion = src.packVersion;
+    cut->collection = src.collection;
+    cut->hinge = src.hinge;
     for (size_t i = 0; i < src.partNames.size(); ++i) {
         const PieceDriver d = src.partDriver[i];
         const int panel = d == PieceDriver::Door && src.partWhich[i] >= 0 && src.partWhich[i] < 4 ? 2 + src.partWhich[i]
@@ -189,7 +263,7 @@ std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std:
 
 void requestDoorCut(int model, const CarModelData& md)
 {
-    if (md.parts.empty() || md.nearPack.empty() || md.body.indices.empty())
+    if (!doorCutWanted(md))
         return;
     {
         std::lock_guard<std::mutex> guard(g_lock);

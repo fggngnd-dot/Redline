@@ -356,7 +356,7 @@ void DamageView::build(int model, int variant, bool parallel)
 std::shared_ptr<const DoorCut> DamageView::doorsFor(int model, int variant) const
 {
     const CarModelData& md = m_models[size_t(model)];
-    std::shared_ptr<const DoorCut> cut = md.parts.empty() ? nullptr : doorCut(model);
+    std::shared_ptr<const DoorCut> cut = doorCutWanted(md) ? doorCut(model) : nullptr;
     if (cut && (cut->packVersion != md.packVersion || cut->panel[size_t(variant)].size() * 3 != variantOf(md, variant).indices.size()))
         cut.reset(); // (matched against another light copy: the generic panels until it is matched again)
     return cut;
@@ -723,7 +723,7 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     const std::shared_ptr<const DoorCut> doors = m_split[size_t(car.model)].doorGen[body] ? doorsFor(car.model, body) : nullptr;
     std::vector<glm::mat3> partTurn;
     std::vector<glm::vec3> partShift;
-    if (doors) {
+    if (doors && !doors->collection) {
         OneOffPose pose;
         pose.doors = car.door;
         pose.hood = car.controls.hood();
@@ -736,7 +736,18 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
         glm::vec3 pp(0.0f);
         const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
         const int own = doors && size_t(def.kind) < 6 ? doors->part[size_t(def.kind)] : -1;
-        if (own >= 0 && size_t(own) < partTurn.size()) {
+        if (own >= 0 && doors->collection) {
+            // A Collection one-off's panel, on its hinge as OneOffDetail::draw swings it up close.
+            const PieceHinge& h = doors->hinge[size_t(def.kind)];
+            const float open = std::clamp(k >= 0 && k < 4 ? car.door[size_t(k)] : def.kind == PartKind::Hood ? car.controls.hood() : car.controls.trunk(), 0.0f, 1.0f);
+            const float angle = glm::radians(h.degrees) * open;
+            if (std::abs(angle) > 1e-4f) {
+                pr = glm::mat3_cast(glm::angleAxis(angle, h.axis));
+                pp = h.pivot - pr * h.pivot;
+            }
+            if (k >= 0 && k < 4 && glm::dot(h.slide, h.slide) > 0.0f) // (sliding: out off its seal, then back)
+                pp = h.slide * glm::vec3(std::min(1.0f, open * 3.0f), 1.0f, std::max(0.0f, (open - 0.2f) / 0.8f));
+        } else if (own >= 0 && size_t(own) < partTurn.size()) {
             pr = partTurn[size_t(own)];
             pp = partShift[size_t(own)];
         } else if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {

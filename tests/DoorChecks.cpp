@@ -34,16 +34,21 @@ int main(int argc, char** argv)
         if (d.slug == "reserved" || d.hidden || (!only.empty() && d.slug != only))
             continue;
         CarModelData md = buildCarModel(d);
-        if (md.parts.empty() || md.nearPack.empty() || md.body.indices.empty())
-            continue; // (not a handed-over car, or its packs aren't here)
+        if (!doorCutWanted(md)) {
+            // (not a handed-over car, or its packs aren't here): listed, so nothing that opens is missed unseen
+            std::printf("  not checked: %s (%s, %s)\n", d.slug.c_str(), vehicleClassName(d.vehicleClass),
+                md.parts.empty() && !md.oneOff ? "no pack parts" : md.parts.empty() ? "no hinges" : md.nearPack.empty() ? "no full pack" : "no light body");
+            continue;
+        }
         const auto full = readOneOffPack(md.nearPack);
         if (full.empty())
             continue;
         ++models;
-        makeDoorCut(doorCutSource(int(i), md), full);
+        const DoorCutSource src = doorCutSource(int(i), md);
+        makeDoorCut(src, full);
         const auto cut = doorCut(int(i));
-        const bool hasPanel = std::any_of(md.parts.begin(), md.parts.end(), [](const PiecePart& q) {
-            return q.driver == PieceDriver::Door || q.driver == PieceDriver::Hood || q.driver == PieceDriver::Trunk;
+        const bool hasPanel = std::any_of(src.partDriver.begin(), src.partDriver.end(), [](PieceDriver q) {
+            return q == PieceDriver::Door || q == PieceDriver::Hood || q == PieceDriver::Trunk;
         });
         if (!cut) {
             if (hasPanel) {
@@ -52,30 +57,12 @@ int main(int argc, char** argv)
             }
             continue; // (a trailer or a quad: nothing that opens)
         }
-        // Each panel's own pieces in the full pack: what it carries by design (its window, glass, hinges).
-        auto panelOfPart = [&](int p) {
-            for (int guard = 0; p >= 0 && size_t(p) < md.parts.size() && guard < 8; ++guard) {
-                const PiecePart& q = md.parts[size_t(p)];
-                if (q.driver == PieceDriver::Door && q.which >= 0 && q.which < 4)
-                    return 2 + q.which;
-                if (q.driver == PieceDriver::Hood)
-                    return 0;
-                if (q.driver == PieceDriver::Trunk)
-                    return 1;
-                p = q.parent;
-            }
-            return -1;
-        };
         glm::vec3 lo[6], hi[6];
         std::vector<glm::vec3> corners[6];
         for (int k = 0; k < 6; ++k)
             lo[k] = glm::vec3(1e9f), hi[k] = glm::vec3(-1e9f);
         for (const auto& [name, m] : full) {
-            const std::string part = name.rfind("glass_", 0) == 0 ? name.substr(6) : name;
-            int panel = -1;
-            for (size_t p = 0; p < md.parts.size(); ++p)
-                if (md.parts[p].name == part)
-                    panel = panelOfPart(int(p));
+            const int panel = doorPanelOf(src, name);
             if (panel < 0)
                 continue;
             for (size_t v = 0; v < m.vertices.size(); ++v) {
@@ -112,7 +99,7 @@ int main(int argc, char** argv)
                     }
                 }
             }
-            const PiecePart& h = md.parts[size_t(part)];
+            const PieceHinge& h = cut->hinge[size_t(k)];
             float pivotGap = 1e9f;
             for (const glm::vec3& q : corners[k]) {
                 const glm::vec3 off = q - h.pivot;
@@ -123,7 +110,7 @@ int main(int argc, char** argv)
             std::string why;
             // A heavy truck's work pieces are cut out of its light body already, and drawn on their own
             // (CarModelData::lightPieces): a hood or tailgate among them has nothing left in the body.
-            const bool ownPiece = std::any_of(md.lightPieces.begin(), md.lightPieces.end(), [&](const CarModelData::LightPiece& lp) {
+            const bool ownPiece = !cut->collection && std::any_of(md.lightPieces.begin(), md.lightPieces.end(), [&](const CarModelData::LightPiece& lp) {
                 int p = lp.part;
                 for (int guard = 0; p >= 0 && size_t(p) < md.parts.size() && guard < 8; ++guard, p = md.parts[size_t(p)].parent)
                     if (p == part)

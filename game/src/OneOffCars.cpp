@@ -599,7 +599,7 @@ void OneOffDetail::beginFrame(double now)
         // While its full pack is in hand, match its light bodies' triangles to its real doors, hood and trunk
         // (DoorCuts.h), once per light copy.
         const std::shared_ptr<const DoorCut> had = doorCut(model);
-        const bool cut = !data->parts.empty() && !data->body.indices.empty() && (!had || had->packVersion != data->packVersion);
+        const bool cut = doorCutWanted(*data) && (!had || had->packVersion != data->packVersion);
         DoorCutSource source = cut ? doorCutSource(model, *data) : DoorCutSource{};
         if (waitForLoads) {
             e.waiting = readOneOffPack(data->nearPack);

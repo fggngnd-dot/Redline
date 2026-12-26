@@ -31,6 +31,10 @@ struct DoorCut {
     // softbody::PartKind (0 hood, 1 trunk, 2..5 doors front left, front right, rear left, rear right), or -1.
     std::array<std::vector<int8_t>, 3> panel;
     std::array<int, 6> part{{-1, -1, -1, -1, -1, -1}}; // per panel: its piece in CarModelData::parts (the hinge)
+    // A Collection one-off (tools/cars/oneoffs) has no .parts: its panels turn on CarModelData::hinges, mirrored
+    // for the right side, as OneOffDetail swings them up close. Each panel's hinge, for both kinds of car.
+    bool collection = false;
+    std::array<PieceHinge, 6> hinge{};
 };
 
 // The light meshes a cut is matched for, copied when the full pack is sent for (positions and triangles only).
@@ -41,8 +45,16 @@ struct DoorCutSource {
     std::vector<int> partParent;
     std::vector<PieceDriver> partDriver;
     std::vector<int> partWhich;
+    bool collection = false;          // a Collection one-off: the parts above stand for its named panels
+    std::array<PieceHinge, 6> hinge{}; // per panel (the right side's already mirrored)
 };
 DoorCutSource doorCutSource(int model, const CarModelData& md);
+
+// Whether the model has real panels to match: a handed-over car with .parts, or a Collection one-off with hinges.
+bool doorCutWanted(const CarModelData& md);
+
+// The panel (as DoorCut::panel) a piece of the full pack belongs to, glass included, or -1.
+int doorPanelOf(const DoorCutSource& src, const std::string& piece);
 
 // On any thread: matches the full pack's meshes (name, mesh) against the source and publishes the result.
 void makeDoorCut(const DoorCutSource& src, const std::vector<std::pair<std::string, redline::MeshData>>& full);
