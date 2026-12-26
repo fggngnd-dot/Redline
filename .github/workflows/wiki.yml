@@ -12,9 +12,15 @@ on:
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
+    inputs:
+      vehicle_list_branch:
+        description: "Vehicle list from (the branch whose CI build wrote it; main unless trying a pull request's)"
+        required: false
+        default: main
 
 permissions:
   contents: write   # the wiki is a git repository that GITHUB_TOKEN can push to
+  actions: read     # the game's vehicle list, which the Linux CI job uploads on main
 
 concurrency:
   group: wiki
@@ -27,13 +33,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The last vehicle list this workflow read (in the repository's Actions cache, never on the wiki): main's
+      # CI runs are often cancelled by the next push before they upload a new one.
+      - name: Last vehicle list
+        uses: actions/cache/restore@v4
+        with:
+          path: vehicle-list-cache.json
+          key: vehicle-list-${{ github.run_id }}
+          restore-keys: vehicle-list-
+
+      # Pillow makes the vehicle renders 480 px thumbnails (without it they go up full size, ~0.5-1 MB each).
+      - name: Pillow
+        run: python3 -m pip install --user --break-system-packages --quiet pillow || sudo apt-get install -y -q python3-pil
+
       - name: Build the wiki pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Read access to the private vehicle repository, for the vehicle
           # catalogue: only pictures and facts are copied out (build_wiki.py).
           VEHICLES_TOKEN: ${{ secrets.REDLINE_PACKS_TOKEN }}
+          VEHICLE_LIST_BRANCH: ${{ inputs.vehicle_list_branch || 'main' }}
+          VEHICLE_LIST_CACHE: vehicle-list-cache.json
         run: python3 tools/wiki/build_wiki.py "$RUNNER_TEMP/wiki-new"
+
+      - name: Keep the vehicle list
+        if: hashFiles('vehicle-list-cache.json') != '' && (inputs.vehicle_list_branch || 'main') == 'main'
+        uses: actions/cache/save@v4
+        with:
+          path: vehicle-list-cache.json
+          key: vehicle-list-${{ github.run_id }}
 
       - name: Push them to the wiki
         env:

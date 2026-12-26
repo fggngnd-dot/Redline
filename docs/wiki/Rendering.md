@@ -55,11 +55,23 @@ the same data; a feature normally lands in both.
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
   NVIDIA Streamline, when the SDK was downloaded and the card supports it. DLSS's picture then gets
-  a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.5), because far detail looks
+  a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.7), because far detail looks
   soft without it; `REDLINE_DLSS_SHARPEN=0` turns it off to compare.
   DLAA stays off by default: it draws about 2.25 times the pixels of Quality, roughly 60-70% more
   GPU time (an estimate, about 14 ms to 23 ms a frame up Sentinel Tower on an RTX 5060 Ti). It is
   there to pick in Settings > Graphics > NVIDIA DLSS, and the setting's note says what it costs.
+  The jitter DLSS is told about is the picture's own shift (x right, y down): with glm's
+  right-handed projection the offset added to it moves the picture left and down, so the default
+  sign is `-1,1` (`REDLINE_DLSS_JITTER_SIGN` overrides it; the old `1,-1` gave a dotted, fuzzy
+  picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
+  into a layer of their own at the render size and laid over DLSS's picture
+  (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
+  in front of its tint.
+  To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
+  default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
+  (default log2(render / window width) - 0.5, about -1.08 at Quality).
+- **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
+  grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 
 More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
 
