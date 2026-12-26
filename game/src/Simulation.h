@@ -161,7 +161,10 @@ public:
     // A new world (e.g. a new seed): everything is dropped and the player
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
-    void spawnPlayer(const glm::vec3& feet, float yaw);
+    // waitForGround = false: no collision wait (a teleport that keeps the game held until warmCollision() says yes).
+    void spawnPlayer(const glm::vec3& feet, float yaw, bool waitForGround = true);
+    // Asks for solid ground within `radius` of `pos` without waiting; true once it's all there.
+    bool warmCollision(const glm::vec3& pos, float radius) { return m_collision->warm(pos, radius); }
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);

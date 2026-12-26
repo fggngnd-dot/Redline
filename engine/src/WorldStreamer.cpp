@@ -907,17 +907,45 @@ void WorldStreamer::collectCoarse(const glm::vec3& cameraPos, int minLod, float 
     }
 }
 
+float WorldStreamer::areaReady(const glm::vec3& pos, float radius) const
+{
+    const int lods = int(m_settings.lodRanges.size());
+    const ChunkCoord centre = chunkAt(pos);
+    const int reach = int(std::ceil(radius / m_settings.chunkSize)) + 1;
+    int wantedCount = 0, haveCount = 0;
+    for (int z = centre.z - reach; z <= centre.z + reach; ++z)
+        for (int x = centre.x - reach; x <= centre.x + reach; ++x) {
+            const ChunkCoord c{x, z};
+            const float d = distanceToChunk(pos, c);
+            if (!inWorld(c) || d >= radius)
+                continue;
+            const auto it = m_loaded.find(key(c));
+            for (int l = 0; l < layerCount(); ++l) {
+                const bool wanted = l < lods ? (d < layerRange(l) && (l == 0 || d >= layerRange(l - 1)))
+                                             : d < layerRange(l);
+                if (!wanted)
+                    continue;
+                ++wantedCount;
+                if (it != m_loaded.end() && it->second.loaded[size_t(l)])
+                    ++haveCount;
+            }
+        }
+    return wantedCount > 0 ? float(haveCount) / float(wantedCount) : 1.0f;
+}
+
+void WorldStreamer::jumped(const glm::vec3& pos)
+{
+    // A jump, not a journey: no velocity to carry over.
+    m_havePosition = false;
+    trackVelocity(pos, 0.0f);
+}
+
 void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSeconds)
 {
     // A deliberate wait (teleports, loading a save): named so the hitch log says so.
     profile::Scope scope("area preload");
     const auto start = Clock::now();
-    const int lods = int(m_settings.lodRanges.size());
-    const ChunkCoord centre = chunkAt(pos);
-    const int reach = int(std::ceil(radius / m_settings.chunkSize)) + 1;
-    // A jump, not a journey: no velocity to carry over.
-    m_havePosition = false;
-    trackVelocity(pos, 0.0f);
+    jumped(pos);
 
     for (;;) {
         unloadFar(pos);
@@ -925,28 +953,11 @@ void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSec
         uploadFinished(pos, 1e9f);
         promoteResident();
 
-        int wantedCount = 0, haveCount = 0;
-        for (int z = centre.z - reach; z <= centre.z + reach; ++z)
-            for (int x = centre.x - reach; x <= centre.x + reach; ++x) {
-                const ChunkCoord c{x, z};
-                const float d = distanceToChunk(pos, c);
-                if (!inWorld(c) || d >= radius)
-                    continue;
-                const auto it = m_loaded.find(key(c));
-                for (int l = 0; l < layerCount(); ++l) {
-                    const bool wanted = l < lods ? (d < layerRange(l) && (l == 0 || d >= layerRange(l - 1)))
-                                                 : d < layerRange(l);
-                    if (!wanted)
-                        continue;
-                    ++wantedCount;
-                    if (it != m_loaded.end() && it->second.loaded[size_t(l)])
-                        ++haveCount;
-                }
-            }
-        if (haveCount >= wantedCount)
+        const float ready = areaReady(pos, radius);
+        if (ready >= 1.0f)
             break;
         if (whilePreloading)
-            whilePreloading(wantedCount > 0 ? float(haveCount) / float(wantedCount) : 1.0f);
+            whilePreloading(ready);
         if (msSince(start) > timeoutSeconds * 1000.0f) {
             log::warn("World streamer: preload timed out");
             break;
