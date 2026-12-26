@@ -270,9 +270,13 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
         }
         if (worst <= 0.0f && !shattered)
             continue;
-        if (worst > 0.0f) {
+        if (worst > 0.0f && std::isfinite(offset.x + offset.y + offset.z)) { // (never a NaN corner: see addDent)
             v.position += offset;
-            v.normal = glm::normalize(v.normal + tilt * 1.5f);
+            // (a hard dent can tilt a normal right round to nothing: a NaN there lit the panel
+            // NaN, and DLSS and bloom spread it into black boxes round the car, 12-26 playtest)
+            const glm::vec3 n = v.normal + tilt * 1.5f;
+            if (glm::dot(n, n) > 1e-12f)
+                v.normal = glm::normalize(n);
         }
         const auto mat = redline::Material(int(v.material + 0.5f));
         if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
@@ -1104,7 +1108,10 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
     const glm::quat inv = glm::inverse(car.current.rotation);
     Dent d;
     d.point = inv * (worldPoint - car.current.position);
-    d.direction = glm::normalize(inv * worldDirection);
+    const glm::vec3 dir = inv * worldDirection;
+    if (!(glm::dot(dir, dir) > 1e-12f) || !std::isfinite(d.point.x + d.point.y + d.point.z))
+        return; // no direction (or a bad contact): a NaN dent would poison every vertex near it
+    d.direction = glm::normalize(dir);
     d.depth = std::clamp(0.009f * (speed - 2.0f), 0.004f, 0.17f);
     d.radius = std::clamp(0.3f + 0.035f * speed, 0.3f, 0.85f);
     if (speed > 4.0f) { // the soft-body crash does the big shapes: this is just the local crease
@@ -1115,7 +1122,9 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
         if (glm::length(e.point - d.point) < 0.25f) {
             e.depth = std::min(std::max(e.depth, d.depth) + 0.3f * std::min(e.depth, d.depth), 0.22f);
             e.radius = std::max(e.radius, d.radius);
-            e.direction = glm::normalize(e.direction + d.direction);
+            const glm::vec3 both = e.direction + d.direction; // (two opposite hits cancel out: keep the first)
+            if (glm::dot(both, both) > 1e-6f)
+                e.direction = glm::normalize(both);
             d.depth = 0.0f;
             break;
         }

@@ -3526,6 +3526,15 @@ void main()
     // paint (a clear coat over coloured paint) is checked as paint.
     if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
+    // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
+    // pixel into a box.
+    if (any(isnan(color)) || any(isinf(color)))
+        color = vec3(0.0);
+    color = min(color, vec3(30000.0));
+    if (pane) {
+        color = max(color, vec3(0.0));
+        paneAlpha = isnan(paneAlpha) ? 0.0 : clamp(paneAlpha, 0.0, 1.0);
+    }
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the

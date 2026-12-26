@@ -66,7 +66,12 @@ the same data; a feature normally lands in both.
   picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
   into a layer of their own at the render size and laid over DLSS's picture
   (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
-  in front of its tint.
+  in front of its tint. Nothing in that layer (or anything the lit shader draws) may be a NaN
+  or past half-float range: bloom and local exposure blur one such pixel into black or white
+  boxes, so the lit shader and the layer's overlay keep only finite light, and damaged cars never
+  build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a
+  flame past half-float range and a smoke puff glowing +Inf in front of Teo) fails when black
+  boxes appear (`tools/ci/check_no_boxes.py`).
   To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
   default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
   (default log2(render / window width) - 0.5, about -1.08 at Quality).

@@ -287,6 +287,7 @@
 #include <ctime>
 #include <future>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -2483,6 +2484,15 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.grassLayer = sandbox::surfaces().grassCards; // grass bends from its roots in the wind
     const auto rainDrops = std::make_unique<redline::Mesh>(sandbox::rainMesh(9000));
     const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
+    // REDLINE_FX_POISON=1 (a CI check, windows.yml "dlss-fx-poison"): a flame with an
+    // overflowing brightness and a smoke puff whose fire glow is +Inf (Inf times 0 = NaN in
+    // the shader) hang in front of the camera. Neither may turn into a black or white box.
+    std::unique_ptr<redline::Mesh> poisonPuff;
+    if (const char* p = std::getenv("REDLINE_FX_POISON"); p && *p == '1') {
+        redline::MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.3f, 0.3f, 0.3f}, redline::Material::Plain, 14, 10);
+        poisonPuff = std::make_unique<redline::Mesh>(mb.data());
+    }
     renderer.grime = opt.grimeStrength;
     sandbox::setSkinDetailEnabled(opt.skinDetail);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
@@ -12214,6 +12224,14 @@ int run(int argc, char** argv, bool timeTravel)
                         instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                              glm::vec4((0.05f + 0.08f * frameEnv.rain) * frameEnv.snow.w, 0.0f, 3.5f, 32.0f + 256.0f)});
                 }
+            }
+            if (poisonPuff) {
+                const glm::vec3 f = viewFwd, r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)) + glm::vec3(1e-4f, 0, 0));
+                const float inf = std::numeric_limits<float>::infinity();
+                instances.push_back({poisonPuff.get(), glm::mat3(1.2f), viewPos + f * 9.0f - r * 2.2f,
+                                     glm::vec4(0.8f, 0.6f, 1e30f, 32.0f + 512.0f)}); // a flame past half-float range
+                instances.push_back({poisonPuff.get(), glm::mat3(1.4f), viewPos + f * 9.0f + r * 2.2f,
+                                     glm::vec4(0.9f, 2.0f, inf, 32.0f + 256.0f)}); // billow smoke, fire glow +Inf
             }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
