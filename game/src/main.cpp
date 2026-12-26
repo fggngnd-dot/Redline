@@ -9703,6 +9703,8 @@ int run(int argc, char** argv, bool timeTravel)
         } else if (humanMesh) {
             // Inside a car the air is still: no wind in his hair or his jacket.
             const bool stillAir = sim.playerCar() && !ridingInOpen;
+            // (In a car the air rides along: the hair feels only the car speeding up, braking and turning.)
+            const glm::vec3 cabinAir = sim.playerCar() ? sim.playerCar()->vehicle->state().velocity : glm::vec3(0.0f);
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -9778,7 +9780,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
-                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
+                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness, cabinAir}, 0x7e0,
                                 &playerHands);
             drawLap("dl: Teo: hair");
             // Which body: the light one unless the camera is close enough that it could show (his head over

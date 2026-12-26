@@ -30,6 +30,7 @@
 #include <redline/anim/MotionClip.h>
 
 #include <algorithm>
+#include <functional>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -170,10 +171,102 @@ void lightBodyChecks()
     check(std::abs(widestFew - 10.0f * widest) < 1e-3f * widest * 10.0f, "and each is ten times as wide", double(widestFew / std::max(widest, 1e-6f)));
 }
 
+// Teo's hair in motion (vvslov's 12-26 playtest: it "needs to flow", it stood still whatever he did):
+// how far the hair's tips swing off where the head carries them, jogging, turning, in the wind, at rest.
+struct HairSwing {
+    float mean = 0.0f, peak = 0.0f; // mm: over the guides, the largest swing each had (mean of them, and the most)
+};
+HairSwing swingOf(const sandbox::HairRig& rig, const redline::SkinnedMeshData& skin, float seconds,
+                  const std::function<void(float, glm::vec3&, float&, glm::vec3&)>& motion, const glm::vec3& air = glm::vec3(0.0f))
+{
+    using namespace sandbox;
+    HairState st;
+    std::vector<glm::mat4> bones(skin.inverseBind.size(), glm::mat4(1.0f));
+    const int first = firstHairBone(skin);
+    std::vector<float> most(size_t(rig.guides), 0.0f);
+    const float dt = 1.0f / 60.0f;
+    for (int i = 0; i < int(seconds / dt); ++i) {
+        const float t = float(i) * dt;
+        glm::vec3 head(0.0f, 1.6f, 0.0f), wind(0.0f);
+        float yaw = 0.0f;
+        motion(t, head, yaw, wind);
+        const glm::quat q = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+        std::fill(bones.begin(), bones.end(), glm::mat4(1.0f));
+        for (int b = 0; b < redline::physics::BoneCount; ++b)
+            bones[size_t(b)] = glm::translate(glm::mat4(1.0f), head + glm::vec3(0.0f, -0.6f, 0.0f)) * glm::mat4_cast(q);
+        bones[size_t(redline::physics::Head)] = glm::translate(glm::mat4(1.0f), head) * glm::mat4_cast(q);
+        HairWeather w;
+        w.wind = wind;
+        w.airMoving = air;
+        updateHair(st, rig, skin, bones, glm::vec3(0.0f), dt, w, 7, nullptr);
+        if (t < 1.0f)
+            continue; // (settling in)
+        const glm::mat3 h(bones[size_t(redline::physics::Head)]);
+        for (int g = 0; g < rig.guides; ++g) {
+            glm::mat3 m(bones[size_t(first + g)]);
+            const glm::quat rel = glm::quat_cast(glm::transpose(h) * m);
+            const float angle = 2.0f * std::acos(std::clamp(std::abs(rel.w), 0.0f, 1.0f));
+            most[size_t(g)] = std::max(most[size_t(g)], angle * rig.length * 1000.0f);
+        }
+    }
+    HairSwing r;
+    for (float m : most) {
+        r.mean += m / float(std::max(rig.guides, 1));
+        r.peak = std::max(r.peak, m);
+    }
+    return r;
+}
+
+void hairMotionChecks()
+{
+    using namespace sandbox;
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    CharacterLook look;
+    look.pack = "teo2";
+    look.strands = 40000;
+    const redline::physics::HumanoidRig rig;
+    redline::SkinnedMeshData body, strands;
+    HairRig hair;
+    ClothRig cloth;
+    FaceRig face;
+    std::string error;
+    if (!loadHumanBody(rig, look, body, &error, nullptr, &hair, &cloth, &face, &strands) || !hair.valid()) {
+        check(false, "Teo's sculpted body loads with moving hair", 0.0);
+        return;
+    }
+    std::printf("  (hair: %d guides, %.0f mm long, loose %.2f)\n", hair.guides, hair.length * 1000.0f, hair.loose);
+    const HairSwing still = swingOf(hair, strands, 3.0f, [](float, glm::vec3&, float&, glm::vec3&) {});
+    const HairSwing jog = swingOf(hair, strands, 4.0f, [](float t, glm::vec3& p, float&, glm::vec3&) {
+        p.z = -3.0f * t;
+        p.y += 0.035f * std::sin(6.2831853f * 2.8f * t);
+    });
+    const HairSwing turn = swingOf(hair, strands, 3.0f, [](float t, glm::vec3&, float& yaw, glm::vec3&) {
+        yaw = 1.5707963f * std::clamp((t - 1.5f) / 0.35f, 0.0f, 1.0f);
+    });
+    const HairSwing breeze = swingOf(hair, strands, 4.0f, [](float, glm::vec3&, float&, glm::vec3& w) { w = {6.0f, 0.0f, 0.0f}; });
+    const HairSwing window = swingOf(hair, strands, 4.0f, [](float, glm::vec3&, float&, glm::vec3& w) { w = {0.0f, 0.0f, 12.0f}; });
+    // At the wheel at 20 m/s, windows up: the cabin's air rides along with him, so the hair lies as it does
+    // standing still.
+    const HairSwing cabin = swingOf(
+        hair, strands, 4.0f, [](float t, glm::vec3& p, float&, glm::vec3&) { p.z = -20.0f * t; }, glm::vec3(0.0f, 0.0f, -20.0f));
+    std::printf("  (at the wheel at 20 m/s, still cabin air: %.1f/%.1f mm)\n", cabin.mean, cabin.peak);
+    check(cabin.peak < 1.5f, "at the wheel, windows up, the car's speed doesn't blow it back (mm)", cabin.peak);
+    std::printf("  (hair swing mm, mean/peak: still %.1f/%.1f jog %.1f/%.1f turn %.1f/%.1f wind 6 m/s %.1f/%.1f 12 m/s %.1f/%.1f)\n", still.mean,
+                still.peak, jog.mean, jog.peak, turn.mean, turn.peak, breeze.mean, breeze.peak, window.mean, window.peak);
+    check(still.peak < 1.5f, "Teo's hair: at rest it lies still (mm of swing)", still.peak);
+    check(jog.mean > 3.0f && jog.peak < 14.0f, "jogging, it bounces with his steps (mm, mean)", jog.mean);
+    check(turn.mean > 3.5f && turn.peak < 30.0f, "turning his head fast, it swings after him (mm, mean)", turn.mean);
+    check(breeze.mean > 2.5f, "in a 6 m/s breeze it stirs (mm, mean)", breeze.mean);
+    check(window.mean > breeze.mean * 1.5f && window.peak < 30.0f, "in a 12 m/s wind (a car window down) it blows about, more (mm, mean)",
+          window.mean);
+}
+
 int main()
 {
     foldChecks();
     lightBodyChecks();
+    hairMotionChecks();
     using namespace sandbox;
     redline::TextureLibrary lib;
     registerHumanTextures(lib);
