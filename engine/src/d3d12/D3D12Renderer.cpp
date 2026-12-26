@@ -500,7 +500,7 @@ struct ShaderSources {
 };
 
 struct SceneShaders {
-    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
+    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *foliageDepthPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
@@ -513,6 +513,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.shadowPS = &b.add(src.scene, "ShadowPS", "ps_5_0");
     s.litVS = &b.add(src.scene, "LitVS", "vs_5_0");
     s.litPS = &b.add(src.scene, "LitPS", "ps_5_0");
+    s.foliageDepthPS = &b.add(src.scene, "FoliageDepthPS", "ps_5_0");
     s.shadowSkinnedVS = &b.add(src.scene, "ShadowVS", "vs_5_0", kSkinnedDefines);
     s.litSkinnedVS = &b.add(src.scene, "LitVS", "vs_5_0", kSkinnedDefines);
     s.probeVS = &b.add(src.scene, "LitVS", "vs_5_0", kProbeDefines);
@@ -796,6 +797,7 @@ struct MeshLayout {
     uint32_t clusterCount = 0;
     bool skinned = false, gpuClusters = false;
     bool shadowCutout = true; // D3D12Mesh::shadowCutout
+    bool foliage = false;     // D3D12Mesh::foliage
 };
 
 // Does any vertex belong to a leaf or hair card with an outline texture (the
@@ -806,6 +808,22 @@ bool hasShadowCutout(const MeshData& data)
         if (v.material > 17.5f && v.material < 19.5f && v.layer > -0.5f)
             return true;
     return false;
+}
+
+// Only bark and leaf cards (Plain, Foliage, Leaves), with some grass or leaf
+// cards (trees, undergrowth, grass)? Those are the only discards
+// FoliageDepthPS repeats, so nothing else may be in the mesh.
+bool isFoliage(const MeshData& data)
+{
+    bool cards = false;
+    for (const Vertex& v : data.vertices) {
+        const int m = int(v.material); // (the fraction carries a character's wetness)
+        if (m == int(Material::Foliage) || (m == int(Material::Leaves) && v.layer > -0.5f))
+            cards = true;
+        else if (m != int(Material::Plain) && m != int(Material::Foliage) && m != int(Material::Leaves))
+            return false;
+    }
+    return cards;
 }
 
 MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
@@ -827,6 +845,7 @@ MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
     l.total = l.gpuClusters ? l.clusterOffset + l.clusterBytes : meshEnd;
     // Dynamic meshes (CPU-skinned people, crumpled cars) may be rewritten with anything: keep the cut-out shader.
     l.shadowCutout = usage == MeshUsage::Dynamic || hasShadowCutout(data);
+    l.foliage = usage == MeshUsage::Static && !l.skinned && isFoliage(data);
     return l;
 }
 
@@ -900,6 +919,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
     mesh->shadowCutout = layout.shadowCutout;
+    mesh->foliage = layout.foliage;
     if (layout.gpuClusters) {
         mesh->clusterAddress = bufferAddress + layout.clusterOffset;
         mesh->clusterCount = layout.clusterCount;
@@ -1000,6 +1020,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
     mesh->skinView = skinView;
     mesh->shadowCutout = p->layout.shadowCutout;
+    mesh->foliage = p->layout.foliage;
     if (p->layout.gpuClusters) { // an absolute address: G2 binds it as a root SRV
         mesh->clusterAddress = bufferAddress + p->layout.clusterOffset;
         mesh->clusterCount = p->layout.clusterCount;
@@ -1560,6 +1581,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& shadowPS = *sh.shadowPS;
     const auto& litVS = *sh.litVS;
     const auto& litPS = *sh.litPS;
+    const auto& foliageDepthPS = *sh.foliageDepthPS;
     const auto& shadowSkinnedVS = *sh.shadowSkinnedVS;
     const auto& litSkinnedVS = *sh.litSkinnedVS;
     const auto& probeVS = *sh.probeVS;
@@ -1644,6 +1666,24 @@ void D3D12Renderer::createRootSignatureAndPipelines()
             sd.VS = bytecode(litSkinnedVS);
             sd.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
             make(sd, m_litSkinnedPso, "Skinned scene pipeline");
+        }
+        {
+            // Foliage pre-pass: trees, undergrowth and grass into the depth buffer
+            // first (same vertex shader, a pixel shader that only cuts out what
+            // LitPS cuts out), then lit where their depth is the front one, so
+            // each pixel of a canopy runs the scene shader once, not once per card.
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC fd = d;
+            fd.PS = bytecode(foliageDepthPS);
+            fd.NumRenderTargets = 0;
+            for (DXGI_FORMAT& f : fd.RTVFormats)
+                f = DXGI_FORMAT_UNKNOWN;
+            if (FAILED(createPipeline(fd, m_foliageDepthPso, "Foliage pre-pass pipeline")))
+                m_foliageDepthPso.Reset(); // foliage is then drawn the old way
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC ed = d;
+            ed.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            ed.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_EQUAL;
+            if (FAILED(createPipeline(ed, m_litEqualPso, "Foliage scene pipeline")))
+                m_litEqualPso.Reset();
         }
         {
             // Scene probe faces: the same scene, colour only.
@@ -3517,6 +3557,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
         m_clusterPass = nullptr;
     }
+    // Foliage (bark and leaf cards only, not culled on the GPU) last among the
+    // solid draws, for the foliage pre-pass. REDLINE_NO_FOLIAGE_PREPASS=1: off.
+    static const bool foliagePrepassWanted = std::getenv("REDLINE_NO_FOLIAGE_PREPASS") == nullptr;
+    const bool foliagePrepass = foliagePrepassWanted && !wireframe && m_foliageDepthPso && m_litEqualPso;
+    size_t foliageBegin = m_batches.size();
+    if (foliagePrepass) {
+        const auto split = std::stable_partition(m_batches.begin() + std::ptrdiff_t(sceneBegin), m_batches.end(),
+                                                 [](const DrawBatch& b) {
+                                                     const auto* gm = static_cast<const D3D12Mesh*>(b.mesh->gpu());
+                                                     return b.gpuClusters || b.skinned || !gm || !gm->foliage;
+                                                 });
+        foliageBegin = size_t(split - m_batches.begin());
+    }
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
     std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -3999,10 +4052,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
         cl->RSSetViewports(1, &vp);
         cl->RSSetScissorRects(1, &sc);
-        cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(cl, 0);
-        drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        if (foliageBegin < glassBegin) {
+            // The foliage pre-pass (see m_foliageDepthPso): depth only.
+            cl->OMSetRenderTargets(0, nullptr, FALSE, &m_depth.rtv);
+            cl->SetPipelineState(m_foliageDepthPso.Get());
+            drawBatches(cl, foliageBegin, glassBegin, nullptr);
+            cl->OMSetRenderTargets(4, rtvs, FALSE, &m_depth.rtv);
+        }
+        cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
+        drawBatches(cl, sceneBegin, foliageBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
         if (gpuCull) {
             // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
             drawCulledClusters(0);
@@ -4034,6 +4094,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
             drawCulledClusters(uint32_t(m_cullJobs.size()));
             m_hizValid = true;
+        }
+        // The foliage, lit only where its pre-pass depth is the front one.
+        if (foliageBegin < glassBegin) {
+            cl->SetPipelineState(m_litEqualPso.Get());
+            drawBatches(cl, foliageBegin, glassBegin, nullptr);
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < particleBegin && m_glassPso && !wireframe) {
