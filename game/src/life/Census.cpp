@@ -192,7 +192,8 @@ Core coreOf(const BlockCensus& b, int bx, int bz, int unit)
         c.age = std::clamp(headAge + me.range(-5, 5), 18, 95);
         c.female = me.chance(0.85f) ? !headFemale : headFemale;
     } else if (headAge >= 26 && headAge <= 54) {
-        c.age = std::max(0, headAge - me.range(22, 38));
+        // A grown son or daughter still at home, or a younger sibling or cousin: Redline has no children (vvslov's rule).
+        c.age = std::max(18, headAge - me.range(18, 30));
         c.female = me.chance(0.5f);
     } else {
         c.age = headAge >= 65 ? me.range(30, 55) : me.range(66, 90); // a grown child, or a grandparent

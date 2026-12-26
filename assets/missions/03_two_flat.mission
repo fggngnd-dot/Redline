@@ -2,7 +2,7 @@
 #
 # The Ashby Boys do what they said they would in "Calle 26" (and what Pop
 # warned about in "Pop's Truck"): they torch Pop's two-flat on 26th St.
-# Teo races over, goes back in for the neighbours' kid, gets clear before
+# Teo races over, goes back in for the neighbours' grown son, gets clear before
 # the floors give way, and runs down the one with the gas can.
 # Beats: the call (3), the race (4), the fire and the rescue (5), the
 # collapse (5), the chase on foot (4), what to do with him (2).
@@ -21,7 +21,7 @@ start garage 5
 cast teo "Teo" voice 1
 cast pop "Pop" voice 5
 cast ruiz "Mrs. Ruiz" voice 6
-cast kid "Danny Ruiz" voice 3
+cast danny "Danny Ruiz" voice 0
 cast torch "Ashby Boy" voice 4
 
 marker garage place "Mill Ave Rental Garages" kerb
@@ -45,9 +45,9 @@ checkpoint race
 timer route home 1.3 "Get to Pop's building"
 reach home in_car 16 stop
 timer stop
-actor pop 34 at popspot 0
+actor pop 5 at popspot 0
 actor ruiz 11 at ruizspot 0
-say ruiz "My Danny's still upstairs! He was asleep! The stairs, the smoke..."
+say ruiz "My son Danny's still upstairs! He works nights, he was asleep! The stairs, the smoke..."
 say pop "Teo, no. The fire department is coming."
 say teo "They're not here. I am."
 wait_talk
@@ -56,11 +56,11 @@ objective "Get Danny out of the burning building"
 reach door on_foot 3
 fade out
 wait 2
-actor kid 20 at door 180
+actor danny 20 at door 180
 fade in
-say kid "Mom!"
+say danny "Ma! Ma, I'm okay. Where's Pop?"
 say teo "Got him. Everybody back! Back!"
-flee kid
+flee danny
 say pop "Listen to it. The floors. Teo, get away from there!"
 timer 9 "Get clear of the building"
 objective "Get clear"
