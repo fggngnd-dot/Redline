@@ -2100,7 +2100,7 @@ LitOut LitPS(LitVSOut i)
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
         // No hair runs dead straight: each strand tilts its own way and waves a little (see the GL shader).
         float own = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.62 + 0.14 * sin(i.uv.y * 23.0 + own * 40.0)));
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(i.uv.y * 5.0 + own * 40.0))); // (as GL: a glint along the locks, no single bright pixels)
         // Hair shades itself: dark strands under lit ones on top, not one even grey sheet.
         strandShade = own * own * (0.85 + 0.15 * sin(i.uv.y * 9.0 + own * 31.0)); // 0 deep in, 1 on top (made a shade below)
     }
@@ -3492,7 +3492,8 @@ LitOut LitPS(LitVSOut i)
         if (strandRibbon) {
             float3 scatter;
             // A thin glint on the strands on top (short hairs lying on the skin: less of it).
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.30, 0.24, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade;
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade
+                   * (1.4 - 0.85 * smoothstep(0.55, 1.0, i.uv.y));
             scatter *= strandShade;
             diffuse = scatter;
         }

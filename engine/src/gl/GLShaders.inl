@@ -1864,7 +1864,9 @@ void main()
         // Hair shades itself: most strands lie under others and see little of the sun or the sky, so a head of
         // dark hair is dark strands with lit ones on top, not one even sheet (that read as a grey felt cap).
         strandShade = own * own * (0.85 + 0.15 * sin(vUV.y * 9.0 + own * 31.0)); // 0 deep in, 1 on top (made a shade below)
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(vUV.y * 23.0 + own * 40.0)));
+        // Only a little, and slowly along it: neighbours tilting their own ways, waved every few mm, broke the glint into
+        // single bright pixels (a white sparkle over the crown that DLSS shimmers); now it runs along the locks.
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(vUV.y * 5.0 + own * 40.0)));
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -3350,7 +3352,8 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.30, 0.24, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade; // a thin glint on the strands on top
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade
+                * (1.4 - 0.85 * smoothstep(0.55, 1.0, vUV.y)); // (the ends, thinning and turned every way, glint less) // a thin glint on the strands on top
             diffuse = scatter * strandShade;
         }
         if (fur) {

@@ -301,7 +301,7 @@ void hairMotionChecks()
     check(jog.mean > 3.0f && jog.peak < 14.0f, "jogging, it bounces with his steps (mm, mean)", jog.mean);
     check(jog.lift < 8.0f, "jogging, the ends slide over his head, they don't stand up off it (mm, p99; it was 15)", jog.lift);
     check(breeze.lift < 6.0f && window.lift < 0.5f * hair.length * 1000.0f, "in the wind it lifts some, not on end (mm, p99 at 12 m/s)", window.lift);
-    check(turn.mean > 3.5f && turn.peak < 30.0f, "turning his head fast, it swings after him (mm, mean)", turn.mean);
+    check(turn.mean > 0.11f * hair.length * 1000.0f && turn.peak < 30.0f, "turning his head fast, it swings after him (mm, mean; over a ninth of its length)", turn.mean);
     check(breeze.mean > 2.5f, "in a 6 m/s breeze it stirs (mm, mean)", breeze.mean);
     check(window.mean > breeze.mean * 1.5f && window.peak < 30.0f, "in a 12 m/s wind (a car window down) it blows about, more (mm, mean)",
           window.mean);
