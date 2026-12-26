@@ -368,7 +368,12 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   (`AircraftDesign::Leg::skid`); twin rotors turn opposite ways; tail fans, cooling fans and drive shafts turn
   with the rotor. `RedlineAircraftChecks` runs every one through the Lacewing's checks (parking level, start-up,
   lift-off, hover, forward flight at its own type's speed, roll, yaw, the crew's pilot's route and landing on
-  its spot, boarding): `REDLINE_AIR_ONLY=helis`, or one by its slug (`orlo-cranefly`).
+  its spot, boarding): `REDLINE_AIR_ONLY=helis`, or one by its slug (`orlo-cranefly`). Each seat faces the way
+  it's built: club seats and seats named "facing_back" face aft, and the seats measured on each model (rays from
+  the seat find its backrest: `kSeatFacing` in `aircraft/Aircraft.cpp`) face across or aft: the troop benches of
+  the Titan Beetle, Bumblebee and Carpenter Bee face the aisle, the June Bug's door seat faces out of the door,
+  the Cranefly's and Wryneck's observers face aft. In a seat with no room behind it the camera looks from Teo's
+  eyes, the way his seat faces.
 - **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
   tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
   flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
