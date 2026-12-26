@@ -316,10 +316,32 @@ void Simulation::startLeaving(int door)
     car.controls.driverLeft(); // the key turns as he gets out (unless he leaves it running)
 }
 
+redline::physics::DriverInput Simulation::boardingInput(const redline::physics::DriverInput& wanted) const
+{
+    if (!boarding())
+        return wanted;
+    redline::physics::DriverInput d{0.0f, 0.0f, 0.0f, true}; // getting in or out: held on the handbrake, no pedals
+    if (m_board.phase == CarBoarding::Phase::Stop && m_playerCar) {
+        // Braking to get out: on the brake (never into reverse), still steering; the handbrake at a crawl.
+        const float speed = glm::length(m_playerCar->vehicle->state().velocity);
+        d = {0.0f, speed > 1.5f ? 1.0f : 0.0f, wanted.steer, speed <= 1.5f};
+    }
+    return d;
+}
+
 bool Simulation::stepBoarding(Car& car)
 {
     if (m_board.phase == CarBoarding::Phase::None || m_board.carId != car.id)
         return false;
+    if (m_board.phase == CarBoarding::Phase::Stop) {
+        // F while it was still rolling: he brakes it to a stop, then climbs out (F again on the way: he jumps).
+        m_board.t += kStep;
+        if (glm::length(car.vehicle->state().velocity) < 1.0f)
+            startLeaving(m_board.door);
+        else if (m_board.t > 8.0f)
+            m_board = {}; // (it won't stop: a hill, ice; he stays at the wheel)
+        return false; // (sat at the wheel meanwhile)
+    }
     m_board.t += kStep;
     const CarModelData& m = m_carModels[size_t(car.model)];
     const float pelvisUp = m_player->rig().restJoint(phys::Pelvis).y;

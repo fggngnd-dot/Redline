@@ -1156,7 +1156,13 @@ void Simulation::stepDeck()
 
 void Simulation::getInOrOut(bool instant)
 {
-    if (boarding() && !walkingToCar())
+    if (m_board.phase == CarBoarding::Phase::Stop && m_playerCar && !instant) {
+        // F again while he brakes to get out: out now (a jump at speed).
+        m_board.phase = CarBoarding::Phase::None;
+        finishLeaving(*m_playerCar);
+        return;
+    }
+    if (boarding() && !walkingToCar() && m_board.phase != CarBoarding::Phase::Stop)
         return; // (halfway in or out already)
     if (walkingToCar() && instant) {
         m_board = {};
@@ -1253,8 +1259,18 @@ void Simulation::getInOrOut(bool instant)
         }
         (void)feet;
         // Stopped or nearly: he climbs out (CarBoarding.cpp). Moving faster, or thrown out: at once.
-        if (!instant && animatedBoarding && !model.astride.on && glm::length(m_playerCar->vehicle->state().velocity) < 2.0f) {
+        const float speed = glm::length(m_playerCar->vehicle->state().velocity);
+        if (!instant && animatedBoarding && !model.astride.on && speed < 2.0f) {
             startLeaving(door);
+            return;
+        }
+        if (!instant && animatedBoarding && !model.astride.on && speed < kBrakeToLeave) {
+            // Still rolling, not fast: brake to a stop first, then out (vvslov's 12-26 playtest: F at 30 km/h
+            // in the semi threw him onto the floor). Faster than that, F is a jump out.
+            m_board = {};
+            m_board.phase = CarBoarding::Phase::Stop;
+            m_board.carId = m_playerCar->id;
+            m_board.door = door;
             return;
         }
         m_board.door = door;
@@ -2155,7 +2171,7 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->id == m_cars->lastCarId)
                 c->controls.command(vehicles::Command::LeaveRunning);
-    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, boarding() ? redline::physics::DriverInput{0.0f, 0.0f, 0.0f, true} : input.drive, kStep); }
+    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, boardingInput(input.drive), kStep); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }

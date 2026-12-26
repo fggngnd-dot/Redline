@@ -131,7 +131,7 @@ struct ExcavatorRide {
 // open it, duck in and sit, pull it shut; and out the same way back. The car is his from the first
 // moment (the police, the radio, the camera), but it doesn't drive until he is in the seat.
 struct CarBoarding {
-    enum class Phase : uint8_t { None, Walk, In, Out }; // Walk: on foot, to the door (the car isn't his yet)
+    enum class Phase : uint8_t { None, Walk, In, Out, Stop }; // Walk: on foot, to the door (the car isn't his yet); Stop: braking to get out
     Phase phase = Phase::None;
     uint32_t carId = 0;
     int door = 0;                 // softbody PartKind order: 0 front left (+x), 1 front right
@@ -952,6 +952,7 @@ private:
     float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
     std::string m_bikePrompt;
     bool getOffBike();
+    bool footDownOff(const bikes::Bike& bike, const glm::quat& rot); // (BikeSim.cpp)
     void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
     void stepBikeDocks(const glm::vec3& me);
     void stepBikesBefore(const SimInput& input);
@@ -970,6 +971,8 @@ private:
     ExcavatorRide m_ride;
     CarBoarding m_board;
     void startBoarding(Car& car, int door);
+    static constexpr float kBrakeToLeave = 14.0f; // m/s: F under this (about 50 km/h) brakes to a stop to get out; over it, a jump
+    redline::physics::DriverInput boardingInput(const redline::physics::DriverInput& wanted) const; // what the car gets meanwhile
     void startLeaving(int door);
     bool stepBoarding(Car& car); // true: it placed him this step (not in the seat yet, or not any more)
     void finishLeaving(Car& car);

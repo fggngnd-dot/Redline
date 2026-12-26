@@ -212,6 +212,28 @@ int main()
         press.enterExit = true;
         sim.update(press, Simulation::kStep);
         check(sim.boarding(), "put at the wheel, stopped, F: he climbs out (not a jump to the kerb)", sim.boarding() ? 1.0 : 0.0);
+        for (int i = 0; i < 300 && sim.boarding(); ++i)
+            sim.update({}, Simulation::kStep);
+        // Rolling at about 30 km/h (the 12-26 playtest: F in the semi threw him onto the floor): brakes, stops, climbs out.
+        Car* again = sim.spawnCar(model, 5, sim.player().feet() + glm::vec3(0.0f, 0.0f, 40.0f), 0.0f);
+        for (int i = 0; i < 60; ++i)
+            sim.update({}, Simulation::kStep);
+        sim.putPlayerInCar(*again);
+        SimInput go;
+        go.drive.throttle = 1.0f;
+        for (int i = 0; i < 600 && glm::length(again->vehicle->state().velocity) < 8.5f; ++i)
+            sim.update(go, Simulation::kStep);
+        const float rolling = glm::length(again->vehicle->state().velocity);
+        sim.update(press, Simulation::kStep);
+        bool everDown = false;
+        float t = 0.0f;
+        for (; t < 10.0f && (sim.boarding() || sim.playerCar()); t += Simulation::kStep) {
+            sim.update(go, Simulation::kStep); // (still on the throttle: the brake wins)
+            everDown = everDown || sim.player().state() == Player::State::Ragdoll;
+        }
+        std::printf("    (rolling at %.1f m/s, F: out after %.1f s, car at %.2f m/s)\n", rolling, t, glm::length(again->vehicle->state().velocity));
+        check(rolling > 7.0f && !everDown && !sim.playerCar() && sim.player().state() == Player::State::OnFoot,
+              "rolling at 30 km/h, F: he brakes to a stop and climbs out on his feet (not thrown down)", everDown ? 0.0 : 1.0);
     }
     if (g_failures)
         std::printf("%d boarding check(s) FAILED\n", g_failures);
