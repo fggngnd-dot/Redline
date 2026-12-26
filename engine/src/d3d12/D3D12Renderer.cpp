@@ -4060,6 +4060,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             cl->SetPipelineState(m_foliageDepthPso.Get());
             drawBatches(cl, foliageBegin, glassBegin, nullptr);
             cl->OMSetRenderTargets(4, rtvs, FALSE, &m_depth.rtv);
+            stamp("foliage depth"); // the scene pass in parts while there is foliage: where a forest's time goes
         }
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         drawBatches(cl, sceneBegin, foliageBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
@@ -4097,8 +4098,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
         // The foliage, lit only where its pre-pass depth is the front one.
         if (foliageBegin < glassBegin) {
+            stamp("scene solid");
             cl->SetPipelineState(m_litEqualPso.Get());
             drawBatches(cl, foliageBegin, glassBegin, nullptr);
+            stamp("foliage lit");
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < particleBegin && m_glassPso && !wireframe) {
