@@ -35,6 +35,7 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
 import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -608,55 +609,543 @@ def in_game_names(packs, all_names):
     return names
 
 
-def write_vehicle_pages(out):
-    """Vehicle-Catalogue.md + one page per class. Returns the number of vehicles listed."""
-    roster, reason = [], ''
-    in_game = set()
+# The wiki's vehicle pages, each a group of the game's own classes (vehicleClassName in game/src/CarModels.cpp,
+# plus the showroom's bike and boat rows). A class not named here lands on Special.
+GAME_CLASS_PAGES = [
+    ('Catalogue-Cars', 'Cars', 'Everyday cars, sports cars, classics, luxury cars, off-roaders, pickups and vans.',
+     ('Compacts', 'Sedans & wagons', 'Sports cars', 'Muscle', 'Classics', 'Luxury', 'SUVs & off-road', 'Pickups', 'Vans')),
+    ('Catalogue-Supercars', 'Supercars', 'Supercars, hypercars and The Collection\'s one-offs.',
+     ('Supercars', 'The Collection')),
+    ('Catalogue-City-and-Service', 'City and service',
+     'Police, ambulances and fire engines, taxis and buses, the city\'s own trucks, work trucks, the National Guard and '
+     'the machines on the building sites.',
+     ('Emergency', 'Taxis & buses', 'City & service', 'Construction & work', 'Military', 'Machines')),
+    ('Catalogue-Heavy-Trucks-and-Trailers', 'Heavy trucks and trailers', 'Semi tractors and the trailers they pull.',
+     ('Semi trucks', 'Trailers')),
+    ('Catalogue-Bikes-and-Quads', 'Bikes and quads',
+     'Bicycles, e-scooters, mopeds, motorbikes, trikes, quads and side-by-sides.',
+     ('Bicycles & scooters', 'Motorbikes', 'Motorcycles', 'Quads & side-by-sides')),
+    ('Catalogue-Boats', 'Boats', 'Everything that floats.', ('Boats',)),
+    ('Catalogue-Aircraft', 'Aircraft', 'Airliners, jets, light planes, warbirds, helicopters and airships.',
+     ('Airliners', 'Jets', 'Light planes', 'Warbirds', 'Helicopters', 'Airships', 'Aircraft')),
+    ('Catalogue-Special', 'Special', 'Vehicles that fit no other class.', ('Special',)),
+]
+
+
+def name_key(name):
+    """A vehicle name for matching the game's list to the roster: no year, case or punctuation."""
+    name = re.sub(r'\(\s*(1[89]|20)\d\d\s*\)', ' ', name.lower())
+    return ' '.join(re.findall(r'[a-z0-9]+', name))
+
+
+def load_game_list():
+    """The game's own vehicle list (tests/VehicleList.cpp), as the Linux CI job left it on main.
+
+    VEHICLE_LIST=<file> uses a file instead (to build locally after running RedlineVehicleList). The Wiki workflow
+    keeps the last list it read in its cache (VEHICLE_LIST_CACHE, a file): main's CI runs are often cancelled by the
+    next push before the Linux job uploads one, and then the pages keep the last list instead of falling back."""
+    path = os.environ.get('VEHICLE_LIST')
+    if path:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    cache = os.environ.get('VEHICLE_LIST_CACHE')
+    try:
+        data = load_game_list_artifact()
+    except Exception as e:  # noqa: BLE001 - any failure: the cached list, or the roster
+        data = None
+        print(f'::warning::vehicle list artifact not read ({e})')
+    if data and cache:
+        with open(cache, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+    elif not data and cache and os.path.exists(cache):
+        with open(cache, encoding='utf-8') as f:
+            data = json.load(f)
+        print(f"using the last vehicle list (from {data.get('_from', '?')}): main has no newer one yet")
+    return data
+
+
+def load_game_list_artifact():
+    """The newest vehicle-list artifact of VEHICLE_LIST_BRANCH, or None."""
+    if not (os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')):
+        return None
+    import io
+    import zipfile
+    arts = github(f'repos/{SLUG}/actions/artifacts?name=vehicle-list&per_page=100').get('artifacts', [])
+    branch = os.environ.get('VEHICLE_LIST_BRANCH') or 'main'
+    arts = [a for a in arts if not a.get('expired') and (a.get('workflow_run') or {}).get('head_branch') == branch]
+    if not arts:
+        return None
+    arts.sort(key=lambda a: a.get('created_at', ''), reverse=True)
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    # The API answers with a redirect to a signed storage URL, which refuses a request that still carries the
+    # Authorization header (urllib keeps it on redirects): take the address and fetch it bare.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    req = urllib.request.Request(arts[0]['archive_download_url'],
+                                 headers={'Authorization': 'Bearer ' + token, 'User-Agent': 'redline-wiki-builder'})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as r:
+            body = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        with urllib.request.urlopen(urllib.request.Request(e.headers['Location'],
+                                    headers={'User-Agent': 'redline-wiki-builder'}), timeout=60) as r:
+            body = r.read()
+    z = zipfile.ZipFile(io.BytesIO(body))
+    data = json.loads(z.read('vehicles.json').decode('utf-8'))
+    data['_from'] = (arts[0].get('workflow_run') or {}).get('head_sha', '')[:7]
+    return data
+
+
+def readme_shot_pictures():
+    """{caption text: picture URL} of the README shots (tools/readme/shots/*.txt) that have a picture on main."""
+    shots = {}
+    for path in sorted(glob.glob(os.path.join(REPO, 'tools', 'readme', 'shots', '*.txt'))):
+        for line in open(path, encoding='utf-8'):
+            parts = [p.strip() for p in line.split('|')]
+            if len(parts) < 3 or line.lstrip().startswith('#'):
+                continue
+            if os.path.exists(os.path.join(REPO, 'docs', 'screenshots', 'latest', parts[0] + '.jpg')):
+                shots[parts[1]] = f'{RAW}docs/screenshots/latest/{parts[0]}.jpg'
+    return shots
+
+
+# Roster models that game-packs.json doesn't list because the game builds them its own way, by roster key: the
+# game's slug for them (so "Coming next" knows they're in). vvslov's Hourglass is the rebuilt time car, the Aeon One.
+ROSTER_SLUGS = {'hourglass': 'aeon'}
+
+
+def read_roster(out):
+    """The private vehicle repository's roster: [(section title, set, vehicle, facts, in game, picture URL)]."""
+    roster = []
     if not os.environ.get('VEHICLES_TOKEN'):
-        reason = 'this build had no access to the vehicle roster'
-    else:
+        return roster
+    try:
+        sections = read_vehicle_catalog(vehicles_api(f'contents/CATALOG.md?ref={VEHICLES_REF}', raw=True).decode('utf-8'))
+    except Exception as e:
+        raise RuntimeError(f'could not read the vehicle roster: {e}')
+    packs = {}  # roster name -> (pack file, game folder): matched against Redline, never shown
+    for ref in ('?ref=' + VEHICLES_REF, ''):
         try:
-            sections = read_vehicle_catalog(vehicles_api(f'contents/CATALOG.md?ref={VEHICLES_REF}', raw=True).decode('utf-8'))
-        except Exception as e:
-            raise RuntimeError(f'could not read the vehicle roster: {e}')
-        packs = {}  # roster name -> (pack file, game folder): matched against Redline, never shown
-        for ref in ('?ref=' + VEHICLES_REF, ''):
+            gp = json.loads(vehicles_api('contents/game-packs.json' + ref, raw=True))
+            names = {v['name'] for _, _, vs in sections for v in vs}
+            by_key = {(vset, v['key']): v['name'] for _, vset, vs in sections for v in vs}
+            for x in gp.get('vehicles', []):  # by name; by set and key if renamed since
+                name = x.get('name') if x.get('name') in names else by_key.get((x.get('set'), x.get('key')))
+                if name:
+                    packs[name] = (x.get('pack'), x.get('slug'))
+            break
+        except Exception:
+            continue
+    in_game = in_game_names(packs, [v['name'] for _, _, vs in sections for v in vs])
+    makes = collections.Counter(v['name'].split()[0] for _, _, vs in sections for v in vs)
+    for title, vset, vs in sections:
+        for v in vs:
             try:
-                gp = json.loads(vehicles_api('contents/game-packs.json' + ref, raw=True))
-                names = {v['name'] for _, _, vs in sections for v in vs}
-                by_key = {(vset, v['key']): v['name'] for _, vset, vs in sections for v in vs}
-                for x in gp.get('vehicles', []):  # by name; by set and key if renamed since
-                    name = x.get('name') if x.get('name') in names else by_key.get((x.get('set'), x.get('key')))
-                    if name:
-                        packs[name] = (x.get('pack'), x.get('slug'))
-                break
+                meta = json.loads(vehicles_api(f"contents/models/{vset}/{v['key']}/{v['key']}.json?ref={VEHICLES_REF}",
+                                               raw=True))
+            except Exception:
+                meta = {}
+            f = vehicle_facts(meta, v, makes)
+            picture = None
+            if v['thumb']:
+                try:
+                    data = vehicles_api(f"contents/{v['thumb']}?ref={VEHICLES_REF}", raw=True)
+                    if picture_ok(data):
+                        rel = f"vehicles/{vset}/{v['key']}.jpg"
+                        os.makedirs(os.path.join(out, 'vehicles', vset), exist_ok=True)
+                        with open(os.path.join(out, rel), 'wb') as fh:
+                            fh.write(data)
+                        picture = WIKI_RAW + rel
+                    else:
+                        print(f"warning: skipped the picture of {v['name']} (not a plain JPEG render)")
+                except Exception as e:
+                    print(f"warning: no picture for {v['name']} ({e})")
+            slug = (packs.get(v['name']) or (None, None))[1] or ROSTER_SLUGS.get(v.get('key'))
+            roster.append((title, vset, v, f, v['name'] in in_game, picture, slug))
+    return roster
+
+
+HANDOFF_NAME_COLS = ('name', 'vehicle', 'car', 'bike', 'boat', 'truck', 'model', 'aircraft', 'helicopter')
+
+
+def read_handoffs(out):
+    """vvslov's hand-overs in the vehicle repository (originals/, listed in originals/MANIFEST.tsv): each one's
+    README table names its vehicles with a key, and pictures/ holds a render of each. Returns
+    {name_key(full name): {'name', 'type', 'year', 'picture'}}, matched by exact name only."""
+    found = {}
+    if not os.environ.get('VEHICLES_TOKEN'):
+        return found
+    try:
+        manifest = vehicles_api(f'contents/originals/MANIFEST.tsv?ref={VEHICLES_REF}', raw=True).decode('utf-8')
+    except Exception as e:
+        print(f'warning: no hand-over list ({e})')
+        return found
+    files = collections.defaultdict(dict)  # zip -> {file in zip: path in repo}
+    seen_keys = {}
+    for line in manifest.splitlines()[1:]:
+        cols = line.split('\t')
+        if len(cols) >= 7:
+            files[cols[0]][cols[3]] = cols[6]
+    for zipname, inzip in files.items():
+        for readme in [f for f in inzip if f.count('/') == 1 and f.endswith('/README.md')]:
+            folder = readme.split('/')[0]
+            try:
+                text = vehicles_api(f'contents/{inzip[readme]}?ref={VEHICLES_REF}', raw=True).decode('utf-8')
             except Exception:
                 continue
-        in_game = in_game_names(packs, [v['name'] for _, _, vs in sections for v in vs])
-        makes = collections.Counter(v['name'].split()[0] for _, _, vs in sections for v in vs)
-        for title, vset, vs in sections:
-            for v in vs:
-                try:
-                    meta = json.loads(vehicles_api(f"contents/models/{vset}/{v['key']}/{v['key']}.json?ref={VEHICLES_REF}",
-                                                   raw=True))
-                except Exception:
-                    meta = {}
-                f = vehicle_facts(meta, v, makes)
-                picture = None
-                if v['thumb']:
-                    try:
-                        data = vehicles_api(f"contents/{v['thumb']}?ref={VEHICLES_REF}", raw=True)
-                        if picture_ok(data):
-                            rel = f"vehicles/{vset}/{v['key']}.jpg"
-                            os.makedirs(os.path.join(out, 'vehicles', vset), exist_ok=True)
-                            with open(os.path.join(out, rel), 'wb') as fh:
-                                fh.write(data)
-                            picture = WIKI_RAW + rel
-                        else:
-                            print(f"warning: skipped the picture of {v['name']} (not a plain JPEG render)")
-                    except Exception as e:
-                        print(f"warning: no picture for {v['name']} ({e})")
-                roster.append((title, vset, v, f, v['name'] in in_game, picture))
+            header = None
+            for line in text.splitlines():
+                if not line.startswith('|'):
+                    header = None
+                    continue
+                cells = [c.strip() for c in line.strip().strip('|').split('|')]
+                if header is None:
+                    header = [c.lower() for c in cells]
+                    continue
+                if set(''.join(cells)) <= set('-: '):
+                    continue
+                name_col = next((i for i, h in enumerate(header) if h in HANDOFF_NAME_COLS), None)
+                key = next((m.group(1) for c in cells for m in [re.fullmatch(r'`([a-z0-9_]+)`', c)] if m), None)
+                if name_col is None or not key or name_col >= len(cells):
+                    continue
+                name = re.sub(r'[*`]', '', cells[name_col]).strip()
+                name = re.sub(r'\s*\(--[^)]*\)', '', name).strip()  # "(--drive 119)": how to try it, not its name
+                def col(want):  # the first column whose heading starts with `want` ("make", "make, year")
+                    i = next((i for i, h in enumerate(header) if h.startswith(want)), None)
+                    return cells[i] if i is not None and i < len(cells) else ''
+                make_cell = col('make')
+                make = make_cell.split(',')[0].strip()
+                year = col('year') or make_cell
+                pics = [f'{folder}/pictures/neon/{key}.jpg', f'{folder}/pictures/{key}_neon.jpg',
+                        f'{folder}/pictures/{key}_hero.jpg', f'{folder}/pictures/{key}.jpg',
+                        f'{folder}/pictures/{key}_first_look.jpg']
+                pic = next((p for p in pics if p in inzip), None)
+                words = re.findall(r'[a-z][a-z0-9]*', re.sub(r'\b(1[89]|20)\d\d\b', '', name.lower()))  # "05-goliath-beetle.jpg" for "Goliath Beetle"
+                tails = [t for t in ('-'.join(words[-n:]) for n in (3, 2) if len(words) >= n) if len(t) >= 8]
+                if not pic:  # "04-midge.jpg", "midge_closeups.jpg": any render of it, a whole view first
+                    near = sorted((('closeup' in f) + ('cabin' in f or 'inside' in f), f) for f in inzip
+                                  if f.startswith(f'{folder}/pictures/') and f.lower().endswith(('.jpg', '.png'))
+                                  and (re.search(r'(^|[/_-])' + re.escape(key) + r'([_.-])', f.rsplit('/', 1)[-1])
+                                       or any(t in f.rsplit('/', 1)[-1] for t in tails)))
+                    pic = near[0][1] if near else None
+                # The year sits in its own column, after the make ("Hartwin, 1988") or in the name ("Deathwatch,
+                # 2004", "Marisol 27 (1962)").
+                ym = re.search(r'\b(1[89]\d\d|20\d\d)\b', year) or re.search(r'(?:,\s*|\()(1[89]\d\d|20\d\d)\)?\s*$', name)
+                name = re.sub(r'(,\s*(1[89]|20)\d\d|\s*\((1[89]|20)\d\d\))\s*$', '', name).strip()
+                # vvslov's own aircraft maker is listed as Kestren Aerospace, like the Solstice.
+                name = re.sub(r'^Vvslov Aircraft\b', 'Kestren Aerospace', name)
+                full = f'{make} {name}' if make and not name.lower().startswith(make.lower()) else name
+                info = {'name': name, 'full': full, 'type': col('type') or col('what it is'),
+                        'year': ym.group(1) if ym else '', 'path': inzip.get(pic), 'zip': zipname, 'key': key}
+                ident = (key, name_key(name))  # one vehicle, also when a fix or models zip lists it again
+                if ident in seen_keys:
+                    if info['path'] and not seen_keys[ident]['path']:
+                        seen_keys[ident].update(path=info['path'], zip=zipname)
+                    continue
+                seen_keys[ident] = info
+                HANDOFF_LIST.append(info)
+                for n in {name, full}:
+                    found.setdefault(name_key(n), info)
+    # The Empyrea cruise ship's hand-over has no table: one ship.
+    emp = [f for f in files.get('empyrea-handoff.zip', {}) if f.endswith('/pictures/empyrea_hero_day.jpg')]
+    if emp:
+        info = {'name': 'Empyrea', 'full': 'Empyrea', 'type': 'Cruise ship, 368 m, 20 decks', 'year': '',
+                'path': files['empyrea-handoff.zip'][emp[0]], 'zip': 'empyrea-handoff.zip', 'key': 'empyrea'}
+        HANDOFF_LIST.append(info)
+        found.setdefault(name_key('Empyrea'), info)
+    return found
+
+
+HANDOFF_LIST = []  # every hand-over vehicle read_handoffs() found, once each, in the order of the manifest
+
+# Hand-over vehicles vvslov dropped (12-25): the three helicopters that looked like planes, and the flying motorbike.
+HANDOFF_DROPPED = {'lapwing', 'dotterel', 'wagtail', 'updraft'}
+
+# Hand-over sets, by the zip's name, for the "Coming next" page: (heading, words in the zip name).
+HANDOFF_GROUPS = [
+    ('Airliners and airport vehicles', ('airport-set',)),
+    ('Planes and jets', ('aircraft', 'planes')),
+    ('Helicopters', ('helicopters',)),
+    ('Boats and ships', ('boats-ships', 'empyrea')),
+    ('Mixed set', ('any-kind',)),
+    ('Military', ('military',)),
+    ('RVs', ('rvs',)),
+    ('Bikes and motorcycles', ('bikes', 'motorcycles')),
+    ('Trucks and service vehicles', ('semis', 'trucks', 'city-service', 'redline-service')),
+    ('Cars', ('true-to-life', 'luxury', 'special', 'redline-49', 'first-24')),
+]
+
+
+def handoff_group(info):
+    """The "Coming next" heading of a hand-over vehicle (a helicopter in the first aircraft set goes with the
+    helicopters)."""
+    if 'helicopter' in (info.get('type') or '').lower():
+        return 'Helicopters'
+    z = info.get('zip', '')
+    return next((g for g, words in HANDOFF_GROUPS if any(z.startswith(w) for w in words)), 'Other')
+
+
+def plain_key(s):
+    return re.sub(r'[^a-z0-9]', '', (s or '').lower())
+
+
+def handoff_in_game(info, game_names, game_slugs):
+    """Is a hand-over vehicle in the game? By its file key against the game's model ids (slugs), else by its full
+    name (without notes in brackets: "Regent Sovereign (period)")."""
+    key = plain_key(info['key'])
+    for slug in game_slugs:
+        p = plain_key(slug)
+        if p == key or slug.endswith('-' + info['key'].replace('_', '-')) or (len(key) >= 5 and p.endswith(key)):
+            return True
+    full = name_key(re.sub(r'\s*\([^)]*\)', '', info['full']))
+    if full in game_names or name_key(info['full']) in game_names:
+        return True
+    # A hand-over that names the model without its make ("La Reina 57" for the Corliss La Reina 57).
+    own = name_key(re.sub(r'\s*\([^)]*\)', '', info['name']))
+    return info['name'] == info['full'] and len(own.split()) >= 2 and any(n.endswith(' ' + own) for n in game_names)
+
+
+def handoff_picture(out, info):
+    """Copies a hand-over render into the wiki (smaller if Pillow is there) and returns its URL, or None."""
+    if not info.get('path'):
+        return None
+    rel = f"vehicles/handovers/{re.sub(r'[^a-z0-9-]', '', info['zip'].lower().replace('.zip', ''))}/{info['key']}.jpg"
+    dst = os.path.join(out, rel)
+    if not os.path.exists(dst):
+        try:
+            data = vehicles_api(f"contents/{info['path']}?ref={VEHICLES_REF}", raw=True)
+        except Exception as e:
+            print(f"warning: no picture for {info['name']} ({e})")
+            return None
+        if not picture_ok(data):
+            return None
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            import io
+            from PIL import Image
+            im = Image.open(io.BytesIO(data)).convert('RGB')
+            im.thumbnail((480, 480))
+            im.save(dst, 'JPEG', quality=82)  # a fresh file: no metadata carried over
+        except Exception:
+            with open(dst, 'wb') as fh:
+                fh.write(data)
+    return WIKI_RAW + rel
+
+
+def game_vehicle_entry(g, r, picture, h=None):
+    """One vehicle of the game's list (g), with the roster's facts (r) or a hand-over's (h) when they have it."""
+    f = r[3] if r else {}
+    year = str(g['year']) if g.get('year') else (f.get('year') or (h or {}).get('year') or '')
+    head = f"**{g['name']}**" + (f' ({year})' if year and year not in g['name'] else '')
+    make = g.get('make', '')
+    lines = [head + (f' · make: {make}' if make and make.split()[0].lower() not in g['name'].lower() else '')]
+    if r:
+        kind = r[2]['type']
+        if year:
+            kind = re.sub(r'\s*\(' + re.escape(year) + r'\)\s*$', '', kind)
+        lines.append(kind)
+    elif h and h.get('type'):
+        lines.append(h['type'][:1].upper() + h['type'][1:])
+    elif g.get('detail') and g['kind'] != 'car':
+        lines.append(g['detail'][:1].upper() + g['detail'][1:])
+    nums = []
+    size = f.get('size') if f.get('size') else ([g['length'], g['width'], g['height']] if g.get('height') else None)
+    if size:
+        nums.append('{:.2f} x {:.2f} x {:.2f} m (length x width x height)'.format(*size))
+    elif g.get('length') and g.get('width'):
+        nums.append('{:.2f} x {:.2f} m (length x width)'.format(g['length'], g['width']))
+    elif g.get('length'):
+        nums.append('{:.2f} m long'.format(g['length']))
+    if g.get('span'):
+        nums.append(f"{g['span']:.1f} m wingspan")
+    if g.get('mass'):
+        nums.append(f"{int(g['mass']):,} kg")
+    if g.get('power_kw'):
+        nums.append(f"{int(g['power_kw']):,} kW")
+    if g.get('top_kmh'):
+        nums.append(f"top speed {int(g['top_kmh'])} km/h")
+    if nums:
+        lines.append(' · '.join(nums))
+    engine = f.get('engine') or (f"{g['cylinders']} cylinders" if g.get('kind') == 'car' and g.get('cylinders', 0) > 1 else '')
+    drive = (f.get('drive') or '').split(';')[0].strip()
+    if engine or drive:
+        lines.append(' · '.join(x for x in (engine, drive) if x))
+    works = list(f.get('works') or [])
+    if f.get('lights'):
+        works.append(f"{f['lights']} lamps")
+    extra = [x for x in g.get('features', []) if x not in works]
+    if works or f.get('moving'):
+        lines.append('What works: ' + (', '.join(works) if works else 'moving pieces') +
+                     (f" ({f['moving']} moving pieces)" if f.get('moving') else ''))
+    if extra:
+        lines.append(', '.join(extra)[:1].upper() + ', '.join(extra)[1:])
+    pic = f'<img src="{picture}" width="300" alt="{g["name"]}">' if picture else ''
+    return f"| {pic} | {'<br>'.join(x.replace('|', '/') for x in lines)} |"
+
+
+def write_vehicle_pages(out):
+    """Vehicle-Catalogue.md + one page per group of classes, from the game's own list. Returns how many."""
+    try:
+        game = load_game_list()
+    except Exception as e:  # the roster pages still get built; the run says why
+        print(f'::warning::could not read the game\'s vehicle list: {e}')
+        game = None
+    roster = read_roster(out)
+    if not game:
+        print('warning: no vehicle list from the game (the Linux CI job on main writes it); '
+              'the pages list the roster instead')
+        return write_roster_pages(out, roster, 'this build had no access to the vehicle roster' if not roster else '')
+    by_name = collections.defaultdict(list)
+    for r in roster:
+        by_name[name_key(r[2]['name'])].append(r)
+
+    def roster_entry(g):
+        # Two models can share a name across eras ("Regent Sovereign" and "Regent Sovereign (1954)"): the year
+        # in the roster's name picks one.
+        cands = by_name.get(name_key(g['name']), [])
+        year = str(g.get('year') or '')
+        for r in cands:
+            m = re.search(r'\((\d{4})\)', r[2]['name'])
+            if (m.group(1) if m else '') == year:
+                return r
+        return cands[0] if len(cands) == 1 else None
+    shots = readme_shot_pictures()
+    handoffs = read_handoffs(out)
+    game_slugs = set(game.get('hidden_slugs', []))
+    for row in game['rows']:
+        game_slugs.update(g['slug'] for g in row['vehicles'] if g.get('slug'))
+    page_of = {}
+    for page, _, _, classes in GAME_CLASS_PAGES:
+        for c in classes:
+            page_of[c] = page
+    pages = {page: [] for page, *_ in GAME_CLASS_PAGES}
+    seen, skipped = set(), []
+    for row in game['rows']:
+        for g in row['vehicles']:
+            r = roster_entry(g)
+            h = handoffs.get(name_key(g['name']))
+            picture = r[5] if r else None
+            if not picture and h:  # vvslov's own render from its hand-over
+                picture = handoff_picture(out, h)
+            if not picture:  # a README shot that names it
+                best = [(len(g['name']), url) for cap, url in shots.items() if g['name'].lower() in cap.lower()]
+                picture = max(best)[1] if best else None
+            entry = game_vehicle_entry(g, r, picture, h)
+            if REAL_NAMES.search(re.sub(r'<img[^>]*>', '', entry)):
+                skipped.append(g['name'])
+                continue
+            seen.add(name_key(g['name']))
+            pages[page_of.get(row['class'], 'Catalogue-Special')].append((row['class'], entry))
+    for name in skipped:
+        print(f'::warning::{name} left off the wiki: its facts would name a real make or model')
+    secret = {name_key(n) for n in game.get('hidden', [])}
+    # Coming next: finished models whose pack the game doesn't have (matched by the model's id, so a vehicle with
+    # another name in the game isn't listed); a model never packed for the game counts unless its name is there.
+    coming = [r for r in roster if (r[6] not in game_slugs if r[6] else
+                                    name_key(r[2]['name']) not in seen and name_key(r[2]['name']) not in secret)]
+    # ...and every vehicle vvslov handed over that the game doesn't have yet, from the hand-overs themselves (the
+    # roster only lists what was converted): by its file key against the game's ids, else its full name.
+    game_names = seen | secret | {name_key(re.sub(r'\s*\([^)]*\)', '', g['name']))
+                                  for row in game['rows'] for g in row['vehicles']}
+    game_names |= {name_key(r[2]['name']) for r in roster if r[6] and r[6] in game_slugs}
+    coming_handoffs = [h for h in HANDOFF_LIST if h['key'] not in HANDOFF_DROPPED
+                       and not handoff_in_game(h, game_names, game_slugs)]
+    handoff_names = {name_key(h['full']) for h in HANDOFF_LIST}
+    coming = [r for r in coming if name_key(r[2]['name']) not in handoff_names]
+    n_coming = write_coming_page(out, coming, coming_handoffs)
+    print(f"vehicles: {sum(len(r['vehicles']) for r in game['rows'])} in the game, {n_coming} coming next "
+          f"({len(HANDOFF_LIST)} hand-over vehicles read, {len(HANDOFF_LIST) - len(coming_handoffs)} of them in the "
+          "game or dropped)")
+    hidden = sorted(set(n for n in game.get('hidden', []) if not n.endswith(' Reserved')))
+    print(f"kept off on purpose (hidden in the game): {len(hidden)}: {', '.join(hidden)}")
+    counts = []
+    for page, title, blurb, classes in GAME_CLASS_PAGES:
+        rows = pages[page]
+        counts.append((page, title, len(rows), blurb))
+        lines = [f'# {title}', '', f'{blurb} Part of the [[Vehicle Catalogue|Vehicle-Catalogue]].', '',
+                 f'{len(rows)} vehicles in the game.' if rows else '_None in the game yet._', '']
+        for cls in dict.fromkeys(c for c, _ in rows):
+            group = [e for c, e in rows if c == cls]
+            lines += [f'## {cls} ({len(group)})', '']
+            # The whole row in the showroom, drawn by the README shots job (tools/readme/shots/41-showroom-rows.txt).
+            row_shot = 'showroom-' + '-'.join(re.findall(r'[a-z0-9]+', cls.lower()))
+            if os.path.exists(os.path.join(REPO, 'docs', 'screenshots', 'latest', row_shot + '.jpg')):
+                lines += [f'![The {cls.lower()} row in the vehicle showroom]({RAW}docs/screenshots/latest/{row_shot}.jpg)', '']
+            lines += ['| | |', '|---|---|'] + group + ['']
+        lines += ['---', catalogue_note("from the game's own vehicle list"), '']
+        with open(os.path.join(out, page + '.md'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(lines))
+    total = sum(c[2] for c in counts)
+    lines = ['# Vehicle Catalogue', '',
+             f"Every vehicle in the game: {total} of them. The list comes from the game itself (the same list the "
+             "dev menu's vehicle showroom is laid out from), written by the CI build on every change to `main`, "
+             "so a vehicle is here as soon as it is in the game. Each has its picture where there is one, the "
+             "facts and what works on it. How the cars drive and break: [[Vehicles]].", '',
+             '| Page | Vehicles |', '|---|---|']
+    lines += [f'| [[{title}|{page}]] | {n} |' for page, title, n, _ in counts]
+    lines += [f'| **All** | **{total}** |', '']
+    if n_coming:
+        lines += ['## Coming next', '',
+                  f'{n_coming} more finished vehicles that vvslov has handed over and the game doesn\'t have yet: '
+                  'planes, helicopters, ships, trucks, cars and more, each with its picture, on '
+                  '[[Coming next|Catalogue-Coming-Next]].', '']
+    lines += ['## Adding a vehicle', '',
+              'Add it to the game\'s catalogue (`carCatalogue()`, `bikeCatalogue()`, `boatCatalogue()` or `aircraftCatalogue()`) as usual: '
+              'the next build of `main` puts it here, on the page of its class. A new class goes in '
+              '`GAME_CLASS_PAGES` in `tools/wiki/build_wiki.py` (until then it is listed under Special). Its picture '
+              'is its thumbnail render in the vehicle repository, or a README shot whose caption names it. The pages '
+              'never name the real cars a model was sized from.', '',
+              '---', catalogue_note("from the game's own vehicle list"), '']
+    with open(os.path.join(out, 'Vehicle-Catalogue.md'), 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(lines))
+    return total
+
+
+def write_coming_page(out, roster_coming, handoffs):
+    """Catalogue-Coming-Next.md: finished vehicles the game doesn't have yet, by kind, with vvslov's renders.
+    Returns how many."""
+    groups = collections.defaultdict(list)
+    skipped = []
+    for h in handoffs:
+        pic = handoff_picture(out, h)
+        year = f" ({h['year']})" if h.get('year') and h['year'] not in h['full'] else ''
+        kind = re.sub(r'\bjeeps?\b', 'four-by-four', (h.get('type') or '').strip(), flags=re.I)
+        entry = (f'| {f"""<img src="{pic}" width="300" alt="{h["full"]}">""" if pic else ""} | '
+                 f"**{h['full']}**{year}" + (f'<br>{kind[:1].upper() + kind[1:]}' if kind else '') + ' |')
+        if REAL_NAMES.search(re.sub(r'<img[^>]*>', '', entry)):
+            skipped.append(h['full'])
+            continue
+        groups[handoff_group(h)].append((h['full'], entry))
+    for r in roster_coming:
+        entry = vehicle_entry(r[2], r[3], False, r[5])
+        if REAL_NAMES.search(re.sub(r'<img[^>]*>', '', entry)):
+            skipped.append(r[2]['name'])
+            continue
+        groups['Other finished models'].append((r[2]['name'], entry))
+    for name in skipped:
+        print(f'::warning::{name} left off "Coming next": its facts would name a real make or model')
+    order = [g for g, _ in HANDOFF_GROUPS] + ['Other', 'Other finished models']
+    total = sum(len(v) for v in groups.values())
+    lines = ['# Coming next', '',
+             f'{total} finished vehicles that vvslov has handed over and the game doesn\'t have yet, each with its '
+             'render from the hand-over. Once one is in the game it moves to its class page in the '
+             '[[Vehicle Catalogue|Vehicle-Catalogue]] by itself.', '']
+    for g in sorted(groups, key=lambda g: order.index(g) if g in order else len(order)):
+        rows = sorted(groups[g])
+        lines += [f'## {g} ({len(rows)})', '', '| | |', '|---|---|'] + [e for _, e in rows] + ['']
+    lines += ['---', catalogue_note("from vvslov's hand-overs and the game's own vehicle list"), '']
+    with open(os.path.join(out, 'Catalogue-Coming-Next.md'), 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(lines))
+    return total
+
+
+def write_roster_pages(out, roster, reason):
+    """Vehicle-Catalogue.md + one page per class. Returns the number of vehicles listed."""
+    """The pages from the roster alone (no game list): the old way, kept as the fallback."""
     named = {s for _, _, sets, _ in VEHICLE_CLASSES for s in sets}
     counts = []
     for page, cls, sets, blurb in VEHICLE_CLASSES:
@@ -704,6 +1193,11 @@ def write_vehicle_pages(out):
               '---', catalogue_note('from the vehicle roster'), '']
     with open(os.path.join(out, 'Vehicle-Catalogue.md'), 'w', encoding='utf-8') as fh:
         fh.write('\n'.join(lines))
+    for page, title, blurb, _ in GAME_CLASS_PAGES:  # pages only the game's list fills
+        if not os.path.exists(os.path.join(out, page + '.md')):
+            with open(os.path.join(out, page + '.md'), 'w', encoding='utf-8') as fh:
+                fh.write(f'# {title}\n\n{blurb} Part of the [[Vehicle Catalogue|Vehicle-Catalogue]].\n\n'
+                         '_Filled in from the game\'s own vehicle list, which this build didn\'t have._\n')
     return total
 
 

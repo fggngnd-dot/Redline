@@ -613,17 +613,21 @@ vec3 treeBend(vec3 worldPos, vec3 origin, vec4 params, float time)
     if (s < 0.05 || len < 1e-3)
         return boughSag(worldPos, origin, load);
     vec2 dir = w / s;
-    float along = dot(origin.xz, dir) - s * time;
-    float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
+    // Gusts roll downwind at the wind's speed, their gaps growing with it (a gust
+    // is a lump of air, ~10 s of wind long), so each tree feels one every ~12 s
+    // whatever the speed: a strong wind bends further, not faster. (A fixed 70 m
+    // wave had a 25 m/s gale pumping every tree every 2.8 s.)
+    float along = dot(origin.xz, dir) / max(s, 4.0) - time; // seconds
+    float gust = (0.62 + 0.38 * sin(along * 0.54)) * (0.75 + 0.25 * sin(along * 0.186 + 1.7));
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = fract(dot(origin.xz, vec2(0.137, 0.071))) * 6.2832;
-    float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
+    float swing = 0.8 + 0.2 * sin(time * 1.25 + phase); // the trunk's own sway: ~5 s
     float h = max(rel.y, 0.0) * 0.1;
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h; // metres; 10 m up in a 10 m/s wind: ~0.3 m
     vec3 bent = rel + vec3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
     float bp = dot(worldPos, vec3(0.31, 0.17, 0.23)) + phase;
-    vec4 waves = sin(vec4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * vec4(1.0, 1.3, 0.7, 1.9));
+    vec4 waves = sin(vec4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.01 * min(s, 30.0)) + bp * vec4(1.0, 1.3, 0.7, 1.9));
     bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
     return boughSag(origin + bent * (len / max(length(bent), 1e-3)), origin, load);
 }
@@ -2968,6 +2972,15 @@ void main()
     bool snowable = vNoSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (vMaterial == MAT_PLAIN || vMaterial == MAT_FACADE || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE ||
          vMaterial == MAT_FOLIAGE || vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_TERRAIN || leaves);
+    // An aircraft carries its own snow (params.z = -2 - load, none of the flags that use z; x and y 0, so its
+    // paint takes no tint): the ground's cover is laid in the world and would slide over it as it moves, so on
+    // it the cover is laid in the mesh's own frame, `load` (0..1) of the ground's depth (snowed on parked,
+    // blown off on the take-off run).
+    int ownBits = int(max(vDrawParams.w, 0.0) + 0.5);
+    bool ownFrame = vDrawParams.z < -1.5 && (ownBits & (512 | 1024 | 4096 | 8192)) == 0;
+    bool ownSnow = ownFrame;
+    vec2 snowXZ = ownFrame ? vObjPos.xz : P.xz;
+    float ownDepth = ownFrame ? uSnow.y * clamp(-vDrawParams.z - 2.0, 0.0, 1.0) : -1.0;
     // Trees carry their own snow (trees T8): what their boughs caught and
     // haven't shed yet, worked out per stand of trees from the weather.
     float treeSnow = (int(max(vDrawParams.w, 0.0) + 0.5) & 4096) != 0 ? floor(max(vDrawParams.z, 0.0)) * 0.01 : -1.0;
@@ -2976,9 +2989,9 @@ void main()
     // seen from below, the snow on top is hidden.
     vec3 faceN = normalize(cross(dFdx(P), dFdy(P)));
     if (dot(faceN, V) < 0.0) faceN = -faceN;
-    if (snowable && N.y > 0.25 && (uSnow.y > 0.0005 || P.y > uWinter.w - 120.0 || treeSnow > 0.0) &&
+    if (snowable && N.y > 0.25 && (ownFrame ? ownDepth > 0.0005 : (uSnow.y > 0.0005 || P.y > uWinter.w - 120.0 || treeSnow > 0.0)) &&
         !any(greaterThan(indoorLight(P), vec3(0.0)))) {
-        float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
+        float n1 = valueNoise(snowXZ * 0.9), n2 = valueNoise(snowXZ * 0.11), n3 = valueNoise(snowXZ * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
         // Only the land itself and its plants: a tower's roof in the city isn't
@@ -2988,7 +3001,7 @@ void main()
         // weather's own (thaws and bare spells show); above, the season's pack holds.
         float mtnLine = max(uWinter.w, 350.0);
         float mtn = natural ? smoothstep(mtnLine, mtnLine + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
-        float depth = max(uSnow.y, mtn * 0.3);
+        float depth = ownFrame ? ownDepth : max(uSnow.y, mtn * 0.3);
         float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (vMaterial == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = vMaterial == MAT_ASPHALT;
         // Pavements at street level get shovelled, salted and trodden: a wandering
@@ -3047,7 +3060,7 @@ void main()
     // wood), sparkling as you move, gone where the sun has been. Parked cars'
     // windscreen frost is a step of its own (cars aren't told apart from
     // moving ones here), so not on car paint.
-    if (snowable && uSeason.y > 0.01 && N.y > 0.3 && !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+    if (snowable && !ownSnow && uSeason.y > 0.01 && N.y > 0.3 && !any(greaterThan(indoorLight(P), vec3(0.0)))) {
         bool plantish = vMaterial == MAT_TERRAIN || leaves || vMaterial == MAT_FOLIAGE;
         float onIt = plantish ? 1.0 : vMaterial == MAT_ASPHALT ? 0.35 : 0.75;
         if (vMaterial == MAT_PAINT) onIt = 0.0;

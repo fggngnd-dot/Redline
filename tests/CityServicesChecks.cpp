@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
@@ -107,12 +108,56 @@ void stateSum(const Simulation& sim, const char* scene)
                 sim.body().clock(), (unsigned long long)h);
 }
 
+// The same, bit for bit and system by system (people, traffic, physics cars), so the first step and the first
+// system where two machines part shows (PR 340: GitHub's AMD runner and an Intel one part 2-3 s into the first scene).
+void bitSums(const Simulation& sim, const char* label)
+{
+    auto fnv = [](uint64_t& h, const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) {
+            h ^= static_cast<const uint8_t*>(p)[i];
+            h *= 1099511628211ull;
+        }
+    };
+    uint64_t hp = 1469598103934665603ull, ht = hp, hc = hp;
+    for (const auto& p : sim.pedestrians().people()) {
+        fnv(hp, &p->id, sizeof p->id);
+        fnv(hp, &p->position, sizeof p->position);
+        fnv(hp, &p->yaw, sizeof p->yaw);
+    }
+    for (const auto& a : sim.traffic().agents()) {
+        fnv(ht, &a->id, sizeof a->id);
+        fnv(ht, &a->position, sizeof a->position);
+        fnv(ht, &a->speed, sizeof a->speed);
+        fnv(ht, &a->s, sizeof a->s);
+    }
+    for (const auto& c : sim.cars().cars()) {
+        fnv(hc, &c->current.position, sizeof c->current.position);
+        fnv(hc, &c->current.rotation, sizeof c->current.rotation);
+    }
+    std::printf("[bits] %s: people %016llx traffic %016llx cars %016llx\n", label, (unsigned long long)hp, (unsigned long long)ht,
+                (unsigned long long)hc);
+}
+
+// While set, run() prints a checksum every game second (the first scene, where CI runs part from local ones).
+const char* g_sumEach = nullptr;
+int g_sumSteps = 0;
+
 float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}, const SimInput& input = {})
 {
     const float start = sim.time();
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(input, Simulation::kStep);
+        if (g_sumEach && g_sumSteps < 180) { // (every step of the first three seconds)
+            char label[64];
+            std::snprintf(label, sizeof label, "step %d", g_sumSteps + 1);
+            bitSums(sim, label);
+        }
+        if (g_sumEach && ++g_sumSteps % 60 == 0) {
+            char label[96];
+            std::snprintf(label, sizeof label, "%s, %d s in", g_sumEach, g_sumSteps / 60);
+            stateSum(sim, label);
+        }
         if (g_audio) {
             g_audio->update(sim, sim.player().feet() + glm::vec3(0, 1.6f, 0), glm::vec3(1, 0, 0), false, Simulation::kStep);
             g_packer = std::max(g_packer, g_audio->packerGain());
@@ -278,6 +323,17 @@ int main()
         check(chainOk == faces, "a car in the parking lane finds its face again", chainOk);
     }
 
+#if defined(__linux__)
+    if (FILE* f = std::fopen("/proc/cpuinfo", "r")) { // (which machine a CI run had: runs have parted on GitHub's runners)
+        char line[256];
+        while (std::fgets(line, sizeof line, f))
+            if (std::strncmp(line, "model name", 10) == 0) {
+                std::printf("[sum] CPU %s", line);
+                break;
+            }
+        std::fclose(f);
+    }
+#endif
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     // A quiet residential morning: fewer people about (a crowded corner jams the crosswalks for
@@ -295,6 +351,8 @@ int main()
 
     std::printf("A firefighter walks round a parked car:\n");
     stateSum(sim, "A firefighter walks round a parked car");
+    g_sumEach = "firefighter";
+    bitSums(sim, "firefighter scene start");
     {
         // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
         const glm::vec3 me = sim.player().feet();
@@ -334,6 +392,7 @@ int main()
         }
     }
 
+    g_sumEach = nullptr;
     std::printf("A garbage truck works a block:\n");
     stateSum(sim, "A garbage truck works a block");
     {
