@@ -40,7 +40,14 @@
   [tools/characters/README.md](../../tools/characters/README.md).
 - **Teo's sculpted body** (`teo2`) has his clothes as part of his own mesh, so `--outfit`, changing
   clothes and haircuts don't change him yet. Past the nearest shadow cascade his shadow comes from a
-  3.5 cm copy made of his own vertices. It is sculpted from
+  3.5 cm copy made of his own vertices. At the play camera he is drawn as a **light body**
+  (`game/src/BodyLod.cpp`): the same vertices, fewer of them (about 152k of his 371k triangles, the
+  surface within 2 mm, eyes, hems and cuffs exact), with every tenth hair strand drawn ten times as
+  wide (the strands are thinner than a pixel there, so each covers its share of the pixel and the
+  hair looks the same), and without the brow and stubble hairs the shaders already hide that far off.
+  Only it is skinned, moved and painted on the CPU. The full body comes back once his head is over
+  400 pixels a metre on screen (cutscenes, close-ups, the selfie camera, first person, the play
+  camera on a big screen). `REDLINE_TEO_BODY=full` or `light` pins one, for comparisons. It is sculpted from
   nothing in Python (`tools/characters/sculpt/`), with no base model: head, body, skin maps, hair grown
   strand by strand, and garments. When a pose bunches his jacket up, folds rise across the cloth there
   and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His combed hair keeps its shape in a breeze; from about 5 m/s the wind gets under it and lifts it. His teeth and tongue carry how
