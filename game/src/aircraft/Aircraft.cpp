@@ -544,7 +544,7 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     for (int pass = 0; pass < 2; ++pass) // (a seat facing forward first, then any)
         for (const auto& [name, p] : i->points)
             if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat &&
-                (pass == 1 || seatYaw(name, &p) == 0.0f))
+                (pass == 1 || seatYaw(a, name) == 0.0f))
                 return name;
     if (i->point(design(a).firstOfficerSeat)) // (a gondola with one seat beside the pilot's)
         return design(a).firstOfficerSeat;
@@ -569,24 +569,42 @@ glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) co
     return a.toWorld(p ? *p : glm::vec3(0.0f));
 }
 
-float AircraftSystem::seatYaw(const std::string& seat, const glm::vec3* sidePoint) const
+namespace {
+
+// Seats that don't face the nose, measured on each model: rays from the seat at chest height find its backrest (the
+// near surface whose opposite side is open), and the seat faces away from it. +pi/2 faces left (+x), -pi/2 right.
+struct SeatFacing {
+    const char* slug;
+    const char* seat;
+    float yaw;
+};
+constexpr float kHalfTurn = 3.14159265f;
+constexpr SeatFacing kSeatFacing[] = {
+    {"orlo-cranefly", "seat_observer", kHalfTurn},          {"orlo-cranefly", "seat_rear_operator", kHalfTurn},
+    {"orlo-hawkmoth", "seat_lounge_left", -0.5f * kHalfTurn}, // the divan along the left wall, facing across
+    {"orlo-june-bug", "seat_side_left", 0.5f * kHalfTurn},     // the door seat, facing out of the door
+    {"orlo-june-bug", "seat_troop_left", -0.5f * kHalfTurn},   {"kestren-wryneck", "seat_observer", kHalfTurn},
+    {"orlo-bumblebee", "seat_bench_left", -0.5f * kHalfTurn},  {"orlo-carpenter-bee", "seat_bench_left", -0.5f * kHalfTurn},
+    {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
+};
+
+} // namespace
+
+float AircraftSystem::seatYaw(const Aircraft& a, const std::string& seat) const
 {
+    const std::string& slug = design(a).slug;
+    for (const SeatFacing& f : kSeatFacing)
+        if (slug == f.slug && seat == f.seat)
+            return f.yaw;
     const auto has = [&](const char* w) { return seat.find(w) != std::string::npos; };
-    constexpr float kPi = 3.14159265f;
-    if (has("facing_back") || has("_aft") || has("club"))
-        return kPi;
-    if (has("side_left")) // (on the left wall, +x: facing across to the right)
-        return -0.5f * kPi;
-    if (has("side_right"))
-        return 0.5f * kPi;
-    (void)sidePoint; // (troop seats and benches: the models' own facing varies, so they stay forward)
+    if (has("facing_back") || has("_aft") || has("club")) // (club seats face the pair behind them)
+        return kHalfTurn;
     return 0.0f;
 }
 
 glm::quat AircraftSystem::seatRotation(const Aircraft& a, const std::string& seat) const
 {
-    const AirPackInfo* i = info(a);
-    return a.rotation * glm::angleAxis(seatYaw(seat, i ? i->point(seat) : nullptr), glm::vec3(0.0f, 1.0f, 0.0f));
+    return a.rotation * glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
 glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) const
@@ -594,7 +612,7 @@ glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) c
     const AirPackInfo* i = info(a);
     const glm::vec3* p = i ? i->point(seat) : nullptr;
     // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces).
-    const glm::vec3 back = glm::angleAxis(seatYaw(seat, p), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
+    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -0.68f, -0.08f);
     return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
