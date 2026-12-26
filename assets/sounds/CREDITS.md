@@ -552,3 +552,8 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | gear/dig_sand | [Digging in wet course sand (raw file)](https://freesound.org/people/f3bbbo/sounds/651294/) | f3bbbo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/dig_soil | [Digging Into Soft Soil with Small Trowell.wav](https://freesound.org/people/dhallcomposer/sounds/696531/) | dhallcomposer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | gear/dig_soil | [S04-30 Digging with shovel; poking ground.wav](https://freesound.org/people/craigsmith/sounds/675977/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/jet_idle | [jet_737_landtaxi.wav](https://freesound.org/people/relwin/sounds/393840/) | relwin | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| aircraft/jet_roar | [Jet Takeoff 1.WAV](https://freesound.org/people/bigpickle51/sounds/219466/) | bigpickle51 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/cabin_taxi, aircraft/cabin_thrust, aircraft/cabin_climb | [Boeing 767 take-off from Heathrow Airport (internal - business class)](https://freesound.org/people/icmusic/sounds/268933/) | icmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/cabin_cruise | [Aircraft (747-400), Interior, Midflight](https://freesound.org/people/anscenic/sounds/188810/) | anscenic | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| aircraft/touchdown | [Landing - Cabin Ambience](https://freesound.org/people/ElevatorFan2020/sounds/845955/) | ElevatorFan2020 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

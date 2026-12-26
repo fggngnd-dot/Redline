@@ -1,0 +1,190 @@
+{
+ "id": "halden-lakeshore-58",
+ "name": "Lakeshore",
+ "maker": "Halden",
+ "year": 1958,
+ "slug": "halden-lakeshore",
+ "length": 5.38,
+ "width": 2.0,
+ "height": 1.42,
+ "wheelbase": 3.02,
+ "frontOverhang": 0.94,
+ "frontTrack": 1.53,
+ "rearTrack": 1.52,
+ "wheelRadius": 0.355,
+ "rearWheelRadius": 0.355,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.2,
+ "rearTyreWidth": 0.2,
+ "clearance": 0.16,
+ "box": [
+  [
+   -1.0658,
+   0.1519,
+   -2.6798
+  ],
+  [
+   1.0658,
+   1.42,
+   2.6597
+  ]
+ ],
+ "driverHips": [
+  0.39,
+  0.48,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.4,
+  0.88,
+  0.34
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9992478985529789,
+    0.6,
+    0.691689227910034
+   ],
+   "axis": [
+    0.2683281572999748,
+    -0.894427190999916,
+    -0.3577708763999664
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.8874970087048133,
+    0.6384207303283502
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.8861534696239632,
+    -1.4050913610421425
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    0.88,
+    0.34
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5044668628163653,
+   1.5699999999999998
+  ],
+  "exhaust": [
+   0.0,
+   0.26,
+   1.2
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.30000000000000004,
+    2.4891655445098877
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.30000000000000004,
+    2.489164352416992
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.18,
+    1.175
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.18,
+    1.175
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.18,
+    -0.6950000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.18,
+    -0.6950000000000001
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 370926,
+   "glass": 27728,
+   "engine": 13296,
+   "exhaust": 4624,
+   "door_left": 21402,
+   "door_right": 21402,
+   "glass_door_left": 6164,
+   "glass_door_right": 6164,
+   "hood": 46941,
+   "trunk": 38644,
+   "steering": 4146,
+   "wheel_front": 37760,
+   "wheel_rear": 37760,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58500,
+   "glass": 18152,
+   "far": 8436,
+   "wheel_front": 4954,
+   "wheel_front_far": 695,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 695,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 718221,
+ "movingParts": 17
+}

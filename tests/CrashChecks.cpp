@@ -685,6 +685,8 @@ int main()
     {
         Site site;
         std::vector<Car*> heap;
+        const int steps0 = redline::physics::PhysicsWorld::stepsTaken();
+        const double secs0 = redline::physics::PhysicsWorld::stepSeconds();
         for (int i = 0; i < 12; ++i) {
             Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i * 13 + 1),
                                       {-200.0f + std::sin(float(i)) * 1.5f, 3.0f + float(i) * 1.6f, std::cos(float(i)) * 2.0f},
@@ -716,6 +718,10 @@ int main()
                 worst = std::max(worst, glm::length(v.pos[n] - st.lattice.nodes[n].rest));
             }
         }
+        std::printf("  pile-up: physics step %.3f ms on average over %d steps\n",
+                    (redline::physics::PhysicsWorld::stepSeconds() - secs0) * 1000.0 /
+                        std::max(1, redline::physics::PhysicsWorld::stepsTaken() - steps0),
+                    redline::physics::PhysicsWorld::stepsTaken() - steps0);
         std::printf("  pile-up: %d of 12 cars crashed, %d crash solves in the last 5 s, deepest fold %.2f m\n", crashed,
                     lateSolves, double(worst));
         check(crashed >= 6, "pile-up: the heap crumples", crashed);
