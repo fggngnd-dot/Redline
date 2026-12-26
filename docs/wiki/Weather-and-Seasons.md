@@ -18,6 +18,9 @@
 - **Sound** from real recordings: rain by surface, on the car roof and at the window, storm wind,
   thunder arriving late by the distance.
 - Regional sky and haze, volumetric clouds and the northern lights.
+- **Clear nights are clean**: on a dry, clear night the haze thins and lamp halos stay small and close
+  to the lamp, so the street's blacks stay black. Rain, wet streets, snow, low cloud and fog bring back
+  the thick, glowing air (`applyCloudFog` in `Weather.cpp`, `Environment::lampHaloStrength`/`lampHaloReach`).
 - **Clouds you can fly through** (`weather/CloudSky.h`, `engine/src/Clouds.cpp`): fair-weather heaps of
   different heights with their own bases, decks, storm towers and cirrus, all real volumes.
   Every heap is a whole puff, rounded and lumpy underneath like on top (no flat ruler-line bases),

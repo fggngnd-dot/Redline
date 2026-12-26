@@ -23,6 +23,7 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform float uHaloReach; // lamp halos in the haze: how far round a lamp the glow reaches, as a share of its light's reach (resolve pass)
 uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
 
 // The cloud shadow map (clouds C2), shared by everything the sun lights: the
@@ -161,7 +162,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
     float d2 = dot(Lv, Lv);
-    float r2 = Pr.w * Pr.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = Pr.w * Pr.w * uHaloReach * uHaloReach; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return vec3(0.0);
     float fall = 1.0 - d2 / r2;
@@ -3558,6 +3559,17 @@ void main()
     // paint (a clear coat over coloured paint) is checked as paint.
     if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
+    if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
+        color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
+    // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
+    // pixel into a box.
+    if (any(isnan(color)) || any(isinf(color)))
+        color = vec3(0.0);
+    color = min(color, vec3(30000.0));
+    if (pane) {
+        color = max(color, vec3(0.0));
+        paneAlpha = isnan(paneAlpha) ? 0.0 : clamp(paneAlpha, 0.0, 1.0);
+    }
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
@@ -3819,6 +3831,9 @@ uniform int uAoEnabled;
 // Volumetric light (look step 6): sun shafts through the haze and halos
 // round lamps, marched along each pixel's ray through the height fog.
 uniform sampler2D uSurface;       // w: distance to the surface (0 = sky)
+uniform int uResolveIndoorCount;  // the rooms with their own light (world boxes): no sun contact shadows in them
+uniform vec4 uResolveIndoorMin[16];
+uniform vec4 uResolveIndoorMax[16];
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uLightViewProj;
 uniform int uShadowsEnabled;
@@ -3894,6 +3909,9 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
         return color;
+    for (int k = 0; k < uResolveIndoorCount; ++k) // no sun indoors (see D3D12Shaders.inl)
+        if (all(greaterThanEqual(P, uResolveIndoorMin[k].xyz)) && all(lessThanEqual(P, uResolveIndoorMax[k].xyz)))
+            return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.

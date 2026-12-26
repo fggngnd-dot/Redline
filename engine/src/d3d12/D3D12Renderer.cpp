@@ -3372,7 +3372,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
-        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
+        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
             fc.waves[w] = env.water.waves[w];
@@ -3381,6 +3381,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        fc.waveLook.z = std::clamp(env.lampHaloReach, 0.05f, 1.0f); // (z was spare): lamp halo reach, share of the light's reach
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
@@ -4870,13 +4871,17 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
         }
     }
 
-    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes,
+    // and only what is drawn: a shadow stand-in (a car's or boat's coarser far body, a prop's simple
+    // shape) sits in the same place as the real thing, a little bigger or smaller, so ambient-occlusion
+    // rays hit it where nothing shows. That was the black, speckled patches with straight edges on
+    // the vehicle showroom's floor, walls and boats (vvslov's 12-25 and 12-26 playtests).
     constexpr float kReach = 120.0f;
     m_rtPicked.clear();
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         const int flags = int(d.params.w + 0.5f);
-        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+        if (d.coarseOnly || d.shadowProxy || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
             continue;
         const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)
