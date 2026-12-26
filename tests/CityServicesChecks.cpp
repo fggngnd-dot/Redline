@@ -357,17 +357,6 @@ int main()
         // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
         const glm::vec3 me = sim.player().feet();
         const glm::vec3 at = me + glm::vec3(8.0f, 0.5f, 0.0f);
-        // Only that one car: residents' own cars parked along here would make it a squeeze between two
-        // (another check, a gap that's shut or open, see the responders' parked-car rules).
-        for (bool again = true; again;) {
-            again = false;
-            for (const auto& c : sim.cars().cars())
-                if (glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.z)) < 12.0f) {
-                    sim.cars().remove(c.get());
-                    again = true;
-                    break;
-                }
-        }
         Car* parked = sim.cars().spawn(0, 0x808080u, at, 0.0f);
         run(sim, 1.0f);
         Pedestrian* m = sim.pedestrians().spawnResponder(w, Pedestrian::Role::Firefighter, 0, me + glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0);
