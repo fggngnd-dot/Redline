@@ -597,7 +597,7 @@ bool findGarage(const World& w, glm::vec2 p, float length, const Taken& taken, C
                     best = d;
                     bestRing = r;
                     out.found = true;
-                    out.at = {c.x, w.settings().kerbHeight, c.y};
+                    out.at = {c.x, w.settings().kerbHeight + 0.04f, c.y}; // (on the garage's floor slab)
                     out.yaw = std::atan2(n.x, n.y); // nose out through the door
                     out.bx = bx;
                     out.bz = bz;

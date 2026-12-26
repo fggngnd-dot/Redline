@@ -1716,13 +1716,17 @@ void garageOpen(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, f
     quadFacing(mb, s.at(ra, v0, -wall), s.at(a, v0, -wall), s.at(a, rh, -wall), s.at(ra, rh, -wall), -s.n, paint, Material::Plain);
     quadFacing(mb, s.at(b, v0, -wall), s.at(rb, v0, -wall), s.at(rb, rh, -wall), s.at(b, rh, -wall), -s.n, paint, Material::Plain);
     quadFacing(mb, s.at(a, v0 + h, -wall), s.at(b, v0 + h, -wall), s.at(b, rh, -wall), s.at(a, rh, -wall), -s.n, paint, Material::Plain);
+    // (A slab 4 cm up: the lot's own ground under the building can be lawn.)
+    const float fy = v0 + 0.04f;
     mb.texture = sf.concrete;
-    quadFacing(mb, s.at(ra, v0 + 0.004f, -wall), s.at(rb, v0 + 0.004f, -wall), s.at(rb, v0 + 0.004f, -D), s.at(ra, v0 + 0.004f, -D),
-               glm::vec3(0, 1, 0), glm::vec3(0.55f, 0.54f, 0.52f), Material::Plain);
+    quadFacing(mb, s.at(ra, fy, -wall), s.at(rb, fy, -wall), s.at(rb, fy, -D), s.at(ra, fy, -D), glm::vec3(0, 1, 0),
+               glm::vec3(0.55f, 0.54f, 0.52f), Material::Plain);
+    quadFacing(mb, s.at(a, v0, 0.0f), s.at(b, v0, 0.0f), s.at(b, fy, 0.0f), s.at(a, fy, 0.0f), s.n, glm::vec3(0.5f), Material::Plain);
+    s.box(mb, a, b, v0, fy, -wall, 0.0f, glm::vec3(0.5f), Material::Plain, false); // the sill through the wall
     // Oil where cars have stood for years.
     mb.texture = -1;
-    quadFacing(mb, s.at(c - 0.6f, v0 + 0.008f, -1.6f), s.at(c + 0.6f, v0 + 0.008f, -1.6f), s.at(c + 0.6f, v0 + 0.008f, -2.6f),
-               s.at(c - 0.6f, v0 + 0.008f, -2.6f), glm::vec3(0, 1, 0), glm::vec3(0.12f, 0.115f, 0.11f), Material::Plain);
+    quadFacing(mb, s.at(c - 0.6f, fy + 0.004f, -1.6f), s.at(c + 0.6f, fy + 0.004f, -1.6f), s.at(c + 0.6f, fy + 0.004f, -2.6f),
+               s.at(c - 0.6f, fy + 0.004f, -2.6f), glm::vec3(0, 1, 0), glm::vec3(0.12f, 0.115f, 0.11f), Material::Plain);
     mb.texture = sf.wood;
     quadFacing(mb, s.at(ra, rh, -wall), s.at(rb, rh, -wall), s.at(rb, rh, -D), s.at(ra, rh, -D), glm::vec3(0, -1, 0),
                glm::vec3(0.42f, 0.36f, 0.3f), Material::Plain);
