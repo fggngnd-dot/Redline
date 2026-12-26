@@ -174,7 +174,7 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {"nose_gear", "nose_wheel", {0.0f, -0.8904f, 2.32f}, 0.195f, 0.16f, 0.12f, true, false},
         };
         d.door = "canopy";
-        d.doorSill = {0.3f, 0.5f, -0.3f};
+        d.doorSill = {0.3f, 0.5f, 0.08f};
         d.doorOutside = {1.6f, -1.05f, -0.3f};
         d.captainSeat = "seat_pilot";
         d.firstOfficerSeat = "seat_rear_seat";
@@ -187,6 +187,94 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {H::Kind::Box, {0.0f, 0.33f, -0.68f}, {3.06f, 0.64f, 0.79f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.44f, 0.9f}, {3.95f, 0.76f, 0.79f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.26f, 2.47f}, {0.54f, 0.52f, 0.79f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Turnstone (1937), sized from the Beechcraft Model 18.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 2458.0f; n.maxKg = 3402.0f; n.wingArea = 32.4f; n.span = 14.53f; n.length = 10.44f;
+        n.powerKw = 336.0f; n.engines = 2; n.propDiameter = 2.52f; n.topSpeed = 100.5556f; // 362 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = true; n.centreOfMass = {0.0f, -0.05f, -0.026f};
+        n.restPitch = 0.189f; // 10.8 deg nose up on its wheels
+        AircraftDesign d = plane("kestren-turnstone", "Kestren Aerospace", "Turnstone", 1937, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {1.98f, -0.6824f, 0.627f}, 0.41f, 0.16f, 0.45f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.98f, -0.6824f, 0.627f}, 0.41f, 0.16f, 0.45f, false, true},
+            {"tail_wheel_fork", "tail_wheel", {0.0f, 0.2916f, -5.903f}, 0.14f, 0.16f, 0.1f, true, false},
+        };
+        d.door = "cabin_door";
+        d.doorSill = {0.32f, 0.72f, -2.26f};
+        d.doorOutside = {1.62f, -1.05f, -2.26f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_copilot";
+        d.insideLo = {-0.83f, 0.45f, -1.88f};
+        d.insideHi = {0.79f, 1.72f, 1.22f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.043f, -6.09f}, {2.34f, 0.507f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.78f, -4.36f}, {0.49f, 0.55f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.75f, -2.63f}, {2.0f, 0.77f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.71f, -0.9f}, {5.65f, 0.78f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.69f, 0.82f}, {4.67f, 0.8f, 0.86f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.48f, 2.55f}, {2.42f, 0.52f, 0.86f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Redstart (1949), sized from the Grumman F8F Bearcat as raced.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 3470.0f; n.maxKg = 4500.0f; n.wingArea = 22.7f; n.span = 10.92f; n.length = 8.61f;
+        n.powerKw = 2983.0f; n.engines = 1; n.propDiameter = 3.83f; n.topSpeed = 216.6667f; // 780 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = true; n.centreOfMass = {0.0f, -0.05f, 0.018f};
+        n.restPitch = 0.2427f; // 13.9 deg nose up on its wheels
+        AircraftDesign d = plane("kestren-redstart", "Kestren Aerospace", "Redstart", 1949, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {2.09f, -0.7454f, 0.564f}, 0.35f, 0.16f, 0.45f, false, true},
+            {"main_gear_R", "main_wheel_", {-2.09f, -0.7454f, 0.564f}, 0.35f, 0.16f, 0.45f, false, true},
+            {"tail_wheel_fork", "tail_wheel", {0.0f, 0.3746f, -4.896f}, 0.125f, 0.16f, 0.1f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, 0.95f, -1.18f};
+        d.doorOutside = {1.4f, -1.05f, -1.6f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, 0.75f, -1.88f};
+        d.insideHi = {0.5f, 1.95f, -0.28f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.411f, -4.77f}, {2.02f, 0.809f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.763f, -3.17f}, {0.44f, 0.557f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.76f, -1.57f}, {0.63f, 0.74f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.66f, 0.03f}, {3.9f, 0.69f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.68f, 1.63f}, {0.72f, 0.65f, 0.8f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Sanderling (1935), sized from the Hughes H-1 Racer.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 1620.0f; n.maxKg = 2496.0f; n.wingArea = 12.8f; n.span = 9.67f; n.length = 8.23f;
+        n.powerKw = 746.0f; n.engines = 1; n.propDiameter = 2.75f; n.topSpeed = 157.2222f; // 566 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = true; n.centreOfMass = {0.0f, -0.05f, -0.0117f};
+        n.restPitch = 0.1939f; // 11.1 deg nose up on its wheels
+        AircraftDesign d = plane("kestren-sanderling", "Kestren Aerospace", "Sanderling", 1935, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {1.49f, -0.7664f, 0.503f}, 0.325f, 0.16f, 0.45f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.49f, -0.7664f, 0.503f}, 0.325f, 0.16f, 0.45f, false, true},
+            {"tail_skid", "", {0.0f, -0.0344f, -4.644f}, 0.05f, 0.16f, 0.1f, false, true, true},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, 0.28f, -1.07f};
+        d.doorOutside = {1.3f, -1.05f, -1.6f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, 0.08f, -1.77f};
+        d.insideHi = {0.5f, 1.28f, -0.17f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.832f, -4.8f}, {1.47f, 0.548f, 0.78f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.344f, -3.24f}, {0.33f, 0.366f, 0.78f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.282f, -1.68f}, {0.48f, 0.608f, 0.78f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.16f, -0.11f}, {3.46f, 0.52f, 0.78f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.2f, 1.45f}, {0.62f, 0.6f, 0.78f}, 0.0f, 0.0f, 0.0f},
         };
         c.push_back(std::move(d));
     }

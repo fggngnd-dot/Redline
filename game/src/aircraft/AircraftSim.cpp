@@ -162,6 +162,12 @@ void Simulation::standUpInAircraft()
     // (Pilots: back behind the seats, clear of the centre pedestal between them.)
     const aircraft::AircraftDesign& d = m_aircraft->design(*a);
     const bool pilot = m_seatName == d.captainSeat || m_seatName == d.firstOfficerSeat;
+    // A one-seater in the air (a racer): there's nowhere to go but the controls (Y lets the pilot fly it).
+    if (!m_aircraft->walkable(*a) && (!a->state.onGround || a->speed() > 0.5f) && m_seatName == d.captainSeat &&
+        m_aircraft->passengerSeat(*a) == d.captainSeat) {
+        m_messages.push_back("Just the one seat: you stay at the controls (Y and the pilot flies her).");
+        return;
+    }
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
     if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
         askPilot(*a);

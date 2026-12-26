@@ -43,10 +43,38 @@ TILES = re.compile(r"^tile_[a-z]$")
 LAMP_GLOW = ("nav_red", "nav_green", "nav_white")
 
 
-def blender_to_game(v):
-    """Blender (nose +X, left +Y, up +Z) to the game's frame (nose +Z, left +X, up +Y)."""
+# A model built standing nose up on its wheels (a taildragger: the files' ground "pitch") is levelled as it's read,
+# turned nose down about the ground under its main wheels, so its frame is the flying attitude the game expects:
+# (rotation, about) in the game frame, or None for one built level.
+LEVEL = None
+
+
+def level(P, direction=False):
+    """Positions (or directions) of the model as built, in the game frame, levelled (see LEVEL)."""
+    if LEVEL is None:
+        return P
+    R, c = LEVEL
+    P = np.asarray(P, dtype=float)
+    return P @ R.T if direction else (P - c) @ R.T + c
+
+
+def set_level(info):
+    """LEVEL for the model its json describes: nose down by its standing pitch, about the ground under the main
+    wheels' axle."""
+    global LEVEL
+    LEVEL = None
+    gr = info.get("ground", {})
+    if gr.get("pitch"):
+        a = np.radians(gr["pitch"])
+        mains = [p["pivot"][0] for n, p in info["pieces"].items() if n.startswith("main_wheel")]
+        c = np.array([0.0, gr["height"], float(np.mean(mains))])
+        LEVEL = (np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]]), c)
+
+
+def blender_to_game(v, direction=False):
+    """Blender (nose +X, left +Y, up +Z) to the game's frame (nose +Z, left +X, up +Y), levelled."""
     x, y, z = v
-    return [float(y), float(z), float(x)]
+    return [float(q) for q in level([float(y), float(z), float(x)], direction)]
 
 
 class Lit:
@@ -139,8 +167,8 @@ def pieces_of(g, strip=""):
             P = g._acc(p["attributes"]["POSITION"])
             N = g._acc(p["attributes"]["NORMAL"]) if "NORMAL" in p["attributes"] else np.zeros_like(P)
             T = g._acc(p["indices"]).reshape(-1, 3) if "indices" in p else np.arange(len(P)).reshape(-1, 3)
-            P = P @ rot.T + w[:3, 3]
-            N = N @ nrm.T
+            P = level(P @ rot.T + w[:3, 3])
+            N = level(N @ nrm.T, True)
             N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
             U = uvs.get((n["mesh"], pi), np.zeros((len(P), 2)))
             prims.append((P, N, U, T, p.get("material", -1)))
@@ -248,6 +276,7 @@ def convert(src, key, slug, out_root, spec):
     full = Glb(os.path.join(src, f"{key}.glb"))
     lods = Glb(os.path.join(src, f"{key}_lods.glb"))
     info = json.load(open(os.path.join(src, f"{key}.json")))
+    set_level(info)
     out = os.path.join(out_root, slug)
     os.makedirs(out, exist_ok=True)
     pieces = set(info["pieces"]) | {"body"}
@@ -315,7 +344,7 @@ def convert(src, key, slug, out_root, spec):
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
         axis = p.get("axis", [0, 0, 1])
-        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1])  # ("slide": no axis)
+        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1], True)  # ("slide": no axis)
         lim = p.get("limits")
         parent = p.get("parent", "body")
         if lim == "spin":
@@ -323,10 +352,10 @@ def convert(src, key, slug, out_root, spec):
         elif isinstance(lim, list):
             kind = "turn %g %g" % (lim[0], lim[1])
         elif isinstance(lim, dict) and "vector" in lim:
-            v = blender_to_game(lim["vector"])
+            v = blender_to_game(lim["vector"], True)
             kind = "slide %g %g %g" % tuple(v)
         elif isinstance(lim, dict) and "path" in lim:
-            pts = [blender_to_game(q) for q in lim["path"]]
+            pts = [blender_to_game(q, True) for q in lim["path"]]  # (offsets of the piece)
             kind = "path " + " ".join("%g %g %g" % tuple(q) for q in pts)
         else:
             kind = "fixed 0 0"
@@ -377,6 +406,9 @@ SPECS = {
     "wheatear": {"name": "Kestren Aerospace Wheatear"},
     "whimbrel": {"name": "Kestren Aerospace Whimbrel"},
     "stonechat": {"name": "Kestren Aerospace Stonechat"},
+    "turnstone": {"name": "Kestren Aerospace Turnstone"},
+    "redstart": {"name": "Kestren Aerospace Redstart"},
+    "sanderling": {"name": "Kestren Aerospace Sanderling"},
     # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
     "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
                 # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the
