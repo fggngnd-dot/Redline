@@ -72,6 +72,10 @@ the same data; a feature normally lands in both.
   build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a
   flame past half-float range and a smoke puff glowing +Inf in front of Teo) fails when black
   boxes appear (`tools/ci/check_no_boxes.py`).
+  Debug views: `--debug-view 2` (dev menu DEBUG > Indoors / outdoors view) paints surfaces flat red
+  where they are lit as outdoors and green where a room's light takes over, with blue for the lamps
+  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12).
+  Indoors there are no sun contact shadows.
   To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
   default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
   (default log2(render / window width) - 0.5, about -1.08 at Quality).
