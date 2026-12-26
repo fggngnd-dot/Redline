@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, frames-1, frames-2]
+        part: [checks, frames-1, frames-2, frames-3]
     # Build ~15 min; checks ~50 (four at a time) + crash reports ~5; each frames half ~60.
     timeout-minutes: 150
     steps:
@@ -144,13 +144,14 @@ jobs:
             @{ name = "on-foot-noon-async"; part = 1; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
             @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
-            @{ name = "neon-wall-night-wet"; part = 1; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
+            @{ name = "neon-wall-night-wet"; part = 3; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
             @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
-            @{ name = "winter-snowfall-city"; part = 2; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
+            @{ name = "winter-snowfall-city"; part = 3; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu"; part = 2;      args = "--textures 512 --menu dev" },
+            @{ name = "dlss-smoke-emulated"; part = 2; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1 --dlss quality"; dlss = $true }, # the gas station fire through the DLSS path: smoke and flames drawn into their own layer and laid over the (stretched) picture, lined up with the scene
             @{ name = "dlss-path-emulated"; part = 1; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
             @{ name = "noon-sm5-fxc"; part = 2;  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
-            @{ name = "noon-ray-traced-ao"; part = 2; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
+            @{ name = "noon-ray-traced-ao"; part = 3; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
             @{ name = "on-foot-noon-pbr-range"; part = 1; args = "--textures 512 --pbr-range --render-scale 0.67" }, # U6: PBR range check debug view (red/yellow/blue/magenta = implausible base colours)
             @{ name = "walk-up-demolished"; part = 2; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
             @{ name = "walk-up-on-fire"; part = 1; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
@@ -164,22 +165,24 @@ jobs:
             @{ name = "teo-phone-photo"; part = 2; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; part = 2; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
             @{ name = "hud-popups-landing"; part = 1; args = "--textures 512 --drive 0 --waypoint 1300 -800 --popup-demo 6" }, # HUD H1: vehicle card, satnav turn, location pills, toasts, and the hard-landing frame (fringe + flash in the tonemap)
-            @{ name = "hud-pause-backdrop"; part = 2; args = "--textures 512 --menu pause" }, # HUD H2: pause menu over the live world, blurred by the tonemap backdrop
-            @{ name = "hud-death"; part = 1; args = "--textures 512 --die-at 1" }, # HUD H2: the death screen's low side camera as the colour drains (FLATLINED lands later)
-            @{ name = "hud-weapon-grid"; part = 2; args = "--textures 512 --grid-at 3 6" }, # HUD H3: the weapon grid over the blurred world, pointing at the long guns with the stat card out
+            @{ name = "hud-pause-backdrop"; part = 3; args = "--textures 512 --menu pause" }, # HUD H2: pause menu over the live world, blurred by the tonemap backdrop
+            @{ name = "hud-death"; part = 3; args = "--textures 512 --die-at 1" }, # HUD H2: the death screen's low side camera as the colour drains (FLATLINED lands later)
+            @{ name = "hud-weapon-grid"; part = 3; args = "--textures 512 --grid-at 3 6" }, # HUD H3: the weapon grid over the blurred world, pointing at the long guns with the stat card out
             @{ name = "teo-gear-wheel"; part = 2; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
             @{ name = "teo-binoculars"; part = 2; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
-            @{ name = "el-span-down"; part = 1; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "el-span-down"; part = 3; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
             @{ name = "street-crater"; part = 2; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
             @{ name = "facade-blast"; part = 1; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
             @{ name = "tower-fire"; part = 2; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
-            @{ name = "skyscraper-collapse"; part = 1; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
+            @{ name = "skyscraper-collapse"; part = 3; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
           # This runner's part: each scene names its part, balanced by how long it took on
           # WARP (12-24: frames-1 had ~130 min of scenes and hit the 150-min job cap, frames-2
-          # ~55). The on-foot-noon scenes stay together in part 1 (they're compared with each
-          # other and benchmarked below). A new scene without a part goes to part 2.
-          $partNo = if ($env:FRAMES_PART -eq "frames-2") { 2 } else { 1 }
+          # ~55; 12-26: two parts had grown to 72 and 88 min on a quick runner and frames-2 ran
+          # out of time twice on a slow one, so a third part: ~55 min each on a quick runner).
+          # The on-foot-noon scenes stay together in part 1 (they're compared with each other
+          # and benchmarked below). A new scene without a part goes to part 2.
+          $partNo = switch ($env:FRAMES_PART) { "frames-2" { 2 } "frames-3" { 3 } default { 1 } }
           $runs = @($runs | Where-Object { $(if ($_.part) { $_.part } else { 2 }) -eq $partNo })
           Write-Host "$($env:FRAMES_PART): $($runs.Count) scenes: $(($runs | ForEach-Object { $_.name }) -join ', ')"
           $failed = @()

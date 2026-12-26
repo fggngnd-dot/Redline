@@ -11,6 +11,7 @@ add_library(RedlineGame STATIC
     src/furniture/FurnitureStream.cpp
     src/furniture/FurnitureStream.h
     src/HumanBody.cpp
+    src/BodyLod.cpp
     src/OwnBody.cpp
     src/HairStrands.cpp
     src/HumanBody.h
@@ -387,6 +388,7 @@ add_library(RedlineGame STATIC
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
+    src/vehicles/CarFences.cpp
     src/vehicles/VehicleControls.h
     src/vehicles/VehicleAudio.cpp
     src/vehicles/VehicleAudio.h
@@ -806,6 +808,7 @@ add_library(RedlineGame STATIC
     src/timetravel/TownRecord.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
+target_link_libraries(RedlineGame PRIVATE meshoptimizer) # the player's light body (BodyLod.cpp)
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.

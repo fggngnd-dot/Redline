@@ -132,10 +132,10 @@
       "occluded": 1024.9,
       "probe_triangles": 873666,
       "renderer": "OpenGL",
-      "shadow_triangles": 8886116,
+      "shadow_triangles": 8228458,
       "stutter_share": 0.0,
       "submitted": 4717.0,
-      "triangles": 3193539,
+      "triangles": 2471264,
       "upload_mb": 0.0,
       "upscaler": "TAA 1600x900 -> 1600x900"
     }
