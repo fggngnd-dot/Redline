@@ -72,6 +72,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
   any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
   cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
+- **The school bus you can keep** (`game/src/vehicles/SchoolBus.*`): one yellow Type C bus, and only one.
+  On a school day (Monday to Friday) from 8:00 to 8:15 and from 3:45 to 4:00, the hours Steinhaus High's day
+  would have started and ended, it stands parked and empty in the shut school's old bus lane, nose out to the
+  street. It's only put there while you're near, and it stays while you're near it or in it, whatever the time;
+  leave it and walk away and it's gone until the next start or end of a school day. Drive it down into Marina
+  Towers' big-vehicle garage and it's yours (story flag `unique.school-bus`): it never turns up at the school
+  again, and stands in its own yellow bay whenever you come by (take it out and leave it somewhere, and it's
+  back in its bay next time). Checks: `RedlineSchoolBusChecks`.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
