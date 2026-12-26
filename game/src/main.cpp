@@ -10394,6 +10394,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
         };
         oneOffDetail.beginFrame(double(sim.time()));
+        float cabinView = 0.0f; // set by the cars' loop below
         {
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
@@ -10410,9 +10411,26 @@ int run(int argc, char** argv, bool timeTravel)
         if (carWipers.size() > 256)
             carWipers.clear();
         const size_t carInstancesFrom = instances.size();
+        // Is the camera inside a car's cabin, or right at one of its open doors? (Lets the exposure open up
+        // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+            if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
+                const glm::vec3 he = sim.carModels()[size_t(c->model)].halfExtents;
+                const glm::vec3 local = glm::conjugate(rot) * (viewPos - pos);
+                float open = std::max(std::max(c->door[0], c->door[1]), std::max(c->door[2], c->door[3]));
+                if (opt.oneOffOpen || (opt.openDoors > 0.0f && c->keep))
+                    open = 1.0f;
+                // Inside the body: 1. Beside it, past the sill, only with a door open: fades over the door's reach.
+                const float side = std::abs(local.x) - he.x * 0.92f;
+                const float ends = std::abs(local.z) - he.z * 0.75f;
+                const float up = local.y - (2.0f * he.y + 0.25f);
+                float inCab = (side <= 0.0f && ends <= 0.0f && up <= 0.0f) ? 1.0f : 0.0f;
+                if (inCab < 1.0f && open > 0.3f && ends <= 0.0f && up <= 0.0f && side > 0.0f)
+                    inCab = std::clamp(1.0f - side / 0.9f, 0.0f, 1.0f) * std::clamp((open - 0.3f) / 0.4f, 0.0f, 1.0f);
+                cabinView = std::max(cabinView, inCab);
+            }
             const auto& vs = c->vehicle->state();
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
@@ -12218,6 +12236,29 @@ int run(int argc, char** argv, bool timeTravel)
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+            {
+                // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
+                // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
+                // Eased over about a second each way, so walking past a parked car never makes it pump.
+                static float cabinExposure = 0.0f;
+                static double cabinClock = sim.time();
+                const float cdt = float(std::clamp(sim.time() - cabinClock, 0.0, 0.25));
+                cabinClock = sim.time();
+                cabinExposure += (cabinView - cabinExposure) * (1.0f - std::exp(-cdt / 0.6f));
+                if (opt.frames > 0)
+                    cabinExposure = cabinView; // (a test run's still picture: straight there)
+                static const bool cabinOff = std::getenv("REDLINE_NO_CABIN_EXPOSURE") != nullptr; // (to compare)
+                const float e = cabinOff ? 0.0f : cabinExposure * cabinExposure * (3.0f - 2.0f * cabinExposure);
+                // (round 10: at arm's length in a shaded footwell 2.5 stops still left the new grain and print black)
+                renderer.autoExposureStrength = 0.65f + 0.23f * e;
+                renderer.autoExposureRange = 1.6f + 1.2f * e;
+                // and the local exposure lifts the cabin's shade more (its darks squeezed toward middle grey), the
+                // way an eye settles in a car: the settings' own level stays the base it works from
+                static float shadowBase = renderer.localShadowContrast, shadowSet = -1.0f;
+                if (renderer.localShadowContrast != shadowSet)
+                    shadowBase = renderer.localShadowContrast; // (the settings changed it)
+                renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();

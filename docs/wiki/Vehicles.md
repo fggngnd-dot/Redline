@@ -19,6 +19,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Cabins at the detail raise's level** (first: the Halden Brawler 440; the rest follow in batches): the
+  seats, dash, console, door cards and floor are sculpted from closed lofted parts (`tools/cars/oneoffs/eracab.py`
+  for production cars, `supercab.py` for supercars) with stitched seams, a door sill plate with the car's name and
+  lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
+  the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
+  vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
+  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
+  (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
+  (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent

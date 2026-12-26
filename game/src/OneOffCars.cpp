@@ -125,7 +125,29 @@ bool readMesh(std::istream& f, std::string& name, MeshData& m)
 
 bool startsWith(const std::string& s, const char* with) { return s.rfind(with, 0) == 0; }
 
+// Cabin trim: a plain inside vertex (uv.y -1) whose uv.x carries a trim code (CarTrim, Surfaces.h) takes that scan's
+// texture layer; the lit shaders lay it on in the car's own frame. Without the scans (tests, a missing download) it
+// stays an untextured plain surface, as before.
+int g_trimLayers[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; // (setCarTrimLayers: Surfaces.cpp, once the scans are in)
+
+void giveTrim(MeshData& m)
+{
+    for (Vertex& v : m.vertices) {
+        if (v.material != 0.0f || std::abs(v.uv.y + 1.0f) > 2e-3f)
+            continue;
+        const int code = int(std::lround(v.uv.x));
+        if (code >= 1 && code < 8 && std::abs(v.uv.x - float(code)) < 2e-3f && g_trimLayers[code] >= 0)
+            v.layer = float(g_trimLayers[code]);
+    }
+}
+
 } // namespace
+
+void setCarTrimLayers(const int (&layers)[8])
+{
+    for (int i = 0; i < 8; ++i)
+        g_trimLayers[i] = layers[i];
+}
 
 std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& path)
 {
@@ -145,6 +167,7 @@ std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& 
             redline::log::warn("Car pack " + path + " is cut short");
             return {};
         }
+        giveTrim(e.second);
         out.push_back(std::move(e));
     }
     return out;

@@ -215,17 +215,17 @@ def seat(p, c, w, back=.56, lk=RED, style="pleat", tilt=14, headrest=False, fine
     if headrest: ball(p, b0 + up * (back + .10) + fw * .01, (min(.13, w * .8), .075, .045), lk, 24, 12, .6); [cyl(p, b0 + up * (back - .02) + Xl * s * .05, b0 + up * (back + .06) + Xl * s * .05, .006, CHR, 8) for s in (-1, 1)]
 
 
-def gauge(p, c, n, r, lab, sweep=(220, -40), needle=.3, face=(.03, .03, .035), ink=(.9, .9, .85), bez=CHR, fine=True, up=Yu):
+def gauge(p, c, n, r, lab, sweep=(220, -40), needle=.3, face=(.03, .03, .035), ink=(.9, .9, .85), bez=CHR, fine=True, up=Yu, nk=(.85, .2, .06), lit=False):
     B = frame(n, up); c = np.asarray(c, float); lathe(p, [(r + .005, -.012), (r + .005, .004), (r + .001, .008), (r - .002, .004), (r - .002, 0)], c, n, bez, 40 if fine else 12); lathe(p, [(r, 0), (0, 0)], c, n, tone(face), 40 if fine else 12)
     if not fine: return
-    m = len(lab); lk = tone(ink)
+    m = len(lab); lk = look(LAMP, tuple(ink), 4.0) if lit else tone(ink)   # lit: the markings glow with the ignition (lamp kind 4)
     for i in range((m - 1) * 5 + 1):
         a = np.radians(sweep[0] + (sweep[1] - sweep[0]) * i / ((m - 1) * 5)); d = np.cos(a) * B[:, 0] + np.sin(a) * B[:, 1]; big = i % 5 == 0; box(p, c + d * r * (.90 if big else .93) + B[:, 2] * .0012, (r * (.07 if big else .035), .0007 if big else .0004, .0003), lk, np.stack([d, np.cross(B[:, 2], d), B[:, 2]], 1))
         if big and lab[i // 5] != "": text(p, str(lab[i // 5]), r * .22, c + d * r * .70, B[:, 0], B[:, 1], lk, .0014)
-    a = np.radians(sweep[0] + (sweep[1] - sweep[0]) * needle); d = np.cos(a) * B[:, 0] + np.sin(a) * B[:, 1]; prism(p, [(-.12 * r, -.0016), (.78 * r, -.0004), (.78 * r, .0004), (-.12 * r, .0016)], c + B[:, 2] * .003, d, np.cross(B[:, 2], d), .0008, tone((.85, .2, .06))); lathe(p, [(.005, .002), (.005, .006), (0, .007)], c, n, CHR, 14)
+    a = np.radians(sweep[0] + (sweep[1] - sweep[0]) * needle); d = np.cos(a) * B[:, 0] + np.sin(a) * B[:, 1]; prism(p, [(-.12 * r, -.0016), (.78 * r, -.0004), (.78 * r, .0004), (-.12 * r, .0016)], c + B[:, 2] * .003, d, np.cross(B[:, 2], d), .0008, look(LAMP, tuple(nk), 4.0) if lit else tone(nk)); lathe(p, [(.005, .002), (.005, .006), (0, .007)], c, n, CHR, 14)
 
 
-def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K"):
+def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K", spk=None, seam=None):
     """The wheel at c, tilted back by `tilt` degrees from upright. Returns the part and its axis."""
     p = Part("steering"); a = np.radians(tilt); ax = np.array([0, np.sin(a), -np.cos(a)]); B = frame(ax); N = 72 if fine else 20; t = 2 * np.pi * np.arange(N) / N; c = np.asarray(c, float)
     ring = c + r * (np.outer(np.cos(t), B[:, 0]) + np.outer(np.sin(t), B[:, 1])); rr = {"banjo": .0095, "wood3": .012, "spoke3": .0135, "horn": .0095, "modern": .0165}.get(style, .012)
@@ -234,11 +234,26 @@ def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K"):
         for i in range(n_):
             u = 2 * np.pi * i / n_; q = c + r * (np.cos(u) * B[:, 0] + np.sin(u) * B[:, 1]); tg = -np.sin(u) * B[:, 0] + np.cos(u) * B[:, 1]
             torus(p, q, ax if i % 2 else np.cos(u) * B[:, 0] + np.sin(u) * B[:, 1], r * np.pi / n_ * 1.25, .0042, rim, 14 if fine else 6, 6)
+    elif seam is not None:   # a leather-wrapped rim: smooth, a little fuller, sewn on its inside edge (seam: the thread colour)
+        rr *= 1.12; tube(p, ring, rr, rim, 24 if fine else 6, closed=True)
+        if fine and abs(rim[2] - round(rim[2])) < 1e-6 and rim[2] >= 1:   # hands polish the rim at ten to two: worn smoother and shinier there
+            P_, U_ = p.ch[-1][0], p.ch[-1][4]; d_ = P_ - c; ang = np.degrees(np.arctan2(d_ @ B[:, 1], d_ @ B[:, 0]))
+            wear = np.clip(sum(np.exp(-(((ang - g_ + 180) % 360 - 180) / 24.) ** 2) for g_ in (30, 150)), 0, 1)
+            U_[:, 0] = np.round(U_[:, 0]) + .0018 * wear   # (the trim code's fraction carries the wear: the shaders read it)
+        if fine:
+            import trim
+            inw = c - ring; inw /= np.linalg.norm(inw, axis=1, keepdims=True)   # toward the hub: the seam faces the driver's fingers
+            sw = ring + inw * rr * .985; tube(p, sw, .0009, tone((.09, .09, .09)), 6, closed=True)   # the seam's groove
+            m_ = int(2 * np.pi * r / .004); u = 2 * np.pi * np.arange(m_) / m_
+            q = c + (r - rr * .985) * (np.outer(np.cos(u), B[:, 0]) + np.outer(np.sin(u), B[:, 1])); e = -np.outer(np.sin(u), B[:, 0]) + np.outer(np.cos(u), B[:, 1])
+            for side in (-1, 1):   # baseball stitching: a dash either side of the groove, leaning across it
+                nn = (c - q) / np.linalg.norm(c - q, axis=1, keepdims=True); off = ax * side * .0016
+                e2 = e + ax * side * .35; e2 /= np.linalg.norm(e2, axis=1, keepdims=True); trim.stitches(p, q + off + nn * .0004, e2, nn, np.full(m_, .0024), np.asarray(seam, float), .0008)
     else: tube(p, ring, rr * (1 + .06 * np.cos(t * 36)) if fine and style != "modern" else rr, WOOD if style == "wood3" else rim, 14 if fine else 6, closed=True)
     hub = c - ax * .035; D = lambda g: np.cos(np.radians(g)) * B[:, 0] + np.sin(np.radians(g)) * B[:, 1]
     if style in ("spoke3", "wood3"):
         for g in (0, 180, 270):
-            for o in ((0,) if style == "spoke3" else (0,)): prism(p, fillet([(.03, -.017), (r - .004, -.010), (r - .004, .010), (.03, .017)], .003, 2), hub + ax * .010, D(g), np.cross(ax, D(g)), .004, ALU if style == "wood3" else CHR, .001)
+            for o in ((0,) if style == "spoke3" else (0,)): prism(p, fillet([(.03, -.017), (r - .004, -.010), (r - .004, .010), (.03, .017)], .003, 2), hub + ax * .010, D(g), np.cross(ax, D(g)), .004, spk or (ALU if style == "wood3" else CHR), .001)
             if fine: [lathe(p, [(.0055, .0145), (.0055, -.001), (.007, -.001)], hub + D(g) * r * k + ax * 0, ax, BLK, 14) for k in (.40, .56, .72)]
     elif style == "chain":
         for g in (45, 135, 225, 315): cyl(p, hub + D(g) * .03, c + D(g) * (r - .004), .0055, CHR, 10)
@@ -254,35 +269,91 @@ def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K"):
     q = .062 if style in ("modern", "horn") else .040
     lathe(p, [(q, -.02), (q, .010), (q * .86, .020), (q * .4, .026), (0, .027)], hub, ax, rim if style != "banjo" else CHR, 40 if fine else 12); lathe(p, [(q * .42, .0262), (q * .40, .0275), (0, .0285)], hub, ax, CHR, 32)
     if fine and mark: text(p, mark, q * .44, hub + ax * .0288, B[:, 0], B[:, 1], RED, .0003)
+    if fine and style == "spoke3" and q > .03:   # the airbag cover's moulded mark under the badge
+        text(p, "AIRBAG", q * .13, hub + ax * .0262 - B[:, 1] * q * .62, B[:, 0], B[:, 1], look(PLAIN, (.30, .30, .30), 0, -1.), .0002)
     return p, ax
+
+
+# Each make keeps one look in its instruments through every generation, the way real makers did: the dial faces, the
+# numbers, the needles and the bezels. (A spec's own gface/gink still wins.) Halden sinks its big dials in hoods.
+CLUSTER = {
+    "Calloway": dict(face=(.82, .74, .52), ink=(.10, .07, .03), needle=(.08, .06, .04), bez=GOLD),           # gold-cream faces, gold rims
+    "Halden": dict(face=(.025, .025, .028), ink=(.92, .92, .90), needle=(.98, .45, .05), cowl=True),            # black, white numbers, orange needles
+    "Garland": dict(face=(.04, .045, .05), ink=(.95, .95, .92), needle=(.95, .95, .92), bez=STEEL),            # plain truck dials, white needles
+    "Kessick": dict(face=(.10, .20, .22), ink=(.85, .95, .95), needle=(.95, .85, .30)),                       # teal faces
+    "Holloway": dict(face=(.90, .89, .86), ink=(.04, .04, .04), needle=(.04, .04, .04)),                      # white faces, black numbers
+    "Packwood": dict(face=(.86, .83, .74), ink=(.05, .05, .05), needle=(.30, .05, .03), bez=NICK),             # ivory faces, nickel rims
+    "Sorano": dict(face=(.02, .02, .022), ink=(.90, .90, .90), needle=(.95, .10, .06), bez=BLK),               # black, white, red needles, no chrome
+    "Voltaic": dict(face=(.03, .05, .09), ink=(.55, .75, 1.0), needle=(.55, .75, 1.0), bez=ALU),               # deep blue with blue-white marks
+}
 
 
 def cabin(w, S, fine=True):
     """Floor, seats, dash, pedals and trim from the spec's cabin numbers. w: half width at the seats."""
-    p = Part("cabin"); C = dict(S["cab"]); rlim = S["zr"] + S.get("Rr", S["R"]) + .02; C["rear"] = max(C["rear"], rlim + .175) if C.get("rear") is not None else None; C = {k: v for k, v in C.items() if v is not None}; wr_ = min(w, S["trr"] / 2 - S.get("twr", S["tw"]) / 2 - .03); lea = tone(C.get("lea", (.45, .06, .05))); two = tone(C["two"]) if "two" in C else None; carpet = tone(C.get("carpet", (.05, .05, .055))); fy, zd, dy = C["floor"], C["dash"], C["dashy"]; hx = C.get("hx", .37); hz, hy = C["hip"]; zr = C["back"]
+    p = Part("cabin"); C = dict(S["cab"]); rlim = S["zr"] + S.get("Rr", S["R"]) + .02; C["rear"] = max(C["rear"], rlim + .175) if C.get("rear") is not None else None; C = {k: v for k, v in C.items() if v is not None}; wr_ = min(w, S["trr"] / 2 - S.get("twr", S["tw"]) / 2 - .03); lea = look(PLAIN, C.get("lea", (.45, .06, .05)), C.get("sheen", 0.)); two = look(PLAIN, C["two"], C.get("sheen2", C.get("sheen", 0.))) if "two" in C else None; carpet = look(PLAIN, tuple(C.get("carpet", (.18, .175, .17))), 4.0, -1.) if C.get("era") and fine else tone(C.get("carpet", (.05, .05, .055))); fy, zd, dy = C["floor"], C["dash"], C["dashy"]; hx = C.get("hx", .37); hz, hy = C["hip"]; zr = C["back"]
     # floor pan with its tunnel, firewall
     x = np.linspace(-w, w, 31); z = np.linspace(zr, zd + .28, 24 if fine else 6); XX, ZZ = np.meshgrid(x, z); XX = np.where(ZZ < rlim + .04, XX * wr_ / w, XX); tun = C.get("tunnel", .12); YY = fy + tun * np.exp(-(XX / .13) ** 4) + .20 * sstep(zd + .05, zd + .28, ZZ) + .004 * np.sin(XX * 90) * np.sin(ZZ * 90) * (1 if fine else 0)
     s = Surf.grid(np.stack([XX, YY, ZZ], -1)); s = s if s.N[:, 1].mean() > 0 else Surf(s.P, -s.N, s.T[:, ::-1]); s.put(p, carpet); s.back(p, look(PLAIN, (.03, .03, .03)), -.012)
+    if C.get("era") and fine:   # carpeted sides up from the floor's edges to the sills (vvslov 12-25: the road showed beside the pedals)
+        for j, sx in ((0, -1), (-1, 1)):
+            E = np.stack([XX[:, j], YY[:, j] - .02, ZZ[:, j]], -1)
+            # two closed slabs (a convex section each: the kit's loft takes its normals from the section's middle):
+            # the side up to the sill and a flange out under the door card's foot, 6 mm thick
+            for sec in ([(0, 0), (0, .28), (sx * .006, .28), (sx * .006, 0)], [(sx * .07, -.05), (0, 0), (sx * .002, -.008), (sx * .07, -.058)]):
+                R = [np.array([e + (a_, b_, 0) for a_, b_ in sec]) for e in E]
+                A = np.asarray(R); V_ = (A - A.reshape(-1, 3).mean(0)).reshape(-1, 3); tr = ring_tris(len(A), A.shape[1], True)
+                loft(p, R, carpet, cap0=True, cap1=True, crease=30, flip=bool(np.einsum("ij,ij->i", V_[tr[:, 0]], np.cross(V_[tr[:, 1]], V_[tr[:, 2]])).sum() < 0))
+            if "_sill" in S:   # a brushed scuff plate on the sill top in the door's opening, ribbed, with the car's name
+                z0_, z1_, ys_, W_ = S["_sill"]; xa, xb = w + .005, W_ - .09   # (W: the body's half width there)
+                if xb > xa + .03 and z1_ - z0_ > .3:
+                    pc = np.array([sx * (xa + xb) / 2, ys_ + .0015, (z0_ + z1_) / 2]); hl = (z1_ - z0_) / 2 - .05
+                    plate = look(PLAIN, (.70, .70, .71), 9.0, -1.)   # (trim code 9: brushed aluminium)
+                    box(p, pc, ((xb - xa) / 2, .0015, hl), plate, None, .001)
+                    for k_ in range(int(hl / .012)):
+                        for zz_ in (pc[2] - hl + .03 + k_ * .024,):
+                            if zz_ < pc[2] + hl - .03: box(p, (pc[0], ys_ + .0032, zz_), ((xb - xa) / 2 - .012, .0004, .0025), look(PLAIN, (.16, .16, .165), 0, -1.))
+                    if S.get("name"): text(p, S["name"].upper(), .012, (pc[0], ys_ + .0036, pc[2]), Zf * -sx, Xl * -sx, look(PLAIN, (.12, .12, .12), 0, -1.), .0003)   # (read from outside the open door)
     ftop = min(dy + .03, S.get("_cowl", 9)); box(p, (0, (ftop + fy) / 2 + .035, zd + .30), (min(w - .06, w if zd + .32 < S["zf"] - S["R"] - .02 else min(w, S["trf"] / 2 - S["tw"] / 2 - .04)), (ftop - fy) / 2 - .035, .008), DARK)   # the kick panel stays inside the door's inner face
     if fine:
         for sx in (hx, -hx): prism(p, fillet([(-.21, -.25), (.21, -.25), (.19, .22), (-.19, .22)], .04, 5), (sx, fy + .010, zd - .14), Xl, -Zf if False else Zf, .001, tone(C.get("mat", (.08, .08, .085))), 0); [box(p, (sx, fy + .013, zd - .14 + d), (.16, .0022, .004), RUB) for d in np.linspace(-.18, .15, 12)]
     # seats
     sty = C.get("seat", "pleat"); hr = C.get("headrest", False); bk = C.get("sback", .56)
-    if C.get("bench"): seat(p, (0, hy, hz), min(w - .10, .70), bk, lea, sty, headrest=False, fine=fine, two=two)
+    era = C.get("era")
+    if era: pass   # the era kit (eracab.py) brings its own seats, dash and console
+    elif C.get("bench"): seat(p, (0, hy, hz), min(w - .10, .70), bk, lea, sty, headrest=False, fine=fine, two=two)
     else: [seat(p, (sx, hy, hz), C.get("sw", .245), bk, lea, sty, headrest=hr, fine=fine, two=two) for sx in (hx, -hx)]
-    if "rear" in C: seat(p, (0, hy + .02, C["rear"]), min(w - .12, .68, wr_ - .03 if C["rear"] < rlim + .30 else 9), bk * .96, lea, sty, fine=fine, two=two, dep=.46)
+    if "rear" in C:
+        rw = min(w - .12, .68, wr_ - .03 if C["rear"] < rlim + .30 else 9)
+        if not era: seat(p, (0, hy + .02, C["rear"]), rw, bk * .96, lea, sty, fine=fine, two=two, dep=.46)
+        elif not C.get("rear_buckets"): import eracab; eracab.bench(p, (0, hy + .02, C["rear"]), rw, bk * .96, C, fine)
+    if era:
+        import eracab; eracab.build(p, S, w, fine)
+        if fine:
+            for i, xx in enumerate((hx + .10, hx + .01, hx - .10)[(0 if C.get("clutch", True) else 1):]):  # pedals
+                c0 = np.array([xx, fy + .13, zd + .10]); B = frame((0, .5, -1.)); box(p, c0, (.032 if xx > hx else .024 if i else .034, .036 if xx > hx - .05 else .070, .005), STEEL, B, .002); [box(p, c0 + B[:, 1] * d + B[:, 2] * .006, (.024, .003, .002), RUB, B) for d in (-.02, -.007, .007, .02)]; tube(p, catmull([c0 - B[:, 2] * .004, c0 + (0, .10, .05), c0 + (0, .26, .09)], 5), .006, STEEL, 8)
+            if "miry" in C: c0 = np.array([0, C["miry"], C["mirz"]]); ball(p, c0, (.115, .032, .012), C.get("mirlk", BLK), 28, 10, .6); box(p, c0 - (0, 0, .012), (.104, .026, .001), MIR); cyl(p, c0 + (0, .02, .005), c0 + (0, .07, .035), .006, BLK, 8)
+            col = np.array(C["wheel"]); tube(p, [col + (0, -.01, .03), (col[0], dy - .14, zd + .10), (col[0], fy + .28, zd + .28)], .021, C.get("collk", BLK), 16)
+        return p
     # dashboard: a profile swept across
-    D = C.get("dstyle", "round"); top = tone(C.get("dtop", (.05, .05, .055))); face = C.get("dface", PNT); W_ = w - .015
+    D = C.get("dstyle", "round"); top = look(PLAIN, C.get("dtop", (.05, .05, .055)), C.get("dsheen", 0.)); face = C.get("dface", PNT); W_ = w - .015
     prof = {"round": [(.26, .0), (.10, .035), (.0, .030), (-.045, .0), (-.055, -.05), (-.045, -.12), (-.01, -.165), (.05, -.17)], "flat": [(.26, 0), (.05, .02), (.0, .012), (-.012, -.005), (-.015, -.16), (.0, -.175), (.05, -.17)], "pad": [(.26, .01), (.02, .045), (-.07, .040), (-.10, .015), (-.08, -.03), (-.03, -.06), (-.03, -.18), (.03, -.24), (.08, -.24)], "modern": [(.30, .0), (.08, .05), (-.04, .045), (-.10, .010), (-.09, -.03), (-.04, -.07), (-.07, -.12), (-.04, -.24), (.05, -.30)]}[D]
     pf = catmull(np.array(prof), 5 if fine else 2) if D != "flat" else fillet(np.r_[prof, [(.26, -.17)]], .012, 4)[:-1]; xs = np.linspace(-W_, W_, 25 if fine else 7); bow = C.get("bow", .05)
     R = np.array([[(xx * (1 - .30 * np.clip((a - .02) / .12, 0, 1)), dy + b - .05 * np.clip((a - .02) / .12, 0, 1), zd + min(a, .13) - bow * (xx / W_) ** 2) for a, b in pf] for xx in xs]); g = Surf.grid(R); g = g if (g.N @ np.array([0, .7, -.7])).mean() > 0 else Surf(g.P, -g.N, g.T[:, ::-1])
     lkf = face; mk = (g.P[:, 1] - dy)[g.T].mean(1) > C.get("split", .0); 
     for m_, l in ((mk, top), (~mk, lkf)): Surf(g.P, g.N, g.T[m_]).put(p, l)
     g.back(p, DARK, -.006); nz = np.array([0, .18, -1.]) if D != "modern" else np.array([0, .3, -1.]); zf_ = zd - {"round": .060, "flat": .018, "pad": .036, "modern": .098}[D]; gy = dy + {"round": -.045, "flat": -.07, "pad": -.10, "modern": .02}[D]
-    gs = C.get("gauges", "two"); fc, ink = C.get("gface", (.03, .03, .035)), C.get("gink", (.9, .9, .85)); mp = [0, 20, 40, 60, 80, 100, 120]
+    zf_ -= bow * min(1., (abs(hx) + .12) / W_) ** 2   # the dash bows back toward the doors: the dials come with it, or its face covers their lower half
+    gs = C.get("gauges", "two"); K = CLUSTER.get(S.get("maker", "").split(" ")[0], {}); fc, ink = C.get("gface", K.get("face", (.03, .03, .035))), C.get("gink", K.get("ink", (.9, .9, .85))); mp = [0, 20, 40, 60, 80, 100, 120]
+    gk = dict(nk=K.get("needle", (.85, .2, .06)), bez=K.get("bez", CHR)); cowl = K.get("cowl", False) and D != "flat"
     if gs != "screen": box(p, (hx - .04, gy, zf_ + .012), (.17 if gs != "center" else .001, .062, .012), C.get("gpanel", face), frame(nz), .008)
-    if gs == "two": [gauge(p, (hx + dx, gy, zf_ - .002), nz, .050, l, needle=nd, face=fc, ink=ink, fine=fine) for dx, l, nd in ((.062, [0, 1, 2, 3, 4, 5, 6, 7, 8], .10), (-.062, mp + [140, 160], .02))]; [gauge(p, (hx - .175 - .075 * i, gy + .005, zf_), nz, .026, l, (200, -20), nd, fc, ink, fine=fine) for i, (l, nd) in enumerate(((["E", "", "F"], .7), (["C", "", "H"], .5), ([0, 50, 100], .6)))]
-    elif gs == "one": gauge(p, (hx, gy, zf_ - .002), nz, .066, mp, needle=.0, face=fc, ink=ink, fine=fine); [gauge(p, (hx + s_ * .125, gy - .005, zf_), nz, .032, l, (200, -20), nd, fc, ink, fine=fine) for s_, l, nd in ((1, ["E", "", "F"], .6), (-1, ["C", "", "H"], .5))]
+    if gs == "two":
+        [gauge(p, (hx + dx, gy, zf_ - .002), nz, .050, l, needle=nd, face=fc, ink=ink, fine=fine, **gk) for dx, l, nd in ((.062, [0, 1, 2, 3, 4, 5, 6, 7, 8], .10), (-.062, mp + [140, 160], .02))]; [gauge(p, (hx - .175 - .075 * i, gy + .005, zf_), nz, .026, l, (200, -20), nd, fc, ink, fine=fine, **gk) for i, (l, nd) in enumerate(((["E", "", "F"], .7), (["C", "", "H"], .5), ([0, 50, 100], .6)))]
+        if cowl:   # Halden's cue: each big dial sunk in its own deep hood
+            B = frame(nz); [lathe(p, [(.060, -.004), (.060, .028), (.057, .030), (.055, .002)], np.array([hx + dx, gy, zf_ - .002]) - B[:, 2] * .002, nz, tone(C.get("dtop", (.05, .05, .055))), 36 if fine else 10, a0=-20, a1=200) for dx in (.062, -.062)]
+    elif gs == "three":   # speedometer in the middle, a tachometer and a clock either side
+        [gauge(p, (hx + dx, gy, zf_ - .002), nz, r_, l, needle=nd, face=fc, ink=ink, fine=fine, **gk) for dx, r_, l, nd in ((0, .056, mp + [140], .05), (.112, .040, [0, 2, 4, 6, 8], .1), (-.112, .040, [12, 3, 6, 9, 12], .3))]
+        [gauge(p, (hx - .20 - .060 * i, gy + .005, zf_), nz, .022, l, (200, -20), nd, fc, ink, fine=fine, **gk) for i, (l, nd) in enumerate(((["E", "", "F"], .6), (["C", "", "H"], .5)))]
+    elif gs == "one": gauge(p, (hx, gy, zf_ - .002), nz, .066, mp, needle=.0, face=fc, ink=ink, fine=fine, **gk); [gauge(p, (hx + s_ * .125, gy - .005, zf_), nz, .032, l, (200, -20), nd, fc, ink, fine=fine, **gk) for s_, l, nd in ((1, ["E", "", "F"], .6), (-1, ["C", "", "H"], .5))]
     elif gs == "strip":  # a long horizontal speedometer
         B = frame(nz); c0 = np.array([hx, gy + .01, zf_ - .004]); box(p, c0, (.20, .030, .004), tone(fc), B, .002)
         if fine:
@@ -293,7 +364,7 @@ def cabin(w, S, fine=True):
     elif gs == "center":  # a nickel panel in the middle of a wooden board
         c0 = np.array([0, gy, zf_]); box(p, c0, (.21, .070, .004), NICK, frame(nz), .004); [gauge(p, c0 + (dx, dy_, -.005), nz, r_, l, needle=nd, face=(.86, .83, .74), ink=(.05, .05, .05), bez=NICK, fine=fine) for dx, dy_, r_, l, nd in ((.0, 0, .050, mp[:5], .0), (.12, .0, .036, [12, 3, 6, 9], .35), (-.12, 0, .036, [0, 10, 20, 30], .4))]
     elif gs == "digital":
-        B = frame(nz); c0 = np.array([hx, gy + .02, zf_ - .01]); box(p, c0, (.17, .045, .006), tone((.01, .012, .012)), B, .003); GL = look(EMIT, (.10, .75, .62))
+        B = frame(nz); c0 = np.array([hx, gy + .02, zf_ - .01]); box(p, c0, (.17, .045, .006), tone((.01, .012, .012)), B, .003); GL = look(EMIT, C.get("glow", (.05, .40, .33)))
         if fine: text(p, "88", .055, c0 + B[:, 0] * -.02 + B[:, 2] * .007, B[:, 0], B[:, 1], GL, 0); text(p, "MPH", .014, c0 + B[:, 0] * .06 + B[:, 2] * .007, B[:, 0], B[:, 1], GL, 0); [box(p, c0 + B[:, 0] * (-.145 + .010 * i) + B[:, 2] * .0075 - B[:, 1] * .032, (.0035, .005, .0003), GL if i < 21 else look(EMIT, (.8, .2, .05)), B) for i in range(30)]
     elif gs == "screen":
         B = frame(np.array([0, .25, -1.])); c0 = np.array([hx, dy + .075, zd - .07]); box(p, c0, (.155, .055, .006), tone((.012, .012, .014)), B, .004); amb = look(EMIT, C.get("glow", (.85, .62, .28)))
@@ -301,10 +372,24 @@ def cabin(w, S, fine=True):
             text(p, "0", .050, c0 + B[:, 2] * .007, B[:, 0], B[:, 1], amb, 0); torus(p, c0 + B[:, 2] * .0065, B[:, 2], .042, .0009, amb, 48, 5); [torus(p, c0 + B[:, 0] * s_ * .100 + B[:, 2] * .0065, B[:, 2], .030, .0008, amb, 40, 5) for s_ in (-1, 1)]; c1 = np.array([0, dy + .01, zd - .115]); box(p, c1, (.07, .10, .006), tone((.012, .012, .014)), B, .006); [box(p, c1 + B[:, 1] * (.06 - .03 * i) + B[:, 2] * .007, (.050 - .006 * (i % 3), .0015, .0003), amb, B) for i in range(5)]
     gz = zf_ + .004
     if fine:  # radio, heater, vents, glovebox, switches
-        if C.get("radio", True):
+        if C.get("radio", True) and S.get("year", 1960) < 2005:   # (from 2005 the centre screen takes the radio's place)
             c0 = np.array([-.02, gy - .005, zf_ - .001]); box(p, c0, (.095, .030, .008), CHR, frame(nz), .003); box(p, c0 + (0, .008, -.008), (.055, .010, .003), look(PLAIN, (.75, .68, .5)), frame(nz), .001); [lathe(p, [(.013, 0), (.013, .014), (.010, .018), (0, .018)], c0 + (sx, 0, -.008), nz, C.get("knob", CHR), 24) for sx in (-.078, .078)]; [box(p, c0 + (-.044 + .022 * i, -.016, -.010), (.008, .005, .006), C.get("knob", CREAM), frame(nz), .001) for i in range(5)]
         c0 = np.array([-hx, gy, zf_ + .006]); prism(p, fillet([(-.17, -.055), (.17, -.055), (.17, .055), (-.17, .055)], .014, 5), c0, -Xl, Yu, .006, face, .002) if D in ("round", "flat", "pad") else None; lathe(p, [(.009, 0), (.009, .008), (0, .010)], c0 + (0, .035, -.006), nz, CHR, 16)
         for i in range(4): cyl(p, (hx + .15 - .03 * i - .22, gy - .075, zf_ + .012), (hx + .15 - .03 * i - .22, gy - .078, zf_ - .014), .008, C.get("knob", CREAM), 14, bevel=.002)
+        yr_ = S.get("year", 1960)
+        if yr_ >= 1968:   # the hazard switch, red triangle on its black key, above the radio
+            c0 = np.array([-.02, gy + (.088 if yr_ >= 2005 else .040), zf_ - .002]); box(p, c0, (.016, .011, .008), BLK, frame(nz), .003); tri = np.array([[-.008, -.005], [.008, -.005], [0, .008]]); prism(p, tri, c0 - nz * .009, Xl, Yu, .0015, look(PLAIN, (.75, .05, .04)), 0)
+        if yr_ >= 1980 and not C.get("vents", False):   # round air vents either side of the centre stack: a chrome ring, slats, a thumb wheel
+            for xx in (-.17, .13):
+                c0 = np.array([xx, gy + .005, zf_ + .004]); lathe(p, [(.040, 0), (.042, -.006), (.036, -.010), (.032, -.004)], c0, -nz, C.get("decor", CHR) if yr_ >= 1990 else CHR, 32); cyl(p, c0, c0 + nz * .03, .033, BLK, 24)
+                for k in range(5): box(p, c0 - nz * .002 + (0, -.024 + .012 * k, 0), (.030 * np.sqrt(max(0., 1 - ((-.024 + .012 * k) / .033) ** 2)), .0012, .007), tone((.08, .08, .085)), frame(nz))
+                box(p, c0 - nz * .004, (.004, .028, .003), tone((.12, .12, .13)), frame(nz)); cyl(p, c0 + (.041, -.02, 0), c0 + (.041, -.02, 0) - nz * .006, .008, tone((.12, .12, .13)), 14)
+        if yr_ >= 2005:   # the centre screen over the radio, a map on it
+            B_ = frame(nz); c0 = np.array([-.02, gy + .012, zf_ - .002]); box(p, c0, (.105, .062, .008), BLK, B_, .006); sc_ = c0 - nz * .0085; box(p, sc_, (.095, .053, .0006), tone((.05, .07, .09)), B_)
+            for k in range(6): box(p, sc_ - nz * .0007 + B_[:, 0] * (-.08 + .032 * k) + B_[:, 1] * (.01 * np.sin(k)), (.0016, .05, .0002), tone((.20, .22, .24)), B_)
+            for k in range(4): box(p, sc_ - nz * .0007 + B_[:, 1] * (-.04 + .027 * k), (.09, .0014, .0002), tone((.20, .22, .24)), B_)
+            box(p, sc_ - nz * .0009 + B_[:, 0] * .01 + B_[:, 1] * -.005, (.055, .0025, .0002), tone((.15, .45, .85)), B_); ball(p, sc_ - nz * .001 + B_[:, 0] * -.01, .005, tone((.95, .30, .10)), 10, 6)
+            for k in range(6): box(p, c0 + B_[:, 1] * -.072 + B_[:, 0] * (-.075 + .03 * k) - nz * .004, (.011, .006, .004), tone((.10, .10, .11)), B_, .002)
         if C.get("vents", False):
             for xx in (-w + .13, -.13, .13, w - .13):
                 c0 = np.array([xx, dy + .005, zd - .098]); box(p, c0, (.052, .026, .010), DARK, frame(nz), .004); [box(p, c0 + (0, -.017 + .0085 * i, -.010), (.046, .0012, .007), BLK, frame((0, .9, -1))) for i in range(5)]
@@ -324,7 +409,7 @@ def cabin(w, S, fine=True):
 
 # --- engine and running gear ---
 
-def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
+def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False, yr=None, gb=None, cover=None):
     """v8, v12, i6, i8, i4, flat, ev at c (the crank's middle; +Z forward). flathead: an inline side-valve engine
     (the 1920s-40s kind): a low finned head with rows of nuts and the plugs on top, no rocker cover."""
     p = Part("engine"); c = np.asarray(c, float); blk = block or metal((.30, .31, .32), .45); n = 24 if fine else 10; tb = lambda pts, r, lk, m=5: tube(p, catmull([c + np.array(q) for q in pts], m), r, lk, 10 if fine else 5)
@@ -332,7 +417,8 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
         box(p, c, (.20, .12, .14), ALU, None, .02); [box(p, c + (0, .13, -.12 + .03 * i), (.19, .012, .004), ALU) for i in range(9 if fine else 2)]; box(p, c + (0, .20, .02), (.24, .055, .17), metal((.5, .5, .52), .3), None, .015); cyl(p, c + (-.30, -.03, 0), c + (.30, -.03, 0), .095, ALU, n, bevel=.01)
         for s in (-1, 0, 1): tb([(.06 * s, .24, .10), (.07 * s, .33, .16), (.10 * s, .22, .32), (.10 * s, .02, .36)], .012, tone((.90, .38, .04)))
         [box(p, c + (-.34 + .17 * i, .08, .30), (.075, .09, .085), DARK, None, .008) for i in range(5)]; return p
-    cyls = {"v8": 4, "v12": 6, "i6": 6, "i8": 8, "i4": 4, "flat": 2}[kind]; pt = .108 if kind != "i8" else .098; hl = pt * cyls / 2 + .02; v = kind[0] == "v"
+    cyls = {"v6": 3, "v8": 4, "v12": 6, "i6": 6, "i8": 8, "i4": 4, "flat": 2}[kind]; pt = .108 if kind != "i8" else .098; hl = pt * cyls / 2 + .02; v = kind[0] == "v"
+    modern = bool(yr) and yr >= 1990 and kind in ("v8", "v6") and fine   # coil-on-plug and an intake plenum: no leads, no distributor, no air-cleaner pot
     if v:
         prism(p, fillet([(-.15, -.12), (.15, -.12), (.22, .12), (.13, .22), (-.13, .22), (-.22, .12)], .02, 4), c - (0, 0, hl), Xl, Yu, 2 * hl, blk, .008); box(p, c + (0, -.17, 0), (.12, .06, hl * .9), STEEL, None, .02)
         for s in (-1, 1):
@@ -340,7 +426,7 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
             if fine:
                 [box(p, h + B[:, 1] * .104 + B[:, 0] * (-.036 + .012 * i), (.0022, .003, hl * .82), ALU, B) for i in range(7)]; [bolt(p, h + B[:, 1] * .036 + B[:, 0] * sx * .074 + Zf * z, B[:, 1], .006, STEEL) for sx in (-1, 1) for z in np.linspace(-hl * .88, hl * .88, 5)]
                 for i in range(cyls):
-                    z = -hl + pt * (i + .5) + .02; o = c + (0, 0, z); q = lambda a, b: h - c + B @ np.array([a * s, b, 0]) + (0, 0, z); tb([q(.10, -.04), q(.15, -.06), (s * .30, .00, z * .6), (s * .26, -.12, -hl * .3 + z * .2), (s * .24, -.20, -hl - .02)], .019, k_ex if (k_ex := metal((.55, .53, .50), .35)) else STEEL); w0 = q(.06, .03); cyl(p, c + w0, c + w0 + B[:, 0] * s * .05, .010, RUB, 10); tb([w0 + B[:, 0] * s * .05, w0 + B[:, 0] * s * .09 + (0, .06, 0), (s * .10, .36, -hl * .5 + z * .3), (0, .33, -hl - .03)], .0042, tone((.75, .10, .05)))
+                    z = -hl + pt * (i + .5) + .02; o = c + (0, 0, z); q = lambda a, b: h - c + B @ np.array([a * s, b, 0]) + (0, 0, z); tb([q(.10, -.04), q(.15, -.06), (s * .30, .00, z * .6), (s * .26, -.12, -hl * .3 + z * .2), (s * .24, -.20, -hl - .02)], .019, k_ex if (k_ex := metal((.55, .53, .50), .35)) else STEEL); w0 = q(.06, .03); cyl(p, c + w0, c + w0 + B[:, 0] * s * .05, .010, RUB, 10); (None if modern else tb([w0 + B[:, 0] * s * .05, w0 + B[:, 0] * s * .09 + (0, .06, 0), (s * .10, .36, -hl * .5 + z * .3), (0, .33, -hl - .03)], .0042, tone((.75, .10, .05))))
         box(p, c + (0, .27, 0), (.13, .05, hl * .82), ALU, None, .012)
         if kind == "v12":   # six twin-choke carburettors down the valley, each pair of chokes on a polished trumpet
             for k in range(6):
@@ -349,10 +435,10 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
                     o = c + (sx, .365, zc); lathe(p, [(.017, 0), (.017, .030), (.020, .045), (.026, .052), (.027, .056), (.022, .056)], o, Yu, CHR, 24 if fine else 8)
                     if fine: cyl(p, o + (0, .002, 0), o + (0, .006, 0), .016, BLK, 16)
             if fine: [tube(p, [c + (s * .05, .34, -hl * .9), c + (s * .05, .34, hl * .9)], .004, STEEL, 8) for s in (-1, 1)]   # the throttle linkage rods
-        else:
+        elif not modern:
             box(p, c + (0, .345, 0), (.085, .035, .09), ALU, None, .008); lathe(p, [(.0, 0), (.165, 0), (.172, .006), (.172, .014), (.165, .018), (.163, .058), (.170, .062), (.170, .072), (.150, .078), (.05, .082), (.045, .076), (0, .076)][::-1], c + (0, .385, 0), Yu, CHR, 72 if fine else 16)
             if fine: lathe(p, [(.166, .018), (.166, .058)], c + (0, .385, 0), Yu, tone((.70, .55, .32)), 72); lathe(p, [(.010, .076), (.010, .092), (0, .094)], c + (0, .385, 0), Yu, CHR, 6)
-        cyl(p, c + (0, .24, -hl - .05), c + (0, .36, -hl - .05), .045, BLK, n, bevel=.006)
+        if not modern: cyl(p, c + (0, .24, -hl - .05), c + (0, .36, -hl - .05), .045, BLK, n, bevel=.006)
     elif kind == "flat":
         box(p, c, (.14, .14, hl), blk, None, .02); [box(p, c + (s * .22, 0, 0), (.09, .09, hl), ALU, None, .01) for s in (-1, 1)]; [box(p, c + (s * .13 + s * .013 * i, 0, 0), (.003, .11, hl), ALU) for s in (-1, 1) for i in range(12 if fine else 3)]; box(p, c + (0, .20, 0), (.16, .07, .06), BLK, None, .02); lathe(p, [(.12, 0), (.12, .05), (0, .05)], c + (0, .10, -hl - .06), Zf, BLK, n)
     else:
@@ -378,10 +464,13 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
     cyl(p, f + (.17, .15, -.02), f + (.17, .15, -.17), .062, ALU, n, bevel=.012)
     if fine:
         an = np.linspace(0, 2 * np.pi, 41)[:-1]; pts = np.array([(0 + .078 * np.cos(a), -.08 + .078 * np.sin(a)) for a in np.linspace(-np.pi * .95, 0, 12)] + [(.17 + .036 * np.cos(a), .15 + .036 * np.sin(a)) for a in np.linspace(-.3, 1.9, 10)] + [(.065 * np.cos(a), .12 + .065 * np.sin(a)) for a in np.linspace(1.9, 3.2, 8)]); tube(p, f + np.c_[pts, np.full(len(pts), .013)], .005, RUB, 6, closed=True)
-        for i in range(5):
+        for i in range(0 if yr and yr >= 1985 else 5):   # from the mid-1980s the fan is electric, on the radiator, not on the water pump
             a = 2 * np.pi * i / 5; d = np.array([np.cos(a), np.sin(a), 0]); e = np.array([-np.sin(a), np.cos(a), 0]); q = f + (0, .12, .07); loft(p, [np.array([q + d * r - e * w_ - Zf * .012, q + d * r + e * w_ + Zf * .012, q + d * r + e * w_ + Zf * .014, q + d * r - e * w_ - Zf * .010]) for r, w_ in ((.03, .018), (.09, .034), (.19, .046), (.20, .035))], STEEL, cap0=True, cap1=True)
         cyl(p, f + (0, .12, .02), f + (0, .12, .09), .032, STEEL, 20, bevel=.004); tb([(.05, .20, hl), (.09, .28, hl + .06), (.12, .30, hl + .16), (.12, .30, hl + .24)], .022, RUB2); tb([(-.05, -.02, hl), (-.12, -.08, hl + .08), (-.15, -.10, hl + .22)], .022, RUB2)
-    lathe(p, [(.0, 0), (.19, 0), (.19, -.04), (.13, -.16), (.10, -.20), (.10, -.44), (.07, -.48), (.05, -.60), (0, -.60)][::-1], c + (0, -.02, -hl), Zf, ALU, n)
+    lathe(p, [(.0, 0), (.19, 0), (.19, -.04), (.13, -.16), (.10, -.20), (.10, -.44), (.07, -.48), (.05, -.60), (0, -.60)][::-1], c + (0, -.02, -hl), Zf, gb or ALU, n)
+    p.ncore = len(p.ch)   # the bay kit keeps its parts clear of the engine's own block, not of the dressing on it
+    if fine and yr:
+        import dress; dress.engine(p, kind, c, hl, cyls, pt, yr, flathead, modern, cover)
     return p
 
 

@@ -119,7 +119,52 @@ def locks(c, M):
 def apply(c, M):
     if c.lod != 0 or c.S.get("details") is False: return
     B = M["body"]
-    fuel(c, B); markers(c, B); drip_rails(c, B); locks(c, M); bay(c, M); c.points = points(c, M)
+    fuel(c, B); markers(c, B); drip_rails(c, B); locks(c, M); hood_pad(c, M); bay(c, M)
+    import dress, house as house_; dress.bay(c, M); dress.cabin(c, M); F = house_.house(c, M)
+    if F is not None:
+        # the opening pieces: shut in the pack for now (HOUSE_OPEN=share shows them open, for pictures)
+        import os; c._fits = F; op = os.environ.get("HOUSE_OPEN")
+        M["body"].ch += house_.open_pose(F, float(op) if op else 0.0, os.environ.get("HOUSE_OPEN_ONLY", "").split(",") if os.environ.get("HOUSE_OPEN_ONLY") else None).ch
+    c.points = points(c, M)
+
+
+def hood_pad(c, M):
+    """The heat and sound pad under a hood (from 1975): a felt mat that follows the hood's underside 8 mm below it,
+    inset from its edges and braces, quilted in diamonds, held up by a row of plastic push clips."""
+    S = c.S; e = S.get("engine")
+    if S["year"] < 1975 or "hood" not in M or not M["hood"].ch or e is None or e.get("rear") or e.get("kind") == "ev": return
+    H = M["hood"]; HP = np.concatenate([ch[0] for ch in H.ch]); HP = HP[HP[:, 0] >= 0] if HP[:, 0].min() < -.05 else HP
+    g = .02; ix = np.floor(HP[:, 0] / g).astype(int); iz = np.floor(HP[:, 2] / g).astype(int); low = {}
+    for a, b_, y in zip(ix, iz, HP[:, 1]): low[(a, b_)] = min(low.get((a, b_), 9.), y)
+    x1 = ix.max(); z0, z1 = iz.min(), iz.max(); xs = np.arange(0, x1 - 2); zs = np.arange(z0 + 3, z1 - 2)
+    if len(xs) < 4 or len(zs) < 4: return
+    Y = np.full((len(zs), len(xs)), np.nan)
+    for j, b_ in enumerate(zs):
+        for i, a in enumerate(xs):
+            v = [low.get((a + da, b_ + db)) for da in (-1, 0, 1) for db in (-1, 0, 1)]
+            if all(q is not None for q in v) and max(v) - min(v) < .03: Y[j, i] = min(v) - .008   # a flat enough patch of underside: no brace, no edge fold
+    ok = ~np.isnan(Y)
+    for _ in range(2): ok[1:-1, 1:-1] &= ok[:-2, 1:-1] & ok[2:, 1:-1] & ok[1:-1, :-2] & ok[1:-1, 2:]   # pull the edge in a couple of cells
+    if ok.sum() < 40: return
+    from kit import Surf
+    XX, ZZ = np.meshgrid((xs + .5) * g, (zs + .5) * g); YY = np.where(ok, Y, np.nanmean(Y)); G = np.stack([XX, YY, ZZ], -1)
+    s_ = Surf.grid(G); keep = ok.ravel()[s_.T].all(1); s_ = Surf(s_.P, s_.N, s_.T[keep])
+    if (s_.N[:, 1]).mean() > 0: s_ = Surf(s_.P, -s_.N, s_.T[:, ::-1])
+    PAD = look(PLAIN, (.055, .055, .058), .02); SEAM = look(PLAIN, (.030, .030, .032)); p = Part("pad")
+    s_.put(p, PAD); s_.back(p, PAD, -.006)
+    for d in np.arange(-1.5, 1.5, .09):   # the quilting: two sets of diagonal seams pressed into it
+        for sg in (1, -1):
+            q = np.array([(x_, 0, d + sg * x_) for x_ in np.linspace(0, x1 * g, 60)]); jj = np.floor((q[:, 2] / g) - zs[0]).astype(int); ii = np.floor(q[:, 0] / g).astype(int)
+            m_ = (jj >= 0) & (jj < len(zs)) & (ii >= 0) & (ii < len(xs))
+            m_[m_] &= ok[jj[m_], ii[m_]]
+            if m_.sum() > 2:
+                q = q[m_]; q[:, 1] = Y[jj[m_], ii[m_]] - .0015
+                for run in np.split(np.arange(len(q)), np.flatnonzero(np.diff(np.flatnonzero(m_)) > 1) + 1):
+                    if len(run) > 2: tube(p, q[run], .0012, SEAM, 3)
+    for j in range(2, len(zs) - 2, 9):   # push clips along each side
+        for i in (2, len(xs) - 3):
+            if ok[j, i]: q = np.array([(xs[i] + .5) * g, Y[j, i] - .006, (zs[j] + .5) * g]); cyl(p, q, q + (0, -.003, 0), .009, SEAM, 12)
+    H.ch += p.ch + p.mirrored().ch
 
 
 TOWS = {"stockyard-bull", "snowbird", "orifice-courier", "kessick-wayfarer", "kessick-voyager"}   # a receiver hitch at the back
@@ -182,6 +227,13 @@ def bay(c, M):
             if "engine" in getattr(c, "pivots", {}): c.pivots["engine"][1] -= ex
 
 
+def _bellows(B, q, r, lk):
+    """A ribbed rubber intake duct: its radius ripples along it, a clamp at each end."""
+    seg = np.cumsum(np.r_[0, np.linalg.norm(np.diff(q, axis=0), axis=1)]); t = np.linspace(0, seg[-1], max(12, int(seg[-1] / .006)))
+    P = np.stack([np.interp(t, seg, q[:, k]) for k in range(3)], 1); rr = r * (1 + .07 * np.cos(t / .016 * 2 * np.pi) * ((t > .05) & (t < seg[-1] - .05)))
+    tube(B, P, list(rr), lk, 16); [torus(B, P[i], P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)], r * 1.05, .0035, STEEL, 20, 5) for i in (2, len(P) - 3)]
+
+
 def _bay(c, M):
     """Fills the engine bay the way a real one is filled: battery on its tray with a hold-down, coolant and washer
     bottles, brake booster and master cylinder on the firewall, a fuse box, radiator and heater hoses, the wiring
@@ -195,7 +247,7 @@ def _bay(c, M):
     rad = S.get("radiator"); zr = float(c.z(rad[3])) - .05 if rad else zh0 - .10
     roof = lambda z: float(min(c.yc(z), c.ys(z))) - .05
     if "engine" in M:
-        E = M["engine"].arrays()[0]; E0, E1 = E.min(0) - .025, E.max(0) + .025
+        Ec = M["engine"].ch[:getattr(M["engine"], "ncore", len(M["engine"].ch))]; E = np.concatenate([ch[0] for ch in Ec]); E0, E1 = E.min(0) - .025, E.max(0) + .025
     else: E0 = E1 = None
     W = lambda z: float(c.W(z)) - .07
     def fits(o, h):
@@ -203,7 +255,8 @@ def _bay(c, M):
         if o[2] + h[2] > zr or o[2] - h[2] < zfw: return False
         if o[1] + h[1] > min(roof(o[2] + h[2]), roof(o[2] - h[2])) or o[1] - h[1] < S["clr"] + .12: return False
         if abs(o[0]) + h[0] > min(W(o[2] + h[2]), W(o[2] - h[2])): return False
-        if abs(o[2] - zf) < R + .16 + h[2] and abs(o[0]) + h[0] > xw and o[1] - h[1] < 2 * R + .20: return False
+        dz = max(0., abs(o[2] - zf) - h[2]); xin = S["trf"] / 2 - S["tw"] / 2   # the front tyre's swept space: its round top lifted by full bump, swung inward at its ends by full lock
+        if dz < R + .035 and o[1] - h[1] < R + .075 + np.sqrt(max(0., (R + .035) ** 2 - dz ** 2)) and abs(o[0]) + h[0] > xin - .03 - .24 * min(1., dz / R): return False
         if E0 is not None and np.all(o + h > E0) and np.all(o - h < E1): return False
         return True
     def spot(h, xs, zs, top=True):
@@ -215,7 +268,7 @@ def _bay(c, M):
                     if fits((x, yy, z), h): return np.array([x, yy, z])
         return None
     zs_f = np.linspace(zr - .14, zfw + .25, 9); zs_r = zs_f[::-1]
-    HDPE = tone((.86, .84, .76)); PLS = tone((.05, .05, .055))
+    HDPE = tone((.86, .84, .76)); PLS = look(PLAIN, (.062, .062, .067), .35)
     if e["kind"] == "ev":   # a frunk: a moulded tub between the wheel arches, a 12 V battery and the coolant bottles
         xi = min(xw - .02, W((zh0 + zh1) / 2) - .02); z0, z1 = zfw + .06, zr - .02; y1 = roof((z0 + z1) / 2) - .03; y0 = max(y1 - .28, S["clr"] + .18)
         if z1 - z0 > .25 and xi > .25 and y1 - y0 > .12:
@@ -241,9 +294,21 @@ def _bay(c, M):
     for h, cap, nm in ((np.array([.055, .085, .065]), (.95, .75, .05), "coolant"), (np.array([.07, .10, .075]), (.10, .30, .85), "washer")):
         o = spot(h, [-(xw - .02 - .07 * k) for k in range(6)], zs_f)
         if o is None: continue
-        box(B, o, h, HDPE, None, .02); box(B, o + (h[0] + .001, -h[1] * .1, 0), (.0015, h[1] * .55, .003), tone((.2, .2, .2)), None, 0)   # the level marks
-        if nm == "washer": box(B, o - (0, h[1] * .25, 0), h * (.98, .7, .98), tone((.35, .55, .85)), None, .02)
-        q = o + (0, h[1], h[2] * .4); cyl(B, q, q + (0, .02, 0), .020, tone(cap), 18, bevel=.003)
+        if yr >= 1975:   # blow-moulded bottles: a soft-cornered body, a shoulder up to the neck, the parting line round it, the fluid seen through it
+            from eracab import pod
+            pod(B, [o + (0, y_, 0) for y_ in np.linspace(-h[1] * .80, h[1] * .55, 5)], h[2] * .96, h[0] * .96, Xl, HDPE, 5, 28, endr=.5, lean=np.c_[np.zeros(5), np.zeros(5)])
+            pod(B, [o + (0, h[1] * .62, h[2] * .4 * t) for t in (0, 1)], h[2] * .45, h[0] * .55, Xl, HDPE, 4, 24, endr=.7)   # the shoulder to the neck
+            fl = tone((.35, .55, .85)) if nm == "washer" else tone((.90, .50, .10))
+            pod(B, [o + (0, y_, 0) for y_ in np.linspace(-h[1] * .78, h[1] * (.10 if nm == "washer" else -.05), 4)], h[2] * .955, h[0] * .955, Xl, fl, 5, 28, endr=.5)
+            tube(B, np.array([o + (s_ * (h[0] * .97), y_, 0) for s_ in (1,) for y_ in np.linspace(-h[1] * .85, h[1] * .6, 6)]), .0012, HDPE, 4)
+            for k_, lab in ((.30, "MAX"), (-.20, "MIN")): box(B, o + (h[0] * .97, h[1] * k_, -h[2] * .3), (.0008, .0012, .018), tone((.2, .2, .2)), None, 0); text(B, lab, .007, o + (h[0] * .975, h[1] * k_ + .007, -h[2] * .3), -Zf, Yu, tone((.2, .2, .2)), .0003)
+            q = o + (0, h[1] * .62 + h[0] * .55, h[2] * .4)
+            lathe(B, [(0, 0), (.021, 0), (.021, .016), (.018, .020), (0, .021)], q, Yu, tone(cap), 24)
+            for k_ in range(16): a_ = 2 * np.pi * k_ / 16; box(B, q + (.0212 * np.cos(a_), .008, .0212 * np.sin(a_)), (.0012, .007, .0012), tone(tuple(v * .8 for v in cap)), None, 0)   # the grip ribs
+        else:
+            box(B, o, h, HDPE, None, .02); box(B, o + (h[0] + .001, -h[1] * .1, 0), (.0015, h[1] * .55, .003), tone((.2, .2, .2)), None, 0)   # the level marks
+            if nm == "washer": box(B, o - (0, h[1] * .25, 0), h * (.98, .7, .98), tone((.35, .55, .85)), None, .02)
+            q = o + (0, h[1], h[2] * .4); cyl(B, q, q + (0, .02, 0), .020, tone(cap), 18, bevel=.003)
         if nm == "coolant" and rad: tube(B, catmull([q + (0, .01, .02), q + (np.sign(-o[0]) * .05, .03, .10), (np.sign(o[0]) * rad[0] * .7, rad[2] - .02, zr + .02)], 5), .004, tone((.25, .25, .25)), 6)
     # brake booster and master cylinder on the firewall, driver's side
     if yr >= 1955:
@@ -278,9 +343,20 @@ def _bay(c, M):
         if yr >= 1982:   # the air box and its duct to the throttle body
             h = np.array([.10, .07, .12]); o = spot(h, [-(xw - .02 - .07 * k) for k in range(7)], zs_f)
             if o is not None:
-                box(B, o, h, PLS, None, .025); box(B, o + (0, h[1] * .1, 0), (h[0] + .004, .006, h[2] + .004), tone((.08, .08, .085)), None, .003)
-                for d in (-1, 1): box(B, o + (d * (h[0] + .006), h[1] * .1, 0), (.004, .012, .012), STEEL, None, .002)
-                q_ = catmull([o + (h[0] * np.sign(-o[0]), 0, 0), o + (h[0] * np.sign(-o[0]) + np.sign(-o[0]) * .08, .02, -.02), (0, ey1 - .04, ez1 - .06)], 6); q_[:, 1] = np.minimum(q_[:, 1], [roof(z_) - .05 for z_ in q_[:, 2]]); tube(B, q_, .040, PLS, 16)   # the duct stays under the shut bonnet
+                if yr >= 1995:   # a two-piece moulded box: the lower housing, the lid on its lip over the filter's seal, spring clips round it, ribs on the lid, the snorkel forward
+                    from eracab import pod
+                    pod(B, [o + (0, -h[1] * .55 + h[1] * .5 * t, 0) for t in (0, 1)], h[2] * .98, h[0] * .98, Xl, PLS, 5, 32, endr=.4)
+                    pod(B, [o + (0, h[1] * .25 + h[1] * .45 * t, 0) for t in (0, 1)], h[2] * .98, h[0] * .98, Xl, tone((.07, .07, .075)), 5, 32, endr=.6)
+                    pod(B, [o + (0, h[1] * .14, 0), o + (0, h[1] * .22, 0)], h[2] + .006, h[0] + .006, Xl, tone((.04, .04, .043)), 6, 32, endr=.3)   # the lip
+                    for k_ in range(5): box(B, o + (0, h[1] * .76, -h[2] * .6 + h[2] * .3 * k_), (h[0] * .75, .004, .003), tone((.07, .07, .075)), None, .002)
+                    for d in (-1, 1):
+                        for dz_ in (-.5, .5): q = o + (d * (h[0] + .008), h[1] * .18, h[2] * dz_); box(B, q, (.004, .022, .010), STEEL, None, .002); cyl(B, q + (d * .003, .016, 0), q + (d * .003, .016, 0) + (d * .004, 0, 0), .006, STEEL, 8)
+                    sn = o + (0, 0, h[2]); pod(B, [sn, sn + (0, -.01, .09)], .040, .028, Yu, PLS, 3.5, 24, endr=.3)
+                    _sens = o + (h[0] * np.sign(-o[0]) * .6, h[1] * .55, -h[2] * .3); cyl(B, _sens, _sens + (0, .025, 0), .012, BLK, 12)
+                else:
+                    box(B, o, h, PLS, None, .025); box(B, o + (0, h[1] * .1, 0), (h[0] + .004, .006, h[2] + .004), tone((.08, .08, .085)), None, .003)
+                    for d in (-1, 1): box(B, o + (d * (h[0] + .006), h[1] * .1, 0), (.004, .012, .012), STEEL, None, .002)
+                q_ = catmull([o + (h[0] * np.sign(-o[0]), 0, 0), o + (h[0] * np.sign(-o[0]) + np.sign(-o[0]) * .08, .02, -.02), (0, ey1 - .04, ez1 - .06)], 6); q_[:, 1] = np.minimum(q_[:, 1], [roof(z_) - .05 for z_ in q_[:, 2]]); (tube(B, q_, .040, PLS, 16) if yr < 1995 else _bellows(B, q_, .040, PLS))   # the duct stays under the shut bonnet
     # shock-tower caps on cars with coil fronts, where the tower top clears the tyre
     if yr >= 1960 and S.get("susp", "coil") != "leaf":
         xt = S["trf"] / 2 - S["tw"] / 2 - .02; yt = min(roof(zf), 2 * R + .30)
@@ -295,7 +371,29 @@ def _bay(c, M):
         if q[1] < roof(q[2]) - .03:
             box(B, q, (.04, .025, .02), STEEL, None, .004); box(B, q + (0, .02, -.005), (.012, .012, .025), tone((.85, .75, .1)), None, .003)
             torus(M["hood"], q + (0, .055, 0), Zf, .016, .004, STEEL, 16, 6)
+    c._bayk = dict(fits=fits, spot=spot, roof=roof, W=W, xw=xw, zr=zr, zfw=zfw, zh0=zh0, zh1=zh1, E0=E0, E1=E1, zs_f=zs_f, bat=bat)
     bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat)
+
+
+def inner_wing(c, B, sg, W, xa, zs, ya, zfw, zr, E1, SAT):
+    """The inner wing on one side: a wall from the splash shield up to the apron's foot, inboard of the tyre at full
+    lock (its corner swings in by about R sin 30 deg), and a deck from the wall out to the apron over the wheel, both
+    in body colour with a seam sealer bead and spot welds where they meet: the bay is a closed box, not loose sheets."""
+    S = c.S; R = S["R"]; tw = S["tw"]
+    xi = S["trf"] / 2 - tw / 2 - R * .5 - .025
+    if E1 is not None: xi = max(xi, E1[0] + .01)
+    if xi > min(xa) - .06: return
+    c._inner_wing_x = xi; y0 = S["clr"] + .05
+    zz = np.linspace(zfw + .01, zr + .02, 9)
+    for z0, z1 in zip(zz[:-1], zz[1:]):
+        box(B, (sg * xi, (y0 + ya) / 2, (z0 + z1) / 2), (.004, (ya - y0) / 2, (z1 - z0) / 2 + .002), SAT, None, .002)
+    for z0, z1, x0, x1 in zip(zs[:-1], zs[1:], xa[:-1], xa[1:]):
+        xo = min(x0, x1) - .002; box(B, (sg * (xi + xo) / 2, ya - .002, (z0 + z1) / 2), ((xo - xi) / 2, .004, (z1 - z0) / 2 + .002), SAT, None, .002)
+    tube(B, np.array([(sg * (xi + .006), ya + .004, z) for z in np.linspace(zfw + .02, zr, 12)]), .0035, look(PLAIN, (.20, .20, .21), .3), 6)   # seam sealer
+    for z in np.arange(zfw + .04, zr - .02, .045): cyl(B, (sg * (xi + .004), ya - .03, z), (sg * (xi + .0055), ya - .03, z), .0045, SAT, 10)   # spot welds
+    # the shock tower: a pressed cup over the strut, bolted to the deck
+    st = np.array([sg * (xi + .08), ya + .002, S["zf"]])
+    if xi + .14 < min(xa): lathe(B, [(.075, 0), (.072, .010), (.050, .022), (.045, .060), (0, .062)], st, Yu, SAT, 28); [bolt(B, st + (np.cos(t) * .030, .062, np.sin(t) * .030), Yu, .006, STEEL) for t in np.linspace(0, 2 * np.pi, 4)[:3]]; cyl(B, st + (0, .062, 0), st + (0, .078, 0), .010, STEEL, 12)
 
 
 def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
@@ -303,7 +401,7 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
     the frame rails and the front crossmember of the subframe, the lower core support under the radiator and a
     plastic splash shield under the engine, so the road isn't seen through the bay. Then the battery's cables: the
     red one down to the starter on the engine's flank, the black ground strap to the inner wing."""
-    S = c.S; R = S["R"]; zf = S["zf"]; clr = S["clr"]; SAT = tone((.42, .42, .43)); FR = tone((.035, .035, .037)); PLS = tone((.05, .05, .055))   # SAT: satin dark grey, light enough to show the seams and brackets
+    S = c.S; R = S["R"]; zf = S["zf"]; clr = S["clr"]; SAT = PNT if S["year"] >= 1955 else tone((.42, .42, .43)); FR = PNT if S["year"] >= 1955 else tone((.035, .035, .037)); PLS = look(PLAIN, (.062, .062, .067), .35)   # SAT: the bay's own sheet metal, in the body colour from the mid-50s on as on a real car (satin grey before)
     zm = (zr + zfw) / 2; hz = (zr - zfw) / 2
     if hz < .12: return
     yf = clr + .05   # the lowest a part may hang (the splash shield)
@@ -320,6 +418,7 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
             for z0, z1, x0, x1, t0, t1 in zip(zs[:-1], zs[1:], xa[:-1], xa[1:], ytop[:-1], ytop[1:]):
                 box(B, (sg * (x0 + x1) / 2, (ya + min(t0, t1)) / 2, (z0 + z1) / 2), (.005, (min(t0, t1) - ya) / 2, (z1 - z0) / 2 + .002), SAT, None, .002)
             box(B, (sg * (min(xa) - .02), ya + .01, zm), (.025, .008, hz - .03), SAT, None, .003)   # the apron's inturned flange over the wheel tub
+            inner_wing(c, B, sg, W, xa, zs, ya, zfw, zr, E1, SAT)
     # frame rails, front crossmember (just behind the axle line, under the engine) and the lower core support
     yr_ = max(yf + .05, min(eb - .05, 2 * R * .55))
     for sg in (-1, 1): box(B, (sg * (xw - .03), yr_, zm), (.035, .045, hz), FR, None, .006)
@@ -328,10 +427,34 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
     if rad: box(B, (0, max(yf + .04, rad[1] - .03), zr + .015), (xw - .02, .035, .03), FR, None, .006)
     if rad and zr + .02 - .02 > zf + R + .12:   # the core support's sides: sheet panels from the radiator out to the wings, round the lamp buckets
         for sg in (-1, 1):
-            x0, x1 = rad[0] + .01, W(zr + .02) - .04; y0_, y1_ = max(yf + .03, rad[1] - .02), roof(zr + .02) - .02
+            x0, x1 = rad[0] + .01, W(zr + .02) - .04; y0_, y1_ = yf, roof(zr + .02) - .02   # (down to the splash shield: no looking past it to the road)
             if x1 - x0 > .03 and y1_ - y0_ > .1: box(B, (sg * (x0 + x1) / 2, (y0_ + y1_) / 2, zr + .03), ((x1 - x0) / 2, (y1_ - y0_) / 2, .006), FR, None, .003)
     ys = max(yf, min(eb - .04, yr_ - .045))
-    box(B, (0, ys, zm), (xw - .07, .004, hz - .02), PLS, None, .004)   # the splash shield
+    box(B, (0, ys, zm), (xw - .07, .004, hz - .02), look(PLAIN, (.085, .085, .09), .12), None, .004)   # the splash shield
+    H = S.get("hood")
+    if H and rad:   # the radiator's top cover: a moulded panel from the core support forward to the hood's front edge, so
+        # looking in past the radiator you meet plastic, not the road under the nose
+        zc0, zc1 = zr + .035, float(c.z(H["d"][0])) - .015
+        if zc1 - zc0 > .04:
+            zz = np.linspace(zc0, zc1, 10); uu = np.linspace(0, 1, 12)
+            for sg in (-1, 1):   # one smooth moulding each side, following the hood's underside 55 mm down
+                G = np.array([[(sg * (float(W(z)) - .045) * u, float(roof(z)) - .055, z) for u in uu] for z in zz])
+                if G[:, -1, 0].min() * sg > .12:
+                    g = Surf.grid(G); g = g if g.N[:, 1].mean() > 0 else Surf(g.P, -g.N, g.T[:, ::-1]); g.put(B, PLS); g.back(B, PLS, -.004)
+            for sg in (-1, 1):
+                for xx in (.20, .45):
+                    q = (sg * xx, float(roof((zc0 + zc1) / 2)) - .051, (zc0 + zc1) / 2); cyl(B, q, (q[0], q[1] + .004, q[2]), .009, tone((.03, .03, .032)), 12)   # push clips
+    zt0 = zf + R + .07   # ahead of the front tyres, beside the radiator, out to the wings: closed underneath as well
+    if zr + .04 - zt0 > .02:
+        for sg in (-1, 1):
+            xo = float(W((zt0 + zr) / 2)) - .04; x0 = xw - .07 if zm + hz - .02 > zt0 else 0
+            if xo - x0 > .02: box(B, (sg * (x0 + xo) / 2, ys, (zt0 + zr + .04) / 2), ((xo - x0) / 2, .004, (zr + .04 - zt0) / 2), PLS, None, .003)
+    xi = getattr(c, "_inner_wing_x", None)
+    if xi:   # the shield's wings out to the inner wing walls, and under the radiator up to the core support: no road seen
+        for sg in (-1, 1):
+            if xi > xw - .07 + .01: box(B, (sg * (xw - .07 + xi) / 2, ys, zm), ((xi - (xw - .07)) / 2 + .004, .004, hz - .02), PLS, None, .003)
+        zt = zr + .04; zh = (zt - (zm + hz - .02)) / 2
+        if zh > .01: box(B, (0, ys, zm + hz - .02 + zh), (xi, .004, zh), PLS, None, .003)
     for k in np.linspace(-xw + .15, xw - .15, 5): box(B, (k, ys + .006, zm), (.004, .003, hz - .06), tone((.07, .07, .075)), None, .001)   # its ribs
     # battery cables
     if bat is not None and E0 is not None:

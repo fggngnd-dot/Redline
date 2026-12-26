@@ -30,6 +30,9 @@ void addOneOffCars(std::vector<CarDesign>& list);
 
 // An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged.
 std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path);
+// The texture layers of the cabin trim scans by trim code (Surfaces::carTrim): Surfaces.cpp hands them over once
+// it has loaded them, so the packs read after that give their trim its scan (the checks never call it: plain trim).
+void setCarTrimLayers(const int (&layers)[8]);
 std::string oneOffPackPath(const std::string& slug, bool near);
 // A file of a car's folder ("<slug>/<slug>.parts"): from assets/vehicles/ where it is there (the handed-over
 // vehicles, downloaded from Redline-Vehicles by cmake/VehiclePacks.cmake), else from assets/cars/ in the repo.

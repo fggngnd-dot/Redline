@@ -2,6 +2,7 @@
 showroom | The car models lined up along a Shy Town kerb | --showroom --camera 1120 4 -545 -116 -7 --hour 12.5 | at=20
 collection-show | The Collection's one-off cars at a street car show: 48 of them, 1926 to 2024, each modelled in Blender at over 500,000 triangles | --one-offs --notraffic --nopeople --hour 15.5 --camera 984 2.3 -543.5 -128 -9 | at=8
 collection-open | The same show with every door, hood and trunk open on its own hinge, engines and cabins inside | --one-offs --open-up --notraffic --nopeople --hour 14 --camera 1003.5 2.0 -541.5 -122 -10 | at=8
+brawler-cabin | The Halden Brawler 440 from the driver's seat: scanned leather and suede with stitched seams, lit dials, a worn rim, the door's sill plate | --one-offs --show-only 88 --show-lights --notraffic --nopeople --hour 11 --camera 964.15 1.18 -538.57 90 -14 | at=58
 collection-families | Further down the same show, the second 24: eight makes, three generations each, from Garland's 1946 wrecker to Voltaic's 2024 Arc, every make keeping its own grille, lamps and lines | --one-offs --notraffic --nopeople --hour 16 --camera 1087 2.3 -543.5 -128 -9 | at=8
 chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 --hour 12.5 | at=60
 crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 --hour 12.5 | at=60
