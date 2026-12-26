@@ -818,6 +818,12 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // Smoke, steam, flames, rain and snow (see-through, plus flag 256 haze or 512 fire).
+    static bool isParticleDraw(const glm::vec4& params)
+    {
+        const int f = int(params.w + 0.5f);
+        return (f & 32) != 0 && (f & (256 | 512)) != 0;
+    }
     // Fur shells (params.w flag 8192): the coat's outer layers, left out of shadows and probes.
     static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
