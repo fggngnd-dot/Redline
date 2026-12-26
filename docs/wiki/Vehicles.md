@@ -19,6 +19,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Finding the Collection** (`game/src/buildings/Collection.cpp`): every one of the 48 is unique and waits at
+  one fixed spot of its own, picked from its story (`OneOff::Spot`): at a **kerb** on a street, at the kerb
+  outside a modelled **landmark** or place (the Ironside outside the 1st District station, the Calloway Sovereign
+  Eight outside Union Lake Bank), in the gate bay of a fenced **yard** in the Stockyards or Steel Harbor, or
+  inside a **garage** with its roll-up door open (the room behind it is part of the building and its collision,
+  so you drive straight out). Where the story's place isn't a modelled building, a sign at the spot says what
+  it is ("COACH HOUSE" over a door, "UNION PACKING CO." at a yard gate, "HOTEL AMBASSADEUR VALET" at a kerb).
+  Some wait under a dust cover that comes off when you walk up. No two share a street, a yard or a building;
+  parked cars and street furniture keep clear of their kerbs and ways out. Drive one into Marina Towers and
+  it's yours for good (story flag `collection.<id>`), parked in its own bay. None of them is ever in traffic.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -114,7 +124,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Cab drive as taxis in traffic (the Access Cab's sliding rear doors run out and back along their track,
   `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
   patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
-  fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
+  fenced yard behind its "TANGLE CAB CO." sign, and the cover comes off when you walk up to it.
 - **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
   from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
   handling from its real counterpart. They come from vvslov's corrected models (12-25: the rear seat panel
@@ -294,6 +304,15 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
   it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
   airstairs roll up to door 1L when it's parked with the brake on.
+- **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
+  a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
+  flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the
+  controls a person would, so the aircraft flies by the same flight model. The tour (**Y** in the cabin in the
+  air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
+  island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
+  hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
+  wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
+  runways; scheduled passenger flights will use the same pilot.
 - **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
   touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
@@ -305,11 +324,13 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
   a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
-  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off.
+  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off; the crew's
+  pilot takes off, flies a route in order, gives the controls to Teo and takes them back, and lands on the
+  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
-  `--flight-throttle F`, `--flight-flaps N`.
+  `--flight-throttle F`, `--flight-flaps N`, `--aircraft-pilot` (the crew's pilot flies the tour).
 
 ## Boats
 

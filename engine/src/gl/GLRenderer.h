@@ -108,6 +108,9 @@ private:
     GLuint m_emptyVao = 0;
     GLuint m_shadowFbo = 0;
     GLuint m_shadowTexture = 0;
+    // The close shadow cascade (Renderer::kCloseShadowReach): a small sharp map round the camera, beside the big one.
+    GLuint m_closeShadowFbo = 0;
+    GLuint m_closeShadowTexture = 0;
     int m_allocatedShadowSize = 0;
     GLuint m_surfaceTextures[3] = {}; // colour, normal, ARM arrays
     std::vector<glm::vec4> m_layerParams;

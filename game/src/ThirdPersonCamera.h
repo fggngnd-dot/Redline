@@ -1,4 +1,6 @@
 #pragma once
+
+#include <functional>
 // The on-foot camera: orbits behind the player's shoulder, follows them
 // smoothly, and slides in rather than going through walls.
 
@@ -18,6 +20,10 @@ public:
     float pitch = -10.0f;   // degrees, negative looks down
     float distance = 3.3f;  // metres behind the focus point (mouse wheel)
     float shoulder = 0.42f; // metres to the right, over the shoulder
+    float closeIn = 0.0f;
+    // Walls the physics casts can't see (an aircraft's cabin from inside it: the sweep starts within the hull's
+    // body, so it's skipped): how far along from..to a ray gets, 0..1. Unset: none.
+    std::function<float(const glm::vec3&, const glm::vec3&)> walls;   // > 0: no further back than this (in a cabin: close behind him), whatever the wheel says
     float fovY = 62.0f;
     float nearPlane = 0.12f;
     float farPlane = 16000.0f; // the whole island
@@ -34,6 +40,10 @@ public:
                 const redline::physics::PhysicsWorld& physics);
     // Jumps straight to the focus (after a teleport).
     void snapTo(const glm::vec3& focus) { m_target = focus; m_hasTarget = true; }
+    // Carried along with what he stands in (an aircraft's cabin): the camera moves with it, so its smoothing
+    // follows him in the cabin's frame, not the world's (it would trail metres behind a plane at speed).
+    // `turn`: the heading change, radians, + as atan2(x, z) grows.
+    void carry(const glm::mat4& move, float turn);
 
     glm::vec3 position() const { return m_position; }
     glm::vec3 forward() const;

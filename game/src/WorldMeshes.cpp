@@ -31,6 +31,7 @@
 #include "airport/Airport.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
+#include "buildings/Collection.h"
 #include "interiors/Interiors.h"
 #include "weather/Felled.h"
 
@@ -1685,12 +1686,106 @@ void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, 
     mb.texture = -1;
 }
 
+// A Collection car's garage (buildings/Collection.h): the roll-up door rolled up into its coil box, and the room
+// behind it, deep enough for the car, with its shelves, a pegboard and a bare bulb. Its faces are in the chunk's
+// collision too, so the car drives out through the door. `door`: the middle of the door on the wall.
+void garageOpen(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, float depth, glm::vec2 door, uint64_t seed)
+{
+    const Surfaces& sf = surfaces();
+    Random rng(seed);
+    const float w = 3.8f, h = 3.1f, wall = 0.3f; // (Collection.cpp's kDoorW, kDoorH)
+    const float c = glm::dot(glm::vec3(door.x, s.origin.y, door.y) - s.origin, s.t);
+    const float a = c - w * 0.5f, b = c + w * 0.5f;
+    const float top = v0 + kGroundH;
+    const float ra = a - 0.7f, rb = b + 0.7f, rh = v0 + h + 0.45f, D = depth;
+    mb.texture = f.wall;
+    s.rect(mb, 0.0f, a, v0, top, 0.0f, f.tint, Material::Plain);
+    s.rect(mb, b, s.length, v0, top, 0.0f, f.tint, Material::Plain);
+    s.rect(mb, a, b, v0 + h, top, 0.0f, f.tint, Material::Plain);
+    // The opening's reveals and soffit, through the wall.
+    quadFacing(mb, s.at(a, v0, 0), s.at(a, v0 + h, 0), s.at(a, v0 + h, -wall), s.at(a, v0, -wall), s.t, f.tint, Material::Plain);
+    quadFacing(mb, s.at(b, v0, 0), s.at(b, v0 + h, 0), s.at(b, v0 + h, -wall), s.at(b, v0, -wall), -s.t, f.tint, Material::Plain);
+    quadFacing(mb, s.at(a, v0 + h, 0), s.at(b, v0 + h, 0), s.at(b, v0 + h, -wall), s.at(a, v0 + h, -wall), glm::vec3(0, -1, 0), f.tint,
+               Material::Plain);
+    // The room: painted block walls, a stained concrete floor, a plank ceiling on joists.
+    const glm::vec3 paint = rng.chance(0.5f) ? glm::vec3(0.62f, 0.6f, 0.55f) : glm::vec3(0.5f, 0.56f, 0.52f);
+    mb.texture = sf.concreteWall;
+    s.rect(mb, ra, rb, v0, rh, -D, paint, Material::Plain); // back wall, facing the door
+    quadFacing(mb, s.at(ra, v0, -wall), s.at(ra, rh, -wall), s.at(ra, rh, -D), s.at(ra, v0, -D), s.t, paint, Material::Plain);
+    quadFacing(mb, s.at(rb, v0, -wall), s.at(rb, rh, -wall), s.at(rb, rh, -D), s.at(rb, v0, -D), -s.t, paint, Material::Plain);
+    // The front wall seen from inside, round the door.
+    quadFacing(mb, s.at(ra, v0, -wall), s.at(a, v0, -wall), s.at(a, rh, -wall), s.at(ra, rh, -wall), -s.n, paint, Material::Plain);
+    quadFacing(mb, s.at(b, v0, -wall), s.at(rb, v0, -wall), s.at(rb, rh, -wall), s.at(b, rh, -wall), -s.n, paint, Material::Plain);
+    quadFacing(mb, s.at(a, v0 + h, -wall), s.at(b, v0 + h, -wall), s.at(b, rh, -wall), s.at(a, rh, -wall), -s.n, paint, Material::Plain);
+    // (A slab 4 cm up: the lot's own ground under the building can be lawn.)
+    const float fy = v0 + 0.04f;
+    mb.texture = sf.concrete;
+    quadFacing(mb, s.at(ra, fy, -wall), s.at(rb, fy, -wall), s.at(rb, fy, -D), s.at(ra, fy, -D), glm::vec3(0, 1, 0),
+               glm::vec3(0.55f, 0.54f, 0.52f), Material::Plain);
+    quadFacing(mb, s.at(a, v0, 0.0f), s.at(b, v0, 0.0f), s.at(b, fy, 0.0f), s.at(a, fy, 0.0f), s.n, glm::vec3(0.5f), Material::Plain);
+    s.box(mb, a, b, v0, fy, -wall, 0.0f, glm::vec3(0.5f), Material::Plain, false); // the sill through the wall
+    // Oil where cars have stood for years.
+    mb.texture = -1;
+    quadFacing(mb, s.at(c - 0.6f, fy + 0.004f, -1.6f), s.at(c + 0.6f, fy + 0.004f, -1.6f), s.at(c + 0.6f, fy + 0.004f, -2.6f),
+               s.at(c - 0.6f, fy + 0.004f, -2.6f), glm::vec3(0, 1, 0), glm::vec3(0.12f, 0.115f, 0.11f), Material::Plain);
+    mb.texture = sf.wood;
+    quadFacing(mb, s.at(ra, rh, -wall), s.at(rb, rh, -wall), s.at(rb, rh, -D), s.at(ra, rh, -D), glm::vec3(0, -1, 0),
+               glm::vec3(0.42f, 0.36f, 0.3f), Material::Plain);
+    for (float d = -wall - 0.6f; d > -D + 0.2f; d -= 0.6f)
+        s.box(mb, ra, rb, rh - 0.18f, rh, d - 0.05f, d + 0.05f, glm::vec3(0.36f, 0.3f, 0.25f), Material::Plain, false);
+    // Steel shelves high on one wall (clear of the car's mirrors), a pegboard of tools on the other.
+    mb.texture = sf.metal;
+    const float shelfAt = rng.chance(0.5f) ? ra : rb, dir = shelfAt == ra ? 1.0f : -1.0f;
+    for (float y : {1.55f, 2.15f, 2.75f}) {
+        const float u0 = shelfAt, u1 = shelfAt + dir * 0.42f;
+        s.box(mb, std::min(u0, u1), std::max(u0, u1), v0 + y, v0 + y + 0.03f, -D + 0.3f, -wall - 0.4f, glm::vec3(0.3f, 0.32f, 0.33f),
+              Material::Metal);
+        // Cans, boxes and a spare tyre or two on them.
+        for (float d = -wall - 0.7f; d > -D + 0.5f; d -= rng.range(0.35f, 0.7f)) {
+            const float bw = rng.range(0.16f, 0.34f), bh = rng.range(0.12f, 0.32f);
+            const float uu = shelfAt + dir * 0.21f;
+            const glm::vec3 col = rng.chance(0.5f) ? glm::vec3(0.45f, 0.36f, 0.24f) : glm::vec3(rng.range(0.1f, 0.6f), 0.18f, 0.12f);
+            s.box(mb, uu - bw * 0.5f, uu + bw * 0.5f, v0 + y + 0.03f, v0 + y + 0.03f + bh, d - 0.12f, d + 0.12f, col, Material::Plain);
+        }
+    }
+    const float pegAt = shelfAt == ra ? rb : ra, pdir = -dir;
+    mb.texture = sf.wood;
+    {
+        const float u0 = pegAt, u1 = pegAt + pdir * 0.02f;
+        s.box(mb, std::min(u0, u1), std::max(u0, u1), v0 + 1.2f, v0 + 2.3f, -D + 0.6f, -D + 2.4f, glm::vec3(0.55f, 0.45f, 0.32f), Material::Plain);
+        mb.texture = sf.metal;
+        for (int k = 0; k < 7; ++k) {
+            const float d = -D + 0.8f + 0.22f * float(k);
+            const float u = pegAt + pdir * 0.035f;
+            s.box(mb, std::min(pegAt, u), std::max(pegAt, u), v0 + 1.45f + 0.1f * float(k % 3), v0 + 1.85f + 0.12f * float(k % 2), d - 0.03f,
+                  d + 0.03f, glm::vec3(0.2f), Material::Metal);
+        }
+    }
+    // A bare bulb on its cord, lit.
+    mb.texture = -1;
+    s.box(mb, c - 0.006f, c + 0.006f, rh - 0.55f, rh, -D * 0.5f - 0.006f, -D * 0.5f + 0.006f, glm::vec3(0.05f), Material::Plain);
+    s.box(mb, c - 0.05f, c + 0.05f, rh - 0.66f, rh - 0.55f, -D * 0.5f - 0.05f, -D * 0.5f + 0.05f, glm::vec3(1.0f, 0.86f, 0.6f), Material::Emissive);
+    // The door, rolled up into its coil box under the header, its bottom rail showing; the steel header outside.
+    mb.texture = sf.shutter;
+    const glm::vec3 doorPaint[] = {{0.55f, 0.56f, 0.55f}, {0.25f, 0.32f, 0.42f}, {0.48f, 0.16f, 0.12f}, {0.85f, 0.84f, 0.78f}};
+    s.rect(mb, a, b, v0 + h - 0.16f, v0 + h, -0.12f, doorPaint[rng.next() % 4], Material::Plain);
+    mb.texture = sf.metal;
+    s.box(mb, a - 0.15f, b + 0.15f, v0 + h, v0 + h + 0.28f, 0.0f, 0.06f, glm::vec3(0.22f), Material::Plain);
+    s.box(mb, a, b, v0 + h - 0.02f, v0 + h + 0.4f, -wall - 0.45f, -wall, glm::vec3(0.35f), Material::Plain);
+    for (float u : {a - 0.35f, b + 0.35f})
+        s.box(mb, u - 0.11f, u + 0.11f, v0, v0 + 1.0f, 0.15f, 0.37f, glm::vec3(0.3f), Material::Plain);
+    mb.texture = -1;
+}
+
 // Which sides of a building face a street, and what its ground floor has on them.
 struct StreetSides {
     std::array<bool, 4> street{};
     int first = -1;  // the first one
     int garage = -1; // the side with a garage door or loading bay
     bool loading = false;
+    bool collection = false; // the garage is a Collection car's, its door open (garageOpen)
+    float collectionDepth = 0.0f;
+    glm::vec2 collectionDoor{0.0f};
 };
 StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings::BuildingInfo& info)
 {
@@ -1705,6 +1800,13 @@ StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings:
     s.loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
     if (info.access == buildings::Access::BackGarage)
         s.garage = s.loading ? s.first : info.sideStreet;
+    // A Collection car's garage: its door, open, on its side (buildings/Collection.h).
+    if (const int side = buildings::collectionGarageSide(lot.seed, &s.collectionDepth, &s.collectionDoor); side >= 0) {
+        s.garage = side;
+        s.loading = false;
+        s.collection = true;
+        s.street[size_t(side)] = true;
+    }
     return s;
 }
 
@@ -2093,7 +2195,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             if (base) {
                 // Ground floor.
                 const bool shopSide = lot.shop != ShopKind::None;
-                if (i == garageSide && !shopSide && s.length > 7.5f) {
+                if (i == garageSide && faces.collection && !shopSide) {
+                    garageOpen(mb, s, v, f, faces.collectionDepth, faces.collectionDoor, hashOf(lot.seed, 95, i));
+                } else if (i == garageSide && !shopSide && s.length > 7.5f) {
                     garageFront(mb, s, v, f, loading, hashOf(lot.seed, 95, i));
                 } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
@@ -2561,6 +2665,7 @@ LotShape lotShape(const Lot& lot, float density)
 
 redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int layer)
 {
+    buildings::collectionSpots(world); // (the Collection's garages, open, before any building is drawn)
     MeshBuilder mb;
     const int per = world.settings().blocksPerChunk;
     const bool far = layer == LayerFar;
@@ -2600,6 +2705,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             case BlockKind::Urban:
             case BlockKind::Park:
                 townBlock(mb, plan, world.settings(), far);
+                if (!far)
+                    buildings::collectionDressing(mb, world, bx, bz); // the Collection's clue signs
                 for (const Lot& lot : plan.lots)
                     if (lot.place != PlaceId::None)
                         buildPlaceGeometry(mb, world, lot, far ? LayerFar : LayerDetailed);
@@ -2853,7 +2960,11 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
             add({glm::vec2(std::min(a.x, b.x), std::min(a.z, b.z)) + kInset, glm::vec2(std::max(a.x, b.x), std::max(a.z, b.z)) - kInset,
                  kerbHeight, kerbHeight + bottom, true});
         }
-        if (lot.shop != ShopKind::None) {
+        if (buildings::collectionGarageSide(lot.seed) >= 0) {
+            // A Collection car's garage, its door open: you can see into the ground floor, not through it.
+            bottom = kGroundH + 0.3f;
+            add({glm::vec2(lot.x0, lot.z0) + kInset, glm::vec2(lot.x1, lot.z1) - kInset, kerbHeight, kerbHeight + kGroundH, true});
+        } else if (lot.shop != ShopKind::None) {
             // You can see into the shop through its window, but not out the other side.
             bottom = kShopHeight + 0.3f;
             add({glm::vec2(lot.x0, lot.z0) + kInset, glm::vec2(lot.x1, lot.z1) - kInset, kerbHeight, kerbHeight + kShopHeight,

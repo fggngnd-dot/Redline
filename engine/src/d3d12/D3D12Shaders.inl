@@ -27,9 +27,10 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProj;        // camera-relative, reversed-Z
     float4x4 gInvViewProj;
     float4x4 gPrevViewProj;    // temporal AA: last frame's view-projection, from this frame's camera-relative positions
-    float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
-    float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
-    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
+    float4x4 gLightViewProj[5]; // per shadow cascade, camera-relative (0: the close one round the camera)
+    float4 gCascadeSplits;      // far end of cascades 0-3 (metres along the view direction)
+    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, cascades 0-3
+    float4 gCascadeLast;        // cascade 4: x far end (the shadow distance), y its texel; z the blend share
     float3 gCameraPos;   float gTime;
     float3 gSunDir;      float gSunIntensity;
     float3 gSunColor;    float gAmbientIntensity;
@@ -76,7 +77,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveInfo;        // x waves, y steepness Q, z seconds ahead of the phases, w 1 = wave patch drawn
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
-    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z lamp halo reach (share of each light's reach), w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w water on the lens (lensDrops)
@@ -93,6 +94,18 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
+
+// The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
+float cascadeSplit(uint c) { return c < 4 ? gCascadeSplits[c] : gCascadeLast.x; }
+float cascadeTexel(uint c) { return c < 4 ? gCascadeTexel[c] : gCascadeLast.y; }
+uint cascadeOf(float viewDepth)
+{
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 4; ++k)
+        if (viewDepth > cascadeSplit(k)) c = k + 1;
+    return c;
+}
+
 
 cbuffer DrawConstants : register(b1)
 {
@@ -158,6 +171,21 @@ float cloudDensity(float3 p)
     return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
 }
 
+
+// The light of the room this camera-relative point is in (0 = not in one): the lit shader, and
+// the composite (no sun contact shadows indoors).
+float3 indoorLight(float3 rel)
+{
+    float3 light = 0.0;
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k) {
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            light = gIndoorLight[k].rgb;
+            break;
+        }
+    }
+    return light;
+}
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
@@ -231,7 +259,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;
     float d2 = dot(Lv, Lv);
-    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = P.w * P.w * gWaveLook.z * gWaveLook.z; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return 0.0;
     float fall = 1.0 - d2 / r2;
@@ -797,17 +825,21 @@ float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
     if (s < 0.05 || len < 1e-3)
         return boughSag(worldPos, origin, load);
     float2 dir = w / s;
-    float along = dot(origin.xz, dir) - s * time;
-    float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
+    // Gusts roll downwind at the wind's speed, their gaps growing with it (a gust
+    // is a lump of air, ~10 s of wind long), so each tree feels one every ~12 s
+    // whatever the speed: a strong wind bends further, not faster. (A fixed 70 m
+    // wave had a 25 m/s gale pumping every tree every 2.8 s.)
+    float along = dot(origin.xz, dir) / max(s, 4.0) - time; // seconds
+    float gust = (0.62 + 0.38 * sin(along * 0.54)) * (0.75 + 0.25 * sin(along * 0.186 + 1.7));
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
-    float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
+    float swing = 0.8 + 0.2 * sin(time * 1.25 + phase); // the trunk's own sway: ~5 s
     float h = max(rel.y, 0.0) * 0.1;
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h;
     float3 bent = rel + float3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
     float bp = dot(worldPos, float3(0.31, 0.17, 0.23)) + phase;
-    float4 waves = sin(float4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * float4(1.0, 1.3, 0.7, 1.9));
+    float4 waves = sin(float4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.01 * min(s, 30.0)) + bp * float4(1.0, 1.3, 0.7, 1.9));
     bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
     return boughSag(origin + bent * (len / max(length(bent), 1e-3)), origin, load);
 }
@@ -1361,16 +1393,15 @@ static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0
 // thin part lit? (see the GL shader's sunShadowAt).
 float sunShadowAt(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
     [unroll] for (int k = 0; k < 4; ++k)
-        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - 0.0002);
+        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - bias);
     return sum * 0.25;
 }
 
@@ -1385,20 +1416,19 @@ float receiverPlane(float3 dx, float3 dy, float2 off)
     float2 dz = float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
     return clamp(dot(dz, off), -0.002, 0.002);
 }
-float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+
+// One cascade's filtered look-up (3x3, or the people's disc when spread > 0); -1 when the point is off its map.
+float cascadeShadow(uint c, float3 rel, float3 N, float spread)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
     // Look the point up a little off the surface, scaled to the cascade's
     // pixel size, to avoid "shadow acne".
-    float3 p = rel + N * gCascadeTexel[c] * 1.5;
+    float3 p = rel + N * cascadeTexel(c) * 1.5;
     float4 ls = mul(gLightViewProj[c], float4(p, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    if (any(uv < 0.0) || any(uv > 1.0)) return -1.0;
+    // The depth bias: about 12 cm over a cascade's ~700 m depth, but only ~2.5 cm on the close one (its pixels are a centimetre).
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
-    float s;
     if (spread > 0.0) {
         // The light's projection is orthographic: screen-space steps map straight through it.
         float3 dx = mul((float3x3)gLightViewProj[c], gRelDx), dy = mul((float3x3)gLightViewProj[c], gRelDy);
@@ -1406,16 +1436,30 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
         dy.xy *= float2(0.5, -0.5);
         [unroll] for (int k = 0; k < 12; ++k) {
             float2 off = kShadowDisc[k] * spread * gShadowTexel;
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - 0.0002);
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - bias);
         }
-        s = sum / 12.0;
-    } else {
-        [unroll] for (int y = -1; y <= 1; ++y)
-            [unroll] for (int x = -1; x <= 1; ++x)
-                sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
-        s = sum / 9.0;
+        return sum / 12.0;
     }
-    float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - bias);
+    return sum / 9.0;
+}
+
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
+    float s = cascadeShadow(c, rel, N, spread);
+    // Over the last part of a slice, fade into the next cascade, so no line shows where they meet.
+    float n0 = c == 0 ? 0.0 : cascadeSplit(c - 1), f0 = cascadeSplit(c);
+    float t = c < 4 ? saturate((viewDepth - lerp(n0, f0, 1.0 - gCascadeLast.z)) / max((f0 - n0) * gCascadeLast.z, 1e-3)) : 0.0;
+    if (t > 0.0) {
+        float s2 = cascadeShadow(c + 1, rel, N, spread);
+        if (s2 >= 0.0) s = s < 0.0 ? s2 : lerp(s, s2, t);
+    }
+    if (s < 0.0) return 1.0;
+    float fade = saturate((viewDepth - gCascadeLast.x * 0.85) / (gCascadeLast.x * 0.15));
     return lerp(s, 1.0, fade);
 }
 
@@ -1983,18 +2027,6 @@ float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
     return col;
 }
 
-float3 indoorLight(float3 rel)
-{
-    float3 light = 0.0;
-    uint n = (uint)gIndoorInfo.x;
-    [loop] for (uint k = 0; k < n; ++k) {
-        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
-            light = gIndoorLight[k].rgb;
-            break;
-        }
-    }
-    return light;
-}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -2246,17 +2278,26 @@ LitOut LitPS(LitVSOut i)
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
     } else if (i.mat == MAT_GLASS && wall && !pane) {
+        // Curtain wall: mullions every 1.6 m, transoms every floor (3.4 m). Each pixel
+        // takes the frame's real share of it (box-filtered, see pulseCover), so far
+        // towers don't break the frame lines into a grid of dots (12-25 PC stills).
         float2 gc = float2(across / 1.6, P.y / 3.4);
-        float2 g = frac(gc);
         float2 fw = fwidth(gc);
-        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
-        float frame = lerp(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        float cx = pulseCover(gc.x, fw.x, 0.0, 0.05), cy = pulseCover(gc.y, fw.y, 0.0, 0.04);
+        float frame = 1.0 - (1.0 - cx) * (1.0 - cy);
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
-        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
+        float2 lc = float2(across / 4.8, P.y / 3.4);
+        float4 wl = windowLight(tower, floor(lc), gNightLights, gTime);
+        // Offices smaller than a pixel: their average glow (windowLight's odds of a lit
+        // office, its mean brightness and colour) instead of one office's, picked at random.
+        float2 lfw = fwidth(lc);
+        float tiny = smoothstep(0.5, 1.5, max(lfw.x, lfw.y));
+        float occ = lerp(0.75, 0.32, gNightLights) * lerp(0.7, 1.3, frac(tower * 9.73)) * 0.9 + 0.06 * step(0.5, gNightLights);
+        float3 avgLit = min(occ, 1.0) * 0.675 * float3(0.88, 0.90, 0.92);
+        emissive = lerp(wl.rgb, avgLit, tiny) * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
@@ -3109,6 +3150,15 @@ LitOut LitPS(LitVSOut i)
     bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
          i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
+    // An aircraft carries its own snow (params.z = -2 - load, none of the flags that use z; x and y 0, so its
+    // paint takes no tint): the ground's cover is laid in the world and would slide over it as it moves, so on
+    // it the cover is laid in the mesh's own frame, `load` (0..1) of the ground's depth (snowed on parked,
+    // blown off on the take-off run).
+    uint ownBits = (uint)(max(drawParams.w, 0.0) + 0.5);
+    bool ownFrame = drawParams.z < -1.5 && (ownBits & (512u | 1024u | 4096u | 8192u)) == 0u;
+    bool ownSnow = ownFrame;
+    float2 snowXZ = ownFrame ? i.objPos.xz : P.xz;
+    float ownDepth = ownFrame ? gSnow.y * saturate(-drawParams.z - 2.0) : -1.0;
     // Trees carry their own snow (trees T8): what their boughs caught and
     // haven't shed yet, worked out per stand of trees from the weather.
     float treeSnow = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 4096u) != 0u ? floor(max(drawParams.z, 0.0)) * 0.01 : -1.0;
@@ -3117,9 +3167,9 @@ LitOut LitPS(LitVSOut i)
     // seen from below, the snow on top is hidden.
     float3 faceN = normalize(cross(ddx(P), ddy(P)));
     if (dot(faceN, V) < 0.0) faceN = -faceN;
-    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0 || treeSnow > 0.0) &&
+    if (snowable && N.y > 0.25 && (ownFrame ? ownDepth > 0.0005 : (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0 || treeSnow > 0.0)) &&
         !any(indoorLight(i.rel) > 0.0)) {
-        float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
+        float n1 = valueNoise(snowXZ * 0.9), n2 = valueNoise(snowXZ * 0.11), n3 = valueNoise(snowXZ * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
         // Only the land itself and its plants: a tower's roof in the city isn't
@@ -3129,7 +3179,7 @@ LitOut LitPS(LitVSOut i)
         // weather's own (thaws and bare spells show); above, the season's pack holds.
         float mtnLine = max(gWinter.w, 350.0);
         float mtn = natural ? smoothstep(mtnLine, mtnLine + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
-        float depth = max(gSnow.y, mtn * 0.3);
+        float depth = ownFrame ? ownDepth : max(gSnow.y, mtn * 0.3);
         float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (i.mat == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = i.mat == MAT_ASPHALT;
         // Pavements at street level get shovelled, salted and trodden: a wandering
@@ -3180,7 +3230,7 @@ LitOut LitPS(LitVSOut i)
     }
     // Winter S7: hoar frost after a clear, still, freezing night: a thin rime
     // of crystals, the surface still showing through (see the GL twin).
-    if (snowable && gSeason.y > 0.01 && N.y > 0.3 && !any(indoorLight(i.rel) > 0.0)) {
+    if (snowable && !ownSnow && gSeason.y > 0.01 && N.y > 0.3 && !any(indoorLight(i.rel) > 0.0)) {
         bool plantish = i.mat == MAT_TERRAIN || leaves || i.mat == MAT_FOLIAGE;
         float onIt = plantish ? 1.0 : i.mat == MAT_ASPHALT ? 0.35 : 0.75;
         if (i.mat == MAT_PAINT) onIt = 0.0;
@@ -3674,6 +3724,13 @@ LitOut LitPS(LitVSOut i)
     // is checked as paint, not as bare metal.
     if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+    // Debug view 2 (where each pixel thinks it is): red = lit as outdoors (sun, shadows, sky),
+    // green = indoors (the room's light); blue = how many lamps the light grid lists for its cluster
+    // (full at 32). Flat colours, no light, so a speckle that stays is not in the lighting.
+    if (gUpscale.y > 1.5 && gUpscale.y < 2.5 && !pane) {
+        uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
+        color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -3682,12 +3739,23 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= lining;
     }
     LitOut o;
+    // Never hand on a NaN or an overflow: under DLSS smoke and flames skip DLSS (the particle
+    // layer) and go straight into bloom and local exposure, whose blurs spread one bad pixel
+    // into screen-wide black (NaN) or white (Inf) boxes (vvslov's 12-26 playtest).
+    if (any(isnan(color)) || any(isinf(color)))
+        color = float3(0.0, 0.0, 0.0);
+    color = min(color, 30000.0);
+    if (pane) {
+        color = max(color, 0.0); // (negative light in the layer would dim what is behind it)
+        paneAlpha = isnan(paneAlpha) ? 0.0 : saturate(paneAlpha);
+    }
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
     // at all: -2 a person indoors (for bounceLight), +2 their clothes outdoors (for applyContactShadow).
     o.surface = float4(N, indoors && body ? -2.0 : fabric && !pane ? 2.0 : reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0));
-    o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+    // A pane dims the sky light behind it with its colour (the GL shader says why).
+    o.ambient = pane ? float4(0.0, 0.0, 0.0, paneAlpha) : float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
@@ -3764,6 +3832,10 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
+    // No sun indoors: marched toward it inside a room, every boat, car or person nearby on screen
+    // "shaded" what stood under it with a jittered, speckled patch (the vehicle showroom, 12-26).
+    if (any(indoorLight(rel) > 0.0))
+        return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
@@ -3834,6 +3906,9 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
+    if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
+        return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
     {
@@ -3907,10 +3982,8 @@ float4 CompositeScene(FullscreenOut i)
 // each pixel's ray through the height fog, jittered per frame for TAA.
 float volumeShadow(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
@@ -4160,7 +4233,12 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    return tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
+    // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
+    if (any(isnan(c)))
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
