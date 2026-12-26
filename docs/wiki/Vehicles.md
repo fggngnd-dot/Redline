@@ -251,11 +251,18 @@ copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how eac
 its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
 gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
 gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
-top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
-and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+top speed against that class. The Motorcycles-01 set adds 18 more (`addMotorcyclesOne`, catalogue numbers
+44-61): the Montresca Merlo RC, Nottola 1200, Perno 985 (hub-steered), Sentiero 800 and Rondine Postino 125
+delivery scooter; the Kazehara Arashi 1000R (2009), Arashi 1000N and Arashi 600; the Minato Sabaku 650
+dual-sport; the Ironwake Halfmile 1200, Drifter II, Stub 1200, Girder 132, Stillwater E, Barnacle rat bike and
+Longbow; the Voltra Kiir electric superbike and the Orlo Tiger Beetle turbine bike (it rides on the
+direct-drive path and borrows the electric whine until a recorded turbine is cut). The set's Kestren Updraft
+flying bike is not in the game. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace nine of the older drawn ones
 (Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
 the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
-Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+Arashi E, Tora 400 by the Merlo RC, Enduro 300 by the Sabaku 650; the police RT 1250 and the Pup 125 mini bike
+have no match and stay drawn): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
 the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
 ## Quads, the trike and the side-by-side
