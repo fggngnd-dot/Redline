@@ -1,4 +1,5 @@
 #pragma once
+#include <redline/Textures.h>
 // The fine detail of people, made by the game itself (no extra downloads):
 //
 //  - Skin textures baked onto the MakeHuman body's own UV layout: eyebrows,
@@ -94,6 +95,7 @@ struct CharacterPack {
     std::string target;           // path under assets/, for the body's shape
     std::string bodyFile;         // or a mesh of his own (OwnBody.h), path under assets/, and
     std::map<std::string, int> ownLayers; // the texture layer of each of its parts ("skin:face", "cloth:tee", "eye")
+    std::map<std::string, redline::AtlasPlace> ownAtlas; // those in a quarter of an atlas layer (street people)
     float headMinY = 5.0f;        // UV islands whose centre (base mesh, decimetres) is above this are the head;
     glm::vec4 headUV{0, 0, 1, 1}; // the head island's UV box (u0, v0, u1, v1)
     int tiles = 2;

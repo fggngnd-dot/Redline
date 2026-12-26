@@ -1,4 +1,5 @@
 #include "HumanDetail.h"
+#include "OwnBody.h"
 #include "timetravel/PeriodClothes.h"
 #include "SkinDetail.h"
 #include "Tattoos.h"
@@ -863,10 +864,24 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.normalStrength = 1.0f;
             d.flatColor = glm::vec3(0.5f);
             d.flatRoughness = 0.5f;
-            const int layer = lib.add(d);
+            const std::string layerName = key == "eye" ? key : key + ":" + part;
+            // A street person's face, scalp, skin and clothes that each cover their map once share a layer four to one
+            // (a quarter of the video memory; they're seldom seen close). Eyes (the iris shader reads its own
+            // coordinates) and tiling weaves keep a whole layer.
+            const bool atlas = key != "eye" && isStreetPack(name) && !pack.bodyFile.empty() && !std::getenv("REDLINE_NO_PEOPLE_ATLAS") &&
+                               ownBodyFitsAtlas(pack.bodyFile, layerName);
+            int layer = -1;
+            if (atlas) {
+                const redline::AtlasPlace place = lib.addToAtlas(d, "street people");
+                layer = place.layer;
+                if (layer >= 0)
+                    pack.ownAtlas[layerName] = place;
+            } else {
+                layer = lib.add(d); // (shared maps already in an atlas for someone else get a whole layer of their own here)
+            }
             if (key == "skin" && !isStreetPack(name))
                 registerSkinDetailLayer(lib, name, part, layer, d.albedo, d.arm);
-            pack.ownLayers[key == "eye" ? key : key + ":" + part] = layer;
+            pack.ownLayers[layerName] = layer;
         } else if (key == "faceuv") {
             std::string file, uvText;
             ls >> file;

@@ -229,6 +229,25 @@ redline::MeshInstance lensInstance(const redline::Mesh& lens, const glm::mat4& h
     return inst;
 }
 
+bool ownBodyFitsAtlas(const std::string& bodyFile, const std::string& layerName)
+{
+    const std::shared_ptr<const BodyFile> file = readBody(bodyFile);
+    if (!file)
+        return false;
+    bool worn = false;
+    for (const Part& part : file->parts) {
+        if (part.name.substr(0, part.name.find('/')) != layerName)
+            continue;
+        worn = true;
+        for (uint32_t i = 0; i < part.vertices; ++i) {
+            const float* uv = file->vertices[part.firstVertex + i].uv;
+            if (uv[0] < -0.01f || uv[0] > 1.01f || uv[1] < -0.01f || uv[1] > 1.01f)
+                return false;
+        }
+    }
+    return worn;
+}
+
 bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const CharacterPack& pack, redline::SkinnedMeshData& out,
                  std::string* error, redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
                  redline::SkinnedMeshData* strands)
@@ -297,6 +316,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         }
         const auto it = pack.ownLayers.find(layerName);
         const int layer = it != pack.ownLayers.end() ? it->second : -1;
+        const auto atlased = pack.ownAtlas.find(layerName); // its maps in a quarter of a shared layer
+        const redline::AtlasPlace* quarter = atlased != pack.ownAtlas.end() ? &atlased->second : nullptr;
         const uint32_t base = uint32_t(out.bindPose.vertices.size());
         // The zip is sewn to the jacket: it swings on the jacket's own guides, so its teeth never leave the edge.
         const bool zip = part.name == "metal/zip";
@@ -308,6 +329,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             v.position = {s.p[0], s.p[1], s.p[2]};
             v.normal = {s.n[0], s.n[1], s.n[2]};
             v.uv = {s.uv[0], s.uv[1]};
+            if (quarter)
+                v.uv = glm::vec2(quarter->offsetX, quarter->offsetY) + v.uv * quarter->scale;
             v.color = {s.c[0], s.c[1], s.c[2]};
             v.material = float(material);
             v.layer = float(layer);

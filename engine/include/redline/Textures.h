@@ -39,6 +39,18 @@ struct TextureLayerDesc {
     // Stand-ins, used when a file is missing.
     glm::vec3 flatColor{0.6f};
     float flatRoughness = 0.8f;
+    // A layer shared by up to four sets that each cover the 0-1 square once
+    // (a face, a shirt), each in a quarter of it at half the size, with a
+    // border so smaller mips don't bleed into the next one (TextureLibrary::
+    // addToAtlas fills these; the files above are then unused).
+    std::vector<TextureLayerDesc> quarters;
+};
+
+// Where a set put in an atlas landed: its layer, and how to move its
+// texture coordinates into its quarter (uv * scale + offset).
+struct AtlasPlace {
+    int layer = -1;
+    float offsetX = 0.0f, offsetY = 0.0f, scale = 1.0f;
 };
 
 // Per-layer numbers the shaders read (16 bytes, matches the GPU layout).
@@ -79,6 +91,11 @@ public:
     // when the library is full.
     int add(const TextureLayerDesc& desc);
     int find(const std::string& name) const;
+    // Adds a set whose texture coordinates stay inside 0-1 to an atlas of four
+    // (see TextureLayerDesc::quarters) named after `group`: a quarter of the
+    // memory. Adding the same name twice gives the same place.
+    AtlasPlace addToAtlas(const TextureLayerDesc& desc, const std::string& group);
+    static constexpr float kAtlasBorder = 1.0f / 64.0f; // of the layer's width, round each quarter
     size_t size() const { return m_layers.size(); }
     const TextureLayerDesc& layer(int i) const { return m_layers[size_t(i)]; }
 
@@ -95,6 +112,7 @@ public:
 
 private:
     std::vector<TextureLayerDesc> m_layers;
+    std::vector<std::pair<std::string, AtlasPlace>> m_atlased; // set name, place
 };
 
 // The folder the game's downloaded assets live in ("assets" next to the
