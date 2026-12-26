@@ -305,11 +305,11 @@ void Player::enterCar()
     m_fallSpeed = 0.0f;
 }
 
-void Player::placeSeated(const glm::vec3& hips, const glm::quat& rotation)
+void Player::placeSeated(const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose* pose)
 {
     // poseToWorld stands the body on its feet, so put the feet where the hips land in the seat.
     const glm::vec3 feet = hips - rotation * m_rig.restJoint(Pelvis);
-    m_rig.poseToWorld(seatedPose(), feet, rotation, m_bones);
+    m_rig.poseToWorld(pose ? *pose : seatedPose(), feet, rotation, m_bones);
 }
 
 void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
@@ -318,6 +318,14 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
         return;
     placeSeated(hips, carRotation);
     // Keep the capsule near the car (it's out of the way, below the street).
+    m_controller.park(hips);
+}
+
+void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose)
+{
+    if (m_state != State::InCar)
+        return;
+    placeSeated(hips, carRotation, &pose);
     m_controller.park(hips);
 }
 

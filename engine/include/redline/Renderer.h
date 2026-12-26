@@ -202,6 +202,8 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // 32768: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
+    // soft, person-biased sun shadow (without it their clothes took the world's hard lookup: shadow acne).
     // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
     // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
     // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).

@@ -9705,14 +9705,18 @@ int run(int argc, char** argv, bool timeTravel)
         const auto& bones = sim.playerBones();
         // On a quad, the trike or in the open side-by-side there's no glass: the rider is drawn as on a bike.
         const bool ridingInOpen = sim.playerCar() && sandbox::carCatalogue()[size_t(sim.playerCar()->model)].powersport;
-        if ((sim.playerCar() && !ridingInOpen) || sim.player().state() == sandbox::Player::State::Hidden) {
-            // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
+        // At the wheel he is drawn seated (Simulation::seatPlayerIn poses him as the traffic's drivers), seen
+        // through the glass and in an open car; ducked down below the windows, or in a dumpster, he isn't.
+        if (sim.playerDucking() || sim.player().state() == sandbox::Player::State::Hidden) {
+            // Nothing to draw (he dries off and cools down).
             if (humanMesh) {
                 const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
                 playerGrime.step(grimeInputs(dt, at, at), {}, at);
                 sim.player().hitMarks.clear();
             }
         } else if (humanMesh) {
+            // Inside a car the air is still: no wind in his hair or his jacket.
+            const bool stillAir = sim.playerCar() && !ridingInOpen;
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -9788,7 +9792,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
-                                {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
+                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
             drawLap("dl: Teo: hair");
             // Which body: the light one unless the camera is close enough that it could show (his head over
@@ -9813,7 +9817,7 @@ int run(int argc, char** argv, bool timeTravel)
             drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
-                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
+                                 {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
             sandbox::updateFolds(playerClothRig, skinnedVertices);
             drawLap("dl: Teo: cloth");
@@ -9918,6 +9922,7 @@ int run(int argc, char** argv, bool timeTravel)
                 drawnMesh->trackMotion(); // his skin and clothes stay sharp as they move
             drawnMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({drawnMesh, glm::mat3(1.0f), anchor});
+            instances.back().params.w = 32768.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
             drawLap("dl: Teo: pack + upload");
             if (playerShadowMesh) {
                 sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
