@@ -339,6 +339,29 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
   then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
   recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **The Helicopters-01 set** (vvslov's, 12-25): seventeen more helicopters, all flown, boarded and kept like
+  the Lacewing (seats only: **F** at the pilot's door climbs aboard; the keys are the Lacewing's). Orlo
+  Rotorcraft: the **Deathwatch** (stealth scout, tail fan in the fin, retracting wheels), **Ladybird** (light
+  five-seat single, skids), **Stonefly** (mountain utility single, skids), **Midge** (one-seat ultralight,
+  two-stroke, skids), **Goliath Beetle** (armoured attack twin, tail wheel), **Katydid** (stretched seven-seat
+  single, skids), **Cranefly** (the heavy flying crane, six blades), **Hawkmoth** (executive twin, ringed tail
+  fan, retracting wheels), **June Bug** (classic two-blade troop slick, skids), **Luna Moth** (modern twin with
+  swept blades, tilted tail fan), **Bumblebee** (1952 nose-engine rescue transport, four wheels), **Carpenter
+  Bee** (1954 tail-wheel workhorse, folding tail) and **Titan Beetle** (1955 twin-piston giant, its main legs
+  folding into the engine pods). Kestren Aerospace (the files say "Vvslov Aircraft"; re-exported with Kestren
+  badges and lettering): the **Shoebill** (1940 transport with two rotors on outriggers, reworked with a
+  helicopter's tail), the **Wryneck** (1942 scout, two meshing rotors, no tail rotor), the **Dipper** (1943
+  two-seat fabric helicopter) and the **Phalarope** (1946 four-seater, called "Sandpiper" in the files; renamed
+  for the Sandpiper 8 boat). Their numbers (`aircraft/Helicopters.cpp`) are each type's own: weights, power,
+  rotor size and speed and top speed from the maker's table, gear, hubs, doors and seats from the model; the
+  rest (`helicopterFlight` in `aircraft/Rotorcraft.cpp`) is the Lacewing's scaled by momentum theory and size:
+  the thrust to spare from power over the hover's, the inflow through the disc, inertias by mass and length,
+  the hub's stiffness (next to none for a two-blade teetering rotor; twins roll by their collectives' difference),
+  the rotor's damping on the new inertias, drag from the top speed. Skids are four sliding contact points
+  (`AircraftDesign::Leg::skid`); twin rotors turn opposite ways; tail fans, cooling fans and drive shafts turn
+  with the rotor. `RedlineAircraftChecks` runs every one through the Lacewing's checks (parking level, start-up,
+  lift-off, hover, forward flight at its own type's speed, roll, yaw, the crew's pilot's route and landing on
+  its spot, boarding): `REDLINE_AIR_ONLY=helis`, or one by its slug (`orlo-cranefly`).
 - **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
   tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
   flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the

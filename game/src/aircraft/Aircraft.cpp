@@ -1,5 +1,6 @@
 #include "aircraft/Aircraft.h"
 #include "aircraft/Airship.h"
+#include "aircraft/Helicopters.h"
 #include "aircraft/Rotorcraft.h"
 
 #include <redline/Log.h>
@@ -384,6 +385,7 @@ std::vector<AircraftDesign> makeCatalogue()
         };
         c.push_back(std::move(d));
     }
+    addHelicopters(c);
     return c;
 }
 
@@ -857,8 +859,8 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         const glm::vec3 side = glm::normalize(glm::cross(n, fwd));
         const float vl = glm::dot(v, fwd), vs = glm::dot(v, side);
         // Rolling and braking (anti-skid holds the best friction); near a stop the brakes hold it still.
-        const float brake = leg.brakes ? a.state.brakes : 0.0f;
-        const float mu = f.rollingMu + brake * f.brakeMu;
+        const float brake = leg.skid ? 1.0f : leg.brakes ? a.state.brakes : 0.0f;
+        const float mu = (leg.skid ? 0.0f : f.rollingMu) + brake * f.brakeMu;
         float Fl = -mu * N * std::tanh(vl / 0.4f);
         if (std::abs(vl) < 0.4f && brake > 0.5f)
             Fl = std::clamp(-vl * share / dt * 0.5f, -f.brakeMu * N, f.brakeMu * N);
@@ -895,7 +897,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         }
         const glm::vec3 F = n * N + fwd * Fl + side * Fs;
         bi.AddForce(a.body, jv(F), JPH::RVec3(jv(contact)));
-        ls.wheelSpeed = vl / leg.radius;
+        ls.wheelSpeed = leg.skid ? 0.0f : vl / leg.radius;
         ls.wheelAngle = std::fmod(ls.wheelAngle + ls.wheelSpeed * dt, 6.2831853f);
     }
     if (any && a.sinceGround > 0.5f)

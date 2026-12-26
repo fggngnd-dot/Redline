@@ -56,9 +56,12 @@ struct AircraftDesign {
         float share = 0.25f;    // of the weight it carries at rest
         bool steers = false;    // the nose leg
         bool brakes = true;
+        bool skid = false;      // a helicopter's skid (a point of one): no wheel, it slides on the ground like a
+                                // braked tyre would, always
     };
     std::vector<Leg> legs;
     std::string door = "door_L1";      // the boarding door (front left)
+    std::vector<std::string> doorsWith; // other pieces that open with it (a cockpit's sliding window)
     glm::vec3 doorSill{0.0f};          // where you step in (aircraft frame, on the floor just inside)
     glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
                                        // stand on the ground to climb aboard (the door's own steps)
