@@ -105,9 +105,20 @@ for kk, sd in (('door_front_L', 1), ('door_front_R', -1)): print(kk, 'door card 
 # and so do the sun visors
 for j, (P_, N_, C_, M_, U_, T_) in enumerate(parts['body'].ch):
     ap = (np.abs(P_[:, 0]) > .40) & (np.abs(P_[:, 0]) < .70) & (P_[:, 1] > .80) & (P_[:, 1] < 1.25) & (P_[:, 2] > .15) & (P_[:, 2] < 1.15) & \
-         (np.sign(P_[:, 0]) * N_[:, 0] < -.2) & (M_ == 0) & (np.abs(U_[:, 0]) < .01) & (C_.max(1) < .08)
+         (np.sign(P_[:, 0]) * N_[:, 0] < -.2) & (M_ == 0) & (np.abs(U_[:, 0]) < .01) & (C_.max(1) < .08) & \
+         (np.abs(P_[:, 0]) < .588 - (P_[:, 1] - .85) * .52 + .04)   # (behind the glass only: the fin outside it stays black)
     if ap.any():
         C_ = C_.copy(); U_ = U_.copy(); C_[ap] = (.115, .112, .110); U_[ap] = (3., -1.); parts['body'].ch[j] = (P_, N_, C_, M_, U_, T_); print('A-pillars in suede', int(ap.sum()))
+# The sun visor: its piece swings on the game's pivot out through the windscreen (a beige wedge outside the
+# A-pillar). A canopy car this low has none worth keeping: it goes.
+# the fins outside the windscreen (beside the A-pillars) are outside: no cabin light lift on them (their inner faces
+# lit grey through the glass like a visor poking out)
+for j, (P_, N_, C_, M_, U_, T_) in enumerate(parts['body'].ch):
+    fin = (np.abs(P_[:, 0]) > .588 - (P_[:, 1] - .85) * .52 + .04) & (P_[:, 1] > .80) & (P_[:, 2] > .10) & (P_[:, 2] < 1.30) & \
+          (np.abs(P_[:, 0]) < .95) & (U_[:, 1] < -.5) & (M_ == 0)
+    if fin.any(): U_ = U_.copy(); U_[fin, 1] = 0.; U_[fin, 0] = 0.; parts['body'].ch[j] = (P_, N_, C_, M_, U_, T_); print('fins outside', int(fin.sum()))
+for kk in [k for k in parts if k.startswith('visor')]:
+    del parts[kk]; print('dropped', kk)
 for kk in [k for k in parts if k.startswith('visor')]:
     q = parts[kk]
     for j, (P_, N_, C_, M_, U_, T_) in enumerate(q.ch):

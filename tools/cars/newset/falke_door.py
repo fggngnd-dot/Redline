@@ -18,12 +18,12 @@ X_CARD = .80                           # the card lies inboard of this (|x|)
 
 def _card(P, N, M, side):
     ax = side * P[:, 0]
-    inner = (side * N[:, 0] < -.3) & (ax < X_CARD) & (P[:, 1] > .25) & (P[:, 1] < .92) & ((M == 0) | (M == 11))
+    inner = (side * N[:, 0] < -.1) & (ax < X_CARD) & (P[:, 1] > .25) & (P[:, 1] < .92) & ((M == 0) | (M == 11))
     key = np.round(P[:, 1] / .02).astype(int) * 100000 + np.round(P[:, 2] / .02).astype(int)
     surf = {}
     for k, a in zip(key[inner], ax[inner]):
         if a > surf.get(k, -9): surf[k] = a
-    flat = inner & np.array([ax[i] > surf.get(key[i], 9) - .025 for i in range(len(P))])
+    flat = inner & np.array([ax[i] > surf.get(key[i], 9) - .040 for i in range(len(P))])
     return flat, surf, inner
 
 
@@ -92,7 +92,7 @@ def dress(part, side, C):
                     R = np.array(run); nrm = np.array([-side, 0., 0.])
                     line(extra, R + nrm * .0015, .0028, in_((.06, .06, .065), .25), n=8)      # the welt (piping) over the join
                     for d in (dy, -dy):
-                        stitch(extra, R + np.array([0, d, 0]) + nrm * .0004, nrm, col=C["thread"])
+                        stitch(extra, R + np.array([0, d, 0]) + nrm * .0012, nrm, col=C["thread"])   # (0.4 mm in fought the card: ragged dashes)
                 run = []
                 continue
             run.append((side * a, yj, z))
