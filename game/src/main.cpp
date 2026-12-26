@@ -9225,14 +9225,17 @@ int run(int argc, char** argv, bool timeTravel)
                 float eyeWanted = 0.0f;
                 if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && !sim.aircraft().walkable(*sa)) {
                     // (Measured behind the way he sits, not the way the camera happens to look.)
-                    const float faces = sim.player().yaw();
+                    const glm::vec3 seatAhead = sim.aircraft().seatRotation(*sa, sim.aircraftSeat()) * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const float faces = std::atan2(seatAhead.x, seatAhead.z); // (the seat's way: some face aft or across)
                     const glm::vec3 ahead{std::sin(faces), 0.0f, std::cos(faces)};
                     if (sim.aircraft().insideRay(*sa, focus, focus - ahead * 2.0f) * 2.0f < 0.95f)
                         eyeWanted = 1.0f;
                     follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
                     // Just sat down there: look the way he faces (not into the seat back or the wall beside him).
-                    if (eyeWanted > 0.0f && !seatEyeView)
+                    if (eyeWanted > 0.0f && !seatEyeView) {
                         faceCameraBehindPlayer();
+                        follow.yaw = glm::degrees(faces) * -1.0f + 180.0f;
+                    }
                 }
                 seatEyeView = eyeWanted > 0.0f;
                 follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
