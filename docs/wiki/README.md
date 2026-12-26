@@ -43,11 +43,15 @@ name, a hash, a token, or the real cars a model was sized from.
   render in vvslov's hand-over (matched by the hand-over README's name and file key, made smaller); or
   from a README shot whose caption names the vehicle. Each class heading also shows that row of the
   dev showroom (hidden README shots `showroom-<row>` in `tools/readme/shots/41-showroom-rows.txt`).
-  Finished models the game doesn't have yet are listed under "Coming next", matched by the game's
+  The list also holds every aircraft (`aircraftCatalogue()`, a row per kind, on the Aircraft page) and the
+  excavator Teo can work. "Coming next" (its own page) lists every vehicle in vvslov's hand-overs
+  (each hand-over README's table, with its render) the game doesn't have, minus the ones vvslov dropped
+  (`HANDOFF_DROPPED`). Finished roster models the game doesn't have yet are listed there too, matched by the game's
   model id (slug), never by name; `ROSTER_SLUGS` in `build_wiki.py` covers the few the game builds
   under another id. A vehicle whose
   facts would name a real make or model is left off, with a warning in the run. Without the game's
-  list the pages fall back to the roster alone.
+  list the pages use the last list the Wiki workflow read (kept in the Actions cache, since
+  main's CI runs are often cancelled before they upload one), and only without that the roster alone.
 - **Furniture** (Furniture Catalogue, Furniture-Seating, Furniture-Bedroom) is
   built from `tools/wiki/furniture.json` and the small renders in
   `docs/screenshots/furniture/`. Add a hand-over with

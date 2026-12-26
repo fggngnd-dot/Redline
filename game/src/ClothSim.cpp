@@ -1,4 +1,5 @@
 #include "ClothSim.h"
+#include "redline/Parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -99,15 +100,19 @@ bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshD
     std::array<glm::vec3, kClothGuides> pivotW;
     stepGuides(s, rig, skin, boneMatrices, anchor, dt, weather, turn, pivotW);
     // Bend the loose vertices.
-    for (const ClothRig::Loose& l : rig.vertices) {
-        if (l.vertex >= skinned.size())
-            continue;
-        redline::Vertex& v = skinned[l.vertex];
-        const glm::quat q = glm::slerp(glm::quat(1, 0, 0, 0), turn[l.guide], std::clamp(l.amount, 0.0f, 1.0f));
-        const glm::vec3 p = pivotW[l.guide];
-        v.position = p + q * (v.position - p);
-        v.normal = q * v.normal;
-    }
+    // Each loose vertex on its own (no two share one): in pieces on the worker pool.
+    redline::parallelFor(rig.vertices.size(), 2048, [&](size_t first, size_t last, size_t) {
+        for (size_t i = first; i < last; ++i) {
+            const ClothRig::Loose& l = rig.vertices[i];
+            if (l.vertex >= skinned.size())
+                continue;
+            redline::Vertex& v = skinned[l.vertex];
+            const glm::quat q = glm::slerp(glm::quat(1, 0, 0, 0), turn[l.guide], std::clamp(l.amount, 0.0f, 1.0f));
+            const glm::vec3 p = pivotW[l.guide];
+            v.position = p + q * (v.position - p);
+            v.normal = q * v.normal;
+        }
+    });
     return true;
 }
 
@@ -152,11 +157,16 @@ void updateFolds(const ClothRig& rig, std::vector<redline::Vertex>& skinned)
     material.resize(rig.patches.size());
     for (size_t i = 0; i < rig.patches.size(); ++i) {
         const ClothRig::Patch& p = rig.patches[i];
+        if (p.a >= skinned.size() || p.b >= skinned.size()) { // not in the light body (BodyLod.h)
+            material[i] = 0.0f;
+            continue;
+        }
         const float squeezed = 1.0f - glm::length(skinned[p.a].position - skinned[p.b].position) / p.rest;
         material[i] = redline::withSkinDetail(float(redline::Material::Plain), std::clamp(squeezed / 0.18f, -1.0f, 1.0f), 0.0f);
     }
     for (const auto& [v, patch] : rig.creased)
-        skinned[v].material = material[patch];
+        if (v < skinned.size())
+            skinned[v].material = material[patch];
 }
 
 bool bakeClothBones(const ClothRig& rig, redline::SkinnedMeshData& skin, ClothBones& out)
