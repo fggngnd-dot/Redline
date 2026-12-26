@@ -63,6 +63,8 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const float solid = physics.sphereCast(m_target, pivot - f * wanted, 0.22f, false);
     if (solid > 0.02f)
         fraction = std::min(fraction, solid);
+    if (dressing)
+        fraction = std::min(fraction, dressing(m_target, pivot - f * wanted, 0.22f));
     if (walls) {
         // A bundle of rays (a ray alone slips past a seat back the camera's sphere wouldn't), the sphere's
         // radius kept off what they meet.

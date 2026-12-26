@@ -143,6 +143,40 @@ int main()
         check(wheels > 0 && snowy == 0, "in a snowstorm outside, no wheel in the hall stands on snow, slush, ice or wet", snowy);
         check(least > 0.95f, "and every one has a dry floor's grip", least);
         sim.indoorsAt = nullptr;
+        // Off a scooter or a bike anywhere on the floor (vvslov 12-26: "No room to get off here", five times over,
+        // on a scooter in the open hall).
+        {
+            int tried = 0, off = 0;
+            std::string stuck;
+            for (const showroom::ShowroomSlot& sl : lay.slots) {
+                if (!sl.bike)
+                    continue;
+                bikes::Bike* b = nullptr;
+                for (auto& bk : sim.bikes().bikes())
+                    if (bk->model == sl.model && glm::length(glm::vec2(bk->current.position.x - room.origin().x - sl.position.x,
+                                                                      bk->current.position.z - room.origin().z - sl.position.z)) < 1.0f)
+                        b = bk.get();
+                if (!b)
+                    continue;
+                ++tried;
+                sim.putPlayerOnBike(*b);
+                for (int i = 0; i < 30; ++i)
+                    sim.update(idle, Simulation::kStep);
+                SimInput out;
+                out.enterExit = true;
+                sim.update(out, Simulation::kStep);
+                for (int i = 0; i < 30; ++i)
+                    sim.update(idle, Simulation::kStep);
+                if (!sim.playerBike())
+                    ++off;
+                else
+                    stuck += " " + sl.name;
+                sim.takeMessages();
+                if (sim.playerBike())
+                    sim.spawnPlayer(room.entrance(), room.entranceYaw()); // (off it whatever happened, for the next)
+            }
+            check(tried > 0 && off == tried, (std::string("every bike and scooter in the hall can be got off (") + std::to_string(tried) + " tried)" + stuck).c_str(), off);
+        }
         wx.settleSnow(0.0f);
         wx.setRoadSnow(0.0f);
         wx.frozen = false;

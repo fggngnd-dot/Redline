@@ -342,10 +342,13 @@ void DamageView::build(int model, int variant, bool parallel)
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
         scope.emplace("car damage: split");
-    split.built[variant] = true;
+    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel);
+    split.built[variant] = true; // (only once it's all cut)
     split.version[variant] = md.packVersion;
-    const CarStructure& st = m_crashes.structure(model);
-    const MeshData& src = variantOf(md, variant);
+}
+
+void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& shape, const MeshData& src, int variant, bool parallel)
+{
     const bool glass = variant == 1;
     if (split.shell.size() < 3)
         split.shell.resize(3);
@@ -356,7 +359,7 @@ void DamageView::build(int model, int variant, bool parallel)
     const size_t pieces = st.parts.size() + 1;
     std::vector<std::vector<uint32_t>> tris(pieces);
     {
-        const std::vector<int> pieceOf = pieceOfTriangles(st, md.shape, src, glass);
+        const std::vector<int> pieceOf = pieceOfTriangles(st, shape, src, glass);
         for (size_t t = 0; t < pieceOf.size(); ++t)
             tris[size_t(pieceOf[t] + 1)].push_back(uint32_t(t * 3));
     }
@@ -389,6 +392,47 @@ void DamageView::build(int model, int variant, bool parallel)
         else
             bindRange(0, d.vertices.size());
     }
+}
+
+bool DamageView::cutReady(int model, int variant)
+{
+    Split& split = m_split[size_t(model)];
+    const CarModelData& md = m_models[size_t(model)];
+    if (!md.lazyPack) { // (cut at start-up by the prewarm thread: build() takes its lock, so this waits for it
+        build(model, variant); // if it's cutting this one right now, and is free once it's done)
+        return true;
+    }
+    const MeshData& src = variantOf(md, variant);
+    if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()))
+        return true;
+    // A model read on demand (a handed-over car's detailed pack): cut on a thread of its own from a copy of
+    // its mesh, so the first crash doesn't stall the frame (vvslov's 12-26 drive log: 66-123 ms "split" on
+    // the main thread at each new model's first hit). Meanwhile an older cut, if any, still stands.
+    Cut& job = m_cuts[size_t(model) * 3 + size_t(variant)];
+    if (job.result.valid() && job.result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        Split fresh = job.result.get();
+        std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
+        if (split.shell.size() < 3)
+            split.shell.resize(3);
+        if (split.parts.size() != fresh.parts.size())
+            split.parts.assign(fresh.parts.size(), std::vector<Piece>(3));
+        split.shell[size_t(variant)] = std::move(fresh.shell[size_t(variant)]);
+        for (size_t p = 0; p < fresh.parts.size(); ++p)
+            split.parts[p][size_t(variant)] = std::move(fresh.parts[p][size_t(variant)]);
+        split.built[variant] = true;
+        split.version[variant] = job.version;
+        return true; // (if the pack changed again meanwhile, the next call cuts again)
+    }
+    if (!job.result.valid() && !src.empty()) {
+        job.version = md.packVersion;
+        const CarStructure* st = &m_crashes.structure(model);
+        job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant]() {
+            Split out;
+            cutInto(out, *st, shape, mesh, variant, false); // (the worker pool belongs to the main thread)
+            return out;
+        });
+    }
+    return split.built[variant];
 }
 
 void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
@@ -592,7 +636,11 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     for (int v : {body, near ? 1 : -1}) {
         if (v < 0)
             continue;
-        build(car.model, v);
+        if (!cutReady(car.model, v)) {
+            if (v == body)
+                return false; // (its pieces are still being cut: drawn whole, doors shut, this frame)
+            continue;
+        }
         const Split& split = m_split[size_t(car.model)];
         if (rest.version[v] != split.version[v]) {
             rest.shell[v].reset(); // cut again from the model's new mesh (a supercar's, read in since)
@@ -666,12 +714,17 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     }
     const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
     // Due a re-bend this frame (all its variants together, so the glass keeps up with the body)?
-    const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && m_bendSpentMs < kBendBudgetMs;
+    const bool room = m_bendSpentMs < kBendBudgetMs; // (body and glass together: never one without the other)
+    const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && room;
     bool bent = false;
     for (int v : variants) {
         if (v < 0)
             continue;
-        build(car.model, v);
+        if (!cutReady(car.model, v)) {
+            if (v == variants[0])
+                return false; // its pieces are still being cut: the car is drawn as it was a moment longer
+            continue;
+        }
         const int cut = m_split[size_t(car.model)].version[v];
         if (cm.splitVersion[v] != cut) {
             // Bent from other pieces (its model's mesh came in since): start these over from the new ones.
@@ -681,8 +734,16 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             cm.splitVersion[v] = cut;
         }
         const bool stale = cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
-        // (No mesh yet can't wait; otherwise the last shape stands a frame or two longer.)
-        if (!cm.shell[v].mesh || (stale && due)) {
+        // A first bend waits for room in this frame's budget too (a pile-up's first bends used to land in one
+        // frame: 130-190 ms on vvslov's PC); until then the car is drawn as it was. Otherwise the last shape
+        // stands a frame or two longer.
+        const bool none = !cm.shell[v].mesh;
+        if (none && !room) {
+            if (v == variants[0])
+                return false;
+            continue;
+        }
+        if (none || (stale && due)) {
             bend(car, cm, v);
             m_bendSpentMs += m_lastBendMs;
             bent = true;
@@ -846,7 +907,8 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
         DebrisMesh& dm = m_debris[d.id];
         dm.seen = true;
         if (!dm.mesh) {
-            build(d.model, 0);
+            if (!cutReady(d.model, 0))
+                continue; // (drawn once its model's pieces are cut, a frame or two)
             const Piece& piece = m_split[size_t(d.model)].parts[size_t(d.part)][0];
             const CarStructure& st = m_crashes.structure(d.model);
             const PartDef& def = st.parts[size_t(d.part)];

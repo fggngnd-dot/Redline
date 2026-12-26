@@ -3818,6 +3818,9 @@ int run(int argc, char** argv, bool timeTravel)
     redline::FlyCamera camera;
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
+    follow.dressing = [&world](const glm::vec3& a, const glm::vec3& b, float r) {
+        return world.world ? sandbox::streetDressingSweep(*world.world, a, b, r) : 1.0f;
+    };
     sandbox::ChaseCamera chase;
     // Getting in and out: the view blends between the shoulder and the chase camera (camera/CameraHandoff.h).
     sandbox::cam::CameraHandoff handoff;
@@ -11895,6 +11898,22 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::Car* car = sim.playerCar();
             const glm::vec3 at = flying && !shotCam ? camera.position : car ? car->current.position : sim.player().feet();
             live.player = {at.x, at.z};
+            // In the vehicle showroom (off the map, over the lake) the minimap showed only blank water (vvslov 12-26):
+            // it shows where *Leave the showroom* takes you back to, with the hall marked there.
+            if (vehicleShowroom.isOpen() && vehicleShowroom.contains(at)) {
+                glm::vec3 back = showroomReturn;
+                if (!showroomReturnSet) { // (started in it: Leave goes to the game's start spot)
+                    glm::vec3 target;
+                    world.world->findSpawn(back, target);
+                }
+                live.player = {back.x, back.z};
+                sandbox::map::MapBlip mb;
+                mb.at = live.player;
+                mb.letter = 'S';
+                mb.colour = {0.95f, 0.75f, 0.25f, 1.0f};
+                mb.label = "VEHICLE SHOWROOM (you leave here)";
+                live.blips.push_back(mb);
+            }
             if (car) {
                 const glm::vec3 f = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
                 live.heading = {f.x, f.z};

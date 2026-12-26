@@ -18,6 +18,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <future>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -118,6 +119,17 @@ private:
     // Splits a model's mesh into shell and parts, once (the prewarm thread or
     // the first crash, whichever comes first; the other waits for it).
     void build(int model, int variant, bool parallel = true);
+    // Cuts a split's variant from `src` (any thread: it reads only what it's given).
+    static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
+                        bool parallel);
+    // On the main thread: true once the model's pieces for that variant can be drawn. A model read on demand is
+    // cut in the background (false until then, unless an older cut still stands).
+    bool cutReady(int model, int variant);
+    struct Cut {
+        std::future<Split> result;
+        int version = -1;
+    };
+    std::unordered_map<size_t, Cut> m_cuts; // model * 3 + variant
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
                    int part, Bent& out, bool* shatteredOut, const Changes* changes = nullptr);
