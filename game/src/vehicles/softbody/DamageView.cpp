@@ -1,5 +1,7 @@
 #include "redline/Profiler.h"
 #include "DamageView.h"
+#include "../DoorCuts.h"
+#include "../../OneOffCars.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -337,17 +339,31 @@ void DamageView::build(int model, int variant, bool parallel)
     const CarModelData& md = m_models[size_t(model)];
     // Cut again when the model's light copy has changed since (a supercar's read in, CarPacks.h), unless it has
     // only been let go: the pieces cut from it still stand for the car.
-    if (split.built[variant] && (split.version[variant] == md.packVersion || variantOf(md, variant).empty()))
+    const std::shared_ptr<const DoorCut> doors = doorsFor(model, variant);
+    const int gen = doors ? doors->generation : 0;
+    if (split.built[variant] && ((split.version[variant] == md.packVersion && split.doorGen[variant] == gen) || variantOf(md, variant).empty()))
         return;
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
         scope.emplace("car damage: split");
-    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel);
+    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel, doors.get());
     split.built[variant] = true; // (only once it's all cut)
     split.version[variant] = md.packVersion;
+    split.doorGen[variant] = gen;
+    split.stamp[variant] = ++m_stamps;
 }
 
-void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& shape, const MeshData& src, int variant, bool parallel)
+std::shared_ptr<const DoorCut> DamageView::doorsFor(int model, int variant) const
+{
+    const CarModelData& md = m_models[size_t(model)];
+    std::shared_ptr<const DoorCut> cut = md.parts.empty() ? nullptr : doorCut(model);
+    if (cut && (cut->packVersion != md.packVersion || cut->panel[size_t(variant)].size() * 3 != variantOf(md, variant).indices.size()))
+        cut.reset(); // (matched against another light copy: the generic panels until it is matched again)
+    return cut;
+}
+
+void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& shape, const MeshData& src, int variant, bool parallel,
+                         const DoorCut* doors)
 {
     const bool glass = variant == 1;
     if (split.shell.size() < 3)
@@ -359,7 +375,25 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
     const size_t pieces = st.parts.size() + 1;
     std::vector<std::vector<uint32_t>> tris(pieces);
     {
-        const std::vector<int> pieceOf = pieceOfTriangles(st, shape, src, glass);
+        std::vector<int> pieceOf = pieceOfTriangles(st, shape, src, glass);
+        if (doors) {
+            // A handed-over car: its doors, hood and trunk take exactly the triangles of its real ones (DoorCuts.h),
+            // nothing of the fender, sill or seats around them.
+            int partOfKind[8];
+            std::fill(std::begin(partOfKind), std::end(partOfKind), -1);
+            for (size_t p = 0; p < st.parts.size(); ++p)
+                if (size_t(st.parts[p].kind) < 8)
+                    partOfKind[size_t(st.parts[p].kind)] = int(p);
+            const std::vector<int8_t>& panel = doors->panel[size_t(variant)];
+            for (size_t t = 0; t < pieceOf.size() && t < panel.size(); ++t) {
+                const int was = pieceOf[t];
+                const bool wasPanel = was >= 0 && st.parts[size_t(was)].kind <= PartKind::DoorRearRight;
+                if (panel[t] >= 0 && doors->part[size_t(panel[t])] >= 0)
+                    pieceOf[t] = partOfKind[size_t(panel[t])];
+                else if (wasPanel && doors->part[size_t(st.parts[size_t(was)].kind)] >= 0)
+                    pieceOf[t] = -1;
+            }
+        }
         for (size_t t = 0; t < pieceOf.size(); ++t)
             tris[size_t(pieceOf[t] + 1)].push_back(uint32_t(t * 3));
     }
@@ -394,16 +428,24 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
     }
 }
 
-bool DamageView::cutReady(int model, int variant)
+bool DamageView::cutReady(int model, int variant, bool recut)
 {
     Split& split = m_split[size_t(model)];
     const CarModelData& md = m_models[size_t(model)];
-    if (!md.lazyPack) { // (cut at start-up by the prewarm thread: build() takes its lock, so this waits for it
+    // A handed-over car's real panels matched since it was cut (DoorCuts.h): cut again in the background, the
+    // older cut standing meanwhile. Not for a wreck being bent (recut false): it keeps the pieces it was bent from.
+    const std::shared_ptr<const DoorCut> matched = doorsFor(model, variant);
+    const bool doorsDue = split.built[variant] && split.version[variant] == md.packVersion && split.doorGen[variant] != (matched ? matched->generation : 0);
+    if (doorsDue && !recut)
+        return true;
+    if (!md.lazyPack && !doorsDue) { // (cut at start-up by the prewarm thread: build() takes its lock, so this waits for it
         build(model, variant); // if it's cutting this one right now, and is free once it's done)
         return true;
     }
     const MeshData& src = variantOf(md, variant);
-    if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()))
+    std::shared_ptr<const DoorCut> doors = matched;
+    const int gen = doors ? doors->generation : 0;
+    if (split.built[variant] && ((split.version[variant] == md.packVersion && split.doorGen[variant] == gen) || src.empty()))
         return true;
     // A model read on demand (a handed-over car's detailed pack): cut on a thread of its own from a copy of
     // its mesh, so the first crash doesn't stall the frame (vvslov's 12-26 drive log: 66-123 ms "split" on
@@ -421,14 +463,17 @@ bool DamageView::cutReady(int model, int variant)
             split.parts[p][size_t(variant)] = std::move(fresh.parts[p][size_t(variant)]);
         split.built[variant] = true;
         split.version[variant] = job.version;
+        split.doorGen[variant] = job.doorGen;
+        split.stamp[variant] = ++m_stamps;
         return true; // (if the pack changed again meanwhile, the next call cuts again)
     }
     if (!job.result.valid() && !src.empty()) {
         job.version = md.packVersion;
+        job.doorGen = gen;
         const CarStructure* st = &m_crashes.structure(model);
-        job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant]() {
+        job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant, doors]() {
             Split out;
-            cutInto(out, *st, shape, mesh, variant, false); // (the worker pool belongs to the main thread)
+            cutInto(out, *st, shape, mesh, variant, false, doors.get()); // (the worker pool belongs to the main thread)
             return out;
         });
     }
@@ -645,17 +690,17 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     for (int v : {body, near ? 1 : -1}) {
         if (v < 0)
             continue;
-        if (!cutReady(car.model, v)) {
+        if (!cutReady(car.model, v, true)) {
             if (v == body)
                 return false; // (its pieces are still being cut: drawn whole, doors shut, this frame)
             continue;
         }
         const Split& split = m_split[size_t(car.model)];
-        if (rest.version[v] != split.version[v]) {
+        if (rest.version[v] != split.stamp[v]) {
             rest.shell[v].reset(); // cut again from the model's new mesh (a supercar's, read in since)
             for (auto& p : rest.parts)
                 p[size_t(v)].reset();
-            rest.version[v] = split.version[v];
+            rest.version[v] = split.stamp[v];
         }
         auto upload = [](const Piece& piece, std::unique_ptr<redline::Mesh>& mesh) {
             if (!mesh && !piece.data.indices.empty())
@@ -671,13 +716,30 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
         out.push_back({rest.shell[body].get(), r, pos, params});
     if (near && rest.shell[1])
         out.push_back({rest.shell[1].get(), r, pos, glassParams});
-    const bool scissor = m_models[size_t(car.model)].scissorDoors;
+    const CarModelData& md = m_models[size_t(car.model)];
+    const bool scissor = md.scissorDoors;
+    requestDoorCut(car.model, md); // (a handed-over car not yet matched: its real panels from the next cut on)
+    // A handed-over car whose real panels were cut out: they swing on the pack's own hinges, as up close.
+    const std::shared_ptr<const DoorCut> doors = m_split[size_t(car.model)].doorGen[body] ? doorsFor(car.model, body) : nullptr;
+    std::vector<glm::mat3> partTurn;
+    std::vector<glm::vec3> partShift;
+    if (doors) {
+        OneOffPose pose;
+        pose.doors = car.door;
+        pose.hood = car.controls.hood();
+        pose.trunk = car.controls.trunk();
+        posePieces(md, pose, partTurn, partShift);
+    }
     for (size_t p = 0; p < st.parts.size(); ++p) {
         const PartDef& def = st.parts[p];
         glm::mat3 pr(1.0f);
         glm::vec3 pp(0.0f);
         const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
-        if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
+        const int own = doors && size_t(def.kind) < 6 ? doors->part[size_t(def.kind)] : -1;
+        if (own >= 0 && size_t(own) < partTurn.size()) {
+            pr = partTurn[size_t(own)];
+            pp = partShift[size_t(own)];
+        } else if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
             // The hinge line: the door's front edge, low node to high (CarStructure doors).
             const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
             const float open = car.door[size_t(k)];
@@ -734,7 +796,7 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
                 return false; // its pieces are still being cut: the car is drawn as it was a moment longer
             continue;
         }
-        const int cut = m_split[size_t(car.model)].version[v];
+        const int cut = m_split[size_t(car.model)].stamp[v];
         if (cm.splitVersion[v] != cut) {
             // Bent from other pieces (its model's mesh came in since): start these over from the new ones.
             cm.shell[v] = {};

@@ -1,4 +1,5 @@
 #include "OneOffCars.h"
+#include "vehicles/DoorCuts.h"
 
 #include <functional>
 
@@ -595,12 +596,24 @@ void OneOffDetail::beginFrame(double now)
         Entry& e = m_cars[model];
         e.used = now;
         m_data[model] = data;
+        // While its full pack is in hand, match its light bodies' triangles to its real doors, hood and trunk
+        // (DoorCuts.h), once per light copy.
+        const std::shared_ptr<const DoorCut> had = doorCut(model);
+        const bool cut = !data->parts.empty() && !data->body.indices.empty() && (!had || had->packVersion != data->packVersion);
+        DoorCutSource source = cut ? doorCutSource(model, *data) : DoorCutSource{};
         if (waitForLoads) {
             e.waiting = readOneOffPack(data->nearPack);
             e.failed = e.waiting.empty();
+            if (cut)
+                makeDoorCut(source, e.waiting);
             upload(e, *data, true);
         } else {
-            e.loading = std::async(std::launch::async, readOneOffPack, data->nearPack);
+            e.loading = std::async(std::launch::async, [path = data->nearPack, cut, source = std::move(source)]() {
+                Pack pack = readOneOffPack(path);
+                if (cut)
+                    makeDoorCut(source, pack);
+                return pack;
+            });
             ++busy;
         }
     }
@@ -621,7 +634,10 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
         return false;
     Entry& e = it->second;
     e.used = m_now;
-    if (!e.ready || dist > (pieces ? kShowPieces : kShow))
+    // With a door, the hood or the trunk open, the full car shows as far as it is held (the light body's own
+    // panels would be cut out and swung instead: at the 9 m line a door jumped between the two).
+    const bool opening = std::any_of(pose.doors.begin(), pose.doors.end(), [](float d) { return d > 0.0f; }) || pose.hood > 0.0f || pose.trunk > 0.0f;
+    if (!e.ready || dist > (pieces ? (opening ? kLoadPieces : kShowPieces) : kShow))
         return false;
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     bool shadowed = false;

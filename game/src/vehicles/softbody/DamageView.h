@@ -11,6 +11,7 @@
 // the worker threads; swinging panels just move their piece.
 
 #include "CrashSystem.h"
+#include "../DoorCuts.h"
 
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -80,6 +81,8 @@ private:
         // The model's packVersion each variant was cut from: a supercar's or heavy truck's light copy is read
         // only when one is about (CarPacks.h), so its pieces are cut again once the real mesh is in.
         int version[3] = {-1, -1, -1};
+        int doorGen[3] = {0, 0, 0}; // the DoorCut::generation each variant was cut with (0: CarStructure's panels)
+        int stamp[3] = {0, 0, 0};   // a new number each time a variant is cut (what was bent or uploaded from it follows)
     };
     struct Bent {
         std::unique_ptr<redline::Mesh> mesh;
@@ -124,13 +127,17 @@ private:
     void build(int model, int variant, bool parallel = true);
     // Cuts a split's variant from `src` (any thread: it reads only what it's given).
     static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
-                        bool parallel);
+                        bool parallel, const DoorCut* doors = nullptr);
+    // A handed-over car's real doors, hood and trunk for that variant (DoorCuts.h), if matched to its light copy.
+    std::shared_ptr<const DoorCut> doorsFor(int model, int variant) const;
+    std::atomic<int> m_stamps{0};
     // On the main thread: true once the model's pieces for that variant can be drawn. A model read on demand is
     // cut in the background (false until then, unless an older cut still stands).
-    bool cutReady(int model, int variant);
+    bool cutReady(int model, int variant, bool recut = false);
     struct Cut {
         std::future<Split> result;
         int version = -1;
+        int doorGen = 0;
     };
     std::unordered_map<size_t, Cut> m_cuts; // model * 3 + variant
     void bend(const Car& car, CarMeshes& cm, int variant);

@@ -76,6 +76,7 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/OneOffCars.cpp
+    src/vehicles/DoorCuts.cpp
     src/NewSetCars.cpp
     src/CarPacks.cpp
     src/CarPacks.h

@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -401,7 +401,7 @@ add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
 
 # Every vehicle has a class (CarDesign::vehicleClass): the dev menu's SPAWN lists are sorted by it.
-add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
+add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp)
 target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -414,3 +414,8 @@ target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
 # The Linux CI job runs it on main and passes the file to the Wiki workflow.
 add_executable(RedlineVehicleList VehicleList.cpp)
 target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)
+
+# Every handed-over car's doors, hood and trunk come away clean from its light body (DoorCuts.h): nothing of the
+# fender, sill or seats carried with them, a hinge on the panel's edge.
+add_executable(RedlineDoorChecks DoorChecks.cpp)
+target_link_libraries(RedlineDoorChecks PRIVATE RedlineGame)
