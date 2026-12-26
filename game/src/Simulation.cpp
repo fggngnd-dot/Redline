@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "coast/CoastFeatures.h"
+#include "map/MapPlaces.h"
 #include "vehicles/CarFences.h"
 #include "weather/SnowCover.h"
 
@@ -1058,6 +1059,40 @@ void Simulation::placeMarina()
                                    BoatModel::Ondina23,  BoatModel::Libeccio33,  BoatModel::Solenne40,  BoatModel::Fulgore118};
     lay(northLine, std::size(northLine), 1.0f);
     placeHarbours();
+    // Out of town (batch 3): the airboat by the Saltmarsh airboat tours, the River Cat by Pike's Landing's fuel
+    // dock, each tied up in the nearest water deep enough for it. (Until the map's swamp and river water are in
+    // the ground, that's the lake shore nearest them.)
+    const map::MapPlaces places(*m_world);
+    auto tieUpNear = [&](const char* placeName, BoatModel model, float reach) {
+        for (const map::MapPlace& pl : places.all()) {
+            if (pl.name != placeName)
+                continue;
+            const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+            const float draft = water::boatRestWaterline(int(model));
+            const float need = kWaterLevel - (draft + 0.3f); // (an airboat runs in a hand's depth of water)
+            for (float r = 0.0f; r <= reach; r += r < 200.0f ? 4.0f : 10.0f)
+                for (int k = 0; k < (r > 0.0f ? 24 : 1); ++k) {
+                    const float a = float(k) * 0.2618f;
+                    const glm::vec2 at = pl.position + glm::vec2(std::cos(a), std::sin(a)) * r;
+                    const glm::vec2 fore(std::cos(a + 1.5708f), std::sin(a + 1.5708f)); // along the shore
+                    bool deep = true;
+                    for (float t : {-0.5f, 0.0f, 0.5f})
+                        for (float w : {-0.5f, 0.5f})
+                            deep = deep && m_world->island().heightAt(at + fore * (t * d.hull.length) +
+                                                                       glm::vec2(fore.y, -fore.x) * (w * water::overallBeam(d.hull))) < need;
+                    if (!deep)
+                        continue;
+                    m_marina.push_back(m_boats->spawnMoored(int(model), {at.x, kWaterLevel - draft, at.y}, std::atan2(fore.x, fore.y)));
+                    redline::log::info(std::string("Tied up the ") + d.name + " by " + placeName + " at " + std::to_string(int(at.x)) + ", " +
+                                       std::to_string(int(at.y)));
+                    return;
+                }
+            redline::log::info(std::string("No water deep enough for the ") + d.name + " near " + placeName);
+            return;
+        }
+    };
+    tieUpNear("Saltmarsh Airboat Tours", BoatModel::GladeRunner17, 3000.0f);
+    tieUpNear("Pike's Landing Fuel Dock", BoatModel::RiverCat31, 3000.0f);
     if (!m_marina.empty())
         redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
                            std::to_string(int(m_marina.front()->current.position.x)) + ".." +
@@ -1220,6 +1255,7 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
             {BoatModel::Tideway21, 1.2f, 0.4f, 0.9f},      {BoatModel::Ondina23, 0.6f, 0.5f, 0.9f},
             {BoatModel::Lanzon25, 0.8f, 0.5f, 0.9f},       {BoatModel::Libeccio33, 0.3f, 0.4f, 0.8f},
             {BoatModel::Solenne40, 0.5f, 0.6f, 0.9f},      {BoatModel::Fulgore118, 0.15f, 0.4f, 0.6f},
+            {BoatModel::RiverCat31, 0.2f, 0.5f, 0.8f},
         };
         float total = 0.0f;
         for (const Pick& k : picks)

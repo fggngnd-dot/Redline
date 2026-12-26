@@ -629,6 +629,8 @@ void rosterChecks(int from = 0)
                 worstHeel = std::max(worstHeel, std::abs(p.boats.heel(*b)));
         }
         const float top = p.boats.speed(*b);
+        if (std::getenv("ROSTER_DEBUG"))
+            std::printf("      (thrust %.0f N, prop %.2f m deep, engine %.2f, rpm %.0f)\n", b->thrustNow, b->propDepth, b->engine, b->rpm);
         std::printf("    %-30s %7.0f kg  rest trim %5.1f heel %4.1f freeboard %4.2f m | top %5.1f m/s (%3.0f mph, aim %3.0f) trim %4.1f heel %4.1f\n",
                     r.name.c_str(), r.mass, trimRest, heelRest, deck, top, top * 2.237f, r.topSpeed * 2.237f, p.boats.trim(*b), worstHeel);
         check(std::abs(share - 1.0f) < 0.04f, r.name + ": floats on its own weight", share);
@@ -770,7 +772,7 @@ void walkChecks(int from = 0)
     using redline::physics::CharacterController;
     using redline::physics::CharacterSettings;
     std::printf("Walking inside the models\n");
-    const char* rooms[] = {"helm", "cabin", "berth", "saloon", "salon", "fore_cabin", "aft_cabin", "aft_deck", "platform", "hauler", "cockpit_L"};
+    const char* rooms[] = {"helm", "cabin", "berth", "saloon", "salon", "fore_cabin", "aft_cabin", "aft_deck", "platform", "hauler", "cockpit_L", "mess", "galley", "cabin_L", "engine_room"};
     for (int m = from; m < int(BoatModel::Count); ++m) {
         const BoatDesign& d = boatCatalogue()[size_t(m)];
         const BoatPackInfo* info = d.pack.empty() ? nullptr : boatPackInfo(d.pack);

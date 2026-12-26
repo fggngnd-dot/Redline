@@ -68,6 +68,12 @@ struct BoatDesign {
     // rudder behind the prop steers in its wash. Others (outboards, jets, a paddle)
     // swing the thrust itself.
     bool inboard = false;
+    // An airboat: the propeller pushes in the air, never leaving the water to race, and the rudders
+    // behind it steer in its wash (air, not water). Nothing grips the water sideways but the hull.
+    bool airProp = false;
+    // Azimuth thrusters (a modern tug): the engines are inboard, but the propellers swing with the helm
+    // and push where they point; no rudder.
+    bool azimuth = false;
     glm::vec3 rudder{0.0f};                   // hull frame, inboards
     float propDisc = 0.12f;                   // m², the prop's swept area (wash over the rudder)
     float topSpeed = 20.0f;                   // m/s it should make flat out on calm water (the checks hold it to this)
@@ -131,11 +137,11 @@ enum class BoatModel : int {
     Largemouth20,     // fishing skiff (since 12-26 vvslov's Heron 17 flats skiff; was a bass boat)
     LazySusan22,      // deck boat (since 12-26 vvslov's Jubilee 22; was a tritoon pontoon)
     BigShoulders25,   // dual console (since 12-26 vvslov's Gannet 21; was a centre console)
-    MarineUnitRib,    // police RIB
+    MarineUnitRib,    // RIB (since 12-26 vvslov's Skagen Sentry RIB 85 rescue boat; was the sheriff's)
     Lightning39,      // offshore speed catamaran (since 12-26 vvslov's Sciabola 38)
     GoldCoast42,      // express cruiser
     WaterTaxi,        // Shy Town water taxi
-    OreDog,           // harbour tug
+    OreDog,           // harbour tug (since 12-26 vvslov's Skagen Bulwark)
     Brannigan,        // fireboat Cornelius Brannigan
     Stormcrow41,      // offshore race catamaran (vvslov's boats 02)
     // Batch 2 (12-26): the boats you meet along the marinas and docks.
@@ -147,6 +153,10 @@ enum class BoatModel : int {
     Libeccio33,       // limousine tender (boats 02)
     Solenne40,        // cruising sailing yacht, under power (any-kind set)
     Fulgore118,       // 37 m motor yacht (boats 01)
+    // Batch 3 (12-26, the any-kind set): the Bulwark tug and the Sentry RIB took the Ore Dog's and the
+    // Marine Unit RIB's places above.
+    RiverCat31,       // river patrol boat
+    GladeRunner17,    // swamp airboat
     Count
 };
 const std::vector<BoatDesign>& boatCatalogue();

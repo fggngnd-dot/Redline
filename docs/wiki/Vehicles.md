@@ -506,13 +506,14 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 
 ## Boats
 
-Twenty-one boats, from a jet ski and a canoe to a tug, a sailing yacht and a 37 m motor yacht, float on
-their real hull shapes. Fourteen are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon
+Twenty-three boats, from a jet ski and a canoe to a tug, an airboat, a sailing yacht and a 37 m motor yacht,
+float on their real hull shapes. Eighteen are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon
 Heron 17 (flats skiff), Bayou Craft Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol
 Sciabola 38 and Halcyon Stormcrow 41 (go-fast catamarans), Kessick Breezeway 19 (bowrider), Halcyon
 Cormorant 23 (cuddy cabin), Halcyon Tideway 21 (centre console), Marisol Ondina 23 (runabout), Marisol
 Lanzon 25 (fishing launch), Marisol Libeccio Limousine 33 (yacht tender), Marisol Solenne 40 (sailing
-yacht) and Marisol Fulgore 118 (motor yacht). Their cabins, saloons and decks can be walked while they
+yacht), Marisol Fulgore 118 (motor yacht), Skagen Bulwark (harbour tug), Skagen Sentry RIB 85 (rescue
+boat), Corvane River Cat 31 (river patrol boat) and Bayou Craft Glade Runner 17 (airboat). Their cabins, saloons and decks can be walked while they
 move. Any boat Teo takes the helm of is his and stays where he leaves it after a
 reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
