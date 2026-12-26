@@ -4869,13 +4869,17 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
         }
     }
 
-    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes,
+    // and only what is drawn: a shadow stand-in (a car's or boat's coarser far body, a prop's simple
+    // shape) sits in the same place as the real thing, a little bigger or smaller, so ambient-occlusion
+    // rays hit it where nothing shows. That was the black, speckled patches with straight edges on
+    // the vehicle showroom's floor, walls and boats (vvslov's 12-25 and 12-26 playtests).
     constexpr float kReach = 120.0f;
     m_rtPicked.clear();
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         const int flags = int(d.params.w + 0.5f);
-        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+        if (d.coarseOnly || d.shadowProxy || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
             continue;
         const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)

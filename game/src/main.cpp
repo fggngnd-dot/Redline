@@ -508,6 +508,8 @@ bool writeRadioDemo(const std::string& path)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
 //   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
+//   --debug-view N             2: red = lit as outdoors, green = indoors, blue = lamps in the light grid's cluster
+//                              (Direct3D 12); 3: the ambient occlusion alone (Direct3D 12)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
 //   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
@@ -811,6 +813,7 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
+    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
@@ -1285,6 +1288,8 @@ Options parseOptions(int argc, char** argv)
             o.clusters = false;
         } else if (!std::strcmp(argv[i], "--pbr-range")) {
             o.pbrRange = true;
+        } else if (!std::strcmp(argv[i], "--debug-view") && i + 1 < argc) {
+            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
@@ -3368,7 +3373,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
-    renderer.debugView = opt.pbrRange ? 1 : 0;
+    renderer.debugView = opt.pbrRange ? 1 : opt.debugView;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
@@ -5502,6 +5507,12 @@ int run(int argc, char** argv, bool timeTravel)
                           "Paints surfaces by base colour: red too dark for any real surface, yellow only for tyres/coal/black paint, "
                           "blue brighter than snow, magenta a metal too dark; the rest in grey.",
                           [&] { return renderer.debugView == 1; }, [&](bool v) { renderer.debugView = v ? 1 : 0; });
+            dev.addToggle("DEBUG", "Indoors / outdoors view",
+                          "Flat colours: red where a surface is lit as outdoors (sun, shadows), green where it takes a room's light; "
+                          "blue for how many lamps the light grid gives it (Direct3D 12).",
+                          [&] { return renderer.debugView == 2; }, [&](bool v) { renderer.debugView = v ? 2 : 0; });
+            dev.addToggle("DEBUG", "Ambient occlusion view", "Only the ambient occlusion: white open, black shut (Direct3D 12).",
+                          [&] { return renderer.debugView == 3; }, [&](bool v) { renderer.debugView = v ? 3 : 0; });
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });

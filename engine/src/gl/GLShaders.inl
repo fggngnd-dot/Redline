@@ -3526,6 +3526,8 @@ void main()
     // paint (a clear coat over coloured paint) is checked as paint.
     if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
+    if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
+        color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
     // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
     // pixel into a box.
     if (any(isnan(color)) || any(isinf(color)))
@@ -3796,6 +3798,9 @@ uniform int uAoEnabled;
 // Volumetric light (look step 6): sun shafts through the haze and halos
 // round lamps, marched along each pixel's ray through the height fog.
 uniform sampler2D uSurface;       // w: distance to the surface (0 = sky)
+uniform int uResolveIndoorCount;  // the rooms with their own light (world boxes): no sun contact shadows in them
+uniform vec4 uResolveIndoorMin[16];
+uniform vec4 uResolveIndoorMax[16];
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uLightViewProj;
 uniform int uShadowsEnabled;
@@ -3871,6 +3876,9 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
         return color;
+    for (int k = 0; k < uResolveIndoorCount; ++k) // no sun indoors (see D3D12Shaders.inl)
+        if (all(greaterThanEqual(P, uResolveIndoorMin[k].xyz)) && all(lessThanEqual(P, uResolveIndoorMax[k].xyz)))
+            return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.

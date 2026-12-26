@@ -159,6 +159,21 @@ float cloudDensity(float3 p)
 }
 
 
+// The light of the room this camera-relative point is in (0 = not in one): the lit shader, and
+// the composite (no sun contact shadows indoors).
+float3 indoorLight(float3 rel)
+{
+    float3 light = 0.0;
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k) {
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            light = gIndoorLight[k].rgb;
+            break;
+        }
+    }
+    return light;
+}
+
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
 // it. Light rows hold float bits; positions are camera-relative.
@@ -1987,18 +2002,6 @@ float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
     return col;
 }
 
-float3 indoorLight(float3 rel)
-{
-    float3 light = 0.0;
-    uint n = (uint)gIndoorInfo.x;
-    [loop] for (uint k = 0; k < n; ++k) {
-        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
-            light = gIndoorLight[k].rgb;
-            break;
-        }
-    }
-    return light;
-}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -3687,6 +3690,13 @@ LitOut LitPS(LitVSOut i)
     // is checked as paint, not as bare metal.
     if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+    // Debug view 2 (where each pixel thinks it is): red = lit as outdoors (sun, shadows, sky),
+    // green = indoors (the room's light); blue = how many lamps the light grid lists for its cluster
+    // (full at 32). Flat colours, no light, so a speckle that stays is not in the lighting.
+    if (gUpscale.y > 1.5 && gUpscale.y < 2.5 && !pane) {
+        uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
+        color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -3788,6 +3798,10 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
+    // No sun indoors: marched toward it inside a room, every boat, car or person nearby on screen
+    // "shaded" what stood under it with a jittered, speckled patch (the vehicle showroom, 12-26).
+    if (any(indoorLight(rel) > 0.0))
+        return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
@@ -3858,6 +3872,9 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
+    if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
+        return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
     {
