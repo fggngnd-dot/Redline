@@ -660,6 +660,9 @@ struct AirlinerExpect {
     float halfWidth;          // the cabin's (walking checks)
     float cruise = 130.0f, cruiseLever = 0.55f; // the hands-off minute: its speed (m/s) and thrust levers
     float stallFrom = 110.0f; // where the stall check starts (m/s)
+    const char* seat = "seat_window";          // the seat the walking check sits in
+    const char* deck = "the cabin floor";
+    const char* along = "walks aft along the aisle";
 };
 
 void airlinerChecks(const AirlinerExpect& e)
@@ -798,7 +801,7 @@ void airlinerChecks(const AirlinerExpect& e)
         check(stallSpeed > e.stallLo && stallSpeed < e.stallHi, (std::string("clean 1 g stall at ") + e.likeA + " speed at this weight (kt)").c_str(), stallSpeed / kKt);
     }
     pilotChecks(model);
-    gameChecks(model, -1.2f, -0.6f, e.halfWidth, "seat_window", "the cabin floor", "walks aft along the aisle");
+    gameChecks(model, -1.2f, -0.6f, e.halfWidth, e.seat, e.deck, e.along);
 }
 
 // The single-aisle (a 737-800's numbers) and the regional jet (an E175's).
@@ -816,6 +819,17 @@ void bramblingChecks()
     e.cruise = 100.0f;
     e.cruiseLever = 0.6f;
     e.stallFrom = 80.0f;
+    airlinerChecks(e);
+}
+
+// The wide-body freighter (a 767-300F's numbers): walked from the flight deck onto the main deck.
+void cloudbreakChecks()
+{
+    AirlinerExpect e{"kestren-cloudbreak", "Cloudbreak", "a 767 freighter's", 3.9f, 4.7f, 3, 15.0f, 70.0f, 86.0f, 2600.0f, 7.0f,
+                     66.0f, 82.0f, {0.0f, -1.9f, -18.0f}, 2.45f};
+    e.seat = "seat_crew_area";
+    e.deck = "the main deck";
+    e.along = "walks aft down the main deck's lane";
     airlinerChecks(e);
 }
 
@@ -1630,6 +1644,10 @@ int main()
             gateToGateChecks(m);
         return g_failures ? 1 : 0;
     }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "cloudbreak") {
+        cloudbreakChecks();
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "brambling") {
         bramblingChecks();
         return g_failures ? 1 : 0;
@@ -1873,6 +1891,7 @@ int main()
     leewardChecks();
     flurryChecks();
     bramblingChecks();
+    cloudbreakChecks();
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         gateToGateChecks(m);
     whinchatChecks();

@@ -180,9 +180,11 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return a.door * p.lo * kDeg;
     if (n == "door_L1" || n == d.door) // (out and round against the skin: the far end of its swing, whichever way it's signed)
         return a.door * lim;
+    if (n == "main_cargo_door") // the freighter's big side door: up over the deck with the crew door, parked
+        return a.door * lim;
     if (n == "door_upper" || n == "door_lower") // the business jet's two-part door: up, and down onto its steps
         return a.door * lim;
-    return 0.0f; // cargo door, cowls, wipers: shut and parked
+    return 0.0f; // belly hold doors, cowls, wipers: shut and parked
 }
 
 // The airstairs (stair frame: +X away from the door, +Y up, origin on the sill): a platform with a hand rail,

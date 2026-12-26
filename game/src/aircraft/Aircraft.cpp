@@ -348,6 +348,42 @@ std::vector<AircraftDesign> makeCatalogue()
         };
         c.push_back(std::move(d));
     }
+    {
+        AircraftDesign d;
+        d.slug = "kestren-cloudbreak";
+        d.name = "Kestren Aerospace Cloudbreak";
+        d.maker = "Kestren Aerospace";
+        d.model = "Cloudbreak";
+        d.kind = AircraftKind::Airliner;
+        d.year = 2019;
+        d.flight = &cloudbreakFlight();
+        // A wide-body twin's gear: a two-wheel steerable nose leg and two four-wheel bogies (93% on the mains).
+        d.legs = {
+            {"nose_gear", "nose_wheels", {0.0f, -4.75f, 21.95f}, 0.47f, 0.45f, 0.07f, true, false},
+            {"main_gear_L", "main_wheels_", {4.62f, -4.636f, 0.40f}, 0.584f, 0.45f, 0.465f, false, true},
+            {"main_gear_R", "main_wheels_", {-4.62f, -4.636f, 0.40f}, 0.584f, 0.45f, 0.465f, false, true},
+        };
+        // The crew door L1, front left ahead of the crash wall: its sill on the main deck (about 4.3 m over the
+        // apron), stairs at it. The big cargo door behind it opens with it, parked.
+        d.doorSill = {1.7f, -0.92f, 21.8f};
+        d.doorOutside = {3.1f, -0.92f, 21.8f};
+        d.doorWidth = 0.80f;
+        d.doorFace = 2.32f;
+        d.doorHeight = 1.85f;
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, -0.3f, -15.0f}, {0.0f, -0.3f, 18.0f}, 2.5f, 2.5f, 0.0f},   // the barrel
+            {H::Kind::Capsule, {0.0f, -0.3f, 18.0f}, {0.0f, -1.0f, 25.5f}, 2.5f, 0.9f, 0.0f},    // the nose
+            {H::Kind::Capsule, {0.0f, -0.2f, -15.0f}, {0.0f, 1.4f, -26.5f}, 2.45f, 0.45f, 0.0f},  // the tail cone, swept up
+            {H::Kind::Box, {13.0f, -2.1f, -3.0f}, {10.5f, 0.3f, 2.6f}, 0.0f, 0.0f, 0.55f},        // wings: 31.5 deg of sweep
+            {H::Kind::Box, {-13.0f, -2.1f, -3.0f}, {10.5f, 0.3f, 2.6f}, 0.0f, 0.0f, -0.55f},
+            {H::Kind::Box, {7.92f, -3.1f, 5.0f}, {1.4f, 1.4f, 2.6f}, 0.0f, 0.0f, 0.0f},           // the engines
+            {H::Kind::Box, {-7.92f, -3.1f, 5.0f}, {1.4f, 1.4f, 2.6f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 5.8f, -24.2f}, {0.2f, 4.4f, 2.5f}, 0.0f, 0.0f, 0.0f},           // the fin
+            {H::Kind::Box, {0.0f, 1.2f, -24.0f}, {8.5f, 0.18f, 2.2f}, 0.0f, 0.0f, 0.0f},          // the tailplane
+        };
+        c.push_back(std::move(d));
+    }
     return c;
 }
 

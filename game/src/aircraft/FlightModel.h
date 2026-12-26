@@ -125,6 +125,7 @@ const FlightSpec& solsticeFlight();
 const FlightSpec& leewardFlight();
 const FlightSpec& flurryFlight();
 const FlightSpec& bramblingFlight();
+const FlightSpec& cloudbreakFlight();
 const FlightSpec& zephyrineFlight();
 // The Whinchat's (Cessna 172S class).
 const FlightSpec& whinchatFlight();

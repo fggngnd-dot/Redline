@@ -267,6 +267,16 @@ def convert(src, key, slug, out_root, spec):
                 if mat == car.GLASS:  # drawn see-through, after everything else (the cars' and bikes' "_glass")
                     meshes.setdefault(f"{name}_glass", Mesh()).add(P, N, U, T, mat, col, u)
                     continue
+                if lod == 0 and mat == car.METAL and spec.get("matte_inside") and spec.get("cabin"):
+                    # Bare metal inside a closed hull (a freighter's deck plates, rollers, rails): the game
+                    # lights metal with the sky's reflection, which a windowless deck never sees: what's inside
+                    # the cabin is drawn as the dull grey alloy looks under the deck lights.
+                    hx, y0, y1, z0, z1 = spec["cabin"]
+                    c = P[T].mean(1)
+                    ins = (np.abs(c[:, 0]) < hx) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > z0) & (c[:, 2] < z1)
+                    if ins.any():
+                        m.add(P, N, U, T[ins], car.PLAIN, tuple(np.asarray(col) * 0.72), 0.0)
+                        T = T[~ins]
                 m.add(P, N, U, T, mat, col, u)
         return [(f"{n}@{lod}", compact(mm.arrays())) for n, mm in sorted(meshes.items()) if mm.arrays() is not None]
 
@@ -316,6 +326,8 @@ def convert(src, key, slug, out_root, spec):
             kind = "fixed 0 0"
         lines.append("piece %s %s %.5f %.5f %.5f %.5f %.5f %.5f %s" % (name, parent, *piv, *ax, kind))
     for name, v in sorted(info.get("points", {}).items()):
+        if name in spec.get("views", ()):  # a picture's standpoint the files name as a seat: no seat there
+            name = "view_" + name[len("seat_"):]
         lines.append("point %s %.4f %.4f %.4f" % (name, *blender_to_game(v)))
     for s, files in sorted(skins.items()):
         lines.append("skin %d %s %s %s" % (SKINS.index(s), files.get("color", "-"), files.get("normal", "-"),
@@ -350,6 +362,16 @@ SPECS = {
     "flurry": {"name": "Kestren Aerospace Flurry", "cabin": [1.5, -1.3, 1.6, -9.8, 15.2],
                # (Its aisle, as the Leeward's: the armrests' aisle edges opened out for the walking capsule.)
                "passages": [(-0.31, 0.31, -0.86, 0.16, -9.0, 12.0)]},
+    # The wide-body freighter: walked from the flight deck through the crew area and the crash wall's door
+    # (z 19.55) onto the main deck, down the lane the load leaves along the left side to the pallets aft.
+    "cloudbreak": {"name": "Kestren Aerospace Cloudbreak", "cabin": [2.45, -1.3, 1.9, -16.5, 25.0],
+                   # The cockpit and crash wall doorways (0.6 m between the jambs) are opened out for the
+                   # walking capsule.
+                   "passages": [(-0.33, 0.33, -0.86, 1.0, 23.25, 23.55), (-0.33, 0.33, -0.86, 1.0, 19.4, 19.75)],
+                   "matte_inside": True,
+                   # Where the files' pictures were taken from (named as seats; a freighter's deck and holds have none).
+                   "views": ["seat_cargo_deck_front", "seat_cargo_deck_middle", "seat_cargo_deck_rear", "seat_front_hold",
+                             "seat_rear_hold", "seat_washroom"]},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.

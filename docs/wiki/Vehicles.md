@@ -323,6 +323,14 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   through the cabin and the forward baggage room to the flight deck; any seat with **F**, the captain's flies
   it, **Y** for the tour. Sound: for now the light-aircraft propeller recordings (a real turboprop recording
   is still to find).
+- **Kestren Aerospace Cloudbreak**: a wide-body twin freighter (the class of a 767-300F) in Strata Cargo
+  colours: 47.6 m of wing (49 m over the winglets), 54.9 m long, two 273 kN turbofans, flaps 1/5/15/20/25/30,
+  four-wheel main bogies. Its numbers are estimates from that class (`cloudbreakFlight()`): it lifts off at
+  ~160 kt with flaps 15 at 140 t and approaches at ~150 kt. Parked, the 3.4 m cargo door ahead of the wing on the left
+  swings up with the crew door L1 (sill ~4.1 m over the apron, stairs at it). Walk from the
+  flight deck through the crew area and the crash wall's door onto the main deck, down the lane along the
+  left side past the pallets and containers; the crew area's seat with **F**, the captain's flies it, **Y**
+  for the tour. Sound: the airliner recordings.
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)

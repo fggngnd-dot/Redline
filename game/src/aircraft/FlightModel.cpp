@@ -223,6 +223,82 @@ const FlightSpec& flurryFlight()
     return s;
 }
 
+const FlightSpec& cloudbreakFlight()
+{
+    // The Cloudbreak was studied from the wide-body twin freighter class (the 767-300F's size, Boeing's airport
+    // planning document D6-58328): 283.3 m^2 of wing on 47.6 m of span (6.98 m mean chord, aspect ratio 8),
+    // 186,900 kg at most and 147,900 landing, two 273 kN (61,500 lbf) turbofans, flaps 1, 5, 15, 20, 25 and 30
+    // (placards 250, 230, 200, 190, 180, 170 kt), Vref about 145 kt at a typical landing weight. As for the
+    // Leeward no full set of derivatives is published: ESTIMATES, the Leeward's taken to this wing and tail;
+    // inertias scaled from the Leeward's by mass and size (an estimate).
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 283.3f;
+        f.span = 47.6f;
+        f.chord = 6.98f;
+        f.mass = 140000.0f; // a typical landing weight: 40 t of freight aboard, fuel for an hour
+        f.inertia = {5.8e6f, 16.4e6f, 21.4e6f};
+        f.inertiaXZ = 0.35e6f;
+        f.centreOfMass = {0.0f, -0.5f, 1.9f}; // 7% of the weight on the nosewheel
+        f.CL0 = 0.24f;
+        f.CLalpha = 5.3f;
+        f.CLq = 6.0f;
+        f.CLadot = 2.4f;
+        f.CLde = 0.35f;
+        f.CLmax = 1.42f;
+        f.CD0 = 0.020f;
+        f.inducedK = 0.049f; // aspect ratio 8, span efficiency 0.8
+        f.Cm0 = 0.02f;
+        f.Cmalpha = -1.1f;
+        f.Cmq = -22.0f;
+        f.Cmadot = -6.0f;
+        f.Cmde = -1.5f;
+        f.CYbeta = -0.85f;
+        f.CYdr = 0.18f;
+        f.Clbeta = -0.16f;
+        f.Clp = -0.38f;
+        f.Clr = 0.14f;
+        f.Clda = 0.058f;
+        f.rollSpoilerCl = 0.022f;
+        f.Cldr = 0.012f;
+        f.Cnbeta = 0.16f;
+        f.Cnp = -0.03f;
+        f.Cnr = -0.26f;
+        f.Cnda = 0.002f;
+        f.Cndr = -0.10f;
+        f.elevatorMax = 0.35f;
+        f.aileronMax = 0.35f;
+        f.rudderMax = 0.45f;
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.42f, 0.0f, 999.0f},
+            {1, 0.14f, 0.002f, 1.62f, -0.010f, 250.0f * kKt}, // slats out with flaps 1
+            {5, 0.32f, 0.006f, 1.82f, -0.024f, 230.0f * kKt},
+            {15, 0.50f, 0.014f, 2.02f, -0.044f, 200.0f * kKt},
+            {20, 0.58f, 0.022f, 2.12f, -0.054f, 190.0f * kKt},
+            {25, 0.68f, 0.034f, 2.22f, -0.066f, 180.0f * kKt},
+            {30, 0.80f, 0.050f, 2.32f, -0.080f, 170.0f * kKt},
+        };
+        f.gearCD = 0.016f;
+        f.gearMaxSpeed = 270.0f * kKt;
+        f.spoilerCL = -0.55f;
+        f.spoilerCD = 0.08f;
+        f.engines = 2;
+        f.thrust = 273000.0f;
+        f.idleShare = 0.05f;
+        f.reverseShare = 0.30f;
+        f.spoolUp = 6.0f;
+        f.spoolDown = 4.0f;
+        f.brakeMu = 0.42f;
+        f.rollingMu = 0.015f;
+        f.tillerMax = 1.13f;      // 65 deg
+        f.pedalSteerMax = 0.12f;  // 7 deg
+        f.cruiseSpeed = 130.0f;
+        f.tourHeight = 800.0f;
+        return f;
+    }();
+    return s;
+}
+
 const FlightSpec& bramblingFlight()
 {
     // The Brambling was studied from the 48-seat twin turboprop class (the ATR 42's size): 54.5 m^2 of high,
