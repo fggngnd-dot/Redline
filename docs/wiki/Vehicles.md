@@ -133,6 +133,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   heavy trucks' are (`CarDesign::lazyLight`). Until then such a model carries no meshes at all, not even a
   stand-in body, and neither does a catalogue number held for a later block (slug `reserved`). Code that needs
   one's meshes now calls `carpacks::loadNow`.
+- **Distance versions and glass**: a handed-over car draws its full body under 14 m, its middle body with the
+  clear glass out to 60 m (`kCarMidReach` in `main.cpp`), and its far body past that, whose windows are tinted car
+  glass that reflects the sky. Packs made before 12-26 carried a solid black copy of the windows in the middle body
+  and black paint in the far one; the game drops and retints those as it reads the pack (`clearSolidGlass` in
+  `OneOffCars.cpp`), and the converters (`opaque(..., "drop")` for the middle body) no longer write them.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
