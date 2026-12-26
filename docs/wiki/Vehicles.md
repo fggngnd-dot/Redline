@@ -352,6 +352,17 @@ don't see it, and it costs a few distance checks a step. `RedlineShowroomChecks`
 every vehicle in the catalogue from the front, the side and the back, and fails if their legs go more
 than 4 cm into the body or they end up on or past it.
 
+## Getting in and out
+
+Teo walks to the nearer door (round the car's end if he is past it), opens it, ducks or climbs in,
+sits and pulls it shut; out, he opens it, climbs down and swings it shut behind him
+(`game/src/CarBoarding.cpp`, about 2 s each way). The seat sits under each cab's window line, so he is
+seen at the wheel of tall cabs, vans and semis too (`seatHipY` in `CarModels.cpp`). Pressing F while
+the vehicle still rolls under 14 m/s (about 50 km/h) brakes it to a stop first and then he climbs out;
+F again on the way, or F faster than that, is a jump out. A scooter or bike that tips over at walking
+pace puts his foot down and he steps off instead of being thrown. `RedlineBoardingChecks` times all
+of it in a car, a pickup and a semi tractor, from standing and from rolling at 30 km/h.
+
 ## The vehicle showroom
 
 A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
