@@ -12,7 +12,10 @@
 ## Motion in the game
 
 - **Locomotion** from real mocap walk and run cycles, cut at the heel strike, with speed and stride
-  measured so feet don't slide.
+  measured so feet don't slide. A foot that comes down stays where it landed until the stride lifts it
+  (`Player::lockFeet`: the leg bends to reach it), so setting off, stopping and turning don't skate;
+  `RedlineMovementChecks` measures foot slide, pops and hip jerk through every move
+  (`REDLINE_NO_FOOT_LOCK=1`: without the locks).
 - **Street life**: benches, phones, coffee, smoking, arguments, buskers, workers, dogs, from 89 clips
   (`game/src/motion/`, `Ambient.cpp`).
 - **Active ragdolls** (`motion/ActiveRagdoll`): a shoved, shot or hit body becomes physics with muscles
@@ -25,7 +28,10 @@
   through the groom (guides traced from the scalp, clumped children, uneven ends), drawn as
   camera-facing ribbons a few hairs wide and lit with Marschner's three lobes (glint, light through,
   coloured second highlight); lashes and brows are strands too and blink and frown with the face.
-  `--hair-strands N` sets how many (0 = the groom alone). Teo's own hair (`groom.py`) gathers in small and finger-wide locks, each its own shade; `hairview.py` draws it alone in a minute. **Clothes** (`ClothSim`) move with the body and the wind.
+  `--hair-strands N` sets how many (0 = the groom alone). At load a sculpted scalp is settled and groomed
+  (`OwnBody.cpp`: a hairline that thins over 5-12 mm, ends of uneven length, strands gathered into
+  locks that share a shade, a few strays; `REDLINE_HAIR_GROOM=0` off), and as it swings its ends slide
+  over the head rather than standing up off it (`RedlineCharacterChecks` measures both). Teo's own hair (`groom.py`) gathers in small and finger-wide locks, each its own shade; `hairview.py` draws it alone in a minute. **Clothes** (`ClothSim`) move with the body and the wind.
 - **The cinematic camera** (`game/src/camera/`): lenses, a camera operator's springs, cuts that keep
   the 180-degree line, action beats that cut to a building coming down, camera shake by distance.
 

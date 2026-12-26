@@ -1299,7 +1299,7 @@ LitVSOut LitVS(VSIn i)
         W = dot(W, W) > 1e-12 ? normalize(W) : float3(0.0, 1.0, 0.0);
         float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
-        float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y); // |uv.x|: this strand's width (lashes finer)
+        float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y) * (1.0 - 0.8 * smoothstep(0.65, 1.0, i.uv.y)); // (the last third tapers to a point) // |uv.x|: this strand's width (lashes finer)
         // Far off, scalp hairs are drawn finer still, so more of them stay: a few pixel-wide ones made hard dark chunks.
         float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
         float drawn = max(halfW, finest * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
@@ -2129,10 +2129,13 @@ LitOut LitPS(LitVSOut i)
         float s = clamp(i.uv.x, -1.0, 1.0);
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
         // No hair runs dead straight: each strand tilts its own way and waves a little (see the GL shader).
-        float own = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.62 + 0.14 * sin(i.uv.y * 23.0 + own * 40.0)));
+        float strandOwn = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        // A lock (groomScalp gives its strands one colour, give or take less than a 64th) shades mostly as one, each strand a little its own way.
+        float lockOwn = frac(sin(dot(floor(i.rawColor * 64.0), float3(127.1, 311.7, 74.7))) * 43758.5453);
+        float own = lerp(lockOwn, strandOwn, 0.35);
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(i.uv.y * 5.0 + own * 40.0))); // (as GL: a glint along the locks, no single bright pixels)
         // Hair shades itself: dark strands under lit ones on top, not one even grey sheet.
-        strandShade = own * own * (0.85 + 0.15 * sin(i.uv.y * 9.0 + own * 31.0)); // 0 deep in, 1 on top (made a shade below)
+        strandShade = own * (0.72 + 0.28 * sin(i.uv.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -3431,7 +3434,7 @@ LitOut LitPS(LitVSOut i)
                                              : volumeLight;
     bool indoors = any(roomLight > 0.0);
     // Light hair passes light on down between its strands, dark hair swallows it: blonde stays bright all through.
-    if (strandRibbon) strandShade = lerp(lerp(0.25, 0.7, saturate(max(albedo.r, max(albedo.g, albedo.b)) * 2.5)), 1.0, strandShade);
+    if (strandRibbon) strandShade = lerp(lerp(0.40, 0.7, saturate(max(albedo.r, max(albedo.g, albedo.b)) * 2.5)), 1.0, strandShade);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
@@ -3537,7 +3540,8 @@ LitOut LitPS(LitVSOut i)
         if (strandRibbon) {
             float3 scatter;
             // A thin glint on the strands on top (short hairs lying on the skin: less of it).
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.30, 0.24, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade;
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade
+                   * (1.4 - 0.85 * smoothstep(0.55, 1.0, i.uv.y));
             scatter *= strandShade;
             diffuse = scatter;
         }

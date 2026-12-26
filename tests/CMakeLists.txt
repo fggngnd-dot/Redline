@@ -409,3 +409,12 @@ target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
 # The Linux CI job runs it on main and passes the file to the Wiki workflow.
 add_executable(RedlineVehicleList VehicleList.cpp)
 target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)
+
+# Getting into a car and out of it (CarBoarding.cpp): the door, the duck and sit, no driving
+# until he's in, out on his feet beside it; a car, a pickup, a semi tractor.
+add_executable(RedlineBoardingChecks BoardingChecks.cpp)
+target_link_libraries(RedlineBoardingChecks PRIVATE RedlineGame)
+
+# How cleanly Teo moves on foot: foot skate, pops, hip jerk (MovementChecks.cpp).
+add_executable(RedlineMovementChecks MovementChecks.cpp)
+target_link_libraries(RedlineMovementChecks PRIVATE RedlineGame)

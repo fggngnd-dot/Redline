@@ -488,7 +488,7 @@ bool writeRadioDemo(const std::string& path)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --brake-at N               stamp on the brakes from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
-//   --enter-at N               press F at frame N (get into the nearest car / out)
+//   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --settle S                 test runs: S seconds go by on the street before the fourth frame, with nothing drawn (much
@@ -799,7 +799,7 @@ struct Options {
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
     int tyresState = 0;
-    long enterAt = -1;
+    std::vector<long> enterAt; // --enter-at F[,F...]: frames F is pressed (screenshots of getting in and out)
     float settle = 0.0f; // --settle S: seconds simulated before the fourth frame
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
@@ -1263,7 +1263,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--handbrake-at") && i + 1 < argc) {
             o.handbrakeAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--enter-at") && i + 1 < argc) {
-            o.enterAt = std::strtol(argv[++i], nullptr, 10);
+            for (char* p = argv[++i]; *p;) {
+                o.enterAt.push_back(std::strtol(p, &p, 10));
+                if (*p == ',')
+                    ++p;
+                else
+                    break;
+            }
         } else if (!std::strcmp(argv[i], "--fly-at") && i + 1 < argc) {
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--land-at") && i + 1 < argc) {
@@ -7267,14 +7273,15 @@ int run(int argc, char** argv, bool timeTravel)
             if (vehicleMenu.open() && window.rawDown(redline::input::pad(redline::input::PadA)))
                 d.handbrake = false;
         }
-        if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
+        const bool scriptedF = std::find(opt.enterAt.begin(), opt.enterAt.end(), long(frame)) != opt.enterAt.end();
+        if ((!flying && window.wasKeyPressed(redline::Key::F)) || scriptedF) // (scripted: also under a shot camera)
             in.enterExit = true;
         // Out of the car just now: a second press of exit (double-tap F / Y) leaves the engine running.
         {
             const bool inCarNow = sim.playerCar() != nullptr;
             sinceGotOut = (wasInCar && !inCarNow) ? 0.0f : sinceGotOut + dt;
             wasInCar = inCarNow;
-            if (!inCarNow && in.enterExit && sinceGotOut < 0.45f && frame != opt.enterAt) {
+            if (!inCarNow && in.enterExit && sinceGotOut < 0.45f && !scriptedF) {
                 in.enterExit = false;
                 in.leaveRunning = true;
                 sinceGotOut = 99.0f;
@@ -9754,6 +9761,8 @@ int run(int argc, char** argv, bool timeTravel)
         } else if (humanMesh) {
             // Inside a car the air is still: no wind in his hair or his jacket.
             const bool stillAir = sim.playerCar() && !ridingInOpen;
+            // (In a car the air rides along: the hair feels only the car speeding up, braking and turning.)
+            const glm::vec3 cabinAir = sim.playerCar() ? sim.playerCar()->vehicle->state().velocity : glm::vec3(0.0f);
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -9829,7 +9838,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
-                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
+                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness, cabinAir}, 0x7e0,
                                 &playerHands);
             drawLap("dl: Teo: hair");
             // Which body: the light one unless the camera is close enough that it could show (his head over

@@ -1075,7 +1075,7 @@ void main()
         W = dot(W, W) > 1e-12 ? normalize(W) : vec3(0.0, 1.0, 0.0);
         vec4 c0 = uViewProj * vec4(worldPos, 1.0), c1 = uViewProj * vec4(worldPos + W * 0.001, 1.0);
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * uScreenSize) * 1000.0;
-        float halfW = 0.00011 * abs(aUV.x) * (1.0 - 0.55 * aUV.y); // |uv.x|: this strand's width (lashes finer)
+        float halfW = 0.00011 * abs(aUV.x) * (1.0 - 0.55 * aUV.y) * (1.0 - 0.8 * smoothstep(0.65, 1.0, aUV.y)); // (the last third tapers to a point) // |uv.x|: this strand's width (lashes finer)
         float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
@@ -1890,11 +1890,16 @@ void main()
         // No hair runs dead straight: each strand tilts its own way and waves a
         // little along its length, which spreads the glint into a broken band
         // of sparkle instead of one stripe (or none, on straight hanging hair).
-        float own = fract(sin(dot(vRawColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        float strandOwn = fract(sin(dot(vRawColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        // A lock (groomScalp gives its strands one colour, give or take less than a 64th) shades mostly as one, each strand a little its own way.
+        float lockOwn = fract(sin(dot(floor(vRawColor * 64.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        float own = mix(lockOwn, strandOwn, 0.35);
         // Hair shades itself: most strands lie under others and see little of the sun or the sky, so a head of
         // dark hair is dark strands with lit ones on top, not one even sheet (that read as a grey felt cap).
-        strandShade = own * own * (0.85 + 0.15 * sin(vUV.y * 9.0 + own * 31.0)); // 0 deep in, 1 on top (made a shade below)
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(vUV.y * 23.0 + own * 40.0)));
+        strandShade = own * (0.72 + 0.28 * sin(vUV.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
+        // Only a little, and slowly along it: neighbours tilting their own ways, waved every few mm, broke the glint into
+        // single bright pixels (a white sparkle over the crown that DLSS shimmers); now it runs along the locks.
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(vUV.y * 5.0 + own * 40.0)));
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -3290,7 +3295,7 @@ void main()
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     // Light hair passes light on down between its strands, dark hair swallows it: blonde stays bright all through.
-    if (strandRibbon) strandShade = mix(mix(0.25, 0.7, clamp(max(albedo.r, max(albedo.g, albedo.b)) * 2.5, 0.0, 1.0)), 1.0, strandShade);
+    if (strandRibbon) strandShade = mix(mix(0.40, 0.7, clamp(max(albedo.r, max(albedo.g, albedo.b)) * 2.5, 0.0, 1.0)), 1.0, strandShade);
     if (indoors) {
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
         float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
@@ -3391,7 +3396,8 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.30, 0.24, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade; // a thin glint on the strands on top
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade
+                * (1.4 - 0.85 * smoothstep(0.55, 1.0, vUV.y)); // (the ends, thinning and turned every way, glint less) // a thin glint on the strands on top
             diffuse = scatter * strandShade;
         }
         if (fur) {
