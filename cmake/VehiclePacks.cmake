@@ -1,4 +1,4 @@
-# Fetches the handed-over vehicles (assets/vehicles.txt) into bin/assets/vehicles/<slug>/.
+# Fetches the handed-over vehicles (assets/vehicles.txt, assets/vehicle-lists/*.txt) into bin/assets/vehicles/<slug>/.
 #
 # vvslov's vehicles (the new line of cars, the supercars, the heavy trucks, and every
 # vehicle after them) live in the private repository Redline-Vehicles, one zip per vehicle
@@ -18,7 +18,7 @@
 # REDLINE_PACKS_TOKEN) on Redline's own branches: there a missing pack stops the configure
 # step, so the checks never run quietly on the old cars.
 #
-# assets/vehicles.txt has one pack a line: <file> <sha256> <bytes>, the file named
+# assets/vehicles.txt and assets/vehicle-lists/<set>.txt have one pack a line: <file> <sha256> <bytes>, the file named
 # vehicle-<slug>-<first 8 of its sha256>.zip, so a rebuilt vehicle is a new file and older
 # versions of the game still find theirs. tools/vehicles/make_packs.py writes the zips and
 # their lines; docs/wiki/Vehicles.md says how a vehicle goes in.
@@ -57,12 +57,25 @@ function(redline_vehicle_packs)
         message(STATUS "Redline: vehicle packs copied from ${REDLINE_VEHICLE_PACKS_DIR}")
         return()
     endif()
-    set(_list "${CMAKE_SOURCE_DIR}/assets/vehicles.txt")
-    if(NOT REDLINE_DOWNLOAD_VEHICLES OR NOT EXISTS "${_list}")
+    # Every list: assets/vehicles.txt (the sets from before 12-25) and one small file a set after it in
+    # assets/vehicle-lists/, so pull requests that bring in different sets never edit the same lines.
+    set(_lists "")
+    if(EXISTS "${CMAKE_SOURCE_DIR}/assets/vehicles.txt")
+        list(APPEND _lists "${CMAKE_SOURCE_DIR}/assets/vehicles.txt")
+    endif()
+    file(GLOB _set_lists "${CMAKE_SOURCE_DIR}/assets/vehicle-lists/*.txt")
+    list(SORT _set_lists)
+    list(APPEND _lists ${_set_lists})
+    if(NOT REDLINE_DOWNLOAD_VEHICLES OR NOT _lists)
         return()
     endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_lists})
     set(_stamps "${REDLINE_ASSET_DIR}/packs")
-    file(STRINGS "${_list}" _lines REGEX "^[^#]")
+    set(_lines "")
+    foreach(_list IN LISTS _lists)
+        file(STRINGS "${_list}" _these REGEX "^[^#]")
+        list(APPEND _lines ${_these})
+    endforeach()
     set(_missing "")
     foreach(_line IN LISTS _lines)
         string(REPLACE " " ";" _f "${_line}")

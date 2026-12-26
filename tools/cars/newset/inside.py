@@ -2,14 +2,16 @@
 
 The game draws only the front of a triangle. A roof, pillar or windscreen frame built facing only outward
 vanishes from inside: from the driver's seat you look straight through it at the sky. Here sight lines go out
-from each front seat's eyes in every direction (thousands, evenly spread), and the first thing each one meets
-is looked at:
+from every seat's eyes in every direction (thousands, evenly spread), and from eyes all round the car outside
+(the showroom's view, which looks into the cabin through the glass), and the first thing each one meets is
+looked at:
   - glass: a window (fine);
   - the front of a triangle: you see that panel (fine);
   - the back of a triangle: that panel is see-through from here (the fault).
 The share of sight lines that end on a back is the car's score, counted over all of them and over those that
 look up (the roof, the pillars and the windscreen frame, where it shows most). A car fails over MAX_BACK
-or MAX_UP; tools/cars/newset/facing.py (convert.py's faced()) is the cure.
+or MAX_UP from a seat, or MAX_OUT from outside; tools/cars/newset/facing.py (convert.py's faced()) is the cure.
+(Until 12-25 only the two front seats were looked from: the Hartwin Baron 3S's rear cabin was never seen.)
 
     python inside.py SLUG [SLUG ...]      (packs from REDLINE_VEHICLE_PACKS, as check.py finds them)
 
@@ -28,6 +30,8 @@ RAYS = 6000         # sight lines from each seat
 UP = 0.25           # a sight line "looks up" when it climbs at least this steeply (about 15 degrees)
 MAX_BACK = 0.02     # see-through share allowed overall (cars through facing.py: 0.7-1.3%; the Falke One: 3.1%)
 MAX_UP = 0.01       # and looking up (through facing.py: 0.2-0.3%; the Falke One: 1.6%)
+MAX_OUT = 0.02      # see-through share from outside, of the sight lines that meet the car
+OUT_EYES = 48       # eyes round the car outside (16 ways round, three heights)
 
 
 def sphere(n):
@@ -40,18 +44,18 @@ def sphere(n):
 
 
 def seats_of(folder, slug):
-    """The front seats' hip points (car frame) from the .parts file: the driver's first."""
+    """Every seat's hip point (car frame) from the .parts file, the driver's first."""
     out = []
     for line in open(os.path.join(folder, slug + ".parts")):
         w = line.split()
         if len(w) == 5 and w[0] == "seat":
             out.append((w[1], np.array([float(w[2]), float(w[3]), float(w[4])])))
-    front = [s for s in out if "rear" not in s[0] and "back" not in s[0]][:2]
-    return front or out[:1]
+    return out
 
 
 def look(slug, folder=None, rays=RAYS):
-    """{seat name: (back share overall, back share looking up, glass share, open share)}; None without seats."""
+    """{eyes: (back share overall, back share looking up, glass share, open share)}: one entry per seat, and
+    "outside" for the eyes round the car (its up share is 0)."""
     import check  # (the pack reader)
     import bpy  # noqa: F401 (it brings mathutils)
     from mathutils import Vector
@@ -69,9 +73,40 @@ def look(slug, folder=None, rays=RAYS):
         at += len(m["P"])
     P, T, glass = np.concatenate(P).astype(float), np.concatenate(T), np.concatenate(glass)
     tree = BVHTree.FromPolygons([Vector(p) for p in P], T.tolist(), all_triangles=True, epsilon=0.0)
-    D = sphere(rays)
+    q = P[T]
+    n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+    mid = q.mean(1)
     top = P[:, 1].max()
+
+    def score(eye, D, through):
+        """(back, seen) for sight lines D from eye: what the game draws from there is only triangles whose front
+        faces it (the backs are culled); a doubled sheet (facing.py) has both, so its seen side is always there.
+        through: sight lines go on through glass (from outside, into the cabin); else they end on it."""
+        shown = np.einsum("ij,ij->i", mid - eye, n) < 0.0
+        front = BVHTree.FromPolygons([Vector(p) for p in P], T[shown | glass].tolist(), all_triangles=True, epsilon=0.0)
+        back = np.zeros(len(D), bool)
+        seen = np.zeros(len(D), int)  # 0 nothing (open), 1 a panel, 2 glass
+        for k, d in enumerate(D):
+            start, left = Vector(eye), 20.0
+            loc, _, face, dist = tree.ray_cast(start, Vector(d), left)
+            while loc is not None and glass[face]:
+                seen[k] = 2
+                if not through:
+                    break
+                start, left = loc + Vector(d) * 0.0005, left - dist - 0.0005
+                loc, _, face, dist = tree.ray_cast(start, Vector(d), left)
+            if loc is None or glass[face]:
+                continue
+            got = front.ray_cast(start, Vector(d), left)
+            if got[0] is None or got[3] > dist + 0.002:
+                back[k] = True  # the nearest panel this way isn't drawn: you see past it
+            else:
+                seen[k] = max(seen[k], 1)
+        return back, seen
+
     out = {}
+    D = sphere(rays)
+    up = D[:, 1] > UP
     for name, hip in seats_of(folder, slug):
         eye = hip + np.array([0.0, EYE, 0.0])
         # A low roof: keep the eyes a hand's breadth under whatever is straight above.
@@ -79,28 +114,25 @@ def look(slug, folder=None, rays=RAYS):
         hit = tree.ray_cast(Vector(hip + [0.0, 0.35, 0.0]), Vector((0.0, 1.0, 0.0)), top)
         if hit[0] is not None:
             eye[1] = min(eye[1], hit[0].y - 0.08)
-        # What the game draws from here: only triangles whose front faces these eyes (the backs are culled).
-        # A doubled sheet (facing.py) has both, so its seen side is always there.
-        q = P[T]
-        n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
-        shown = np.einsum("ij,ij->i", q.mean(1) - eye, n) < 0.0
-        front = BVHTree.FromPolygons([Vector(p) for p in P], T[shown | glass].tolist(), all_triangles=True, epsilon=0.0)
-        back = np.zeros(rays, bool)
-        seen = np.zeros(rays, int)  # 0 nothing (open), 1 a panel, 2 glass
-        for k, d in enumerate(D):
-            loc, _, face, dist = tree.ray_cast(Vector(eye), Vector(d), 20.0)
-            if loc is None:
-                continue
-            if glass[face]:
-                seen[k] = 2
-                continue
-            got = front.ray_cast(Vector(eye), Vector(d), 20.0)
-            if got[0] is None or got[3] > dist + 0.002:
-                back[k] = True  # the nearest panel this way isn't drawn: you see past it
-            else:
-                seen[k] = 1
-        up = D[:, 1] > UP
+        back, seen = score(eye, D, False)
         out[name] = (back.mean(), back[up].mean(), (seen == 2).mean(), ((seen == 0) & ~back).mean())
+    # Outside: eyes 2 m off the car all round at a crouch, a standing adult and a raised view, each looking at
+    # points spread through the car's box; the share counts only sight lines that meet the car.
+    lo, hi = P.min(0), P.max(0)
+    c = (lo + hi) / 2
+    reach = np.linalg.norm(hi - lo) / 2 + 2.0
+    rng = np.random.default_rng(1)
+    backs, met = 0, 0
+    for e in range(OUT_EYES):
+        a = 2 * np.pi * (e % 16) / 16
+        eye = np.array([c[0] + reach * np.cos(a), (1.0, 1.7, 2.6)[e // 16], c[2] + reach * np.sin(a)])
+        aim = lo + rng.random((rays // OUT_EYES * 4, 3)) * (hi - lo)
+        D = aim - eye
+        D /= np.linalg.norm(D, axis=1, keepdims=True)
+        back, seen = score(eye, D, True)
+        backs += back.sum()
+        met += (back | (seen > 0)).sum()
+    out["outside"] = (backs / max(met, 1), 0.0, 0.0, 0.0)
     return out
 
 
@@ -112,9 +144,10 @@ def main(argv):
             print("%-28s (no near pack: not a handed-over car's)" % slug)
             continue
         res = look(slug)
-        ok = all(r[0] <= MAX_BACK and r[1] <= MAX_UP for r in res.values())
+        ok = all(r[0] <= MAX_OUT if s == "outside" else r[0] <= MAX_BACK and r[1] <= MAX_UP for s, r in res.items())
         bad += not ok
         print("%-28s %s  " % (slug, "ok  " if ok else "BAD ") + "; ".join(
+            "outside: %.1f%% see-through" % (100 * a) if s == "outside" else
             "%s: %.1f%% see-through (%.1f%% looking up), %.0f%% glass, %.0f%% open" % (s, 100 * a, 100 * u, 100 * g, 100 * o)
             for s, (a, u, g, o) in res.items()))
         sys.stdout.flush()

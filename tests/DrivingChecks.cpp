@@ -351,6 +351,11 @@ int main()
             } else if (minicar) {
                 check(zeroTo100 < 0.0f || (zeroTo100 > 8.0f && zeroTo100 < 45.0f), name + ": 0-100 km/h in a minicar's time (if it gets there)", zeroTo100);
                 check(top > 85.0f && top < 180.0f, name + ": believable top speed for a minicar", top);
+            } else if (vintage && d.cylinders > 0 && d.cylinders <= 2) {
+                // A two-cylinder city car of the 1950s-60s (the Pulce follows the Fiat 500 D: 18 hp, 95 km/h flat out)
+                // never reaches 100: held to its own class, 0-80 within 50 s and a top of 75-130.
+                check(zeroTo80 > 8.0f && zeroTo80 < 50.0f, name + ": 0-80 km/h in a believable time (a two-cylinder city car)", zeroTo80);
+                check(top > 75.0f && top < 130.0f, name + ": believable top speed (a two-cylinder city car)", top);
             } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
                 check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);
