@@ -720,6 +720,12 @@ struct Options {
     int walkStop = -1;
     long ragdollAt = -1;
     long blastAt = -1;
+    // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +25 frames (hand over / take back), out of the seat
+    // at +50 and Y again at +70 (close together: the CI's software renderer takes ~20 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    long takeoverAt = -1;
+    bool takeoverPilot = false;
+    std::string takeoverModel = "kestren-solstice";
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
@@ -1203,6 +1209,11 @@ Options parseOptions(int argc, char** argv)
             o.walkStop = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--takeover-at") && i + 2 < argc) {
+            o.takeoverAt = std::strtol(argv[++i], nullptr, 10);
+            o.takeoverPilot = !std::strcmp(argv[++i], "pilot");
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
@@ -4639,7 +4650,8 @@ int run(int argc, char** argv, bool timeTravel)
                         const int model = models[size_t(devAircraftPick) % models.size()];
                         const glm::vec3 me = sim.player().feet();
                         sandbox::aircraft::Aircraft* a =
-                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(),
+                                                         std::min(130.0f, sandbox::aircraft::aircraftCatalogue()[size_t(model)].flight->cruiseSpeed));
                         if (a) {
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
@@ -4655,25 +4667,27 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
                                       }
                                   });
-                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge; a small one: sat in it). F takes a seat.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
                                           const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
                                           const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
-                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          if (sim.aircraft().walkable(*a))
+                                              sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          else // (too low to stand in: sat in the cabin)
+                                              sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, sat in the cabin while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -5987,7 +6001,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -8190,6 +8204,37 @@ int run(int argc, char** argv, bool timeTravel)
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
                       window.wasKeyPressed(redline::Key::Y);
+        if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
+            const long t = frame - opt.takeoverAt;
+            if (t == 0) {
+                const auto& cat = sandbox::aircraft::aircraftCatalogue();
+                for (size_t i = 0; i < cat.size(); ++i)
+                    if (cat[i].slug == opt.takeoverModel && sandbox::aircraft::aircraftAvailable(int(i))) {
+                        sandbox::aircraft::Aircraft* a = sim.aircraft().spawnFlying(
+                            int(i), sim.player().feet() + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                        if (!a)
+                            break;
+                        a->state.throttleLever = 0.6f;
+                        a->state.n1.fill(0.6f);
+                        streamer.preload(a->position, 600.0f);
+                        if (opt.takeoverPilot) {
+                            sim.askPilot(*a);
+                            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                        } else {
+                            sim.putPlayerInCockpit(*a);
+                        }
+                        flying = false;
+                        redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
+                        break;
+                    }
+            } else if (t == 25 || t == 70) {
+                in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
+            } else if (t == 50 && sim.seatAircraft()) {
+                in.enterExit = true; // F: up out of the seat
+                redline::log::info("Take-over: out of the seat");
+            }
+        }
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())
@@ -9188,7 +9233,7 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                    ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
+                    ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;

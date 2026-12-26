@@ -196,6 +196,7 @@ float iceStepFor(float distance)
 void LakeIceView::draw(const LakeIce& ice, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
 {
     ++m_frame;
+    m_retired.clear();
     const glm::vec2 eye(viewPos.x, viewPos.z);
     const int cx = int(std::floor(eye.x / kChunk)), cz = int(std::floor(eye.y / kChunk));
     const int reach = int(std::ceil(kRange / kChunk));
@@ -256,6 +257,8 @@ void LakeIceView::draw(const LakeIce& ice, const glm::vec3& viewPos, std::vector
             m.data.bounds.min -= c.origin;
             m.data.bounds.max -= c.origin;
         }
+        if (c.mesh)
+            m_retired.push_back(std::move(c.mesh));
         c.mesh = m.empty() ? nullptr : std::make_unique<redline::Mesh>(m.data, redline::MeshUsage::Static);
         if (fresh && c.mesh)
             out.push_back({c.mesh.get(), glm::mat3(1.0f), c.origin});

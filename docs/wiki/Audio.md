@@ -45,7 +45,10 @@ hardware drum machines count as real.
   about) real cabin recordings play by phase: a 767 taxiing, at take-off thrust and climbing, a 747-400
   in cruise, the reversers on the rollout, and an A321's touchdown when the wheels come down after a
   flight; the engines' deep rumble comes through the floor (more of it behind the wing) and the outside
-  is heard muffled through the hull. `RedlineAircraftChecks` renders the mix and checks the levels.
+  is heard muffled through the hull. `RedlineAircraftChecks` renders the mix and checks the levels. Helicopters (the Lacewing) play a real recorded helicopter's rotor and turbines from the hub, by
+  the rotor's speed and the collective, quieter from inside. The Cumulus blimp plays a light aircraft's
+  real flat-six idling and run up outside (by its engines' power, from the gondola's propellers) and that
+  aircraft's cabin in flight inside the gondola; the Whinchat light single and the Goldcrest aerobatic two-seater play the same engine and cabin.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone

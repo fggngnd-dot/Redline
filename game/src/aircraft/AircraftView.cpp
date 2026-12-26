@@ -59,11 +59,19 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
     auto clampDeg = [&](float deg) { return std::clamp(deg, std::min(p.lo, p.hi), std::max(p.lo, p.hi)) * kDeg; };
     if (p.kind == AirPiece::Kind::Spin) {
         if (starts("engine_fan_")) {
-            const int e = n.back() - '1';
+            const int e = n.back() == 'L' ? 0 : n.back() == 'R' ? 1 : n.back() - '1'; // (a twin's are L and R)
             return e >= 0 && e < 4 ? s.fanAngle[size_t(e)] : 0.0f;
         }
         if (n == "mirror_ball")
             return a.mirrorBall;
+        if (n == "main_rotor_hub")
+            return s.rotorAngle;
+        if (n == "tail_rotor")
+            return s.tailRotorAngle;
+        if (starts("propeller_"))
+            return s.fanAngle[left ? 0 : 1];
+        if (n == "propeller")
+            return s.fanAngle[0];
         // Wheels: the leg they hang on.
         for (size_t k = 0; k < d.legs.size(); ++k) {
             const auto& leg = d.legs[k];
@@ -73,23 +81,81 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         }
         return 0.0f;
     }
+    if (p.kind == AirPiece::Kind::Path || p.kind == AirPiece::Kind::Slide) {
+        if (starts("cabin_door_") || n == "gondola_door")
+            return a.door;
+        if (n == "wheel_fork")
+            return 0.0f;
+        return 0.0f;
+    }
     if (p.kind != AirPiece::Kind::Turn)
         return 0.0f;
+    // Rotorcraft: the blades droop at rest and cone up with the thrust; the collective and cyclic sticks.
+    if (starts("main_blade_")) {
+        const float w = d.flight ? d.flight->mass * 9.81f : 1.0f;
+        return clampDeg(s.rotorSpeed < 0.4f ? p.lo * (1.0f - s.rotorSpeed / 0.4f) : 1.5f + 3.0f * s.thrust / w);
+    }
+    if (starts("collective_"))
+        return clampDeg(p.lo + (p.hi - p.lo) * s.collective);
+    if (starts("cyclic_"))
+        return clampDeg(-a.input.pitch * 8.0f);
+    if (starts("door_front_") || n == "boarding_ladder")
+        return a.door * lim;
     if (starts("aileron"))
         return -(left ? s.aileronL : s.aileronR) / 0.35f * 20.0f * kDeg; // (- = trailing edge down)
     if (starts("spoilers_"))
         return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
     if (starts("slats"))
         return s.slats * lim;
-    if (starts("flap_"))
-        return std::clamp(s.flapDegrees / 30.0f, 0.0f, 1.0f) * lim;
+    if (starts("flap_")) {
+        const float full = d.flight && !d.flight->detents.empty() ? float(d.flight->detents.back().degrees) : 30.0f;
+        return std::clamp(s.flapDegrees / std::max(1.0f, full), 0.0f, 1.0f) * lim;
+    }
+    if (starts("spoiler_")) // (one panel a wing)
+        return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
+    // (A pack that mirrors a pair's hinge axes, as the Cumulus's left/right elevators and upper/lower rudders, gets
+    // the angle mirrored too, so the pair moves together.)
+    if (starts("elevator_wheel")) // the blimp's elevator hand wheel: turned a good way for full elevator
+        return clampDeg(-s.elevator / 0.52f * 240.0f);
     if (starts("elevator"))
-        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg); // (+ = trailing edge up)
+        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg) * (p.axis.x < 0.0f ? -1.0f : 1.0f); // (+ = trailing edge up)
     if (n == "tailplane")
         return 0.0f;
+    if (n == "rudder_pedals")
+        return clampDeg(-s.rudder / 0.31f * 14.0f);
+    if (n == "door_L" || n == "door_R") // a light aircraft's cabin doors
+        return a.door * lim;
+    // The aerobatic two-seater's canopy, tail wheel, sticks, pedals, levers and G meter.
+    if (n == "canopy")
+        return a.door * lim;
+    if (n == "tail_wheel_fork") // (turned against the nose's way: the tail swings out)
+        return clampDeg(s.nosewheel / kDeg);
+    if (starts("stick_"))
+        return clampDeg(a.input.pitch * (a.input.pitch > 0.0f ? p.lo : p.hi));
+    if (starts("pedal_front_") || starts("pedal_rear_"))
+        return clampDeg((left ? 1.0f : -1.0f) * s.rudder / 0.52f * 14.0f);
+    if (n == "throttle")
+        return clampDeg(p.lo + (p.hi - p.lo) * s.throttleLever);
+    if (n == "propeller_lever" || n == "mixture_lever") // fine pitch, full rich
+        return clampDeg(p.hi);
+    if (n == "g_meter_needle") {
+        const float w = d.flight ? d.flight->mass * 9.81f : 1.0f;
+        return clampDeg((s.lift / w - 1.0f) * 25.0f);
+    }
+    if (n == "nose_gear" && d.flight && d.flight->fixedGear) // a fixed nose leg: it steers
+        return clampDeg(-s.nosewheel / kDeg);
+    if (starts("rudder_pedal_"))
+        return clampDeg((left ? 1.0f : -1.0f) * s.rudder / 0.52f * 14.0f);
     if (starts("rudder"))
-        return clampDeg(-s.rudder / 0.35f * 30.0f);
-    if (n == "nose_gear_steering")
+        return clampDeg(-s.rudder / 0.35f * 30.0f) * (p.axis.y < 0.0f ? -1.0f : 1.0f);
+    if (n == "gondola_door")
+        return a.door * lim;
+    if (starts("throttle_")) { // the blimp's two throttles and propeller levers
+        return clampDeg(p.lo + (p.hi - p.lo) * s.throttleLever);
+    }
+    if (starts("propeller_lever_"))
+        return clampDeg(s.reverse > 0.5f ? p.lo : p.hi);
+    if (n == "nose_gear_steering" || n == "nose_fork")
         return clampDeg(-s.nosewheel / kDeg);
     if (ends("_gear_L") || ends("_gear_R") || n == "nose_gear")
         return (1.0f - s.gear) * lim;
@@ -112,9 +178,13 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return s.gearLeverDown ? p.hi * kDeg : 0.0f;
     if (n == "door_L1_arm")
         return a.door * p.lo * kDeg;
-    if (n == "door_L1")
-        return a.door * p.hi * kDeg;
-    return 0.0f; // cargo door, cowls, wipers: shut and parked
+    if (n == "door_L1" || n == d.door) // (out and round against the skin: the far end of its swing, whichever way it's signed)
+        return a.door * lim;
+    if (n == "main_cargo_door") // the freighter's big side door: up over the deck with the crew door, parked
+        return a.door * lim;
+    if (n == "door_upper" || n == "door_lower") // the business jet's two-part door: up, and down onto its steps
+        return a.door * lim;
+    return 0.0f; // belly hold doors, cowls, wipers: shut and parked
 }
 
 // The airstairs (stair frame: +X away from the door, +Y up, origin on the sill): a platform with a hand rail,
@@ -186,6 +256,14 @@ struct AircraftView::Slot {
     std::string slug;
     std::future<Pack> light, near;
     bool lightReady = false, nearReady = false;
+    // Asked for and not on the card yet (read, or going up a few a frame): not asked for again meanwhile. (Asked
+    // again while the first copy went up, the second replaced its meshes while the draws still held them: the
+    // 12-26 crash on taking over the Solstice.)
+    bool lightAsked = false, nearAsked = false;
+    // Meshes put out of use (replaced, or the full model forgotten): freed at the next update, after the frame that
+    // may still draw them is on the screen.
+    std::vector<std::unique_ptr<redline::Mesh>> retired;
+    int retireWait = 0;
     // Read and waiting to go onto the card, a few a frame (`pendingNear`: those are the full model's).
     Pack pending;
     size_t pendingAt = 0;
@@ -211,8 +289,12 @@ struct AircraftView::Slot {
         const auto start = std::chrono::steady_clock::now();
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
-            if (!e.second.indices.empty() && e.first != "collide@0")
-                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+            if (!e.second.indices.empty() && e.first != "collide@0") {
+                std::unique_ptr<redline::Mesh>& at = meshes[e.first];
+                if (at)
+                    retired.push_back(std::move(at));
+                at = std::make_unique<redline::Mesh>(e.second);
+            }
             e.second = {};
             if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
                 break;
@@ -266,12 +348,16 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
         s->slug = cat[size_t(model)].slug;
     }
     s->lastUsed = m_clock;
-    if (!s->lightReady && !s->light.valid())
+    if (!s->lightReady && !s->lightAsked) {
+        s->lightAsked = true;
         s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
+    }
     if (wantNear) {
         s->nearUsed = m_clock;
-        if (!s->nearReady && !s->near.valid())
+        if (!s->nearReady && !s->nearAsked) {
+            s->nearAsked = true;
             s->near = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, true); });
+        }
     }
     return s.get();
 }
@@ -284,6 +370,9 @@ void AircraftView::update(float seconds, double budget)
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         Slot& s = *it->second;
         using namespace std::chrono_literals;
+        // (Once the draws have moved on to the new meshes and a frame drawing the old ones has been rendered.)
+        if (!s.retired.empty() && s.pending.empty() && s.retireWait-- <= 0)
+            s.retired.clear();
         bool changed = false;
         // One pack at a time onto the card: the light one first (the aircraft shows), then the full one.
         if (s.pending.empty()) {
@@ -299,18 +388,27 @@ void AircraftView::update(float seconds, double budget)
             const bool near = s.pendingNear;
             if (s.upload(budget)) {
                 (near ? s.nearReady : s.lightReady) = true;
+                (near ? s.nearAsked : s.lightAsked) = false;
                 changed = true;
             }
         }
         if (s.nearReady && m_clock - s.nearUsed > kForget) {
-            for (auto m = s.meshes.begin(); m != s.meshes.end();)
-                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            for (auto m = s.meshes.begin(); m != s.meshes.end();) {
+                if (m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0) {
+                    s.retired.push_back(std::move(m->second));
+                    m = s.meshes.erase(m);
+                } else {
+                    ++m;
+                }
+            }
             s.nearReady = false;
             changed = true;
         }
-        if (changed)
+        if (changed) {
             if (const AirPackInfo* info = airPackInfo(s.slug))
                 s.index(*info);
+            s.retireWait = 1;
+        }
         if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
             it = m_slots.erase(it);
         else
@@ -374,6 +472,12 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         const AirPiece& p = info->pieces[i];
         const float v = pieceValue(p, a, d);
         Xf local = p.kind == AirPiece::Kind::Slide ? Xf{{1, 0, 0, 0}, p.slide * v} : about(p.pivot, p.axis, v);
+        if (p.kind == AirPiece::Kind::Path && p.path.size() >= 2) {
+            // Along its points (a door out and then back along the side), v of the way.
+            const float at = std::clamp(v, 0.0f, 1.0f) * float(p.path.size() - 1);
+            const size_t k = std::min(size_t(at), p.path.size() - 2);
+            local = Xf{{1, 0, 0, 0}, glm::mix(p.path[k], p.path[k + 1], at - float(k))};
+        }
         xf[i] = p.parentIndex >= 0 ? solve(size_t(p.parentIndex)) * local : local;
         return xf[i];
     };

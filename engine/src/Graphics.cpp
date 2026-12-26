@@ -60,7 +60,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             return false;
         if (meshAlive(m))
             return true;
-        noteMeshDrawnAfterFree();
+        noteMeshDrawnAfterFree(m);
         return false;
     };
     for (const Mesh* m : meshes)
@@ -73,7 +73,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     size_t at = firstInstance;
     for (const MeshInstance& i : instances)
-        if (i.mesh && i.mesh->gpu())
+        if (i.mesh && meshAlive(i.mesh) && i.mesh->gpu())
             m_draws[at++].previousBones = i.mesh->skinned() ? i.previousBones : -1;
     matchMotion(firstInstance);
     at = firstInstance;

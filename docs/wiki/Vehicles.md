@@ -312,7 +312,15 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
   wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
-  runways; scheduled passenger flights will use the same pilot.
+  runways.
+- **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
+  aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
+  boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.
+  `Simulation::startFlight` hands it to the crew's pilot on a `FlightPlan` with `pushback` points (a tug at the
+  nose wheel pushes it back tail first at a walking pace, `FlightInput::tug`), `taxiOut` points to the
+  runway, the route, the landing, and `taxiIn` onto the arrival gate's mark (`arrivalStand`,
+  `arrivalNoseWheel`, `arrivalFacing`: a 60 m straight lead-in). Once it stops there, `Aircraft::arrivedAt`
+  names the gate and `Simulation::takeAircraftArrivals()` reports it once; anyone aboard hears the pilot.
 - **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
   touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
@@ -320,15 +328,114 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
   (on the ground: arms the ground spoilers), **R** held: reverse thrust. **F** stands up again (the pilot
   only once it's stopped, or in the air to walk back).
+- **Kestren Aerospace Zephyrine**: an eight-seat business jet (the class of a Learjet 45), two turbofans on
+  the tail and a T-tail. Its numbers are the Learjet's: 28.95 m^2 of wing, flaps 8, 20 and 40 (placards 250,
+  200 and 150 kt), two 15.6 kN engines, and the stability derivatives Roskam gives for the Learjet 24 (roll
+  power eased to a 45's ~70 deg/s). Three legs, a hull of its own pieces (`AircraftDesign::hull`) and a
+  two-part door at the front left whose lower half folds down onto the ground as its steps (no stair truck:
+  `airstairs = false`). The cabin is 1.5 m high inside, too low to stand up in, so it's sat in rather than
+  walked through: **F** at its door climbs aboard into the pilot's seat; in the air **F** goes back to a
+  cabin seat while the crew's pilot flies, and **F** in the cabin comes forward to the controls again;
+  stopped on the ground **F** climbs out by the door. Every other key, the pilot and the tour work as above.
+- **Orlo Rotorcraft Lacewing**: a twin-turbine light helicopter (the class of an AW109) with a five-blade
+  11 m rotor, a tail rotor, retracting wheels and an eight-seat cabin. It flies by its own rotor model
+  (`aircraft/Rotorcraft.cpp`): the rotor comes up to speed over ~20 s once someone is at the controls; thrust
+  follows the collective, the air's density, climb inflow, translational lift past ~10 m/s and ground effect
+  near the ground; the cyclic tilts the disc (with blowback as it gathers speed) and the hub's stiffness and
+  the thrust's lever arm pitch and roll the fuselage; the pedals work the tail rotor, the fin weathervanes it
+  in forward flight. **Shift** / **Ctrl** raise and lower the collective (held), **W** / **S** / **A** / **D**
+  the cyclic, **Q** / **E** the pedals, **G** the wheels; boarding is as the Zephyrine's (**F** at its front
+  left door). The crew's pilot flies it too: it hovers up off the spot, flies the heli tour over the towns
+  at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
+  then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
+  recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
+  tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
+  flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
+  172, a propeller's pull (2.4 kN standing) that falls away with speed as the engine's power and the
+  propeller's efficiency allow (`FlightSpec::propPower`), ~124 kt flat out and a ~50 kt clean stall. **G**
+  does nothing (its wheels never fold, `fixedGear`). Boarded by **F** at its left door like the Zephyrine,
+  the crew's pilot flies it on a pattern scaled to its speed (it joins final a few km out, not 20). Sound: a
+  real recorded light aircraft's flat-six outside and its cabin in flight inside.
+- **Vvslov Aircraft Goldcrest**: a two-seat aerobatic monoplane (the class of an Extra 300L), a 300 hp flat-six
+  on a three-blade propeller, a symmetrical-section wing of 10.7 m^2, no flaps, and a taildragger: it sits 8.4
+  deg nose up on two main wheels and a steerable tail wheel (`FlightSpec::tailwheel`), and **A**/**D** turn it
+  on the tail wheel. Its stick moves the surfaces at once (`surfaceRate`), so it rolls ~350 deg/s, pulls
+  round a loop at 4-6 g, tops out near 185 kt and stalls at ~57 kt. Nobody publishes its derivatives, so they
+  are estimates from its size (named in `goldcrestFlight()`). Teo climbs in over the left wing root under the
+  side-hinged canopy; the pilot in command sits in the back seat. The crew's pilot lifts its tail on the
+  take-off roll, wheel-lands it and holds the stick back once it's slow. Sound: the light aircraft recordings.
+- **Kestren Aerospace Leeward**: a 154-seat single-aisle airliner (the class of a 737-800) in Coastline
+  colours, built for Kaskaw International's Terminal 1 gates: 34.3 m of wing (35.8 m over the winglets), 38.8 m
+  long, two 121 kN turbofans, flaps 1-40 on the 737's detents and placards, spoilers and reversers. Its
+  numbers are estimates from that class (named in `leewardFlight()`): it lifts off at ~165 kt with flaps 5
+  and approaches at ~147 kt. It parks level on its oleos with the L1 door's sill 2.56 m over the apron (0.99
+  m behind the nose wheel, 1.80 m left of the centreline, where Terminal 1's jet bridges dock). Walk it from
+  the flight deck down the aisle to the rear galley: inside any aircraft cabin Teo turns his shoulders in
+  (his walking capsule narrows to 0.22 m), as people do between seat backs ~0.6 m apart. Sit in any seat
+  with **F**; the captain's seat flies it, and **Y** has the crew's pilot take it round Kaskaw. Sound: the
+  airliner recordings.
+- **Kestren Aerospace Flurry**: a 76-seat regional jet (the class of an Embraer 175) in Birchway colours, four
+  abreast with a 2+1 first cabin: 26 m of wing (29 m over the winglets), 31.7 m long, two 63 kN turbofans
+  under the wings, a low tailplane, flaps on the regional jets' six notches (7 to 37 deg). Its numbers are
+  estimates from that class (`flurryFlight()`): it lifts off at ~150 kt with flaps 20 and approaches at ~135
+  kt. Door L1's sill is ~2.3 m over the apron, 0.85 m behind the nose wheel. Walkable from the flight deck to
+  the rear galley like the Leeward; any seat with **F**, the captain's flies it, **Y** for the tour.
+- **Kestren Aerospace Brambling**: a 48-seat twin turboprop (the class of an ATR 42) in Harbor Hop colours,
+  high wing and T-tail, four abreast: 24.6 m of wing, two 1.8 MW turboprops with six-blade propellers, flaps
+  0/15/25/35. Its numbers are estimates from that class (`bramblingFlight()`): it lifts off at ~115 kt with
+  flaps 15, approaches at ~110 kt, and stops on the runway with its propellers in reverse pitch. You board by
+  the rear left door (sill ~1.1 m over the apron; parked, a set of stairs stands at it) and can walk from there
+  through the cabin and the forward baggage room to the flight deck; any seat with **F**, the captain's flies
+  it, **Y** for the tour. Sound: for now the light-aircraft propeller recordings (a real turboprop recording
+  is still to find).
+- **Kestren Aerospace Cloudbreak**: a wide-body twin freighter (the class of a 767-300F) in Strata Cargo
+  colours: 47.6 m of wing (49 m over the winglets), 54.9 m long, two 273 kN turbofans, flaps 1/5/15/20/25/30,
+  four-wheel main bogies. Its numbers are estimates from that class (`cloudbreakFlight()`): it lifts off at
+  ~160 kt with flaps 15 at 140 t and approaches at ~150 kt. Parked, the 3.4 m cargo door ahead of the wing on the left
+  swings up with the crew door L1 (sill ~4.1 m over the apron, stairs at it). Walk from the
+  flight deck through the crew area and the crash wall's door onto the main deck, down the lane along the
+  left side past the pallets and containers; the crew area's seat with **F**, the captain's flies it, **Y**
+  for the tour. Sound: the airliner recordings.
+- **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
+  down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
+  heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
+  and less above it; the hull drags along and across itself, gives a little lift with its angle to the air and
+  carries the Munk moment that turns a long body broadside; the four fins steady it and their elevators and
+  rudders steer it; the gas lifts at the envelope's centre, well above the gondola, so it hangs level like a
+  pendulum. Two piston engines push it on reversible propellers to ~80 km/h (48 km/h cruise). Keys at the
+  controls: **W** / **S** the elevator wheel, **A** / **D** and **Q** / **E** the rudders, **Shift** / **Ctrl**
+  the throttles, **R** held with the throttles closed: reverse pitch (in the air too). Parked with nobody
+  flying it, it's moored by the nose to a mast and swings round it with the wind; anyone taking the controls
+  casts it off. **F** at its gondola door climbs aboard, as the Zephyrine. The crew's pilot gives blimp rides:
+  it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
+  shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
+  real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
   a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
   at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off; the crew's
   pilot takes off, flies a route in order, gives the controls to Teo and takes them back, and lands on the
-  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway.
+  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway. The Zephyrine: parks level
+  on its three legs with its door down, creeps and brakes, lifts off on flaps 8 inside 1.5 km at 105-145 kt,
+  rolls 30-100 deg in a second, stalls clean at 100-140 kt, the pilot lands it the same way, and in the game
+  Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out. The Lacewing:
+  parks level on three wheels with its rotor still and quiet, spins up in under 30 s, stays down with the
+  collective down and lifts off with it up, hovers on the spot, flies forward at 50+ m/s with its nose down,
+  rolls and turns on the pedals, and the crew's pilot flies its route and sets it down on the spot. The Cumulus:
+  moors level on its wheel with its nose in the mast's cup and swings into a breeze, is quiet moored, sinks
+  slowly when stopped (flown heavy), reaches ~80 km/h, climbs nose-up on the elevators, turns slowly on the
+  rudders, stops and backs up on reversed propellers, and the pilot's blimp ride casts off, flies its route,
+  lands by its spot gently and moors again; in the game Teo climbs aboard by its door. The Whinchat: parks
+  level on its wheels, creeps at idle, lifts off on flaps 10 at 47-66 kt inside 500 m and climbs at a light
+  single's rate, holds height hands off, rolls 20-80 deg in a second, stalls clean near 48 kt, and the pilot
+  lands it on the centreline in the touchdown zone. The Goldcrest: sits nose up on its tail wheel, turns on it, takes off
+  tail up inside 400 m, climbs at 1,600-3,700 ft/min, rolls 250-400 deg/s, loops without stalling, stalls near
+  57 kt, and the pilot flies it round and lands it.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
-  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
+  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
+  `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
   `--flight-throttle F`, `--flight-flaps N`, `--aircraft-pilot` (the crew's pilot flies the tour).
 

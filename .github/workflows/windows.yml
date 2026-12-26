@@ -175,6 +175,8 @@ jobs:
             @{ name = "street-crater"; part = 2; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
             @{ name = "facade-blast"; part = 1; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
             @{ name = "tower-fire"; part = 2; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
+            @{ name = "solstice-takeover-by-hand"; part = 1; nofree = $true; args = "--textures 512 --player-at 900 -480 0 --frames 95 --takeover-at 12 fly" } # 12-26 crash: the dev menu's "Fly it from here" over a street of parked cars, then Y (pilot), out of the seat, Y; no freed mesh may be drawn
+            @{ name = "solstice-takeover-pilot"; part = 3; nofree = $true; args = "--textures 512 --month 1 --player-at 900 -480 0 --frames 95 --takeover-at 12 pilot" } # the same with "Pilot flies you round Kaskaw", in January (the lake ice rebuilt its squares under the jump)
             @{ name = "skyscraper-collapse"; part = 3; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
           # This runner's part: each scene names its part, balanced by how long it took on
@@ -205,6 +207,11 @@ jobs:
             if (-not $p.WaitForExit(2400000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
             Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
             Write-Host "::endgroup::"
+            # (A scene that must never draw a freed mesh: the log says so the first time one is.)
+            if ($r.nofree -and (Select-String -Path "$shots\$($r.name).log" -Pattern "drawn after it had been destroyed" -Quiet -ErrorAction SilentlyContinue)) {
+              $failed += $r.name
+              Write-Host "::error::$($r.name): a mesh was drawn after it had been freed (see its log)"
+            }
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
