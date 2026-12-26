@@ -119,8 +119,9 @@ int TextureLibrary::add(const TextureLayerDesc& desc)
     return int(m_layers.size()) - 1;
 }
 
-AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::string& group)
+AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::string& group, int grid)
 {
+    grid = std::clamp(grid, 2, 4);
     for (const auto& [name, place] : m_atlased)
         if (name == desc.name)
             return place;
@@ -128,7 +129,7 @@ AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::s
     int layer = -1;
     for (int i = int(m_layers.size()) - 1; i >= 0; --i)
         if (!m_layers[size_t(i)].quarters.empty() && m_layers[size_t(i)].name.rfind(group + " atlas ", 0) == 0) {
-            if (m_layers[size_t(i)].quarters.size() < 4)
+            if (int(m_layers[size_t(i)].quarters.size()) < grid * grid && m_layers[size_t(i)].atlasGrid == grid)
                 layer = i;
             break;
         }
@@ -142,6 +143,7 @@ AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::s
         atlas.normalStrength = desc.normalStrength;
         atlas.roughness = desc.roughness;
         atlas.metalness = desc.metalness;
+        atlas.atlasGrid = grid;
         atlas.quarters.push_back(desc); // (marks it as an atlas; replaced below)
         layer = add(atlas);
         if (layer < 0)
@@ -154,9 +156,10 @@ AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::s
     atlas.quarters.back().quarters.clear();
     AtlasPlace place;
     place.layer = layer;
-    place.scale = 0.5f - 2.0f * kAtlasBorder;
-    place.offsetX = float(q % 2) * 0.5f + kAtlasBorder;
-    place.offsetY = float(q / 2) * 0.5f + kAtlasBorder;
+    const float cell = 1.0f / float(grid);
+    place.scale = cell - 2.0f * kAtlasBorder;
+    place.offsetX = float(q % grid) * cell + kAtlasBorder;
+    place.offsetY = float(q / grid) * cell + kAtlasBorder;
     m_atlased.emplace_back(desc.name, place);
     return place;
 }
@@ -396,7 +399,7 @@ cache::Key layerKey(const TextureLayerDesc& d, uint32_t size, uint32_t mips)
     pixels(d.armPixels);
     h.add(&d.flatColor, sizeof d.flatColor).add(&d.flatRoughness, sizeof d.flatRoughness);
     if (!d.quarters.empty()) {
-        h.add("atlas of four, border").add(&TextureLibrary::kAtlasBorder, sizeof(float)).addU64(d.quarters.size());
+        h.add("atlas, border").add(&TextureLibrary::kAtlasBorder, sizeof(float)).addU64(d.quarters.size()).addU64(uint64_t(d.atlasGrid));
         for (const TextureLayerDesc& q : d.quarters) {
             const cache::Key k = layerKey(q, size, mips);
             h.add(k.hex());
@@ -511,20 +514,24 @@ TextureSetData TextureLibrary::build(uint32_t size, const ElsewhereProbe& elsewh
             } else {
                 // An atlas: each set shrunk into its quarter, its edge pixels
                 // carried out over the border.
-                const int half = int(size / 2), border = std::max(1, int(float(size) * kAtlasBorder)), inner = half - 2 * border;
+                // (Cells start on whole pixels: the coordinates the game was given round the same way, to within a pixel.)
+                const int grid = std::max(d.atlasGrid, 2), border = std::max(1, int(float(size) * kAtlasBorder));
                 albedo = flatImage(size, 128, 128, 128);
                 normal = flatImage(size, 128, 128, 255);
                 arm = flatImage(size, 255, 128, 0);
-                for (size_t q = 0; q < d.quarters.size() && q < 4; ++q) {
+                for (size_t q = 0; q < d.quarters.size() && q < size_t(grid * grid); ++q) {
                     Image qa, qn, qr;
                     ok = loadSet(d.quarters[q], qa, qn, qr) && ok;
-                    const int ox = int(q % 2) * half, oy = int(q / 2) * half;
+                    const int cx = int(q) % grid, cy = int(q) / grid;
+                    const int ox = int(std::lround(float(size) * float(cx) / float(grid))), oy = int(std::lround(float(size) * float(cy) / float(grid)));
+                    const int ex = int(std::lround(float(size) * float(cx + 1) / float(grid))), ey = int(std::lround(float(size) * float(cy + 1) / float(grid)));
+                    const int inner = int(std::lround(float(size) * (1.0f / float(grid) - 2.0f * kAtlasBorder)));
                     auto paste = [&](const Image& src, bool srgb, Image& dst) {
                         const Image s = resample(src, uint32_t(inner), srgb);
-                        for (int y = 0; y < half; ++y)
-                            for (int x = 0; x < half; ++x) {
-                                const int sx = std::clamp(x - border, 0, inner - 1), sy = std::clamp(y - border, 0, inner - 1);
-                                std::memcpy(&dst.rgba[(size_t(oy + y) * size + size_t(ox + x)) * 4], &s.rgba[(size_t(sy) * size_t(inner) + size_t(sx)) * 4], 4);
+                        for (int y = oy; y < ey; ++y)
+                            for (int x = ox; x < ex; ++x) {
+                                const int sx = std::clamp(x - ox - border, 0, inner - 1), sy = std::clamp(y - oy - border, 0, inner - 1);
+                                std::memcpy(&dst.rgba[(size_t(y) * size + size_t(x)) * 4], &s.rgba[(size_t(sy) * size_t(inner) + size_t(sx)) * 4], 4);
                             }
                     };
                     paste(qa, true, albedo);

@@ -2449,6 +2449,7 @@ int run(int argc, char** argv, bool timeTravel)
     const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
     renderer.grime = opt.grimeStrength;
     sandbox::setSkinDetailEnabled(opt.skinDetail);
+    sandbox::setStreetTextureSize(opt.textureSize == 2048 ? sandbox::ui::textureSizeFor(settings.textureQuality) : opt.textureSize);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places

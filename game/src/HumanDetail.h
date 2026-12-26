@@ -42,6 +42,9 @@ struct HumanTextures {
 // built). Leaves the layers at -1 if assets/human/base.obj is missing.
 // Also registers the character packs found in assets/characters/.
 void registerHumanTextures(redline::TextureLibrary& lib);
+// The size the texture sets will be built at first (before registerHumanTextures): at 2048 px the street people's maps go
+// nine to a layer (each cell still finer than four to a layer at 1024), below that four.
+void setStreetTextureSize(int pixels);
 const HumanTextures& humanTextures();
 
 // A character built offline in Blender (tools/characters/build_character.py):

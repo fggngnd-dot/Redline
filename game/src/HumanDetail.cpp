@@ -822,6 +822,15 @@ bool readBinaryGarment(const std::string& data, Garment& g)
     return !g.vertices.empty();
 }
 
+int g_streetTexturePixels = 2048;
+
+int streetAtlasGrid()
+{
+    if (const char* e = std::getenv("REDLINE_PEOPLE_ATLAS_GRID"))
+        return std::clamp(std::atoi(e), 2, 4);
+    return g_streetTexturePixels >= 2048 ? 3 : 2;
+}
+
 // Reads assets/characters/<name>/<name>.char and registers its maps.
 void registerPack(redline::TextureLibrary& lib, const std::string& name)
 {
@@ -865,14 +874,14 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.5f);
             d.flatRoughness = 0.5f;
             const std::string layerName = key == "eye" ? key : key + ":" + part;
-            // A street person's face, scalp, skin and clothes that each cover their map once share a layer four to one
-            // (a quarter of the video memory; they're seldom seen close). Eyes (the iris shader reads its own
+            // A street person's face, scalp, skin and clothes that each cover their map once share layers
+            // (a fraction of the video memory; they're seldom seen close). Eyes (the iris shader reads its own
             // coordinates) and tiling weaves keep a whole layer.
             const bool atlas = key != "eye" && isStreetPack(name) && !pack.bodyFile.empty() && !std::getenv("REDLINE_NO_PEOPLE_ATLAS") &&
                                ownBodyFitsAtlas(pack.bodyFile, layerName);
             int layer = -1;
             if (atlas) {
-                const redline::AtlasPlace place = lib.addToAtlas(d, "street people");
+                const redline::AtlasPlace place = lib.addToAtlas(d, "street people", streetAtlasGrid());
                 layer = place.layer;
                 if (layer >= 0)
                     pack.ownAtlas[layerName] = place;
@@ -1189,6 +1198,11 @@ const CharacterPack* characterPack(const std::string& name)
         if (p.name == name)
             return &p;
     return nullptr;
+}
+
+void setStreetTextureSize(int pixels)
+{
+    g_streetTexturePixels = pixels;
 }
 
 void registerHumanTextures(redline::TextureLibrary& lib)

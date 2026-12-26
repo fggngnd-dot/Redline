@@ -39,11 +39,12 @@ struct TextureLayerDesc {
     // Stand-ins, used when a file is missing.
     glm::vec3 flatColor{0.6f};
     float flatRoughness = 0.8f;
-    // A layer shared by up to four sets that each cover the 0-1 square once
-    // (a face, a shirt), each in a quarter of it at half the size, with a
-    // border so smaller mips don't bleed into the next one (TextureLibrary::
-    // addToAtlas fills these; the files above are then unused).
+    // A layer shared by up to grid x grid sets that each cover the 0-1 square
+    // once (a face, a shirt), each in a cell of it, with a border so smaller
+    // mips don't bleed into the next one (TextureLibrary::addToAtlas fills
+    // these; the files above are then unused).
     std::vector<TextureLayerDesc> quarters;
+    int atlasGrid = 2;
 };
 
 // Where a set put in an atlas landed: its layer, and how to move its
@@ -91,11 +92,12 @@ public:
     // when the library is full.
     int add(const TextureLayerDesc& desc);
     int find(const std::string& name) const;
-    // Adds a set whose texture coordinates stay inside 0-1 to an atlas of four
-    // (see TextureLayerDesc::quarters) named after `group`: a quarter of the
-    // memory. Adding the same name twice gives the same place.
-    AtlasPlace addToAtlas(const TextureLayerDesc& desc, const std::string& group);
-    static constexpr float kAtlasBorder = 1.0f / 64.0f; // of the layer's width, round each quarter
+    // Adds a set whose texture coordinates stay inside 0-1 to an atlas of
+    // grid x grid cells (see TextureLayerDesc::quarters) named after `group`:
+    // 1/4 of the memory for a grid of 2, 1/9 for 3. Adding the same name twice
+    // gives the same place.
+    AtlasPlace addToAtlas(const TextureLayerDesc& desc, const std::string& group, int grid = 2);
+    static constexpr float kAtlasBorder = 1.0f / 64.0f; // of the layer's width, round each cell
     size_t size() const { return m_layers.size(); }
     const TextureLayerDesc& layer(int i) const { return m_layers[size_t(i)]; }
 
