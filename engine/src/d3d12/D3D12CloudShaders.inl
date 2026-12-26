@@ -473,6 +473,7 @@ CloudOut CloudPS(FullscreenOut i)
         // cloud see-through, close it off with the last light found there.
         if (budget <= 0.0 && t < t1 && T >= 0.01 && (lastWasCloud ? T < 0.9 : T < 0.5)) { L += T * lastS; T = 0.0; }
     }
+    bool found = front >= 0.0;
     if (front < 0.0) front = min(limit, t1 > t0 ? t1 : limit);
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);
 
@@ -502,7 +503,11 @@ CloudOut CloudPS(FullscreenOut i)
     }
     CloudOut o;
     o.light = result;
-    o.depth = float4(front, back, 0.0, 1.0);
+    // No cloud (or rain) found in front of the surface: say so with a far start instead of the
+    // surface's own distance. The depth target is 16-bit float, so a start written at the surface
+    // came back rounded (1 m steps past 1 km, 2 m past 2 km) and the composite's share
+    // (distance - start) / 1 m ran 0..1 over and over across a far wall: curved bands on towers.
+    o.depth = found ? float4(front, back, 0.0, 1.0) : float4(65000.0, 65000.0, 0.0, 1.0);
     return o;
 }
 

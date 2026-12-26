@@ -98,13 +98,13 @@ void CollectionView::drawBackLots(const World& world, const CollectionSystem& sy
     const auto& list = collection();
     for (size_t i = 0; i < list.size(); ++i) {
         const OneOff& c = list[i];
-        if (!c.backLot || collectionFound(story, c) || m_uncovered[c.id])
+        if (!c.covered || collectionFound(story, c) || m_uncovered[c.id])
             continue;
         const uint32_t id = system.wildCar(i);
         const int model = collectionModel(c);
         glm::vec3 at;
         float yaw = 0.0f;
-        if (!id || model < 0 || !collectionBackLot(world, c, at, yaw))
+        if (!id || model < 0 || !collectionHideout(world, c, at, yaw))
             continue;
         const Car* car = nullptr;
         for (const auto& k : sim.cars().cars())
