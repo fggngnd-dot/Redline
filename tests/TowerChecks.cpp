@@ -362,8 +362,9 @@ int main()
         const auto& list = collection();
         std::set<std::string> ids, plaques;
         std::set<std::pair<int, int>> bays;
-        int models = 0, hides = 0, onStreet = 0;
+        int models = 0, hides = 0, onStreet = 0, rightKind = 0, kinds[4] = {}, clues = 0;
         std::vector<glm::vec3> spots;
+        const auto& found = collectionSpots(w);
         for (const OneOff& c : list) {
             ids.insert(c.id);
             plaques.insert(c.plaque);
@@ -373,10 +374,30 @@ int main()
             float yaw = 0.0f;
             if (collectionHideout(w, c, at, yaw)) {
                 ++hides;
-                onStreet += w.roadX(w.blockX(at.x), w.blockZ(at.z + w.roadWidth())) == RoadKind::Street ? 1 : 0;
                 spots.push_back(at);
+                const CollectionSpot& sp = found[size_t(&c - list.data())];
+                kinds[int(c.spot)] += 1;
+                clues += c.clue ? 1 : 0;
+                // Kerbs on a street (the road strip it's parked in); yards and garages in their own lot, a garage's
+                // door on the side the world draws it.
+                const glm::vec2 p(at.x, at.z);
+                const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
+                const glm::vec2 lo = w.blockMin(bx, bz);
+                const bool inRoadX = p.y < lo.y, inRoadZ = p.x < lo.x;
+                const bool street = (inRoadX && w.roadX(bx, bz) == RoadKind::Street) || (inRoadZ && w.roadZ(bx, bz) == RoadKind::Street);
+                switch (c.spot) {
+                case OneOff::Spot::Kerb:
+                case OneOff::Spot::Landmark: onStreet += street ? 1 : 0; rightKind += street ? 1 : 0; break;
+                case OneOff::Spot::Yard: rightKind += sp.lot != 0 ? 1 : 0; onStreet += 1; break;
+                case OneOff::Spot::Garage: rightKind += sp.lot != 0 && collectionGarageSide(sp.lot) == sp.side ? 1 : 0; onStreet += 1; break;
+                }
+                if (std::getenv("REDLINE_COLLECTION_SPOTS"))
+                    std::printf("    %-20s %-8s %8.1f %8.1f yaw %5.2f  block %d,%d side %d%s\n", c.id,
+                                c.spot == OneOff::Spot::Kerb ? "kerb" : c.spot == OneOff::Spot::Landmark ? "landmark" : c.spot == OneOff::Spot::Yard ? "yard" : "garage",
+                                at.x, at.z, yaw, sp.bx, sp.bz, sp.side, c.covered ? " (covered)" : "");
             }
         }
+        std::printf("    spots: %d kerbs, %d at landmarks, %d yards, %d garages; %d with a clue sign\n", kinds[0], kinds[1], kinds[2], kinds[3], clues);
         check(list.size() == 48, "48 one-off cars", double(list.size()));
         check(ids.size() == list.size() && plaques.size() == list.size(), "each its own name and plaque", double(ids.size()));
         check(bays.size() == list.size(), "each its own bay", double(bays.size()));
@@ -393,7 +414,9 @@ int main()
             check(kept && catalogueIndex("hondont-civic-duty") >= 0 && catalogueIndex("porch-912-carrion") >= 0,
                   "renamed models keep their ids (asset folders, saves)", 1);
         }
-        check(hides == int(list.size()) && onStreet == hides, "every car waits at a kerb on a street", onStreet);
+        check(hides == int(list.size()), "every car has its own fixed spot", hides);
+        check(rightKind == hides, "each spot is the kind its story says (kerb on a street, its own yard, its own garage)", rightKind);
+        check(kinds[2] >= 6 && kinds[3] >= 12, "yards and garages among them", kinds[2] + kinds[3]);
         int apart = 0;
         for (size_t i = 0; i < spots.size(); ++i) {
             bool ok = true;
@@ -442,7 +465,7 @@ int main()
         tick(1.0f);
         Car* wild = carById(sys.wildCar(0));
         check(wild != nullptr && glm::length(glm::vec2(wild->current.position.x - at.x, wild->current.position.z - at.z)) < 1.0f,
-              "it's parked at its kerb when you come by", wild ? 1 : 0);
+              "it's parked at its spot when you come by", wild ? 1 : 0);
         check(wild && std::abs(wild->paint.linear.x - std::pow(first.paint.x, 2.2f)) < 0.01f, "in its own paint", wild ? wild->paint.linear.x : 0.0);
         check(collectionFoundCount(st) == 0, "not in The Collection yet", collectionFoundCount(st));
         const uint32_t wildId = wild ? wild->id : 0;
@@ -479,6 +502,60 @@ int main()
         for (size_t i = 1; i < list.size(); ++i)
             empty += sys.bayCar(i) == 0 && !collectionFound(st, list[i]) ? 1 : 0;
         check(empty == int(list.size()) - 1, "the rest are still under covers", empty);
+
+        // Every one of them: walk up to its spot, it's there; get in and drive it out (straight ahead, out of its
+        // garage or yard to the street, or along its kerb); drive it into Marina Towers: it's in The Collection.
+        int there = 0, out = 0, kept = 0;
+        std::string stuck;
+        for (size_t i = 1; i < list.size(); ++i) {
+            const OneOff& c = list[i];
+            glm::vec3 spot;
+            float yaw = 0.0f;
+            if (!collectionHideout(w, c, spot, yaw))
+                continue;
+            const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+            // On foot, a few metres off to its side (for a garage: out on the sidewalk in front of its door).
+            const glm::vec3 me = c.spot == OneOff::Spot::Garage || c.spot == OneOff::Spot::Yard ? spot + fwd * 6.5f
+                                                                                                  : spot + glm::vec3(fwd.z, 0.0f, -fwd.x) * 3.5f;
+            cs.dropPlayerAt(me.x, me.z, 0.0f);
+            tick(1.0f);
+            Car* car = carById(sys.wildCar(i));
+            const bool here = car && glm::length(glm::vec2(car->current.position.x - spot.x, car->current.position.z - spot.z)) < 1.0f;
+            there += here ? 1 : 0;
+            if (!car) {
+                stuck += std::string(" ") + c.id + "(none)";
+                continue;
+            }
+            cs.putPlayerInCar(*car);
+            SimInput go;
+            go.drive.throttle = 0.55f;
+            const glm::vec3 from = car->current.position;
+            for (int k = 0; k < 150; ++k) {
+                cs.update(go, Simulation::kStep);
+                sys.update(cs, st, said);
+            }
+            const glm::vec3 d = car->current.position - from;
+            // (The little electrics and the kei truck pull away slowly: well under way and still going counts.)
+            const float ahead = glm::dot(glm::vec2(d.x, d.z), glm::vec2(fwd.x, fwd.z));
+            const bool moved = (ahead > 5.0f || (ahead > 1.8f && car->vehicle->state().forwardSpeed > 1.5f)) && std::abs(d.y) < 1.0f;
+            out += moved ? 1 : 0;
+            if (!moved || !here) {
+                char b[96];
+                std::snprintf(b, sizeof b, "(%.1f m ahead, %.2f up, %.1f m/s, gear %d, rpm %.0f)", glm::dot(glm::vec2(d.x, d.z), glm::vec2(fwd.x, fwd.z)), d.y,
+                              car->vehicle->state().forwardSpeed, car->vehicle->state().gear, car->vehicle->state().rpm);
+                stuck += std::string(" ") + c.id + b;
+            }
+            const glm::vec2 street = marinaLayout(w).frame.centre + glm::vec2(0.0f, -20.0f);
+            car->vehicle->teleport(glm::vec3(street.x, w.groundHeight(street) + 0.9f, street.y), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            tick(0.5f);
+            kept += collectionFound(st, c) ? 1 : 0;
+        }
+        if (!stuck.empty())
+            std::printf("    not at its spot or wouldn't drive out:%s\n", stuck.c_str());
+        check(there == int(list.size()) - 1, "every car is at its spot when you walk up", there);
+        check(out == int(list.size()) - 1, "and drives straight out (out of its garage or yard, or along its kerb)", out);
+        check(kept == int(list.size()) - 1 && collectionFoundCount(st) == int(list.size()), "and every one is yours once it's in Marina Towers",
+              collectionFoundCount(st));
     }
 
 

@@ -613,17 +613,21 @@ vec3 treeBend(vec3 worldPos, vec3 origin, vec4 params, float time)
     if (s < 0.05 || len < 1e-3)
         return boughSag(worldPos, origin, load);
     vec2 dir = w / s;
-    float along = dot(origin.xz, dir) - s * time;
-    float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
+    // Gusts roll downwind at the wind's speed, their gaps growing with it (a gust
+    // is a lump of air, ~10 s of wind long), so each tree feels one every ~12 s
+    // whatever the speed: a strong wind bends further, not faster. (A fixed 70 m
+    // wave had a 25 m/s gale pumping every tree every 2.8 s.)
+    float along = dot(origin.xz, dir) / max(s, 4.0) - time; // seconds
+    float gust = (0.62 + 0.38 * sin(along * 0.54)) * (0.75 + 0.25 * sin(along * 0.186 + 1.7));
     gust *= (1.0 + 1.5 * treeGust(params)) * (1.0 - 0.35 * load);
     float phase = fract(dot(origin.xz, vec2(0.137, 0.071))) * 6.2832;
-    float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
+    float swing = 0.8 + 0.2 * sin(time * 1.25 + phase); // the trunk's own sway: ~5 s
     float h = max(rel.y, 0.0) * 0.1;
     float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h; // metres; 10 m up in a 10 m/s wind: ~0.3 m
     vec3 bent = rel + vec3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
     float reach = length(rel.xz);
     float bp = dot(worldPos, vec3(0.31, 0.17, 0.23)) + phase;
-    vec4 waves = sin(vec4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * vec4(1.0, 1.3, 0.7, 1.9));
+    vec4 waves = sin(vec4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.01 * min(s, 30.0)) + bp * vec4(1.0, 1.3, 0.7, 1.9));
     bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
     return boughSag(origin + bent * (len / max(length(bent), 1e-3)), origin, load);
 }
@@ -3719,7 +3723,11 @@ void main()
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
-    fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
+    // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
+    // ambient target back out of the colour, so behind glass it must shrink by the same (1 - alpha) as the colour did
+    // (blended in the glass pass). Left whole, the full sky light of a seat came out of a colour the glass had already
+    // dimmed to a half: clamped at zero channel by channel, the cabin behind every car window turned to coloured noise.
+    fragAmbient = pane ? vec4(0.0, 0.0, 0.0, paneAlpha) : vec4(ambientPart * (1.0 - fog), 1.0);
     fragMotion = vec4((vCurClip.xy / vCurClip.w - vPrevClip.xy / max(vPrevClip.w, 1e-4)) * 0.5, 0.0, 1.0);
 }
 )GLSL";

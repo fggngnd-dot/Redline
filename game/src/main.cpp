@@ -11266,9 +11266,17 @@ int run(int argc, char** argv, bool timeTravel)
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         drawLap("dl: neon");
-        grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+        // From high up (a plane, a helicopter, the fly camera) grass and undergrowth
+        // are far below their reach, so they're neither grown nor listed: at
+        // airliner speed they were growing new patches under the plane every frame.
+        const float aboveGround = viewPos.y - world.world->groundHeight(glm::vec2(viewPos.x, viewPos.z));
+        const bool grassInReach = aboveGround < sandbox::GrassField::kRange + 20.0f;
+        const bool undergrowthInReach = aboveGround < sandbox::trees::UndergrowthField::kRange + 20.0f;
+        if (grassInReach)
+            grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
-        grass.draw(instances, viewPos, environment.time, forcedWind);
+        if (grassInReach)
+            grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
             trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
@@ -11321,8 +11329,10 @@ int run(int argc, char** argv, bool timeTravel)
                     floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
-            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
-            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            if (undergrowthInReach) {
+                undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+                undergrowth.draw(viewPos, instances, environment.time, forcedWind);
+            }
             // Storms bring trees down; fallen ones lie on their own bodies.
             if (!trees.fellHooksSet) {
                 sandbox::trees::TreeField::FellHooks hooks;
@@ -12041,6 +12051,7 @@ int run(int argc, char** argv, bool timeTravel)
                 mapUi->settle(); // screenshots: the tilt and the rise where they end up
             }
             const bool noSatnav = tt && !mapOpen && !sandbox::era::satnav(tt->circuits.present.year); // M still unfolds the map
+            redline::profile::Scope mapScope("minimap");
             mapUi->draw(renderer.overlay, size, live, noSatnav || (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
@@ -12174,6 +12185,7 @@ int run(int argc, char** argv, bool timeTravel)
                     else {
                         sim.clouds().forcedBanks = opt.cloudBanks;
                         sim.clouds().forcedLowDeck = opt.lowDeck;
+                        redline::profile::Scope cloudScope("clouds");
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                     }
                     if (opt.cirrus >= 0.0f)

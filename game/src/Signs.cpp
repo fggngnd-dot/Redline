@@ -263,6 +263,21 @@ const std::vector<Brand>& allBrands()
             v.push_back({b.name, SignKind::Landmark, b.bg, b.fg, Face(b.face)});
         for (const buildings::OneOff& c : buildings::collection())
             v.push_back({c.plaque, SignKind::Landmark, 0x2A2118, 0xE2B13C, Face::Serif});
+        // The clues at the cars' spots (a garage's board over its door, a yard's gate sign, a sign at a kerb),
+        // each lettered once however many spots share it.
+        std::vector<std::string> clues;
+        for (const buildings::OneOff& c : buildings::collection()) {
+            if (!c.clue || std::find(clues.begin(), clues.end(), c.clue) != clues.end())
+                continue;
+            clues.push_back(c.clue);
+            using S = buildings::OneOff::Spot;
+            if (c.spot == S::Garage)
+                v.push_back({c.clue, SignKind::Landmark, 0x16324F, 0xEDE3C8, Face::Tall});
+            else if (c.spot == S::Yard)
+                v.push_back({c.clue, SignKind::Landmark, 0xEDE3C8, 0x7A1F14, Face::Wide});
+            else
+                v.push_back({c.clue, SignKind::Landmark, 0xF2F0E6, 0x1F4A33, Face::Wide});
+        }
         return v;
     }();
     return all;

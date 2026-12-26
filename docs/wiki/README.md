@@ -35,7 +35,8 @@ name, a hash, a token, or the real cars a model was sized from.
 
 - **Vehicles** (Vehicle Catalogue and one Catalogue-* page per group of classes) come from the game's
   own vehicle list: `RedlineVehicleList` (`tests/VehicleList.cpp`) writes every vehicle the showroom
-  holds, the Linux CI job runs it on every push to `main`, uploads it as the `vehicle-list` artifact
+  holds, a small workflow of its own (`.github/workflows/vehicle-list.yml`: one Linux runner, builds only
+  that program) runs it on every push to `main` (so does the Linux CI job), uploads it as the `vehicle-list` artifact
   and starts the Wiki workflow, which reads the newest one. So a vehicle is on the wiki as soon as it
   is in the game. Pictures and extra facts (what works, engine) come from the private vehicle
   repository's roster (`CATALOG.md`, each model's `.json`, its thumbnail), read with the workflow's
