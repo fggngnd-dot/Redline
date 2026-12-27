@@ -360,8 +360,8 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
                                        slow ? std::max(0.09f, kMaxBank + spare * 0.03f) : kMaxBank);
         // Rolled into and out of turns at a passenger's pace (about 4 deg/s), never snapped.
         // (Below 25 m/s a bank turns it far quicker: an ultralight banks less for the same error, or it weaves.)
-        const float slow = std::clamp(a.state.airspeed / 25.0f, 0.35f, 1.0f);
-        const float bankWanted = track ? std::clamp(1.6f * slow * slow * herr, -maxBank, maxBank) : 0.0f;
+        const float slowTurn = std::clamp(a.state.airspeed / 25.0f, 0.35f, 1.0f);
+        const float bankWanted = track ? std::clamp(1.6f * slowTurn * slowTurn * herr, -maxBank, maxBank) : 0.0f;
         m_bankCmd += std::clamp(bankWanted - m_bankCmd, -0.07f * dt, 0.07f * dt);
         bankTo(a, m_bankCmd, dt, in);
         // (Gentle: climbs and descents of 600 ft/min, the floor within a degree or two of level.)
