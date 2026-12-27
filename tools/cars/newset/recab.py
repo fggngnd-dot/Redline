@@ -77,8 +77,9 @@ SPECS = {
                                       carpet=.12, wheel=LEATHER, cluster=(.75, .90, 1.0)),
     # Hoshida Haven Access Cab: the wheelchair-access van cab. Wipe-clean hide seats, soft-touch dash, the van's
     # bigger wheel; its fare tablet and meter as vvslov made them.
-    "hoshida-haven-access-cab": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.40, .40, .41), lo=.05, hi=.62, carpet=.11,
-                                     wheel=LEATHER, wheel_scale=1.06, cluster=(.80, .92, 1.0), floor=.21),
+    "hoshida-haven-access-cab": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.40, .40, .41), lo=.05, hi=.62, carpet=.26,
+                                     wheel=LEATHER, wheel_scale=1.06, cluster=(.80, .92, 1.0), floor=.21,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True),
     # Halden Brawler Pursuit: the Brawler on patrol. Hard-wearing black cloth up front, a moulded prisoner bench,
     # the satin console; its laptop and radio stack as vvslov made them.
     "dodgy-chargeback-pursuit": dict(seat=(CLOTH, CLOTH), rear_seat=MOULDED, band=SOFT, thread=(.22, .22, .23), lo=.05, hi=.62, carpet=.10,
@@ -89,17 +90,70 @@ SPECS = {
                                         wheel=LEATHER, cluster=(.85, .95, 1.0), headliner=(.66, .63, .56)),
     # Econo-Lie ambulance (the Haulmate's cab): wipe-clean vinyl seats, the crew's radio head and mic under the dash,
     # the run sheets on a clipboard on the passenger's side of the dash.
-    "fraud-econo-lie-ambulance": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.70, .72, .76), lo=.05, hi=.62, carpet=.10,
-                                      wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True),
+    "fraud-econo-lie-ambulance": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.70, .72, .76), lo=.05, hi=.62, carpet=.26,
+                                      wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
     # Garrity 3500 parcel van (the same heavy cab): grey cloth seats worn on the driver's entry side, a handheld
     # scanner docked on the dash, the day's manifests on a clipboard.
-    "garrity-3500-parcel": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.10,
-                                wheel=SOFT, cluster=(1.0, .80, .45), gear=("scanner", "clipboard"), floor=.50, dash_fill=True),
+    "garrity-3500-parcel": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+                                wheel=SOFT, cluster=(1.0, .80, .45), gear=("scanner", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # Garland Haulmate work van (the heavy cab as a tradesman's van): hard-wearing grey cloth, the job sheets on the
+    # dash, a two-way radio for the yard.
+    "garland-haulmate-work-van": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+                                      wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # Garrity 3500 prisoner transport (same cab): wipe-clean vinyl up front, the radio head and the escort's
+    # paperwork; the cell behind stays as vvslov made it.
+    "garrity-3500-prisoner-transport": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.26,
+                                            wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # Chevrolay Excess 3500 removal van (same cab): worn cloth, the inventory sheets on a clipboard.
+    "chevrolay-excess-3500-removal-van": dict(seat=(CLOTH, WORN), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+                                              wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # Freightlurker Roadhog 590: the long-haul cab-over. Its tan tuck-and-roll vinyl, cream roof, wood-rim wheel and
+    # brown trim all kept; the CB radio head under the dash.
+    "freightlurker-roadhog-590": dict(seat=(VINYL, LEATHER), band=SOFT, thread=(.62, .55, .44), lo=.05, hi=.66, carpet=.22,
+                                      wheel=LEATHER, cluster=(1.0, .80, .45), headliner=(.70, .67, .60), gear=(), floor=1.13, roof=4.0),
+    # Elgone Pelicant street sweeper: the two-wheel (right-hand sweep side) cab in its own yellow; heavy.py's dials
+    # opened, wipe-clean vinyl seats, the brush controls left as vvslov made them.
+    "elgone-pelicant-sweeper": dict(z1=1.90, seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22,
+                                    wheel=SOFT, cluster=(.85, .95, 1.0), dials=True, gear=("clipboard",), floor=1.21,
+                                    mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Pierced Arrogant XT pumper: the fire engine's cab. Black vinyl crew seats, the red stitch kept; the fire radio
+    # head under the dash and the run sheet on the officer's side.
+    "pierced-arrogant-xt-pumper": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.60, .10, .08), lo=.05, hi=.62, carpet=.22,
+                                       wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio", "clipboard"), body_part="cab", floor=1.06,
+                                       mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Mister Melty soft-serve step van: the ice-cream van's turquoise and cream cabin kept as it is; wipe-clean vinyl,
+    # the order pad on a clipboard.
+    "mister-melty-soft-serve-step-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.80, .78, .72), lo=.05, hi=.66, carpet=.22,
+                                             wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), keep_gain=.85, wheel_gain=.85, floor=.77,
+                                             mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Lenco-Motive Barecat armoured car: the crew cab of a cash-in-transit truck. Black ballistic-nylon cloth up
+    # front, moulded troop benches in the back, the crew radio under the dash; its switch panels as vvslov made them.
+    "lenco-motive-barecat-armoured-car": dict(seat=(CLOTH, CLOTH), rear_seat=MOULDED, band=SOFT, thread=(.20, .20, .21), lo=.05, hi=.62,
+                                              carpet=.20, wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio",), stitches=False,
+                                              mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
     # Garland Haulmate Passenger (the shuttle van, same cab): blue-grey cloth, a pale roof lining, the dispatch radio
     # and the day's pick-up sheet.
-    "garland-haulmate-passenger": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .31, .34), lo=.05, hi=.62, carpet=.10,
+    "garland-haulmate-passenger": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .31, .34), lo=.05, hi=.62, carpet=.26,
                                        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
-                                       headliner=(.68, .68, .66)),
+                                       headliner=(.68, .68, .66),
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # Prairie Coach Metroline 40, the city bus: the blue moquette seat covers go by their colour (the saloon's seats
+    # aren't in the .parts), grey shells moulded, the saloon's glossy floor kept; the driver's radio and the farebox.
+    "prairie-coach-metroline-40": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.25, .25, .26), lo=.05, hi=.62, carpet=.20,
+                                       wheel=SOFT, cluster=(.85, .95, 1.0), z0=-6.0, floor=.49, seat_rgb=(.15, .31, .50),
+                                       seat_rgb_tol=.09, keep_floor=True, gear=("radio", "farebox"), stitches=False,
+                                       dials=True, floor_lift=.16, headliner_code=False),
+    # Prairie Coach Scholar (Vision) school bus: the green bench seats wipe-clean vinyl in their own colour, the
+    # ribbed aisle kept; the driver's radio and the route sheet on a clipboard.
+    "blue-bored-vision-school-bus": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.20, .30, .26), lo=.05, hi=.62, carpet=.20,
+                                         wheel=SOFT, cluster=(.85, .95, 1.0), z0=-5.6, floor=.77, seat_rgb=(.11, .25, .20),
+                                         seat_rgb_tol=.07, keep_floor=True, gear=("radio", "clipboard"), dials=True, floor_lift=.14, headliner_code=False,
+                                         keep_gain=.72, roof=3.4, wheel_gain=.70),
     # Fraud G-1500 Ridgeback: the dressed-up pickup. Saddle-tan hide inserts in black bolsters with amber thread,
     # the wood console and the tan-and-black wheel as vvslov made them.
     "fraud-f-1500-ridgeback": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.80, .48, .16), crease=44, lo=.05, hi=.62,
@@ -221,12 +275,18 @@ def classify_body(P, N, C, M, U, T, cab, spec):
     seat = np.zeros(len(T), bool)
     for i in range(k):
         idx = order[bounds[i]:bounds[i + 1]]
-        if not len(idx) or not ins[idx].any():
+        if not len(idx) or not (ins[idx].any() or tinted_in[idx].any()):
             continue
         Q = P[T[idx].ravel()]
         lo, hi = Q.min(0), Q.max(0)
         if cab.seat_of(lo, hi) and hi[1] > cab.hipy - .05:
             seat[idx] = True
+        elif "seat_rgb" in spec and hi[1] - lo[1] < 1.2:
+            # a bus's passenger seats aren't in the .parts (only the driver's are): their shells and covers go by
+            # the colour vvslov gave them
+            mc = np.median(C[T[idx, 0]][:, :3], axis=0)
+            if np.abs(mc - np.asarray(spec["seat_rgb"], float)).max() < spec.get("seat_rgb_tol", .12):
+                seat[idx] = True
     seat_tinted = seat & tinted_in   # a coloured seat insert: the insert's cover, in its own colour
     seat &= ins
     # seats: the model's lighter tone is the insert, its darker the bolster
@@ -324,7 +384,9 @@ def apply(mesh, code, spec, wear=None):
     carpet = kc == CARPET
     if carpet.any():
         C2[carpet] = _tone(C[src][carpet], spec["carpet"] * .7, spec["carpet"])
-    C2[keep] = C[src][keep]
+    # (a glossy model colour turned matte reads lighter: the school bus's dark teal benches came out mint. keep_gain
+    # takes the kept colour back down to how the original read)
+    C2[keep] = np.clip(C[src][keep] * spec.get("keep_gain", 1.0), 0, 1)
     C = np.r_[C, C2]
     M = np.r_[M, M[src]]
     if carpet.any():
@@ -448,6 +510,173 @@ def _ray(P, T, o, d, tmax=2.0):
     return float(t[i]), n
 
 
+def step_well(out, P, T, m, cab):
+    """A heavy van's entry steps: the model has the step's tread at the sill but nothing between it and the cab floor,
+    so with a door open the road showed under the floor's edge. Each front door gets its closed well: a riser from the
+    tread up to the floor, end walls at the opening's two ends, and a ribbed aluminium tread plate."""
+    from kit import look, box
+    from eracab import trim_look
+    riser = trim_look((.075, .075, .078), MOULDED)
+    alu = look(12, (.58, .58, .60))
+    rib = look(12, (.70, .70, .72))
+    made = 0
+    for side in (1, -1):
+        doors = [k for k in m if k.startswith("door_front") and np.sign(np.asarray(m[k][0])[:, 0].mean()) == side]
+        if not doors:
+            continue
+        Pd = np.asarray(m[doors[0]][0])
+        z0, z1 = float(Pd[:, 2].min()) + .06, float(Pd[:, 2].max()) - .06
+        zm = (z0 + z1) / 2
+        top = cab.floor + .45            # under the seats and the dash: the floor's and sill's own height
+        xs = np.arange(.70, 1.25, .01)
+        hy = []
+        for x in xs:
+            t, _ = _ray(P, T, (side * x, top, zm), (0, -1, 0), 1.0)
+            hy.append(None if t is None else top - t)
+        if hy[0] is None:
+            continue
+        gap = next((i for i in range(1, len(xs)) if hy[i] is None or hy[i] < hy[i - 1] - .12), None)
+        if gap is None:
+            continue
+        yf = max(h_ for h_ in hy[:gap] if h_ is not None)          # the sill's top
+        low = [i for i in range(gap, len(xs)) if hy[i] is not None and hy[i] < yf - .12]
+        ys = hy[low[0]] if low else yf - .30                         # the model's step, else a step's height
+        xi = xs[gap] - .005
+        xo = xs[low[-1]] + .01 if low else xi + .12
+        xo = max(xo, xi + .10)
+        zh = (z1 - z0) / 2
+        h = (yf - ys) / 2
+        box(out, (side * xi, ys + h, zm), (.010, h + .012, zh), riser, None, .003)                       # the riser
+        for ze in (z0, z1):
+            box(out, (side * (xi + xo) / 2, ys + h, ze), ((xo - xi) / 2, h + .012, .010), riser, None, .003)
+        box(out, (side * (xi + xo) / 2, ys + .004, zm), ((xo - xi) / 2 - .004, .004, zh - .006), alu, None, .002)
+        # the threshold: a ribbed aluminium plate along the cab floor's edge at the top of the riser, where the foot
+        # comes in (the step's own tread lies under the sill's lip, out of sight)
+        tw = .09
+        t, _ = _ray(P, T, (side * (xi - tw / 2), top, zm), (0, -1, 0), 1.0)
+        yt = top - t if t is not None else yf
+        box(out, (side * (xi - tw / 2 + .004), yt + .003, zm), (tw / 2, .003, zh - .006), alu, None, .002)
+        for j in range(int((2 * zh - .04) / .022)):
+            box(out, (side * (xi - tw / 2 + .004), yt + .0068, z0 + .03 + j * .022), (tw / 2 - .012, .0012, .0035), rib, None, .0008)
+        n = int((xo - xi - .03) / .028)
+        for i in range(n):      # the tread's raised ribs, front to back, short and staggered (a non-slip pattern)
+            x = side * (xi + .018 + i * .028)
+            for j in range(int((2 * zh - .04) / .06)):
+                z = z0 + .03 + j * .06 + (.03 if i % 2 else 0)
+                if z > z1 - .03:
+                    continue
+                box(out, (x, ys + .0095, z), (.0035, .0015, .018), rib, None, .001)
+        made += 1
+    print("step wells:", made)
+
+
+def column_cover(out, piv, cab, body):   # piv: the steering wheel's mesh; body: (P, T)
+    """The steering column's shroud: a clean two-piece moulded cover, upper and lower halves with the parting line
+    between them, from behind the wheel's hub to the dash (the model's own shroud ended in torn, curled edges)."""
+    from kit import look, box
+    from eracab import trim_look
+    from kit import fillet, prism
+    up_c = trim_look((.06, .06, .063), MOULDED)
+    lo_c = trim_look((.05, .05, .053), MOULDED)
+    line = look(0, (.012, .012, .013))
+    if piv is None:
+        return
+    W = np.asarray(piv[0], float)          # the wheel's own mesh: its rim's plane gives the column's line
+    ring = W[np.linalg.norm(W - W.mean(0), axis=1) > np.percentile(np.linalg.norm(W - W.mean(0), axis=1), 70)]
+    c = ring.mean(0)
+    ax = np.linalg.eigh(np.cov((ring - c).T))[1][:, 0]
+    if ax[2] < 0:               # toward the dash
+        ax = -ax
+    u = np.array([0, 1., 0]) - ax * ax[1]
+    u /= np.linalg.norm(u)
+    r = np.cross(u, ax)
+    B = np.stack([r, u, ax], 1)
+    # its length: from behind the hub to the dash face, found by rays along the column beside it
+    hits = [_ray(body[0], body[1], c + r * s + ax * .03, ax, 1.0)[0] for s in (-.06, .06)]
+    hits = [h for h in hits if h is not None]
+    if not hits:
+        return
+    a0, a1 = .045, min(min(hits) + .03 - .01, .45)
+    hl = (a1 - a0) / 2
+    mid = c + ax * (a0 + hl)
+    # each half a rounded D in section (a moulded shroud has no corners), pushed along the column
+    base = c + ax * a0
+    up_poly = fillet([(-.056, 0), (.056, 0), (.056, .048), (-.056, .048)], .022, 8)
+    lo_poly = fillet([(-.060, -.056), (.060, -.056), (.060, 0), (-.060, 0)], .026, 8)
+    prism(out, up_poly, base, r, u, a1 - a0, up_c, .003)              # the upper half
+    prism(out, lo_poly, base - u * .001, r, u, a1 - a0, lo_c, .003)   # the lower half, a touch wider (it laps the top)
+    box(out, mid - u * .0010, (.0605, .0012, hl - .002), line, B, 0)  # the parting line
+    print("column cover: made")
+
+
+def open_cluster(P, T, C, M, cab):
+    """heavy.py's buses built the cluster's black backing panel and smoked lens a few millimetres IN FRONT of the dial
+    faces, so the dials' own markings and needles were hidden and the gauges read as blank discs. Every dark flat
+    piece the driver's eye meets just before a chrome-ringed dial face is moved back behind the faces (it stays the
+    backdrop between the dials). Returns the moved positions."""
+    lab, k = _comps(P, T)
+    order = np.argsort(lab)
+    bounds = np.searchsorted(lab[order], np.arange(k + 1))
+    dx = float(np.array(cab.front)[:, 0].max())
+    eye = np.array([dx, cab.hipy + .70, cab.zf - .34])
+    dials = []
+    for i in range(k):
+        idx = order[bounds[i]:bounds[i + 1]]
+        if len(idx) < 200 or len(idx) > 3000 or M[T[idx[0], 0]] != 12:
+            continue
+        V = P[np.unique(T[idx].ravel())]
+        c = V.mean(0)
+        r = float(np.linalg.norm(V - c, axis=1).max())
+        if abs(c[0] - dx) > .45 or not (cab.zf + .2 < c[2] < cab.z1) or not (.02 < r < .15):
+            continue
+        ev = np.linalg.eigvalsh(np.cov((V - c).T))
+        if ev[0] < ev[2] * .08:
+            dials.append(c)
+    if not dials:
+        return P, 0
+    A, B, Cc = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    e1, e2 = B - A, Cc - A
+    move = {}
+    for c in dials:
+        for off in ((0, 0, 0), (0, .03, 0), (0, -.03, 0), (.03, 0, 0), (-.03, 0, 0)):
+            tgt = c + np.array(off) * 1.0
+            d = tgt - eye
+            L = np.linalg.norm(d)
+            d /= L
+            p = np.cross(d, e2)
+            det = (e1 * p).sum(1)
+            ok = np.abs(det) > 1e-12
+            inv = np.where(ok, 1 / np.where(ok, det, 1), 0)
+            s0 = eye - A
+            u = (s0 * p).sum(1) * inv
+            q = np.cross(s0, e1)
+            v = (q * d).sum(1) * inv
+            t = (e2 * q).sum(1) * inv
+            hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > L - .05) & (t < L - .0005)
+            for j in np.where(hit)[0]:
+                l = lab[j]
+                if M[T[j, 0]] != 0 or _lum(C[T[j, 0]][None, :3])[0] > .10:
+                    continue
+                need = (L - t[j]) + .006
+                if l in move:
+                    if need > move[l][1]:
+                        move[l] = (move[l][0], need)
+                    continue
+                idx = order[bounds[l]:bounds[l + 1]]
+                V = P[np.unique(T[idx].ravel())]
+                ext = V.max(0) - V.min(0)
+                if ext[0] < .30:            # a dial face, a needle hub, a mark: not the panel across the cluster
+                    continue
+                move[l] = (d, need)
+    if not move:
+        return P, 0
+    P = P.copy()
+    for l, (dv, need) in move.items():
+        idx = order[bounds[l]:bounds[l + 1]]
+        P[np.unique(T[idx].ravel())] += dv * need
+    return P, len(move)
+
+
 def gear(out, P, T, cab, items):
     """A working vehicle's own kit, where the crew would really keep it: a two-way radio head under the dash's middle
     with its hand mic on a clip, a clipboard of job sheets on the passenger's dash top, a parcel scanner in its cradle.
@@ -525,10 +754,30 @@ def gear(out, P, T, cab, items):
                     for q in range(3):
                         box(out, h + nn * .0185 + B @ np.array([-.016 + .016 * q, 0, -.01 - .014 * r]), (.006, .0010, .005), blk, B, .001)
                 made.append("scanner")
+        elif it == "farebox":
+            # a bus's farebox on its post beside the driver, at the door: a lit fare display facing the passengers,
+            # the coin slot and note feeder, a card reader's pad
+            dx = float(np.array(cab.front)[:, 0].max())
+            px, pz = dx - .62, cab.zf + .35
+            t, _ = _ray(P, T, (px, cab.hipy + .4, pz), (0, -1, 0), 2.0)
+            if t is None:
+                continue
+            fy = cab.hipy + .4 - t
+            cyl(out, (px, fy, pz), (px, fy + .78, pz), .045, gry, 16)                     # the post
+            cyl(out, (px, fy, pz), (px, fy + .012, pz), .11, blk, 20)                    # its foot
+            h = np.array([px, fy + .93, pz])
+            box(out, h, (.12, .16, .10), blk, None, .012)                                 # the box
+            box(out, h + (0, .07, -.101), (.085, .035, .0008), look(LAMP, (.02, .04, .03), 4.0), None)   # display
+            text(out, "FARE 2.25", .010, h + (.07, .062, -.103), (-1, 0, 0), (0, 1, 0), look(LAMP, (.55, 1.0, .65), 4.0), 0)
+            box(out, h + (0, -.005, -.101), (.05, .004, .003), steel, None, .001)         # the coin slot
+            box(out, h + (0, -.045, -.101), (.07, .006, .004), gry, None, .002)           # the note feeder
+            box(out, h + (0, .165, -.03), (.07, .006, .06), gry, None, .004)              # the card pad on top
+            box(out, h + (0, .1715, -.03), (.05, .0006, .04), look(LAMP, (.10, .35, .55), 4.0), None)
+            made.append("farebox")
     print("gear:", " ".join(made) or "none")
 
 
-def dash_fill(out, P, T, C, cab):
+def dash_fill(out, P, T, C, cab, glass=None):
     """The heavy vans' dash top stops short of the cowl: through the gap the driver saw the engine. Walk down the
     cabin's middle, find where the dash top falls away and where the cowl picks it up, and lay a panel across in the
     dash's own colour."""
@@ -565,11 +814,24 @@ def dash_fill(out, P, T, C, cab):
         col = np.median(C[T[near, 0]][:, :3], axis=0)
     else:
         col = C[T[np.argmin(np.linalg.norm(cen - (0, y0, z0 - .10), axis=1)), 0]][:3]
-    col = trim_look(tuple(np.clip(col * 1.4, 0, 1)), SOFT)   # (the dash top's code; lifted as the body's colours are toned)
-    a = np.array([0, y0 - .008, z0 - .02]); b = np.array([0, y1 - .008, z1 + .02])
+    col = trim_look(tuple(np.clip(_tone(np.array([col], float), .05, .62)[0], 0, 1)), SOFT)   # (toned like the dash)
+    # it runs down to the windscreen's lower edge and stops there (past the glass it stood outside the cab)
+    if glass is not None:
+        gP, gT = glass[0], glass[5]
+        gc = gP[gT].mean(1)
+        ws = gc[(np.abs(gc[:, 0]) < .5) & (gc[:, 2] > z0 - .1) & (gc[:, 2] < z0 + .8)]
+        if len(ws):
+            lo = ws[ws[:, 1] < ws[:, 1].min() + .02]
+            z1, y1 = float(lo[:, 2].mean()) - .012, float(ws[:, 1].min()) - .004
+    a = np.array([0, y0 - .006, z0 - .03]); b = np.array([0, y1 - .006, z1])
     fw = (b - a) / np.linalg.norm(b - a); up = np.cross(fw, (1, 0, 0)); up *= np.sign(up[1])
     B = np.c_[(1, 0, 0), up, fw]
     box(out, (a + b) / 2, (cab.halfw, .005, np.linalg.norm(b - a) / 2), col, B, 0)
+    # the defroster: a long slot near the glass with its fins across it
+    slot = b - fw * .06 + up * .0052
+    box(out, slot, (cab.halfw * .62, .0006, .016), trim_look((.02, .02, .022), MOULDED), B, 0)
+    for k in np.arange(-cab.halfw * .60, cab.halfw * .60, .028):
+        box(out, slot + B[:, 0] * k + up * .001, (.0018, .0012, .015), trim_look((.07, .07, .072), MOULDED), B, 0)
     print("dash fill: z %.2f-%.2f at y %.2f-%.2f" % (z0, z1, y0, y1))
 
 def dress(m, cab, spec, body_code, parts_txt):
@@ -582,17 +844,34 @@ def dress(m, cab, spec, body_code, parts_txt):
     out = Part("dress")
     # floor mats: a clear shape with rounded corners, darker than the carpet, a pale bound edge round them standing a
     # few millimetres proud, the carpet's pile on top, a rubber heel pad under the driver's heel
-    mat = trim_look(spec.get("mat", (.06, .06, .063)), CARPET)
+    mat = trim_look(spec.get("mat", (.06, .06, .063)), spec.get("mat_code", CARPET))
     edge = trim_look(spec.get("mat_edge", (.24, .24, .245)), SOFT)
-    heel = trim_look((.045, .045, .047), SOFT)
-    rib = trim_look((.085, .085, .088), SOFT)   # (moulded took the shader's dust: a pale streak down the mat)
-    rows = [(s, .50, .27, .21) for s in cab.front]   # (kept clear of the toe board and tunnel, which buried the binding) + [(s, .42, .21, .21) for s in cab.rear if abs(s[0]) > .15]
+    mc = np.array(spec.get("mat", (.06, .06, .063)), float)
+    heel = trim_look(tuple(mc * .75), SOFT)                     # (moulded took the shader's dust: a pale streak)
+    rib = trim_look(tuple(np.minimum(mc * 1.45, 1)), SOFT)
+    rows = [(s, .50, .27, .21) for s in cab.front] + [(s, .42, .21, .21) for s in cab.rear if abs(s[0]) > .15]
     n_mats = 0
     for s, dz, hz, hw in rows:
         x = float(s[0]); zc = float(s[2]) + dz
         yf = _floor_level(P, T, body_code, x, zc, hw, hz, cab.hipy - .12)
         if yf is None:
             continue
+        # fit it to the flat of the footwell: walk out from its middle until the floor rises (tunnel, sill, toe board)
+        # and keep 2 cm clear of that, so the bound edge lies on the floor on every side, never under a wall
+        def flat_to(dx, dz, most):
+            prev = yf
+            for k in np.arange(.02, most + .06, .01):
+                # (cast from just above the floor: a seat cushion overhangs a rear mat's back edge)
+                t, _ = _ray(P, T, (x + dx * k, yf + .07, zc + dz * k), (0, -1, 0), .12)
+                if t is None or yf + .07 - t > max(prev, yf) + .012:   # (a rear floor may slope gently: follow it)
+                    return k - .02
+                prev = yf + .07 - t
+            return most
+        # (a direction the walk can't read, a seat cushion over the floor or a ribbed floor, keeps the plain size)
+        xl, xr, zb, zt = [f if f >= .08 else most for f, most in
+                          ((flat_to(-1, 0, hw), hw), (flat_to(1, 0, hw), hw), (flat_to(0, -1, hz), hz), (flat_to(0, 1, hz), hz))]
+        x += (xr - xl) / 2; zc += (zt - zb) / 2
+        hw = min(hw, (xl + xr) / 2 - .012); hz = min(hz, (zb + zt) / 2 - .012)
         B = np.eye(3)
         c = np.array([x, yf + .006, zc])
         box(out, c + B[:, 1] * .002, (hw, .004, hz), mat, B, .026)                    # the pile
@@ -602,6 +881,12 @@ def dress(m, cab, spec, body_code, parts_txt):
         for sx in (-1, 1):
             box(out, c + B[:, 1] * .0045 + B[:, 0] * sx * (hw + bw * .4), (bw, .0045, hz + bw * 1.4), edge, B, .004)
             box(out, c + B[:, 1] * .0045 + B[:, 2] * sx * (hz + bw * .4), (hw + bw * 1.4, .0045, bw), edge, B, .004)
+        if spec.get("mat_code") == SOFT:
+            # a work van's rubber mat: raised ribs run front to back across it (a carpet mat in a deep van footwell
+            # read as a black hole in the shade; rubber keeps its sheen and its grooves)
+            rr = trim_look(tuple(np.minimum(mc * 1.12, 1)), SOFT)   # (the heel pad's pale ribs read as paint here)
+            for k in np.arange(-hw + .03, hw - .02, .032):
+                box(out, c + B[:, 1] * .0068 + B[:, 0] * k, (.0045, .0014, hz - .03), rr, B, .001)
         if s[0] > .15 and s[2] > cab.zf - .3:                                       # the driver's heel pad
             hp = c + B[:, 1] * .0062 + B[:, 2] * (hz * .40) - B[:, 0] * .03
             box(out, hp, (.085, .0010, .065), heel, B, .010)
@@ -645,12 +930,17 @@ def dress(m, cab, spec, body_code, parts_txt):
     for side in (1, -1):
         sel = (body_code == CARPET)
         cen = P[T].mean(1)
-        q = cen[sel & (cen[:, 0] * side > .08)]
+        # (only the floor proper: a van's carpeted engine cover reaches up under the windscreen, and a wall built at
+        # its far end stood up as two black slabs at the glass)
+        q = cen[sel & (cen[:, 0] * side > .08) & (cen[:, 1] < cab.hipy - .20)]
         if len(q) < 3:
             continue
         zf = float(q[:, 2].max()) + .004
         x0, x1 = .08, (abs(np.array(cab.front)[:, 0]).max() + .28)
         y0, y1 = float(q[q[:, 2] > zf - .06][:, 1].min()) - .01, cab.hipy + .22
+        t, _ = _ray(P, T, (side * (x0 + x1) / 2, y0 + .06, zf - .02), (0, 1, 0), y1 - y0)
+        if t is not None:                                                           # up to the dash's underside, no higher
+            y1 = min(y1, y0 + .06 + t + .01)
         box(out, (side * (x0 + x1) / 2, (y0 + y1) / 2, zf), ((x1 - x0) / 2, (y1 - y0) / 2, .004), trim_look((.05, .05, .052), CARPET), None, 0)
     # a clutch (a manual's third pedal): the brake's own pedal, to its left
     if spec.get("shifter") == "manual" and "pedal_brake" in m and not any(k.startswith("pedal_clutch") for k in m):
@@ -717,7 +1007,11 @@ def dress(m, cab, spec, body_code, parts_txt):
     if spec.get("gear"):
         gear(out, P, T, cab, spec["gear"])
     if spec.get("dash_fill"):
-        dash_fill(out, P, T, C, cab)
+        dash_fill(out, P, T, C, cab, m.get("glass_body"))
+    if spec.get("step_well"):
+        step_well(out, P, T, m, cab)
+    if spec.get("column_cover"):
+        column_cover(out, m.get("steering_wheel"), cab, (P, T))
     moved = {}
     if spec.get("shifter") == "manual" and "gear_lever" in m:
         piv = read_pivots(parts_txt)["gear_lever"][0]
@@ -961,11 +1255,50 @@ def bake_cabin(out, added, first):
     print("cabin AO baked:", {k: q.tris() for k, q in subs.items()})
 
 
+def outside_lost(orig, out, cab):
+    """The tool may only change the cabin: per part, the triangles outside the cabin's box (the body's nose, grille,
+    lamps, panels) must all still be there. (A cleanup step meant for an edge-on shelf under the dash once took a
+    van's grille slats and cars' nose pieces with it.) Returns [(part, kept, had)] for every part that lost any."""
+    lost = []
+    for name, mesh in orig.items():
+        P, T = np.asarray(mesh[0], float), np.asarray(mesh[5])
+        if not len(T):
+            continue
+        had = int((~cab.inside(P[T].mean(1))).sum())
+        if not had:
+            continue
+        kept = 0
+        q = out.get(name)
+        for ch in (q.ch if q is not None else []):
+            Pq, Tq = np.asarray(ch[0], float), np.asarray(ch[5])
+            if len(Tq):
+                kept += int((~cab.inside(Pq[Tq].mean(1))).sum())
+        if kept < had:
+            lost.append((name, kept, had))
+    return lost
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     slug, src, dst = args[:3]
     parts = sys.argv[sys.argv.index("--parts") + 1] if "--parts" in sys.argv else os.path.join(os.path.dirname(src), slug + ".parts")
     spec = dict(SPECS[slug])
+    if "--check" in sys.argv:
+        # recab.py SLUG ORIGINAL FINISHED --check: only the outside-the-cabin check, on a pack built before
+        seats, size = read_parts(parts)
+        cab = Cabin(seats, size)
+        for k in ("floor", "z0", "z1", "roof"):
+            if k in spec:
+                setattr(cab, k, float(spec[k]))
+        done = pack.read(dst)
+        out = {}
+        for name, mesh in done.items():
+            q = Part(name)
+            q.ch = [mesh]
+            out[name] = q
+        lost = outside_lost(pack.read(src), out, cab)
+        print(slug + ":", "FAILED, lost outside the cabin: " + ", ".join("%s %d of %d" % x for x in lost) if lost else "outside the cabin intact")
+        sys.exit(2 if lost else 0)
     # the make's cabin choices (colours, trim codes, gauges, shift) as its build_car style gives them
     sty = os.path.join(HERE, "..", "styles", slug + ".json")
     if os.path.exists(sty):
@@ -979,7 +1312,18 @@ def main():
     cab.front_bench = bool(spec.get("front_bench"))
     if "floor" in spec:   # a van's floor sits far below its seats (hip - .32 is a car's)
         cab.floor = float(spec["floor"])
+    if "z0" in spec:      # a bus: the whole saloon behind the driver, not just a car's two rows
+        cab.z0 = float(spec["z0"])
+    if "z1" in spec:      # a cab with its hood right under the windscreen: the cabin stops at the glass
+        cab.z1 = float(spec["z1"])
+    if "roof" in spec:    # a bus's arched ceiling: all of it inside the cabin, so it isn't coded in a zigzag band
+        cab.roof = float(spec["roof"])
     m = pack.read(src)
+    bp = spec.get("body_part")
+    if bp:
+        # a tilt cab (the pumper): the cabin is its own moving piece, not in the body. It is worked on as "body" and
+        # the two swap back before writing
+        m = {("body" if k == bp else bp if k == "body" else k): v for k, v in m.items()}
     out = {}
     added = []
     kitp, moved = (None, {})
@@ -1004,13 +1348,18 @@ def main():
                     continue
                 Q = P[T[idx].ravel()]
                 lo, hi = Q.min(0), Q.max(0)
-                if not spec.get("keep_shelf") and (hi - lo)[1] < .015 and (hi - lo)[0] > .9 and lo[2] > cab.zf + .8 and cab.floor + .15 < lo[1] < cab.hipy + .25:
+                if not spec.get("keep_shelf") and (hi - lo)[1] < .015 and (hi - lo)[0] > .9 and lo[2] > cab.zf + .8 and hi[2] < cab.z1 and cab.floor + .15 < lo[1] < cab.hipy + .25:   # (not the grille's slats)
                     gone[idx] = True
             if gone.any():
                 print("body: took out", int(gone.sum()), "triangles of an edge-on shelf")
                 T = T[~gone]
                 mesh = (P, N, C, M, U, T)
                 m["body"] = mesh
+        if name == "body" and spec.get("dials"):
+            P, n_open = open_cluster(np.asarray(P, float), np.asarray(T), np.asarray(C), np.asarray(M), cab)
+            print("cluster: moved", n_open, "covering panels behind the dial faces")
+            mesh = (P, N, C, M, U, T)
+            m["body"] = mesh
         if name == "body":
             code, seat = classify_body(P, N, C, M, U, T, cab, spec)
             if "--rebuild" not in sys.argv:
@@ -1026,6 +1375,20 @@ def main():
             else:
                 st = Part("stitch")
             print("body: coded", int((code > 0).sum()), "of", len(T), "triangles; seats", int(seat.sum()), "stitches", st.tris())
+            if spec.get("keep_floor"):
+                # a van's and the access cab's floor is vvslov's glossy rubber: the sky in it gave it its shape, and
+                # as matte carpet it read as a hole. It keeps its own material; the mats still lie on it
+                if spec.get("floor_lift"):
+                    # a bus's saloon floor modelled near-black: it read as a pit down the aisle. Lifted to a charcoal
+                    # rubber, its hue and gloss kept (vertices shared with the walls move too: only the floor's own)
+                    fl = code == CARPET
+                    other = np.zeros(len(P), bool)
+                    other[T[~fl].ravel()] = True
+                    vs = np.setdiff1d(np.unique(T[fl].ravel()), np.where(other)[0])
+                    C = np.array(C, float)
+                    C[vs, :3] = _tone(C[vs, :3], spec["floor_lift"], 1.0, knee=1.0)
+                    mesh = (P, N, C, M, U, T)
+                code = np.where(code == CARPET, 0, code)
             mesh = apply(mesh, code, spec)
             if spec.get("cluster"):
                 mesh = tint_cluster(mesh, read_pivots(parts)["steering_wheel"], spec["cluster"])
@@ -1052,6 +1415,10 @@ def main():
                 d = Q - c0
                 a = np.arctan2(d[:, 1], np.abs(d[:, 0]))
                 return np.where(kc == spec["wheel"], .0018 * np.clip(1 - np.abs(a - .6) / .5, 0, 1), 0.0)
+            if "wheel_gain" in spec:   # a glossy coloured wheel turned matte reads lighter: back to how it read
+                C = np.array(C, float)
+                C[:, :3] = np.clip(C[:, :3] * spec["wheel_gain"], 0, 1)
+                mesh = (P, N, C, M, U, T)
             mesh = apply(mesh, code, spec, wear)
             mesh = reshape_wheel(mesh, read_pivots(parts)["steering_wheel"], spec)
             print("steering wheel: coded", int((code > 0).sum()), "shape", spec.get("wheel_shape", "round"))
@@ -1067,6 +1434,12 @@ def main():
         out["body"].ch += st.ch
     for dn, q in (door_add.items() if "--rebuild" not in sys.argv else []):
         out[dn].ch += q.ch
+    if bp:
+        out = {(bp if k == "body" else "body" if k == bp else k): v for k, v in out.items()}
+    lost = outside_lost(pack.read(src), out, cab)
+    if lost:
+        print("FAILED: geometry outside the cabin was lost:", ", ".join("%s %d of %d" % x for x in lost))
+        sys.exit(2)
     pack.write(dst, out)
     print("wrote", dst)
 
