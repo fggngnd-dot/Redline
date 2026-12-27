@@ -19,9 +19,9 @@ def game_slug(maker, name):
 def load():
     C = {}
     for m in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "specs_*.py"))): C.update(importlib.import_module(os.path.basename(m)[:-3]).CARS)
-    import edges
+    import edges, interiors
     def one(i, f):
-        def g(): S = f(); S["id"] = i; S["game"] = game_slug(S["maker"], S["name"]); return edges.apply(S)
+        def g(): S = f(); S["id"] = i; S["game"] = game_slug(S["maker"], S["name"]); return interiors.apply(edges.apply(S))
         return g
     return {i: one(i, f) for i, f in C.items()}
 
@@ -51,12 +51,42 @@ def look_at(S, M, W, path, views=("front", "rear", "side"), res=(900, 520), samp
         e, t, l = VIEWS[v]; shot("%s_%s.jpg" % (path, v), np.array(e) * (k if v != "cab" else 1), t, l, res, samples)
 
 
+def inside_lift(c, S, M, ao, floor=.70):
+    """The bake shuts every door and the hood, so inside the cabin and the bay nearly every ray is stopped (AO about
+    0.1) and the parts come out at 40% of their colour; the game then shades them again with its own sun, shadows and
+    sky. Inside those two spaces only the near, contact part of the occlusion is kept: AO is lifted to floor + the rest."""
+    import numpy as np
+    C = S["cab"]; H = S.get("hood"); rad = S.get("radiator")
+    for k, a in ao.items():
+        if k not in M: continue
+        P, N, Cc, Mm, U, T = M[k].arrays(); x, y, z = P.T; zc_ = np.clip(z, -c.L2, c.L2); Wz = np.asarray(c.W(zc_), float) * np.ones(len(z))
+        roof = np.asarray(c.yc(zc_), float) * np.ones(len(z)) if c.gh else np.full(len(z), 9.)
+        cab = (U[:, 1] < -.5) | ((z > C["back"] - .10) & (z < C["dash"] + .30) & (y > C["floor"] - .03) & (y < roof - .015) & (np.abs(x) < Wz - .05))
+        bay = np.zeros(len(P), bool)
+        if k == "engine": bay[:] = True
+        elif H and S.get("engine") and not S["engine"].get("rear") and k in ("body", "exhaust"):
+            z0 = float(c.z(H["d"][1])) - .05; z1 = float(c.z(rad[3])) + .05 if rad else float(c.z(H["d"][0]))
+            bay = (z < max(z0, z1)) & (z > min(z0, z1)) & (y > S["clr"] + .02) & (np.abs(x) < Wz - .06)
+        if k.startswith("door_"): cab |= np.abs(x) < Wz - .03                 # a door's inner card and pockets (its skin is paint)
+        m = cab | bay; a[m] = floor + (1 - floor) * a[m]
+        # Mark the plain parts in there as inside (uv.y -1): the game keeps road mud off them and gives them the
+        # light that reaches a car's inside from every side (the lit shaders' car-inside lift).
+        mark = m & (Mm == 0) & (np.abs(U[:, 1]) < .5); off = 0
+        for j, ch in enumerate(M[k].ch):
+            n = len(ch[0]); sel = mark[off:off + n]; off += n
+            if sel.any(): u = np.array(ch[4], float); u[sel, 1] = -1.; M[k].ch[j] = ch[:4] + (u,) + ch[5:]
+
+
 def make(i, make_spec, paint, out, samples=32, blend=True):
     """One car, all the way: detailed pieces with baked shadows, distance models, packs, measurements, .blend."""
     import pack
     t0 = time.time(); fresh(); S = make_spec(); S["paint"] = paint; c = Car(S); M = c.assemble(); W = c.wheels(); C = S["cab"]; hip = (C.get("hx", .36), C["hip"][1], C["hip"][0]); seats = [hip, (-hip[0], *hip[1:])] + ([(x, hip[1], C["rear"]) for x in (hip[0], -hip[0])] if C.get("rear") is not None else [])
-    turned = pack.face_out(M, seats); solid = {k: v for k, v in M.items() if "glass" not in k}
-    ao = pack.bake(solid, samples, .30); M = {k: pack.clean(pack.shade(v, ao[k]) if k in ao else v) for k, v in M.items()}
+    looks = []
+    if "engine" in M:   # eyes over the open bay, as someone stands at the fenders and the nose with the hood up
+        E = M["engine"].arrays()[0]; e0, e1 = E.min(0), E.max(0); ez = (e0[2] + e1[2]) / 2; yt = e1[1] + .55
+        looks = [(sx * .55, yt, ez + dz) for sx in (-1, 1) for dz in (-.25, .25)] + [(0, yt, e1[2] + .55 * np.sign(ez))]
+    turned = pack.face_out(M, seats, looks=looks); solid = {k: v for k, v in M.items() if "glass" not in k}
+    ao = pack.bake(solid, samples, .30); inside_lift(c, S, M, ao); M = {k: pack.clean(pack.shade(v, ao[k]) if k in ao else v) for k, v in M.items()}
     for k in list(W): W[k] = pack.clean(pack.shade(W[k], pack.bake({k: W[k]}, samples, .10)[k]))
     print("  %s built and shaded %.0f s (%d triangles given a back where seen from behind)" % (i, time.time() - t0, sum(turned.values())), flush=True)
     S1 = make_spec(); S1["paint"] = paint; c1 = Car(S1, 1); m1 = c1.assemble(); b1 = pack.merge("body", [v for k, v in m1.items() if "glass" not in k]); g1 = pack.merge("glass", [v for k, v in m1.items() if "glass" in k])
