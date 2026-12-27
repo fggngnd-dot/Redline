@@ -23,17 +23,46 @@ using redline::Vertex;
 
 namespace {
 
-// Folds in crushed sheet metal: ridges whose height and slope we know exactly.
+// Folds in crushed sheet metal. A real panel buckles in one or two big creases, wandering lines where it gave
+// way, with smaller irregular wrinkles round them (the coordinator's round 3 note: the old product of two sine
+// waves folded every hood in evenly spaced ridges, like corrugated sheet, and its steep slopes shone like foil).
 struct Crease {
     float height;
     glm::vec3 slope;
 };
+float latticeHash(int x, int y, int z)
+{
+    uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return float(h & 0xFFFFFFu) / 16777215.0f;
+}
+// Value noise, 0..1, with its gradient (one lattice lookup gives both: the creases are bent per vertex, every frame).
+float valueNoise(const glm::vec3& p, glm::vec3& grad)
+{
+    const glm::vec3 f = glm::floor(p), t = p - f, u = t * t * (3.0f - 2.0f * t), du = 6.0f * t * (1.0f - t);
+    const int x = int(f.x), y = int(f.y), z = int(f.z);
+    const float a = latticeHash(x, y, z), b = latticeHash(x + 1, y, z), c = latticeHash(x, y + 1, z), d = latticeHash(x + 1, y + 1, z);
+    const float e = latticeHash(x, y, z + 1), g = latticeHash(x + 1, y, z + 1), h = latticeHash(x, y + 1, z + 1), k = latticeHash(x + 1, y + 1, z + 1);
+    const float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + k;
+    grad = du * glm::vec3(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y);
+    return a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z;
+}
 Crease crease(const glm::vec3& p)
 {
-    const glm::vec3 a1{17.0f, 9.0f, 13.0f}, a2{-11.0f, 21.0f, 7.5f};
-    const float s1 = std::sin(glm::dot(p, a1) + 0.7f * std::sin(p.z * 5.0f)), c1 = std::cos(glm::dot(p, a1));
-    const float s2 = std::sin(glm::dot(p, a2)), c2 = std::cos(glm::dot(p, a2));
-    return {s1 * s2, c1 * s2 * a1 + s1 * c2 * a2};
+    // (Warped by a slow wave so the fold lines wander instead of following the noise lattice.)
+    const glm::vec3 w(p.x + 0.35f * std::sin(p.y * 1.9f + p.z * 0.7f), p.y + 0.35f * std::sin(p.z * 1.7f + 1.3f),
+                      p.z + 0.35f * std::sin(p.x * 1.6f + 2.1f));
+    const float cx = 0.35f * std::cos(p.y * 1.9f + p.z * 0.7f), cy = 0.35f * std::cos(p.z * 1.7f + 1.3f), cz = 0.35f * std::cos(p.x * 1.6f + 2.1f);
+    glm::vec3 gb, gs, gt;
+    const float nb = valueNoise(w * 1.3f, gb), ns = valueNoise(w * 4.7f + 17.0f, gs), nt = valueNoise(p * 11.0f + 5.0f, gt);
+    const float r = 2.0f * nb - 1.0f, ridge = 1.0f - std::abs(r); // a crest along each line where the noise crosses half
+    const float big = ridge * ridge * ridge;                         // sharp crests, wide flats between: a few creases
+    const glm::vec3 gw = gb * (1.3f * 1.6f * 3.0f * ridge * ridge * -2.0f * (r < 0.0f ? -1.0f : 1.0f)) + gs * (4.7f * 0.5f);
+    // (Back through the warp: dw/dp.)
+    const glm::vec3 g(gw.x + gw.z * 1.6f * cz, gw.y + gw.x * 1.9f * cx, gw.z + gw.x * 0.7f * cx + gw.y * 1.7f * cy);
+    return {big * 1.6f - 0.4f + (ns - 0.5f) * 0.5f + (nt - 0.5f) * 0.15f, g + gt * (11.0f * 0.15f)};
 }
 
 float noise3(const glm::vec3& p)
@@ -1088,20 +1117,24 @@ MeshData debrisShape(MeshData md, const std::vector<SkinWeights>& skin, const st
         hi = glm::max(hi, v.position);
     }
     const float span = std::max(0.3f, glm::length(hi - lo));
-    const float bowBy = 0.06f * span * (0.5f + 0.5f * std::sin(seed));
+    // (Bowed and twisted: a door torn off doesn't come away flat. Its long and short ways, from its spread.)
+    const float bowBy = 0.12f * span * (0.6f + 0.4f * std::sin(seed));
+    const float twistBy = 0.16f * span * (std::cos(seed * 1.7f) > 0.0f ? 1.0f : -1.0f);
     for (Vertex& v : md.vertices) {
         const glm::vec3 X = v.position + glm::vec3(seed);
-        Crease c = crease(X * 0.45f); // (folds half a metre apart)
-        c.slope *= 0.45f;
+        const Crease c = crease(X);
         const float amp = 0.015f + 0.015f * noise3(X * 1.7f);
         const glm::vec3 rel = (v.position - (lo + hi) * 0.5f) / span;
-        v.position += v.normal * (amp * c.height + bowBy * (glm::dot(rel, rel) - 0.08f));
+        const glm::vec3 a = glm::abs(hi - lo);
+        const int longAxis = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2);
+        const int shortAxis = longAxis == 0 ? (a.y >= a.z ? 1 : 2) : (longAxis == 1 ? (a.x >= a.z ? 0 : 2) : (a.x >= a.y ? 0 : 1));
+        v.position += v.normal * (amp * c.height + bowBy * (glm::dot(rel, rel) - 0.08f) + twistBy * rel[longAxis] * rel[shortAxis]);
         const glm::vec3 slope = c.slope - v.normal * glm::dot(c.slope, v.normal);
         const glm::vec3 nn = v.normal - slope * amp * 0.85f;
         if (glm::dot(nn, nn) > 1e-12f)
             v.normal = glm::normalize(nn);
         if (Material(int(v.material + 0.5f)) == Material::Paint && v.uv.y > -0.5f)
-            v.uv.y = 2.0f + glm::clamp(0.35f + 0.4f * noise3(X * 2.3f), 0.0f, 1.0f);
+            v.uv.y = 2.0f + glm::clamp(0.1f + 0.3f * noise3(X * 2.3f), 0.0f, 1.0f); // (crazed and sooty, a little bare steel)
     }
     md.origin = glm::vec3(0.0f);
     giveThickness(md, depth);
@@ -1124,7 +1157,8 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
         glm::vec4 params(d.paint.linear, d.paint.metallic ? 8.0f : 0.0f);
         if (d.burnt > 0.0f) // scorched like the shell it came off (main.cpp's burnt cars): heat-browned, rusting through
             params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.085f, 0.06f, 0.042f), d.burnt * 0.94f),
-                               float(d.burnt > 0.5f ? (3 << 22) : int(params.w)));
+                               float(d.burnt > 0.5f ? (1 << 22) : int(params.w))); // (light wear only: at its worst the peel and
+                                                                                     // rust patches read as camouflage on a lone panel)
         if (d.wheel >= 0) {
             if (size_t(d.model) < wheelMeshes.size() && wheelMeshes[size_t(d.model)]) {
                 const glm::quat flip = (d.wheel % 2) == 0 ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));

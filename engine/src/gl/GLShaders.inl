@@ -3029,7 +3029,7 @@ void main()
             // the fold), a rim of scorched, crazed paint round each, and bare steel inside.
             float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
             float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
-            float bare = smoothstep(edge, edge + 0.025, sn);
+            float bare = smoothstep(edge, edge + 0.06, sn); // (a soft edge: 0.025 cut hard-edged patches like camouflage)
             // The clear coat crazes where the panel folded: its mirror and the flake's glitter go first, so a crumpled
             // silver or metallic panel reads as bent paint, not liquid chrome (vvslov's 12-26 PC run).
             float craze = smoothstep(0.0, 0.6, scrape);
