@@ -154,6 +154,9 @@ struct Car {
     glm::vec3 pourAt{0.0f}, pourVelocity{0.0f};
     std::array<glm::vec3, 3> pourPath{};
     float lastFill = -1.0f;
+    // A walk-in vehicle's pieces that open by hand (vehicles/WalkIn.h, its plan's uses): how far each is open
+    // (0..1) and where it's going.
+    std::vector<float> use, useTarget;
 };
 
 // What a truck tipped or poured on the road: a heap of stone (a cone at its angle of repose, solid: cars climb it

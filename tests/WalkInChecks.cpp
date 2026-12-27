@@ -1,0 +1,297 @@
+// Walking about inside the RVs, the coaches and the double-decker (vehicles/WalkIn.h): for every vehicle with a
+// walk-in plan (assets/walk-in/), on the showroom's flat floor: F at its door opens it; walked in from outside he
+// ends up on its floor (up its steps); stood anywhere on that floor he stays on it (nothing falls through); driven
+// off by someone else and turned, he's carried along and stays inside, on the floor; at a seat and at the bed F sits
+// him down or lays him down and F gets him up again inside; a locker opens; he takes the wheel and gets up from it;
+// back out through the door he stands on the ground outside. REDLINE_CAR="name": only those whose name holds it.
+#include <chrono>
+#include <thread>
+#include "CarModels.h"
+#include "Cars.h"
+#include "Simulation.h"
+#include "World.h"
+#include "showroom/VehicleShowroom.h"
+#include "vehicles/WalkIn.h"
+
+#include <glm/gtc/constants.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <string>
+
+using namespace sandbox;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const std::string& what, double value = 0.0)
+{
+    std::printf("  [%s] %s (%.3f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++failures;
+}
+
+glm::vec3 toWorld(const Car& c, const glm::vec3& l) { return c.current.position + c.current.rotation * l; }
+glm::vec3 toLocal(const Car& c, const glm::vec3& w) { return glm::inverse(c.current.rotation) * (w - c.current.position); }
+
+void run(Simulation& sim, const SimInput& in, int steps)
+{
+    for (int i = 0; i < steps; ++i)
+        sim.update(in, Simulation::kStep);
+}
+
+void press(Simulation& sim)
+{
+    SimInput f;
+    f.enterExit = true;
+    sim.update(f, Simulation::kStep);
+    run(sim, SimInput{}, 2);
+}
+
+// Walk toward a point (world), up to `seconds`; stops within 0.25 m of it.
+void walkTo(Simulation& sim, const Car& car, const glm::vec3& local, float seconds)
+{
+    for (int i = 0; i < int(seconds * 60.0f); ++i) {
+        const glm::vec3 to = toWorld(car, local), me = sim.player().feet();
+        const glm::vec2 d(to.x - me.x, to.z - me.z);
+        if (glm::length(d) < 0.25f)
+            break;
+        SimInput w;
+        w.move = {0.0f, 1.0f};
+        w.cameraYaw = std::atan2(d.x, -d.y);
+        sim.update(w, Simulation::kStep);
+        if (std::getenv("REDLINE_WALK_DEBUG") && i % 20 == 0) {
+            const glm::vec3 l = toLocal(car, me);
+            std::printf("      walking: local %.2f %.2f %.2f   ahead:", double(l.x), double(l.y), double(l.z));
+            const glm::vec3 dir = glm::normalize(glm::vec3(d.x, 0.0f, d.y));
+            for (float h : {0.05f, 0.2f, 0.4f, 0.8f, 1.2f, 1.7f})
+                std::printf(" %.2f", double(sim.walkIn().cabinRay(car.id, me + glm::vec3(0.0f, h, 0.0f), me + glm::vec3(0.0f, h, 0.0f) + dir * 1.0f)));
+            std::printf("\n");
+        }
+    }
+    run(sim, SimInput{}, 20);
+}
+
+} // namespace
+
+int main()
+{
+    const char* only = std::getenv("REDLINE_CAR");
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation sim(world);
+    showroom::VehicleShowroom room;
+    room.open(sim); // (its flat floor, off the map; nothing stands on it until it's filled)
+    sim.spawnPlayer(room.entrance(), room.entranceYaw());
+    run(sim, SimInput{}, 30);
+    const glm::vec3 floorAt = room.entrance() + glm::vec3(0.0f, 0.0f, 25.0f);
+    int tested = 0;
+    const auto& cat = carCatalogue();
+    for (size_t m = 0; m < cat.size(); ++m) {
+        const CarModelData& md = sim.carModels()[m];
+        const std::string name = cat[m].make + " " + cat[m].model;
+        if (!md.walk || cat[m].slug == "reserved" || (only && name.find(only) == std::string::npos))
+            continue;
+        const WalkInPlan& plan = *md.walk;
+        ++tested;
+        std::printf("%s\n", name.c_str());
+        sim.cars().clear();
+        Car* carp = sim.spawnCar(int(m), 0, floorAt, 0.0f);
+        if (!carp) {
+            check(false, name + ": spawned", 0);
+            continue;
+        }
+        const uint32_t id = carp->id;
+        auto car = [&]() -> Car& { return *sim.cars().byId(id); };
+        sim.spawnPlayer(toWorld(car(), plan.outside + glm::vec3(0.0f, 0.05f, 0.0f)), 0.0f);
+        // (The cabin's shape is built on a worker in real time while these steps run far faster than that.)
+        for (int i = 0; i < (plan.low ? 10 : 6 * 60) && !sim.walkIn().hasCabin(id); ++i) {
+            run(sim, SimInput{}, 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            if (std::getenv("REDLINE_WALK_DEBUG") && i % 60 == 0)
+                std::printf("    %d s: light body %zu triangles, pack version %d\n", i / 60, sim.carModels()[m].body.indices.size() / 3, sim.carModels()[m].packVersion);
+        }
+        check(plan.low != sim.walkIn().hasCabin(id), name + (plan.low ? ": too low to stand in, so no cabin" : ": its cabin is made once he's near"), 0);
+        if (plan.low) {
+            press(sim);
+            check(sim.walkInSpot() >= 0, name + ": low inside: F at the door puts him on a seat", sim.walkInSpot());
+            if (plan.spots.size() >= 8) {
+                const int was = sim.walkInSpot();
+                for (float side : {1.0f, -1.0f}) {
+                    SimInput shove;
+                    shove.move = {side, 0.0f};
+                    run(sim, shove, 2);
+                    run(sim, SimInput{}, 30);
+                }
+                check(sim.walkInSpot() >= 0, name + ": left/right shifts him from seat to seat", float(sim.walkInSpot() - was));
+            }
+            press(sim);
+            const glm::vec3 l = toLocal(car(), sim.player().feet());
+            check(sim.player().state() == Player::State::OnFoot, name + ": and F gets him out again", 0);
+            (void)l;
+            continue;
+        }
+        // F at the door opens it.
+        press(sim);
+        run(sim, SimInput{}, 90);
+        const float open = car().door[size_t(plan.door & 3)];
+        check(open > 0.85f, name + ": F at its door opens it", open);
+        // In through the doorway and up its steps, onto the floor.
+        const glm::vec3 doorMid = (plan.doorLo + plan.doorHi) * 0.5f;
+        const bool side = std::abs(doorMid.x) > (plan.hi.x - plan.lo.x) * 0.3f;
+        const glm::vec3 in = side ? glm::vec3(doorMid.x * 0.2f, 0.0f, doorMid.z) : glm::vec3(doorMid.x, 0.0f, plan.doorHi.z + 1.2f);
+        if (plan.duck)
+            press(sim); // (too low to walk through upright: F ducks him in)
+        else
+            walkTo(sim, car(), in, 6.0f);
+        run(sim, SimInput{}, 20);
+        glm::vec3 l = toLocal(car(), sim.player().feet());
+        if (std::getenv("REDLINE_WALK_DEBUG"))
+            std::printf("    in at local %.2f %.2f %.2f (aimed at %.2f %.2f)\n", double(l.x), double(l.y), double(l.z), double(in.x), double(in.z));
+        check(plan.contains(l, 0.0f) && l.y > plan.floor - 0.3f, name + ": walked in from outside, up onto its floor", l.y);
+        // Stood anywhere on its floor, he stays on it: the middle of each 1 m of its length.
+        int fell = 0;
+        float worst = 0.0f;
+        for (float z = plan.lo.z + 0.8f; z < plan.hi.z - 0.8f; z += 1.0f) {
+            const glm::vec3 at(0.0f, std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f), z); // (feet; his head just under its roof)
+            sim.spawnPlayer(toWorld(car(), at), 0.0f, false);
+            run(sim, SimInput{}, 50);
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            if (!plan.contains(q, 0.0f) || q.y < plan.lo.y + 0.2f) {
+                ++fell;
+                if (std::getenv("REDLINE_WALK_DEBUG"))
+                    std::printf("    fell from z %.2f: now local %.2f %.2f %.2f\n", double(z), double(q.x), double(q.y), double(q.z));
+            }
+            worst = std::max(worst, plan.lo.y + 0.2f - q.y);
+        }
+        check(fell == 0, name + ": dropped onto its floor every metre along it, he stays on it (none fall through)", fell);
+        // A seat and the bed: F sits him down (or lays him down), F gets him up again, inside.
+        for (size_t s = 0; s < plan.spots.size(); ++s) {
+            const WalkInPlan::Spot& sp = plan.spots[s];
+            // From the aisle beside it (a seat facing along the vehicle), or in front of it (one facing across),
+            // turned toward it.
+            glm::vec3 near = sp.at - glm::vec3(0.0f, sp.kind == WalkInPlan::Spot::Kind::Bed ? 0.6f : 0.45f, 0.0f);
+            if (sp.kind == WalkInPlan::Spot::Kind::Sit && std::abs(std::sin(sp.yaw)) < 0.5f)
+                near.x = std::clamp(near.x, -0.1f, 0.1f);
+            else
+                near += glm::vec3(std::sin(sp.yaw), 0.0f, std::cos(sp.yaw)) * 0.5f;
+            const glm::vec3 look = car().current.rotation * (sp.at - near);
+            sim.spawnPlayer(toWorld(car(), near + glm::vec3(0.0f, 0.3f, 0.0f)), std::atan2(look.x, look.z), false);
+            run(sim, SimInput{}, 40);
+            press(sim);
+            // (Sat down on the seat beside it, nearer the aisle: shift over.)
+            for (float side : {1.0f, -1.0f, -1.0f})
+                if (sim.walkInSpot() >= 0 && sim.walkInSpot() != int(s)) {
+                    SimInput shove;
+                    shove.move = {side, 0.0f};
+                    run(sim, shove, 2);
+                    run(sim, SimInput{}, 30);
+                }
+            const bool sat = sim.walkInSpot() == int(s);
+            run(sim, SimInput{}, 30);
+            press(sim);
+            if (std::getenv("REDLINE_WALK_DEBUG")) {
+                const glm::vec3 a = toLocal(car(), sim.player().feet());
+                std::printf("    %s: sat %d, stood at local %.2f %.2f %.2f\n", sp.name.c_str(), int(sat), double(a.x), double(a.y), double(a.z));
+                for (int k = 0; k < 4; ++k) {
+                    run(sim, SimInput{}, 10);
+                    const glm::vec3 b = toLocal(car(), sim.player().feet());
+                    std::printf("      then %.2f %.2f %.2f\n", double(b.x), double(b.y), double(b.z));
+                }
+            }
+            run(sim, SimInput{}, 40);
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            check(sat && sim.player().state() == Player::State::OnFoot && plan.contains(q, 0.0f),
+                  name + ": " + sp.name + ": F " + (sp.kind == WalkInPlan::Spot::Kind::Bed ? "lays him down" : "sits him down") +
+                      ", F gets him up inside",
+                  q.y);
+        }
+        // A locker (the first that's handed over) opens.
+        for (size_t u = 0; u < plan.uses.size(); ++u)
+            if (!plan.uses[u].door && plan.uses[u].part >= 0) {
+                car().useTarget[u] = 1.0f;
+                run(sim, SimInput{}, 60);
+                check(car().use[u] > 0.95f, name + ": " + plan.uses[u].piece + " opens", car().use[u]);
+                car().useTarget[u] = 0.0f;
+                break;
+            }
+        // The wheel: F takes it, F gets up from it into the cabin (not a pickup's camper: its cab is apart).
+        if (!plan.noWheel) {
+        sim.spawnPlayer(toWorld(car(), plan.wheel + glm::vec3(0.0f, 0.3f, 0.0f)), 0.0f, false);
+        run(sim, SimInput{}, 40);
+        if (std::getenv("REDLINE_WALK_DEBUG")) {
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            std::printf("    at the wheel spot: local %.2f %.2f %.2f, prompt '%s'\n", double(q.x), double(q.y), double(q.z), sim.walkInPrompt().c_str());
+        }
+        press(sim);
+        const bool atWheel = sim.playerCar() == &car();
+        press(sim);
+        run(sim, SimInput{}, 40);
+        l = toLocal(car(), sim.player().feet());
+        check(atWheel && !sim.playerCar() && plan.contains(l, 0.0f), name + ": F at the driver's seat takes the wheel, F gets him up inside", l.y);
+        }
+        // Back out: to the door, F if it's shut, through it, onto the ground.
+        // (Stood just inside the door on its floor, facing it: finding the way there round the furniture is the
+        // player's; the way through the doorway is what's checked.)
+        const glm::vec3 inDoor = side ? glm::vec3(doorMid.x - (doorMid.x > 0.0f ? 0.5f : -0.5f), plan.floor + 0.1f, doorMid.z)
+                                      : glm::vec3(doorMid.x, plan.floor + 0.1f, plan.doorHi.z + 0.5f);
+        const glm::vec3 faceDoor = car().current.rotation * (doorMid - inDoor);
+        sim.spawnPlayer(toWorld(car(), inDoor), std::atan2(faceDoor.x, faceDoor.z), false);
+        run(sim, SimInput{}, 30);
+        if (std::getenv("REDLINE_WALK_DEBUG"))
+            std::printf("    at the door inside: door %.2f target %.2f, prompt '%s'\n", double(car().door[size_t(plan.door & 3)]),
+                        double(car().doorTarget[size_t(plan.door & 3)]), sim.walkInPrompt().c_str());
+        if (car().doorTarget[size_t(plan.door & 3)] < 0.5f)
+            press(sim);
+        run(sim, SimInput{}, 60);
+        if (std::getenv("REDLINE_WALK_DEBUG")) {
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            std::printf("    after F: door %.2f target %.2f, state %d car %p, at %.2f %.2f %.2f\n", double(car().door[size_t(plan.door & 3)]),
+                        double(car().doorTarget[size_t(plan.door & 3)]), int(sim.player().state()), (void*)sim.playerCar(), double(q.x), double(q.y), double(q.z));
+        }
+        if (plan.duck) {
+            press(sim); // (F ducks him out)
+            run(sim, SimInput{}, 30);
+        }
+        walkTo(sim, car(), plan.outside + (plan.outside - in) * 0.5f, 7.0f);
+        l = toLocal(car(), sim.player().feet());
+        const float ground = floorAt.y;
+        check(!plan.contains(l, 0.0f) && std::abs(sim.player().feet().y - ground) < 0.5f,
+              name + ": back out through the door, standing on the ground outside", sim.player().feet().y - ground);
+        // (Last, as it ends up elsewhere on the hall's floor, maybe beside a car on show.)
+        // Someone else drives it off and turns; he stands in the middle and is carried along.
+        // (In the middle of its length, but a step away from the door's well.)
+        const float midZ = (plan.lo.z + plan.hi.z) * 0.5f;
+        const float awayZ = std::abs(doorMid.z - midZ) < 1.2f ? midZ + (doorMid.z > midZ ? -1.2f : 1.2f) : midZ;
+        const glm::vec3 standAt(0.0f, std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f), awayZ);
+        sim.spawnPlayer(toWorld(car(), standAt), 0.0f, false);
+        run(sim, SimInput{}, 60);
+        const glm::vec3 before = toLocal(car(), sim.player().feet());
+        car().aiDriving = true;
+        float strayed = 0.0f, lowest = 9.0f, top = 0.0f;
+        bool out = false;
+        for (int i = 0; i < 10 * 60; ++i) {
+            car().aiInput = {};
+            car().aiInput.throttle = i < 6 * 60 ? 0.45f : 0.0f;
+            car().aiInput.brake = i < 6 * 60 ? 0.0f : 0.6f;
+            car().aiInput.steer = i > 2 * 60 && i < 5 * 60 ? 0.35f : 0.0f;
+            sim.update(SimInput{}, Simulation::kStep);
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            strayed = std::max(strayed, glm::length(glm::vec2(q.x - before.x, q.z - before.z)));
+            lowest = std::min(lowest, q.y);
+            top = std::max(top, std::abs(car().vehicle->state().forwardSpeed));
+            out = out || !plan.contains(q, 0.0f);
+        }
+        car().aiDriving = false;
+        run(sim, SimInput{}, 60);
+        check(!out && lowest > before.y - 0.15f, name + ": driven off and turned (top " + std::to_string(int(top * 3.6f)) +
+                                                     " km/h), he's carried along on its floor", lowest - before.y);
+        check(strayed < 1.5f, name + ": ... and barely slides about while it brakes and turns", strayed);
+    }
+    check(tested > 0, "vehicles with a walk-in plan tested", tested);
+    std::printf(failures ? "FAILED: %d check(s) failed\n" : "PASSED: 0 check(s) failed\n", failures);
+    return failures ? 1 : 0;
+}

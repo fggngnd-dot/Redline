@@ -9304,11 +9304,13 @@ int run(int argc, char** argv, bool timeTravel)
                 float turn = 0.0f;
                 if (sim.takeCabinCarry(move, turn))
                     follow.carry(move, turn);
-                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
+                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() || sim.walkInCar() ? 2.0f : 0.0f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
                     ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else if (sim.walkInCar()) // (inside an RV or a coach: the same, its own walls: vehicles/WalkIn.h)
+                    follow.walls = [&sim](const glm::vec3& a, const glm::vec3& b) { return sim.walkInCameraRay(a, b); };
                 else
                     follow.walls = nullptr;
             }
@@ -10708,6 +10710,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // A one-off up close: the full car, its doors, hood and trunk on their own hinges.
                 sandbox::OneOffPose& pose = carPose;
                 pose.doors = c->door;
+                pose.use = c->use.empty() ? nullptr : &c->use; // (a walk-in vehicle: its lockers, drawers and doors inside)
                 pose.hood = c->controls.hood();
                 pose.trunk = c->controls.trunk();
                 pose.steer = c->wheels[0].steerAngle;

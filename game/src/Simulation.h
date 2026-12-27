@@ -65,6 +65,7 @@
 
 namespace sandbox {
 class CarFences;
+class WalkIn;
 
 namespace memory {
 class MemoryStore;
@@ -686,6 +687,14 @@ public:
     void standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw);
     // "F: take the captain's seat", or empty.
     const std::string& aircraftPrompt() const { return m_aircraftPrompt; }
+    // Walking about inside a road vehicle (vehicles/WalkIn.h): the cabins, the vehicle he's walking, sitting or
+    // lying in (null: none), what F would do there, and how far a camera ray gets before that vehicle's walls.
+    const WalkIn& walkIn() const { return *m_walkIn; }
+    const Car* walkInCar() const;
+    const std::string& walkInPrompt() const { return m_walkPrompt; }
+    float walkInCameraRay(const glm::vec3& from, const glm::vec3& to) const;
+    // Sitting or lying in one of its places (its plan's spot index; -1: not).
+    int walkInSpot() const { return m_walkSpot; }
     // The crew's pilot (aircraft/Pilot.h) flies it for you: a tour round Kaskaw, over every town and the city,
     // round and round until you take the controls (sit in the captain's seat) or ask to land. Picks up from
     // wherever it is; the plan carries on when you hand the controls back.
@@ -942,6 +951,15 @@ private:
     void stepAircraftBefore(const SimInput& input);
     void stepAircraftAfter();
     bool aircraftGetInOrOut(); // true: F was for an aircraft
+    std::unique_ptr<WalkIn> m_walkIn;
+    uint32_t m_walkCar = 0; // seated or lying in this walk-in vehicle (m_walkSpot)
+    float m_walkSlideWait = 0.0f;
+    int m_walkSpot = -1;
+    std::string m_walkPrompt;
+    void stepWalkInBefore(const SimInput& input);
+    void stepWalkInAfter();
+    bool walkInGetInOrOut(); // true: F was for walking about inside a vehicle (vehicles/WalkInSim.cpp)
+    bool walkInStand(const Car& car, const glm::vec3& local, float faceYaw, const glm::vec3* from = nullptr);
     void standUpInAircraft();
     std::unique_ptr<bikes::BikeSystem> m_bikes;
     bikes::Bike* m_playerBike = nullptr;

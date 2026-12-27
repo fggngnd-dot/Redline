@@ -1,0 +1,17 @@
+# harlan-nomad-hightop: tools/cars/walkin.py (car frame, metres)
+box -1.115 0.250 -2.858 1.115 2.623 2.858
+floor 0.800
+low
+door 3 -1.030 0.504 -0.498 -0.871 1.871 0.594
+ramp -1.840 0.000 0.048 -0.990 0.567 0.048 1.092
+duck
+outside -2.240 0 0.048
+wheel 0.250 1.022 0.548
+sit front_seat -0.615 0.616 1.068 0
+bed bed1 -0.050 1.790 -1.950 -90
+use cutlery_drawer 0.396 1.436 0.101 0.880 1.613 0.455 the cutlery drawer
+use sink_door 0.396 0.887 -0.289 0.430 1.613 0.099 the cupboard under the sink
+use fridge_door 0.347 0.804 -1.882 0.460 1.588 -1.362 the fridge
+use toilet_lid 0.260 1.214 -1.202 0.762 1.248 -0.822 the toilet lid
+use galley_locker 0.566 2.196 0.001 0.600 2.464 0.399 the galley locker
+use dinette_locker -0.614 2.202 -1.743 -0.579 2.470 -1.345 the locker under the seat

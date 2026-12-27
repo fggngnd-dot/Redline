@@ -1,4 +1,5 @@
 #include "CarModels.h"
+#include "vehicles/WalkIn.h"
 #include "OneOffCars.h"
 #include "NewSetCars.h"
 #include "MeshPack.h"
@@ -5198,6 +5199,11 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 }
                 // A trike: its one front wheel stands for the physics pair.
                 out.singleFront = spec.frontTrack < 0.1f;
+                // A vehicle you walk about inside: its plan, and its lockers, drawers and doors inside handed over.
+                if (std::shared_ptr<WalkInPlan> walk = readWalkInPlan(d.slug)) {
+                    applyWalkInPlan(*walk, out.parts);
+                    out.walk = walk;
+                }
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)

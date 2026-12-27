@@ -15,6 +15,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace sandbox {
@@ -136,7 +137,10 @@ enum class PieceDriver : uint8_t {
     Work,       // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
     Aim,        // a ram's barrel or rod: turns on its own pin to point at its partner's pin (part `which`), wherever
                 // the parts they're pinned to have gone
-    Level       // hangs level about its axis however its parents turn (a bucket truck's bucket)
+    Level,      // hangs level about its axis however its parents turn (a bucket truck's bucket)
+    // Walk-in vehicles (vehicles/WalkIn.h): a locker, drawer, the fridge or a door inside, opened by hand;
+    // `which` its place in the model's walk-in plan (Car::use).
+    Use
 };
 struct PiecePart {
     std::string name;
@@ -400,6 +404,8 @@ struct CarModelData {
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
     std::vector<LightPiece> lightPieces;
+    // A vehicle you walk about inside (vehicles/WalkIn.h): its plan (null: none).
+    std::shared_ptr<struct WalkInPlan> walk;
     // A trike's one front wheel (its physics front pair stands at the middle, track ~0): drawn once, between them.
     bool singleFront = false;
     // Ridden astride (CarDesign::astride; NewSetCars.cpp works it out from the pack's pieces): car frame at rest.

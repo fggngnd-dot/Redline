@@ -1,0 +1,20 @@
+# nordlund-fjell-polar-6x6: tools/cars/walkin.py (car frame, metres)
+box -1.474 1.050 -5.012 1.474 3.955 5.012
+floor 1.660
+door 2 -1.303 1.674 0.244 -1.115 3.656 0.928
+ramp -3.752 0.000 0.586 -1.263 1.714 0.586 0.684
+outside -4.152 0 0.586
+nowheel
+bed bed1 0.500 3.023 -3.800 180
+bed bed2 -0.750 2.866 -3.800 180
+use dinette_locker 0.801 3.602 1.766 0.850 3.950 2.229 the locker under the seat
+use cutlery_drawer 0.541 2.421 0.315 1.140 2.613 0.769 the cutlery drawer
+use sink_door 0.541 1.827 -0.085 0.590 2.613 0.313 the cupboard under the sink
+use galley_locker 0.781 3.542 0.246 0.830 3.950 0.769 the galley locker
+use fridge_door 0.527 1.744 -1.967 0.640 2.888 -1.368 the fridge
+use pantry_door 0.581 2.348 -2.495 0.630 3.898 -1.997 the pantry
+usedoor bath_door -0.190 1.752 -1.098 -0.070 3.697 -0.498
+use vanity_door -0.790 1.815 -0.633 -0.741 2.535 -0.139 the vanity
+use toilet_lid -1.072 2.214 -1.098 -0.570 2.248 -0.718 the toilet lid
+use wardrobe_door -0.630 2.348 -2.550 -0.580 3.898 -2.092 the wardrobe
+use bed_locker 0.821 3.622 -3.584 0.870 3.950 -3.091 

@@ -268,6 +268,8 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
         const float v = std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, -1.0f, 1.0f);
         return q.degrees * (v < 0.0f ? -share(-v) : share(v));
     }
+    case PieceDriver::Use:
+        return q.degrees * share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Spin:
         return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
     case PieceDriver::Beam: {
@@ -310,6 +312,8 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     case PieceDriver::SteerSlide: return std::clamp(glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f), -1.0f, 1.0f);
     case PieceDriver::Work: return share(std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, 0.0f, 1.0f));
     case PieceDriver::Door: return share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
+    case PieceDriver::Use:
+        return share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Hood: return share(std::clamp(pose.hood, 0.0f, 1.0f));
     case PieceDriver::Trunk: return share(std::clamp(pose.trunk, 0.0f, 1.0f));
     // A fork's slider (a trike's): up its stanchions as its wheel rises, the wheel's rise over the slide's own.
