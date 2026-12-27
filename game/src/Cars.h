@@ -137,6 +137,7 @@ struct Car {
 
     // Semis: the coupling to the trailer behind (a tractor) or the tractor in front (a trailer).
     std::shared_ptr<Hitch> hitch;
+    std::shared_ptr<Hitch> towing; // a cart in a train: the cart it pulls (`hitch` is the one ahead of it)
     std::unique_ptr<redline::physics::TankSlosh> slosh; // a tanker's part-filled load
     bool isTrailer() const { return hitch && hitch->trailer == id; }
     // Heavy trucks and trailers (CarModelData::workNames): each job control's place (0..1; a fifth wheel's rock

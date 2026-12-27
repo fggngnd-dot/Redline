@@ -40,8 +40,8 @@ constexpr float kPi = 3.14159265f;
 // Collision groups: the vehicle's own collision shape (0) and whoever rides inside it (1) never meet. Group ids
 // clear of the rigs' ("RI", engine/src/physics/Coupling.cpp) and the aircraft's (their own ids, from 1).
 constexpr JPH::CollisionGroup::GroupID kGroupBase = 0x57490000u; // "WI"
-// A coupling's group (physics/Coupling.cpp) keeps sub-group 2 for whoever rides inside the tractor or trailer.
-constexpr JPH::CollisionGroup::SubGroupID kCoupledRider = 2;
+// A coupling's group (physics/Coupling.cpp) keeps a sub-group for whoever rides inside the tractor or trailer.
+constexpr JPH::CollisionGroup::SubGroupID kCoupledRider = redline::physics::kRiderSubGroup;
 
 JPH::GroupFilterTable* groupTable()
 {

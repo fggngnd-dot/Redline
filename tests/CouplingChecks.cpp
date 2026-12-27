@@ -321,6 +321,80 @@ int main()
         }
     }
 
+    // --- A tug's train of baggage carts: each cart's drawbar on the pin at the tail of the one ahead ---
+    std::printf("\nA baggage train\n");
+    for (size_t r = 0; r < md.size(); ++r) {
+        if (!md[r].drawbar || !md[r].physics.trailer || md[r].train < 2 || cat[r].hidden)
+            continue;
+        const int t = drawbarPartner(int(r));
+        const std::string name = (t >= 0 ? named(size_t(t)) : std::string("?")) + " + " + std::to_string(md[r].train) + " x " + named(r);
+        if (only && name.find(only) == std::string::npos)
+            continue;
+        std::printf("%s\n", name.c_str());
+        check(t >= 0, name + ": has a tug to pull it", t);
+        if (t < 0)
+            continue;
+        Yard yard;
+        Car* tug = yard.cars->spawnRig(t, int(r), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
+        std::vector<Car*> carts;
+        for (Car* c = tug ? yard.cars->coupledTo(*tug) : nullptr; c; c = c->towing && c->towing->coupled() ? yard.cars->byId(c->towing->trailer) : nullptr)
+            carts.push_back(c);
+        check(int(carts.size()) == md[r].train, name + ": spawned with the whole train on", double(carts.size()));
+        if (carts.empty())
+            continue;
+        tug->controls.setRunning(true);
+        DriverInput in;
+        for (int i = 0; i < 60 * 2; ++i)
+            yard.step(tug, in);
+        auto worstGap = [&]() {
+            float g = 0.0f;
+            const Car* ahead = tug;
+            for (const Car* c : carts) {
+                const CarModelData& am = md[size_t(ahead->model)];
+                g = std::max(g, glm::length(worldPoint(*ahead, towPoint(am, md[r])) - worldPoint(*c, md[r].coupling)));
+                ahead = c;
+            }
+            return g;
+        };
+        int fewest = 4;
+        float gap = worstGap(), roll = 0.0f;
+        // Pull off to its governed pace in a straight line, then round on full lock at walking pace.
+        for (int i = 0; i < 60 * 12; ++i) {
+            in = {};
+            in.throttle = tug->vehicle->state().forwardSpeed * 3.6f < 14.0f ? 1.0f : 0.1f;
+            yard.step(tug, in);
+            gap = std::max(gap, worstGap());
+        }
+        const float straightKmh = carts.back()->vehicle->state().forwardSpeed * 3.6f;
+        float bendOut = 0.0f;
+        for (const Car* c : carts) {
+            const glm::vec3 a = tug->current.rotation * glm::vec3(0, 0, 1), b = c->current.rotation * glm::vec3(0, 0, 1);
+            bendOut = std::max(bendOut, glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f))));
+        }
+        for (int i = 0; i < 60 * 16; ++i) {
+            in = {};
+            in.steer = 1.0f;
+            in.throttle = tug->vehicle->state().forwardSpeed * 3.6f < 7.0f ? 0.6f : 0.0f;
+            yard.step(tug, in);
+            gap = std::max(gap, worstGap());
+            if (i > 60)
+                for (const Car* c : carts) {
+                    fewest = std::min(fewest, c->vehicle->state().wheelsOnGround);
+                    const glm::vec3 up = c->current.rotation * glm::vec3(0, 1, 0);
+                    roll = std::max(roll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+                }
+        }
+        bool all = true;
+        for (const Car* c : carts)
+            all = all && c->hitch && c->hitch->coupled();
+        std::printf("    straight: last cart %.1f km/h, worst bend %.1f deg; full lock: %d wheels down at least, leaned %.1f deg; worst pin gap %.3f m\n",
+                    double(straightKmh), double(bendOut), fewest, double(roll), double(gap));
+        check(straightKmh > 9.0f, name + ": the tug gets the whole train rolling (last cart, km/h)", straightKmh);
+        check(bendOut < 4.0f, name + ": straight on, the carts run in line (degrees)", bendOut);
+        check(fewest == 4 && roll < 5.0f, name + ": round on full lock every cart keeps its wheels down and stays upright (degrees)", roll);
+        check(gap < 0.1f && all, name + ": every drawbar holds on its pin (worst gap, m)", gap);
+    }
+
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -4671,6 +4671,8 @@ int towPartner(int model)
 
 glm::vec3 towPoint(const CarModelData& tower, const CarModelData& trailer)
 {
+    if (tower.physics.trailer && tower.rearPin.z != 0.0f)
+        return tower.rearPin; // (a cart pulling the next by the pin at its tail)
     if (trailer.hitch == 0 || tower.coupling.z != 0.0f)
         return tower.coupling;
     if (trailer.hitch == 2) {
@@ -5544,6 +5546,9 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (d.drawbar) {
         out.drawbar = true;
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+        if (d.rearPinZ != 0.0f)
+            out.rearPin = {0.0f, d.rearPinHeight, d.rearPinZ};
+        out.train = d.train;
     }
     if (d.hitch) {
         out.hitch = d.hitch;

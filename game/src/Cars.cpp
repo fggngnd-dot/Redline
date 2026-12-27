@@ -377,6 +377,8 @@ vehicles::VehicleControls carControls(const CarDesign& d)
 Car::~Car()
 {
     // The coupling joins this car's body to the other one's: undo it while both still exist.
+    if (towing)
+        towing->joint.reset();
     if (hitch)
         hitch->joint.reset();
 }
@@ -406,6 +408,15 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     trailer->hitch = hitch;
     if (rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
         trailer->slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    // A train: each further cart behind the last, its drawbar's eye on the last one's tail pin.
+    Car* last = trailer;
+    for (int k = 1; k < rm.train && rm.rearPin.z != 0.0f; ++k) {
+        const glm::vec3 at = last->current.position + rot * glm::vec3(0.0f, 0.0f, rm.rearPin.z - rm.coupling.z);
+        Car* next = spawn(trailerModel, paint / 5u + uint32_t(k), at, yaw);
+        if (!next || !couple(*last, *next))
+            break;
+        last = next;
+    }
     return tractor;
 }
 
@@ -423,12 +434,14 @@ void CarSystem::uncouple(Car& car)
 
 bool CarSystem::couple(Car& tractor, Car& trailer)
 {
-    if (!tractor.vehicle || !trailer.vehicle || (tractor.hitch && tractor.hitch->coupled()) ||
-        (trailer.hitch && trailer.hitch->coupled()))
+    // (A cart in a train pulls the next by its tail pin: that coupling is its `towing`, its `hitch` the one ahead.)
+    const bool cart = tractor.isTrailer();
+    const std::shared_ptr<Hitch>& busy = cart ? tractor.towing : tractor.hitch;
+    if (!tractor.vehicle || !trailer.vehicle || (busy && busy->coupled()) || (trailer.hitch && trailer.hitch->coupled()))
         return false;
     const CarModelData& tm = m_models[size_t(tractor.model)];
     const CarModelData& rm = m_models[size_t(trailer.model)];
-    if (tm.physics.trailer || !rm.physics.trailer)
+    if ((tm.physics.trailer && tm.rearPin.z == 0.0f) || !rm.physics.trailer)
         return false;
     // Wherever they let each other through for the backing in, the joint's group takes over now.
     for (size_t i = 0; i < m_passing.size(); ++i)
@@ -445,7 +458,7 @@ bool CarSystem::couple(Car& tractor, Car& trailer)
     hitch->tractor = tractor.id;
     hitch->trailer = trailer.id;
     hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor.vehicle, *trailer.vehicle, plate);
-    tractor.hitch = hitch;
+    (cart ? tractor.towing : tractor.hitch) = hitch;
     trailer.hitch = hitch;
     trailer.vehicle->lowerLandingGear(false); // the driver winds the legs up and pulls away
     if (!trailer.slosh && rm.tankFill > 0.0f && rm.tankLoad > 0.0f)

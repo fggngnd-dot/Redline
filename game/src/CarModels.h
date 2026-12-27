@@ -250,6 +250,10 @@ struct CarDesign {
     // On a drawbar: a cart towed by its drawbar's eye (physics.trailer and physics.dolly; the airport's power cart),
     // or a tug that pulls one at its pin (not a trailer). fifthWheelZ and couplingHeight are the eye or the pin.
     bool drawbar = false;
+    // A drawbar cart that pulls the next one in a train by the pin at its tail (the tug's baggage carts): the pin's
+    // place (car frame z, height; 0: none), and how many of it a tug brings when one is spawned (`train`).
+    float rearPinZ = 0.0f, rearPinHeight = 0.0f;
+    int train = 0;
     // A caravan, camper or toy hauler (physics.trailer, `hitch` in its .parts): towed behind a pickup by its coupler on
     // the pickup's ball (1), or by its pin box on a fifth wheel in the pickup's bed (2). fifthWheelZ and couplingHeight
     // are the ball's middle or the kingpin. 0: not one. towPartner() names the pickup.
@@ -395,6 +399,8 @@ struct CarModelData {
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
     bool tractor = false, trailer = false;
     bool drawbar = false;  // CarDesign::drawbar: coupling is the eye of the cart's drawbar or the tug's pin
+    glm::vec3 rearPin{0.0f}; // CarDesign::rearPinZ: a cart's pin at its tail, for the next cart (zero: none)
+    int train = 0;           // CarDesign::train: carts in the train a tug brings
     int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     glm::vec3 coupling{0.0f};

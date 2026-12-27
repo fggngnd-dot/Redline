@@ -6223,8 +6223,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::physics::RayHit hitAt = sim.physics().castRay({x, 3.0f, zAt}, {x, -1.0f, zAt});
                 const glm::vec3 showAt(x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt);
                 sandbox::Car* shown = nullptr;
-                // (A lone caravan stands hitched behind its pickup, as it's met on the road.)
-                if (const int tower = showOnly >= 0 && d.physics.trailer ? sandbox::towPartner(int(m)) : -1; tower >= 0) {
+                // (A lone caravan stands hitched behind its pickup, a cart behind its tug, as they're met.)
+                if (const int tower = showOnly >= 0 && d.physics.trailer ? sandbox::drawbarPartner(int(m)) : -1; tower >= 0) {
                     const sandbox::CarModelData& tm = sim.carModels()[size_t(tower)];
                     const glm::vec3 behind = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
                                              glm::vec3(0.0f, 0.0f, sandbox::towPoint(tm, sim.carModels()[m]).z - sim.carModels()[m].coupling.z);

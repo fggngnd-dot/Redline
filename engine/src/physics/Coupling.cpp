@@ -14,6 +14,22 @@ namespace redline::physics {
 namespace {
 constexpr float kPi = 3.14159265f;
 std::atomic<JPH::CollisionGroup::GroupID> g_nextGroup{0x52490000u}; // "RI": rigs, clear of any other groups
+
+bool isRigGroup(const JPH::CollisionGroup& g)
+{
+    return g.GetGroupFilter() != nullptr && (g.GetGroupID() & 0xffff0000u) == 0x52490000u;
+}
+
+// A rig's table: sub-groups 0, 1, ... the tractor and what it pulls in line (0 clear of 1 here; each later link
+// clears its own pair), kRiderSubGroup clear of them all.
+JPH::Ref<JPH::GroupFilterTable> rigTable()
+{
+    JPH::Ref<JPH::GroupFilterTable> t = new JPH::GroupFilterTable(kRiderSubGroup + 1);
+    t->DisableCollision(0, 1);
+    for (JPH::CollisionGroup::SubGroupID k = 0; k < kRiderSubGroup; ++k)
+        t->DisableCollision(k, kRiderSubGroup);
+    return t;
+}
 } // namespace
 
 FifthWheel::FifthWheel(PhysicsWorld& world, Vehicle& tractorVehicle, Vehicle& trailerVehicle, const glm::vec3& kingpin,
@@ -26,15 +42,21 @@ FifthWheel::FifthWheel(PhysicsWorld& world, Vehicle& tractorVehicle, Vehicle& tr
     tractorVehicle.ignoreForWheels(trailer);
     trailerVehicle.ignoreForWheels(tractor);
     JPH::BodyInterface& bi = world.bodies();
-    // The plate and the trailer's nose overlap by design: they don't collide. (Sub-group 2: someone walking about
-    // inside either, a caravan's or a walk-in trailer's rider, who mustn't meet their shapes: vehicles/WalkIn.cpp.)
-    m_filter = new JPH::GroupFilterTable(3);
-    m_filter->DisableCollision(0, 1);
-    m_filter->DisableCollision(0, 2);
-    m_filter->DisableCollision(1, 2);
-    const JPH::CollisionGroup::GroupID group = g_nextGroup++;
-    bi.SetCollisionGroup(tractor, JPH::CollisionGroup(m_filter, group, 0));
-    bi.SetCollisionGroup(trailer, JPH::CollisionGroup(m_filter, group, 1));
+    // The plate and the trailer's nose overlap by design: they don't collide. A train (a tug's baggage carts, each
+    // pulling the next) shares one group, each one its own sub-group in line, each clear of the ones either side.
+    // (Sub-group kRiderSubGroup: someone walking about inside one, who mustn't meet their shapes: vehicles/WalkIn.cpp.)
+    const JPH::CollisionGroup front = bi.GetCollisionGroup(tractor);
+    if (isRigGroup(front) && front.GetSubGroupID() + 1 < kRiderSubGroup) {
+        m_filter = static_cast<JPH::GroupFilterTable*>(const_cast<JPH::GroupFilter*>(front.GetGroupFilter()));
+        const JPH::CollisionGroup::SubGroupID sub = front.GetSubGroupID() + 1;
+        m_filter->DisableCollision(sub - 1, sub);
+        bi.SetCollisionGroup(trailer, JPH::CollisionGroup(m_filter, front.GetGroupID(), sub));
+    } else {
+        m_filter = rigTable();
+        const JPH::CollisionGroup::GroupID group = g_nextGroup++;
+        bi.SetCollisionGroup(tractor, JPH::CollisionGroup(m_filter, group, 0));
+        bi.SetCollisionGroup(trailer, JPH::CollisionGroup(m_filter, group, 1));
+    }
 
     const glm::quat rot = toGlm(bi.GetRotation(tractor));
     const glm::vec3 up = rot * glm::vec3(0, 1, 0), left = rot * glm::vec3(1, 0, 0);
@@ -74,8 +96,9 @@ FifthWheel::~FifthWheel()
         m_world.system().RemoveConstraint(m_joint);
     JPH::BodyInterface& bi = m_world.bodies();
     // Each one may already be gone (a body is removed with its car): only touch live ones.
+    // (A cart in the middle of a train keeps its place in the line ahead of it.)
     for (JPH::BodyID id : {m_tractor, m_trailer})
-        if (bi.IsAdded(id))
+        if (bi.IsAdded(id) && !(id == m_tractor && bi.GetCollisionGroup(id).GetSubGroupID() > 0 && isRigGroup(bi.GetCollisionGroup(id))))
             bi.SetCollisionGroup(id, JPH::CollisionGroup());
 }
 
@@ -93,10 +116,7 @@ void letPassUnder(PhysicsWorld& world, Vehicle& tractor, Vehicle& trailer, bool 
     }
     tractor.ignoreForWheels(trailer.body());
     trailer.ignoreForWheels(tractor.body());
-    JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(3);
-    filter->DisableCollision(0, 1);
-    filter->DisableCollision(0, 2); // (2: a rider inside either, as above)
-    filter->DisableCollision(1, 2);
+    JPH::Ref<JPH::GroupFilterTable> filter = rigTable();
     const JPH::CollisionGroup::GroupID group = g_nextGroup++;
     bi.SetCollisionGroup(tractor.body(), JPH::CollisionGroup(filter, group, 0));
     bi.SetCollisionGroup(trailer.body(), JPH::CollisionGroup(filter, group, 1));

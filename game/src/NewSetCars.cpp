@@ -1146,6 +1146,44 @@ void addAirportSetMachines(std::vector<CarDesign>& list)
             d.paints = {{0.93f, 0.93f, 0.91f}};
         putAt(list, 335, d);
     }
+    // Catalogue 336: the tug's covered baggage cart (cut off the Towline 25's own files with its train), one of a train
+    // of three: each one's drawbar on the pin at the tail of the one ahead, its front axle turning after the drawbar
+    // like the power cart's (CarSystem::spawnRig brings the tug and three).
+    {
+        CarDesign d = van;
+        d.make = "Kessel";
+        d.model = "Towline Baggage Cart";
+        d.slug = "kessel-towline-baggage-cart";
+        d.year = 2020;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.vehicleClass = VehicleClass::Airport;
+        d.lazyLight = true;
+        d.drawbar = true;
+        d.train = 3;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec) && spec.points.count("tow_front") && spec.points.count("tow_rear")) {
+            d.fifthWheelZ = spec.points.at("tow_front").z;
+            d.couplingHeight = spec.points.at("tow_front").y;
+            d.rearPinZ = spec.points.at("tow_rear").z;
+            d.rearPinHeight = spec.points.at("tow_rear").y;
+        }
+        d.physics.trailer = true;
+        d.physics.dolly = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 45.0f;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, 336, d);
+    }
 }
 
 void addAnyKindVehicles(std::vector<CarDesign>& list)
