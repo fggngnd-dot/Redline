@@ -133,6 +133,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return (1.0f - s.gear) * lim;
     if (starts("door_front_") || n == "boarding_ladder")
         return a.door * lim;
+    if (n == "wing_L" || n == "wing_R") // the swing-wing bomber's outer wings: spread slow, swept back past Mach 0.5
+        return std::clamp((s.mach - 0.5f) / 0.35f, 0.0f, 1.0f) * lim;
     if (starts("aileron"))
         return -(left ? s.aileronL : s.aileronR) / 0.35f * 20.0f * kDeg; // (- = trailing edge down)
     if (starts("spoilers_"))

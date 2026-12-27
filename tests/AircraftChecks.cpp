@@ -1663,7 +1663,7 @@ const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestre
                                  "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
                                  "kestren-graupel", "kestren-foehn", "kestren-hoarfrost",
                                  "kestren-afterglow", "kestren-overcast",
-                                 "kestren-permafrost"};
+                                 "kestren-permafrost", "kestren-downburst"};
 
 void planeChecks(const char* slug)
 {

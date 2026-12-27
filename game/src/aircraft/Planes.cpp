@@ -744,6 +744,68 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         c.push_back(std::move(d));
     }
+    // Kestren Aerospace Downburst (1987), sized from the Tupolev Tu-160.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 110000.0f; n.maxKg = 275000.0f; n.wingArea = 400.0f; n.span = 55.7f; n.length = 54.1f;
+        n.engines = 4; n.topSpeed = 616.6667f; // 2220 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -2.45f};
+        n.jetKn = 245.0f; // four NK-32 class afterburning turbofans (137 kN dry)
+        AircraftDesign d = plane("kestren-downburst", "Kestren Aerospace", "Downburst", 1987, n);
+        d.legs = {
+            {"main_gear_L", "main_wheels_1_L", {2.44f, -3.5154f, -2.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"main_gear_R", "main_wheels_1_R", {-2.44f, -3.5154f, -2.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"main_gear_L", "main_wheels_2_L", {2.44f, -3.5154f, -3.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"main_gear_R", "main_wheels_2_R", {-2.44f, -3.5154f, -3.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"main_gear_L", "main_wheels_3_L", {2.44f, -3.5154f, -4.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"main_gear_R", "main_wheels_3_R", {-2.44f, -3.5154f, -4.75f}, 0.519f, 0.16f, 0.15f, false, true},
+            {"nose_gear", "nose_wheels", {0.0f, -3.5354f, 12.55f}, 0.501f, 0.16f, 0.1f, true, false},
+        };
+        d.door = "crew_hatch";
+        d.doorsWith = {"hatch_ladder"};
+        d.doorSill = {0.0f, -1.6f, 15.0f};
+        d.doorOutside = {1.6f, -4.0f, 15.0f};
+        d.captainSeat = "seat_captain";
+        d.firstOfficerSeat = "seat_captain";
+        d.insideLo = {0.02f, 0.08f, 18.75f};
+        d.insideHi = {1.02f, 1.28f, 20.35f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.999f, -25.68f}, {0.37f, 1.201f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 2.099f, -24.08f}, {0.49f, 1.641f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.963f, -22.47f}, {0.66f, 1.847f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 2.167f, -20.86f}, {0.79f, 2.393f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.61f, -19.26f}, {0.94f, 2.13f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.51f, -17.65f}, {1.06f, 2.23f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.72f, -16.05f}, {1.18f, 1.69f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.16f, -14.44f}, {6.37f, 1.5f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.1f, -12.83f}, {6.29f, 1.35f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.45f, -11.23f}, {6.31f, 1.14f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.34f, -9.62f}, {6.48f, 1.25f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.4f, -8.01f}, {6.29f, 1.21f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.35f, -6.41f}, {6.5f, 1.31f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.25f, -4.8f}, {6.23f, 1.44f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.22f, -3.19f}, {6.92f, 1.48f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.16f, -1.59f}, {7.68f, 1.42f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.2f, 0.02f}, {7.66f, 1.46f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.18f, 1.63f}, {6.53f, 1.44f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.07f, 3.23f}, {5.95f, 1.53f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.09f, 4.84f}, {5.08f, 1.51f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.12f, 6.45f}, {4.42f, 1.47f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.1f, 8.05f}, {3.74f, 1.65f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.1f, 9.66f}, {3.36f, 1.57f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.05f, 11.27f}, {2.27f, 1.58f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.06f, 12.87f}, {1.53f, 1.54f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.03f, 14.48f}, {1.44f, 1.5f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.15f, 16.09f}, {1.47f, 1.4f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.37f, 17.69f}, {1.35f, 0.72f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.08f, 19.3f}, {1.15f, 1.06f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.43f, 20.91f}, {0.97f, 0.68f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.15f, 22.51f}, {1.06f, 0.84f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.17f, 24.12f}, {0.77f, 0.67f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.14f, 25.73f}, {0.48f, 0.46f, 0.8f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
 }
 
 } // namespace sandbox::aircraft
