@@ -1452,6 +1452,7 @@ std::vector<CarDesign> makeCatalogue()
     addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
+    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379 (360-368 so far)
     bigEngines(luxury);
     return list;
 }
@@ -3781,6 +3782,7 @@ const char* vehicleClassName(VehicleClass c)
     case VehicleClass::Aircraft: return "Aircraft";
     case VehicleClass::Special: return "Special";
     case VehicleClass::Airport: return "Airport ground machines";
+    case VehicleClass::Camper: return "RVs & campers";
     case VehicleClass::Count: break;
     }
     return "";

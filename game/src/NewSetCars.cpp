@@ -1220,6 +1220,33 @@ void addAnyKindVehicles(std::vector<CarDesign>& list)
     }
 }
 
+void addRvs(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's RVs and campers (rvs-models-*.zip, 12-26), the first nine: the ones that drive themselves and sit on
+    // four wheels. Catalogue numbers 360-368 (369-379 for the rest of the set: the tandem-axle Pathway, the big
+    // coaches, the trailers). None of them in town traffic yet, each in the colours vvslov gave it. Handling:
+    // handling.txt (tools/cars/newset/handling.py, from each one's research sheet and the vehicle it studied).
+    static const HandedOver entries[] = {
+        {"Harlan", "Nomad Hightop", "harlan-nomad-hightop", 1978, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Hollweg", "Fernweh 4x4", "hollweg-fernweh-4x4", 2025, BodyStyle::SUV, EngineSound::Diesel, 6, DriveLayout::AllWheel, false, true, false, VehicleClass::Camper},
+        {"Lindau", "Wander", "lindau-wander", 1963, BodyStyle::SUV, EngineSound::Flat6, 4, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Lindau", "Wander E", "lindau-wander-e", 2022, BodyStyle::SUV, EngineSound::Electric, 0, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Minato", "Hako Camper", "minato-hako-camper", 2016, BodyStyle::SUV, EngineSound::Inline4, 3, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Harlan", "Bandera Camper", "harlan-bandera-camper", 1986, BodyStyle::Pickup, EngineSound::V8, 8, DriveLayout::RearWheel, false, false, false, VehicleClass::Camper},
+        {"Halloran", "Brightwater 74", "halloran-brightwater-74", 1974, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Halloran", "Cresthaven 31", "halloran-cresthaven-31", 2024, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Redfield", "House Car", "redfield-house-car", 1937, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+    };
+    addBlock(list, entries, 360);
+    for (size_t i = 360; i < 369 && i < list.size(); ++i) {
+        CarDesign& d = list[i];
+        d.share = 0.0f;
+        if (d.paints.size() > 1)
+            d.paints.resize(1); // (each in the colours vvslov gave it)
+    }
+}
+
 void addLuxuryCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;

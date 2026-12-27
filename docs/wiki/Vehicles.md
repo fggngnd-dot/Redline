@@ -165,6 +165,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
   `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
   own threads.
+- **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
+  vvslov's set of 20, the nine that drive themselves on four wheels so far: the 1978 Harlan Nomad Hightop and
+  2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
+  kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
+  31 class C motorhomes, and the 1937 Redfield House Car. Each converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`; handling from its research sheet and the real
+  vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
+  and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
+  by `RedlineDrivingChecks` as vans. Their lockers, beds, galleys and baths stay shut for now; walking inside them,
+  the tandem-axle Pathway 26, the big coaches and the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -419,7 +429,7 @@ the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` re
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
 2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
    Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
-   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special, Airport, Camper). The dev menu's VEHICLES tab lists
    every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
    that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
    An entry copied from another keeps the other's class, so set it again.

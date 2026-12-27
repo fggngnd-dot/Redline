@@ -209,8 +209,11 @@ int main()
             // (A quad's widest point is often its tyres, a couple of centimetres past the fenders: the body may stop short.)
             // (Nor does an open-wheel racer's: its tyres stand out in the air past the tub and the wings' end plates.)
             const float shy = d.powersport || d.openCockpit ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
-            check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
-                  double(b.max.x));
+            // (Over its wider side: a motorhome's awning rail and step stand out on the door side only, the Cresthaven's
+            // 6 cm past its left mirror.)
+            const float halfWide = std::max(b.max.x, -b.min.x);
+            check(halfWide < d.width * 0.5f + 0.3f && halfWide > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
+                  double(halfWide));
             // (A car of the past carries its aerial: a whip on the fender, a service car's radio whip up to a metre over
             // the roof.)
             const float aerial = d.duty != sandbox::Livery::None ? 1.0f : d.madeFrom > 0 ? 0.3f : 0.0f;
@@ -280,7 +283,10 @@ int main()
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
         // (A box truck, a mover, a parcel van or a refuse loader is a truck whatever its paint: vvslov's heavy trucks
         // and vans are heavyPack. A Collection one-off over 3.5 t, the motorhome or the step van, is judged as one too.)
-        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f);
+        // (An RV or camper van is judged as a van too: a 3-tonne high-top on a V8 takes ~15 s to 100 and tops out
+        // near 145, as the real ones.)
+        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f) ||
+                           d.vehicleClass == sandbox::VehicleClass::Camper;
         // A Collection minicar (the bubble car, the first small hatch, the kei truck): under 900 kg on a small
         // engine. Real ones: a 1957 bubble car tops out near 90 km/h, a kei truck takes 20-25 s to 100.
         const bool minicar = d.oneOff && s.mass < 900.0f && s.engineTorque < 110.0f;

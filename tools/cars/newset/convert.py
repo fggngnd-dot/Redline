@@ -664,6 +664,13 @@ def driver_of(name, spec):
     doors = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3"}
     if name in doors:
         return doors[name]
+    # A second piece on the same door (the RVs: a sliding door's carriage, the bus-style pair of side doors) or boot
+    # (a van's two back doors).
+    m = re.match(r"^(door_(?:front|rear)_[LR])_(?:carriage|\d)$", name)
+    if m:
+        return doors[m.group(1)]
+    if re.match(r"^trunk_\d$", name):
+        return "trunk"
     if name in ("window_L", "window_R"):
         return "window" + ("0" if name.endswith("L") else "1")
     if name == "hood":
@@ -885,6 +892,11 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3la
 STEER_CLEAR["akbubble"] = (0.006, 0.05)
 # The Salt Spear's front spats hug the tyre: steered its 6 degrees at rest, it met their inner faces.
 STEER_CLEAR["aksaltspear"] = (0.006, 0.04)
+# vvslov's RVs (12-27): built with their whole steering, the tie rods are part of the body and stand still while the
+# knuckles steer: at full lock the tyre's inner edge runs 2-6 cm into the rod's end (and the Wander's beam). Their
+# points move clear, as the arch liners' do.
+STEER_CLEAR.update({k: (0.006, None) for k in ("rvnomad", "rvfern", "rvwander", "rvwandere", "rvhako", "rvband", "rvbw74",
+                                                "rvcre31", "rvhouse")})
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 

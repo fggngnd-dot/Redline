@@ -1,0 +1,12 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set rvs. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-halloran-brightwater-74-9a261900.zip 9a2619001301e64754de0d6c207e8bf99924788cd1ac49a75facd318f9f27ab7 5335653
+vehicle-halloran-cresthaven-31-59902bce.zip 59902bce957ea3506db3b57be88b7fb9ab13f486bd0e0d97e8105ce902b5adf0 6032424
+vehicle-harlan-bandera-camper-d55e4f3f.zip d55e4f3f4c9c9b24c1d4bd3caed80de125f1c2fcbe5e03df2923e46052ba6ec2 5232042
+vehicle-harlan-nomad-hightop-def8e001.zip def8e001c8ea12d71a712418ae529761c35a7490234bbab8ea54af9fd6f6db7d 7228571
+vehicle-hollweg-fernweh-4x4-43aaa329.zip 43aaa3299afea589410ff7848e392497790a5d21ea4b78561a7e0c9add381323 6125970
+vehicle-lindau-wander-1f3be922.zip 1f3be922e2da765971144050a41cd9036ea26f27fec3d484878a112875777002 4310860
+vehicle-lindau-wander-e-09c7e504.zip 09c7e504f7f734c7b58d3bd70c066c6a3a80ba4e4a7670fb506ebff9831b60af 4882350
+vehicle-minato-hako-camper-d016aa58.zip d016aa583d0f7d49925aa43b5e951a287c47fb75e1a70b4e654c5a5245ebdc3c 4637200
+vehicle-redfield-house-car-acb459f9.zip acb459f90e3aac35002489eeed56c2212cffa91a789e5de52e6189c7d47e834a 5177820

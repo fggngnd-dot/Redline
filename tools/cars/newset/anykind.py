@@ -9,6 +9,11 @@ steering lock from the knuckles' limits, seats from the points.
 
 What the package's json doesn't give (drive, engine place, mass, top speed) comes from SHEET below, taken from each
 vehicle's research sheet (any-kind/research/<n>-<key>.md). Nothing in the package is changed.
+
+The RVs and campers (rvs-models-*.zip) come the same way, with three differences it handles: a game copy
+<key>_game.glb (at most 850k triangles) beside the close-up <key>.glb, which is the one converted; seats and the engine
+in the json's own "redline" block (glTF frame) instead of "points"; slides given as their whole move, and a van's
+sliding door riding on a sliding carriage (made one track, out then back, for both).
 """
 import json
 import os
@@ -27,16 +32,35 @@ RENAME = {"wheel_front_L": "wheel_FL", "wheel_front_R": "wheel_FR", "wheel_rear_
 # The game's names for the package's pieces where they differ (convert.py driver_of, service.py CAB).
 PIECE_NAMES = {
     "bubble": {"front_door": "door_front_L", "wiper": "wiper1"},
-    "doubledeck": {"cab_door": "door_front_R", "bonnet": "hood"},
+    "doubledeck": {"cab_door": "door_front_R", "bonnet": "hood", "wiper": "wiper1"},
     "decocoach": {},
     "cigar67": {},
     "volante26": {},
     "saltspear": {},
 }
 
+# vvslov's RVs and campers (rvs-models-*.zip, 12-26): the same hand-over with the RV files' own names. Every cab has
+# its doors, wipers, gauge and pedals; a van's sliding door runs on its carriage (both open with the back right door),
+# the back doors and tailgates open with the boot. The rest (lockers, fridge, table, beds, hatches) stays shut for now.
+_CAB = {"door_L": "door_front_L", "door_R": "door_front_R", "wiper_L": "wiper1", "wiper_R": "wiper2",
+        "speedo_needle": "needle_speed", "brake_pedal": "pedal_brake", "gas_pedal": "pedal_throttle"}
+_VAN = dict(_CAB, side_door="door_rear_R", side_door_carriage="door_rear_R_carriage", rear_door_L="trunk",
+            rear_door_R="trunk_2", tailgate="trunk")
+PIECE_NAMES.update({
+    "nomad": _VAN, "fern": _VAN, "hako": _VAN, "wandere": _VAN,
+    "wander": dict(_VAN, side_door_A="door_rear_R", side_door_B="door_rear_R_2"),
+    "band": dict(_CAB, entry_door="trunk"),             # (the camper's door is at its back)
+    "bw74": dict(_CAB, entry_door="door_front_R"),      # (a coach: no cab doors, the entry door is the right one)
+    "house": dict(_CAB, entry_door="door_front_R", trunk_door="trunk"),
+    "cre31": dict(_CAB, entry_door="door_rear_R"),
+})
+
 # The game's names (make and model; the handling file and the .parts header go by these).
 NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Volante Corse Volante 26",
-        "saltspear": "Volante Corse Salt Spear", "doubledeck": "Alder Road Duchess", "decocoach": "Grassland Silverliner"}
+        "saltspear": "Volante Corse Salt Spear", "doubledeck": "Alder Road Duchess", "decocoach": "Grassland Silverliner",
+        "nomad": "Harlan Nomad Hightop", "fern": "Hollweg Fernweh 4x4", "wander": "Lindau Wander", "wandere": "Lindau Wander E",
+        "hako": "Minato Hako Camper", "band": "Harlan Bandera Camper", "bw74": "Halloran Brightwater 74",
+        "cre31": "Halloran Cresthaven 31", "house": "Redfield House Car"}
 
 # From the research sheets: drive, engine (x across, height, z from the nose end in the package frame: metres along +X),
 # mass (kg), top speed (km/h), what's twin at the back.
@@ -45,6 +69,9 @@ NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Vol
 # 0.32 above them (0.42 with the 0.10 every seat point gets) and 8 cm forward, 28 cm under the wheel's centre as in the
 # Duchess's cab.
 SEAT_FROM_PIECE = {"decocoach": ("driver_seat", (0.08, 0.0, 0.32))}
+# The Bandera's file has no seats: its pickup cab's bench (the pivot at its middle, 0.98 up), the driver 40 cm to the
+# left of it, the passenger as far right.
+SEATS_FROM_PIECE = {"band": ("bench_seat", {"seat_driver": (0.0, 0.40, 0.12), "seat_front": (0.0, -0.40, 0.12)})}
 
 SHEET = {
     "bubble": dict(drive="rear", engine=(0.0, 0.40, -0.70), mass=350, top=85),
@@ -53,11 +80,23 @@ SHEET = {
     "saltspear": dict(drive="rear", engine=(0.0, 0.45, -0.80), mass=2300, top=750),
     "doubledeck": dict(drive="rear", engine=(0.0, 0.95, 3.45), mass=7620, top=50, twin=True),
     "decocoach": dict(drive="rear", engine=(0.0, 0.85, -4.55), mass=9500, top=95, twin=True),
+    # The RVs: the engine from their own files; mass laden for a trip (water, gas, gear) from the real ones studied.
+    "nomad": dict(drive="rear", mass=2950, top=140),
+    "fern": dict(drive="all", mass=3500, top=150),
+    "wander": dict(drive="rear", engine=(0.0, 0.50, -1.75), mass=1350, top=105),  # (flat four behind the back axle)
+    "wandere": dict(drive="rear", engine=(0.0, 0.40, -1.50), mass=2650, top=145),  # (the motor on the back axle)
+    "hako": dict(drive="rear", mass=1250, top=125),
+    "band": dict(drive="rear", mass=3900, top=140),
+    "bw74": dict(drive="rear", mass=4800, top=120, twin=True),
+    "cre31": dict(drive="rear", mass=6500, top=125, twin=True),
+    "house": dict(drive="rear", mass=2300, top=105),
 }
 
 
-def renamed_glb(src, dst, dz):
-    """A copy of a .glb with every root node moved dz along +Z and the wheels' nodes given the game's names."""
+def renamed_glb(src, dst, dz, names=None):
+    """A copy of a .glb with every root node moved dz along +Z and the wheels' nodes (and any piece in `names`) given
+    the game's names."""
+    rename = dict(RENAME, **(names or {}))
     raw = open(src, "rb").read()
     n = struct.unpack_from("<I", raw, 12)[0]
     j = json.loads(raw[20:20 + n])
@@ -69,7 +108,7 @@ def renamed_glb(src, dst, dz):
         t[2] += dz
     for node in j["nodes"]:
         name = node.get("name", "")
-        for old, new in RENAME.items():
+        for old, new in rename.items():
             if name == old or name.startswith(old + "_LOD"):
                 node["name"] = new + name[len(old):]
     js = json.dumps(j, separators=(",", ":")).encode()
@@ -106,25 +145,49 @@ def tyre_of(g, name):
 def moving_of(pieces, names, mid):
     g = lambda p: [round(float(p[1]), 4), round(float(p[2]), 4), round(float(p[0]) - mid, 4)]  # noqa: E731
     a_ = lambda a: [round(float(a[1]), 4), round(float(a[2]), 4), round(float(a[0]), 4)]  # noqa: E731
+
+    def travel(q):
+        """A sliding piece's move in the game frame (metres), or None for a turning one. The any-kind files give a unit
+        vector and a range, the RV files the whole move as the vector."""
+        lim = q["limits"]
+        if not isinstance(lim, dict):
+            return None
+        v = np.asarray(a_(lim["vector"]), float)
+        if "range" in lim:
+            lo, hi = lim["range"]
+            v = v * (hi if abs(hi) >= abs(lo) else lo)
+        return v
+
     mv = {}
     for n, q in pieces.items():
         if n.startswith(("wheel_", "knuckle_")) or q["limits"] == "spin":
             continue  # (the wheels are the game's own; spinning fans and shafts stay with what they're on)
         lim = q["limits"]
         d = {"pivot": g(q["pivot"])}
-        if isinstance(lim, dict):
-            lo, hi = lim["range"]
-            far = hi if abs(hi) >= abs(lo) else lo
-            v = np.asarray(a_(lim["vector"]), float) * (1 if far >= 0 else -1)
-            d["axis"] = [round(float(x), 4) for x in v]
-            d["slide"] = round(abs(float(far)), 4)
+        parent = q.get("parent", "body")
+        v = travel(q)
+        if v is not None:
+            up = travel(pieces[parent]) if parent in pieces else None
+            if up is not None:
+                # A slide riding on a slide (a van's sliding door on its carriage: out, then back): one track for the
+                # pair from the body, which both follow, so the door clears the side before it runs back.
+                path = [[0.0, 0.0, 0.0], [round(float(x), 4) for x in up], [round(float(x), 4) for x in up + v]]
+                d["axis"] = [round(float(x), 4) for x in (up + v) / max(np.linalg.norm(up + v), 1e-6)]
+                d["slide"] = round(float(np.linalg.norm(up + v)), 4)
+                d["path"] = path
+                assert names.get(parent, parent) in mv, (n, parent)  # (the files list a carriage before its door)
+                mv[names.get(parent, parent)].update(axis=d["axis"], slide=d["slide"], path=path)
+                parent = pieces[parent].get("parent", "body")
+                d["parent"] = ""  # (off the carriage: on the body, which the converter writes as "")
+            else:
+                d["axis"] = [round(float(x), 4) for x in v / max(np.linalg.norm(v), 1e-6)]
+                d["slide"] = round(float(np.linalg.norm(v)), 4)
         else:
             lo, hi = lim
             far = hi if abs(hi) >= abs(lo) else lo
             d["axis"] = [round(float(x) * (1 if far >= 0 else -1), 4) for x in a_(q["axis"])]
             d["open"] = round(abs(float(far)), 1)
-        parent = q.get("parent", "body")
-        if parent != "body":
+        if parent != "body" and "parent" not in d:
             d["parent"] = names.get(parent, parent)
         mv[names.get(n, n)] = d
     return mv
@@ -136,13 +199,15 @@ def main(src, out_root, as_key=None):
     spec = json.load(open(os.path.join(src, key + ".json")))
     sheet = SHEET[key]
     names = PIECE_NAMES.get(key, {})
-    full = Glb(os.path.join(src, key + ".glb"))
+    # The RV files come with a game copy (at most 850k triangles) beside the close-up one: that's the one to convert.
+    model = key + "_game.glb" if os.path.exists(os.path.join(src, key + "_game.glb")) else key + ".glb"
+    full = Glb(os.path.join(src, model))
     lo, hi = bounds(full)
     mid = float(lo[2] + hi[2]) / 2
     out = os.path.join(out_root, name)
     os.makedirs(out, exist_ok=True)
-    renamed_glb(os.path.join(src, key + ".glb"), os.path.join(out, name + ".glb"), -mid)
-    renamed_glb(os.path.join(src, key + "_lods.glb"), os.path.join(out, name + "_lods.glb"), -mid)
+    renamed_glb(os.path.join(src, model), os.path.join(out, name + ".glb"), -mid, names)
+    renamed_glb(os.path.join(src, key + "_lods.glb"), os.path.join(out, name + "_lods.glb"), -mid, names)
     moved = Glb(os.path.join(out, name + ".glb"))
     cf, rf, wf, rimf, _ = tyre_of(moved, "wheel_FL")
     cr, rr, wr, rimr, span = tyre_of(moved, "wheel_RL")
@@ -154,12 +219,20 @@ def main(src, out_root, as_key=None):
     knuckle = spec["pieces"].get("knuckle_L", {})
     lock = max(abs(v) for v in knuckle["limits"]) if isinstance(knuckle.get("limits"), list) else 34.0
     g = lambda p: [round(float(p[0]), 4), round(float(p[1]), 4), round(float(p[2]) - mid, 4)]  # noqa: E731
-    pts = {"engine": [sheet["engine"][0], sheet["engine"][1], round(sheet["engine"][2] - mid, 4)],
+    engine = sheet.get("engine") or spec["redline"]["points"]["engine"]  # (the RV files give it, in the glTF frame)
+    pts = {"engine": [engine[0], engine[1], round(engine[2] - mid, 4)],
            "tow_front": [0.0, 0.30, round(float(hi[2]) - mid - 0.10, 4)], "tow_rear": [0.0, 0.30, round(float(lo[2]) - mid + 0.10, 4)]}
     tips = exhaust_tips(moved, float(cr[2]))
     pts.update(tips)
     seats = {}
     points = dict(spec.get("points", {}))
+    if not points and "redline" in spec:
+        # The RV files: seats in their own redline block, in the glTF frame (+X left, +Y up, +Z nose): back to the
+        # package's frame (+X nose, +Y left, +Z up) like the any-kind points. Their lamps the converter finds itself.
+        points = {n: [p[2], p[0], p[1] - 0.10] for n, p in spec["redline"]["seats"].items()}
+    if key in SEATS_FROM_PIECE and not points:
+        piece, offs = SEATS_FROM_PIECE[key]
+        points = {n: [float(v) + o for v, o in zip(spec["pieces"][piece]["pivot"], off)] for n, off in offs.items()}
     if key in SEAT_FROM_PIECE and "seat_driver" not in points:
         piece, off = SEAT_FROM_PIECE[key]
         points["seat_driver"] = [float(v) + o for v, o in zip(spec["pieces"][piece]["pivot"], off)]
