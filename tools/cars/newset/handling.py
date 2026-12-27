@@ -470,6 +470,48 @@ CARS = {
         "performance", "rear", 1550, 0.45, -0.12, 1.9, 2.1, 0.48, 30000, 0.55, 1.06, 1.1, 3600, 490, 850, 6800, -2.9, 3.21, 6500, 3500, 0.3, 0.36, 1.9, "3.14 2.08 1.54 1.17 0.88", extra_droop=-0.04)),
     "Ashcombe Vesper Six": ("1961 grand tourer coupe (follows the E-Type 3.8 fixed head): 3.8 twin-cam straight six, triple carburettors, four-speed", 0.047, 30, R(
         "street", "rear", 1230, 0.48, 0.05, 1.35, 1.45, 0.4, 14000, 0.5, 0.95, 0.96, 2600, 353, 700, 5500, -3.37, 3.31, 5200, 2200, 0.4, 0.4, 1.6, "3.38 1.86 1.28 1.00", extra_droop=-0.04)),
+    # vvslov's true-to-life cars, group 2 (12-25, catalogue 280-299): the real cars' figures from the handoff's
+    # research sheets (weights, torque, gearboxes); bump and lock from check.py --fit.
+    "Kazehara Ronin GTR-6 Final": ("2002 four-wheel-drive coupe (follows the R34 Skyline GT-R V-Spec): 2.6 twin-turbo straight six, six-speed", 0.05, 30, R(
+        "performance", "all", 1560, 0.5, 0.15, 1.9, 2.0, 0.46, 30000, 0.55, 1.07, 1.08, 3800, 392, 850, 8000, -3.38, 3.55, 7700, 3500, 0.26, 0.34, 1.95, "3.83 2.36 1.69 1.31 1.00 0.79", extra_droop=-0.04, diff_lock=1.1)),
+    "Kazehara Tengu VI": ("1999 rally saloon (follows the Lancer Evolution VI GSR): 2.0 turbo four, five-speed, four-wheel drive", 0.05, 30, R(
+        "performance", "all", 1360, 0.5, 0.18, 1.9, 2.0, 0.46, 26000, 0.5, 1.05, 1.06, 3400, 373, 850, 7000, -3.42, 4.53, 6800, 3200, 0.26, 0.35, 2.0, "2.75 1.79 1.33 1.05 0.84", extra_droop=-0.04, diff_lock=1.1)),
+    "Hartwin Baron 3S mk3": ("2005 sports coupe (follows the E46 M3): 3.2 straight six, six throttle bodies, six-speed", 0.05, 30, R(
+        "performance", "rear", 1570, 0.48, 0.03, 1.8, 1.95, 0.45, 26000, 0.5, 1.04, 1.06, 3600, 365, 800, 8000, -3.75, 3.62, 7800, 3500, 0.24, 0.34, 2.0, "4.23 2.53 1.67 1.23 1.00 0.83", extra_droop=-0.04)),
+    "Hartwin Kanzler Kompakt 16V": ("1990 homologation saloon (follows the 190 E 2.5-16 Evolution II): 2.5 16-valve four, dog-leg five-speed", 0.05, 30, R(
+        "performance", "rear", 1340, 0.48, 0.05, 1.8, 1.9, 0.45, 24000, 0.5, 1.02, 1.04, 3200, 245, 800, 7700, -3.75, 3.27, 7400, 3500, 0.3, 0.3, 1.9, "3.86 2.18 1.38 1.00 0.80", extra_droop=-0.04)),
+    "Hartwin Baron 2.0 Turbo": ("1973 turbo two-door (follows the 2002 Turbo): 2.0 turbo four, four-speed", 0.05, 30, R(
+        "street", "rear", 1080, 0.5, 0.05, 1.8, 1.9, 0.45, 15000, 0.45, 0.94, 0.95, 2400, 240, 850, 6400, -4.0, 3.36, 6000, 2800, 0.35, 0.4, 1.8, "3.76 2.02 1.32 1.00", extra_droop=0.05)),
+    "Minato Zephyr VT-R": ("1997 front-drive coupe (follows the DC2 Integra Type R): 1.8 high-revving twin-cam four, five-speed, limited-slip differential", 0.05, 30, R(
+        "performance", "front", 1060, 0.48, 0.25, 1.9, 2.1, 0.45, 20000, 0.6, 1.04, 1.02, 2800, 181, 850, 8600, -3.0, 4.4, 8400, 4500, 0.24, 0.32, 1.85, "3.23 2.11 1.46 1.03 0.79", extra_droop=-0.04, diff_lock=1.1)),
+    "Minato Zephyr mk1": ("1990 roadster (follows the NA MX-5): 1.6 twin-cam four, five-speed", 0.05, 30, R(
+        "street", "rear", 955, 0.45, 0.02, 1.6, 1.7, 0.42, 15000, 0.45, 0.98, 0.99, 2400, 135, 850, 7200, -3.76, 4.3, 6800, 3200, 0.28, 0.38, 1.6, "3.14 1.89 1.33 1.00 0.81", extra_droop=0.05)),
+    "Minato Zephyr R mk1": ("2007 hot hatch (follows the FN2 Civic Type R): 2.0 twin-cam four, six-speed", 0.05, 30, R(
+        "performance", "front", 1267, 0.5, 0.25, 1.9, 2.0, 0.45, 20000, 0.6, 1.03, 1.01, 3000, 193, 800, 8000, -3.27, 4.76, 7800, 4500, 0.26, 0.31, 2.2, "3.27 2.13 1.52 1.15 0.92 0.75", extra_droop=-0.04)),
+    "Hartwin Baron S5": ("1995 fast saloon (follows the E34 M5 3.8): 3.8 straight six, six throttle bodies, six-speed", 0.05, 30, R(
+        "performance", "rear", 1725, 0.5, 0.04, 1.7, 1.85, 0.45, 26000, 0.5, 1.03, 1.05, 3800, 400, 800, 7200, -3.75, 3.15, 6900, 3200, 0.28, 0.33, 2.1, "5.09 2.80 1.76 1.25 1.00 0.81", extra_droop=-0.04)),
+    "Nordlund Boreal Turbo Estate": ("1994 fast estate (follows the RS2 Avant): 2.2 turbo five, six-speed, four-wheel drive", 0.05, 30, R(
+        "performance", "all", 1595, 0.52, 0.2, 1.8, 1.9, 0.45, 24000, 0.5, 1.04, 1.05, 3700, 410, 850, 7000, -3.5, 4.11, 6700, 3200, 0.28, 0.35, 2.15, "3.50 2.12 1.43 1.03 0.84 0.70", extra_droop=-0.04, diff_lock=1.1)),
+    "Nordlund Timmer": ("1991 square estate (follows the 240 estate): 2.3 single-cam four, five-speed", 0.05, 30, R(
+        "street", "rear", 1333, 0.55, 0.05, 1.3, 1.4, 0.4, 12000, 0.45, 0.9, 0.9, 2400, 185, 750, 6000, -3.68, 3.73, 5400, 2200, 0.4, 0.43, 2.2, "4.03 2.16 1.37 1.00 0.83", extra_droop=-0.04)),
+    "Lindau G1 Sport": ("1983 hot hatch (follows the Mk1 Golf GTI 1.8): 1.8 four, five-speed", 0.05, 30, R(
+        "street", "front", 840, 0.48, 0.25, 1.6, 1.8, 0.42, 14000, 0.55, 0.98, 0.96, 2300, 153, 850, 6600, -3.17, 3.94, 6200, 3000, 0.28, 0.42, 1.75, "3.45 2.12 1.44 1.13 0.91", extra_droop=-0.04)),
+    "Redfield Mustero 87": ("1987 V8 hatch (follows the Fox-body Mustang GT 5.0): 4.9 V8, five-speed", 0.05, 30, R(
+        "street", "rear", 1420, 0.5, 0.08, 1.5, 1.6, 0.42, 18000, 0.45, 0.97, 0.97, 2800, 407, 700, 5800, -3.15, 2.73, 5300, 2200, 0.32, 0.38, 1.95, "3.35 1.93 1.29 1.00 0.68", extra_droop=-0.04)),
+    "Corliss Bastille 77": ("1977 coupe (follows the Firebird Trans Am Special Edition): 6.6 V8, four-speed", 0.05, 30, R(
+        "street", "rear", 1650, 0.52, 0.1, 1.4, 1.5, 0.4, 18000, 0.45, 0.93, 0.93, 2700, 441, 650, 5000, -2.6, 3.23, 4600, 1800, 0.35, 0.44, 2.0, "2.43 1.61 1.23 1.00", extra_droop=-0.04)),
+    "Harlan Stickleback": ("1971 pony car (follows the 'Cuda 426 Hemi): 7.0 V8 with half-round heads, four-speed", 0.05, 30, R(
+        "street", "rear", 1750, 0.5, 0.08, 1.5, 1.6, 0.42, 18000, 0.45, 0.94, 0.94, 2900, 664, 700, 6000, -2.6, 3.54, 5600, 2000, 0.35, 0.45, 2.0, "2.44 1.77 1.34 1.00", extra_droop=-0.04)),
+    "Corliss Rampart 454": ("1970 big-block hardtop (follows the Chevelle SS 454): 7.4 V8, four-speed", 0.05, 30, R(
+        "street", "rear", 1731, 0.52, 0.1, 1.4, 1.5, 0.4, 16000, 0.45, 0.92, 0.92, 2800, 678, 700, 6200, -2.26, 3.7, 5800, 2000, 0.35, 0.47, 2.1, "2.20 1.64 1.28 1.00", extra_droop=-0.04)),
+    "Armorique Maree": ("1970 hydraulic saloon (follows the DS 21 ie Pallas): 2.2 four, five-speed, self-levelling gas springs", 0.05, 30, R(
+        "street", "front", 1340, 0.55, 0.15, 1.2, 1.25, 0.35, 10000, 0.4, 0.9, 0.9, 2600, 183, 700, 5600, -3.35, 4.38, 5200, 2000, 0.4, 0.37, 2.1, "3.33 1.92 1.33 0.98 0.81", extra_droop=-0.04)),
+    "Montresca Pulce": ("1963 rear-engined city car (follows the Fiat 500 D): 479 cc air-cooled twin, four-speed", 0.05, 30, R(
+        "street", "rear", 470, 0.45, -0.15, 1.4, 1.5, 0.35, 5000, 0.5, 0.85, 0.86, 1000, 42, 800, 4800, -5.12, 5.12, 4200, 2000, 0.4, 0.38, 1.5, "3.69 2.06 1.30 0.88", extra_droop=-0.04)),
+    "Montresca Volpe 1600 Leggera": ("1966 lightweight alloy coupe (follows the Giulia Sprint GTA): 1.6 twin-cam twin-plug four, five-speed", 0.05, 30, R(
+        "street", "rear", 745, 0.45, 0.02, 1.6, 1.7, 0.4, 13000, 0.45, 1.0, 1.0, 2200, 142, 850, 7000, -3.01, 4.56, 6600, 3200, 0.28, 0.38, 1.6, "3.30 1.99 1.35 1.00 0.79", extra_droop=0.05)),
+    "Harlan Cayuse Wagon": ("1984 two-door compact 4x4 (follows the XJ Cherokee): 2.8 V6, five-speed, part-time four-wheel drive", 0.05, 30, R(
+        "mud", "all", 1387, 0.62, 0.08, 1.4, 1.5, 0.4, 12000, 0.45, 0.88, 0.88, 2500, 197, 700, 5200, -3.74, 3.73, 4800, 1800, 0.35, 0.46, 2.4, "3.93 2.33 1.45 1.00 0.85", extra_droop=-0.04)),
 }
 
 

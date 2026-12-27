@@ -62,11 +62,40 @@ def views(parts, rays, seats=(), seed=1):
     return front, back
 
 
+class Lining:
+    """Every surface of the car, to ask whether another one already lies where a sheet's second side would go."""
+
+    def __init__(self, parts):
+        from mathutils import Vector
+        from mathutils.bvhtree import BVHTree
+        V = np.concatenate([p[0] for p in parts]).astype(float); start = np.cumsum([0] + [len(p[0]) for p in parts])
+        F = np.concatenate([p[1] + s for p, s in zip(parts, start)])
+        q = V[F]; n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+        self.n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        self.tree = BVHTree.FromPolygons([Vector(p) for p in V], F.tolist(), all_triangles=True, epsilon=0.0)
+        self.Vector = Vector
+
+    def covers(self, P, T, idx, off=0.001, near=0.0015):
+        """Those of triangles idx whose second side (off behind, facing back) would lie on another surface facing
+        that way, within near of it."""
+        q = P[T[idx]].astype(float); n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        out = []
+        for k, (c, d) in enumerate(zip(q.mean(1) - off * n, n)):
+            for loc, nrm, j, dist in self.tree.find_nearest_range(self.Vector(c), near):
+                if self.n[j] @ -d > 0.9:
+                    v = c - np.array(loc)
+                    if np.linalg.norm(v - (v @ d) * d) < 2e-4:
+                        out.append(idx[k]); break
+        return np.array(out, int)
+
+
 def face_out(pieces, rays=120000, seats=(), double=True, whole=()):
     """Turns or doubles what needs it in pieces {name: (origin, [(P, N, T, material), ...])}, in place. {what: triangles}
     A material with "from" in it gets there which old corner each new one is a copy of."""
     parts = [(P, T, n + "/" + m["name"], n, i) for n, (_, pr) in pieces.items() for i, (P, _, T, m) in enumerate(pr) if len(T)]
     front, back = views(parts, rays, seats); at = 0; did = {}
+    lining = Lining(parts)
     for P, T, _, n, i in parts:
         f, b = front[at:at + len(T)], back[at:at + len(T)]; at += len(T)
         _, N, _, m = pieces[n][1][i]
@@ -79,6 +108,14 @@ def face_out(pieces, rays=120000, seats=(), double=True, whole=()):
         # (Pieces named in `whole` are doubled all over by their caller: convert.py's two_sided, for what swings open.)
         if double and wrong.any() and "glass" not in m["name"] and not n.startswith(tuple(whole)):
             c = P[T].mean(1); both = cKDTree(c[wrong]).query(c, distance_upper_bound=REACH)[0] < REACH
+            # Not where a lining already covers that side (a carpet laid on the body shell inside the cabin): a second
+            # side 1 mm off would lie on the lining and the two would flicker (the Branchia's tan carpet behind the
+            # seats, speckled with the shell's red and black in the showroom, 12-25).
+            if both.any():
+                covered = lining.covers(P, T, np.where(both)[0])
+                both[covered] = False
+                if covered.any():
+                    did["kept off a lining: " + m["name"]] = did.get("kept off a lining: " + m["name"], 0) + int(len(covered))
         if turn.any() or both.any():
             T2 = T.copy(); T2[turn] = T[turn][:, ::-1]
             # Turned and doubled triangles get corners of their own, so that no other keeps a wrong normal. The second
