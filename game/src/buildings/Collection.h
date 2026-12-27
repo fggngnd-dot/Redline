@@ -6,7 +6,8 @@
 //
 //   * A car you haven't found yet sits in its bay as a shape under a dust
 //     cover: you can see something belongs there, not what.
-//   * Each one waits somewhere in Shy Town, parked at a kerb. Drive it into
+//   * Each one waits at its own fixed spot in Shy Town (OneOff::Spot): at a kerb,
+//     outside a landmark, in a fenced yard or in a garage with its door open. Drive it into
 //     Marina Towers and it's yours: it joins The Collection (a story flag,
 //     "collection.<id>", so it's kept in the save), and from then on it's
 //     parked in its bay whenever you come by. Take it out for a drive: it's
@@ -25,6 +26,7 @@
 #include <string>
 #include <vector>
 
+namespace redline { class MeshBuilder; }
 namespace sandbox {
 class Simulation;
 struct CarDesign;
@@ -43,12 +45,22 @@ struct OneOff {
     const char* slug;    // catalogue model (placeholder until the one-off is modelled)
     glm::vec3 paint;     // sRGB
     bool metallic;
-    glm::vec2 hideout;   // map units: roughly where in Shy Town it waits to be found
+    glm::vec2 hideout;   // map units: roughly where in Shy Town it waits to be found (its spot's anchor)
     int turn, bay;       // its bay in the east cob
-    // Waits under a dust cover in the gateway of a fenced yard in an old industrial block (out of sight of the
-    // streets), not at a kerb: the Tangle Taxi, the one checkered cab of its kind (vvslov, 12-23: the Metro Cab
-    // is the everyday cab, this is the rarity). Its own shut cab garage is for the buildings thread later.
-    bool backLot = false;
+    // Its one fixed spot (vvslov 12-26: one spawn each, the first unique cars you collect and keep):
+    //   Kerb      parked at a kerb on a street near the hideout, nose with the traffic
+    //   Landmark  at the kerb outside a modelled landmark or place (the hideout is that place's map point)
+    //   Yard      in the gateway of a fenced yard in the Stockyards or Steel Harbor, under a dust cover
+    //   Garage    inside a garage on a street, its roll-up door open (World draws the door up and the room
+    //             behind it: buildings/Collection's collectionGarageSide), maybe under a dust cover
+    // No two share a street, a yard or a building.
+    enum class Spot : uint8_t { Kerb, Landmark, Yard, Garage };
+    Spot spot = Spot::Kerb;
+    // A readable clue at the spot where the story's place isn't a modelled building: a sign on a post at the
+    // back of the sidewalk (kerb), on the yard's gate post, or over the garage door. nullptr: none (the place
+    // is there to see, or the story says it sits in plain sight).
+    const char* clue = nullptr;
+    bool covered = false; // waits under a dust cover until you walk up to it (yards always)
 };
 
 // Every one-off, in plaque order.
@@ -68,11 +80,34 @@ glm::vec3 collectionBay(const World& world, const OneOff& car, float* yaw = null
 // The plaque on its post at the lane side of the bay: the panel's centre and
 // the way it faces (toward the lane).
 glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* facing = nullptr);
-// Where it waits to be found: a kerb spot on a street near its hideout (road
-// level), and its yaw. False if there's no street near (shouldn't happen).
+// Where it waits to be found (its OneOff::Spot, worked out once per world; road, yard or garage floor level)
+// and its yaw. False if no spot of its kind was found (shouldn't happen in Shy Town).
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
-// A back-lot car's yard gateway near its hideout (OneOff::backLot), or false.
-bool collectionBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
+
+// A car's spot as found in the world.
+struct CollectionSpot {
+    bool found = false;
+    glm::vec3 at{0.0f};  // where the car stands (its middle, on the ground)
+    float yaw = 0.0f;    // nose
+    int bx = 0, bz = 0;  // the block it belongs to (kerb: the block beside it; yard/garage: the lot's)
+    uint64_t lot = 0;    // yard/garage: the lot's seed
+    int side = -1;       // garage: the lot side with the door (0 -Z, 1 +Z, 2 -X, 3 +X, as Lot::facing)
+    float depth = 0.0f;  // garage: how deep its room goes
+    glm::vec2 door{0.0f}; // garage: the middle of its door, on the wall
+    glm::vec3 sign{0.0f}, signFacing{0.0f}; // the clue's panel centre and the way it faces (OneOff::clue)
+    bool signOnWall = false; // over a garage door (no post)
+};
+// Every car's spot, in collection() order.
+const std::vector<CollectionSpot>& collectionSpots(const World& world);
+// A collection garage's door side for a lot (-1: not one). For World's buildings: the door is drawn open and
+// centred on that side, with the room behind it. Filled by collectionSpots() (the chunk builder asks first).
+int collectionGarageSide(uint64_t lotSeed, float* depth = nullptr, glm::vec2* door = nullptr);
+// Is p (within radius) where a Collection car waits or drives out from (its stretch of kerb, a garage's or a yard's
+// way out to the street)? Parked cars keep off all of them, street furniture off the ways out (kerbs false).
+bool collectionKeepsClear(const World& world, glm::vec2 p, float radius = 0.0f, bool kerbs = true);
+// The clue signs and posts standing in a block (for the block's chunk, collision included).
+void collectionDressing(redline::MeshBuilder& mb, const World& world, int bx, int bz);
+
 // Inside Marina Towers' site (where a delivered car counts).
 bool inMarinaPity(const World& world, const glm::vec3& p);
 

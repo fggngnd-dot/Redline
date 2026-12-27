@@ -115,8 +115,11 @@ void Renderer::buildLightGrid(const std::vector<LocalLight>& localLights, const 
         grid.rows[i * 3 + 0] = bits(glm::vec4(l.position - origin, l.radius));
         const bool line = l.lineHalf != glm::vec3(0.0f);
         grid.rows[i * 3 + 1] = bits(glm::vec4(l.color, line ? -3.0f : l.cosOuter));
-        grid.rows[i * 3 + 2] = line ? bits(glm::vec4(l.lineHalf, 0.0f))
-                                    : bits(glm::vec4(glm::normalize(l.direction + glm::vec3(0.0f, 1e-6f, 0.0f)), l.cosInner));
+        // (A point light has no direction: its row carries the halo instead, in x.)
+        const bool point = !line && l.cosOuter <= -1.5f;
+        grid.rows[i * 3 + 2] = line    ? bits(glm::vec4(l.lineHalf, 0.0f))
+                               : point ? bits(glm::vec4(std::clamp(l.halo, 0.0f, 1.0f), 0.0f, 0.0f, l.cosInner))
+                                       : bits(glm::vec4(glm::normalize(l.direction + glm::vec3(0.0f, 1e-6f, 0.0f)), l.cosInner));
     }
     std::vector<uint32_t> fill(G::kClusters, 0);
     auto index = [&](uint32_t at) -> uint32_t& { return grid.rows[grid.indexRow + at / 4][int(at % 4)]; };

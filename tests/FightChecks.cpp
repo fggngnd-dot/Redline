@@ -1161,58 +1161,82 @@ int main()
         sim.combat().take(combat::WeaponId::Pistol);
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 40.0f, sim.player().yaw());
         run(sim, idle, 2.0f);
-        const Car* car = nullptr;
-        float best = 1e9f;
-        for (const auto& c : sim.cars().cars()) {
-            const float d = glm::length(c->current.position - sim.player().feet());
-            if (d < best && glm::length(c->vehicle->state().velocity) < 0.5f) {
-                best = d;
-                car = c.get();
+        // The test used to take the nearest parked car and the nearest passer-by. Which ones those are
+        // turns on everything else in the sim (on Windows, with boats batch 1, the slam stopped landing),
+        // so it now brings its own car and its own stranger to fixed spots. What the old pick would have
+        // been is still logged, in case the luck wasn't the whole story.
+        {
+            const Car* old = nullptr;
+            float oldD = 1e9f;
+            for (const auto& c : sim.cars().cars()) {
+                const float d = glm::length(c->current.position - sim.player().feet());
+                if (d < oldD && glm::length(c->vehicle->state().velocity) < 0.5f) {
+                    oldD = d;
+                    old = c.get();
+                }
             }
+            const Pedestrian* who = nullptr;
+            float whoD = 1e9f;
+            for (const auto& pp : sim.pedestrians().people()) {
+                const Pedestrian& q = *pp;
+                if (q.role != Pedestrian::Role::Civilian || q.stationed || q.hidden || q.inFight || q.state != Pedestrian::State::Walking ||
+                    q.wounds.hurt())
+                    continue;
+                const float d = glm::length(q.position - sim.player().feet());
+                if (d < whoD) {
+                    whoD = d;
+                    who = &q;
+                }
+            }
+            std::printf("    (the old pick: car %u model %d %.1f m off; person %u %.1f m off)\n", old ? old->id : 0u, old ? old->model : -1,
+                        old ? oldD : -1.0f, who ? who->id : 0u, who ? whoD : -1.0f);
         }
+        const glm::vec3 here = sim.player().feet();
+        Car* car = sim.spawnCar(0, 7u, here + glm::vec3(8.0f, 0.0f, 0.0f), 0.0f);
+        check(car != nullptr, "a parked car of the test's own", car ? 1.0 : 0.0);
         if (car) {
+            run(sim, idle, 1.0f); // (settled on its wheels)
             const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
             const glm::vec3 c = car->current.position;
             const glm::vec3 pedAt = c + side * 1.7f;
             const glm::vec3 meAt = c + side * 2.35f;
-            sim.dropPlayerAt(meAt.x, meAt.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+            const float face = std::atan2(-side.x, -side.z);
+            sim.dropPlayerAt(meAt.x, meAt.z, face, c.y + 3.0f);
             run(sim, idle, 0.5f);
-            Pedestrian* p = nullptr;
             const int dentsBefore = int(car->dents.size());
-            for (int attempt = 0; attempt < 6; ++attempt) {
-                // Someone right there, the grab prompt up (otherwise F would get Teo into the car).
-                p = standInFront(sim, 0.75f, 0, false);
-                if (!p)
-                    break;
-                p->position.y = sim.player().feet().y;
-                run(sim, idle, 0.1f);
-                if (!sim.fight().prompt().empty() && sim.fight().takesGrabKey())
-                    break;
-                p->state = Pedestrian::State::Walking; // (not this one: let them go)
-                p = nullptr;
+            // A stranger of the test's own (no one the census knows), between Teo and the car, facing him.
+            Pedestrian& own = sim.pedestrians().spawnResident(sim.world(), 0, 3, {pedAt.x, pedAt.z}, face + 3.14159265f, false);
+            own.position = sim.player().feet() + glm::vec3(std::sin(face), 0.0f, std::cos(face)) * 0.75f;
+            own.position.y = sim.player().feet().y;
+            own.state = Pedestrian::State::Idle;
+            own.stateTime = 0.0f;
+            const uint32_t id = own.id;
+            run(sim, idle, 0.1f);
+            check(!sim.fight().prompt().empty() && sim.fight().takesGrabKey(), "someone to slam: the grab prompt is up", 0);
+            for (int i = 0; i < 30; ++i) {
+                SimInput in;
+                in.enterExit = i == 0;
+                in.enterHeld = true;
+                sim.update(in, Simulation::kStep);
             }
-            if (p) {
-                const uint32_t id = p->id;
-                for (int i = 0; i < 30; ++i) {
-                    SimInput in;
-                    in.enterExit = i == 0;
-                    in.enterHeld = true;
-                    sim.update(in, Simulation::kStep);
+            const std::string prompt = sim.fight().prompt();
+            std::printf("    prompt: %s\n", prompt.c_str());
+            SimInput f;
+            f.enterExit = true;
+            sim.update(f, Simulation::kStep);
+            float hit = 0.0f;
+            glm::vec3 last = sim.pedestrians().find(id) ? sim.pedestrians().find(id)->position : glm::vec3(0.0f);
+            for (int i = 0; i < int(2.0f / Simulation::kStep); ++i) {
+                sim.update(idle, Simulation::kStep);
+                if (const Pedestrian* q = sim.pedestrians().find(id)) {
+                    hit = std::max(hit, glm::length(q->position - last) / Simulation::kStep);
+                    last = q->position;
                 }
-                const std::string prompt = sim.fight().prompt();
-                std::printf("    prompt: %s\n", prompt.c_str());
-                SimInput f;
-                f.enterExit = true;
-                sim.update(f, Simulation::kStep);
-                run(sim, idle, 2.0f);
-                Pedestrian* q = sim.pedestrians().find(id);
-                check(q && !q->wounds.conscious(), "slammed into the car: out cold", q ? q->wounds.consciousness : -1.0);
-                check(int(car->dents.size()) > dentsBefore, "and the car has a dent", double(car->dents.size()));
-            } else {
-                check(false, "someone to slam", 0);
             }
-        } else {
-            std::printf("    (no parked car near: slam skipped)\n");
+            Pedestrian* q = sim.pedestrians().find(id);
+            std::printf("    slammed at up to %.1f m/s, %.2f m from the car's side\n", hit, q ? glm::length(q->position - (c + side * 0.9f)) : -1.0f);
+            check(q && !q->wounds.conscious(), "slammed into the car: out cold", q ? q->wounds.consciousness : -1.0);
+            check(int(car->dents.size()) > dentsBefore, "and the car has a dent", double(car->dents.size()));
         }
     }
 

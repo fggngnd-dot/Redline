@@ -249,6 +249,16 @@ const Brand kBrands[] = {
     {"Pruitt Wagon Works", SignKind::Street, 0x5A1A14, 0xEDE3C8, Face::Serif, 0, 1, 1885},
     {"TELEGRAPH & EXPRESS", SignKind::Street, 0xEDE3C8, 0x111111, Face::Wide, 0, 1, 1885},
     {"REAL ESTATE & LOANS", SignKind::Street, 0x16324F, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    // Marina Towers' big-vehicle garage (buildings/MarinaGarage.cpp).
+    {"BIG VEHICLE GARAGE", SignKind::Landmark, 0x1B2733, 0xF2F0E6, Face::Wide},
+    {"CLEARANCE 4.9 M", SignKind::Landmark, 0xF2C230, 0x141414, Face::Wide},
+    {"BUSES TRUCKS RVS", SignKind::Landmark, 0x1B2733, 0xF2C230, Face::Wide},
+    {"SCHOOL BUS", SignKind::Landmark, 0xF2B705, 0x141414, Face::Wide},
+    {"WASH BAY", SignKind::Landmark, 0x1E4F7A, 0xF2F0E6, Face::Wide},
+    {"TO THE TOWERS", SignKind::Landmark, 0x1F4A33, 0xF2F0E6, Face::Wide},
+    {"WORKSHOP", SignKind::Landmark, 0x2A2A2A, 0xF2C230, Face::Wide},
+    {"STAIRS", SignKind::Landmark, 0x1F4A33, 0xF2F0E6, Face::Wide},
+    {"EXIT", SignKind::Landmark, 0x0E6B2E, 0xF2F0E6, Face::Wide},
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 
@@ -263,6 +273,21 @@ const std::vector<Brand>& allBrands()
             v.push_back({b.name, SignKind::Landmark, b.bg, b.fg, Face(b.face)});
         for (const buildings::OneOff& c : buildings::collection())
             v.push_back({c.plaque, SignKind::Landmark, 0x2A2118, 0xE2B13C, Face::Serif});
+        // The clues at the cars' spots (a garage's board over its door, a yard's gate sign, a sign at a kerb),
+        // each lettered once however many spots share it.
+        std::vector<std::string> clues;
+        for (const buildings::OneOff& c : buildings::collection()) {
+            if (!c.clue || std::find(clues.begin(), clues.end(), c.clue) != clues.end())
+                continue;
+            clues.push_back(c.clue);
+            using S = buildings::OneOff::Spot;
+            if (c.spot == S::Garage)
+                v.push_back({c.clue, SignKind::Landmark, 0x16324F, 0xEDE3C8, Face::Tall});
+            else if (c.spot == S::Yard)
+                v.push_back({c.clue, SignKind::Landmark, 0xEDE3C8, 0x7A1F14, Face::Wide});
+            else
+                v.push_back({c.clue, SignKind::Landmark, 0xF2F0E6, 0x1F4A33, Face::Wide});
+        }
         return v;
     }();
     return all;
