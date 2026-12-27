@@ -626,6 +626,79 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         c.push_back(std::move(d));
     }
+    // Kestren Aerospace Overcast (1982), sized from the Antonov An-124-100 Ruslan.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 175000.0f; n.maxKg = 402000.0f; n.wingArea = 628.0f; n.span = 73.3f; n.length = 69.1f;
+        n.engines = 4; n.topSpeed = 240.2778f; // 865 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, 4.08f};
+        n.jetKn = 229.5f; // four Lotarev D-18T class turbofans
+        n.reversers = true;
+        AircraftDesign d = plane("kestren-overcast", "Kestren Aerospace", "Overcast", 1982, n);
+        d.legs = {
+            {"main_gear_1_L", "main_wheels_1_L", {4.06f, -4.7154f, 5.85f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_1_R", "main_wheels_1_R", {-4.06f, -4.7154f, 5.85f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_2_L", "main_wheels_2_L", {4.06f, -4.7154f, 4.05f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_2_R", "main_wheels_2_R", {-4.06f, -4.7154f, 4.05f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_3_L", "main_wheels_3_L", {4.06f, -4.7154f, 2.25f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_3_R", "main_wheels_3_R", {-4.06f, -4.7154f, 2.25f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_4_L", "main_wheels_4_L", {4.06f, -4.7154f, 0.45f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_4_R", "main_wheels_4_R", {-4.06f, -4.7154f, 0.45f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_5_L", "main_wheels_5_L", {4.06f, -4.7154f, -1.35f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"main_gear_5_R", "main_wheels_5_R", {-4.06f, -4.7154f, -1.35f}, 0.621f, 0.16f, 0.092f, false, true},
+            {"nose_gear_L", "nose_wheels_L", {1.01f, -4.8364f, 25.15f}, 0.501f, 0.16f, 0.04f, true, false},
+            {"nose_gear_R", "nose_wheels_R", {-1.01f, -4.8364f, 25.15f}, 0.501f, 0.16f, 0.04f, true, false},
+        };
+        d.door = "crew_door";
+        d.doorSill = {3.05f, -2.4f, 22.2f};
+        d.doorOutside = {5.2f, -5.3f, 22.2f};
+        d.captainSeat = "seat_captain";
+        d.firstOfficerSeat = "seat_captain";
+        d.insideLo = {0.45f, 2.26f, 26.68f};
+        d.insideHi = {1.45f, 3.46f, 28.28f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 8.83f, -31.83f}, {12.54f, 6.62f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 8.89f, -30.22f}, {12.6f, 6.76f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 8.51f, -28.62f}, {11.85f, 6.88f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 7.62f, -27.01f}, {9.33f, 6.98f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 6.72f, -25.4f}, {6.81f, 6.19f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 5.58f, -23.8f}, {4.24f, 5.55f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 4.65f, -22.19f}, {2.07f, 4.83f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 3.64f, -20.58f}, {2.27f, 4.25f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 2.39f, -18.98f}, {2.53f, 3.44f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.76f, -17.37f}, {2.75f, 3.2f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.31f, -15.76f}, {2.95f, 3.14f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.025f, -14.16f}, {3.11f, 3.305f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.859f, -12.55f}, {36.32f, 3.481f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.508f, -10.94f}, {36.65f, 3.472f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.153f, -9.34f}, {36.48f, 3.457f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.127f, -7.73f}, {35.69f, 3.773f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.011f, -6.13f}, {31.3f, 3.999f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.12f, -4.52f}, {28.25f, 3.93f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.37f, -2.91f}, {26.26f, 3.93f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.36f, -1.31f}, {21.88f, 4.02f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.18f, 0.3f}, {19.33f, 4.2f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.1f, 1.91f}, {17.29f, 4.27f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.04f, 3.51f}, {17.41f, 4.31f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.01f, 5.12f}, {17.55f, 4.35f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.02f, 6.73f}, {17.59f, 4.22f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.8f, 8.33f}, {9.52f, 3.94f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.66f, 9.94f}, {9.66f, 3.88f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.0f, 11.55f}, {9.74f, 4.42f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.59f, 13.15f}, {3.56f, 4.83f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.7f, 14.76f}, {3.6f, 4.82f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.21f, 16.37f}, {3.47f, 4.31f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.33f, 17.97f}, {3.61f, 3.1f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.28f, 19.58f}, {3.6f, 3.69f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.08f, 21.19f}, {3.61f, 4.14f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.15f, 22.79f}, {3.34f, 3.01f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.2f, 24.4f}, {2.72f, 3.36f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.28f, 26.01f}, {3.24f, 3.75f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.08f, 27.61f}, {3.19f, 3.84f, 0.8f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 2.77f, 29.22f}, {1.37f, 0.59f, 0.8f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
 }
 
 } // namespace sandbox::aircraft

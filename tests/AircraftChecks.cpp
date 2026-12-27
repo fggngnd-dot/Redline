@@ -347,6 +347,8 @@ void pilotChecks(int model)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.rocketBurn > 0.0f)
         check(vapp > 41.0f && vapp < 72.0f, "approach speed: a rocket plane's glide in, 80-140 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 60000.0f)
+        check(vapp > 57.0f && vapp < 85.0f, "approach speed: a heavy freighter's 110-165 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.mass > 4000.0f)
         check(vapp > 46.0f && vapp < 70.0f, "approach speed: a heavy turboprop's 90-135 kt, on short wings (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane && spec.mass < 400.0f)
@@ -514,10 +516,15 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     // A blimp needs room: an open spot where it sits on its wheel, level (the first one found of a few).
     const AircraftKind kind = sim.aircraft().design(*a).kind;
     if (kind == AircraftKind::Airship || kind == AircraftKind::LightPlane || kind == AircraftKind::Helicopter) {
-        const glm::vec2 tries[] = {{300.0f, 2600.0f}, {-2600.0f, 300.0f}, {1800.0f, 2200.0f}, {-1500.0f, -1500.0f}};
+        // (And for a big one, 73 m of wing: Kaskaw International's runway 09C.)
+        const glm::vec2 tries[] = {{300.0f, 2600.0f}, {-2600.0f, 300.0f}, {1800.0f, 2200.0f}, {-1500.0f, -1500.0f}, {2300.0f, 4380.0f}};
         for (const glm::vec2& t : tries) {
             // (On the ground itself: not sat level on something by the road, a shelter's roof or the like.)
-            const float onLand = a->position.y - world->groundHeight({a->position.x, a->position.z});
+            // (Measured from its wheels' bottoms: the big ones' origin stands higher, the Overcast's 5.5 m.)
+            float wheelsDown = 0.0f;
+            for (const auto& leg : sim.aircraft().design(*a).legs)
+                wheelsDown = std::max(wheelsDown, -(leg.axle.y - leg.radius));
+            const float onLand = a->position.y - world->groundHeight({a->position.x, a->position.z}) - std::max(0.0f, wheelsDown - 1.25f);
             if (a->state.onGround && a->position.y > -0.3f && onLand < 2.5f && a->speed() < 0.2f && std::abs(glm::degrees(bankOf(*a))) < 3.0f &&
                 std::abs(glm::degrees(pitchOf(*a) - sim.aircraft().design(*a).flight->restPitch)) < 6.0f)
                 break;
@@ -1655,7 +1662,7 @@ const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestre
                                  "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
                                  "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
                                  "kestren-graupel", "kestren-foehn", "kestren-hoarfrost",
-                                 "kestren-afterglow"};
+                                 "kestren-afterglow", "kestren-overcast"};
 
 void planeChecks(const char* slug)
 {
@@ -1735,7 +1742,9 @@ void planeChecks(const char* slug)
                 std::printf("    t %5.1f  x %6.0f  ias %5.1f kt  pitch %5.1f  vy %5.1f  ground %d\n", f.time, a.position.z - startZ,
                             ias / kKt, glm::degrees(pitchOf(a)), a.velocity.y, int(a.state.onGround));
         });
-        check(off && offAt < 1100.0f, "off the ground inside 1,100 m (m)", offAt);
+        // (A heavy freighter needs most of a long runway: the An-124's 3,000 m at its heaviest.)
+        const float runLimit = spec.mass > 60000.0f ? 3000.0f : 1100.0f;
+        check(off && offAt < runLimit, "off the ground inside 1,100 m (a heavy freighter 3,000) (m)", offAt);
         check(offSpeed > 1.05f * vs1 && offSpeed < (flyer ? 1.8f : 1.6f) * vs1, "lifts off a little over its flaps-1 stall (kt; the 1903 flyer gathers speed low first)", offSpeed / kKt);
         // (The 1903 flyer barely: it flew a few feet up. A rocket plane goes up like one; a jet fighter, the MiG-15's
         // class, at up to 50.)
@@ -1794,7 +1803,7 @@ void planeChecks(const char* slug)
         });
         const float rate = glm::degrees(rolled);
         // (Wing warping on the 1903 flyer: a few degrees a second.)
-        const float rollLo = spec.mass < 400.0f && spec.wingArea > 30.0f ? 4.0f : 15.0f;
+        const float rollLo = spec.mass < 400.0f && spec.wingArea > 30.0f ? 4.0f : spec.mass > 60000.0f ? 5.0f : 15.0f; // (a freighter's 5-15)
         check(rate > rollLo && rate < 330.0f, "full aileron: rolls 15-330 deg/s (deg in 1 s; the 1903 flyer's warping 4)", rate);
         f.run(15.0f, [](Aircraft& a, FlightInput& in) { hold(a, in, 0.02f, 0.0f, 3.0f); });
         check(std::abs(glm::degrees(bankOf(*a))) < 5.0f, "and back level again (deg)", glm::degrees(bankOf(*a)));
