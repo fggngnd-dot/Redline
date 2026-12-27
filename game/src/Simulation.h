@@ -54,6 +54,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <iosfwd>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -161,7 +162,10 @@ public:
     // A new world (e.g. a new seed): everything is dropped and the player
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
-    void spawnPlayer(const glm::vec3& feet, float yaw);
+    // waitForGround = false: no collision wait (a teleport that keeps the game held until warmCollision() says yes).
+    void spawnPlayer(const glm::vec3& feet, float yaw, bool waitForGround = true);
+    // Asks for solid ground within `radius` of `pos` without waiting; true once it's all there.
+    bool warmCollision(const glm::vec3& pos, float radius) { return m_collision->warm(pos, radius); }
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
@@ -596,6 +600,12 @@ public:
     const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
+    // Teo's boats (every one he has taken the helm of) in the save's "boats" block (save/GameSave.cpp):
+    // each kept where he left it, tied up, at anchor or adrift; aboard at the helm if he saved there.
+    void saveBoats(std::ostream& f) const;
+    bool loadBoatLine(const std::string& line);
+    void clearOwnedBoats(); // a new game or a load: his boats go back to their slips (or away)
+    void finishBoatLoad();  // after the player is placed
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
     const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
     // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
@@ -607,7 +617,7 @@ public:
     bool boatTrafficEnabled = false;
     static constexpr int kMaxBoatTraffic = 4;
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
-    // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
+    // A boat within reach to board with F ("F: take the Gannet 21 Dual"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
 
     // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
@@ -899,6 +909,16 @@ private:
     void stepDeck();
     void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
+    struct PendingBoat {
+        uint32_t uid = 0;
+        int model = -1;
+        glm::vec3 at{0.0f}, home{0.0f};
+        float yaw = 0.0f, homeYaw = 0.0f, flood = 0.0f;
+        bool haveHome = false, aboard = false;
+        std::string lie; // "tied", "anchor", "adrift"
+    };
+    std::vector<PendingBoat> m_pendingBoats;
+    uint32_t m_nextBoatUid = 1;
     struct BoatTraffic {
         water::Boat* boat = nullptr;
         glm::vec2 target{0.0f};
@@ -1099,6 +1119,7 @@ private:
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
     bool m_ducking = false;
+    float m_driveLook = 0.0f; // the player's head at the wheel, eased into the turn (radians, + = left)
     std::vector<vehicles::ControlEvent> m_vehicleEvents; // the player's car (and the car left running)
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;

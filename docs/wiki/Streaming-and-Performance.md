@@ -16,8 +16,15 @@ frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fa
 - **Collision** (`physics/CollisionStreamer.h`) is streamed separately and only near things that move
   (the player, ragdolls, props, cars), in a much smaller radius than the graphics. Traffic and people
   further away run as cheap "ghosts" with no physics.
-- **Preloading.** After a teleport or a cut, `WorldStreamer::preload` waits until everything round the
-  new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
+- **Preloading.** After a cut, a load or a scripted jump, `WorldStreamer::preload` waits until everything
+  round the new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
+- **Teleports from the dev menu** (and leaving the vehicle showroom) don't wait in one frame: Teo goes
+  there at once, the game holds behind a black LOADING screen, and the ground (`CollisionStreamer::warm`)
+  and the streets (`WorldStreamer::areaReady`) come in a frame at a time, with 8 ms a frame for GPU copies,
+  then the screen fades back in. Before this a teleport froze the game for about a second
+  (990 ms in the 12-26 playtest). `--teleport-at N X Z` does one in a test run.
+- **Car models** whose light copy has just been read go onto the GPU 4 ms' worth a frame (at least one
+  model), not all at once.
 
 ## From the air
 
@@ -38,16 +45,22 @@ about 11 ms a frame to 3. The minimap and the volumetric clouds' update now have
 
 ## Sun shadows (Direct3D 12)
 
-The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two things keep them cheap:
+The sun's shadow is five cascades, 2048 x 2048 each, out to about 900 m. The first is a **close
+cascade** that covers only the first 8 m along the view (about 1 cm a shadow pixel instead of the next
+slice's 5 cm): it keeps shadows sharp on Teo, on faces, inside rooms and inside a car's cabin. Each
+cascade fades into the next over the last fifth of its slice, so no line shows where they meet, and
+the close one and the first slice draw real meshes (the rest use stand-ins). OpenGL, which has one big
+shadow map, keeps the same close cascade beside it as a second 2048 map (`REDLINE_NO_CLOSE_SHADOWS=1`
+turns it off, to compare). Two things keep them cheap:
 
 - **Solid casters draw depth only.** Only meshes with leaf or hair cards (whose outline cuts holes in
   the shadow) run a pixel shader in the cascades; everything else uses a pipeline with none, so the
   GPU keeps its fast depth-only path. `REDLINE_NO_SOLID_SHADOWS=1` puts the cut-out shader back on
   every caster, to compare.
-- **Far cascades are kept between redraws.** The nearest two are drawn every frame, the third every
-  2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
+- **Far cascades are kept between redraws.** The nearest three (the close one and the first two
+  slices) are drawn every frame, the fourth every 2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
   is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
-  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
+  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all five every
   frame.
 - **Wheels cast a plain drum.** A car wheel's shadow comes from a 64-triangle drum of its size, not
   the wheel itself (the far wheel alone is about 1,400 triangles, the near one 35,000): spokes, treads
@@ -77,7 +90,7 @@ set `REDLINE_NO_CACHE=1`.
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`). `--no-live-stats` turns it off |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
-| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
+| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload` |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
 | Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
