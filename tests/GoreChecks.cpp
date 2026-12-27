@@ -407,8 +407,14 @@ int main()
                 stepFor(0.3f);
             }
             stepFor(0.7f);
-            for (uint32_t id : ids)
+            for (uint32_t id : ids) {
                 up += isUp(id) ? 1 : 0;
+                // (Where they stood and how each ended up: Windows and Linux runs part here, PR 381.)
+                if (const Pedestrian* p = sim.pedestrians().find(id))
+                    std::printf("    person %u at %.1f %.1f %.1f: state %d, injury %.2f, %s%s\n", id, double(p->position.x), double(p->position.y),
+                                double(p->position.z), int(p->state), double(p->injury), p->wounds.canStand() ? "can stand" : "can't stand",
+                                p->wounds.dead ? ", dead" : "");
+            }
             total += int(ids.size());
         }
         std::printf("    double tap: %d of %d still on their feet a second later\n", up, total);
