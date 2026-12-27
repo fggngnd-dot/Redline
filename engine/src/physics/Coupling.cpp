@@ -26,9 +26,12 @@ FifthWheel::FifthWheel(PhysicsWorld& world, Vehicle& tractorVehicle, Vehicle& tr
     tractorVehicle.ignoreForWheels(trailer);
     trailerVehicle.ignoreForWheels(tractor);
     JPH::BodyInterface& bi = world.bodies();
-    // The plate and the trailer's nose overlap by design: they don't collide.
-    m_filter = new JPH::GroupFilterTable(2);
+    // The plate and the trailer's nose overlap by design: they don't collide. (Sub-group 2: someone walking about
+    // inside either, a caravan's or a walk-in trailer's rider, who mustn't meet their shapes: vehicles/WalkIn.cpp.)
+    m_filter = new JPH::GroupFilterTable(3);
     m_filter->DisableCollision(0, 1);
+    m_filter->DisableCollision(0, 2);
+    m_filter->DisableCollision(1, 2);
     const JPH::CollisionGroup::GroupID group = g_nextGroup++;
     bi.SetCollisionGroup(tractor, JPH::CollisionGroup(m_filter, group, 0));
     bi.SetCollisionGroup(trailer, JPH::CollisionGroup(m_filter, group, 1));
@@ -90,8 +93,10 @@ void letPassUnder(PhysicsWorld& world, Vehicle& tractor, Vehicle& trailer, bool 
     }
     tractor.ignoreForWheels(trailer.body());
     trailer.ignoreForWheels(tractor.body());
-    JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(2);
+    JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(3);
     filter->DisableCollision(0, 1);
+    filter->DisableCollision(0, 2); // (2: a rider inside either, as above)
+    filter->DisableCollision(1, 2);
     const JPH::CollisionGroup::GroupID group = g_nextGroup++;
     bi.SetCollisionGroup(tractor.body(), JPH::CollisionGroup(filter, group, 0));
     bi.SetCollisionGroup(trailer.body(), JPH::CollisionGroup(filter, group, 1));

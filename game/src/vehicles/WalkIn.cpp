@@ -40,6 +40,8 @@ constexpr float kPi = 3.14159265f;
 // Collision groups: the vehicle's own collision shape (0) and whoever rides inside it (1) never meet. Group ids
 // clear of the rigs' ("RI", engine/src/physics/Coupling.cpp) and the aircraft's (their own ids, from 1).
 constexpr JPH::CollisionGroup::GroupID kGroupBase = 0x57490000u; // "WI"
+// A coupling's group (physics/Coupling.cpp) keeps sub-group 2 for whoever rides inside the tractor or trailer.
+constexpr JPH::CollisionGroup::SubGroupID kCoupledRider = 2;
 
 JPH::GroupFilterTable* groupTable()
 {
@@ -229,8 +231,10 @@ std::shared_future<JPH::RefConst<JPH::Shape>> WalkIn::cabinShape(int model, cons
     // The body, its glass, and the pieces cut out of the body that never move (a slide-out room's sofa and
     // kitchen ride on it shut: lp1 pieces whose part is Fixed).
     std::vector<const redline::MeshData*> meshes{&md.body, &md.glass};
+    // (A folding camper's roof and tents too: on its camp control, set up as they're built; it's only walked set up.)
     for (const CarModelData::LightPiece& lp : md.lightPieces)
-        if (lp.level == 1 && (lp.part < 0 || size_t(lp.part) >= md.parts.size() || md.parts[size_t(lp.part)].driver == PieceDriver::Fixed))
+        if (lp.level == 1 && (lp.part < 0 || size_t(lp.part) >= md.parts.size() || md.parts[size_t(lp.part)].driver == PieceDriver::Fixed ||
+                              (plan.camp && md.parts[size_t(lp.part)].driver == PieceDriver::Work)))
             meshes.push_back(&lp.mesh);
     for (const redline::MeshData* m : meshes)
         for (size_t i = 0; i + 2 < m->indices.size(); i += 3) {
@@ -345,15 +349,14 @@ void WalkIn::before(const std::vector<std::unique_ptr<Car>>& cars, const std::ve
                 st.mFriction = 0.9f;
                 c.step = bi.CreateAndAddBody(st, JPH::EActivation::DontActivate);
             }
-            // Its own collision shape in a group of its own (unless a coupling already gave it one), so whoever
-            // rides inside never meets it.
-            if (!bi.GetCollisionGroup(car.vehicle->body()).GetGroupFilter())
-                bi.SetCollisionGroup(car.vehicle->body(),
-                                     JPH::CollisionGroup(groupTable(), JPH::CollisionGroup::GroupID(kGroupBase + car.id), 0));
             redline::log::info("Walk-in cabin made for car " + std::to_string(car.id));
             it = m_cabins.emplace(car.id, c).first;
             place(it->second, car, plan);
         }
+        // Its own collision shape in a group of its own (unless a coupling gives it one: hitched, or let go of
+        // since), so whoever rides inside never meets it.
+        if (!bi.GetCollisionGroup(car.vehicle->body()).GetGroupFilter())
+            bi.SetCollisionGroup(car.vehicle->body(), JPH::CollisionGroup(groupTable(), JPH::CollisionGroup::GroupID(kGroupBase + car.id), 0));
         if (!onFoot || &car == driving)
             continue;
         // In it, or stepping into its open doorway.
@@ -419,10 +422,17 @@ void WalkIn::before(const std::vector<std::unique_ptr<Car>>& cars, const std::ve
     if (!inner.IsInvalid()) {
         const JPH::CollisionGroup now = bi.GetCollisionGroup(inner);
         if (inside) {
-            const JPH::CollisionGroup want = riderGroup(inside);
-            if (now.GetGroupID() != want.GetGroupID() || now.GetGroupFilter() != want.GetGroupFilter())
+            // (Hitched, it's in its coupling's group: he takes that group's riders' place, clear of both.)
+            JPH::CollisionGroup want = riderGroup(inside);
+            for (const auto& cp : cars)
+                if (cp->id == inside) {
+                    const JPH::CollisionGroup hull = bi.GetCollisionGroup(cp->vehicle->body());
+                    if (hull.GetGroupFilter() && hull.GetGroupFilter() != groupTable())
+                        want = JPH::CollisionGroup(hull.GetGroupFilter(), hull.GetGroupID(), kCoupledRider);
+                }
+            if (now.GetGroupID() != want.GetGroupID() || now.GetGroupFilter() != want.GetGroupFilter() || now.GetSubGroupID() != want.GetSubGroupID())
                 bi.SetCollisionGroup(inner, want);
-        } else if (now.GetGroupFilter() == groupTable()) {
+        } else if (now.GetGroupFilter() == groupTable() || (now.GetGroupFilter() && now.GetSubGroupID() == kCoupledRider)) {
             bi.SetCollisionGroup(inner, JPH::CollisionGroup());
         }
     }

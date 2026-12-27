@@ -416,6 +416,8 @@ void CarSystem::uncouple(Car& car)
     // Wind the landing gear down first, as a driver does before pulling out from under it.
     if (Car* trailer = byId(car.hitch->trailer); trailer && trailer->vehicle)
         trailer->vehicle->lowerLandingGear(true);
+    if (car.hitch->coupled())
+        m_letGo.push_back({car.hitch->tractor, car.hitch->trailer});
     car.hitch->joint.reset();
 }
 
@@ -492,13 +494,18 @@ void CarSystem::stepCoupling()
                 continue;
             passing.push_back({t->id, r->id});
             const glm::vec3 rel = t->vehicle->state().velocity - r->vehicle->state().velocity;
-            if (std::abs(ahead) < 0.08f && std::abs(off) < 0.3f && glm::length(rel) < 2.5f) {
+            const bool letGo = std::find(m_letGo.begin(), m_letGo.end(), passing.back()) != m_letGo.end();
+            if (!letGo && std::abs(ahead) < 0.08f && std::abs(off) < 0.3f && glm::length(rel) < 2.5f) {
                 couple(*t, *r);
                 passing.pop_back();
                 break;
             }
         }
     }
+    // A pair just let go of couples again only once it has parted (driven off, then backed on again).
+    m_letGo.erase(std::remove_if(m_letGo.begin(), m_letGo.end(),
+                                 [&](const std::pair<uint32_t, uint32_t>& p) { return std::find(passing.begin(), passing.end(), p) == passing.end(); }),
+                  m_letGo.end());
     // New pairs let each other through; pairs that drove apart (or coupled) find each other again.
     for (const auto& p : passing)
         if (std::find(m_passing.begin(), m_passing.end(), p) == m_passing.end()) {

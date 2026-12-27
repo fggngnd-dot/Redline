@@ -314,6 +314,7 @@ private:
     uint64_t m_stepCount = 0;
     // A tractor backing under a trailer: the pairs whose bodies let each other through for now (car ids).
     std::vector<std::pair<uint32_t, uint32_t>> m_passing;
+    std::vector<std::pair<uint32_t, uint32_t>> m_letGo; // just uncoupled, still lined up: not coupled again until they part
     float m_highestPlate = 0.0f; // the highest fifth wheel of any tractor: standing trailers' kingpins wait just above it
 };
 

@@ -117,6 +117,44 @@ const Car* Simulation::walkInCar() const
     return id ? m_cars->byId(id) : nullptr;
 }
 
+// A folding camper's camp control (its pieces' `work:camp`), or -1.
+static int campControl(const CarModelData& md)
+{
+    if (!md.walk || !md.walk->camp)
+        return -1;
+    for (size_t k = 0; k < md.workNames.size(); ++k)
+        if (md.workNames[k] == "camp")
+            return int(k);
+    return -1;
+}
+
+// Standing at its front, by the coupler (where a folding camper's lift crank is), in its frame.
+static bool atCampCrank(const CarModelData& md, const glm::vec3& local)
+{
+    const glm::vec2 crank(0.0f, md.coupling.z - 0.3f);
+    return glm::length(glm::vec2(local.x, local.z) - crank) < 1.6f && std::abs(local.y) < 1.0f;
+}
+
+// A caravan hitched behind a pickup, the two standing still, with him on foot by its coupler (or null).
+Car* Simulation::hitchedCaravanAt(const glm::vec3& feet)
+{
+    for (const auto& cp : m_cars->cars()) {
+        Car& car = *cp;
+        const CarModelData& md = m_carModels[size_t(car.model)];
+        if (!md.physics.trailer || md.hitch == 0 || car.crash || !car.hitch || !car.hitch->coupled())
+            continue;
+        const Car* tower = m_cars->coupledTo(car);
+        if (glm::length(car.vehicle->state().velocity) > 0.5f || (tower && glm::length(tower->vehicle->state().velocity) > 0.5f))
+            continue;
+        const glm::vec3 local = toLocal(car, feet);
+        // (Beside the ball; a fifth wheel's pin box is over the pickup's bed: beside the bed.)
+        const float reach = md.hitch == 2 ? 2.2f : 1.8f;
+        if (glm::length(glm::vec2(local.x - md.coupling.x, local.z - md.coupling.z)) < reach && std::abs(local.y) < 1.0f)
+            return &car;
+    }
+    return nullptr;
+}
+
 float Simulation::walkInCameraRay(const glm::vec3& from, const glm::vec3& to) const
 {
     const Car* c = walkInCar();
@@ -174,11 +212,19 @@ void Simulation::stepWalkInBefore(const SimInput& input)
     {
         const Car* in = m_player->state() == Player::State::OnFoot ? m_cars->byId(m_walkIn->inside()) : nullptr;
         float room = 0.0f;
-        if (in && m_carModels[size_t(in->model)].walk->headroom > 0.0f) {
+        const WalkInPlan* walk = in ? m_carModels[size_t(in->model)].walk.get() : nullptr;
+        // (Through a low doorway: as low as its top over his feet, within a step of it.)
+        if (walk && walk->doorway > 0.0f) {
+            const glm::vec3 local = glm::inverse(in->current.rotation) * (m_player->feet() - in->current.position);
+            const glm::vec3 mid = (walk->doorLo + walk->doorHi) * 0.5f;
+            if (glm::length(glm::vec2(local.x - mid.x, local.z - mid.z)) < 0.9f)
+                room = std::max(walk->doorway - local.y - 0.04f, 1.35f);
+        }
+        if (walk && walk->headroom > 0.0f) {
             const glm::vec3 feet = m_player->feet(), v = m_player->velocity();
             const float yaw = glm::length(glm::vec2(v.x, v.z)) > 0.3f ? std::atan2(v.x, v.z) : m_player->yaw();
             const float tall = m_player->rig().height() + 0.1f;
-            room = tall;
+            room = room > 0.0f ? std::min(room, tall) : tall;
             for (const glm::vec2 o : {glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 0.45f), glm::vec2(-0.25f, 0.35f), glm::vec2(0.25f, 0.35f),
                                       glm::vec2(-0.3f, 0.0f), glm::vec2(0.3f, 0.0f)}) {
                 const glm::vec3 at = feet + glm::vec3(std::sin(yaw) * o.y + std::cos(yaw) * o.x, 0.0f, std::cos(yaw) * o.y - std::sin(yaw) * o.x);
@@ -287,7 +333,10 @@ bool Simulation::walkInGetInOrOut()
         const bool bed = s.kind == WalkInPlan::Spot::Kind::Bed;
         const glm::vec3 to = cab ? glm::vec3(-plan.wheel.x, plan.wheel.y, plan.wheel.z) : bed ? glm::vec3(s.at.x, plan.floor, s.at.z) : front;
         const glm::vec3 over = s.at + glm::vec3(0.0f, 0.25f, 0.0f);
-        if (walkInStand(*car, to, cab ? kPi : s.yaw, bed ? &over : nullptr)) {
+        // (A bed up a step from the main floor, a fifth wheel's over its pin box: else onto the floor up there.)
+        const glm::vec3 upThere(s.at.x, s.at.y - 1.0f, s.at.z);
+        if (walkInStand(*car, to, cab ? kPi : s.yaw, bed ? &over : nullptr) ||
+            (bed && upThere.y > plan.floor + 0.3f && walkInStand(*car, upThere, s.yaw, &over))) {
             m_walkCar = 0;
             m_walkSpot = -1;
         } else {
@@ -376,6 +425,13 @@ bool Simulation::walkInGetInOrOut()
     }
     // Outside, at its door: open it (a low one: straight in onto its first seat).
     const glm::vec3 me = m_player->feet();
+    // At a hitched caravan's coupler, the rig standing: unhitch it (it stands on its jack; backing onto it again
+    // hitches it).
+    if (Car* car = hitchedCaravanAt(me)) {
+        m_cars->uncouple(*car);
+        m_messages.push_back("Unhitched: it stands on its jack.");
+        return true;
+    }
     for (const auto& cp : m_cars->cars()) {
         Car& car = *cp;
         const CarModelData& md = m_carModels[size_t(car.model)];
@@ -383,6 +439,14 @@ bool Simulation::walkInGetInOrOut()
             continue;
         const WalkInPlan& plan = *md.walk;
         const glm::vec3 local = toLocal(car, me);
+        // A folding camper, at its front (where the crank is): winds it up for camp, or packs it down for the road.
+        if (const int camp = campControl(md); camp >= 0 && atCampCrank(md, local) && !m_cars->coupledTo(car)) {
+            car.workTarget[size_t(camp)] = car.workTarget[size_t(camp)] > 0.5f ? 0.0f : 1.0f;
+            if (car.workTarget[size_t(camp)] < 0.5f)
+                car.doorTarget[size_t(plan.door & 3)] = 0.0f; // (shut before the roof comes down)
+            m_messages.push_back(car.workTarget[size_t(camp)] > 0.5f ? "Setting it up for camp." : "Packing it down for the road.");
+            return true;
+        }
         const float toDoor = glm::length(glm::vec2(local.x - plan.outside.x, local.z - plan.outside.z));
         const float toDriver = glm::length(glm::vec2(local.x - md.driverDoor.x, local.z - md.driverDoor.z));
         if (plan.opening || toDoor > 1.4f || toDoor > toDriver || std::abs(local.y - plan.outside.y) > 1.0f)
@@ -397,6 +461,10 @@ bool Simulation::walkInGetInOrOut()
             for (size_t k = 1; k < plan.spots.size(); ++k)
                 if (glm::length(plan.spots[k].at - door) < glm::length(plan.spots[size_t(m_walkSpot)].at - door))
                     m_walkSpot = int(k);
+            return true;
+        }
+        if (const int camp = campControl(md); plan.camp && camp >= 0 && car.work[size_t(camp)] < 0.99f) {
+            m_messages.push_back("It's packed for the road: wind it up at the front first.");
             return true;
         }
         if (plan.duck && car.door[size_t(plan.door & 3)] > 0.8f) {
@@ -516,6 +584,10 @@ void Simulation::stepWalkInAfter()
         return;
     }
     const glm::vec3 me = m_player->feet();
+    if (hitchedCaravanAt(me)) {
+        m_walkPrompt = "F: unhitch it";
+        return;
+    }
     for (const auto& cp : m_cars->cars()) {
         const Car& car = *cp;
         const CarModelData& md = m_carModels[size_t(car.model)];
@@ -523,10 +595,18 @@ void Simulation::stepWalkInAfter()
             continue;
         const WalkInPlan& plan = *md.walk;
         const glm::vec3 local = toLocal(car, me);
+        if (const int camp = campControl(md); camp >= 0 && atCampCrank(md, local) && !m_cars->coupledTo(car)) {
+            m_walkPrompt = car.workTarget[size_t(camp)] > 0.5f ? "F: pack it down for the road" : "F: set it up for camp";
+            return;
+        }
         const float toDoor = glm::length(glm::vec2(local.x - plan.outside.x, local.z - plan.outside.z));
         const float toDriver = glm::length(glm::vec2(local.x - md.driverDoor.x, local.z - md.driverDoor.z));
         if (toDoor > 1.4f || toDoor > toDriver || std::abs(local.y - plan.outside.y) > 1.0f)
             continue;
+        if (const int camp = campControl(md); plan.camp && camp >= 0 && car.work[size_t(camp)] < 0.99f) {
+            m_walkPrompt = "Packed for the road: set it up at the front";
+            return;
+        }
         m_walkPrompt = plan.low ? "F: climb in" : plan.duck && car.door[size_t(plan.door & 3)] > 0.8f ? "F: duck in" : car.doorTarget[size_t(plan.door & 3)] > 0.5f ? "F: shut the door" : "F: open the door";
         return;
     }

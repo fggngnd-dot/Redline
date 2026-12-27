@@ -101,13 +101,31 @@ int main()
         ++tested;
         std::printf("%s\n", name.c_str());
         sim.cars().clear();
-        Car* carp = sim.spawnCar(int(m), 0, floorAt, 0.0f);
+        // (A caravan stands hitched behind its pickup, as it's met in the game: the pickup tows it off below.)
+        const int tower = md.physics.trailer ? towPartner(int(m)) : -1;
+        Car* carp = nullptr;
+        uint32_t towerId = 0;
+        if (tower >= 0) {
+            const CarModelData& tm = sim.carModels()[size_t(tower)];
+            const glm::vec3 behind(0.0f, 0.0f, towPoint(tm, md).z - md.coupling.z);
+            if (Car* t = sim.spawnRig(tower, int(m), 0, floorAt - behind, 0.0f)) {
+                towerId = t->id;
+                carp = sim.cars().coupledTo(*t);
+            }
+        } else {
+            carp = sim.spawnCar(int(m), 0, floorAt, 0.0f);
+        }
         if (!carp) {
             check(false, name + ": spawned", 0);
             continue;
         }
         const uint32_t id = carp->id;
         auto car = [&]() -> Car& { return *sim.cars().byId(id); };
+        // Whoever drives it off: itself, or the pickup towing it.
+        auto driver = [&]() -> Car& { return *sim.cars().byId(towerId ? towerId : id); };
+        if (std::getenv("REDLINE_WALK_DEBUG") && towerId)
+            std::printf("    rig: pickup at %.2f %.2f %.2f, caravan at %.2f %.2f %.2f\n", double(driver().current.position.x), double(driver().current.position.y),
+                        double(driver().current.position.z), double(car().current.position.x), double(car().current.position.y), double(car().current.position.z));
         sim.spawnPlayer(toWorld(car(), plan.outside + glm::vec3(0.0f, 0.05f, 0.0f)), 0.0f);
         // (The cabin's shape is built on a worker in real time while these steps run far faster than that.)
         for (int i = 0; i < (plan.low ? 10 : 6 * 60) && !sim.walkIn().hasCabin(id); ++i) {
@@ -135,6 +153,34 @@ int main()
             check(sim.player().state() == Player::State::OnFoot, name + ": and F gets him out again", 0);
             (void)l;
             continue;
+        }
+        // Hitched, F at its coupler unhitches it; a folding camper, F at its front then sets it up for camp (its
+        // door stays shut until it's up).
+        if (towerId) {
+            const glm::vec3 byCoupler(md.coupling.x + 0.9f, 0.05f, md.coupling.z - 0.3f);
+            sim.spawnPlayer(toWorld(car(), byCoupler), 0.0f, false);
+            run(sim, SimInput{}, 30);
+            const std::string prompt = sim.walkInPrompt();
+            if (std::getenv("REDLINE_WALK_DEBUG")) {
+                const glm::vec3 q = toLocal(car(), sim.player().feet());
+                std::printf("    by the coupler: local %.2f %.2f %.2f (coupler %.2f %.2f %.2f), prompt '%s'\n", double(q.x), double(q.y), double(q.z),
+                            double(md.coupling.x), double(md.coupling.y), double(md.coupling.z), prompt.c_str());
+            }
+            press(sim);
+            run(sim, SimInput{}, 30);
+            check(prompt == "F: unhitch it" && !(car().hitch && car().hitch->coupled()), name + ": F at its coupler unhitches it", 0);
+            if (plan.camp) {
+                press(sim);
+                run(sim, SimInput{}, 4 * 60);
+                const float up = sim.walkInPrompt() == "F: pack it down for the road" ? 1.0f : 0.0f;
+                float work = 0.0f;
+                for (size_t k = 0; k < md.workNames.size(); ++k)
+                    if (md.workNames[k] == "camp")
+                        work = car().work[k];
+                check(work > 0.99f && up > 0.5f, name + ": F at its front sets it up for camp", work);
+            }
+            sim.spawnPlayer(toWorld(car(), plan.outside + glm::vec3(0.0f, 0.05f, 0.0f)), 0.0f, false);
+            run(sim, SimInput{}, 30);
         }
         // F at the door opens it (an open platform has none: he walks straight on).
         if (!plan.opening) {
@@ -233,7 +279,7 @@ int main()
             press(sim);
             if (std::getenv("REDLINE_WALK_DEBUG")) {
                 const glm::vec3 a = toLocal(car(), sim.player().feet());
-                std::printf("    %s: sat %d, stood at local %.2f %.2f %.2f\n", sp.name.c_str(), int(sat), double(a.x), double(a.y), double(a.z));
+                std::printf("    %s: sat %d, stood at local %.2f %.2f %.2f state %d\n", sp.name.c_str(), int(sat), double(a.x), double(a.y), double(a.z), int(sim.player().state()));
                 for (int k = 0; k < 4; ++k) {
                     run(sim, SimInput{}, 10);
                     const glm::vec3 b = toLocal(car(), sim.player().feet());
@@ -308,22 +354,27 @@ int main()
         sim.spawnPlayer(toWorld(car(), standAt), 0.0f, false);
         run(sim, SimInput{}, 60);
         const glm::vec3 before = toLocal(car(), sim.player().feet());
-        car().aiDriving = true;
+        if (towerId && !(car().hitch && car().hitch->coupled()))
+            sim.cars().couple(driver(), car()); // (hitched again where it stands, for the drive)
+        driver().aiDriving = true;
         float strayed = 0.0f, lowest = 9.0f, top = 0.0f;
         bool out = false;
         for (int i = 0; i < 10 * 60; ++i) {
-            car().aiInput = {};
-            car().aiInput.throttle = i < 6 * 60 ? 0.45f : 0.0f;
-            car().aiInput.brake = i < 6 * 60 ? 0.0f : 0.6f;
-            car().aiInput.steer = i > 2 * 60 && i < 5 * 60 ? 0.35f : 0.0f;
+            driver().aiInput = {};
+            driver().aiInput.throttle = i < 6 * 60 ? 0.45f : 0.0f;
+            driver().aiInput.brake = i < 6 * 60 ? 0.0f : 0.6f;
+            driver().aiInput.steer = i > 2 * 60 && i < 5 * 60 ? 0.35f : 0.0f;
             sim.update(SimInput{}, Simulation::kStep);
             const glm::vec3 q = toLocal(car(), sim.player().feet());
+            if (std::getenv("REDLINE_WALK_DEBUG") && (i < 40 ? i % 3 == 0 : i % 30 == 0))
+                std::printf("      riding: local %.2f %.2f %.2f, speed %.2f tower %.2f gap %.2f, inside %u state %d\n", double(q.x), double(q.y), double(q.z),
+                            double(car().vehicle->state().forwardSpeed), double(driver().vehicle->state().forwardSpeed), double(glm::length(driver().current.position - car().current.position)), sim.walkIn().inside(), int(sim.player().state()));
             strayed = std::max(strayed, glm::length(glm::vec2(q.x - before.x, q.z - before.z)));
             lowest = std::min(lowest, q.y);
             top = std::max(top, std::abs(car().vehicle->state().forwardSpeed));
             out = out || !plan.contains(q, 0.0f);
         }
-        car().aiDriving = false;
+        driver().aiDriving = false;
         run(sim, SimInput{}, 60);
         check(!out && lowest > before.y - 0.15f, name + ": driven off and turned (top " + std::to_string(int(top * 3.6f)) +
                                                      " km/h), he's carried along on its floor", lowest - before.y);

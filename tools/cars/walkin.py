@@ -12,6 +12,7 @@ For each vehicle it works out, in the car frame (+X left, +Y up, +Z nose):
   sit/bed   seats and beds: flat, upward cushions a seat's or a bed's height over the floor under them, with a
             back (a wall or a seat back) along one long side for a seat; the hips over the middle
   headroom  under STAND (1.85 m) over its floor: he walks it stooped (under STOOP, 1.6 m: low, seats only)
+  doorway   the top of a caravan's doorway lower than a walker over its floor: he stoops through it
   opening   an open platform instead of a door (PLATFORM below), with `deck` floors over the main one and the
             `stairs` line up to them (F carries him along it)
   use       the pieces that open by hand (lockers, drawers, the fridge, the bed lift; usedoor: a door inside,
@@ -48,6 +49,9 @@ PLATFORM = {
 TOWED = {"larkmoor-skylight-26", "larkmoor-dewdrop", "halloran-summit-ridge-40", "halloran-payload-28", "halloran-pop-top-10"}
 CAB_APART = {"harlan-bandera-camper", "nordlund-fjell-polar-6x6", "alder-road-duchess"} | TOWED
 COACHES = {"alder-road-duchess", "grassland-silverliner"}
+# Built set up in camp and packed down for the road on its `camp` job control (the Pop-Top 10): the plan is the set-up
+# one, its roof and tents (pieces on that control, at rest) part of the cabin; it's walked only set up (`camp`).
+CAMP = {"halloran-pop-top-10"}
 ENTRY = {
     "halloran-brightwater-34": ("door_front_R", 1), "halloran-brightwater-74": ("door_front_R", 1),
     "ostrander-meridienne-45": ("door_front_R", 1), "ostrander-nocturne": ("door_front_R", 1),
@@ -166,7 +170,8 @@ def plan(packs, slug):
     pieces, seats, size = parts_of(os.path.join(packs, slug, slug + ".parts"))
     # The light body, and the pieces cut out of it that stand still here (a slide-out room shut: lp1:<piece>):
     # the game's cabin is made of the same.
-    body = [L["body"]] + [m for k, m in L.items() if k.startswith("lp1:") and pieces.get(k[4:], {}).get("driver") == "fixed"]
+    still = ("fixed", "work:camp") if slug in CAMP else ("fixed",)
+    body = [L["body"]] + [m for k, m in L.items() if k.startswith("lp1:") and pieces.get(k[4:], {}).get("driver") in still]
     got = [tris(m) for m in body]
     cen, n, ar = (np.concatenate([g[i] for g in got]) for i in range(3))
     P = np.concatenate([m[0] for m in body])
@@ -210,11 +215,17 @@ def plan(packs, slug):
     if plat:
         lo[1] = min(main, plat["lo"][1]) - 0.11
     hi = np.array([half[0] - 0.12, roof, half[2] - 0.12])
+    if slug in TOWED:
+        # (A caravan's bounds reach out over its drawbar to the coupler: the box ends at its body's front wall.)
+        walls = L["body"][0][L["body"][0][:, 1] > main + 0.4]
+        hi[2] = min(hi[2], float(walls[:, 2].max()) - 0.12)
     # Lower than a walker but more than a deep stoop: he walks it stooped (headroom); lower still: seats only.
     low = roof - main < STOOP or slug in SEATED_ONLY
     L1 = [f"# {slug}: tools/cars/walkin.py (car frame, metres)"]
     L1.append("box %.3f %.3f %.3f %.3f %.3f %.3f" % (*lo, *hi))
     L1.append("floor %.3f" % main)
+    if slug in CAMP:
+        L1.append("camp")
     if low:
         L1.append("low")
     elif roof - main < STAND and not plat:
@@ -266,6 +277,10 @@ def plan(packs, slug):
     # A door less than a walker's height over its threshold: he ducks through it with F instead.
     if dhi[1] + 0.3 - max(thresh, dlo[1] - 0.3) < 1.85 and not plat:
         L1.append("duck")
+    # A caravan's door piece is its whole doorway (no frame round it): one lower than a walker, he stoops
+    # through it.
+    elif slug in TOWED and dhi[1] - max(thresh, main) < STAND:
+        L1.append("doorway %.3f" % dhi[1])
     if not plat:
         L1.append("outside %.3f 0 %.3f" % (out[0], out[2]))
     # Where to stand to take the wheel: inboard of the seat and a little behind it, on the floor there.
@@ -352,6 +367,10 @@ def plan(packs, slug):
         spots.append(("sit", "seat%d" % seatsFound, c + np.array([0, 0.08, 0]) + f * 0.05, yaw))
         if seatsFound >= (80 if coach else 12):
             break
+    if low and not spots:
+        # A teardrop: its whole floor is the mattress (no cushion over a floor under it): lie on its middle, the head
+        # toward the end nearer the nose (the galley's at the back).
+        spots.append(("bed", "bed1", np.array([0.0, main + 0.12, (lo[2] + hi[2]) / 2]), 0.0))
     for kind, name, at, yaw in spots:
         if plat and at[1] < main + 0.3:
             continue  # (under the platform's stair: not a seat)

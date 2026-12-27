@@ -964,6 +964,7 @@ private:
     bool walkInGetInOrOut(); // true: F was for walking about inside a vehicle (vehicles/WalkInSim.cpp)
     void walkInDriver();     // Y: a driver takes the wheel (Teo gets up into the back), or pulls over / drives on
     bool walkInStand(const Car& car, const glm::vec3& local, float faceYaw, const glm::vec3* from = nullptr);
+    Car* hitchedCaravanAt(const glm::vec3& feet); // a still, hitched caravan with him by its coupler (F unhitches it)
     void standUpInAircraft();
     std::unique_ptr<bikes::BikeSystem> m_bikes;
     bikes::Bike* m_playerBike = nullptr;
