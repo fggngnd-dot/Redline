@@ -430,8 +430,12 @@ int main()
                 stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
             if (airside) // (from its airside top, scaled up the same way)
                 stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
-            if (crawler) // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive)
-                check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < 2.0f, name + ": stops on its tracks off the levers (m)", stopping);
+            if (crawler) { // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive;
+                // a quicker one, a snow groomer at 23 km/h, about as hard as a machine's brakes, 0.7 g)
+                const float v = fromKmh / 3.6f;
+                check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < std::max(2.0f, v * v / (2.0f * 0.7f * 9.81f)),
+                      name + ": stops on its tracks off the levers (m)", stopping);
+            }
             else if (airside && s.governedSpeed * 3.6f < 16.0f) {
                 // (A machine slower than a jog, a steam traction engine, a roller: scaled up from its top forty-fold or
                 // more, the brakes' first fraction of a second decides it. As a crawler: within a couple of metres.)

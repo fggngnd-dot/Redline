@@ -1372,6 +1372,23 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
          EngineSound::Electric},
         // A 2021 pushback tug: a 7 l six, about 200 kW, its 38 t of ballast low between the axles.
         {"Grizzard", "Skidder T40", "grizzard-skidder-t40", 2021, 1250.0f, 2100.0f, 6, 0.90f},
+        // Snow, war and the moon (399-404). A 1956 four-track polar crawler with bunks inside: a 7 l six, about
+        // 120 kW; its weight high in its cabin.
+        {"Boreas", "Longnight", "boreas-longnight", 1956, 900.0f, 2100.0f, 6, 1.45f},
+        // A 2022 snow groomer on two wide tracks: a 13 l six, about 370 kW.
+        {"Boreas", "600", "boreas-600", 2022, 1900.0f, 1900.0f, 6, 1.10f},
+        // A 1948 snow coach: a 4 l petrol six of about 70 kW; skis in front, so only its tracks behind drive.
+        {"Boreas", "Coach", "boreas-coach", 1948, 270.0f, 3400.0f, 6, 0.85f, redline::physics::DriveLayout::RearWheel,
+         EngineSound::Inline6},
+        // A 1942 armoured half-track: a 6.3 l petrol six of about 110 kW, the front wheels and the tracks driving.
+        {"Corvane", "M-Half", "corvane-m-half", 1942, 440.0f, 3000.0f, 6, 1.15f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Inline6},
+        // A 1943 amphibious light truck (on land: afloat comes with the boats): a 2.2 l petrol four, 45 kW.
+        {"Corvane", "Duckling", "corvane-duckling", 1943, 150.0f, 3600.0f, 4, 0.75f,
+         redline::physics::DriveLayout::AllWheel, EngineSound::Inline4},
+        // A 2034 pressurised moon rover on six wheels (driven on four here): hub motors, about 60 kW in all.
+        {"Selene", "Rover", "selene-rover", 2034, 600.0f, 3000.0f, 0, 1.40f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Electric},
     };
     size_t at = 380;
     for (const Entry& e : entries) {

@@ -284,8 +284,94 @@ MACHINES.update({
     },
 })
 
-DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1", "door_L": "door0", "door_R": "door1"}
-HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door")
+# Snow, the half-track, the amphibian and the moon rover.
+MACHINES.update({
+    # A 1956 four-track polar crawler: a pontoon pair on each of two steered axles (they turn opposite ways), 25 km/h,
+    # 5.5 t, bunks inside. The physics stands on the axles, front-steered to the lock that gives the same turn.
+    "polarcrawler": {
+        "name": "Boreas Longnight", "mass": 5500, "top": 25.0, "lock": 26.0,
+        "seat": (0.62, 0.52, 1.42),
+        "axles": {"front": [2.0, 0.62, 1.96], "rear": [-1.75, 0.62, 1.96], "borrow": "sprocket_F_L"},
+        "steer": {"axle_F": 13.0, "axle_R": -13.0},
+        "levers": {"arm_swing": ("searchlight", [])},
+        "swing": 170.0,
+        "labels": {"arm_swing": "searchlight"},
+        "tools": ["searchlight"],
+    },
+    # A 2022 snow groomer on two wide tracks: 23 km/h, 9.5 t, its blade in front and tiller behind.
+    "snowcat": {
+        "name": "Boreas 600", "mass": 9500, "top": 23.0, "travel": 0.12,
+        "crawler": {"front": 1.25, "rear": -1.4, "gauge": 2.44, "radius": 0.41, "borrow": "sprocket_L"},
+        "levers": {"arm_lift": ("blade_lift", []),
+                   "arm_swing": ("blade_turn", []),
+                   "arm_tilt": ("blade_tilt", []),
+                   "arm_reach": ("tiller_lift", []),
+                   "arm_swing2": ("blade_wing_L", ["=blade_wing_R"]),
+                   "arm_reach2": ("side_finisher_L", ["=side_finisher_R"])},
+        "swing": 20.0,
+        "followers": {"joystick": ("arm_lift", 18.0)},
+        "labels": {"arm_lift": "blade", "arm_swing": "blade turn", "arm_tilt": "blade tilt", "arm_reach": "tiller",
+                   "arm_swing2": "blade wings", "arm_reach2": "side finishers"},
+        "tools": ["blade", "tiller"],
+    },
+    # A 1948 wooden snow coach: skis in front, tracks behind, 50 km/h, 2.3 t. The physics: the skis, and the tracks'
+    # middle.
+    "snowcoach": {
+        "name": "Boreas Coach", "mass": 2300, "top": 50.0, "lock": 24.0,
+        "axles": {"front": [1.92, 0.26, 1.24], "rear": [-0.69, 0.26, 1.48]},
+        "steer": {"spindle_L": 24.0, "spindle_R": 24.0},
+        "levers": {"arm_swing": ("spot_lamp", [])},
+        "swing": 120.0,
+        "labels": {"arm_swing": "spotlight"},
+        "tools": ["spot_lamp"],
+    },
+    # A 1942 half-track: wheels in front, tracks behind, 72 km/h, 9 t. Its gun ring turns, the gun lifts, the
+    # windscreen's armour shutter drops.
+    "halftrack": {
+        "name": "Corvane M-Half", "mass": 9000, "top": 72.0, "lock": 22.0,
+        "axles": {"front": [1.95, 0.48, 1.64], "rear": [-1.5, 0.30, 1.62]},
+        "steer": {"knuckle_L": 22.0, "knuckle_R": 19.4},
+        "levers": {"arm_swing": ("gun_carriage", []),
+                   "arm_lift": ("gun", []),
+                   "arm_tilt": ("windshield_armour", [])},
+        "swing": 180.0,
+        "labels": {"arm_swing": "gun ring", "arm_lift": "gun", "arm_tilt": "windscreen armour"},
+        "tools": ["gun"],
+    },
+    # A 1943 amphibious light truck (on land for now; afloat comes with the boats): 80 km/h, 1.6 t.
+    "duckling": {
+        "name": "Corvane Duckling", "mass": 1650, "top": 80.0, "lock": 20.0,
+        "steer": {"knuckle_L": 20.0, "knuckle_R": 18.0},
+        "levers": {"arm_tilt": ("windshield", []),
+                   "arm_lift": ("surf_shield", [])},
+        "labels": {"arm_tilt": "windscreen", "arm_lift": "surf shield"},
+        "tools": ["surf_shield"],
+    },
+    # A 2034 pressurised moon rover: six wheels, the front and back pairs steered opposite ways, 20 km/h, 4 t here.
+    # Its arm on the lever keys like an excavator's, the solar wings on Shift+T/G.
+    "rover": {
+        "name": "Selene", "mass": 4000, "top": 20.0, "lock": 40.0,
+        "steer": {"steer_1_L": 22.0, "steer_1_R": 22.0, "steer_3_L": -22.0, "steer_3_R": -22.0},
+        "levers": {"arm_swing": ("arm_base", []),
+                   "arm_lift": ("arm_shoulder", []),
+                   "arm_reach": ("arm_elbow", []),
+                   "arm_tilt": ("arm_wrist", []),
+                   "arm_swing2": ("gripper_b", ["-gripper_a"]),
+                   "arm_reach2": ("solar_inner_L", ["-solar_inner_R", "-solar_outer_L", "=solar_outer_R"])},
+        "swing": 95.0,
+        "followers": {"hand_control_L": ("arm_swing", 12.0), "hand_control_R": ("arm_lift", 12.0)},
+        "labels": {"arm_swing": "arm swing", "arm_lift": "arm shoulder", "arm_reach": "arm elbow", "arm_tilt": "wrist",
+                   "arm_swing2": "gripper", "arm_reach2": "solar wings"},
+        "tools": ["gripper_a", "gripper_b"],
+    },
+})
+
+# (The way into a cabin you walk in from behind or the side, a polar crawler's back door, a moon rover's hatch: a door
+# slot of its own, so tools/cars/walkin.py can make it the entry.)
+DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1", "door_L": "door0", "door_R": "door1",
+         "rear_door": "door3", "side_hatch": "door2"}
+HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door", "hood_side_L", "hood_side_R", "hood_L", "hood_R",
+         "hood_top")
 
 
 def game_point(p, mid):
@@ -323,9 +409,10 @@ def lever_tables(spec, levers, spin=180.0):
         ctl = lambda a: a / hi if a > 0.0 else (-a / lo if a < 0.0 else 0.0)  # noqa: E731
         for f in followers:
             sign = -1.0 if f.startswith("-") else 1.0
-            f = f.lstrip("-")
-            if sign < 0:
-                out[f] = (lever, [[c, -v] for c, v in rows])
+            same = f.startswith("=")  # (`=piece`: turned with it by the same amount, no pose needed)
+            f = f.lstrip("-=")
+            if sign < 0 or same:
+                out[f] = (lever, [[c, sign * v] for c, v in rows])
                 continue
             got = {0.0: 0.0}
             for p in poses.values():
@@ -431,9 +518,16 @@ def convert_machine(src, out_root, slug):
     g0 = Glb(os.path.join(src, key + ".glb"))
     lo, hi = bounds(g0)
     mid = float(lo[2] + hi[2]) / 2
-    tracked = "track" in spec
+    tracked = "track" in spec or "crawler" in m
     renames = {}
-    if tracked:
+    if "crawler" in m:
+        # A file with its tracks but no track path (a snow groomer): where its ground run starts and ends, its gauge.
+        c = m["crawler"]
+        fr = rr = float(c.get("radius", 0.30))
+        ft = rt = float(c["gauge"])
+        front_z, rear_z = float(c["front"]) - mid, float(c["rear"]) - mid
+        borrow = c["borrow"]
+    elif tracked:
         # The tracks: their ground run (the path's bottom), the sprockets' spread for the gauge.
         path = np.asarray(spec["track"]["path_xz"], float)
         ground = path[path[:, 1] < path[:, 1].min() + 0.06]
@@ -455,15 +549,23 @@ def convert_machine(src, out_root, slug):
             renames[m["drum"]] = "tyre_drum"  # (heavy.py's own "drum" is a mixer's)
         boxes = {n: mesh_box(g0, n) for n in wheels}
         xs = {n: float(spec["pieces"][n]["pivot"][0]) for n in wheels}
-        fx, rx = max(xs.values()), min(xs.values())
         def axle(x):
             on = [n for n in wheels if abs(xs[n] - x) < 0.3 and boxes[n] is not None]
             radius = max(float(boxes[n][1][1] - boxes[n][0][1]) / 2 for n in on)
             outer = max(max(abs(float(boxes[n][0][0])), abs(float(boxes[n][1][0]))) for n in on)
             width = min(float(boxes[n][1][0] - boxes[n][0][0]) for n in on)
             return radius, 2.0 * (outer - 0.5 * min(width, outer)), width, on[0]
-        fr, ft, fw, borrow = axle(fx)
-        rr, rt, rw, _ = axle(rx)
+        if m.get("axles"):
+            # Where the physics stands when the drawn wheels don't say (a half-track's or snow coach's tracks behind,
+            # a coach's skis in front): (x, radius, gauge) each, the json's frame.
+            fx, fr, ft = (float(v) for v in m["axles"]["front"])
+            rx, rr, rt = (float(v) for v in m["axles"]["rear"])
+            fw = rw = 0.3
+            borrow = m["axles"].get("borrow") or wheels[0]
+        else:
+            fx, rx = max(xs.values()), min(xs.values())
+            fr, ft, fw, borrow = axle(fx)
+            rr, rt, rw, _ = axle(rx)
         front_z, rear_z = fx - mid, rx - mid
         borrow = renames.get(borrow, borrow)
     spec = renamed(spec, renames)
@@ -539,7 +641,8 @@ def convert_machine(src, out_root, slug):
         if name in steer:
             # (The game's Steer turns -degrees at full left lock: + left in the files.)
             return "steer", {"degrees": -steer[name]}
-        if name.startswith("tyre_"):
+        if name.startswith("tyre_") or (pieces[name]["limits"] == "spin" and name.startswith(
+                ("bogie_wheel_", "idler_", "return_roller_", "road_wheel_"))):
             return "spin:wheel", {"degrees": 1.0}
         if m.get("ropes") and name == m["ropes"][0]:
             return "work:" + tables[m["ropes"][1]][0], {"table": [[-1.0, 0.0], [1.0, 0.0]], "degrees": 0.0}
@@ -572,7 +675,11 @@ def convert_machine(src, out_root, slug):
             a["bump"], a["droop"] = 0.10, 0.06
         if m.get("rear_steer"):
             rear_lock = lock
-    r = {"size": size, "steer_lock": lock if not tracked else 0.0, "suspension_travel": 0.06 if tracked else 0.10,
+    if m.get("travel"):  # (a groomer's sprung road wheels: real travel, it runs at twenty-odd over the moguls)
+        for a in (axle, rear_axle):
+            a["bump"] = a["droop"] = float(m["travel"])
+    r = {"size": size, "steer_lock": lock if not tracked else 0.0,
+         "suspension_travel": m.get("travel", 0.06 if tracked else 0.10),
          "mass_kg": m["mass"], "seats": seats,
          "points": {"engine": game_point(pieces["fan"]["pivot"], mid) if "fan" in pieces else [0.0, 1.2, 0.0],
                     "tow_front": [0.0, 0.5, round(float(hi[2]) - mid - 0.1, 4)], "tow_rear": [0.0, 0.5, round(float(lo[2]) - mid + 0.1, 4)]},
