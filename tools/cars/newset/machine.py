@@ -33,7 +33,7 @@ from glb import Glb  # noqa: E402
 from anykind import bounds  # noqa: E402
 from heavy import convert_heavy, heavy_driver  # noqa: E402
 
-LEVERS = ("arm_lift", "arm_swing", "arm_reach", "arm_tilt")
+LEVERS = ("arm_lift", "arm_swing", "arm_reach", "arm_tilt", "arm_swing2", "arm_reach2")  # I/K Q/E T/G, then with Shift
 
 # Each machine: its game name, mass (kg), top speed (km/h), the driver's seat (the json's frame, when its points have
 # none), and its levers: lever -> (the piece it turns, then the pieces that follow it, `-piece` = turned the other way
@@ -46,7 +46,7 @@ MACHINES = {
                    "arm_lift": ("boom", ["boom_barrel", "boom_rod"]),
                    "arm_reach": ("stick", ["stick_barrel", "stick_rod"]),
                    "arm_tilt": ("bucket", ["rocker", "hlink", "bucket_barrel", "bucket_rod"])},
-        "swing": 180.0,
+        "swing": 180.0, "wraps": True,
         "followers": {"joystick_L": ("arm_swing", 20.0), "joystick_R": ("arm_lift", 20.0)},
         "labels": {"arm_lift": "boom", "arm_swing": "swing", "arm_reach": "stick", "arm_tilt": "bucket"},
         "tools": ["bucket", "stick"],
@@ -63,6 +63,115 @@ MACHINES = {
     },
 }
 
+# The wheeled ones. Their wheels are pieces of the pack, drawn on whatever carries them (a loader's front frame, a
+# crane's knuckles), turning with the drive; the physics stands on four unseen wheels at the first and last axles.
+# `steer`: the pieces that turn with the steering, each to the degrees at full left lock (from the file's "steer" or
+# "turn" pose when it has one; + left), and the lock the physics steers by. `rear_steer`: the back pair steers (a
+# forklift). `wraps`: the swing goes round and round. `ranges`: a lever's (low, high) when the file's rest isn't its
+# middle (as the levers of the file give them, -1..1).
+MACHINES.update({
+    # A 25 t class wheel loader: articulated, 40 km/h.
+    "loader": {
+        "name": "Grizzard L90", "mass": 24500, "top": 38.0, "lock": 37.0,
+        "steer": {"front_frame": 37.0},
+        "levers": {"arm_lift": ("boom", []),
+                   "arm_tilt": ("bucket", ["bellcrank", "link"])},
+        "followers": {"joystick_R": ("arm_lift", 18.0)},
+        "labels": {"arm_lift": "arm", "arm_tilt": "bucket"},
+        "tools": ["bucket"],
+    },
+    # A 180 t mining haul truck: about 60 km/h loaded, the bed tipping in 20 s.
+    "titan": {
+        "name": "Grizzard Colossus", "mass": 165000, "top": 60.0, "lock": 32.0,
+        "steer": {"steer_L": 32.0, "steer_R": 32.0},
+        "levers": {"arm_lift": ("dump_body", ["hoist_barrel", "hoist_stage_1", "hoist_stage_2"])},
+        "labels": {"arm_lift": "bed"},
+        "tools": ["dump_body"],
+    },
+    # A 12 t soil compactor: articulated, the drum in front, 11 km/h. Nothing of its own to work but the drum.
+    "roller": {
+        "name": "Grizzard R12", "mass": 12500, "top": 11.0, "lock": 30.0,
+        "steer": {"hitch": 30.0},
+        "drum": "drum",
+        "levers": {},
+    },
+    # A 5 t counterbalance forklift: steered by the back pair, 20 km/h.
+    "forklift": {
+        "name": "Grizzard F50", "mass": 8200, "top": 20.0, "lock": 38.0, "rear_steer": True,
+        "seat": (-1.02, 0.0, 1.06),
+        "steer": {"steer_knuckle_L": -38.0, "steer_knuckle_R": -38.0},
+        "levers": {"arm_lift": ("mast_inner", ["carriage"]),
+                   "arm_tilt": ("mast_outer", []),
+                   "arm_reach": ("fork_L", ["-fork_R"])},
+        "followers": {"lever_lift": ("arm_lift", 14.0), "lever_tilt": ("arm_tilt", 14.0), "lever_shift": ("arm_reach", 14.0)},
+        "labels": {"arm_lift": "forks up", "arm_tilt": "mast tilt", "arm_reach": "forks apart"},
+        "tools": ["fork_L", "fork_R"],
+    },
+    # A 19 t motor grader: front wheels steered and the frame bent, 45 km/h.
+    "grader": {
+        "name": "Grizzard G14", "mass": 19500, "top": 44.0, "lock": 28.0,
+        "steer": {"knuckle_front_L": 28.0, "knuckle_front_R": 28.0, "front_frame": 16.0},
+        "levers": {"arm_lift": ("drawbar", []),
+                   "arm_swing": ("circle", ["circle_pinion"]),
+                   "arm_reach": ("blade", []),
+                   "arm_tilt": ("ripper_arm", ["ripper", "ripper_link"]),
+                   "arm_reach2": ("blade_tilt", [])},
+        "swing": 60.0,
+        "followers": {"joystick_L": ("arm_lift", 18.0), "joystick_R": ("arm_swing", 18.0)},
+        "labels": {"arm_lift": "blade", "arm_swing": "blade turn", "arm_reach": "blade shift", "arm_tilt": "ripper",
+                   "arm_reach2": "blade pitch"},
+        "tools": ["blade", "ripper"],
+    },
+    # A 60 t all-terrain crane: three axles steered, 85 km/h on the road.
+    "crane": {
+        "name": "Grizzard AT60", "mass": 36000, "top": 80.0, "lock": 24.0,
+        "seat": (4.62, 0.62, 1.42),
+        "steer": "steer",
+        "levers": {"arm_swing": ("upper", []),
+                   "arm_lift": ("boom", []),
+                   "arm_reach": ("boom_1", ["boom_2", "boom_3", "boom_4", "boom_5"]),
+                   "arm_tilt": ("outrigger_front_L", ["outrigger_front_L_inner", "outrigger_front_L_jack",
+                                                      "outrigger_front_R", "outrigger_front_R_inner", "outrigger_front_R_jack",
+                                                      "outrigger_rear_L", "outrigger_rear_L_inner", "outrigger_rear_L_jack",
+                                                      "outrigger_rear_R", "outrigger_rear_R_inner", "outrigger_rear_R_jack"])},
+        "swing": 180.0, "wraps": True,
+        "level": ["hook_block"],
+        "followers": {"joystick_L": ("arm_swing", 18.0), "joystick_R": ("arm_lift", 18.0)},
+        "labels": {"arm_lift": "boom", "arm_swing": "swing", "arm_reach": "telescope", "arm_tilt": "outriggers"},
+        "tools": ["hook_block", "boom_5"],
+    },
+    # An 8 t backhoe loader: the loader on I/K and Shift+I/K, the backhoe's swing on Q/E, its boom on T/G, stick on
+    # Shift+T/G and bucket on Shift+Q/E.
+    "backhoe": {
+        "name": "Grizzard B3", "mass": 8300, "top": 38.0, "lock": 25.0,
+        "steer": "steer",
+        "levers": {"arm_lift": ("loader_arm", []),
+                   "arm_tilt": ("loader_bucket", ["bellcrank", "loader_link"]),
+                   "arm_swing": ("swing_post", []),
+                   "arm_reach": ("dig_boom", []),
+                   "arm_reach2": ("stick", []),
+                   "arm_swing2": ("dig_bucket", ["rocker", "dig_link"])},
+        "swing": 88.0,
+        "followers": {"dig_lever_L": ("arm_swing", 16.0), "dig_lever_R": ("arm_reach", 16.0)},
+        "labels": {"arm_lift": "loader arm", "arm_swing": "backhoe swing", "arm_reach": "backhoe boom", "arm_tilt": "loader bucket",
+                   "arm_swing2": "backhoe bucket", "arm_reach2": "backhoe stick"},
+        "tools": ["loader_bucket", "dig_bucket"],
+    },
+    # A port straddle carrier: eight wheels all steered, 30 km/h, a 40 ft box under it.
+    "straddle": {
+        "name": "Grizzard Highlegs", "mass": 62000, "top": 30.0, "lock": 44.0,
+        "steer": "turn",
+        "levers": {"arm_lift": ("headframe", []),
+                   "arm_swing": ("spreader", []),
+                   "arm_reach": ("spreader_end_rear", ["-spreader_end_front"]),
+                   "arm_tilt": ("twistlock_front_L", ["twistlock_front_R", "twistlock_rear_L", "twistlock_rear_R"])},
+        "ropes": ("hoist_ropes", "headframe"),
+        "followers": {"joystick_L": ("arm_lift", 18.0), "joystick_R": ("arm_swing", 18.0)},
+        "labels": {"arm_lift": "spreader", "arm_swing": "side shift", "arm_reach": "20/40 ft", "arm_tilt": "twistlocks"},
+        "tools": ["container"],
+    },
+})
+
 DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1"}
 HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door")
 
@@ -76,43 +185,60 @@ def game_axis(a):
     return [round(float(a[1]), 4), round(float(a[2]), 4), round(float(a[0]), 4)]
 
 
-def lever_tables(spec, levers):
-    """{piece: (lever, [[control, degrees], ...])}: each lever's own piece from the least to the most its poses turn
-    it (control -1..1, 0 its rest), each follower by the angles the same poses give it against the lever's."""
+def lever_tables(spec, levers, spin=180.0):
+    """{piece: (lever, [[control, value], ...])}: each lever's own piece from the least to the most its poses turn it
+    (control -1..1, 0 its rest; a sliding piece over its whole range), each follower by the values the same poses give
+    it against the lever's. Values are degrees, or metres for a slide."""
     poses = spec.get("poses", {})
     out = {}
     for lever, (lead, followers) in levers.items():
-        if lever == "arm_swing":
+        if lever == "arm_swing" and lead == "upper":
             continue
+        q = spec["pieces"][lead]
+        slide = isinstance(q["limits"], dict)
+        lim = q["limits"]["range"] if slide else q["limits"]
+        if lim == "spin":  # (a grader's circle: round and round on its own, as far as the swing goes here)
+            lim = [-spin, spin]
         vals = sorted({0.0} | {float(p[lead]) for p in poses.values() if lead in p})
-        lim = spec["pieces"][lead]["limits"]
         lo, hi = min(vals), max(vals)
-        if lo >= 0.0:
-            lo = float(lim[0])  # (no pose takes it below rest: as far as it goes)
-        if hi <= 0.0:
-            hi = float(lim[1])
-        ctl = lambda a: a / hi if a >= 0.0 else -a / lo  # noqa: E731
-        out[lead] = (lever, [[-1.0, lo], [0.0, 0.0], [1.0, hi]] if lo < 0.0 else [[0.0, 0.0], [1.0, hi]])
+        if lo >= 0.0 or slide:
+            lo = min(float(lim[0]), 0.0)  # (no pose takes it below rest: as far as it goes)
+        if hi <= 0.0 or slide:
+            hi = max(float(lim[1]), 0.0)
+        rows = [[-1.0, lo]] if lo < 0.0 else []
+        rows += [[0.0, 0.0]] + ([[1.0, hi]] if hi > 0.0 else [])
+        out[lead] = (lever, rows)
+        ctl = lambda a: a / hi if a > 0.0 else (-a / lo if a < 0.0 else 0.0)  # noqa: E731
         for f in followers:
             sign = -1.0 if f.startswith("-") else 1.0
             f = f.lstrip("-")
             if sign < 0:
-                out[f] = (lever, [[-1.0, -lo], [0.0, 0.0], [1.0, -hi]])
+                out[f] = (lever, [[c, -v] for c, v in rows])
                 continue
-            rows = {0.0: 0.0}
+            got = {0.0: 0.0}
             for p in poses.values():
                 if lead in p and f in p:
-                    rows[round(ctl(float(p[lead])), 5)] = float(p[f])
-            out[f] = (lever, [[c, rows[c]] for c in sorted(rows)])
+                    got[round(ctl(float(p[lead])), 5)] = float(p[f])
+            fq = spec["pieces"][f]
+            if isinstance(fq["limits"], dict):
+                # (A slide that follows a slide, a crane's boom sections: in step with it the whole way, as far as
+                # its own range goes.)
+                end = max(got)
+                if 0.0 < end < 1.0:
+                    flim = fq["limits"]["range"]
+                    got[1.0] = max(min(got[end] / end, float(flim[1])), float(flim[0]))
+            out[f] = (lever, [[c, got[c]] for c in sorted(got)])
     return out
 
 
-def with_wheels(src, key, r, mid, spec):
-    """A copy of the files with four wheel nodes at the physics wheels' places (on a sprocket's mesh: never drawn)."""
+def with_wheels(src, key, r, mid, spec, borrow="sprocket_L", renames=None):
+    """A copy of the files with four wheel nodes at the physics wheels' places (on `borrow`'s mesh: never drawn), and
+    the nodes in `renames` renamed (a wheeled machine's own wheels and knuckles, which become pieces)."""
+    renames = renames or {}
     out = os.path.join(tempfile.mkdtemp(prefix=key + "-machine-"), key)
     os.makedirs(out)
-    corners = {"FL": (r["track"] / 2, r["front_z"]), "FR": (-r["track"] / 2, r["front_z"]),
-               "RL": (r["track"] / 2, r["rear_z"]), "RR": (-r["track"] / 2, r["rear_z"])}
+    corners = {"FL": (r["front_track"] / 2, r["front_z"]), "FR": (-r["front_track"] / 2, r["front_z"]),
+               "RL": (r["rear_track"] / 2, r["rear_z"]), "RR": (-r["rear_track"] / 2, r["rear_z"])}
     for name, suffixes in ((key + ".glb", [""]), (key + "_lods.glb", ["_LOD1", "_LOD2", "_LOD3"])):
         raw = open(os.path.join(src, name), "rb").read()
         n = struct.unpack_from("<I", raw, 12)[0]
@@ -121,13 +247,20 @@ def with_wheels(src, key, r, mid, spec):
         roots = j["scenes"][j.get("scene", 0)]["nodes"]
         for root in roots:
             j["nodes"][root].setdefault("translation", [0.0, 0.0, 0.0])[2] -= mid
+        for nd in j["nodes"]:
+            nm = nd.get("name", "")
+            for old, new in renames.items():
+                for sfx in suffixes:
+                    if nm == old + sfx:
+                        nd["name"] = new + sfx
         mesh_of = {nd.get("name"): nd.get("mesh") for nd in j["nodes"]}
         for sfx in suffixes:
-            m = mesh_of.get("sprocket_L" + sfx)
+            m = mesh_of.get(borrow + sfx)
             if m is None:
                 continue
             for c, (x, z) in corners.items():
-                j["nodes"].append({"name": "wheel_" + c + sfx, "mesh": m, "translation": [x, r["radius"], z]})
+                radius = r["front_radius"] if c[0] == "F" else r["rear_radius"]
+                j["nodes"].append({"name": "wheel_" + c + sfx, "mesh": m, "translation": [x, radius, z]})
                 roots.append(len(j["nodes"]) - 1)
         js = json.dumps(j, separators=(",", ":")).encode()
         js += b" " * (-len(js) % 4)
@@ -135,6 +268,26 @@ def with_wheels(src, key, r, mid, spec):
             f.write(raw[:8] + struct.pack("<I", 20 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest)
     json.dump(spec, open(os.path.join(out, key + ".json"), "w"), indent=1)
     return out
+
+
+def renamed(spec, renames):
+    """The json with its pieces renamed (keys, parents and poses)."""
+    spec = json.loads(json.dumps(spec))
+    rn = lambda n: renames.get(n, n)  # noqa: E731
+    spec["pieces"] = {rn(n): dict(q, parent=rn(q.get("parent", "body"))) for n, q in spec["pieces"].items()}
+    spec["poses"] = {pn: {rn(n): v for n, v in p.items()} for pn, p in spec.get("poses", {}).items()}
+    return spec
+
+
+def mesh_box(g, name):
+    """(lo, hi) of a node's mesh in the files' frame (glTF: left +X, up +Y, nose +Z), or None."""
+    i = [k for k, nd in enumerate(g.j["nodes"]) if nd.get("name") == name and "mesh" in nd]
+    if not i:
+        return None
+    W = g.world[i[0]]
+    P = np.vstack([g._acc(pr["attributes"]["POSITION"]) for pr in g.j["meshes"][g.j["nodes"][i[0]]["mesh"]]["primitives"]])
+    P = P @ W[:3, :3].T + W[:3, 3]
+    return P.min(0), P.max(0)
 
 
 def tool_tips(g, piece):
@@ -161,29 +314,73 @@ def convert_machine(src, out_root, slug):
     key = os.path.basename(os.path.normpath(src))
     m = MACHINES[key]
     spec = json.load(open(os.path.join(src, key + ".json")))
-    lo, hi = bounds(Glb(os.path.join(src, key + ".glb")))
+    g0 = Glb(os.path.join(src, key + ".glb"))
+    lo, hi = bounds(g0)
     mid = float(lo[2] + hi[2]) / 2
+    tracked = "track" in spec
+    renames = {}
+    if tracked:
+        # The tracks: their ground run (the path's bottom), the sprockets' spread for the gauge.
+        path = np.asarray(spec["track"]["path_xz"], float)
+        ground = path[path[:, 1] < path[:, 1].min() + 0.06]
+        fr = rr = 0.30
+        ft = rt = 2.0 * abs(float(spec["pieces"]["sprocket_L"]["pivot"][1]))
+        front_z = float(ground[:, 0].max()) - mid - 0.5 * fr
+        rear_z = float(ground[:, 0].min()) - mid + 0.5 * rr
+        borrow = "sprocket_L"
+    else:
+        # Its own wheels (and a roller's drum) become pieces: `tyre_*`, their knuckles `kn_*`, so heavy.py leaves
+        # them to the pieces. The physics wheels stand at the first and last axles, as wide and as tall as theirs.
+        wheels = [n for n, q in spec["pieces"].items() if n.startswith("wheel_") or n == m.get("drum")]
+        for n in spec["pieces"]:
+            if n.startswith("wheel_"):
+                renames[n] = "tyre_" + n[len("wheel_"):]
+            elif n.startswith("knuckle_"):
+                renames[n] = "kn_" + n[len("knuckle_"):]
+        if m.get("drum"):
+            renames[m["drum"]] = "tyre_drum"  # (heavy.py's own "drum" is a mixer's)
+        boxes = {n: mesh_box(g0, n) for n in wheels}
+        xs = {n: float(spec["pieces"][n]["pivot"][0]) for n in wheels}
+        fx, rx = max(xs.values()), min(xs.values())
+        def axle(x):
+            on = [n for n in wheels if abs(xs[n] - x) < 0.3 and boxes[n] is not None]
+            radius = max(float(boxes[n][1][1] - boxes[n][0][1]) / 2 for n in on)
+            outer = max(max(abs(float(boxes[n][0][0])), abs(float(boxes[n][1][0]))) for n in on)
+            width = min(float(boxes[n][1][0] - boxes[n][0][0]) for n in on)
+            return radius, 2.0 * (outer - 0.5 * min(width, outer)), width, on[0]
+        fr, ft, fw, borrow = axle(fx)
+        rr, rt, rw, _ = axle(rx)
+        front_z, rear_z = fx - mid, rx - mid
+        borrow = renames.get(borrow, borrow)
+    spec = renamed(spec, renames)
+    rn = lambda n: renames.get(n, n)  # noqa: E731
+    levers = {lv: (rn(lead), [("-" if f.startswith("-") else "") + rn(f.lstrip("-")) for f in fl]) for lv, (lead, fl) in m["levers"].items()}
     pieces = spec["pieces"]
-    # The tracks: their ground run (the path's bottom), the sprockets' spread for the gauge.
-    path = np.asarray(spec["track"]["path_xz"], float)
-    ground = path[path[:, 1] < path[:, 1].min() + 0.06]
-    radius = 0.30
-    gauge = 2.0 * abs(float(pieces["sprocket_L"]["pivot"][1]))
-    front_z = float(ground[:, 0].max()) - mid - 0.5 * radius
-    rear_z = float(ground[:, 0].min()) - mid + 0.5 * radius
-    tables = lever_tables(spec, m["levers"])
-    swing = m["levers"].get("arm_swing", (None,))[0]
+    tables = lever_tables(spec, levers, m.get("swing", 180.0))
+    swing = levers.get("arm_swing", (None,))[0]
+    # The steering: each piece to its degrees at full left lock.
+    steer = m.get("steer", {})
+    if isinstance(steer, str):
+        steer = {n: float(v) for n, v in spec["poses"][steer].items()
+                 if not n.endswith(("_barrel", "_rod")) and not n.startswith(("track_rod", "tie_rod"))}
+    steer = {rn(n): v for n, v in steer.items()}
+    lock = float(m.get("lock", 1.0))
 
     moving = {}
     for n, q in pieces.items():
-        if n.startswith(("wheel_", "knuckle_")):
+        if tracked and n.startswith(("wheel_", "knuckle_")):
             continue
         d = {"pivot": game_point(q["pivot"], mid), "axis": game_axis(q["axis"])}
         lim = q["limits"]
-        if isinstance(lim, list):
+        if isinstance(lim, dict):
+            # A slide: along its vector, its share of the farther end of its range.
+            rng = [float(v) for v in lim["range"]]
+            d["axis"] = game_axis(lim["vector"]) if any(lim["vector"]) else d["axis"]
+            d["slide"] = max(abs(rng[0]), abs(rng[1])) or 1.0
+        elif isinstance(lim, list):
             far = lim[1] if abs(lim[1]) >= abs(lim[0]) else lim[0]
             d["open"] = round(abs(float(far)), 1)
-            if far < 0 and n not in tables:  # (doors, hoods: opened the way their far limit says)
+            if far < 0 and n not in tables and n not in steer:  # (doors, hoods: opened the way their far limit says)
                 d["axis"] = [-a for a in d["axis"]]
         else:
             d["open"] = 1.0
@@ -193,63 +390,121 @@ def convert_machine(src, out_root, slug):
         moving[n] = d
 
     def driver(name, mv, r, poses):
+        got = own_driver(name, mv, r, poses)
+        if got is None:
+            return None
+        word, extra = got
+        # What moves at any distance is cut out of the light body too (heavy.py cuts the job controls' pieces): the
+        # wheels, what steers, and whatever rides on something that moves (a crane's winches on its upper).
+        if not word.startswith(("work:", "aim:", "level")) and (word in ("steer", "spin:wheel") and name != "steering_wheel"
+                                                                 or pieces[name].get("parent", "body") != "body"):
+            extra = dict(extra, cut=True)
+        return word, extra
+
+    def own_driver(name, mv, r, poses):
         for end, other in (("_barrel", "_rod"), ("_rod", "_barrel")):
-            if name.endswith(end) and name[: -len(end)] + other in pieces:
-                # A ram's barrel and rod: each aims at the other's pin (the game's Aim), so they stay on their pins.
-                return "aim:" + name[: -len(end)] + other, {}
+            # A ram's barrel and rod (boom_barrel, steer_barrel_L): each aims at the other's pin (the game's Aim), so
+            # they stay on their pins.
+            at = name.rfind(end)
+            if at > 0 and name[at + len(end):] in ("", "_L", "_R") and name[:at] + other + name[at + len(end):] in pieces:
+                return "aim:" + name[:at] + other + name[at + len(end):], {}
         if name in tables:
             lever, rows = tables[name]
+            if "slide" in mv:
+                full = mv["slide"]
+                return "work:" + lever, {"table": [[c, v / full] for c, v in rows]}
             return "work:" + lever, {"table": rows, "degrees": 1.0}
-        if name == swing:
-            s = m.get("swing", 180.0)
-            return "work:arm_swing", {"table": [[-1.0, -s], [0.0, 0.0], [1.0, s]], "degrees": 1.0}
+        if name == swing and name not in tables:
+            s_ = m.get("swing", 180.0)
+            return "work:arm_swing", {"table": [[-1.0, -s_], [0.0, 0.0], [1.0, s_]], "degrees": 1.0}
+        if name in m.get("level", []):
+            return "level", {}
         if name in m.get("followers", {}):
             lever, deg = m["followers"][name]
             return "work:" + lever, {"table": [[-1.0, -deg], [0.0, 0.0], [1.0, deg]], "degrees": 1.0}
+        if name in steer:
+            # (The game's Steer turns -degrees at full left lock: + left in the files.)
+            return "steer", {"degrees": -steer[name]}
+        if name.startswith("tyre_"):
+            return "spin:wheel", {"degrees": 1.0}
+        if m.get("ropes") and name == m["ropes"][0]:
+            return "work:" + tables[m["ropes"][1]][0], {"table": [[-1.0, 0.0], [1.0, 0.0]], "degrees": 0.0}
         if name.startswith("sprocket_"):
             return "spin:drive", {"degrees": 1.0}
         if name in DOORS:
             return DOORS[name], {}
         if name in HOODS:
             return "hood", {}
-        if name == "wiper":
+        if name.startswith("wiper"):
             return "wiper", {}
         if name == "fan":
             return "spin:engine", {"degrees": 1.0}
+        if mv.get("open", 0) and isinstance(pieces[name]["limits"], list) and name.startswith(("locker_", "cabinet_door", "generator_door", "battery_door", "fuel_cap", "deck_hatch")):
+            return "hood", {}
         return heavy_driver(name, mv, r, {})
 
     seat = (m.get("seat") or spec.get("points", {}).get("seat_driver"))
     seats = {"seat_driver": [round(float(seat[1]), 4), round(float(seat[2]) + 0.10, 4), round(float(seat[0]) - mid, 4)]} if seat else {}
     size = [round(float(hi[2] - lo[2]), 3), round(float(hi[0] - lo[0]), 3), round(float(hi[1] - lo[1]), 3)]
-    axle = {"tyre_radius": radius, "tyre_width": 0.6, "rim_radius": 0.2, "bump": 0.05, "droop": 0.05, "liftable": False,
-            "wheel_centre_height": radius, "track": round(gauge, 4), "twin": False, "twin_spacing": 0.0, "driven": True}
-    r = {"size": size, "steer_lock": 0.0, "suspension_travel": 0.06, "mass_kg": m["mass"], "seats": seats,
+    axle = {"tyre_radius": fr, "tyre_width": 0.6, "rim_radius": 0.6 * fr, "bump": 0.05, "droop": 0.05, "liftable": False,
+            "wheel_centre_height": fr, "track": round(ft, 4), "twin": False, "twin_spacing": 0.0, "driven": True}
+    rear_axle = dict(axle, tyre_radius=rr, rim_radius=0.6 * rr, wheel_centre_height=rr, track=round(rt, 4))
+    rear_lock = 0.0
+    front_lock = lock if not m.get("rear_steer") else 1.0
+    if not tracked:
+        axle["tyre_width"], rear_axle["tyre_width"] = round(fw, 3), round(rw, 3)
+        # (No springs on most of them: they ride on their big tyres' give, about a tenth of a metre.)
+        for a in (axle, rear_axle):
+            a["bump"], a["droop"] = 0.10, 0.06
+        if m.get("rear_steer"):
+            rear_lock = lock
+    r = {"size": size, "steer_lock": lock if not tracked else 0.0, "suspension_travel": 0.06 if tracked else 0.10,
+         "mass_kg": m["mass"], "seats": seats,
          "points": {"engine": game_point(pieces["fan"]["pivot"], mid) if "fan" in pieces else [0.0, 1.2, 0.0],
                     "tow_front": [0.0, 0.5, round(float(hi[2]) - mid - 0.1, 4)], "tow_rear": [0.0, 0.5, round(float(lo[2]) - mid + 0.1, 4)]},
          "moving": moving,
-         # (heavy.py wants a steering front axle: a crawler's front pair has a lock of a degree it never uses)
-         "axles": [dict(axle, name="F", z=round(front_z, 4), steering_lock_deg=1.0),
-                   dict(axle, name="R", z=round(rear_z, 4), steering_lock_deg=0.0)]}
+         # (heavy.py wants a steering front axle: a crawler's or a forklift's front pair has a lock of a degree it never uses)
+         "axles": [dict(axle, name="F", z=round(front_z, 4), steering_lock_deg=front_lock if not tracked else 1.0),
+                   dict(rear_axle, name="R", z=round(rear_z, 4), steering_lock_deg=rear_lock)]}
     spec["redline"] = r
     spec["name"] = m["name"]
-    wsrc = with_wheels(src, key, {"track": gauge, "front_z": front_z, "rear_z": rear_z, "radius": radius}, mid, spec)
+    wsrc = with_wheels(src, key, {"front_track": ft, "rear_track": rt, "front_z": front_z, "rear_z": rear_z,
+                                  "front_radius": fr, "rear_radius": rr}, mid, spec, borrow=borrow, renames=renames)
     info = convert_heavy(wsrc, out_root, slug, driver=driver)
     with open(os.path.join(out_root, slug, slug + ".parts"), "a") as f:
-        f.write("tracked 1\n")
+        if tracked:
+            f.write("tracked 1\n")
+        else:
+            f.write("wheels_hidden 1\n")  # (its own wheels are pieces)
+        if m.get("rear_steer"):
+            f.write("rear_steer\n")
         f.write("top_speed %.4g\n" % m["top"])
         moved = Glb(os.path.join(wsrc, key + ".glb"))
         for piece in m.get("tools", []):
-            for q in tool_tips(moved, piece):
-                f.write("tip %s %.4f %.4f %.4f\n" % (piece, q[0], q[1], q[2]))
+            for q in tool_tips(moved, rn(piece)):
+                f.write("tip %s %.4f %.4f %.4f\n" % (rn(piece), q[0], q[1], q[2]))
         if m.get("seat_on"):
             f.write("seat_on %s\n" % m["seat_on"])
+        if m.get("wraps"):
+            f.write("swing_wraps\n")
         for n, lever in enumerate(LEVERS):
-            if lever in m["levers"]:
+            if lever in levers:
                 f.write("work %s\n" % lever)
                 f.write("lever %d %s\n" % (n, m["labels"][lever]))
-                lead = m["levers"][lever][0]
-                if lead in tables and tables[lead][1][0][0] >= 0.0:
-                    f.write("lever_low %d 0\n" % n)  # (its rest is as far down as it goes)
+                lead = levers[lever][0]
+                if lead in tables:
+                    rows = tables[lead][1]
+                    if rows[0][0] > -1.0 or rows[-1][0] < 1.0:
+                        f.write("lever_range %d %g %g\n" % (n, rows[0][0], rows[-1][0]))  # (the rest is one end)
+        if m.get("ropes"):
+            # The hoist ropes from the top sheaves down to the headframe: as long as the gap.
+            rope, frame = m["ropes"]
+            q = pieces[rope]["limits"]
+            length = float(q["length"])
+            top = game_point(pieces[rope]["pivot"], mid)
+            rows = tables[frame][1]
+            tab = " ".join("%g %.4f" % (c, max(length - v, 0.05) / length) for c, v in rows)
+            f.write("stretch %s %s %.4f %.4f %.4f 0 -1 0 %s\n" % (rope, tables[frame][0], top[0], top[1], top[2], tab))
     return info
 
 

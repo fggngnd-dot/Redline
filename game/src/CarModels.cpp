@@ -5222,6 +5222,8 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     out.levers = out.levers || w.rfind("arm_", 0) == 0;
                 out.leverNames = spec.leverNames;
                 out.leverLow = spec.leverLow;
+                out.leverHigh = spec.leverHigh;
+                out.swingWraps = spec.swingWraps;
                 for (const auto& t : spec.tips)
                     for (size_t k = 0; k < out.parts.size(); ++k)
                         if (out.parts[k].name == t.first)
@@ -5567,7 +5569,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
     }
     out.singleAxle = d.singleAxle;
-    out.tracked = d.tracked;
+    out.wheelsHidden = d.wheelsHidden;
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;

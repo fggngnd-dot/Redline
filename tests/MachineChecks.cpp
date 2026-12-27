@@ -65,7 +65,7 @@ struct Yard {
         cars = std::make_unique<CarSystem>(world, models());
     }
     ~Yard() { cars->clear(); }
-    void step(Car* driven, const std::array<float, 4>& levers)
+    void step(Car* driven, const std::array<float, 6>& levers)
     {
         driven->levers = levers;
         DriverInput in;
@@ -122,7 +122,7 @@ int main()
     const char* only = std::getenv("REDLINE_CAR");
     const auto& cat = carCatalogue();
     const auto& md = models();
-    static const char* kLever[4] = {"arm_lift", "arm_swing", "arm_reach", "arm_tilt"};
+    static const char* kLever[6] = {"arm_lift", "arm_swing", "arm_reach", "arm_tilt", "arm_swing2", "arm_reach2"};
     int machines = 0;
     for (size_t m = 0; m < cat.size(); ++m) {
         if (cat[m].hidden || cat[m].slug == "reserved" || !md[m].levers)
@@ -135,7 +135,7 @@ int main()
         check(!md[m].toolTips.empty(), "its tool has corners to stop at the ground with", double(md[m].toolTips.size()));
 
         // Every lever it has moves its control, both ways (from its rest, as far as the file lets it).
-        for (int l = 0; l < 4; ++l) {
+        for (int l = 0; l < 6; ++l) {
             const int w = workOf(md[m], kLever[l]);
             if (md[m].leverNames[size_t(l)].empty() != (w < 0))
                 check(false, std::string("lever ") + kLever[l] + " has a name exactly when it works something", double(l));
@@ -143,7 +143,7 @@ int main()
                 continue;
             Yard yard;
             Car* c = yard.cars->spawn(int(m), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
-            std::array<float, 4> lv{};
+            std::array<float, 6> lv{};
             for (int i = 0; i < 30; ++i)
                 yard.step(c, lv);
             lv[size_t(l)] = 1.0f;
@@ -151,7 +151,7 @@ int main()
                 yard.step(c, lv);
             const float up = c->work[size_t(w)];
             lv[size_t(l)] = -1.0f;
-            for (int i = 0; i < 60 * (l == 1 ? 2 : 5); ++i) // (the swing goes round and round: back a little)
+            for (int i = 0; i < 60 * (l == 1 && md[m].swingWraps ? 2 : 5); ++i) // (the swing goes round and round: back a little)
                 yard.step(c, lv);
             // (One way may be the ground at once: a bucket resting on it, a ripper's tooth.)
             check(up - c->work[size_t(w)] > 0.45f, md[m].leverNames[size_t(l)] + ": its lever works it, one way then the other (of 1 to 2)",
@@ -162,18 +162,20 @@ int main()
         {
             Yard yard;
             Car* c = yard.cars->spawn(int(m), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
-            std::array<float, 4> lv{};
+            std::array<float, 6> lv{};
             for (int i = 0; i < 30; ++i)
                 yard.step(c, lv);
+            const float atRest = lowest(tips(md[m], *c));
             float deepest = 1e9f;
-            for (const std::array<float, 4>& want : {std::array<float, 4>{1, 0, 0, 0}, std::array<float, 4>{-1, 0, 1, -1},
-                                                     std::array<float, 4>{-1, 0, -1, 1}, std::array<float, 4>{-1, 0, 1, 1}})
+            for (const std::array<float, 6>& want : {std::array<float, 6>{1, 0, 0, 0, 0, 0}, std::array<float, 6>{-1, 0, 1, -1, 1, -1},
+                                                     std::array<float, 6>{-1, 0, -1, 1, -1, 1}, std::array<float, 6>{-1, 0, 1, 1, 1, 1}})
                 for (int i = 0; i < 60 * 6; ++i) {
                     yard.step(c, want);
                     deepest = std::min(deepest, lowest(tips(md[m], *c)));
                 }
             check(deepest > -0.06f, "worked all the way down, the tool stops at the ground (lowest corner, m)", deepest);
-            check(deepest < 0.25f, "and does get down to it (m)", deepest);
+            if (atRest < 0.3f) // (a bucket, a blade, forks: they rest on it; a crane's hook and a tipper's bed never do)
+                check(deepest < 0.25f, "and does get back down to it (m)", deepest);
         }
 
         // Driven up to a wall, then the tool worked out and down towards it: it stops at the wall.
@@ -182,12 +184,12 @@ int main()
             Yard yard(body + 0.6f);
             Car* c = yard.cars->spawn(int(m), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
             const float wall = c->current.position.z + body + 0.6f;
-            std::array<float, 4> lv{};
+            std::array<float, 6> lv{};
             for (int i = 0; i < 30; ++i)
                 yard.step(c, lv);
             float most = -1e9f;
-            for (const std::array<float, 4>& want : {std::array<float, 4>{1, 0, 1, 0}, std::array<float, 4>{0, 0, 1, 1},
-                                                     std::array<float, 4>{-1, 0, 1, 1}})
+            for (const std::array<float, 6>& want : {std::array<float, 6>{1, 0, 1, 0, 0, 1}, std::array<float, 6>{0, 0, 1, 1, 1, 1},
+                                                     std::array<float, 6>{-1, 0, 1, 1, 1, 1}})
                 for (int i = 0; i < 60 * 6; ++i) {
                     yard.step(c, want);
                     most = std::max(most, foremost(tips(md[m], *c)));

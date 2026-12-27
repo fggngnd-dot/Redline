@@ -26,11 +26,15 @@ struct NewSetSpec {
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
     bool tracked = false;              // a crawler: on tracks (VehicleSettings::tracked), its wheels not drawn
+    bool wheelsHidden = false;         // `wheels_hidden`: its own wheels are pieces (a loader's on its front frame)
     float topSpeed = 0.0f;             // km/h, a machine's own (its tracks' governed speed); 0 = not given
     std::string seatOn;                // the piece the driver's seat turns with (an excavator's upper), "" = the body
     std::vector<std::pair<std::string, glm::vec3>> tips; // `tip piece x y z`: a tool's corners that meet the world first
-    std::array<float, 4> leverLow{-1.0f, -1.0f, -1.0f, -1.0f}; // `lever_low N v`: lever N's lowest (0 = its rest is the end)
-    std::array<std::string, 4> leverNames; // `lever N name`: what a machine's lever N works (lift, swing, reach, tilt)
+    // A machine's levers (lift, swing, reach, tilt, swing2, reach2): `lever N name`, `lever_range N lo hi`, `swing_wraps`.
+    std::array<float, 6> leverLow{-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    std::array<float, 6> leverHigh{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<std::string, 6> leverNames;
+    bool swingWraps = false;
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)

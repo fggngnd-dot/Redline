@@ -239,6 +239,8 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             out.rearSteer = true;
         else if (key == "tracked")
             out.tracked = true;
+        else if (key == "wheels_hidden")
+            out.wheelsHidden = true;
         else if (key == "top_speed")
             in >> out.topSpeed;
         else if (key == "seat_on")
@@ -248,18 +250,22 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> t.first >> t.second.x >> t.second.y >> t.second.z;
             if (in)
                 out.tips.push_back(t);
-        } else if (key == "lever_low") {
+        } else if (key == "lever_range") {
             int n = -1;
-            float v = -1.0f;
-            in >> n >> v;
-            if (n >= 0 && n < 4)
-                out.leverLow[size_t(n)] = v;
+            float lo = -1.0f, hi = 1.0f;
+            in >> n >> lo >> hi;
+            if (n >= 0 && n < 6) {
+                out.leverLow[size_t(n)] = lo;
+                out.leverHigh[size_t(n)] = hi;
+            }
+        } else if (key == "swing_wraps") {
+            out.swingWraps = true;
         } else if (key == "lever") {
             int n = -1;
             std::string name;
             in >> n;
             std::getline(in >> std::ws, name);
-            if (n >= 0 && n < 4)
+            if (n >= 0 && n < 6)
                 out.leverNames[size_t(n)] = name;
         }
         else if (key == "kneel")
@@ -701,11 +707,10 @@ bool applyNewSetCar(CarDesign& d)
     }
     d.physics.maxSteerDegrees = s.lock;
     d.physics.rearSteer = s.rearSteer;
-    if (s.tracked) {
+    if (s.tracked)
         d.physics.tracked = true;
-        d.tracked = true;
-        d.seatOn = s.seatOn;
-    }
+    d.wheelsHidden = s.tracked || s.wheelsHidden;
+    d.seatOn = s.seatOn;
     if (s.topSpeed > 0.0f)
         d.physics.governedSpeed = s.topSpeed / 3.6f;
     if (s.travel > 0.0f) {
@@ -1300,8 +1305,9 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
 {
     // vvslov's "any kind" set, its working machines (tools/cars/newset/machine.py), catalogue 380 on: none of them in
     // town traffic, each in the colours vvslov gave it, in "Construction & work". The crawlers' tracks are their
-    // bodies' own (no wheels drawn); their top speed is their tracks' (the .parts' top_speed). Their arms, blades and
-    // swing on the levers: I / K lift, Q / E swing, T / G reach, Z / X curl and dump.
+    // bodies' own (no wheels drawn); the wheeled ones' wheels are pieces of their own (on a loader's front frame, a
+    // crane's knuckles). Their top speed is the .parts' top_speed. Their working gear on the levers: I / K, Q / E,
+    // T / G, and with Shift (CarModelData::leverNames says which does what).
     CarDesign truck;
     for (const CarDesign& d : list)
         if (d.livery == Livery::Garbage) {
@@ -1323,6 +1329,22 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         {"Grizzard", "GX33", "grizzard-gx33", 2024, 1150.0f, 2000.0f, 6, 1.25f},
         // A 20 t crawler dozer: a 9 l six, about 150 kW.
         {"Grizzard", "Ox", "grizzard-ox", 2022, 1000.0f, 2000.0f, 6, 1.10f},
+        // A 25 t wheel loader, articulated: a 9 l six, about 200 kW.
+        {"Grizzard", "L90", "grizzard-l90", 2023, 1300.0f, 2100.0f, 6, 1.30f},
+        // A 165 t mining haul truck (empty): a 32 l V12, about 1,700 kW.
+        {"Grizzard", "Colossus", "grizzard-colossus", 2024, 9000.0f, 1900.0f, 12, 2.60f},
+        // A 12 t soil compactor: a 4.5 l four, about 110 kW.
+        {"Grizzard", "R12", "grizzard-r12", 2023, 600.0f, 2200.0f, 4, 1.00f},
+        // A 5 t counterbalance forklift (8 t with its counterweight): a 3.6 l four.
+        {"Grizzard", "F50", "grizzard-f50", 2024, 400.0f, 2400.0f, 4, 0.70f},
+        // A 19 t motor grader: a 9 l six, about 190 kW.
+        {"Grizzard", "G14", "grizzard-g14", 2024, 1100.0f, 2000.0f, 6, 1.20f},
+        // A 60 t all-terrain crane (36 t on the road): an 8 l six, about 300 kW.
+        {"Grizzard", "AT60", "grizzard-at60", 2024, 2300.0f, 1900.0f, 6, 1.50f},
+        // An 8 t backhoe loader: a 4.4 l four, about 75 kW.
+        {"Grizzard", "B3", "grizzard-b3", 2023, 500.0f, 2200.0f, 4, 0.90f},
+        // A port straddle carrier, 62 t: a 13 l six, about 330 kW; its weight low in its legs' frame.
+        {"Grizzard", "Highlegs", "grizzard-highlegs", 2024, 1500.0f, 2100.0f, 6, 3.20f},
     };
     size_t at = 380;
     for (const Entry& e : entries) {
@@ -1350,6 +1372,16 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         d.lazyLight = true;
         if (!applyNewSetCar(d))
             d.hidden = true; // (stays in the list, so every number after it holds)
+        // One gear (a machine's powershift, as the game drives it): its drive geared to reach its top speed a little
+        // under its engine's rated speed. (A crawler's is its tracks'.)
+        // (Its tyres' size comes from the pack when the model is built: read it here.)
+        NewSetSpec spec;
+        if (!d.physics.tracked && d.physics.governedSpeed > 0.0f && readNewSetSpec(d.slug, spec) && spec.tyreRadius > 0.1f) {
+            d.physics.finalDrive = e.redline / 60.0f * 6.2831853f * spec.tyreRadius / (d.physics.governedSpeed * 1.15f * 6.0f);
+            // Its brakes: wet discs in the axles, about 0.7 g on a dry site whatever it weighs.
+            d.physics.brakeTorque = d.physics.mass * 9.81f * 0.7f * spec.tyreRadius / 4.0f;
+            d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
+        }
         // Its weight over the middle of its tracks (an excavator's counterweight balances its arm), low down.
         d.physics.centerOfMassForward = 0.0f;
         d.physics.centerOfMassHeight = e.comHeight;

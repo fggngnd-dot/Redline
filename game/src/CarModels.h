@@ -260,9 +260,10 @@ struct CarDesign {
     int hitch = 0;
     // A trailer on one axle (the Dewdrop, the Pop-Top): its two physics pairs stand either side of it, drawn as one.
     bool singleAxle = false;
-    // A crawler (an excavator, a dozer: VehicleSettings::tracked): its tracks are part of its body, its four physics
-    // wheels never drawn. seatOn: the piece its cab is on (an excavator's upper, which swings), "" = the body.
-    bool tracked = false;
+    // A crawler (an excavator, a dozer: VehicleSettings::tracked) or a machine whose wheels are pieces of its own (a
+    // loader's on its front frame): its four physics wheels never drawn. seatOn: the piece its cab is on (an
+    // excavator's upper, which swings), "" = the body.
+    bool wheelsHidden = false;
     std::string seatOn;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
@@ -407,14 +408,18 @@ struct CarModelData {
     int train = 0;           // CarDesign::train: carts in the train a tug brings
     int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
-    bool tracked = false;    // CarDesign::tracked: no wheels drawn
+    bool wheelsHidden = false; // CarDesign::wheelsHidden: no wheels drawn
     int seatPiece = -1;      // CarDesign::seatOn: the part (parts[]) the driver turns with, -1 = the body
-    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Shift+I/K)
+    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Shift+I/K, Shift+Q/E, Shift+T/G)
     // A machine's tool corners (parts[first], a point at rest): a lever stops when one would go into the ground,
     // a wall or a car (CarSystem::stepWork).
     std::vector<std::pair<int, glm::vec3>> toolTips;
-    std::array<float, 4> leverLow{-1.0f, -1.0f, -1.0f, -1.0f}; // each lever's lowest (0: the file's rest is the end)
-    std::array<std::string, 4> leverNames; // what each lever works ("boom", "swing"...), for the hint; "" = none
+    // Each lever's reach (the file's rest is 0; 0 at one end: the rest is as far as it goes that way), what it works
+    // ("boom", "swing"...: the hint; "" = none), and whether the swing goes round and round (an excavator's upper).
+    std::array<float, 6> leverLow{-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    std::array<float, 6> leverHigh{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<std::string, 6> leverNames;
+    bool swingWraps = false;
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;

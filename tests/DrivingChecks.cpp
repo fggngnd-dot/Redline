@@ -307,7 +307,9 @@ int main()
         // container loader's 16, an apron bus's 60): judged at its own speed, never on a road's. So is an old bus held to
         // its own (the 1954 Duchess double-decker's 55 km/h).
         const bool airside = (d.vehicleClass == sandbox::VehicleClass::Airport || (d.vehicleClass == sandbox::VehicleClass::Transit && vintage)) &&
-                             s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 70.0f;
+                             s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 70.0f ||
+                             // (and a wheeled working machine, a loader, a grader, a crane, at the speed it's built for)
+                             d.wheelsHidden && !s.tracked && s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 90.0f;
         // A land-speed streamliner (the Salt Spear, about 750 km/h on the salt, 6 degrees of lock): no handbrake turns.
         const bool landSpeed = d.vehicleClass == sandbox::VehicleClass::Special && s.maxSteerDegrees > 0.0f && s.maxSteerDegrees < 10.0f;
         // A crawler (an excavator, a dozer: VehicleSettings::tracked): on its tracks at a walking pace (a 33 t
@@ -1393,11 +1395,11 @@ int main()
                 float worstPitch = 0.0f;
                 const float end = start + ob.profile.back().x + s.wheelbase + 3.0f;
                 // (A crawler goes over it at its own walking pace, flat out on its tracks.)
-                const float want = s.tracked ? std::min(ob.kmh, s.governedSpeed * 3.6f) : ob.kmh;
-                for (int i = 0; i < 60 * (s.tracked ? 90 : 30) && r.car->state().position.z < end; ++i) {
+                const float want = s.tracked || d.wheelsHidden ? std::min(ob.kmh, s.governedSpeed * 3.6f) : ob.kmh;
+                for (int i = 0; i < 60 * (s.tracked || d.wheelsHidden ? 90 : 30) && r.car->state().position.z < end; ++i) {
                     DriverInput in;
                     const float v = r.kmh();
-                    if (s.tracked)
+                    if (s.tracked || d.wheelsHidden)
                         in.throttle = 1.0f;
                     else if (v < want - 1.0f)
                         in.throttle = std::clamp((want - v) / 10.0f, 0.15f, 0.6f);
@@ -1448,13 +1450,15 @@ int main()
                 const int skip = hang < 0.045f ? std::max(15, int(std::ceil(1.5f * 2.0f * fall / kStep))) : 6;
                 char most[16];
                 std::snprintf(most, sizeof most, "%.2f", double(skip * kStep));
-                check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + most + " s at most)", liftSteps);
+                // (A machine on tracks or on unsprung tyres, a dozer, a loader, pitches over it whole: its ends lift.)
+                if (!s.tracked && !d.wheelsHidden)
+                    check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + most + " s at most)", liftSteps);
                 check(touches == 0, at + ": the body never touches", touches);
                 // A city speed hump is built to be driven at 30 without hitting anything. A sharp parking bump
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).
                 if (std::string(ob.key) == "hump")
                     check(worstStop > 0.01f, at + ": the springs keep some travel (least left, share)", worstStop);
-                else if (!s.tracked) // (a crawler has no springs to speak of: its track rollers ride over it on their frame)
+                else if (!s.tracked && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
                     check(stopSteps <= 4, at + ": on the bump stops for a moment at most (steps)", stopSteps);
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }

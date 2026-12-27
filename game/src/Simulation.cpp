@@ -2337,8 +2337,8 @@ void Simulation::step(const SimInput& rawInput)
         }
         m_machinePrompt.clear();
         if (id && m_time < m_machineHintUntil) {
-            static const char* keys[4] = {"I/K", "Q/E", "T/G", "Shift+I/K"};
-            for (size_t k = 0; k < 4; ++k)
+            static const char* keys[6] = {"I/K", "Q/E", "T/G", "Shift+I/K", "Shift+Q/E", "Shift+T/G"};
+            for (size_t k = 0; k < 6; ++k)
                 if (!md->leverNames[k].empty())
                     m_machinePrompt += (m_machinePrompt.empty() ? "" : "    ") + std::string(keys[k]) + ": " + md->leverNames[k];
         }

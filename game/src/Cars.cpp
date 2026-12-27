@@ -804,14 +804,17 @@ void CarSystem::stepWork(Car& c, float dt)
         const std::string& name = md.workNames[k];
         if (name.rfind("arm_", 0) == 0) {
             // A machine's working gear on its levers (-1..1, 0 the rest the files give): the boom, the stick and
-            // the bucket about four seconds end to end, the swing a turn in six (and round and round).
-            const bool swing = name == "arm_swing";
-            const int lever = name == "arm_lift" ? 0 : swing ? 1 : name == "arm_reach" ? 2 : 3;
-            c.work[k] += std::clamp(c.levers[size_t(lever)], -1.0f, 1.0f) * (swing ? 1.0f / 3.0f : 0.5f) * dt;
-            if (swing)
+            // the bucket about four seconds end to end, an excavator's swing a turn in six (and round and round).
+            static const char* kLevers[6] = {"arm_lift", "arm_swing", "arm_reach", "arm_tilt", "arm_swing2", "arm_reach2"};
+            int lever = 0;
+            while (lever < 5 && name != kLevers[lever])
+                ++lever;
+            const bool wraps = lever == 1 && md.swingWraps;
+            c.work[k] += std::clamp(c.levers[size_t(lever)], -1.0f, 1.0f) * (wraps ? 1.0f / 3.0f : 0.5f) * dt;
+            if (wraps)
                 c.work[k] -= 2.0f * std::floor((c.work[k] + 1.0f) * 0.5f);
             else
-                c.work[k] = std::clamp(c.work[k], md.leverLow[size_t(lever)], 1.0f);
+                c.work[k] = std::clamp(c.work[k], md.leverLow[size_t(lever)], md.leverHigh[size_t(lever)]);
             if (fixed) {
                 const std::string list = fixed;
                 const size_t at = list.find(name + "=");

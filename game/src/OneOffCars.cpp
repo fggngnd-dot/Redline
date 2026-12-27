@@ -313,7 +313,11 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     auto share = [&](float v) { return q.table.empty() ? v : tableAt(q.table, v); };
     switch (q.driver) {
     case PieceDriver::SteerSlide: return std::clamp(glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f), -1.0f, 1.0f);
-    case PieceDriver::Work: return share(std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, 0.0f, 1.0f));
+    // (A machine's lever runs -1..1 about the file's rest: its table, which starts below 0, says where to.)
+    case PieceDriver::Work: {
+        const float v = q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f;
+        return share(std::clamp(v, !q.table.empty() && q.table.front().x < 0.0f ? -1.0f : 0.0f, 1.0f));
+    }
     case PieceDriver::Door: return share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
     case PieceDriver::Use:
         return share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);

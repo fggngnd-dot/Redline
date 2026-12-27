@@ -90,7 +90,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
-    std::array<float, 4> levers{};       // a working machine's levers (-1..1: lift, swing, reach, tilt), Car::levers
+    std::array<float, 6> levers{};       // a working machine's levers (-1..1: lift, swing, reach, tilt, swing2, reach2), Car::levers
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
