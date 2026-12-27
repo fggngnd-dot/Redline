@@ -90,6 +90,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    std::array<float, 4> levers{};       // a working machine's levers (-1..1: lift, swing, reach, tilt), Car::levers
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
@@ -237,6 +238,7 @@ public:
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
+    glm::quat seatRotation(const Car& car) const; // the way the driver faces (a machine's cab may swing)
 
     // Weapons and fighting. noise() is what pedestrian AI can read
     // (weapon drawn, aiming, shots fired and where).

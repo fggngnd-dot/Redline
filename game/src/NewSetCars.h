@@ -25,6 +25,9 @@ struct NewSetSpec {
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
+    bool tracked = false;              // a crawler: on tracks (VehicleSettings::tracked), its wheels not drawn
+    float topSpeed = 0.0f;             // km/h, a machine's own (its tracks' governed speed); 0 = not given
+    std::string seatOn;                // the piece the driver's seat turns with (an excavator's upper), "" = the body
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)
@@ -76,6 +79,9 @@ void addAnyKindVehicles(std::vector<CarDesign>& list);
 // vvslov's RVs and campers (tools/cars/newset/anykind.py, then convert.py, or service.py and heavy.py for the six
 // with a third axle): catalogue numbers 360-379, the fifteen that drive themselves in (360-374).
 void addRvs(std::vector<CarDesign>& list);
+// vvslov's "any kind" working machines and the rest of that set's trucks (12-27): catalogue 380-409. The crawlers go
+// on tracks (VehicleSettings::tracked); their working gear is on the player's levers (CarModelData::levers).
+void addAnyKindMachines(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

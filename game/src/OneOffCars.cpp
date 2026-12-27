@@ -266,6 +266,9 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
     case PieceDriver::Work: {
         // (A fifth wheel rocks both ways: its control runs -1..1.)
         const float v = std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, -1.0f, 1.0f);
+        // (A machine's lever runs -1..1 through its own table: the boom down to up, not the same both ways.)
+        if (!q.table.empty() && q.table.front().x < 0.0f)
+            return q.degrees * tableAt(q.table, v);
         return q.degrees * (v < 0.0f ? -share(-v) : share(v));
     }
     case PieceDriver::Use:

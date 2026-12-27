@@ -798,6 +798,9 @@ struct Options {
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
     float steer = 0.0f;
+    // --lever N V (N 0 lift, 1 swing, 2 reach, 3 tilt; V -1..1), from --levers-from F: a machine's levers held (stills, checks).
+    std::vector<std::pair<int, float>> levers;
+    long leversFrom = 0;
     long brakeAt = -1;
     long handbrakeAt = -1;
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
@@ -1262,6 +1265,11 @@ Options parseOptions(int argc, char** argv)
             // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));
             o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
+        } else if (!std::strcmp(argv[i], "--lever") && i + 2 < argc) {
+            const int n = std::atoi(argv[++i]);
+            o.levers.push_back({n, std::strtof(argv[++i], nullptr)});
+        } else if (!std::strcmp(argv[i], "--levers-from") && i + 1 < argc) {
+            o.leversFrom = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -7375,6 +7383,16 @@ int run(int argc, char** argv, bool timeTravel)
                         sim.playerCar()->vehicle->setTyreCondition(
                             k, redline::physics::TyreCondition(std::clamp(opt.tyresState, 0, 4)));
             horn = window.isKeyDown(redline::Key::H);
+            // A working machine's levers (an excavator's boom, swing, stick and bucket; a dozer's blade and ripper):
+            // I / K lift, Q / E swing, T / G reach out and in, Z / X curl and dump (CarSystem::stepWork, arm_ controls).
+            if (sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers) {
+                auto axis = [&](redline::Key plus, redline::Key minus) { return float(window.isKeyDown(plus)) - float(window.isKeyDown(minus)); };
+                in.levers = {axis(redline::Key::I, redline::Key::K), axis(redline::Key::Q, redline::Key::E),
+                             axis(redline::Key::T, redline::Key::G), axis(redline::Key::X, redline::Key::Z)};
+                for (const auto& [name, v] : opt.levers)
+                    if (frame >= opt.leversFrom)
+                        in.levers[size_t(std::clamp(name, 0, 3))] = v;
+            }
             // The vehicle menu has the pad's A while it's open (it works the tile, not the handbrake).
             if (vehicleMenu.open() && window.rawDown(redline::input::pad(redline::input::PadA)))
                 d.handbrake = false;
@@ -10578,6 +10596,8 @@ int run(int argc, char** argv, bool timeTravel)
                     continue; // a trike: its one front wheel stands for the pair (drawn with the left one, between them)
                 if (md.singleAxle && i < 2)
                     continue; // a one-axle caravan: the back pair is drawn for both, between them
+                if (md.tracked)
+                    continue; // a crawler: its tracks are its body's, the physics wheels inside them unseen
                 const bool left = (i % 2) == 0;
                 // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
                 const bool rearAxle = i >= 2;

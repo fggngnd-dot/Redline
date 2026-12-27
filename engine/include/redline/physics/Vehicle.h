@@ -96,6 +96,10 @@ struct VehicleSettings {
     // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
     // runs straight, the back pair turns the other way for the same turn.
     bool rearSteer = false;
+    // A crawler (an excavator, a dozer): it goes on two tracks, steered by running one faster than the other (on the
+    // spot, one forward and one back). Its four wheels only carry it: Vehicle::driveTracked pushes each side by what
+    // its track would, toward governedSpeed (its top speed); the wheels don't steer, nor drive.
+    bool tracked = false;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel
@@ -371,6 +375,7 @@ private:
     void updateTyres(float dt);
     std::array<bool, 4> m_detached{};
     std::array<WheelSurface, 4> m_surface{};
+    bool m_trackTurn = false; // a crawler being steered this step (driveTracked): its wheels slide sideways
     std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
     std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     void applyDrivetrain();
@@ -393,6 +398,7 @@ private:
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
     void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
+    void driveTracked(const DriverInput& in, float dt); // a crawler's two tracks (VehicleSettings::tracked)
     bool m_rollingOn = false; // driven until now: left to roll on (park) rather than braked
     bool m_gearDown = false;
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).

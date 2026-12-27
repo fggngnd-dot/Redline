@@ -187,7 +187,7 @@ constexpr float kAirDensity = 1.225f; // kg/m³
 // on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
 float steerLimit(const VehicleSettings& s, bool front)
 {
-    if ((s.trailer && !(s.dolly && front)) || front == s.rearSteer)
+    if ((s.trailer && !(s.dolly && front)) || front == s.rearSteer || s.tracked)
         return 0.0f;
     return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
 }
@@ -513,6 +513,10 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         outLong = longFriction * suspension * grip * longTyre;
         m_gripForce[wheel] = dt > 0.0f ? m_peakLongitudinal * suspension / dt * grip * longTyre : 0.0f; // for traction control
         outLat = latFriction * suspension * grip * lateral * latTyre;
+        // A crawler being steered: its tracks skid sideways at their ends as it slews round (a track's lateral grip is
+        // spread along its whole run, these four wheels stand at its ends, so they hold it a quarter as hard).
+        if (m_settings.tracked && m_trackTurn)
+            outLat *= 0.2f;
     });
     // Jolt reads the slip (and so the grip) off each wheel's speed from before this step's engine
     // torque went in. Last step's grip had just pulled a driven wheel back to road speed, so the
@@ -1370,6 +1374,10 @@ void Vehicle::drive(const DriverInput& in, float dt)
     applyAntiRollBars();
     levelAirRide(m_lastDt);
     moveLift(m_lastDt);
+    if (m_settings.tracked) {
+        driveTracked(in, m_lastDt);
+        return;
+    }
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
@@ -1589,6 +1597,74 @@ void Vehicle::drive(const DriverInput& in, float dt)
             }
         }
     }
+}
+
+void Vehicle::driveTracked(const DriverInput& in, float dt)
+{
+    // Each track is a hydrostatic drive held at the speed its lever asks for: W / S run both the same way, A / D one
+    // faster than the other, and on the spot one forward and one back (a pivot turn). Each side pushes the body by
+    // what its track can put down (its half of the weight times the ground's grip) and the engine can give (its
+    // power over the track's speed); off the levers, the tracks hold it where it stands.
+    JPH::BodyInterface& bi = m_world.bodies();
+    const glm::quat rot = toGlm(bi.GetRotation(m_body));
+    const glm::vec3 vel = toGlm(bi.GetLinearVelocity(m_body));
+    const glm::vec3 spin = glm::inverse(rot) * toGlm(bi.GetAngularVelocity(m_body));
+    const float v = glm::dot(vel, rot * glm::vec3(0.0f, 0.0f, 1.0f));
+    const float top = m_settings.governedSpeed > 0.0f ? m_settings.governedSpeed : 3.0f;
+    const float half = 0.5f * std::max(m_settings.frontTrack, 1.0f);
+    float go = std::clamp(in.throttle, 0.0f, 1.0f) - std::clamp(in.brake, 0.0f, 1.0f);
+    float turn = std::clamp(in.steer, -1.0f, 1.0f);
+    if (in.noPower)
+        go = turn = 0.0f;
+    // Steering slows the outer track's partner: about a 0.5 rad/s pivot on the spot for a typical crawler, less
+    // turn the faster it goes (the steering clutch's or the pumps' share of a full lever).
+    const float pivot = std::min(0.6f, 0.8f * top / half);
+    const float wantV = go * top * (1.0f - 0.3f * std::abs(turn));
+    const float wantW = -turn * pivot * (1.0f - 0.5f * std::abs(go));
+    // (+Y turn: the left side (+X) slows, the right speeds up.)
+    const float sideL = v - spin.y * half, sideR = v + spin.y * half;
+    int down = 0;
+    float road = 0.0f;
+    for (int i = 0; i < 4; ++i)
+        if (m_constraint->GetWheel(JPH::uint(i))->HasContact()) {
+            ++down;
+            road += m_surface[size_t(i)].grip;
+        }
+    road = down ? road / float(down) : 0.0f;
+    const float m = m_settings.mass;
+    const float grip = 0.5f * m * 9.81f * 0.75f * road * (float(down) / 4.0f);
+    const float power = m_settings.engineTorque * m_settings.redlineRpm * 2.0f * kPi / 60.0f * 0.5f; // (W, a side: about the rated power's half)
+    // Both tracks together toward the speed asked for, and one against the other toward the turn asked for (held
+    // harder: the tracks' ends skid sideways as it slews, which takes most of what they can push).
+    const float together = m * 6.0f * (wantV - v);
+    const float apart = m * 20.0f * (wantW - spin.y) * half;
+    auto side = [&](float f, float now) {
+        const float most = std::min(grip, power / std::max(std::abs(now), 0.5f));
+        return std::clamp(f, -most, most);
+    };
+    const float fL = side(0.5f * (together - apart), sideL), fR = side(0.5f * (together + apart), sideR);
+    const glm::vec3 at = toGlm(JPH::Vec3(bi.GetPosition(m_body)));
+    const glm::vec3 fwd = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+    const float y = std::max(m_settings.wheelRadius, 0.2f);
+    bi.AddForce(m_body, toJolt(fwd * fL), JPH::RVec3(toJolt(at + rot * glm::vec3(half, y, m_settings.axleCenter))));
+    bi.AddForce(m_body, toJolt(fwd * fR), JPH::RVec3(toJolt(at + rot * glm::vec3(-half, y, m_settings.axleCenter))));
+    // The wheels roll free (the tracks do the pushing), and stand on their brakes once it's still and nobody asks.
+    const bool still = std::abs(v) < 0.25f && std::abs(spin.y) < 0.08f && go == 0.0f && turn == 0.0f;
+    m_controller->GetTransmission().mClutchStrength = 0.0f;
+    m_controller->SetDriverInput(0.0f, 0.0f, still ? 1.0f : 0.0f, 0.0f);
+    // The engine's note: it revs with the levers.
+    const float effort = std::clamp(std::max(std::abs(go), std::abs(turn)), 0.0f, 1.0f);
+    JPH::VehicleEngine& e = m_controller->GetEngine();
+    const float rpm = m_settings.idleRpm + (m_settings.redlineRpm * 0.85f - m_settings.idleRpm) * effort;
+    e.SetCurrentRPM(e.GetCurrentRPM() + (rpm - e.GetCurrentRPM()) * std::clamp(dt * 3.0f, 0.0f, 1.0f));
+    m_state.throttle = effort;
+    m_state.engineTorque = m_settings.engineTorque * effort;
+    m_state.braking = false;
+    m_state.stability = false;
+    m_steer = turn;
+    m_trackTurn = turn != 0.0f;
+    if (effort > 0.0f)
+        bi.ActivateBody(m_body);
 }
 
 void Vehicle::afterPhysics()

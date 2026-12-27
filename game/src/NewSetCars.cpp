@@ -237,6 +237,12 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         }
         else if (key == "rear_steer")
             out.rearSteer = true;
+        else if (key == "tracked")
+            out.tracked = true;
+        else if (key == "top_speed")
+            in >> out.topSpeed;
+        else if (key == "seat_on")
+            in >> out.seatOn;
         else if (key == "kneel")
             in >> out.kneel;
         else if (key == "work") {
@@ -676,6 +682,13 @@ bool applyNewSetCar(CarDesign& d)
     }
     d.physics.maxSteerDegrees = s.lock;
     d.physics.rearSteer = s.rearSteer;
+    if (s.tracked) {
+        d.physics.tracked = true;
+        d.tracked = true;
+        d.seatOn = s.seatOn;
+    }
+    if (s.topSpeed > 0.0f)
+        d.physics.governedSpeed = s.topSpeed / 3.6f;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.
@@ -1260,6 +1273,69 @@ void addAnyKindVehicles(std::vector<CarDesign>& list)
             d.hidden = true;
         if (d.paints.empty())
             d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+}
+
+void addAnyKindMachines(std::vector<CarDesign>& list)
+{
+    // vvslov's "any kind" set, its working machines (tools/cars/newset/machine.py), catalogue 380 on: none of them in
+    // town traffic, each in the colours vvslov gave it, in "Construction & work". The crawlers' tracks are their
+    // bodies' own (no wheels drawn); their top speed is their tracks' (the .parts' top_speed). Their arms, blades and
+    // swing on the levers: I / K lift, Q / E swing, T / G reach, Z / X curl and dump.
+    CarDesign truck;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::Garbage) {
+            truck = d;
+            break;
+        }
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque;  // Nm at the crank
+        float redline; // rpm (a machine's diesel: rated speed)
+        int cylinders;
+        float comHeight; // m: its centre of mass above the ground
+    };
+    static const Entry entries[] = {
+        // A 33 t crawler excavator: a 7 l six, about 200 kW at 2,000 rpm.
+        {"Grizzard", "GX33", "grizzard-gx33", 2024, 1150.0f, 2000.0f, 6, 1.25f},
+        // A 20 t crawler dozer: a 9 l six, about 150 kW.
+        {"Grizzard", "Ox", "grizzard-ox", 2022, 1000.0f, 2000.0f, 6, 1.10f},
+    };
+    size_t at = 380;
+    for (const Entry& e : entries) {
+        CarDesign d = truck;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.cylinders;
+        d.physics.drive = redline::physics::DriveLayout::AllWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.idleRpm = 750.0f;
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = {6.0f};
+        d.physics.finalDrive = 10.0f;
+        d.vehicleClass = VehicleClass::Work;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        // Its weight over the middle of its tracks (an excavator's counterweight balances its arm), low down.
+        d.physics.centerOfMassForward = 0.0f;
+        d.physics.centerOfMassHeight = e.comHeight;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.72f, 0.10f}};
         putAt(list, at++, d);
     }
 }

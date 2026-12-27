@@ -1455,6 +1455,7 @@ std::vector<CarDesign> makeCatalogue()
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
+    addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
     bigEngines(luxury);
     return list;
 }
@@ -5213,7 +5214,12 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 if (d.astride)
                     out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
+                for (size_t k = 0; k < out.parts.size(); ++k)
+                    if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
+                        out.seatPiece = int(k);
                 out.workNames = spec.workNames;
+                for (const std::string& w : out.workNames)
+                    out.levers = out.levers || w.rfind("arm_", 0) == 0;
                 out.frontBrakes = spec.frontBrakes;
                 out.rearBrakes = spec.rearBrakes;
                 out.kneel = spec.kneel;
@@ -5555,6 +5561,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
     }
     out.singleAxle = d.singleAxle;
+    out.tracked = d.tracked;
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;

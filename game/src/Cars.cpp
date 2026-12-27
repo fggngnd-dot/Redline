@@ -801,6 +801,24 @@ void CarSystem::stepWork(Car& c, float dt)
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
     for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k) {
         const std::string& name = md.workNames[k];
+        if (name.rfind("arm_", 0) == 0) {
+            // A machine's working gear on its levers (-1..1, 0 the rest the files give): the boom, the stick and
+            // the bucket about four seconds end to end, the swing a turn in six (and round and round).
+            const bool swing = name == "arm_swing";
+            const int lever = name == "arm_lift" ? 0 : swing ? 1 : name == "arm_reach" ? 2 : 3;
+            c.work[k] += std::clamp(c.levers[size_t(lever)], -1.0f, 1.0f) * (swing ? 1.0f / 3.0f : 0.5f) * dt;
+            if (swing)
+                c.work[k] -= 2.0f * std::floor((c.work[k] + 1.0f) * 0.5f);
+            else
+                c.work[k] = std::clamp(c.work[k], -1.0f, 1.0f);
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ','))
+                    c.work[k] = std::clamp(std::strtof(list.c_str() + at + name.size() + 1, nullptr), -1.0f, 1.0f);
+            }
+            continue;
+        }
         float target = c.workTarget[k], rate = 1.0f / 3.0f;
         if (name == "landing") {
             // The legs stand the trailer up whenever it's off the fifth wheel; about six seconds of cranking.
@@ -936,6 +954,7 @@ void CarSystem::stepWork(Car& c, float dt)
         if (!c.workStarted)
             c.work[k] = target; // (a new truck: as it is, not winding there)
     }
+    c.levers = {};
     // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
     // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
     if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {

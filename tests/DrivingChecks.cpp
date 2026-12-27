@@ -310,6 +310,9 @@ int main()
                              s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 70.0f;
         // A land-speed streamliner (the Salt Spear, about 750 km/h on the salt, 6 degrees of lock): no handbrake turns.
         const bool landSpeed = d.vehicleClass == sandbox::VehicleClass::Special && s.maxSteerDegrees > 0.0f && s.maxSteerDegrees < 10.0f;
+        // A crawler (an excavator, a dozer: VehicleSettings::tracked): on its tracks at a walking pace (a 33 t
+        // excavator 5.5 km/h, a dozer 10), steered by its tracks and turned on the spot: judged at its own speed.
+        const bool crawler = s.tracked;
         const bool slowUtility = dayOf > 0 && dayOf < 2000 && s.engineTorque < 300.0f &&
                                  (d.vehicleClass == sandbox::VehicleClass::OffRoad || d.vehicleClass == sandbox::VehicleClass::Pickup);
 
@@ -360,7 +363,9 @@ int main()
             }
             if (s.governedSpeed > 0.0f)
                 check(top < s.governedSpeed * 3.6f + 2.0f, name + ": holds its road-speed governor (km/h)", top);
-            if (airside) {
+            if (crawler) {
+                check(top > s.governedSpeed * 3.6f * 0.85f, name + ": gets up to its tracks' speed (km/h)", top);
+            } else if (airside) {
                 check(top > s.governedSpeed * 3.6f * 0.85f, name + ": gets up to its airside speed (km/h)", top);
             } else if (d.powersport) {
                 // Quads, the trike and the side-by-side, against their real classes: a sport quad does 0-80 in ~4-6 s
@@ -423,11 +428,52 @@ int main()
                 stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
             if (airside) // (from its airside top, scaled up the same way)
                 stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+            if (crawler) // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive)
+                check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < 2.0f, name + ": stops on its tracks off the levers (m)", stopping);
+            else
             check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
-        {
+        if (crawler) {
+            // A crawler turns on its tracks: on the spot (one track forward, one back) a half turn in well under
+            // half a minute, the way the lever is pushed (D: to the right), flat on its tracks; and steered on the move.
+            Run r(s);
+            r.park(60);
+            DriverInput in;
+            in.steer = 1.0f;
+            float yaw = 0.0f, drift = 0.0f;
+            glm::vec3 fwd0 = r.car->state().rotation * glm::vec3(0, 0, 1);
+            // (where its tracks' middle stands: it turns about that, not the overall length's middle)
+            auto middle = [&]() { return r.car->state().position + r.car->state().rotation * glm::vec3(0.0f, 0.0f, s.axleCenter); };
+            const glm::vec3 from = middle();
+            int least = 4;
+            for (int i = 0; i < 60 * 10; ++i) {
+                r.step(in);
+                const glm::vec3 f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                yaw += std::atan2(glm::cross(fwd0, f).y, glm::dot(fwd0, f));
+                fwd0 = f;
+                least = std::min(least, r.car->state().wheelsOnGround);
+            }
+            drift = glm::length(middle() - from);
+            std::printf("    %s on the spot: turned %.0f deg in 10 s, moved %.2f m\n", name.c_str(), double(glm::degrees(yaw)), double(drift));
+            check(glm::degrees(yaw) < -90.0f, name + ": turns on the spot on its tracks, to the right on D (degrees in 10 s)", glm::degrees(yaw));
+            check(drift < 1.5f && least >= 3, name + ": turning on the spot stays where it is, on its tracks (m)", drift);
+            in = {};
+            in.throttle = 1.0f;
+            for (int i = 0; i < 60 * 6; ++i)
+                r.step(in);
+            in.steer = -1.0f;
+            yaw = 0.0f;
+            for (int i = 0; i < 60 * 6; ++i) {
+                r.step(in);
+                const glm::vec3 f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                yaw += std::atan2(glm::cross(fwd0, f).y, glm::dot(fwd0, f));
+                fwd0 = f;
+            }
+            std::printf("    %s steered on the move: %.0f deg in 6 s at %.1f km/h\n", name.c_str(), double(glm::degrees(yaw)), double(r.kmh()));
+            check(glm::degrees(yaw) > 30.0f && r.kmh() > 1.0f, name + ": steers on the move, to the left on A (degrees in 6 s)", glm::degrees(yaw));
+        } else {
             Run r(s);
             r.park(30);
             DriverInput in;
@@ -1346,12 +1392,16 @@ int main()
                 int stopSteps = 0;      // steps with a wheel on its bump stop
                 float worstPitch = 0.0f;
                 const float end = start + ob.profile.back().x + s.wheelbase + 3.0f;
-                for (int i = 0; i < 60 * 30 && r.car->state().position.z < end; ++i) {
+                // (A crawler goes over it at its own walking pace, flat out on its tracks.)
+                const float want = s.tracked ? std::min(ob.kmh, s.governedSpeed * 3.6f) : ob.kmh;
+                for (int i = 0; i < 60 * (s.tracked ? 90 : 30) && r.car->state().position.z < end; ++i) {
                     DriverInput in;
                     const float v = r.kmh();
-                    if (v < ob.kmh - 1.0f)
-                        in.throttle = std::clamp((ob.kmh - v) / 10.0f, 0.15f, 0.6f);
-                    else if (v > ob.kmh + 2.0f)
+                    if (s.tracked)
+                        in.throttle = 1.0f;
+                    else if (v < want - 1.0f)
+                        in.throttle = std::clamp((want - v) / 10.0f, 0.15f, 0.6f);
+                    else if (v > want + 2.0f)
                         in.brake = 0.2f;
                     r.step(in);
                     const VehicleState& st = r.car->state();
@@ -1404,7 +1454,7 @@ int main()
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).
                 if (std::string(ob.key) == "hump")
                     check(worstStop > 0.01f, at + ": the springs keep some travel (least left, share)", worstStop);
-                else
+                else if (!s.tracked) // (a crawler has no springs to speak of: its track rollers ride over it on their frame)
                     check(stopSteps <= 4, at + ": on the bump stops for a moment at most (steps)", stopSteps);
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }

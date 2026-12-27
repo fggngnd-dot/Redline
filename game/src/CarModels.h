@@ -260,6 +260,10 @@ struct CarDesign {
     int hitch = 0;
     // A trailer on one axle (the Dewdrop, the Pop-Top): its two physics pairs stand either side of it, drawn as one.
     bool singleAxle = false;
+    // A crawler (an excavator, a dozer: VehicleSettings::tracked): its tracks are part of its body, its four physics
+    // wheels never drawn. seatOn: the piece its cab is on (an excavator's upper, which swings), "" = the body.
+    bool tracked = false;
+    std::string seatOn;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
@@ -403,6 +407,9 @@ struct CarModelData {
     int train = 0;           // CarDesign::train: carts in the train a tug brings
     int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
+    bool tracked = false;    // CarDesign::tracked: no wheels drawn
+    int seatPiece = -1;      // CarDesign::seatOn: the part (parts[]) the driver turns with, -1 = the body
+    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Z/X)
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;
