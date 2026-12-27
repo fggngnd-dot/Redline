@@ -71,8 +71,8 @@ void addAirportSetMachines(std::vector<CarDesign>& list);
 // vvslov's "any kind" set, its cars and buses: catalogue numbers 340-345 (the set's boats, machines and rail go to
 // their own threads).
 void addAnyKindVehicles(std::vector<CarDesign>& list);
-// vvslov's RVs and campers (tools/cars/newset/anykind.py, then convert.py): catalogue numbers 360-379, the first nine
-// in (the four-wheeled ones that drive themselves).
+// vvslov's RVs and campers (tools/cars/newset/anykind.py, then convert.py, or service.py and heavy.py for the six
+// with a third axle): catalogue numbers 360-379, the fifteen that drive themselves in (360-374).
 void addRvs(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers

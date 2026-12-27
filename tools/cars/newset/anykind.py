@@ -53,6 +53,15 @@ PIECE_NAMES.update({
     "bw74": dict(_CAB, entry_door="door_front_R"),      # (a coach: no cab doors, the entry door is the right one)
     "house": dict(_CAB, entry_door="door_front_R", trunk_door="trunk"),
     "cre31": dict(_CAB, entry_door="door_rear_R"),
+    # The big ones (through service.py): a coach's only door is its entry door; a third axle's wheels are the game's
+    # second back axle (R2): the Pathway's back pair of its tandem, the 6x6's last axle, the diesel coaches' tag axle.
+    "path26": dict(_CAB, entry_door="door_front_R", wheel_rearB_L="wheel_RL", wheel_rearB_R="wheel_RR",
+                   wheel_rearA_L="wheel_R2L", wheel_rearA_R="wheel_R2R"),
+    "bw34": dict(_CAB, entry_door="door_front_R"),
+    "mer": dict(_CAB, entry_door="door_front_R", wheel_tag_L="wheel_R2L", wheel_tag_R="wheel_R2R"),
+    "noct": dict(_CAB, entry_door="door_front_R", wheel_tag_L="wheel_R2L", wheel_tag_R="wheel_R2R"),
+    "bell": dict(_CAB, entry_door_F="door_front_R", entry_door_R="door_front_R_2", rear_door="door_back"),
+    "fjell": dict(_CAB, entry_door="door_rear_L", wheel_rear2_L="wheel_R2L", wheel_rear2_R="wheel_R2R"),
 })
 
 # The game's names (make and model; the handling file and the .parts header go by these).
@@ -60,7 +69,9 @@ NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Vol
         "saltspear": "Volante Corse Salt Spear", "doubledeck": "Alder Road Duchess", "decocoach": "Grassland Silverliner",
         "nomad": "Harlan Nomad Hightop", "fern": "Hollweg Fernweh 4x4", "wander": "Lindau Wander", "wandere": "Lindau Wander E",
         "hako": "Minato Hako Camper", "band": "Harlan Bandera Camper", "bw74": "Halloran Brightwater 74",
-        "cre31": "Halloran Cresthaven 31", "house": "Redfield House Car"}
+        "cre31": "Halloran Cresthaven 31", "house": "Redfield House Car", "path26": "Redfield Pathway 26",
+        "bw34": "Halloran Brightwater 34", "mer": "Ostrander Meridienne 45", "noct": "Ostrander Nocturne",
+        "bell": "Halloran Second Bell", "fjell": "Nordlund Fjell Polar 6x6"}
 
 # From the research sheets: drive, engine (x across, height, z from the nose end in the package frame: metres along +X),
 # mass (kg), top speed (km/h), what's twin at the back.
@@ -90,6 +101,12 @@ SHEET = {
     "bw74": dict(drive="rear", mass=4800, top=120, twin=True),
     "cre31": dict(drive="rear", mass=6500, top=125, twin=True),
     "house": dict(drive="rear", mass=2300, top=105),
+    "path26": dict(drive="front", mass=5400, top=140),                  # (front drive; the back tandem rolls free)
+    "bw34": dict(drive="rear", mass=10500, top=120, twin=True),
+    "mer": dict(drive="rear", mass=22000, top=120, twin=True),          # (diesel at the back; the tag axle single)
+    "noct": dict(drive="rear", mass=23000, top=120, twin=True),
+    "bell": dict(drive="rear", mass=11000, top=100, twin=True),
+    "fjell": dict(drive="all", mass=18000, top=100),                     # (single tyres all round, all six driven)
 }
 
 
@@ -222,6 +239,12 @@ def main(src, out_root, as_key=None):
     engine = sheet.get("engine") or spec["redline"]["points"]["engine"]  # (the RV files give it, in the glTF frame)
     pts = {"engine": [engine[0], engine[1], round(engine[2] - mid, 4)],
            "tow_front": [0.0, 0.30, round(float(hi[2]) - mid - 0.10, 4)], "tow_rear": [0.0, 0.30, round(float(lo[2]) - mid + 0.10, 4)]}
+    rear2 = None
+    if any(nd.get("name") == "wheel_R2L" for nd in moved.j["nodes"]):
+        c2, r2, w2, rim2, _ = tyre_of(moved, "wheel_R2L")
+        # (twin when its tyre span is well over a single front tyre's, as the dual back wheels' are)
+        rear2 = {"z": round(float(c2[2]), 4), "track": round(2 * float(c2[0]), 3), "twin": bool(w2 > 1.6 * wf),
+                 "radius": round(r2, 4), "width": round(wf if w2 > 1.6 * wf else w2, 4), "rim_radius": round(rim2, 4)}
     tips = exhaust_tips(moved, float(cr[2]))
     pts.update(tips)
     seats = {}
@@ -250,6 +273,8 @@ def main(src, out_root, as_key=None):
          "steer_lock": min(lock, 40.0), "suspension_bump": 0.05, "suspension_travel": 0.16, "drive": sheet["drive"],
          "mass_kg": sheet["mass"], "max_speed_kmh": sheet["top"], "driver_side": "right" if key == "doubledeck" else "left",
          "seats": seats, "moving": moving_of(spec["pieces"], names, mid), "points": pts, "badges": {}}
+    if rear2:
+        r["rear2"] = rear2  # (service.py: the third axle, heavy.py's R2)
     spec["frame"] = ("pieces: the package's frame, +X nose, +Y left, +Z up. redline: glTF metres, +Z nose, +X left, +Y up, "
                      "origin on the ground at half the overall length")
     spec["redline"] = r

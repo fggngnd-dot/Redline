@@ -803,6 +803,15 @@ int main()
         for (const CarDesign& d : cat)
             game.push_back(buildCarModel(d, true));
         carpacks::attach(&game);
+        // Each read-on-demand model is let go once its crash is drawn: all ~270 at once take more memory than a
+        // CI runner (or a 16 GB PC) has.
+        auto letGoNow = [&game](int m) {
+            if (m < 0)
+                return;
+            carpacks::letGoSoon(m);
+            carpacks::update(std::vector<bool>(game.size(), false), 0.01f);
+        };
+        int lastRead = -1;
         {
             Site site(game);
             DamageView view(game, site.cars->crashes());
@@ -843,6 +852,7 @@ int main()
                 if (!ok)
                     wrong += "\n    " + name + ": drew " + std::to_string(drawn) + " of its own " + std::to_string(own) + " triangles";
                 site.cars->clear();
+                letGoNow(int(m));
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
         }
@@ -855,6 +865,9 @@ int main()
             double cutMs = 0.0;
             std::string worst;
             for (size_t m = 0; m < cat.size(); ++m) {
+                letGoNow(lastRead);
+                carpacks::loadNow(int(m)); // (read on demand, as the crash loop above did; let go at the next model)
+                lastRead = int(m);
                 const CarStructure& st = site.cars->crashes().structure(int(m));
                 const redline::MeshData& body = game[m].body;
                 if (st.parts.empty() || body.indices.empty())

@@ -1223,9 +1223,8 @@ void addAnyKindVehicles(std::vector<CarDesign>& list)
 void addRvs(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;
-    // vvslov's RVs and campers (rvs-models-*.zip, 12-26), the first nine: the ones that drive themselves and sit on
-    // four wheels. Catalogue numbers 360-368 (369-379 for the rest of the set: the tandem-axle Pathway, the big
-    // coaches, the trailers). None of them in town traffic yet, each in the colours vvslov gave it. Handling:
+    // vvslov's RVs and campers (rvs-models-*.zip, 12-26): first the nine that drive themselves on four wheels
+    // (catalogue 360-368), then the six bigger ones with a third axle (369-374, below); 375-379 for the trailers. None of them in town traffic yet, each in the colours vvslov gave it. Handling:
     // handling.txt (tools/cars/newset/handling.py, from each one's research sheet and the vehicle it studied).
     static const HandedOver entries[] = {
         {"Harlan", "Nomad Hightop", "harlan-nomad-hightop", 1978, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
@@ -1244,6 +1243,74 @@ void addRvs(std::vector<CarDesign>& list)
         d.share = 0.0f;
         if (d.paints.size() > 1)
             d.paints.resize(1); // (each in the colours vvslov gave it)
+    }
+
+    // The big ones, 369-374 (tools/cars/newset/service.py, as the buses): the 1975 Redfield Pathway 26 (front drive,
+    // a free-rolling back tandem), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 diesel
+    // pusher and the 2020 Ostrander Nocturne star coach (both on a tag axle), the 1996 Halloran Second Bell school bus
+    // conversion (the 250 hp option of its 7.6 l diesel six and a five-speed automatic with the overdrive, as converters
+    // fit for the highway) and the 2023 Nordlund
+    // Fjell Polar 6x6. Started from the school bus's heavy handling, each given its
+    // real one's engine and gearbox (research sheets, rvs/research).
+    CarDesign coach;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::SchoolBus) {
+            coach = d;
+            break;
+        }
+    struct Big {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque, redline;
+        std::vector<float> gears;
+        float finalDrive, frontal, governed; // (governed 0: the heavy packs' 110 km/h, applyNewSetCar)
+        EngineSound sound;
+        int cylinders;
+        DriveLayout drive;
+    };
+    const Big bigs[] = {
+        {"Redfield", "Pathway 26", "redfield-pathway-26", 1975, 447.0f, 4400.0f, {2.48f, 1.48f, 1.0f}, 3.07f, 6.5f, 0.0f, EngineSound::V8, 8, DriveLayout::FrontWheel},
+        {"Halloran", "Brightwater 34", "halloran-brightwater-34", 2025, 635.0f, 5500.0f, {3.97f, 2.32f, 1.52f, 1.15f, 0.86f, 0.67f}, 5.38f, 8.6f, 120.0f, EngineSound::V8, 8, DriveLayout::RearWheel},
+        {"Ostrander", "Meridienne 45", "ostrander-meridienne-45", 2026, 2644.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 4.10f, 9.5f, 120.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Ostrander", "Nocturne", "ostrander-nocturne", 2020, 2373.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 4.10f, 9.5f, 120.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Halloran", "Second Bell", "halloran-second-bell", 1996, 895.0f, 2600.0f, {3.45f, 2.01f, 1.42f, 1.0f, 0.75f}, 4.33f, 7.5f, 110.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Nordlund", "Fjell Polar 6x6", "nordlund-fjell-polar-6x6", 2023, 2100.0f, 2400.0f, {7.0f, 4.4f, 2.8f, 1.8f, 1.25f, 1.0f, 0.8f}, 4.77f, 9.0f, 110.0f, EngineSound::Diesel, 6, DriveLayout::AllWheel},
+    };
+    size_t at = 369;
+    for (const Big& b : bigs) {
+        CarDesign d = coach;
+        d.make = b.make;
+        d.model = b.model;
+        d.slug = b.slug;
+        d.year = b.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = b.sound;
+        d.cylinders = b.cylinders;
+        d.physics.drive = b.drive;
+        d.physics.engineTorque = b.torque;
+        d.physics.redlineRpm = b.redline;
+        d.physics.shiftUpRpm = b.redline * 0.88f;
+        d.physics.gearRatios = b.gears;
+        d.physics.finalDrive = b.finalDrive;
+        d.physics.frontalArea = b.frontal;
+        d.physics.governedSpeed = b.governed / 3.6f;
+        d.vehicleClass = VehicleClass::Camper;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        // Air brakes sized for its own weight (the 18-tonne 6x6 on the school bus's would take 80 m from 100 km/h).
+        if (coach.physics.mass > 0.0f)
+            d.physics.brakeTorque *= std::max(1.0f, d.physics.mass / coach.physics.mass);
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
     }
 }
 

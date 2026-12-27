@@ -166,15 +166,20 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
   own threads.
 - **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
-  vvslov's set of 20, the nine that drive themselves on four wheels so far: the 1978 Harlan Nomad Hightop and
+  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
   2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
   kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
-  31 class C motorhomes, and the 1937 Redfield House Car. Each converted from its game copy (at most 850k
-  triangles) by `tools/cars/newset/anykind.py` and `convert.py`; handling from its research sheet and the real
+  31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
+  drive, tandem rear wheels), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 and 2020
+  Nocturne diesel coaches (tag axle), the 1996 Halloran Second Bell school-bus conversion and the 2023 Nordlund
+  Fjell Polar 6x6 expedition truck on more. The nine small ones are converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`, the six big ones by `anykind.py`, `service.py` (a third
+  axle from the file's `rear2` wheels; steering rods that are part of the body folded away from the tyres) and
+  `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
   vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
   and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
-  by `RedlineDrivingChecks` as vans. Their lockers, beds, galleys and baths stay shut for now; walking inside them,
-  the tandem-axle Pathway 26, the big coaches and the five towed trailers come next.
+  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
+  inside them and the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
