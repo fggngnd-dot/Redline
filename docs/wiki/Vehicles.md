@@ -58,7 +58,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   bound edges, seat belts on the B-pillar with their buckles, screws and switch arrows on the door cards, a
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
-  light pack's far bodies come from the vehicle intake.
+  light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
