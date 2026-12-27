@@ -157,6 +157,8 @@ struct TrafficAgent {
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
     float noseIn = 0.0f;    // seconds a chasing car has pushed against something without moving
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
+    bool workingFree = false; // backing off a car that won't move, to go round it once clear
+    float stuckTime = 0.0f;   // seconds standing still in traffic (not parked, not at its destination)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
@@ -195,6 +197,9 @@ public:
     TrafficAgent* findAgent(uint32_t id);
     const TrafficAgent* findAgent(uint32_t id) const { return const_cast<TrafficSystem*>(this)->findAgent(id); }
     void removeAgent(uint32_t id);
+    // Held up behind `a`'s blocker for good: the line in front ends in a car going nowhere, or loops back
+    // (cars waiting on each other). Not a queue at a light, or for someone in the road.
+    bool deadlocked(const TrafficAgent& a, const char** why = nullptr) const;
     // New orders take effect at once (the turn at the next junction is picked again).
     // planned: follow the quickest route even when close (otherwise only beyond 250 m;
     // nearer, it just turns toward the destination at each junction).
