@@ -40,6 +40,8 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     }
     if (word == "level")
         return PieceDriver::Level;
+    if (word == "crank")
+        return PieceDriver::Crank;
     if (word.rfind("aim:", 0) == 0)
         return PieceDriver::Aim; // (its partner is looked up by name once every piece is read)
     if (word.rfind("work:", 0) == 0) {

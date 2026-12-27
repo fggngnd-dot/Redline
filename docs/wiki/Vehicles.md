@@ -274,8 +274,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     combine steers by its back wheels. The harvester's crane works like an excavator's: swing, boom and jib, with
     the head's tilt, its grip and the jib's extension on the Shift keys. The tractors and the steam engine drive
     their big back wheels and the combine its big front ones, so axles with different tyres don't fight. The steam
-    engine's valve gear doesn't move with its crank yet, and it goes by the slow four-cylinder's engine sound until it
-    has a recording of its own.
+    engine's motion turns with its engine: its crankshaft, flywheel and governor spin, and its crosshead, connecting
+    rod and valve gear follow it round (`PieceDriver::Crank`, a table over one turn made by `machine.py`'s `crank` from
+    the file's quarter-turn poses). It goes by the slow four-cylinder's engine sound until it has a recording of its
+    own.
   - **Airport, fire and the rink** (395-398): the Watchfire Firebreak 6x6 airport crash tender (two water turrets,
     roof and bumper, each turning and aiming on a lever pair; a six-speed automatic to 115 km/h), the 1934 Watchfire
     Imperial 1000 open-cab pumper (its windscreen folds flat, its spotlight swings), the Boreas Glaze electric ice

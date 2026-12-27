@@ -248,6 +248,15 @@ static float tableAt(const std::vector<glm::vec2>& t, float x)
     return t.back().y;
 }
 
+// Where a steam engine's motion is in its turn: its table at the engine's angle (the crankshaft spins with it).
+static float crankShare(const PiecePart& q, const OneOffPose& pose)
+{
+    float turn = std::fmod(pose.engineTurn, 360.0f) / 360.0f;
+    if (turn < 0.0f)
+        turn += 1.0f;
+    return tableAt(q.table, turn);
+}
+
 float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose& pose)
 {
     auto wiperSweep = [&]() {
@@ -275,6 +284,7 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
         return q.degrees * share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Spin:
         return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
+    case PieceDriver::Crank: return q.degrees * crankShare(q, pose);
     case PieceDriver::Beam: {
         // A trailing arm: its pair of wheels risen d metres at its reach r turns it atan(d / r).
         const size_t a = size_t(q.which & 2);
@@ -313,6 +323,7 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     auto share = [&](float v) { return q.table.empty() ? v : tableAt(q.table, v); };
     switch (q.driver) {
     case PieceDriver::SteerSlide: return std::clamp(glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f), -1.0f, 1.0f);
+    case PieceDriver::Crank: return crankShare(q, pose);
     // (A machine's lever runs -1..1 about the file's rest: its table, which starts below 0, says where to.)
     case PieceDriver::Work: {
         const float v = q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f;

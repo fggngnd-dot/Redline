@@ -140,7 +140,10 @@ enum class PieceDriver : uint8_t {
     Level,      // hangs level about its axis however its parents turn (a bucket truck's bucket)
     // Walk-in vehicles (vehicles/WalkIn.h): a locker, drawer, the fridge or a door inside, opened by hand;
     // `which` its place in the model's walk-in plan (Car::use).
-    Use
+    Use,
+    // A steam engine's motion (a crosshead, its connecting rod, the valve gear): by its table over one turn of the
+    // engine (the table's 0..1), turning (degrees) or sliding (share of its slide).
+    Crank
 };
 struct PiecePart {
     std::string name;

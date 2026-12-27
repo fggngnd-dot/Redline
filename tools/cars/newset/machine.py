@@ -21,6 +21,7 @@ package is changed.
 """
 import argparse
 import json
+import math
 import os
 import struct
 import sys
@@ -229,6 +230,10 @@ MACHINES.update({
         "seat": (-1.0, -0.05, 0.73),
         "steer": {"front_axle": 22.0},
         "levers": {},
+        # Its motion turns with its engine: the crankshaft, flywheel and governor spin, the crosshead, connecting rod
+        # and valve gear follow the file's quarter-turn poses.
+        "crank": ("quarter", "half", "three_quarter"),
+        "crank_spin": ["crankshaft", "clutch_and_pinion", "governor", "governor_pulley"],
     },
 })
 
@@ -590,6 +595,23 @@ def convert_machine(src, out_root, slug):
                  if not n.endswith(("_barrel", "_rod")) and not n.startswith(("track_rod", "tie_rod"))}
     steer = {rn(n): v for n, v in steer.items()}
     lock = float(m.get("lock", 1.0))
+    # A steam engine's motion (`crank`: the file's poses at a quarter, half and three quarters of a turn): each piece
+    # the crank works (crosshead, connecting rod, valve gear) by its table over one turn of the engine.
+    crank = {}
+    if m.get("crank"):
+        turn = [(0.25, spec["poses"][m["crank"][0]]), (0.5, spec["poses"][m["crank"][1]]), (0.75, spec["poses"][m["crank"][2]])]
+        for n in set().union(*(set(p) for _, p in turn)):
+            if pieces[n]["limits"] == "spin":
+                continue  # (the crankshaft and the governor just spin)
+            # (Four points a turn: through them a smooth round, a0 + a1 cos + b1 sin + a2 cos 2, the shape a crank and
+            # its rods make, in 24 steps.)
+            v = [0.0] + [float(p.get(n, 0.0)) for _, p in turn]
+            a0 = (v[0] + v[1] + v[2] + v[3]) / 4.0
+            a2 = (v[0] - v[1] + v[2] - v[3]) / 4.0
+            a1 = (v[0] - v[2]) / 2.0
+            b1 = (v[1] - v[3]) / 2.0
+            crank[n] = [(k / 24.0, round(a0 + a1 * math.cos(k / 24.0 * 2 * math.pi) + b1 * math.sin(k / 24.0 * 2 * math.pi)
+                                         + a2 * math.cos(k / 12.0 * 2 * math.pi), 5)) for k in range(25)]
 
     moving = {}
     for n, q in pieces.items():
@@ -605,7 +627,7 @@ def convert_machine(src, out_root, slug):
         elif isinstance(lim, list):
             far = lim[1] if abs(lim[1]) >= abs(lim[0]) else lim[0]
             d["open"] = round(abs(float(far)), 1)
-            if far < 0 and n not in tables and n not in steer:  # (doors, hoods: opened the way their far limit says)
+            if far < 0 and n not in tables and n not in steer and n not in crank:  # (doors, hoods: opened the way their far limit says)
                 d["axis"] = [-a for a in d["axis"]]
         else:
             d["open"] = 1.0
@@ -621,7 +643,8 @@ def convert_machine(src, out_root, slug):
         word, extra = got
         # What moves at any distance is cut out of the light body too (heavy.py cuts the job controls' pieces): the
         # wheels, what steers, and whatever rides on something that moves (a crane's winches on its upper).
-        if not word.startswith(("work:", "aim:", "level")) and (word in ("steer", "spin:wheel") and name != "steering_wheel"
+        if not word.startswith(("work:", "aim:", "level")) and (word in ("steer", "spin:wheel", "crank") and name != "steering_wheel"
+                                                                 or word == "spin:engine" and m.get("crank")
                                                                  or pieces[name].get("parent", "body") != "body"):
             extra = dict(extra, cut=True)
         return word, extra
@@ -633,6 +656,12 @@ def convert_machine(src, out_root, slug):
             at = name.rfind(end)
             if at > 0 and name[at + len(end):] in ("", "_L", "_R") and name[:at] + other + name[at + len(end):] in pieces:
                 return "aim:" + name[:at] + other + name[at + len(end):], {}
+        if name in crank:
+            if "slide" in mv:
+                return "crank", {"table": [[c, v / mv["slide"]] for c, v in crank[name]]}
+            return "crank", {"table": [[c, v] for c, v in crank[name]], "degrees": 1.0}
+        if name in m.get("crank_spin", ()):
+            return "spin:engine", {"degrees": 1.0}
         if name in tables:
             lever, rows = tables[name]
             if "slide" in mv:

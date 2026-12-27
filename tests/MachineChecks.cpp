@@ -252,7 +252,42 @@ int main()
         }
     }
     check(amphibians > 0 || std::getenv("REDLINE_CAR"), "there is an amphibian to check", double(amphibians));
-    check(machines > 0, "there are working machines to check", double(machines));
+    // A steam engine's motion turns with its engine: a quarter turn moves its crosshead and valve gear, a whole turn
+    // brings them back where they were.
+    for (size_t m = 0; m < md.size(); ++m) {
+        const CarDesign& d = carCatalogue()[m];
+        const char* only = std::getenv("REDLINE_CAR");
+        if (d.hidden || !md[m].modelled || (only && (d.make + " " + d.model).find(only) == std::string::npos))
+            continue;
+        if (std::none_of(md[m].parts.begin(), md[m].parts.end(), [](const PiecePart& q) { return q.driver == PieceDriver::Crank; }))
+            continue;
+        auto at = [&](float turn) {
+            OneOffPose pose;
+            pose.engineTurn = turn;
+            std::vector<glm::mat3> r;
+            std::vector<glm::vec3> t;
+            posePieces(md[m], pose, r, t);
+            std::vector<glm::vec3> out; // (a point a metre out along each piece, where it is)
+            for (size_t k = 0; k < r.size(); ++k)
+                out.push_back(r[k] * glm::vec3(0.0f, 0.0f, 1.0f) + t[k]);
+            return out;
+        };
+        const auto a = at(0.0f), b = at(90.0f), c = at(360.0f), e = at(180.0f);
+        float moved = 0.0f, back = 0.0f, half = 0.0f;
+        for (size_t k = 0; k < a.size() && k < md[m].parts.size(); ++k) {
+            if (md[m].parts[k].driver != PieceDriver::Crank)
+                continue;
+            moved = std::max(moved, glm::length(b[k] - a[k]));
+            if (std::getenv("REDLINE_TRACE"))
+                std::printf("    %s: %.3f m at a quarter turn\n", md[m].parts[k].name.c_str(), double(glm::length(b[k] - a[k])));
+            half = std::max(half, glm::length(e[k] - a[k]));
+            back = std::max(back, glm::length(c[k] - a[k]));
+        }
+        const std::string name = d.make + " " + d.model;
+        check(moved > 0.02f && half > 0.05f, name + ": its crosshead and valve gear move with its engine (m at a quarter turn)", moved);
+        check(back < 0.002f, name + ": and a whole turn brings them back (m)", back);
+    }
+    check(machines > 0 || std::getenv("REDLINE_CAR"), "there are working machines to check", double(machines));
     std::printf("\n%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }
