@@ -324,22 +324,25 @@ void CombatView::tyreSmoke(const glm::vec3& contact, const glm::vec3& carVelocit
     // and rolls round the car in a long burnout.
     const float hard = std::clamp((slip - 4.0f) / 16.0f, 0.0f, 1.0f);
     const int smoke = smokeColour(glm::vec3(0.80f, 0.81f, 0.83f));
-    float n = (6.0f + 34.0f * hard) * dt;
+    // Left behind along the slide as a trail that hangs, spreads and drifts (not carried along with
+    // the car: that piled it into one hard blob at the wheel). Each puff starts somewhere along the
+    // stretch of road the tyre covered this frame, so the trail has no gaps at speed.
+    float n = (14.0f + 50.0f * hard) * dt;
     while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
         if (n < 1.0f && random() > n)
             break;
         n -= 1.0f;
         Particle q;
         q.smoke = smoke;
-        q.opacity = 0.16f + 0.3f * hard;
-        q.position = contact + glm::vec3(0.0f, 0.1f, 0.0f) + randomDir() * 0.12f;
-        q.velocity = carVelocity * 0.25f + glm::vec3(0.0f, 0.35f + 0.5f * random(), 0.0f) + randomDir() * (0.5f + 0.6f * hard);
+        q.opacity = 0.07f + 0.15f * hard;
+        q.position = contact - carVelocity * (dt * random()) + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.18f;
+        q.velocity = carVelocity * 0.06f + glm::vec3(0.0f, 0.25f + 0.35f * random(), 0.0f) + randomDir() * (0.35f + 0.5f * hard);
         q.color = glm::vec3(0.80f, 0.81f, 0.83f);
-        q.size = 0.12f + 0.08f * random();
-        q.grow = 0.5f + 0.5f * hard;
-        q.maxLife = 1.6f + 1.8f * random() + 1.5f * hard;
-        q.gravity = -0.18f; // warm: it lifts a little as it spreads
-        q.drag = 1.8f;
+        q.size = 0.18f + 0.12f * random();
+        q.grow = 0.35f + 0.4f * hard; // (metres a second: a puff a metre or three across by the time it fades)
+        q.maxLife = 2.5f + 2.5f * random() + 2.5f * hard;
+        q.gravity = -0.12f; // warm: it lifts a little as it spreads
+        q.drag = 2.4f;
         m_particles.push_back(q);
     }
 }

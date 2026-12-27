@@ -23,6 +23,7 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform float uHaloReach; // lamp halos in the haze: how far round a lamp the glow reaches, as a share of its light's reach (resolve pass)
 uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
 
 // The cloud shadow map (clouds C2), shared by everything the sun lights: the
@@ -161,7 +162,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
     float d2 = dot(Lv, Lv);
-    float r2 = Pr.w * Pr.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = Pr.w * Pr.w * uHaloReach * uHaloReach; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return vec3(0.0);
     float fall = 1.0 - d2 / r2;
@@ -169,6 +170,8 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     if (C.w > -1.5) {
         vec4 D = gridRow(li * 3 + 2);
         k *= smoothstep(C.w, D.w, dot(-Lv * inversesqrt(max(d2, 1e-6)), D.xyz));
+    } else if (C.w > -2.5) {
+        k *= gridRow(li * 3 + 2).x; // a point light's own halo strength (LocalLight::halo)
     }
     return C.rgb * k;
 }
@@ -1158,6 +1161,8 @@ uniform float uShadowTexel;
 uniform sampler2DArray uAlbedoMaps;
 uniform sampler2DArray uNormalMaps;
 uniform sampler2DArray uArmMaps;
+uniform sampler2D uSoftDepth; // the solid scene's surface (w = distance), copied for the see-through pass
+uniform sampler2D uSoftColor; // ...and its colour (the heat shimmer over a fire bends it)
 uniform int uTexturesLoaded;
 uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
@@ -1507,10 +1512,8 @@ vec2 envBRDF(float NdotV, float roughness)
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+vec3 perturbNormalD(vec3 N, vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 tn)
 {
-    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
-    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
     vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
@@ -1518,6 +1521,10 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
     if (m < 1e-20) return N;
     float invmax = inversesqrt(m);
     return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+{
+    return perturbNormalD(N, dFdx(p), dFdy(p), dFdx(uv), dFdy(uv), tn);
 }
 
 // One window's light (look step 5): who is in, and what lamp they use.
@@ -1990,12 +1997,191 @@ void main()
     // (light through ears and nostrils) and its cavities (no shine in pores).
     bool skinDetail = textured && vMaterial == MAT_SKIN && vSkinDetail.x > -5.0 && vLayer + 1 < 256;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
+    // A car cabin's trim (one-off car packs: plain, uv.y -1 inside, uv.x the trim code 1-7; the game gives codes
+    // 1-6 a scan's layer, game/src/Surfaces.h CarTrim). Its uv carries codes, not coordinates: the scan is laid on
+    // in the car's own frame from the three sides, blended by which way the surface faces, so it stays put on the
+    // seat as the car drives. The colour stays the car's own (deep reds, stone greys): the scan gives only its
+    // light and dark (grain, creases, nap, pile) against its own average, its bumps and its uneven shine.
+    bool carTrim = vMaterial == MAT_PLAIN && abs(vUV.y + 1.0) < 2e-3 && vUV.x > 0.5 && vUV.x < 11.5 &&
+                   abs(vUV.x - floor(vUV.x + 0.5)) < 2e-3;
+    bool carpetPile = carTrim && abs(vUV.x - 4.0) < 2e-3;
+    if (textured && carTrim && !carpetPile) {
+        vec4 lp = uLayers[vLayer];
+        vec3 Lp = vLocalPos * lp.x;
+        vec3 dLx = dFdx(Lp), dLy = dFdy(Lp);
+        // which way the surface faces, from its smooth normal: the face normal from the derivatives is flat per triangle,
+        // so on a seat's long thin strips each strip blended the three planes its own way and the hide read as brushed
+        // streaks along them (round 10)
+        vec3 nl = vObjNormal;
+        vec3 w = pow(abs(nl) / max(length(nl), 1e-12), vec3(4.0));
+        w /= max(w.x + w.y + w.z, 1e-6);
+        float layerF = float(vLayer);
+        float meanL = max(dot(textureLod(uAlbedoMaps, vec3(0.5, 0.5, layerF), 14.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+        float detail = 0.0;
+        vec3 arm = vec3(0.0), Nt = vec3(0.0);
+        // within arm's reach the grain stands out more (round 9: at 50-80 cm the hide read smooth); its mips keep it
+        // from shimmering further off
+        float nearK = 1.0 - smoothstep(0.9, 2.5, length(uCameraPos - P));
+        for (int a = 0; a < 3; ++a) {
+            float wa = a == 0 ? w.x : a == 1 ? w.y : w.z;
+            vec2 tuv = a == 0 ? Lp.zy : a == 1 ? Lp.xz : Lp.xy;
+            vec2 gx = a == 0 ? dLx.zy : a == 1 ? dLx.xz : dLx.xy;
+            vec2 gy = a == 0 ? dLy.zy : a == 1 ? dLy.xz : dLy.xy;
+            vec3 tc = vec3(tuv, layerF);
+            detail += wa * dot(textureGrad(uAlbedoMaps, tc, gx, gy).rgb, vec3(0.2126, 0.7152, 0.0722));
+            vec2 nxy = (textureGrad(uNormalMaps, tc, gx, gy).xy * 2.0 - 1.0) * lp.y * (1.0 + 0.5 * nearK);
+            vec3 tn = normalize(vec3(nxy, 1.0)); // (scaled up, a unit z would clip: steep grain went flat and streaky)
+            Nt += wa * perturbNormal(N, P, tuv, tn);
+            arm += wa * textureGrad(uArmMaps, tc, gx, gy).rgb;
+        }
+        albedo *= clamp(1.0 + (1.6 + 0.8 * nearK) * (detail / meanL - 1.0), 0.35, 1.8); // the scans are evenly lit: their grain a little stronger
+        N = normalize(Nt);
+        if (abs(vUV.x - 3.0) > 0.5 && abs(vUV.x - 6.0) > 0.5) {
+            // Fine creases where the hide has been sat in and bent: thin ridged lines a few centimetres long running
+            // every which way, in the bump and a shade darker in their folds; gone past a couple of metres.
+            float cf = 1.0 - smoothstep(1.2, 2.8, length(uCameraPos - P));
+            // (no direction to them: stretched noise read as brushed streaks, round 10)
+            float r1_ = 1.0 - abs(2.0 * valueNoise3(vLocalPos * 70.0) - 1.0);
+            float r2_ = 1.0 - abs(2.0 * valueNoise3(vLocalPos * 125.0 + 7.3) - 1.0);
+            float cr = max(pow(r1_, 10.0), pow(r2_, 12.0)) * smoothstep(0.55, 0.85, valueNoise3(vLocalPos * 5.0));
+            // and the hide's own pebble, round and even, a millimetre across, within arm's reach
+            float pebL = 1.0 - abs(2.0 * valueNoise3(vLocalPos * 1100.0) - 1.0);
+            float hc = cr * 0.00022 * cf + pebL * 0.00005 * nearK;
+            vec3 cpx = dFdx(P), cpy = dFdy(P);
+            vec3 q1 = cross(cpy, N), q2 = cross(N, cpx);
+            float cdet = dot(cpx, q1);
+            if (abs(cdet) > 1e-14)
+                N = normalize(abs(cdet) * N - sign(cdet) * (dFdx(hc) * q1 + dFdy(hc) * q2));
+            albedo *= 1.0 - 0.08 * cr * cf;
+        }
+        texAO = mix(1.0, arm.r, 0.8);
+        roughness = clamp(arm.g * lp.z, 0.0, 1.0) * (0.80 + 0.32 * valueNoise3(vLocalPos * 4.0)); // rubbed a little shinier in patches
+        // hand polish: the code's fraction (0-0.0018) says how much hands have worn it there (a wheel's rim at ten to two):
+        // smoother, a touch darker, shinier
+        float handWear = clamp((vUV.x - floor(vUV.x + 0.5)) / 0.0018, 0.0, 1.0);
+        roughness *= 1.0 - 0.6 * handWear;
+        albedo *= 1.0 - 0.18 * handWear;
+        metal = 0.0;
+        textured = false; // done here
+    } else if (carpetPile) {
+        // Car carpet: a dense, even cut pile (not the scan's dirty floor rug, which read as asphalt from the door):
+        // tufts a millimetre or two across in a soft bump, a faint lighter and darker nap where it's been brushed
+        // different ways, fully matt, and the pile's tips catching the light at a grazing angle. The tufts fade out
+        // past a couple of metres, leaving the even nap. Same in Direct3D 12.
+        float dist = length(uCameraPos - P);
+        float fade = 1.0 - smoothstep(0.8, 2.5, dist);
+        float tuft = valueNoise3(vLocalPos * 650.0) * 0.6 + valueNoise3(vLocalPos * 1500.0) * 0.4;
+        float nap = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 37.0) * 0.4;
+        float h = tuft * 0.00025 * fade;
+        vec3 dpx = dFdx(P), dpy = dFdy(P);
+        vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        float graze = 1.0 - clamp(abs(dot(N, normalize(uCameraPos - P))), 0.0, 1.0);
+        albedo *= (0.95 + 0.10 * (nap - 0.5)) * (1.0 + 0.08 * (tuft - 0.5) * fade) * (1.0 + 0.30 * graze * graze);
+        roughness = 0.97;
+        metal = 0.0;
+        texAO = 0.92 + 0.08 * tuft;
+    } else if (carTrim && abs(vUV.x - 7.0) < 2e-3) {
+        // Hard moulded plastic (dash lowers, kick panels, console sides): a fine stipple a tenth of a millimetre
+        // deep (a bump on the true surface), matt with a faint uneven sheen; gone past a couple of metres.
+        float fade = 1.0 - smoothstep(1.2, 3.0, length(uCameraPos - P));
+        float h = (valueNoise3(vLocalPos * 900.0) * 0.7 + valueNoise3(vLocalPos * 260.0) * 0.3) * 0.00012 * fade;
+        vec3 dpx = dFdx(P), dpy = dFdy(P);
+        vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        roughness = 0.62 + 0.1 * valueNoise3(vLocalPos * 31.0);
+            // scuffed by shoes low down (kick panels, sills, seat bases): paler, smoother scrapes
+        float scuff = smoothstep(0.50, 0.30, vLocalPos.y) * smoothstep(0.55, 0.85, valueNoise3(vLocalPos * vec3(26.0, 7.0, 26.0)) * 0.7 + valueNoise3(vLocalPos * 140.0) * 0.3);
+        albedo *= 1.0 + 0.45 * scuff;
+        roughness -= 0.2 * scuff;
+        // a little dust settled on the ledges that face up (the console's flats, the dash's lower shelf), thicker in
+        // drifts, never on the panels that face the seats
+        float dustUp = smoothstep(0.55, 0.92, normalize(vObjNormal).y);
+        float dust = dustUp * (0.15 + 0.6 * smoothstep(0.45, 0.80, valueNoise3(vLocalPos * 9.0)));
+        albedo = mix(albedo, vec3(0.20, 0.19, 0.17), 0.35 * dust);
+        roughness = mix(roughness, 0.92, 0.5 * dust);
+    } else if (carTrim && abs(vUV.x - 8.0) < 2e-3) {
+        // Soft-touch (padded dash tops, knee pads, door tops): a pebbled grain half a millimetre across, like a
+        // moulded skin over foam, a softer sheen than hard plastic that varies a little across the panel; the grain
+        // fades out past a couple of metres (no shimmer at road distance).
+        float fade = 1.0 - smoothstep(1.0, 2.6, length(uCameraPos - P));
+        float pa = valueNoise3(vLocalPos * 1400.0), pb = valueNoise3(vLocalPos * 420.0);
+        float peb = 1.0 - abs(2.0 * pa - 1.0);
+        float h = (peb * 0.65 + pb * 0.35) * 0.00009 * fade;
+        vec3 dpx = dFdx(P), dpy = dFdy(P);
+        vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        albedo *= 1.0 + 0.05 * (pb - 0.5) * fade;
+        roughness = 0.74 + 0.08 * valueNoise3(vLocalPos * 23.0);
+        metal = 0.0;
+    } else if (carTrim && abs(vUV.x - 9.0) < 2e-3) {
+        // Brushed aluminium trim (dash and door strips, pedal faces, spokes): fine lines along the car's width,
+        // their light and dark streaks in the colour and the shine; the lines blend into an even satin once they
+        // get finer than a pixel.
+        float fine = 1.0 - smoothstep(0.25, 1.0, length(fwidth(vLocalPos)) * 1800.0);
+        float st = valueNoise3(vLocalPos * vec3(7.0, 1800.0, 1800.0)) * 0.6 + valueNoise3(vLocalPos * vec3(2.0, 520.0, 520.0)) * 0.4;
+        albedo *= 1.0 + 0.16 * (st - 0.5) * fine;
+        roughness = 0.30 + 0.10 * (st - 0.5) * fine;
+        metal = 1.0;
+    } else if (carTrim && abs(vUV.x - 10.0) < 2e-3) {
+        // Perforated speaker grille: round holes 1.2 mm across on a 2 mm grid, laid on the plane the grille faces,
+        // dark inside; they blend into an even grey once they get finer than a pixel.
+        vec3 an = abs(cross(dFdx(vLocalPos), dFdy(vLocalPos))); // which way it faces in the car's own frame
+        vec2 g2 = an.x > an.y && an.x > an.z ? vLocalPos.zy : an.y > an.z ? vLocalPos.xz : vLocalPos.xy;
+        vec2 cell = fract(g2 * 500.0) - 0.5;
+        float px = length(fwidth(g2)) * 500.0;
+        float hole = (1.0 - smoothstep(0.30 - px, 0.30 + px, length(cell))) * (1.0 - smoothstep(0.3, 0.9, px));
+        albedo *= mix(1.0 - 0.25 * smoothstep(0.3, 0.9, px), 0.15, hole);
+        roughness = 0.6;
+        metal = 0.0;
+    } else if (carTrim && abs(vUV.x - 11.0) < 2e-3) {
+        // Carbon fibre in its clear coat: a 2x2 twill of 3 mm tows laid on the plane the panel faces. Each tow is a
+        // rounded bundle (lighter along its crown), the warp and the weft catch the light differently, the steps of
+        // the twill run on the diagonal; it settles to an even dark grey once the tows are finer than a pixel.
+        vec3 an = abs(normalize(vObjNormal));
+        vec2 g2 = (an.x > an.y && an.x > an.z ? vLocalPos.zy : an.y > an.z ? vLocalPos.xz : vLocalPos.xy) / 0.003;
+        vec2 cell = floor(g2), f = fract(g2);
+        bool warp = mod(cell.x + cell.y, 4.0) < 2.0;
+        float crown = sin(3.14159 * (warp ? f.y : f.x));
+        float px = length(fwidth(g2));
+        // Which way the warp's fibres run on screen (the cotangent frame of the weave's plane): a tow lying along
+        // the view's line across the panel shines, one across it stays dark, and the checks swap as you move your
+        // head (the "flip" that tells carbon from a grey print).
+        vec3 cp1 = dFdx(P), cp2 = dFdy(P);
+        vec2 cg1 = dFdx(g2), cg2 = dFdy(g2);
+        vec3 Tw = cross(cp2, N) * cg1.x + cross(N, cp1) * cg2.x;
+        vec3 Vp = V - N * dot(V, N);
+        float along = dot(Tw, Tw) > 1e-20 && dot(Vp, Vp) > 1e-8 ? abs(dot(normalize(Tw), normalize(Vp))) : 0.5;
+        float lit = warp ? along : 1.0 - along;
+        float weave = mix(0.42, 1.0, lit) * (0.55 + 0.45 * crown);
+        weave = mix(weave, 0.62, smoothstep(0.6, 1.4, px)); // (round 2: it went flat grey at arm's length)
+        albedo *= 0.45 + 0.9 * weave;
+        roughness = mix(0.06, 0.14, 1.0 - crown);
+        metal = 0.0;
+    }
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
         vec3 tc = vec3(tuv, float(vLayer));
-        albedo *= texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
-        vec2 nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+        // Leaf, needle and grass cards: the cut-out is read first, and the gaps (about half of
+        // every card) are dropped before their colour and normal are read: the forest's
+        // costliest step. The slopes are taken before the cut, so the reads after it pick
+        // the same mip, and the normal the same tilt, as before (a quad may lose pixels there).
+        vec2 tdx = dFdx(tuv), tdy = dFdy(tuv);
+        vec3 pdx = dFdx(P), pdy = dFdy(P);
+        vec3 arm = texture(uArmMaps, tc).rgb;
+        if (leaves && arm.r < 0.5) discard;
+        albedo *= textureGrad(uAlbedoMaps, tc, tdx, tdy).rgb; // sRGB texture: already linear
+        vec2 nxy = (textureGrad(uNormalMaps, tc, tdx, tdy).xy * 2.0 - 1.0) * lp.y;
         if (skinDetail) {
             vec3 dc = vec3(tuv, float(vLayer + 1));
             vec3 dm = texture(uAlbedoMaps, dc).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
@@ -2015,8 +2201,7 @@ void main()
             skinCavity = mix(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
-        N = perturbNormal(N, P, tuv, tn);
-        vec3 arm = texture(uArmMaps, tc).rgb;
+        N = perturbNormalD(N, pdx, pdy, tdx, tdy, tn);
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
@@ -2038,8 +2223,6 @@ void main()
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
                 if (cov <= 0.02 + 0.96 * hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0)) discard;
-            } else if (arm.r < 0.5) {
-                discard;
             }
             texAO = 1.0;
         }
@@ -2767,7 +2950,7 @@ void main()
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
-        if (vUV.y < -0.5) {
+        if (vUV.y < -0.5 && vUV.y > -1.5) { // (uv.y -2: a cabin part in a full clear coat, e.g. carbon trim: gloss, never weathered)
             // uv.y -1: the inner face of a door or lid skin (its shut face and inner panel), painted body
             // colour in a thin satin coat with no flake: the full clear coat, facing the dark cabin and road,
             // mirrored them as patchy black.
@@ -2788,7 +2971,7 @@ void main()
         vec3 Lp = vLocalPos;
         float mask = clamp(vUV.y, 0.0, 1.0);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
-        if (wear > 0.0) {
+        if (wear > 0.0 && vUV.y > -0.5) { // not on the satin inner coat (uv.y -1): it never sees the sun or the road
             float up = smoothstep(0.35, 0.95, N.y);
             float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
             float sunFade = up * wear * (0.75 + 0.25 * n);
@@ -2854,11 +3037,12 @@ void main()
         roughness = vUV.x > 0.0 ? vUV.x : 0.25;
         textured = false;
         // A worn car's chrome and alloys (draw bits 22-23): pitted, hazed, spotted with rust; its
-        // wheels the brake dust and mud of the car (bits 13-15).
+        // wheels the brake dust and mud of the car (bits 13-15). uv.y -1: metal inside the cabin or a lid's
+        // bay (carbon trim, the engine's castings), which the road doesn't reach.
         int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
         float wear = float((carBits >> 22) & 3) / 3.0;
         float grime = float((carBits >> 13) & 7) / 7.0;
-        if (wear > 0.0 || grime > 0.0) {
+        if ((wear > 0.0 || grime > 0.0) && vUV.y > -0.5) {
             float n = valueNoise3(vLocalPos * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(vLocalPos * 420.0)));
             roughness = mix(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -3039,7 +3223,8 @@ void main()
     }
     bool snowable = vNoSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (vMaterial == MAT_PLAIN || vMaterial == MAT_FACADE || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE ||
-         vMaterial == MAT_FOLIAGE || vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_TERRAIN || leaves);
+         vMaterial == MAT_FOLIAGE || vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_TERRAIN || leaves) &&
+        !(abs(vUV.y + 1.0) < 2e-3 && (vMaterial == MAT_PLAIN || vMaterial == MAT_PAINT || vMaterial == MAT_METAL)) /* a car's cabin (uv.y -1): no snow or hoar frost inside it (round 8 found rime on the wheel and console) */;
     // An aircraft carries its own snow (params.z = -2 - load, none of the flags that use z; x and y 0, so its
     // paint takes no tint): the ground's cover is laid in the world and would slide over it as it moves, so on
     // it the cover is laid in the mesh's own frame, `load` (0..1) of the ground's depth (snowed on parked,
@@ -3446,6 +3631,22 @@ void main()
                       smoothstep(0.24, 0.5, texAO); // (never on the inner side of a lip)
         }
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
+        // The inside of a car (uv.y -1: the cabin's trim and the parts in the engine bay; -2: cabin
+        // parts in a full clear coat; untextured plain or painted parts, and the trim scans). Daylight reaches them
+        // from every side, through the glass and the open doors and lids, and the sunlit street and
+        // body throw more in, which one sky hemisphere over the surface misses: in full sun the black
+        // trim, the footwells and the bay's near side went to flat black. Their sky and bounce light
+        // is lifted up to 3x (a black footwell in full sun then reads like the street in shade), in
+        // daylight only: the lift fades out with the sun (the moon is ~0.1), so a cabin at night
+        // stays dark. Same in Direct3D 12.
+        if ((vLayer < 0 || carTrim) && (vMaterial == MAT_PLAIN || vMaterial == MAT_PAINT) &&
+            (abs(vUV.y + 1.0) < 2e-3 || abs(vUV.y + 2.0) < 2e-3))
+        {
+            // The extra light is mostly the sunlit street, the body and the cabin itself bouncing in: near neutral,
+            // a touch warm, not the sky's blue (a lift of the sky colour alone turned black leather navy).
+            vec3 bounce = dot(hemi, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.04, 1.0, 0.93);
+            hemi += 2.0 * smoothstep(0.3, 1.5, uSunIntensity) * mix(hemi, bounce, 0.75);
+        }
         // Skin's creases stay a little warm (light bounces around inside them: red survives; stronger went orange under a jaw).
         vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.75, 0.92, 1.0)) : vec3(ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
@@ -3481,9 +3682,16 @@ void main()
         if (strandRibbon) envSpec = vec3(0.03) * strandShade; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
         vec3 R = reflect(-V, N);
         vec3 refl;
+        // Inside a car the street probe is mostly hidden (the cabin round the surface sees itself, dark): its blocky,
+        // low-detail street came out in camouflage patches on glossy carbon and leather. Blurrier and weaker there.
+        // (Clear-coated cabin parts, carbon and the -2 gloss parts, keep a sharp reflection: their highlight is the look.)
+        bool cabinGloss = abs(vUV.y + 2.0) < 2e-3 || (carTrim && abs(vUV.x - 11.0) < 2e-3);
+        bool cabinSurf = (vLayer < 0 || carTrim) && (vMaterial == MAT_PLAIN || vMaterial == MAT_PAINT) &&
+                         abs(vUV.y + 1.0) < 2e-3 && !cabinGloss;
+        if (cabinSurf) envSpec *= 0.45;
 #ifndef PROBE
         if (uProbeOn != 0) {
-            refl = probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0));
+            refl = probeLookup(R, cabinSurf ? 4.5 : clamp(roughness * 5.0, 2.0, 4.0));
         } else
 #endif
         {
@@ -3516,7 +3724,146 @@ void main()
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
-    if (pane && flame) {
+    bool flipbook = (int(max(vDrawParams.w, 0.0) + 0.5) & 32768) != 0;
+    if (pane && flame && flipbook && vDrawParams.y < 0.0) {
+        // Heat shimmer over a fire (flags 32 + 512 + 32768, params.y < 0): the scene
+        // behind seen through rising, wobbling hot air. -y = strength. A card like the
+        // flames' (uv 0..1, v down): strongest low in the middle, fading out at its edges.
+        float here = length(uCameraPos - P);
+        vec2 q = vec2(vUV.x * 5.0, vUV.y * 3.0 + uTime * 2.3);
+        vec2 wob = vec2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + vec2(4.1, uTime * 1.1)) - 0.5)
+                 + 0.5 * vec2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * clamp(vUV.x, 0.0, 1.0)) * smoothstep(0.0, 0.35, vUV.y) * smoothstep(1.0, 0.55, vUV.y);
+        vec2 ssz = vec2(textureSize(uSoftColor, 0));
+        vec2 suv = gl_FragCoord.xy / ssz + wob * (-vDrawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w;
+        mask *= behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0; // not over what stands in front of it
+        color = texture(uSoftColor, suv).rgb;
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(mask * 1.5, 0.0, 1.0);
+    } else if (pane && (flame || haze) && flipbook) {
+        // (or, flags 32 + 256 + 32768, the smoke column baked the same way: see below)
+        // Fire from a baked simulation (flags 32 + 512 + 32768; tools/fire: Blender
+        // Mantaflow, rendered from the side): a looping flipbook of 32 frames, 8 x 4
+        // in one texture layer. Colour = the flame's own light; ARM = r how much it
+        // covers, g how much of that is flame, b soot; normal map xy = where each pixel
+        // has moved by the next frame. params.y = the clock in frames: two frames are
+        // blended along that motion, so the fire flows instead of stepping.
+        // x = opacity, z = brightness. Soft where it meets the car or the road.
+        float opacity = clamp(vDrawParams.x, 0.0, 1.0);
+        float clock = max(vDrawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        int i0 = int(mod(f0, 32.0)), i1 = int(mod(f0 + 1.0, 32.0));
+        const vec2 cell = vec2(0.125, 0.25);
+        float L = float(max(vLayer, 0));
+        vec2 fuv = clamp(vUV, vec2(0.0), vec2(1.0));
+        vec2 c0 = vec2(float(i0 % 8), float(i0 / 8)) * cell, c1 = vec2(float(i1 % 8), float(i1 / 8)) * cell;
+        // A mip no coarser than 1/8 of a frame, or the frames bleed into each other.
+        vec2 tsz = vec2(textureSize(uAlbedoMaps, 0).xy) * cell;
+        vec2 dx = dFdx(fuv) * tsz, dy = dFdy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0, 3.0);
+        vec2 mv = (textureLod(uNormalMaps, vec3(c0 + fuv * cell, L), lod).xy * 2.0 - 1.0) * 0.08;
+        vec2 ua = clamp(fuv - mv * fa, vec2(0.0), vec2(1.0)), ub = clamp(fuv + mv * (1.0 - fa), vec2(0.0), vec2(1.0));
+        vec3 glow = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        vec3 fm = mix(textureLod(uArmMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uArmMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        float here = length(uCameraPos - P);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w; // 0 = sky
+        float soft = (behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+        // The frame's own edges (the smoke runs off its top): faded, not cut off in a line.
+        soft *= smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x);
+        float cover = clamp(fm.r * opacity * soft, 0.0, 1.0);
+        // Soot: lit like the smoke column (no sheen), black where thick.
+        vec3 sootLit = indoors ? roomLight * 1.4
+                               : uSunColor * uSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(normalize(uSunDir).y, 0.0)) + uSkyZenith * uAmbientIntensity * 0.6;
+        // Deeper towards orange the cooler it is: green and blue fall away faster, so only
+        // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
+        glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
+        if (haze && vDrawParams.y < 0.0) {
+            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
+            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
+            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float turn = -vDrawParams.y - 1.0;
+            vec2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
+            vec2 q = vec2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
+            float so = turn * 3.7;
+            float rr = length(cq);
+            vec2 rim = q / max(length(q), 1e-3);
+            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
+            float edge = 0.5 + 0.46 * bump;
+            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
+            vec2 lq = q * 2.6 + so;
+            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
+            float lump = valueNoise(lq) * 0.6 + mix(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
+            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
+            vec3 Vh = vec3(uCameraPos.x - P.x, 0.0, uCameraPos.z - P.z);
+            Vh = length(Vh) > 1e-4 ? normalize(Vh) : vec3(0.0, 0.0, 1.0);
+            vec3 Rh = vec3(Vh.z, 0.0, -Vh.x);
+            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
+            vec3 Nw = normalize(Rh * nx + vec3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            vec3 Ls = normalize(uSunDir);
+            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
+            vec3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
+            vec3 skyPart = indoors ? roomLight * 0.08 : uSkyZenith * uAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float flameGlow = 0.35 * max(vDrawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = vAlbedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + vec3(1.0, 0.36, 0.08) * flameGlow;
+        } else if (haze) {
+            // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
+            // and the fire below (b) reaches the smoke seen there, worked out through the
+            // simulation's own soot (black where it is thick and in its own shadow, lit at its
+            // rim and on top, orange low down over the flames). The vertex colour is the soot's
+            // (near black from a fire, grey from a smoulder); z = how strongly the fire lights it.
+            // Faded at its top and foot as well: the column is a stack of these.
+            // The card's own fades go on after the soot has been made opaque (applied before, the
+            // clamp below cut them to a hard edge: steps where one card met the next at noon).
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float fadeY = smoothstep(1.0, 0.88, fuv.y) * smoothstep(0.0, 0.3, fuv.y), fade = smoothstep(0.0, 0.12, fuv.x) * smoothstep(1.0, 0.88, fuv.x);
+            // The column's outline: narrow at its foot, spreading as it climbs (the simulation's soot
+            // fills its frame from side to side), its edges torn by rising turbulence.
+            // Billows: the width swells and pinches up the column, on world height so the cards
+            // stacked up it agree (on the card's own coordinates each card had its own: bands).
+            float billow = valueNoise(vec2(P.y * 0.23 - clock * 0.012, P.x * 0.04 + P.z * 0.04)) * 0.65
+                         + valueNoise(vec2(P.y * 0.61 + 3.3 - clock * 0.02, P.z * 0.07)) * 0.35;
+            float halfW = mix(0.5, 0.36, fuv.y) * (0.72 + 0.5 * billow);
+            vec2 tq = vec2(fuv.x * 4.0, P.y * 0.42 + clock * 0.045);
+            tq = vec2(tq.x * 0.866 + tq.y * 0.5, tq.y * 0.866 - tq.x * 0.5);
+            float tornAA = clamp(1.6 - fwidth(tq.x) * 5.1 * 2.0, 0.0, 1.0);
+            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + mix(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
+            soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
+            cover = clamp(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y), 0.0, 1.0) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
+            vec3 shares = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+            vec3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(normalize(uSunDir).y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
+            vec3 skyPart = indoors ? roomLight * 0.5 * shares.g : uSkyZenith * uAmbientIntensity * 0.6 * shares.g;
+            // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
+            // light and its underside goes darker (the reference car fires: black smoke reads as
+            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
+            vec2 bq = vec2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
+            bq = vec2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
+            // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
+            // a blocky camouflage pattern.)
+            float aa1 = clamp(1.6 - fwidth(bq.x) * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fwidth(bq.x) * 8.6, 0.0, 1.0);
+            float lump = valueNoise(bq) * 0.55 + mix(0.5, valueNoise(bq * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bq * 4.3 - 1.9), aa2) * 0.15;
+            vec2 bu = bq - vec2(-0.125, 0.217); // (a quarter of a cell down the column, in the turned coordinates)
+            float lumpUp = valueNoise(bu) * 0.55 + mix(0.5, valueNoise(bu * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bu * 4.3 - 1.9), aa2) * 0.15;
+            float topLit = clamp(0.5 + (lump - lumpUp) * 5.0, 0.0, 1.0); // brighter where the lump rises toward its top
+            cover *= smoothstep(0.0, 0.3, lump + cover * 0.5);
+            vec3 soot = vAlbedo;
+            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.3 * smoothstep(0.6, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            color = soot * (sunPart * (0.08 + 1.6 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + vec3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
+        } else {
+            vec3 light = glow * max(vDrawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
+            color = vec3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        }
+        ambientPart = vec3(0.0);
+        paneAlpha = cover;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3525,13 +3872,17 @@ void main()
         // the camera moves), rising faster than it spreads, in three octaves so a
         // tongue breaks into curling fingers and torn-off wisps at its edges.
         vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames say in their vertex colour how far up each point is (blue 1
+        // marks them, green = 0 foot .. 1 tip): bright at the foot, cooling to deep orange
+        // and dull red up the tongue, dimmer and torn to rags at the tip.
+        float tipH = vAlbedo.b > 0.5 ? vAlbedo.g : 0.3;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3561,9 +3912,11 @@ void main()
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.
-            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + vec2(uTime * 0.7, -uTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
+            // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
+            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
@@ -3613,6 +3966,17 @@ void main()
     // paint (a clear coat over coloured paint) is checked as paint.
     if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
+    if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
+        color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
+    // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
+    // pixel into a box.
+    if (any(isnan(color)) || any(isinf(color)))
+        color = vec3(0.0);
+    color = min(color, vec3(30000.0));
+    if (pane) {
+        color = max(color, vec3(0.0));
+        paneAlpha = isnan(paneAlpha) ? 0.0 : clamp(paneAlpha, 0.0, 1.0);
+    }
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
@@ -3874,6 +4238,9 @@ uniform int uAoEnabled;
 // Volumetric light (look step 6): sun shafts through the haze and halos
 // round lamps, marched along each pixel's ray through the height fog.
 uniform sampler2D uSurface;       // w: distance to the surface (0 = sky)
+uniform int uResolveIndoorCount;  // the rooms with their own light (world boxes): no sun contact shadows in them
+uniform vec4 uResolveIndoorMin[16];
+uniform vec4 uResolveIndoorMax[16];
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uLightViewProj;
 uniform int uShadowsEnabled;
@@ -3949,6 +4316,9 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
         return color;
+    for (int k = 0; k < uResolveIndoorCount; ++k) // no sun indoors (see D3D12Shaders.inl)
+        if (all(greaterThanEqual(P, uResolveIndoorMin[k].xyz)) && all(lessThanEqual(P, uResolveIndoorMax[k].xyz)))
+            return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
