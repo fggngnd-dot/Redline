@@ -73,6 +73,11 @@ struct Environment {
     float fogDensity = 0.0011f;      // haze at ground level
     float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
     float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
+    // Lamp halos in the haze (Renderer::volumetricLamps): how bright, and how far
+    // round each lamp the glow reaches as a share of the light's reach. Clear,
+    // dry nights keep them small and faint; rain and fog let them spread.
+    float lampHaloStrength = 1.0f;
+    float lampHaloReach = 0.5f;
     float exposure = 1.0f;
     // Auto exposure (Renderer::autoExposure): how bright a typical scene at
     // this time of day looks with `exposure` (average after exposure, before
@@ -188,6 +193,9 @@ struct MeshInstance {
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
     // 512 with 32: fire, glowing and see-through, licking upward: x = opacity,
     // y = heat (1 white-yellow .. 0 dull red), z = brightness.
+    // 32768 with 32 + 512: fire from a baked flipbook (texture layer and uv 0..1 of a frame
+    // in the vertices): y = its clock in frames, soft against the scene behind it;
+    // y < 0: heat shimmer instead, -y = strength (the scene behind it wobbles).
     // 512 without 32, on water: the moving wave patch round the camera.
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
@@ -197,6 +205,11 @@ struct MeshInstance {
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
+    // 32768: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
+    // soft, person-biased sun shadow (without it their clothes took the world's hard lookup: shadow acne).
+    // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
+    // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
+    // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
@@ -264,6 +277,9 @@ struct LocalLight {
     // (highlights from the point nearest the reflection: streaks on wet
     // ground). No cone. radius counts from the line.
     glm::vec3 lineHalf{0.0f};
+    // Point lights (no cone, not a line): how much it glows in the haze (the volumetric
+    // halo), 0..1. A fire's light is under its own smoke: a full halo painted over it.
+    float halo = 1.0f;
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how
@@ -295,7 +311,7 @@ struct RenderStats {
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
-    size_t cascadeTriangles[4] = {}; // Direct3D 12: per cascade, nearest first
+    size_t cascadeTriangles[5] = {}; // per cascade, nearest first (OpenGL: only the close one, [0])
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
@@ -421,8 +437,9 @@ public:
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
     // Contrast-adaptive sharpening on DLSS's finished picture (Direct3D 12): 0 off .. 1 crisp.
     // DLSS has none of its own any more, and far detail looks soft without it.
-    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare).
-    float dlssSharpness = 0.5f;
+    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare). 0.7: picked from the
+    // 12-25 PC stills (0.5 still read soft, 0.8 began to grain the glass towers).
+    float dlssSharpness = 0.7f;
     // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
     // NVIDIA Streamline downloaded at configure time). While on it replaces
     // temporal AA, the resolution scale above and the sharpening upscaler: the
@@ -823,6 +840,14 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // The heat shimmer over a fire (flags 32 + 512 + 32768 with params.y < 0): it shows a copy of
+    // the scene taken before the see-through pass, bent. Drawn first of the see-through things,
+    // or it would show the scene without the smoke and flames behind it, wiping them out.
+    static bool isShimmerDraw(const glm::vec4& params)
+    {
+        const int f = int(params.w + 0.5f);
+        return (f & 32) != 0 && (f & 512) != 0 && (f & 32768) != 0 && params.y < 0.0f;
+    }
     // Smoke, steam, flames, rain and snow (see-through, plus flag 256 haze or 512 fire).
     static bool isParticleDraw(const glm::vec4& params)
     {
@@ -833,9 +858,12 @@ protected:
     static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
-    // The sun's shadow cascades (Direct3D 12): four slices of the view, each
-    // with an orthographic map fitted around a sphere enclosing it.
-    static constexpr uint32_t kShadowCascades = 4;
+    // The sun's shadow cascades: a close one round the camera (both renderers: OpenGL keeps it beside its one
+    // big map) and four slices of the view to the shadow distance (Direct3D 12), each with an orthographic map
+    // fitted around a sphere enclosing it. Each blends into the next over the last kCascadeBlend of its slice.
+    static constexpr uint32_t kShadowCascades = 5;
+    static constexpr float kCloseShadowReach = 8.0f;  // m along the view: the close cascade's far end
+    static constexpr float kCascadeBlend = 0.2f;      // share of a slice where it fades into the next
     struct CascadeFit {
         glm::mat4 lightViewProj[kShadowCascades]; // world space
         float splits[kShadowCascades] = {};       // far end of each slice (metres from the camera)

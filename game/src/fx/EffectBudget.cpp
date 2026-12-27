@@ -63,7 +63,13 @@ EffectBudgetStats budgetEffects(std::vector<redline::MeshInstance>& instances, c
             continue;
         const redline::Bounds& b = in.mesh->bounds();
         const float scale = std::max({glm::length(in.rotation[0]), glm::length(in.rotation[1]), glm::length(in.rotation[2])});
-        const float radius = 0.5f * glm::length(b.max - b.min) * scale;
+        float radius = 0.5f * glm::length(b.max - b.min) * scale;
+        if (int(in.params.w + 0.5f) & 32768) {
+            // A baked flipbook card is flat: it covers its own area (as a disc of the same area),
+            // not the whole sphere round it (a tall smoke card counted three times what it draws).
+            const float w = glm::length(in.rotation[0]) * (b.max.x - b.min.x), h = glm::length(in.rotation[1]) * (b.max.y - b.min.y);
+            radius = std::sqrt(std::max(w * h, 0.0f) / 3.14159265f);
+        }
         const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
         where.push_back(i);
         costs.push_back({screenCoverage(radius, glm::length(centre - viewPos), tanHalfFovY, aspect), in.params.x});

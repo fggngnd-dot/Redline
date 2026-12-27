@@ -253,6 +253,8 @@ def prism(part, poly, o, u, v, depth, lk, bevel=0.0, crease=30, col=None, back=T
     if area2(p) < 0:
         p = p[::-1]
     u, v = unit(u), unit(v); w = np.cross(u, v); o = np.asarray(o, float)
+    if depth < 0:   # pushed the other way: start from the far face instead, so the skin still faces out
+        o, depth = o + w * depth, -depth
     n = len(p)
     lay = []
     if bevel > 0:
@@ -377,11 +379,11 @@ def bolt(part, c, axis, r, lk, h=None, socket=True):
 _font = {}
 
 
-def text(part, s, size, o, right, up, lk, depth=0.0006, align="CENTER"):
+def text(part, s, size, o, right, up, lk, depth=0.0006, align="CENTER", bold=0.0):
     """Raised lettering, from Blender's own font."""
     import bpy
     cu = bpy.data.curves.new("t", "FONT"); cu.body = s; cu.size = size; cu.align_x = align; cu.align_y = "CENTER"
-    cu.resolution_u = 2; cu.extrude = 0
+    cu.resolution_u = 2; cu.extrude = 0; cu.offset = bold * size   # bold: every stroke thickened by this share of the letter size
     ob = bpy.data.objects.new("t", cu); bpy.context.scene.collection.objects.link(ob)
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     me.calc_loop_triangles()

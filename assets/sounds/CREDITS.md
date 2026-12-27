@@ -557,3 +557,6 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | aircraft/cabin_taxi, aircraft/cabin_thrust, aircraft/cabin_climb | [Boeing 767 take-off from Heathrow Airport (internal - business class)](https://freesound.org/people/icmusic/sounds/268933/) | icmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | aircraft/cabin_cruise | [Aircraft (747-400), Interior, Midflight](https://freesound.org/people/anscenic/sounds/188810/) | anscenic | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | aircraft/touchdown | [Landing - Cabin Ambience](https://freesound.org/people/ElevatorFan2020/sounds/845955/) | ElevatorFan2020 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/prop_idle | [G03-09-Light Plane Cessna Idles.wav](https://freesound.org/people/craigsmith/sounds/437757/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/prop_power | [G03-08-Light Plane Cessna Lands.wav](https://freesound.org/people/craigsmith/sounds/437756/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| aircraft/gondola_cruise, aircraft/gondola_low | [PLANE_CESSNA152_FLIGHT.wav](https://freesound.org/people/keng-wai-chane-chick-te/sounds/444940/) | keng-wai-chane-chick-te | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

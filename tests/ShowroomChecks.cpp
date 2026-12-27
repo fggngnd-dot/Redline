@@ -8,6 +8,7 @@
 #include "bikes/Bikes.h"
 #include "showroom/VehicleShowroom.h"
 #include "water/Boats.h"
+#include "weather/WeatherSystem.h"
 #include "vehicles/CarFences.h"
 
 #include <algorithm>
@@ -115,6 +116,37 @@ int main()
             ++lost;
     }
     check(lost == 0, "after 4 s every car stands in its place on the floor", worst);
+    // Indoors whatever the weather (vvslov 12-26: snow tracks and puffs on the hall's floor, a semi held to 36 km/h
+    // by snow drag). A deep, frozen snowfall outside; the hall's floor stays dry, at full grip. (main.cpp counts the
+    // open hall as indoors, as here.)
+    {
+        weather::WeatherSystem& wx = sim.weather();
+        wx.setDayOfYear(20.0f);
+        wx.frozen = true;
+        wx.settleSnow(0.3f);
+        wx.setRoadSnow(6.0f);
+        sim.indoorsAt = [&room](const glm::vec3& p) { return room.isOpen() && room.contains(p); };
+        for (int i = 0; i < 60; ++i)
+            sim.update(idle, Simulation::kStep);
+        int snowy = 0, wheels = 0;
+        float least = 9.0f;
+        for (const auto& c : sim.cars().cars()) {
+            if (!room.contains(c->current.position))
+                continue;
+            for (const WheelRoad& r : c->road) {
+                ++wheels;
+                snowy += r.snow > 0.0f || r.depth > 0.0f || r.slush > 0.0f || r.ice || r.wet > 0.0f ? 1 : 0;
+                least = std::min(least, r.grip);
+            }
+        }
+        std::printf("indoors in a snowstorm: %d of %d wheels on snow, least grip %.2f\n", snowy, wheels, double(least));
+        check(wheels > 0 && snowy == 0, "in a snowstorm outside, no wheel in the hall stands on snow, slush, ice or wet", snowy);
+        check(least > 0.95f, "and every one has a dry floor's grip", least);
+        sim.indoorsAt = nullptr;
+        wx.settleSnow(0.0f);
+        wx.setRoadSnow(0.0f);
+        wx.frozen = false;
+    }
     // What the cars really take up once standing (their drawn bodies, not their catalogue numbers): no car into
     // its neighbour, into a plaque, into the row in front or behind, or into a wall.
     {

@@ -930,7 +930,8 @@ def handoff_picture(out, info):
             im = Image.open(io.BytesIO(data)).convert('RGB')
             im.thumbnail((480, 480))
             im.save(dst, 'JPEG', quality=82)  # a fresh file: no metadata carried over
-        except Exception:
+        except Exception as e:
+            print(f"warning: {info['name']}'s picture goes up full size (no thumbnail: {e})")
             with open(dst, 'wb') as fh:
                 fh.write(data)
     return WIKI_RAW + rel

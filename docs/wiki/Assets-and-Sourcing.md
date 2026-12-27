@@ -11,6 +11,7 @@ engine work may use AI as normal.
 | Kind | Source | How it gets into the game |
 | --- | --- | --- |
 | Surface textures | Photo-scanned CC0 sets (Poly Haven, ambientCG) | Listed with URLs and hashes in `assets/assets.txt`, downloaded at configure time by `cmake/Assets.cmake`; `tools/make_asset_list.py` regenerates the list and `assets/CREDITS.md` |
+| Fire and smoke effects | Real fire simulations (Blender's Mantaflow gas + fire solver) baked into flipbooks, and noise in the shaders | `tools/fire/` → `assets/textures/fire/` |
 | Furniture and props | CC0 models (Poly Haven) and our own Blender kits | glTF via `Model.h`; Blender scripts in `tools/blender/` |
 | Hand-built furniture | Our own Blender Python work, no outside models | Private: listed in `assets/furniture.txt`, fetched by `cmake/FurniturePacks.cmake` with your own GitHub sign-in, loaded when you come near (`game/src/furniture/`); rules in `docs/FURNITURE.md` |
 | Buildings, cars, weapons, boats, animals | Built in code at true size, or in Blender (headless `bpy`) | Code in `game/src/`; Blender outputs committed under `assets/` so a fresh clone builds without Blender |
@@ -44,3 +45,5 @@ engine work may use AI as normal.
 
 Blender is used freely, always headless (`pip install bpy`, scripts in `tools/`), and its outputs are
 committed so nobody needs Blender to build the game. Each script says at the top how to rerun it.
+The one exception to `pip install bpy`: its Mantaflow (fluid, smoke and fire) doesn't bake, so the
+fire flipbooks use a full Blender install (`tools/fire/README.md`).

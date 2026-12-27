@@ -17,6 +17,13 @@ glm::vec3 ThirdPersonCamera::forward() const
 
 float ThirdPersonCamera::yawRadians() const { return glm::radians(yaw); }
 
+void ThirdPersonCamera::carry(const glm::mat4& move, float turn)
+{
+    m_target = glm::vec3(move * glm::vec4(m_target, 1.0f));
+    m_position = glm::vec3(move * glm::vec4(m_position, 1.0f));
+    yaw -= glm::degrees(turn); // (yaw 0 looks toward -Z: its heading is pi - yaw)
+}
+
 void ThirdPersonCamera::update(const redline::Window& window, float dt, const glm::vec3& focus,
                                const redline::physics::PhysicsWorld& physics)
 {
@@ -47,7 +54,8 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const float shoulderNow = shoulder + (0.62f - shoulder) * zoom;
     const glm::vec3 pivot = m_target + right * shoulderNow;
     // Pull in if a wall is in the way; ease back out when it's clear.
-    const float wanted = distance + (std::min(distance, 1.55f) - distance) * zoom;
+    const float back = closeIn > 0.0f ? std::min(distance, closeIn) : distance;
+    const float wanted = back + (std::min(back, 1.55f) - back) * zoom;
     float fraction = physics.sphereCast(m_target, pivot - f * wanted, 0.22f);
     // Cars and wrecks too (a heap of crashed cars is not static), unless the
     // sweep starts inside one (Teo leaning on a car): then it would pin the
@@ -55,6 +63,18 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const float solid = physics.sphereCast(m_target, pivot - f * wanted, 0.22f, false);
     if (solid > 0.02f)
         fraction = std::min(fraction, solid);
+    if (walls) {
+        // A bundle of rays (a ray alone slips past a seat back the camera's sphere wouldn't), the sphere's
+        // radius kept off what they meet.
+        const glm::vec3 end = pivot - f * wanted;
+        const glm::vec3 upV = glm::normalize(glm::cross(right, f));
+        const float span = glm::length(end - m_target);
+        float w = walls(m_target, end);
+        for (const glm::vec3& o : {right, -right, upV, -upV})
+            w = std::min(w, walls(m_target, end + o * 0.22f));
+        if (span > 0.01f)
+            fraction = std::min(fraction, std::max(w - 0.25f / span, 0.0f));
+    }
     const float allowed = std::max(fraction * (wanted + shoulderNow) - 0.05f, 0.3f);
     const float target = std::min(wanted, allowed);
     if (target < m_currentDistance)
