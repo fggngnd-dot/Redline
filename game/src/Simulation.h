@@ -691,6 +691,7 @@ public:
     // lying in (null: none), what F would do there, and how far a camera ray gets before that vehicle's walls.
     const WalkIn& walkIn() const { return *m_walkIn; }
     const Car* walkInCar() const;
+    bool walkInDriverHas(const Car& car) const; // a driver has its wheel while Teo walks about (Y, TrafficSystem::adopt)
     const std::string& walkInPrompt() const { return m_walkPrompt; }
     float walkInCameraRay(const glm::vec3& from, const glm::vec3& to) const;
     // Sitting or lying in one of its places (its plan's spot index; -1: not).
@@ -959,6 +960,7 @@ private:
     void stepWalkInBefore(const SimInput& input);
     void stepWalkInAfter();
     bool walkInGetInOrOut(); // true: F was for walking about inside a vehicle (vehicles/WalkInSim.cpp)
+    void walkInDriver();     // Y: a driver takes the wheel (Teo gets up into the back), or pulls over / drives on
     bool walkInStand(const Car& car, const glm::vec3& local, float faceYaw, const glm::vec3* from = nullptr);
     void standUpInAircraft();
     std::unique_ptr<bikes::BikeSystem> m_bikes;

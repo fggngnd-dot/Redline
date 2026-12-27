@@ -29,6 +29,8 @@ matches the game.
 | **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
 | **W/S, A/D, Q/E, Shift/Ctrl, G, X/Z, P, B, R, Space** | At an aircraft's controls | Pitch, roll, rudder, thrust, gear, flaps, parking brake, speed brake, reverse, brakes. See [[Vehicles]] |
 | **Y** | Aboard an aircraft | At the controls: hand them to the crew's pilot. In the cabin, in the air: ask the pilot to fly you round Kaskaw. See [[Vehicles]] |
+| **Y** | In an RV or coach you can walk about in | At the wheel: a driver takes over and drives on round town while you get up into the back. Inside while they drive: stop, or drive on. **F** at the wheel takes it back. See [[Vehicles]] |
+| **F**, **Left / Right** | Inside an RV, a coach or the Duchess | F at the door, a seat, a bed, a locker or the wheel: open, sit, lie down, open it, drive (F again gets up). Sitting on a bench or a row of seats, Left / Right shifts you over. See [[Vehicles]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)

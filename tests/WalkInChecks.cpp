@@ -9,6 +9,8 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "Simulation.h"
+#include "Streets.h"
+#include "Traffic.h"
 #include "World.h"
 #include "showroom/VehicleShowroom.h"
 #include "vehicles/WalkIn.h"
@@ -292,6 +294,78 @@ int main()
         check(strayed < 1.5f, name + ": ... and barely slides about while it brakes and turns", strayed);
     }
     check(tested > 0, "vehicles with a walk-in plan tested", tested);
+
+    // Y at the wheel on a city street: a driver takes over and drives on round town like traffic while he stands
+    // in the back; Y again, the driver pulls over; F at the wheel, it's his again.
+    for (size_t m = 0; m < cat.size(); ++m) {
+        if (cat[m].slug != "ostrander-meridienne-45" || (only && (cat[m].make + " " + cat[m].model).find(only) == std::string::npos))
+            continue;
+        const WalkInPlan& plan = *sim.carModels()[m].walk;
+        const std::string name = cat[m].make + " " + cat[m].model + " on the street";
+        std::printf("%s\n", name.c_str());
+        sim.cars().clear();
+        room.close(sim);
+        // A long straight street near the middle of town, in its lane.
+        glm::vec3 at(0.0f);
+        float yaw = 0.0f;
+        bool found = false;
+        // (Round the street the car shows stand on, downtown.)
+        const glm::vec2 rel = glm::vec2(964.0f, -538.0f) - world->origin() - glm::vec2(world->roadWidth() * 0.5f);
+        const int gx = int(std::round(rel.x / world->pitch())), gz = int(std::round(rel.y / world->pitch()));
+        for (int r = 0; r < 6 && !found; ++r)
+            for (int lz = gz - r; lz <= gz + r && !found; ++lz)
+                for (int lx = gx - r; lx <= gx + r && !found; ++lx)
+                    for (const Heading h : {Heading::PosZ, Heading::PosX, Heading::NegZ, Heading::NegX}) {
+                        int nx = lx, nz = lz;
+                        step(nx, nz, h);
+                        if (streets::roadFrom(*world, lx, lz, h) != RoadKind::Street || streets::roadFrom(*world, nx, nz, h) != RoadKind::Street)
+                            continue;
+                        const glm::vec2 d = headingDir(h), c = streets::junctionCentre(*world, lx, lz) + d * 22.0f + rightOf(d) * streets::laneOffset(*world);
+                        at = {c.x, streets::roadHeight(*world, c) + 0.3f, c.y};
+                        yaw = std::atan2(d.x, d.y);
+                        found = true;
+                        break;
+                    }
+        check(found, name + ": a street to try it on", 0);
+        if (!found)
+            break;
+        sim.spawnPlayerInCar(int(m), at, yaw);
+        run(sim, SimInput{}, 120);
+        Car* carp = const_cast<Car*>(sim.playerCar());
+        check(carp != nullptr, name + ": at its wheel", 0);
+        if (!carp)
+            break;
+        const uint32_t id = carp->id;
+        auto car = [&]() -> Car& { return *sim.cars().byId(id); };
+        SimInput y;
+        y.askPilot = true;
+        sim.update(y, Simulation::kStep);
+        for (int i = 0; i < 6 * 60 && !sim.walkIn().hasCabin(id); ++i) {
+            run(sim, SimInput{}, 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        check(!sim.playerCar() && sim.walkInDriverHas(car()), name + ": Y, a driver takes the wheel and he gets up", 0);
+        const glm::vec3 start = car().current.position;
+        float lowest = 9.0f;
+        bool out = false;
+        for (int i = 0; i < 20 * 60; ++i) {
+            sim.update(SimInput{}, Simulation::kStep);
+            const glm::vec3 q = toLocal(car(), sim.player().feet());
+            lowest = std::min(lowest, q.y - plan.floor);
+            out = out || !plan.contains(q, 0.0f);
+        }
+        const float went = glm::length(glm::vec2(car().current.position.x - start.x, car().current.position.z - start.z));
+        check(went > 30.0f, name + ": ... and drives it on down the street", went);
+        check(!out && lowest > -0.3f, name + ": ... while he stands inside, on its floor", lowest);
+        sim.update(y, Simulation::kStep);
+        run(sim, SimInput{}, 10 * 60);
+        const float speed = std::abs(car().vehicle->state().forwardSpeed);
+        check(speed < 0.5f, name + ": Y again, the driver pulls over", speed);
+        sim.spawnPlayer(toWorld(car(), plan.wheel + glm::vec3(0.0f, 0.0f, -0.55f)), 0.0f, false);
+        run(sim, SimInput{}, 30);
+        press(sim);
+        check(sim.playerCar() == &car() && !car().traffic && !sim.walkInDriverHas(car()), name + ": F at the wheel, it's his again", 0);
+    }
     std::printf(failures ? "FAILED: %d check(s) failed\n" : "PASSED: 0 check(s) failed\n", failures);
     return failures ? 1 : 0;
 }

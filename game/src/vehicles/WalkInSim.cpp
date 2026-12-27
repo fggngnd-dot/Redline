@@ -5,6 +5,7 @@
 #include "Simulation.h"
 
 #include "Animation.h"
+#include "Traffic.h"
 #include "vehicles/CarFences.h"
 #include "vehicles/WalkIn.h"
 
@@ -116,8 +117,51 @@ float Simulation::walkInCameraRay(const glm::vec3& from, const glm::vec3& to) co
     return c ? m_walkIn->cabinRay(c->id, from, to) : 1.0f;
 }
 
+void Simulation::walkInDriver()
+{
+    // At the wheel of one you can stand up in: a driver takes over and drives on round town like traffic,
+    // and he gets up into the back.
+    if (m_playerCar && m_carModels[size_t(m_playerCar->model)].walk && !m_carModels[size_t(m_playerCar->model)].walk->low &&
+        !m_carModels[size_t(m_playerCar->model)].walk->noWheel) {
+        Car& car = *m_playerCar;
+        const WalkInPlan& plan = *m_carModels[size_t(car.model)].walk;
+        if (!m_world || !m_traffic->adopt(*m_world, car)) {
+            m_messages.push_back("There's no road here for a driver to take it on.");
+            return;
+        }
+        if (!walkInStand(car, plan.wheel, kPi)) {
+            m_traffic->release(&car);
+            m_messages.push_back("There's no room to stand up here.");
+            return;
+        }
+        car.controls.driverLeft();
+        car.controls.command(vehicles::Command::LeaveRunning); // (the driver drives on with it running)
+        m_cars->lastCarId = car.id;
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+        m_messages.push_back("Driver: \"I've got it. Make yourself at home.\"");
+        redline::log::info("A driver took the wheel of the " + carCatalogue()[size_t(car.model)].model);
+        return;
+    }
+    // Inside (walking about, sitting, lying down) while the driver has it: pull over, or drive on.
+    const uint32_t in = m_walkCar ? m_walkCar : (m_player->state() == Player::State::OnFoot ? m_walkIn->inside() : 0u);
+    if (Car* car = m_cars->byId(in))
+        if (TrafficAgent* a = m_traffic->agentFor(car); a && a->chauffeur) {
+            a->hold = !a->hold;
+            m_messages.push_back(a->hold ? "Driver: \"Pulling over.\"" : "Driver: \"Off we go.\"");
+        }
+}
+
+bool Simulation::walkInDriverHas(const Car& car) const
+{
+    const TrafficAgent* a = m_traffic->agentFor(const_cast<Car*>(&car));
+    return a && a->chauffeur;
+}
+
 void Simulation::stepWalkInBefore(const SimInput& input)
 {
+    if (input.askPilot)
+        walkInDriver();
     m_walkIn->before(m_cars->cars(), m_carModels, *m_player, m_playerCar, m_carFences.get(), kStep);
     // Sitting: a push left or right shifts him over onto the seat beside him (a coach's window seat past the
     // aisle one).
@@ -246,6 +290,11 @@ bool Simulation::walkInGetInOrOut()
         const WalkAct act = walkActAt(*car, md, plan, local, m_player->yaw());
         switch (act.kind) {
         case WalkAct::Kind::Wheel:
+            if (walkInDriverHas(*car)) {
+                // The driver gets up and goes to sit in the back (out of the picture: Occupants draws whoever drives).
+                m_traffic->release(car);
+                m_messages.push_back("Driver: \"All yours.\"");
+            }
             m_player->enterCar();
             m_playerCar = car;
             m_cars->playerCarId = car->id;
@@ -361,7 +410,7 @@ void Simulation::stepWalkInAfter()
         const WalkInPlan& plan = *md.walk;
         const WalkAct act = walkActAt(*car, md, plan, toLocal(*car, m_player->feet()), m_player->yaw());
         switch (act.kind) {
-        case WalkAct::Kind::Wheel: m_walkPrompt = "F: take the wheel"; break;
+        case WalkAct::Kind::Wheel: m_walkPrompt = walkInDriverHas(*car) ? "F: take the wheel back" : "F: take the wheel"; break;
         case WalkAct::Kind::Spot:
             m_walkPrompt = plan.spots[size_t(act.index)].kind == WalkInPlan::Spot::Kind::Bed ? "F: lie down" : "F: sit down";
             break;

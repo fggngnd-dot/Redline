@@ -1824,7 +1824,7 @@ void Simulation::lookAround(const SimInput& input)
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
-    if (!m_playerCar) {
+    if (!m_playerCar && !walkInCar()) { // (riding about inside a vehicle he's no one to stop for: its driver neither)
         TrafficObstacle me;
         const glm::vec3 f = m_player->feet();
         me.position = {f.x, f.z};

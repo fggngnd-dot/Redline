@@ -217,8 +217,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
   vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
   and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
-  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
-  inside them and the five towed trailers come next.
+  by `RedlineDrivingChecks` as vans and trucks. You can walk about inside them (see "Walking about inside an RV or
+  coach" below); the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -453,6 +453,35 @@ shape seen from above, standing from near the ground to 0.75 m above the body's 
 don't see it, and it costs a few distance checks a step. `RedlineShowroomChecks` walks a person into
 every vehicle in the catalogue from the front, the side and the back, and fails if their legs go more
 than 4 cm into the body or they end up on or past it.
+
+## Walking about inside an RV or coach
+
+The RVs and campers, the two coaches (the Grassland Silverliner and the Alder Road Duchess) have an inside you can
+use (`game/src/vehicles/WalkIn.*`, `WalkInPlan.cpp`, `WalkInSim.cpp`; it copies the aircraft cabins' pattern, which
+stay in `aircraft/`). Each has a plan in `assets/walk-in/<slug>.walk`, worked out from its packs by
+`tools/cars/walkin.py PACKS SLUGS --sheet`: the box it can be stood in, its floor, its side door (two-leaf doors
+too), the step or ramp up to it, the driver's seat, the seats, the beds and the lockers, fridges and drawers.
+
+- **F at the door** opens or shuts it; walk in up its step. Near a seat, a bed, a locker or the wheel, F sits you
+  down, lays you down, opens or shuts it, or takes the wheel; F again gets you up, inside. At the wheel of one you
+  can stand up in, F gets you up behind the seat instead of out of the cab. Sitting on a bench or a row of seats,
+  **Left / Right** shifts you to the seat beside you (a coach's window seat past the aisle one).
+- **Y at the wheel**: a driver takes over (`TrafficSystem::adopt`: it joins the nearest road the way it faces and
+  drives on like traffic, never turned into a ghost) and you get up into the back. While they drive, **Y** stops
+  or drives on, and **F at the wheel** takes it back. You walk about, sit and lie down while it moves: the cabin
+  carries you with it.
+- The cabin is a walkers-only shape (`PeopleOnly`) made on a worker from the vehicle's light body, glass and fixed
+  fittings once you're near (about 0.1 s), with the door opening, the way in and anything over the doorway cut
+  out. It's carried with the vehicle every step, so nothing falls through, and the camera stays inside its walls.
+- **Too low to stand in** (the Nomad Hightop, the Wander and Wander E, the Hako and the House Car, under 1.85 m
+  inside, and the Duchess, whose door is a narrow opening over the front wheel straight onto its seats): F at the
+  door puts you on the seat nearest it, Left / Right moves you along, and F again climbs out.
+- Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
+
+`RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through
+the door, up onto the floor, dropped every metre along it, each seat and bed, a locker, the wheel, driven off and
+turned with you inside, back out onto the ground), then the Meridienne on a downtown street with a driver at the
+wheel.
 
 ## The vehicle showroom
 
