@@ -13,6 +13,7 @@ the game's aircraft packs:
                                      the drawn paint, shrunk to 2048 pixels (the game's texture size).
 
     python3 tools/aircraft/convert_aircraft.py /tmp/air/sol solstice --slug kestren-solstice --out DIR
+    python3 tools/aircraft/convert_aircraft.py --polish DIR/<slug>   (re-polish an aircraft converted before)
 
 The packs are the cars' RLCARPK3 layout (tools/cars/newset/convert.py write_pack), read by readOneOffPack. The files
 stand nose +Z, up +Y, the aircraft's left +X (the .json's Blender frame is nose +X, left +Y, up +Z), origin on the
@@ -220,9 +221,71 @@ def collision(prims_body, box, passages=()):
     return a
 
 
+def polish_skin(color, orm):
+    """Bare polished metal, as it should read in the game (PIL RGB images in, the same out).
+
+    The handed-over skins paint "polish variation" as hard specks a few pixels across: white flecks
+    in the colour, and in the ORM map dielectric (metal 0), half-rough dots scattered over metal that
+    is otherwise roughness 0, a perfect mirror. In the game the mirror showed the sky's deep blue and
+    every speck a hard white blotch (the Hoarfrost and the bare-metal helicopters read as reflected
+    clouds broken into pieces). Polished aluminium is never a perfect mirror (roughness ~0.1-0.25)
+    and its wear is soft: scuffs and swirls, not holes in the metal. So: specks inside a metal panel
+    become metal again, a little rougher where they were, in the panel's own colour; the metal's
+    roughness gets a floor and is smoothed. Painted areas and large markings (bigger than the specks)
+    are left alone.
+    """
+    from PIL import Image, ImageFilter
+    o = np.asarray(orm, dtype=np.float32).copy()
+    size = orm.size
+    metal = Image.fromarray(((o[..., 2] > 127) * 255).astype(np.uint8))
+    # A speck: dielectric, half rough (the painted areas round it are smoother), with metal all round:
+    # the metal's share over ~30 pixels (worked out at an eighth of the size: cheap), so a speck of any
+    # size inside a bare panel counts and a painted panel or marking never does.
+    share = np.asarray(metal.resize((max(1, size[0] // 8), max(1, size[1] // 8)), Image.BILINEAR)
+                       .filter(ImageFilter.GaussianBlur(4)).resize(size, Image.BILINEAR), dtype=np.float32) / 255.0
+    core = (o[..., 2] < 128) & (o[..., 1] >= 88) & (share > 0.45)
+    # (grown by two pixels: the compressed edge round each speck goes with it)
+    speck = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5)), dtype=np.float32) / 255.0
+    speck *= (share > 0.3)
+    soft = np.asarray(Image.fromarray((speck * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3)), dtype=np.float32) / 255.0
+    inMetal = np.maximum(o[..., 2] / 255.0, speck)
+    # The colour: the specks take the panel's colour round them, softly (no white flecks).
+    c = np.asarray(color, dtype=np.float32)
+    weight = (1.0 - speck)[..., None]
+    around = np.asarray(Image.fromarray((c * weight).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)
+    norm = np.asarray(Image.fromarray((weight[..., 0] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)[..., None] / 255.0
+    around = around / np.maximum(norm, 1e-3)
+    c = c * (1.0 - speck[..., None]) + np.clip(around, 0, 255) * speck[..., None]
+    # White flecks painted on the metal where the ORM map has none: brighter than the panel round them.
+    local = np.asarray(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)
+    excess = (c - local).mean(axis=2)
+    fleck = np.clip((excess - 12.0) / 16.0, 0.0, 1.0) * (o[..., 2] > 127)
+    c = c * (1.0 - fleck[..., None]) + local * fleck[..., None]
+    # Roughness on the metal: a floor of 0.12, a soft scuff where a speck was, smoothed over a few pixels.
+    rough = o[..., 1]
+    rough = np.where(speck > 0.5, 0.0, rough)  # (the speck's own half-rough value goes)
+    rough = np.maximum(rough, 0.12 * 255.0) + soft * 0.10 * 255.0
+    smooth = np.asarray(Image.fromarray(np.clip(rough, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
+    o[..., 1] = np.where(inMetal > 0.5, smooth, o[..., 1])
+    o[..., 2] = np.where(speck > 0.5, 255.0, o[..., 2])
+    return (Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)), Image.fromarray(np.clip(o, 0, 255).astype(np.uint8)))
+
+
+def polish_dir(out_dir):
+    """Polishes the skins of an aircraft already converted (its skin_<x>_color.jpg and _orm.jpg, in place)."""
+    from PIL import Image
+    for k in "abcdefgh":
+        cp, op = os.path.join(out_dir, f"skin_{k}_color.jpg"), os.path.join(out_dir, f"skin_{k}_orm.jpg")
+        if os.path.exists(cp) and os.path.exists(op):
+            c, o = polish_skin(Image.open(cp).convert("RGB"), Image.open(op).convert("RGB"))
+            c.save(cp, quality=92)
+            o.save(op, quality=92)
+
+
 def write_textures(g, out_dir):
     from PIL import Image
     have = {}
+    images = {}
     for img in g.j.get("images", []):
         name = img.get("name", "")
         m = re.match(r"^(skin_[a-z])_(color|normal|orm)$", name)
@@ -234,13 +297,19 @@ def write_textures(g, out_dir):
         im = im.convert("RGB")
         if im.size[0] > TEX_SIZE:
             im = im.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
-        if m.group(2) == "normal":
+        images[(m.group(1), m.group(2))] = im
+    for (skin, kind) in list(images):
+        if kind == "color" and (skin, "orm") in images:
+            images[(skin, "color")], images[(skin, "orm")] = polish_skin(images[(skin, "color")], images[(skin, "orm")])
+    for (skin, kind), im in images.items():
+        name = f"{skin}_{kind}"
+        if kind == "normal":
             path = f"{name}.png"
             im.save(os.path.join(out_dir, path))
         else:
             path = f"{name}.jpg"
             im.save(os.path.join(out_dir, path), quality=92)
-        have.setdefault(m.group(1), {})[m.group(2)] = path
+        have.setdefault(skin, {})[kind] = path
     return have
 
 
@@ -384,6 +453,9 @@ SPECS = {
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--polish":
+        polish_dir(sys.argv[2])  # re-polish the skins of an aircraft converted before (see polish_skin)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("key")
