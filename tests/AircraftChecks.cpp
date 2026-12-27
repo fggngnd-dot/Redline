@@ -22,6 +22,7 @@
 #include "Simulation.h"
 #include "World.h"
 
+#include <map>
 #include <redline/Audio.h>
 #include <redline/SoundBank.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -487,6 +488,35 @@ void pilotChecks(int model)
 
 } // namespace
 
+// The way a person walks from the door to the controls in the aircraft boarded up their own ladders (aircraft
+// frame: points on the floors and stairs, in order).
+struct LadderRoute {
+    const char* way = "";
+    struct Point {
+        glm::vec3 at;
+    };
+    std::vector<Point> toSeat;
+};
+const LadderRoute& ladderRoute(const std::string& slug)
+{
+    static const std::map<std::string, LadderRoute> routes = {
+        {"kestren-overcast",
+         {"across the hold, up the stair to the crew rest, forward through the doorway",
+          {{{1.9f, -2.85f, 26.2f}}, {{0.85f, -2.85f, 25.8f}}, {{0.85f, 1.70f, 20.7f}}, {{0.0f, 1.70f, 20.7f}}, {{0.0f, 1.70f, 24.0f}},
+           {{0.45f, 1.70f, 26.6f}}}}},
+        {"kestren-permafrost",
+         {"up the steps across the entry onto the flight deck",
+          {{{1.3f, -1.92f, 9.6f}}, {{-0.17f, -0.38f, 9.6f}}, {{-0.1f, -0.38f, 10.35f}}, {{0.7f, -0.38f, 10.45f}},
+           {{0.75f, -0.38f, 11.3f}}}}},
+        {"kestren-downburst",
+         {"down the steps into the hatch well and up again, forward to the navigators' console",
+          {{{0.0f, -1.28f, 14.55f}}, {{0.0f, -0.48f, 16.2f}}, {{0.0f, -0.48f, 17.95f}}}}},
+    };
+    static const LadderRoute none;
+    const auto it = routes.find(slug);
+    return it == routes.end() ? none : it->second;
+}
+
 // In the game: its cabin is too low to stand in, so Teo climbs aboard at the door into the pilot's seat, goes back
 // to a cabin seat in the air (the crew's pilot flies), comes forward again, and climbs out once it's parked.
 void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpeed = 120.0f, float flyLever = 0.6f, bool inAir = true)
@@ -551,12 +581,77 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
                     sim.player().feet().x, sim.player().feet().y, sim.player().feet().z, spot.x, spot.y, spot.z, a->door);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.0f);
+    if (sim.aircraft().design(*a).ladder) {
+        // A cabin you walk in, boarded up its own ladder: up onto the sill, then on foot to the controls by the
+        // way a person goes (its stairs and steps), sat in the captain's seat, and back to the door and down.
+        check(sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(),
+              "F: up its ladder, standing inside the door", int(sim.player().state()));
+        const auto& route = ladderRoute(sim.aircraft().design(*a).slug);
+        auto local = [&]() { return a->toLocal(sim.player().feet()); };
+        auto walkTo = [&](const glm::vec3& goal, float seconds) {
+            sandbox::SimInput walk;
+            walk.move = {0.0f, 1.0f};
+            walk.walk = true;
+            float best = 1e9f;
+            if (std::getenv("REDLINE_AIR_TRACE"))
+                std::printf("    walk to %.2f %.2f %.2f from %.2f %.2f %.2f\n", goal.x, goal.y, goal.z, local().x, local().y, local().z);
+            for (int i = 0; i < int(seconds * 60.0f); ++i) {
+                const glm::vec3 l = local();
+                const float d = glm::length(glm::vec2(goal.x - l.x, goal.z - l.z));
+                best = std::min(best, d);
+                if (d < 0.25f && std::abs(l.y - goal.y) < 0.5f)
+                    break;
+                const glm::vec3 to = a->rotation * glm::normalize(glm::vec3(goal.x - l.x, 0.0f, goal.z - l.z));
+                walk.cameraYaw = std::atan2(to.x, -to.z);
+                sim.update(walk, sandbox::Simulation::kStep);
+                sim.takeMessages();
+                if (std::getenv("REDLINE_AIR_TRACE") && i % 30 == 0)
+                    std::printf("    to %.2f %.2f %.2f: at %.2f %.2f %.2f state %d cabin %d\n", goal.x, goal.y, goal.z, l.x, l.y, l.z,
+                                int(sim.player().state()), sim.cabinAircraft() == a);
+            }
+            run(idle, 0.3f);
+            const glm::vec3 l = local();
+            return glm::length(glm::vec2(goal.x - l.x, goal.z - l.z)) < 0.45f && std::abs(l.y - goal.y) < 0.5f &&
+                   sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot;
+        };
+        bool ok = true;
+        size_t reached = 0;
+        for (const auto& w : route.toSeat) {
+            if (!(ok = walkTo(w.at, 12.0f)))
+                break;
+            ++reached;
+        }
+        check(ok, (std::string("walks from the door to the controls: ") + route.way + " (points reached)").c_str(), double(reached));
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.0f);
+        check(sim.playerAircraft() == a, "F by it: in the captain's seat", sim.playerAircraft() == a);
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.5f);
+        check(sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(),
+              "F: up out of the seat, still aboard", int(sim.player().state()));
+        ok = true;
+        reached = 0;
+        for (auto it = route.toSeat.rbegin(); it != route.toSeat.rend(); ++it) {
+            if (!(ok = walkTo(it->at, 12.0f)))
+                break;
+            ++reached;
+        }
+        ok = ok && walkTo(sim.aircraft().design(*a).doorSill, 8.0f);
+        check(ok, "and back to the door the same way (points reached)", double(reached));
+        check(sim.aircraftPrompt() == "F: climb down", "by the door: \"F: climb down\"", 1.0);
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.5f);
+        check(sim.player().state() == Player::State::OnFoot && !sim.cabinAircraft(), "F: down its ladder, out", int(sim.player().state()));
+        const float awayL = glm::length(glm::vec2(sim.player().feet().x - spot.x, sim.player().feet().z - spot.z));
+        check(awayL < 1.5f, "and stands by its door (m)", awayL);
+    } else {
     check(sim.playerAircraft() == a, "F: in the pilot's seat", sim.playerAircraft() == a);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.5f);
     check(sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(), "F on the ground: climbs out", int(sim.player().state()));
     const float away = glm::length(glm::vec2(sim.player().feet().x - spot.x, sim.player().feet().z - spot.z));
     check(away < 1.5f, "and stands by its door (m)", away);
+    }
     if (!inAir)
         return;
 
@@ -568,6 +663,13 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.0f);
     const AircraftDesign& d = sim.aircraft().design(*b);
+    if (sim.aircraft().walkable(*b)) { // (one you walk in: up out of the seat, the crew's pilot flies)
+        check(sim.cabinAircraft() == b && sim.player().state() == Player::State::OnFoot && b->pilot.engaged(),
+              "F in the air: up out of the seat, standing aboard, the pilot flies", int(sim.player().state()));
+        run(idle, 10.0f);
+        check(b->position.y > 700.0f && !b->state.stalled, "and it flies on (m)", b->position.y);
+        return;
+    }
     if (sim.aircraft().passengerSeat(*b) == d.captainSeat) { // (a one-seater: no cabin to go back to)
         check(sim.playerAircraft() == b && !b->pilot.engaged(), "F in the air in a one-seater: still at the controls",
               sim.playerAircraft() == b);

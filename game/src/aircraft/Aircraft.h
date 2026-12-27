@@ -72,8 +72,14 @@ struct AircraftDesign {
     float doorHeight = 1.85f;          // the opening, sill to head (m)
     float doorFace = 0.0f;             // the skin's outer face at the door (aircraft frame x); 0: the sill + 0.55
     bool airstairs = true;             // a stair truck comes to the door when it's parked (the airliners)
+    bool ladder = false;               // a cabin you walk in, boarded by its door's own ladder or steps (no stair
+                                       // truck reaches it): F at doorOutside climbs up onto doorSill, F by the sill
+                                       // inside climbs back down
     // The seats at the controls (the pack's seat points).
     std::string captainSeat = "seat_captain", firstOfficerSeat = "seat_first_officer";
+    float seatReach = 1.1f;            // how near a seat F sits you in it (m, across the floor). (More where the
+                                       // seats are reached over something: the bomber's pilots past the console
+                                       // their navigators face.)
     std::string proneSeat;             // a seat you lie in face down (the 1903 flyer's hip cradle)
     // Where a cabin you can't stand up in is (aircraft frame): there you hear it from inside. (A cabin you walk
     // in has its own box in the pack.)

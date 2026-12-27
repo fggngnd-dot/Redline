@@ -650,7 +650,9 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {"nose_gear_R", "nose_wheels_R", {-1.01f, -4.8364f, 25.15f}, 0.501f, 0.16f, 0.04f, true, false},
         };
         d.door = "crew_door";
-        d.doorSill = {3.05f, -2.4f, 22.2f};
+        d.seatReach = 1.3f; // (its captain's seat sits in by the side console)
+        d.ladder = true; // (walked in: up its own ladder or steps to the sill)
+        d.doorSill = {2.6f, -2.85f, 22.2f};
         d.doorOutside = {5.2f, -5.3f, 22.2f};
         d.captainSeat = "seat_captain";
         d.firstOfficerSeat = "seat_captain";
@@ -714,7 +716,8 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {"nose_gear", "nose_wheels", {0.0f, -2.6054f, 10.981f}, 0.48f, 0.16f, 0.1f, true, false},
         };
         d.door = "crew_door";
-        d.doorSill = {1.3f, -1.6f, 9.74f};
+        d.ladder = true; // (walked in: up its own ladder or steps to the sill)
+        d.doorSill = {1.35f, -1.92f, 9.6f};
         d.doorOutside = {3.2f, -3.05f, 9.74f};
         d.captainSeat = "seat_pilot";
         d.firstOfficerSeat = "seat_pilot";
@@ -763,7 +766,9 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         d.door = "crew_hatch";
         d.doorsWith = {"hatch_ladder"};
-        d.doorSill = {0.0f, -1.6f, 15.0f};
+        d.seatReach = 1.9f; // (the pilots sit past the navigators' console: stepped round from behind it)
+        d.ladder = true; // (walked in: up its own ladder or steps to the sill)
+        d.doorSill = {0.0f, -0.45f, 16.05f};
         d.doorOutside = {1.6f, -4.0f, 15.0f};
         d.captainSeat = "seat_captain";
         d.firstOfficerSeat = "seat_captain";
