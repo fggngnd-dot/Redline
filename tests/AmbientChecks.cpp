@@ -174,10 +174,18 @@ int main()
         std::printf("Walking quality, 20 s:\n");
         using namespace redline::physics;
         struct Track {
-            BoneTransform feet[2], shownFeet[2], pelvis, bones[BoneCount];
+            BoneTransform feet[2], shownFeet[2], pelvis, bones[BoneCount], shown[BoneCount];
             float yaw = 0.0f;
             bool have = false;
+            int state = -1;
+            float sinceChange = 99.0f;
+            int fromState = -1;
         };
+        // Snaps as drawn, in every state (starting, stopping, sitting down, getting up...): the largest turn
+        // of any bone (relative to the pelvis) from one step to the next, kept by what they were doing.
+        std::map<std::string, int> snapsBy;
+        std::map<std::string, float> worstBy;
+        int drawnSamples = 0, drawnSnaps = 0, drawnBigSnaps = 0;
         std::map<uint32_t, Track> tracks;
         double shownSlip = 0.0, slip = 0.0, travel = 0.0, turnSlip = 0, turnTravel = 0, straightSlip = 0, straightTravel = 0;
         double gaitSlip[int(motion::Gait::Count)] = {}, gaitTravel[int(motion::Gait::Count)] = {};
@@ -244,6 +252,46 @@ int main()
                         }
                     }
                 }
+                const int st = int(p.state);
+                if (t.have && st != t.state) {
+                    t.fromState = t.state;
+                    t.sinceChange = 0.0f;
+                }
+                const bool physical = p.state == Pedestrian::State::Ragdoll || p.state == Pedestrian::State::Seated ||
+                                      p.state == Pedestrian::State::Carried || p.ragdoll != nullptr;
+                if (t.have && !physical && st == t.state) {
+                    const auto& db = p.drawBones();
+                    const glm::quat inv = glm::inverse(db[Pelvis].rotation), invWas = glm::inverse(t.shown[Pelvis].rotation);
+                    float worst = 0.0f;
+                    int worstBone = 0;
+                    for (int b = 1; b < BoneCount; ++b) {
+                        const glm::quat a = invWas * t.shown[b].rotation, c = inv * db[size_t(b)].rotation;
+                        const float d = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(a, c))));
+                        if (d > worst)
+                            worst = d, worstBone = b;
+                    }
+                    // The pelvis itself turning on the spot (a body spinning round in one step).
+                    const float dp = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(db[Pelvis].rotation, t.shown[Pelvis].rotation))));
+                    if (dp > worst)
+                        worst = dp, worstBone = 0;
+                    ++drawnSamples;
+                    const std::string key = (t.sinceChange < 0.6f ? std::to_string(t.fromState) + ">" : std::string()) + std::to_string(st);
+                    drawnBigSnaps += worst > 0.6f ? 1 : 0;
+                    if (worst > 0.3f) {
+                        ++drawnSnaps;
+                        ++snapsBy[key];
+                    }
+                    if (worst > worstBy[key] || (std::getenv("SNAP_ALL") && worst > 0.6f)) {
+                        worstBy[key] = std::max(worstBy[key], worst);
+                        if (std::getenv("SNAP_DEBUG") && worst > 0.3f)
+                            std::printf("    snap %.2f: person %u state %s bone %d act %d t %.2f seat %.2f speed %.2f action %d\n", worst, p.id, key.c_str(), worstBone, int(p.activity), p.activityTime, p.seatHeight,
+                                        p.loco.speed, int(p.orders.action));
+                    }
+                }
+                t.sinceChange += Simulation::kStep;
+                t.state = st;
+                for (int b = 0; b < BoneCount; ++b)
+                    t.shown[b] = p.drawBones()[size_t(b)];
                 t.feet[0] = p.bones[FootL];
                 t.feet[1] = p.bones[FootR];
                 t.shownFeet[0] = p.drawBones()[FootL];
@@ -269,6 +317,17 @@ int main()
         check(ratio < 0.25, "the planted foot stays put (m slid per m walked)", ratio);
         check(shownRatio < 0.08, "as drawn, it's held where it landed (m slid per m walked)", shownRatio);
         check(pops <= poseSamples / 2000, "no bones snapping between steps", pops);
+        std::printf("    as drawn, in every state: %d snaps over 17 deg in %d person-steps\n", drawnSnaps, drawnSamples);
+        if (std::getenv("SNAP_DEBUG"))
+            for (const auto& [key, n] : snapsBy)
+                std::printf("      state %s: %d (worst %.0f deg)\n", key.c_str(), n, worstBy[key] * 57.3f);
+        // 34 degrees in a sixtieth of a second is 2,000 a second: no arm or leg moves like that (a dance
+        // or a laugh can pass 17, which is why the count above isn't held to a line). They came from jerks in
+        // the captures (MotionClip.cpp mendLimbJerks), a chat's talk/listen swap, smokers' arms at each turn
+        // and the kerb step under foot IK; about a dozen are left in these 20 s.
+        std::printf("    %d over 34 deg\n", drawnBigSnaps);
+        check(drawnBigSnaps <= drawnSamples / 4000, "nobody's arms or legs jump from one pose to another (snaps over 34 deg in a step)",
+              drawnBigSnaps);
         // Two side by side keep their own steps (a group isn't marching): by chance about 1 in 10 is in step.
         const double together = pairs > 0 ? double(inStep) / pairs : 0.0;
         std::printf("    %d looks at people walking side by side: %.0f%% in step\n", pairs, 100.0 * together);

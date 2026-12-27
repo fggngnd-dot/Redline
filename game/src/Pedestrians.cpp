@@ -2675,7 +2675,7 @@ bool PedestrianSystem::lockFeet(const World& w, Pedestrian& p, const HumanoidRig
     return changed;
 }
 
-bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
+bool PedestrianSystem::plantFeet(const World& w, Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose, float dt) const
 {
     // Foot IK: each foot onto the ground under it (a kerb's edge, a slope),
     // the hips dropping so the lower foot still reaches.
@@ -2686,9 +2686,11 @@ bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const Huma
     float d[2];
     for (int i = 0; i < 2; ++i) {
         const glm::vec3 a = world[size_t(feet[i])].position;
-        d[i] = std::clamp(groundY(w, {a.x, a.z}) - p.position.y, -0.35f, 0.35f);
+        const float want = std::clamp(groundY(w, {a.x, a.z}) - p.position.y, -0.35f, 0.35f);
+        p.kerbLift[i] += (want - p.kerbLift[i]) * (1.0f - std::exp(-dt / 0.07f));
+        d[i] = p.kerbLift[i];
     }
-    if (std::abs(d[0]) < 0.01f && std::abs(d[1]) < 0.01f)
+    if (std::abs(d[0]) < 0.005f && std::abs(d[1]) < 0.005f)
         return false;
     const float drop = std::min({0.0f, d[0], d[1]});
     pose.pelvisOffset.y += drop;
@@ -2863,7 +2865,10 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             near = glm::dot(d, d) < animationLodNear * animationLodNear;
         }
         const int source = int(p.state) * 4096 + int(p.orders.action) * 256 + int(p.stance.mode) * 16 +
-                           (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0);
+                           (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0) +
+                           // which activity, too: a group's turn to talk swaps listening for talking (and back) mid-clip,
+                           // which snapped their arms from one clip's pose to the other's in a single step
+                           (int(p.activity) << 18);
         HumanoidPose drawn = pose;
         bool changed = false;
         if (!near || p.recoverBlend < 1.0f) {
@@ -2876,10 +2881,11 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         }
         p.poseSource = source;
         if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f) {
-            changed |= plantFeet(*m_poseWorld, p, rig, drawn);
+            changed |= plantFeet(*m_poseWorld, p, rig, drawn, dt);
             changed |= lockFeet(*m_poseWorld, p, rig, drawn, dt);
         } else {
             p.footLock = {};
+            p.kerbLift[0] = p.kerbLift[1] = 0.0f;
         }
         if (changed) {
             rig.poseToWorld(drawn, p.position, facing, p.shown);

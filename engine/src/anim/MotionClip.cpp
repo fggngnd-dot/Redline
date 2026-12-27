@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 namespace redline::anim {
 
@@ -130,6 +132,62 @@ void keepHeadOnNeck(MotionClip& clip)
     }
 }
 
+// The rest of the body gets the same mending (people playtesting saw arms and legs "snap"): the
+// captures carry single-frame flips (rake: a thigh turned 178 degrees for one frame) and jerks
+// of 40-80 degrees in a thirtieth of a second (argue, laugh, dance, drums: 1,200-2,400 degrees a
+// second, far past a real arm's ~700) that read as a limb jumping from one place to the next.
+// A flip is mended from its neighbours; a jerk is spread over the frames round it (a light 1-2-1
+// pass on those frames only), so the move still happens, just in the time a body takes.
+void mendLimbJerks(MotionClip& clip)
+{
+    auto& fr = clip.frames;
+    const size_t n = fr.size();
+    if (n < 3)
+        return;
+    auto angle = [](const glm::quat& a, const glm::quat& b) {
+        return 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(a, b))));
+    };
+    const float flip = 0.45f;                  // 26 degrees
+    const float jerk = 0.6f * 30.0f / clip.fps; // 34 degrees a thirtieth of a second
+    for (size_t bone = 0; bone < size_t(physics::BoneCount); ++bone) {
+        if (bone == size_t(physics::Head))
+            continue; // (keepHeadOnNeck)
+        for (int pass = 0; pass < 2; ++pass)
+            for (size_t i = 0; i < n; ++i) {
+                if (!clip.loops && (i == 0 || i + 1 == n))
+                    continue;
+                const glm::quat& a = fr[(i + n - 1) % n].local[bone];
+                const glm::quat& c = fr[(i + 1) % n].local[bone];
+                glm::quat& q = fr[i].local[bone];
+                if (angle(q, a) > flip && angle(q, c) > flip && angle(a, c) < flip)
+                    q = nlerpShortest(a, c, 0.5f);
+            }
+        for (int pass = 0; pass < 6; ++pass) {
+            std::vector<char> near(n, 0);
+            bool any = false;
+            for (size_t i = 0; i + 1 < n + (clip.loops ? 1 : 0); ++i) {
+                const size_t j = (i + 1) % n;
+                if (angle(fr[i].local[bone], fr[j].local[bone]) > jerk) {
+                    near[i] = near[j] = 1;
+                    near[(i + n - 1) % n] = near[(j + 1) % n] = 1;
+                    any = true;
+                }
+            }
+            if (!any)
+                break;
+            std::vector<glm::quat> was(n);
+            for (size_t i = 0; i < n; ++i)
+                was[i] = fr[i].local[bone];
+            for (size_t i = 0; i < n; ++i) {
+                if (!near[i] || (!clip.loops && (i == 0 || i + 1 == n)))
+                    continue;
+                const glm::quat mid = nlerpShortest(was[(i + n - 1) % n], was[(i + 1) % n], 0.5f);
+                fr[i].local[bone] = nlerpShortest(was[i], mid, 0.5f);
+            }
+        }
+    }
+}
+
 bool loadMotionClip(const std::string& path, MotionClip& out)
 {
     std::ifstream f(path, std::ios::binary);
@@ -170,6 +228,8 @@ bool loadMotionClip(const std::string& path, MotionClip& out)
     }
     out.name = std::filesystem::path(path).stem().string();
     keepHeadOnNeck(out);
+    if (!std::getenv("REDLINE_RAW_CLIPS"))
+        mendLimbJerks(out);
     return true;
 }
 

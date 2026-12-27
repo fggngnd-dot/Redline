@@ -882,6 +882,7 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
             s.nextTurn = m_time + rng.range(3.0f, 8.0f);
             for (Pedestrian* p : live) {
                 const Activity a = p->activity;
+                const Activity before = p->activity;
                 const bool handsBusy = a == Activity::Beer || a == Activity::Smoke || a == Activity::Coffee;
                 if (p == speaker) {
                     if (!handsBusy)
@@ -889,7 +890,10 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
                 } else if (!handsBusy) {
                     startActivity(*p, rng.chance(0.2f) ? Activity::Laugh : Activity::Listen, 1e6f);
                 }
-                p->activityBlend = std::min(p->activityBlend, 0.3f); // ease into the new clip
+                // Ease into the new clip (only a new one: a smoker or a coffee drinker keeps theirs, and
+                // dropping their blend to 0.3 snapped the cigarette arm down in one step at every turn).
+                if (p->activity != before)
+                    p->activityBlend = std::min(p->activityBlend, 0.3f);
             }
         }
         if (s.kind == Kind::Argument && s.escalateAt > 0.0f && m_time >= s.escalateAt && live.size() >= 2) {

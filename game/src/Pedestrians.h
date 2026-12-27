@@ -328,6 +328,9 @@ struct Pedestrian {
         bool on = false, seen = false;
     };
     std::array<FootLock, 2> footLock{};
+    // Foot IK's lift for each foot onto a kerb or a slope (m), eased: read straight, a foot crossing the kerb's
+    // edge jumped 15 cm in one step and the knee snapped with it.
+    float kerbLift[2] = {0.0f, 0.0f};
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawBones() const { return hasShown ? shown : bones; }
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawPreviousBones() const
     {
@@ -615,8 +618,8 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
-    bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
-                   redline::physics::HumanoidPose& pose) const;
+    bool plantFeet(const World& w, Pedestrian& p, const redline::physics::HumanoidRig& rig,
+                   redline::physics::HumanoidPose& pose, float dt) const;
     // The planted foot held where it landed (Player::lockFeet's rule): true if the pose changed.
     bool lockFeet(const World& w, Pedestrian& p, const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose,
                   float dt) const;
