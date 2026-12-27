@@ -2593,6 +2593,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.loco.speed = speed;
         p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
         p.loco.gait = pedGait(p);
+        {
+            static const HumanoidRig reference; // the 1.78 m body the clips were made for
+            const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+            p.loco.legScale = std::clamp(rig.restJoint(ThighL).y / reference.restJoint(ThighL).y, 0.8f, 1.2f);
+        }
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
@@ -2600,6 +2605,73 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         pose(p, dt);
         m_poseWorld = nullptr;
     }
+}
+
+bool PedestrianSystem::lockFeet(const World& w, Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose, float dt) const
+{
+    // Like Teo's (Player::lockFeet): a foot that comes down is held where it landed, at the height the stride has
+    // it (so heel and toe still roll), and lets go as the stride lifts it again. Which foot is down: the one the
+    // clip barely moves over the ground (the heel strikes high, so its height alone finds it late), near the ground.
+    static const bool off = std::getenv("REDLINE_NO_FOOT_LOCK") != nullptr; // (as it was: for comparing)
+    using S = Pedestrian::State;
+    const bool onFeet = p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross || p.state == S::Idle ||
+                        p.state == S::Fleeing || p.state == S::Responding || p.state == S::Investigating || p.state == S::Watching ||
+                        p.state == S::Startled || p.state == S::CallingPolice;
+    if (off || !onFeet || p.stagger > 0.0f || dt <= 0.0f) {
+        p.footLock = {};
+        return false;
+    }
+    const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
+    std::array<BoneTransform, BoneCount> world;
+    rig.poseToWorld(pose, p.position, facing, world);
+    const glm::vec3 forward = facing * glm::vec3(0, 0, 1);
+    const float pace = std::max(p.loco.speed, 0.4f);
+    bool changed = false;
+    for (int side = 0; side < 2; ++side) {
+        Pedestrian::FootLock& lock = p.footLock[size_t(side)];
+        const int foot = side == 0 ? FootL : FootR, shin = side == 0 ? ShinL : ShinR;
+        const glm::vec3 ankle = world[size_t(foot)].position;
+        const float rest = rig.restJoint(foot).y; // the ankle's height standing
+        const float height = ankle.y - groundY(w, {ankle.x, ankle.z});
+        const float moving = lock.seen ? glm::length(glm::vec2(ankle.x - lock.was.x, ankle.z - lock.was.z)) / dt : pace;
+        lock.was = ankle;
+        lock.seen = true;
+        const glm::vec2 drift(ankle.x - lock.at.x, ankle.z - lock.at.z);
+        const bool held = lock.on || lock.weight > 0.0f;
+        if ((held && glm::length(drift) > 1.5f) || std::abs(height - rest) > 0.5f) {
+            lock = {}; // (carried off, a jump, a teleport: nothing to hold)
+            continue;
+        }
+        const bool standing = height < rest + 0.09f && moving < 0.6f * pace;
+        if (lock.on && (height > rest + 0.05f || moving > 0.7f * pace + 0.2f || glm::length(drift) > 0.35f)) {
+            lock.on = false; // the stride lifts it: let go
+            lock.out = 0.0f;
+        } else if (!lock.on && standing && lock.weight < 0.05f) {
+            lock.on = true;
+            lock.at = ankle;
+        }
+        // In over a moment as it lands; out over a little longer, easing (the foot starts from still and picks up
+        // speed, no flick).
+        constexpr float kRelease = 0.16f;
+        if (lock.on)
+            lock.weight = std::min(1.0f, lock.weight + dt / 0.04f);
+        else {
+            lock.out += dt;
+            const float u = std::clamp(lock.out / kRelease, 0.0f, 1.0f);
+            lock.weight = std::min(lock.weight, 1.0f - u * u * (3.0f - 2.0f * u));
+        }
+        if (lock.weight <= 0.001f)
+            continue;
+        const float k = lock.on ? lock.weight * lock.weight * (3.0f - 2.0f * lock.weight) : lock.weight;
+        const glm::vec3 target = glm::mix(ankle, glm::vec3(lock.at.x, ankle.y, lock.at.z), k);
+        if (glm::length(target - ankle) < 1e-4f)
+            continue;
+        const glm::vec3 knee = world[size_t(shin)].position;
+        redline::anim::solveLegIK(rig, pose, p.position, facing, side == 0 ? redline::anim::Side::Left : redline::anim::Side::Right, target,
+                                  knee + forward * 0.6f, 1.0f);
+        changed = true;
+    }
+    return changed;
 }
 
 bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
@@ -2802,8 +2874,12 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             changed = p.inertia.active();
         }
         p.poseSource = source;
-        if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f)
+        if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f) {
             changed |= plantFeet(*m_poseWorld, p, rig, drawn);
+            changed |= lockFeet(*m_poseWorld, p, rig, drawn, dt);
+        } else {
+            p.footLock = {};
+        }
         if (changed) {
             rig.poseToWorld(drawn, p.position, facing, p.shown);
             p.hasShown = true;

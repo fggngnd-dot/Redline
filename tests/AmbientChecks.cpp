@@ -174,18 +174,36 @@ int main()
         std::printf("Walking quality, 20 s:\n");
         using namespace redline::physics;
         struct Track {
-            BoneTransform feet[2], pelvis, bones[BoneCount];
+            BoneTransform feet[2], shownFeet[2], pelvis, bones[BoneCount];
             float yaw = 0.0f;
             bool have = false;
         };
         std::map<uint32_t, Track> tracks;
-        double slip = 0.0, travel = 0.0, turnSlip = 0, turnTravel = 0, straightSlip = 0, straightTravel = 0;
+        double shownSlip = 0.0, slip = 0.0, travel = 0.0, turnSlip = 0, turnTravel = 0, straightSlip = 0, straightTravel = 0;
         double gaitSlip[int(motion::Gait::Count)] = {}, gaitTravel[int(motion::Gait::Count)] = {};
         int samples = 0, pops = 0, poseSamples = 0;
         float worstPop = 0.0f;
         std::string worstWho;
+        int pairs = 0, inStep = 0; // people walking side by side, and how many of them step as one
         for (int i = 0; i < 20 * 60; ++i) {
             sim.update(idle, Simulation::kStep);
+            if (i % 15 == 0) {
+                const auto& all = sim.pedestrians().people();
+                for (size_t a = 0; a < all.size(); ++a)
+                    for (size_t b = a + 1; b < all.size(); ++b) {
+                        const Pedestrian& pa = *all[a];
+                        const Pedestrian& pb = *all[b];
+                        if (pa.state != Pedestrian::State::Walking || pb.state != Pedestrian::State::Walking ||
+                            pa.loco.speed < 0.6f || pb.loco.speed < 0.6f)
+                            continue;
+                        const glm::vec3 d = pa.position - pb.position;
+                        if (glm::dot(d, d) > 2.5f * 2.5f || std::cos(pa.yaw - pb.yaw) < 0.85f)
+                            continue;
+                        ++pairs;
+                        const float dp = std::remainder(pa.loco.phase - pb.loco.phase, 6.2831853f);
+                        inStep += std::abs(dp) < 0.3f;
+                    }
+            }
             for (const auto& pp : sim.pedestrians().people()) {
                 const Pedestrian& p = *pp;
                 Track& t = tracks[p.id];
@@ -198,6 +216,13 @@ int main()
                     };
                     const double s1 = std::min(moved(FootL, 0), moved(FootR, 1));
                     slip += s1;
+                    // What's drawn (foot locks and kerb IK on top): the same measure.
+                    auto shownMoved = [&](int f, int k) {
+                        const glm::vec3 d = p.drawBones()[size_t(f)].position - t.shownFeet[k].position;
+                        return glm::length(glm::vec2(d.x, d.z));
+                    };
+                    const double ss = std::min(shownMoved(FootL, 0), shownMoved(FootR, 1));
+                    shownSlip += ss;
                     gaitSlip[int(p.loco.gait)] += s1;
                     gaitTravel[int(p.loco.gait)] += p.loco.speed * Simulation::kStep;
                     const float turn = std::abs(p.yaw - t.yaw);
@@ -221,6 +246,8 @@ int main()
                 }
                 t.feet[0] = p.bones[FootL];
                 t.feet[1] = p.bones[FootR];
+                t.shownFeet[0] = p.drawBones()[FootL];
+                t.shownFeet[1] = p.drawBones()[FootR];
                 t.pelvis = p.bones[Pelvis];
                 t.yaw = p.yaw;
                 for (int b = 0; b < BoneCount; ++b)
@@ -237,8 +264,15 @@ int main()
                 if (gaitTravel[g] > 1.0)
                     std::printf("    gait %d: %.3f over %.0f m\n", g, gaitSlip[g] / gaitTravel[g], gaitTravel[g]);
         }
+        const double shownRatio = travel > 0.0 ? shownSlip / travel : 0.0;
+        std::printf("    as drawn: %.3f m per metre walked\n", shownRatio);
         check(ratio < 0.25, "the planted foot stays put (m slid per m walked)", ratio);
+        check(shownRatio < 0.08, "as drawn, it's held where it landed (m slid per m walked)", shownRatio);
         check(pops <= poseSamples / 2000, "no bones snapping between steps", pops);
+        // Two side by side keep their own steps (a group isn't marching): by chance about 1 in 10 is in step.
+        const double together = pairs > 0 ? double(inStep) / pairs : 0.0;
+        std::printf("    %d looks at people walking side by side: %.0f%% in step\n", pairs, 100.0 * together);
+        check(pairs < 20 || together < 0.3, "people walking side by side don't march in step", together);
     }
 
     std::printf("The hour changes the mix:\n");

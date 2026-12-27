@@ -318,6 +318,16 @@ struct Pedestrian {
     // foot IK: looks only, the simulation keeps using `bones`).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> shown{}, previousShown{};
     bool hasShown = false, hadShown = false;
+    // Foot locks (drawn only): a foot that has come down stays where it landed until the stride lifts it,
+    // instead of sliding along with the clip (lockFeet).
+    struct FootLock {
+        glm::vec3 at{0.0f};
+        glm::vec3 was{0.0f}; // where the clip had the ankle last step (how fast it moves: the standing foot barely does)
+        float weight = 0.0f;
+        float out = 1.0f; // seconds since it let go (it eases off over kRelease)
+        bool on = false, seen = false;
+    };
+    std::array<FootLock, 2> footLock{};
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawBones() const { return hasShown ? shown : bones; }
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawPreviousBones() const
     {
@@ -607,6 +617,9 @@ public:
 private:
     bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
                    redline::physics::HumanoidPose& pose) const;
+    // The planted foot held where it landed (Player::lockFeet's rule): true if the pose changed.
+    bool lockFeet(const World& w, Pedestrian& p, const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose,
+                  float dt) const;
     const World* m_poseWorld = nullptr; // set while pose() runs inside step()
     glm::vec3 m_viewPoint{0.0f};
     bool m_hasViewPoint = false;
