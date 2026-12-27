@@ -699,6 +699,51 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         c.push_back(std::move(d));
     }
+    // Kestren Aerospace Permafrost (1959), sized from the Antonov An-12BP.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 28000.0f; n.maxKg = 61000.0f; n.wingArea = 121.7f; n.span = 38.0f; n.length = 33.1f;
+        n.powerKw = 3169.0f; n.engines = 4; n.propDiameter = 4.5f; n.topSpeed = 215.8333f; // 777 km/h
+        n.turbine = true; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, 2.5f};
+        AircraftDesign d = plane("kestren-permafrost", "Kestren Aerospace", "Permafrost", 1959, n);
+        d.legs = {
+            {"main_gear_front_L", "main_wheel_front_L", {2.23f, -2.5604f, 2.28f}, 0.525f, 0.16f, 0.225f, false, true},
+            {"main_gear_front_R", "main_wheel_front_R", {-2.23f, -2.5604f, 2.28f}, 0.525f, 0.16f, 0.225f, false, true},
+            {"main_gear_rear_L", "main_wheel_rear_L", {2.23f, -2.5604f, 0.84f}, 0.525f, 0.16f, 0.225f, false, true},
+            {"main_gear_rear_R", "main_wheel_rear_R", {-2.23f, -2.5604f, 0.84f}, 0.525f, 0.16f, 0.225f, false, true},
+            {"nose_gear", "nose_wheels", {0.0f, -2.6054f, 10.981f}, 0.48f, 0.16f, 0.1f, true, false},
+        };
+        d.door = "crew_door";
+        d.doorSill = {1.3f, -1.6f, 9.74f};
+        d.doorOutside = {3.2f, -3.05f, 9.74f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {0.12f, -0.08f, 11.35f};
+        d.insideHi = {1.12f, 1.12f, 12.95f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.422f, -15.69f}, {0.74f, 0.678f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 3.85f, -14.07f}, {5.84f, 3.14f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 4.11f, -12.45f}, {6.07f, 3.17f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 3.56f, -10.83f}, {4.38f, 3.23f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.99f, -9.22f}, {1.49f, 1.8f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 1.13f, -7.6f}, {1.78f, 1.66f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.53f, -5.98f}, {1.95f, 1.78f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.263f, -4.36f}, {2.08f, 1.927f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.03f, -2.74f}, {2.1f, 2.04f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.107f, -1.12f}, {2.7f, 2.247f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.25f, 0.5f}, {11.91f, 2.24f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.13f, 2.12f}, {18.08f, 2.34f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.12f, 3.74f}, {16.99f, 2.29f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.0f, 5.36f}, {10.67f, 1.96f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.04f, 6.98f}, {10.57f, 2.0f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.28f, 8.59f}, {2.1f, 2.12f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.26f, 10.21f}, {2.0f, 2.14f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.29f, 11.83f}, {1.89f, 1.99f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.1f, 13.45f}, {1.41f, 1.16f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.74f, 15.07f}, {1.09f, 1.12f, 0.81f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
 }
 
 } // namespace sandbox::aircraft

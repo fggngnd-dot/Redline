@@ -422,6 +422,8 @@ SPECS = {
     # The heavy freighter: seats only for now. Its model has the cargo deck and the upper deck but no ladder or stair
     # between them, so the flight deck can't be walked to (a walk-in hold waits for one).
     "overcast": {"name": "Kestren Aerospace Overcast"},
+    # The four-propeller arctic freighter: seats only for now, as the Overcast.
+    "permafrost": {"name": "Kestren Aerospace Permafrost"},
     # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
     "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
                 # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the

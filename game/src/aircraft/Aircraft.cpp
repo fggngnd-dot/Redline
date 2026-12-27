@@ -647,6 +647,7 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-afterglow", "seat_pilot", 0.76f},  {"kestren-afterglow", "seat_copilot", 0.76f},
     {"kestren-afterglow", "seat_club_front", 0.78f},  {"kestren-afterglow", "seat_club_rear", 0.8f},
     {"kestren-overcast", "seat_captain", 0.85f},
+    {"kestren-permafrost", "seat_pilot", 0.75f}, // (the rays found its armrest at 0.55)
 };
 
 } // namespace
