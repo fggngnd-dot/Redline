@@ -50,6 +50,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
+- **Traffic cars' cabins** (the eight everyday cars: Serene, Pace, Brawler, Trailmaster, G-1500, Kestrel,
+  Rhenwald R5, Arc) keep vvslov's own dash, colours and layout; `tools/cars/newset/recab.py SLUG IN OUT`
+  re-trims a handed-over near pack in place: it codes every cabin triangle by where it sits (seat cloth or
+  leather, carpet floor, headliner cloth, moulded or soft-touch dash, the make's leather, gloss or satin band),
+  sews stitching along the seats' real seams (pleats pressed into one panel stay bare), and adds floor mats with
+  bound edges, seat belts on the B-pillar with their buckles, screws and switch arrows on the door cards, a
+  clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
+  then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
+  light pack's far bodies come from the vehicle intake.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
