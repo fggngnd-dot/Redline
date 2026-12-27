@@ -447,6 +447,7 @@ bool writeRadioDemo(const std::string& path)
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
+//   --shadows N                the Shadows setting for this run only (0 off .. 4), not saved
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
@@ -718,8 +719,8 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
-    // do, at that frame (an aircraft 600 m over Teo); then Y at +25 frames (hand over / take back), out of the seat
-    // at +50 and Y again at +70 (close together: the CI's software renderer takes ~20 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +6 frames (hand over / take back), out of the seat
+    // at +12 and Y again at +18 (close together: the CI's software renderer takes 20-50 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
     long takeoverAt = -1;
     bool takeoverPilot = false;
     std::string takeoverModel = "kestren-solstice";
@@ -912,6 +913,7 @@ struct Options {
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
     float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
     int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
+    int shadows = -1;              // --shadows 0-4: the Shadows setting for this run only (-1: the setting's own)
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1416,6 +1418,8 @@ Options parseOptions(int argc, char** argv)
             o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
+            o.shadows = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 4);
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
             o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--vehicle-showroom")) {
@@ -3939,9 +3943,10 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
-        renderer.shadowsEnabled = settings.shadows > 0;
-        renderer.shadowDistance = shadowDistanceFor(settings.shadows);
-        renderer.shadowRadius = shadowRadiusFor(settings.shadows);
+        const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
+        renderer.shadowsEnabled = shadowSetting > 0;
+        renderer.shadowDistance = shadowDistanceFor(shadowSetting);
+        renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
@@ -8207,9 +8212,9 @@ int run(int argc, char** argv, bool timeTravel)
                         redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
                         break;
                     }
-            } else if (t == 25 || t == 70) {
+            } else if (t == 6 || t == 18) {
                 in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
-            } else if (t == 50 && sim.seatAircraft()) {
+            } else if (t == 12 && sim.seatAircraft()) {
                 in.enterExit = true; // F: up out of the seat
                 redline::log::info("Take-over: out of the seat");
             }
