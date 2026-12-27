@@ -299,7 +299,10 @@ void groomScalp(HairSet& h)
         float az, el;
         place(p[0], az, el);
         const float top = glm::smoothstep(0.35f, 0.9f, el) + 0.6f * glm::smoothstep(0.3f, 0.9f, std::cos(az)) * glm::smoothstep(0.0f, 0.5f, el);
-        const float rise = std::min(top, 1.0f) * lengthOf(i) * (0.06f + 0.08f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 11));
+        // (A short cut rises with its length; longer hair falls under its own weight instead: past 12 cm the lift
+        // shrinks again, or a bob or shoulder-length cut stood out from the head as a puff.)
+        const float len = lengthOf(i), lifting = len < 120.0f ? len : 120.0f * (120.0f / len);
+        const float rise = std::min(top, 1.0f) * lifting * (0.06f + 0.08f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 11));
         const glm::vec3 out = glm::normalize((p[0] - centre) / (radii * radii) + glm::vec3(0.0f, 1e-6f, 0.0f));
         for (uint32_t j = 1; j < P; ++j)
             p[j] += out * (rise * std::sin(3.14159265f * float(j) / float(P - 1)));
