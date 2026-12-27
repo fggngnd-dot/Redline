@@ -56,15 +56,40 @@ class Lit:
         self.g = g
         self.cache = {}
 
+    def mean(self, texture, srgb=False):
+        """The average of a texture's RGB (0-1; linear, from an sRGB colour texture)."""
+        key = ("tex", texture, srgb)
+        if key not in self.cache:
+            from PIL import Image
+            v = self.g.j["bufferViews"][self.g.j["images"][self.g.j["textures"][texture]["source"]]["bufferView"]]
+            data = self.g.bin[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+            a = np.asarray(Image.open(io.BytesIO(data)).convert("RGB").resize((64, 64)), np.float64) / 255.0
+            if srgb:
+                a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+            self.cache[key] = a.reshape(-1, 3).mean(0)
+        return self.cache[key]
+
     def __call__(self, i):
         if i in self.cache:
             return self.cache[i]
         m = self.g.j["materials"][i] if i >= 0 else {"name": ""}
         name = m.get("name", "")
         pbr = m.get("pbrMetallicRoughness", {})
-        info = {"name": name, "color": list(pbr.get("baseColorFactor", [0.8, 0.8, 0.8, 1])),
+        info = {"name": name, "color": list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1])),
                 "metal": pbr.get("metallicFactor", 1.0), "rough": pbr.get("roughnessFactor", 1.0),
                 "emit": m.get("emissiveFactor", [0, 0, 0]), "alpha": m.get("alphaMode", "OPAQUE")}
+        # A textured material (the Leeward's cabin: fabric, panels, carpet) leaves its factors at glTF's 1.0 and
+        # keeps its look in the textures: metallic 1 would draw every seat as chrome. The game draws these in one
+        # colour, so they take the textures' averages (the factors multiply them, as glTF says).
+        if "baseColorTexture" in pbr:
+            c = self.mean(pbr["baseColorTexture"]["index"], srgb=True)
+            info["color"] = [info["color"][k] * c[k] for k in range(3)] + [1]
+        elif "baseColorFactor" not in pbr:
+            info["color"] = [0.8, 0.8, 0.8, 1]
+        if "metallicRoughnessTexture" in pbr:
+            mr = self.mean(pbr["metallicRoughnessTexture"]["index"])
+            info["metal"] *= mr[2]
+            info["rough"] *= mr[1]
         if name in SKINS:
             r = (SKIN_BASE + SKINS.index(name), (1.0, 1.0, 1.0), None)
         elif "KHR_materials_transmission" in m.get("extensions", {}) and name not in car.SEE_THROUGH:
@@ -78,6 +103,10 @@ class Lit:
             mat, col, u = car.look(info)
             if mat == car.LAMP:  # a car's ignition-lit display: an aircraft's is lit while anyone's aboard
                 mat = car.EMIT
+            if mat == car.PAINT and u is not None and u >= 0.0:
+                # A material named plain "paint" is a car's body colour, tinted per car (white when untinted):
+                # an aircraft's is its own fixed colour (the Cranefly's orange tank and intakes).
+                col, u = tuple(car.srgb(info["color"][:3])), -1.0 - u
             r = (mat, col, u)
         self.cache[i] = r
         return r
@@ -242,6 +271,16 @@ def convert(src, key, slug, out_root, spec):
                 if mat == car.GLASS:  # drawn see-through, after everything else (the cars' and bikes' "_glass")
                     meshes.setdefault(f"{name}_glass", Mesh()).add(P, N, U, T, mat, col, u)
                     continue
+                if lod == 0 and mat == car.METAL and spec.get("matte_inside") and spec.get("cabin"):
+                    # Bare metal inside a closed hull (a freighter's deck plates, rollers, rails): the game
+                    # lights metal with the sky's reflection, which a windowless deck never sees: what's inside
+                    # the cabin is drawn as the dull grey alloy looks under the deck lights.
+                    hx, y0, y1, z0, z1 = spec["cabin"]
+                    c = P[T].mean(1)
+                    ins = (np.abs(c[:, 0]) < hx) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > z0) & (c[:, 2] < z1)
+                    if ins.any():
+                        m.add(P, N, U, T[ins], car.PLAIN, tuple(np.asarray(col) * 0.72), 0.0)
+                        T = T[~ins]
                 m.add(P, N, U, T, mat, col, u)
         return [(f"{n}@{lod}", compact(mm.arrays())) for n, mm in sorted(meshes.items()) if mm.arrays() is not None]
 
@@ -273,7 +312,8 @@ def convert(src, key, slug, out_root, spec):
         lines.append("ground %.3f %.3f %.3f %.3f %.3f" % (gr.get("nose_up_deg", 0.0), gr["wheel_radius"], *mw))
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
-        ax = blender_to_game(p.get("axis", [0, 0, 1]))
+        axis = p.get("axis", [0, 0, 1])
+        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1])  # ("slide": no axis)
         lim = p.get("limits")
         parent = p.get("parent", "body")
         if lim == "spin":
@@ -290,6 +330,8 @@ def convert(src, key, slug, out_root, spec):
             kind = "fixed 0 0"
         lines.append("piece %s %s %.5f %.5f %.5f %.5f %.5f %.5f %s" % (name, parent, *piv, *ax, kind))
     for name, v in sorted(info.get("points", {}).items()):
+        if name in spec.get("views", ()):  # a picture's standpoint the files name as a seat: no seat there
+            name = "view_" + name[len("seat_"):]
         lines.append("point %s %.4f %.4f %.4f" % (name, *blender_to_game(v)))
     for s, files in sorted(skins.items()):
         lines.append("skin %d %s %s %s" % (SKINS.index(s), files.get("color", "-"), files.get("normal", "-"),
@@ -303,6 +345,37 @@ def convert(src, key, slug, out_root, spec):
 # Per aircraft: the game's name and the cabin's walkable inside (half width, floor-to-ceiling range, length range;
 # game frame) for the ones you walk through, and passages opened in the walking collision.
 SPECS = {
+    "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
+    "whinchat": {"name": "Vvslov Aircraft Whinchat"},
+    "goldcrest": {"name": "Vvslov Aircraft Goldcrest"},
+    "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
+    "cumulus": {"name": "Kestren Aerospace Cumulus"},
+    # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
+    "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
+                # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the
+                # armrests' aisle edges are opened out for it (Teo brushes them as people do), and so is the
+                # fold-down jump seat left across the aisle at the front (z 12.2-12.7).
+                "passages": [(-0.31, 0.31, -0.86, 0.16, -12.3, 12.8)]},
+    # The twin turboprop (its make Kestren: the files say "Vvslov", vvslov 12-25 asked for a real maker's name):
+    # four abreast, boarded by the rear door L2, walked to the front baggage room and the flight deck.
+    "brambling": {"name": "Kestren Aerospace Brambling", "cabin": [1.4, -1.3, 1.5, -7.2, 10.0],
+                  # (And the low doorway from the cabin to the baggage room ahead, 1.68 m under its lintel: the
+                  # lintel and the exit sign under it go, as a person ducks through.)
+                  "passages": [(-0.31, 0.31, -0.86, 0.16, -5.0, 6.0), (-0.285, 0.285, 0.5, 1.0, 5.3, 5.85)]},
+    # The regional jet: four abreast, walked from the flight deck to the rear galley (doors L1, L2).
+    "flurry": {"name": "Kestren Aerospace Flurry", "cabin": [1.5, -1.3, 1.6, -9.8, 15.2],
+               # (Its aisle, as the Leeward's: the armrests' aisle edges opened out for the walking capsule.)
+               "passages": [(-0.31, 0.31, -0.86, 0.16, -9.0, 12.0)]},
+    # The wide-body freighter: walked from the flight deck through the crew area and the crash wall's door
+    # (z 19.55) onto the main deck, down the lane the load leaves along the left side to the pallets aft.
+    "cloudbreak": {"name": "Kestren Aerospace Cloudbreak", "cabin": [2.45, -1.3, 1.9, -16.5, 25.0],
+                   # The cockpit and crash wall doorways (0.6 m between the jambs) are opened out for the
+                   # walking capsule.
+                   "passages": [(-0.33, 0.33, -0.86, 1.0, 23.25, 23.55), (-0.33, 0.33, -0.86, 1.0, 19.4, 19.75)],
+                   "matte_inside": True,
+                   # Where the files' pictures were taken from (named as seats; a freighter's deck and holds have none).
+                   "views": ["seat_cargo_deck_front", "seat_cargo_deck_middle", "seat_cargo_deck_rear", "seat_front_hold",
+                             "seat_rear_hold", "seat_washroom"]},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.
