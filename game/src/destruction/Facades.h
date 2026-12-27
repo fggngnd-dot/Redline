@@ -76,6 +76,7 @@ struct FacadeEvent {
     enum class Kind : uint8_t { BlownOut, Thud } kind = Kind::BlownOut;
     glm::vec3 position{0.0f};
     float size = 1.0f;           // bays (BlownOut) or kg (Thud)
+    glm::vec3 dust{-1.0f};       // the dust's colour (sRGB): the wall's own brick or stone
 };
 
 // Every piece of debris as boxes (positions relative to `origin`).

@@ -12658,10 +12658,14 @@ int run(int argc, char** argv, bool timeTravel)
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
-                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f,
+                                                      sandbox::fx::kEffectScreens,
+                                                      -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
+            sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
-                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
-                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
+                            effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),
+                            double(sandbox::fx::effectDetail()));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
@@ -12968,6 +12972,7 @@ int run(int argc, char** argv, bool timeTravel)
             w.effectPuffs = effectBudget.puffs;
             w.effectDropped = effectBudget.dropped;
             w.effectScreens = effectBudget.kept;
+            w.effectDetail = sandbox::fx::effectDetail();
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;

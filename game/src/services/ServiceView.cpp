@@ -5,6 +5,7 @@
 
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
+#include "../fx/EffectBudget.h"
 #include "../fx/ExplosionFx.h"
 #include "../fx/FireFlipbooks.h"
 
@@ -521,15 +522,25 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 // so no two look alike: the engine bay the big rolling fire with small
                 // flames round its foot and wisps tearing off its top, the spots it has
                 // spread to tongues out of the window or arch.
+                // Past the engine bay's two big ones each card is optional: far off, or when the frame's
+                // effects are over budget (fx::effectDetail), some fade out, so the budget doesn't have
+                // to leave out smoke instead.
+                int cardCount = 0;
                 auto card = [&](fx::FireSim sim, const glm::vec3& foot, float scale, float phase, bool mirror,
                                 const glm::vec3& outward, float opacity, float bright) {
                     const redline::Mesh* mesh = m_fireCards[size_t(sim)].get();
+                    const int n = cardCount++;
                     if (!mesh || scale <= 0.02f)
                         return;
                     const float w = fx::fireSimWidth(sim) * scale, h = 2.0f * w;
                     glm::vec3 toCam = viewPos - foot;
                     toCam.y = 0.0f;
                     const float d = glm::length(toCam);
+                    if (n >= 2) {
+                        opacity *= fx::effectKeep(0.15f + 0.8f * hash01(seed * 3.7f + float(n) * 7.13f), d);
+                        if (opacity < 0.02f)
+                            return;
+                    }
                     const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
                     const glm::vec3 right(face.z, 0.0f, -face.x);
                     glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f), face);

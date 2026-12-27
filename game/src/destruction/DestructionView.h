@@ -60,11 +60,14 @@ private:
         float age = 0.0f, life = 6.0f;
         float opacity = 0.5f;
         int colour = 0;
+        glm::vec3 dust{-1.0f}; // its own colour (sRGB) instead of the material's
+        float turn = 0.0f;
     };
     // Flames out of windows, smoke columns and glow for every building on fire.
     void drawFires(const DestructionSystem& system, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
                    std::vector<redline::LocalLight>* lights);
-    void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat);
+    void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat,
+              const glm::vec3& dust = glm::vec3(-1.0f));
 
     std::map<const Structure*, Built> m_built;
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_pieceMeshes; // by body id
