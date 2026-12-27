@@ -1232,6 +1232,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     }
     if (a.distraction > 0.0f && !threat && obstacleStop < 1e29f && blocker && !blocker->player)
         obstacleStop = 1e30f; // didn't see the car ahead stop...
+    const bool personFirst = personStop < obstacleStop;
     obstacleStop = std::min(obstacleStop, personStop); // (but someone stepping out in front is always seen)
 
     // Stop lines: comfortable braking. Cars and people: firmer.
@@ -1256,6 +1257,13 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Held up by someone standing still in front (the player, or a crash): honk.
     const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && (!waitingAtLight || a.unit);
     a.blockedTime = heldUp ? a.blockedTime + dt : 0.0f;
+    if (speed < 0.5f) {
+        a.waitWhy = threat ? 5 : heldUp && personFirst ? 3 : heldUp && blocker ? (blocker->player ? 4 : 2) : stopAt - front < 6.0f ? 1 : 0;
+        a.waitOn = a.waitWhy == 2 ? blocker->carId : 0;
+    } else {
+        a.waitWhy = 0;
+        a.waitOn = 0;
+    }
     // An emergency vehicle that wants to go but isn't moving, with nothing in front of it:
     // wedged on a kerb, a wreck or its own crumpled bodywork after a crash.
     const bool wedged = a.unit && a.car && !a.hold && !a.arrived && target > 3.0f && speed < 0.6f && !heldUp && !threat;
