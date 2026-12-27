@@ -55,7 +55,7 @@ the same data; a feature normally lands in both.
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
   NVIDIA Streamline, when the SDK was downloaded and the card supports it. DLSS's picture then gets
-  a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.5), because far detail looks
+  a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.7), because far detail looks
   soft without it; `REDLINE_DLSS_SHARPEN=0` turns it off to compare.
   DLAA stays off by default: it draws about 2.25 times the pixels of Quality, roughly 60-70% more
   GPU time (an estimate, about 14 ms to 23 ms a frame up Sentinel Tower on an RTX 5060 Ti). It is
@@ -66,7 +66,21 @@ the same data; a feature normally lands in both.
   picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
   into a layer of their own at the render size and laid over DLSS's picture
   (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
-  in front of its tint.
+  in front of its tint. Nothing in that layer (or anything the lit shader draws) may be a NaN
+  or past half-float range: bloom and local exposure blur one such pixel into black or white
+  boxes, so the lit shader and the layer's overlay keep only finite light, and damaged cars never
+  build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a
+  flame past half-float range and a smoke puff glowing +Inf in front of Teo) fails when black
+  boxes appear (`tools/ci/check_no_boxes.py`).
+  Debug views: `--debug-view 2` (dev menu DEBUG > Indoors / outdoors view) paints surfaces flat red
+  where they are lit as outdoors and green where a room's light takes over, with blue for the lamps
+  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12).
+  Indoors there are no sun contact shadows.
+  To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
+  default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
+  (default log2(render / window width) - 0.5, about -1.08 at Quality).
+- **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
+  grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 
 More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
 

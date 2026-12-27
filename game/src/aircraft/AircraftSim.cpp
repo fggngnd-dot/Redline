@@ -64,6 +64,11 @@ void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& 
     m_cabinAircraft = a.id;
     m_pilotAircraft = seat == "seat_captain" ? a.id : 0;
     a.piloted = m_pilotAircraft != 0;
+    if (a.piloted && a.pilot.engaged()) {
+        // The crew's pilot hands over (and stays on the flight deck, ready to take it back).
+        a.pilot.standDown();
+        m_messages.push_back("Pilot: \"Your aircraft.\" You have the controls (Y hands them back).");
+    }
     m_player->sitIn(m_aircraft->seatHips(a, seat), a.rotation);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
@@ -109,10 +114,82 @@ void Simulation::standUpInAircraft()
     // Out into the aisle beside the seat (the cockpit's middle for the pilots), a step back.
     // (Pilots: back behind the seats, clear of the centre pedestal between them.)
     const bool pilot = m_seatName == "seat_captain" || m_seatName == "seat_first_officer";
+    // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
+    if (m_seatName == "seat_captain" && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
+        askPilot(*a);
     local.x = std::abs(local.x) < 1.2f ? 0.0f : local.x - std::copysign(0.75f, local.x);
-    local.z -= pilot ? 2.0f : 0.55f;
+    local.z -= pilot ? 2.3f : 0.55f; // (2.3 m: clear of the pedestal and the observer's console behind it)
     local.y -= 1.25f; // (about the seat's height: standPlayerInAircraft finds the floor beneath)
     standPlayerInAircraft(*a, local, 3.14159265f);
+}
+
+aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
+{
+    aircraft::FlightPlan plan;
+    plan.repeat = true;
+    // Every town and the city, in order round the island's middle, starting from the one nearest ahead.
+    const auto& towns = m_world->settlements();
+    glm::vec2 mid(0.0f);
+    for (const auto& t : towns)
+        mid += t.centre;
+    if (!towns.empty())
+        mid /= float(towns.size());
+    struct Stop {
+        float angle;
+        aircraft::Waypoint wp;
+    };
+    std::vector<Stop> stops;
+    for (const auto& t : towns) {
+        aircraft::Waypoint wp;
+        wp.at = t.centre;
+        wp.name = t.name;
+        // Over the city high enough to clear Sentinel Tower's masts; low over the small towns to see them.
+        wp.altitude = t.isCity ? 800.0f : 600.0f;
+        wp.speed = 115.0f; // 225 kt: a sightseeing pace, flaps up
+        stops.push_back({std::atan2(t.centre.y - mid.y, t.centre.x - mid.x), wp});
+    }
+    std::sort(stops.begin(), stops.end(), [](const Stop& x, const Stop& y) { return x.angle < y.angle; });
+    // Close together stops (inside one turn's room) become one.
+    for (const Stop& st : stops)
+        if (plan.route.empty() || glm::length(plan.route.back().at - st.wp.at) > 3000.0f)
+            plan.route.push_back(st.wp);
+    if (plan.route.size() > 1 && glm::length(plan.route.back().at - plan.route.front().at) < 3000.0f)
+        plan.route.pop_back();
+    // Start with the stop nearest ahead of the nose.
+    const glm::vec3 f = a.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec2 here(a.position.x, a.position.z), fwd = glm::length(glm::vec2(f.x, f.z)) > 0.1f
+                                                              ? glm::normalize(glm::vec2(f.x, f.z))
+                                                              : glm::vec2(0.0f, 1.0f);
+    size_t first = 0;
+    float best = 1e30f;
+    for (size_t i = 0; i < plan.route.size(); ++i) {
+        const glm::vec2 to = plan.route[i].at - here;
+        const float d = glm::length(to) * (glm::dot(to, fwd) > 0.0f ? 1.0f : 2.5f);
+        if (d > 3500.0f && d < best) {
+            best = d;
+            first = i;
+        }
+    }
+    std::rotate(plan.route.begin(), plan.route.begin() + long(first), plan.route.end());
+    // (Kaskaw International's runways for the take-off and landing come with the airport.)
+    return plan;
+}
+
+void Simulation::askPilot(aircraft::Aircraft& a)
+{
+    if (a.pilot.plan().route.empty()) {
+        a.pilot.fly(a, tourPlan(a));
+        if (a.pilot.flying())
+            m_messages.push_back("Pilot: \"Sit back and enjoy it: we're taking you all the way round Kaskaw.\"");
+    } else {
+        a.pilot.resume(a);
+        if (a.pilot.flying())
+            m_messages.push_back("Pilot: \"I have the aircraft.\"");
+    }
+    if (!a.pilot.flying()) {
+        a.pilot.standDown();
+        m_messages.push_back("Pilot: \"Not from here: she needs a runway.\"");
+    }
 }
 
 bool Simulation::aircraftGetInOrOut()
@@ -158,6 +235,27 @@ bool Simulation::aircraftGetInOrOut()
 
 void Simulation::stepAircraftBefore(const SimInput& input)
 {
+    // The crew's pilot turns gently while Teo walks about its cabin.
+    for (const auto& a : m_aircraft->aircraft())
+        a->pilot.gentle = a->id == m_cabinAircraft && !m_seatAircraft && m_player->state() == Player::State::OnFoot;
+    // Y: at the controls, hand them to the crew's pilot (and get up); in the cabin, ask the pilot to fly.
+    if (input.askPilot) {
+        if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft)) {
+            a->piloted = false;
+            askPilot(*a);
+            if (a->pilot.engaged())
+                standUpInAircraft();
+            else
+                a->piloted = true;
+        } else if (aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {
+            if (c->pilot.flying() && c->pilot.plan().hasArrival)
+                c->pilot.landNow(), m_messages.push_back("Pilot: \"We'll head in and land.\"");
+            else if (c->pilot.flying())
+                m_messages.push_back("Pilot: \"Enjoy the view: we'll keep going round.\"");
+            else
+                askPilot(*c);
+        }
+    }
     for (const auto& a : m_aircraft->aircraft())
         a->piloted = a->id == m_pilotAircraft;
     if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft))
@@ -213,6 +311,14 @@ void Simulation::stepAircraftAfter()
     } else if (!m_seatAircraft) {
         m_cabinAircraft = 0;
     }
+    // (The camera rides along too: in the cabin, or in a seat away from the controls.)
+    const uint32_t riding = m_player->state() == Player::State::OnFoot ? m_cabinAircraft : m_pilotAircraft ? 0u : m_seatAircraft;
+    for (const auto& c : carries)
+        if (riding && c.aircraft == riding) {
+            m_cabinCarry = c.move * m_cabinCarry;
+            m_cabinCarryTurn += c.yaw;
+            m_cabinCarried = true;
+        }
     // Seated: in the seat as it moves.
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
         if (m_player->state() == Player::State::InCar)
@@ -220,11 +326,24 @@ void Simulation::stepAircraftAfter()
         else
             m_seatAircraft = m_pilotAircraft = 0;
     }
+    // The pilot's word as each stop comes up, for whoever rides along.
+    if (aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {
+        if (a->pilot.takeReached() >= 0)
+            if (const aircraft::Waypoint* next = a->pilot.nextWaypoint(); next && !next->name.empty())
+                m_messages.push_back("Pilot: \"Coming up next: " + next->name + ".\"");
+    }
+    for (const auto& ap : m_aircraft->aircraft())
+        if (ap->id != m_cabinAircraft && ap->id != m_seatAircraft)
+            ap->pilot.takeReached();
     // Prompts.
     m_aircraftPrompt.clear();
     if (const aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
         if (m_pilotAircraft)
-            m_aircraftPrompt = a->state.onGround && a->speed() > 3.0f ? "" : "F: leave the captain's seat";
+            m_aircraftPrompt = a->state.onGround && a->speed() > 3.0f ? "Y: hand the controls to the pilot"
+                               : a->state.onGround                    ? "F: leave the captain's seat"
+                                                                      : "F: leave the seat to the pilot   Y: hand over";
+        else if (!a->state.onGround && !a->pilot.flying() && !m_aircraft->find(m_pilotAircraft))
+            m_aircraftPrompt = "F: stand up   Y: ask the pilot to fly you round Kaskaw";
         else
             m_aircraftPrompt = "F: stand up";
     } else if (const aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft); c && m_player->state() == Player::State::OnFoot) {
@@ -235,6 +354,8 @@ void Simulation::stepAircraftAfter()
                 if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
                     glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < 1.1f)
                     m_aircraftPrompt = "F: " + seatWords(name);
+        if (m_aircraftPrompt.empty() && !c->state.onGround && !c->pilot.flying() && !c->piloted)
+            m_aircraftPrompt = "Y: ask the pilot to fly you round Kaskaw";
     }
 }
 

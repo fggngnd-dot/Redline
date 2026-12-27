@@ -67,6 +67,8 @@ TEXTURES = [
     # Shy Town in 1871 (the time car): clapboard walls, plank sidewalks, dirt streets.
     ("weathered_plank_siding", "1k"), ("weathered_planks", "1k"), ("brown_mud_dry", "1k"), ("brown_mud_03", "1k"), ("sandstone_blocks_05", "1k"),
     ("cobblestone_pavement", "1k"),  # granite setts round the streetcar rails (PeriodStreets.cpp)
+    # The one-off cars' cabins (Surfaces.cpp carTrim): leather grain, worn leather, suede, carpet, vinyl.
+    ("leather_white", "1k"), ("fabric_leather_02", "1k"), ("scuba_suede", "1k"), ("dirty_carpet", "1k"), ("leather_red_03", "1k"),
 ]
 # The one font every sign is lettered in (game/src/SignFont.h). Google Fonts only
 # has Oswald as a variable font, which the game would draw at its thin default
@@ -170,6 +172,8 @@ for name, res in TEXTURES:
         p = f"{name}/{res}/{name}_{kind}_{res}.jpg"
         if p not in m and kind == "diff":  # a few sets call it "albedo"
             p = f"{name}/{res}/{name}_albedo_{res}.jpg"
+        if p not in m and kind == "diff":  # and a few have no colour photo at all (leather_red_03): grain only
+            continue
         size, sha, _ = m[p]
         url = f"https://raw.githubusercontent.com/zuujis-cc0/{repo}/{PINS[repo]}/{p}"
         lines.append(f"textures/{name}/{name}_{kind}.jpg {sha} {size} {url}")

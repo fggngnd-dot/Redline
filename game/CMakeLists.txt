@@ -168,6 +168,7 @@ add_library(RedlineGame STATIC
     src/interiors/InteriorSystem.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
+    src/buildings/MarinaGarage.cpp
     src/buildings/Collection.cpp
     src/buildings/CollectionView.cpp
     src/buildings/MarinaPity.h
@@ -327,6 +328,8 @@ add_library(RedlineGame STATIC
     src/aircraft/AircraftView.h
     src/aircraft/FlightModel.cpp
     src/aircraft/FlightModel.h
+    src/aircraft/Pilot.cpp
+    src/aircraft/Pilot.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshKit.cpp
@@ -348,6 +351,10 @@ add_library(RedlineGame STATIC
     src/water/BoatSpray.h
     src/water/BoatMeshes.cpp
     src/water/BoatMeshes.h
+    src/water/BoatPacks.cpp
+    src/water/BoatPacks.h
+    src/water/BoatPackView.cpp
+    src/water/BoatPackView.h
     src/water/Boats.cpp
     src/water/Boats.h
     src/water/BoatAudio.cpp

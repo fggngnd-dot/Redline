@@ -1,4 +1,5 @@
 #include "Cars.h"
+#include "buildings/Collection.h"
 
 #include "CarPacks.h"
 #include "OneOffCars.h"
@@ -179,6 +180,8 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
                 }
                 if (const float r = g_clearRadius; !any && r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
                     continue;
+                if (!any && buildings::collectionKeepsClear(world, {slot.position.x, slot.position.z}, 2.6f))
+                    continue; // a Collection car's kerb, or the way out of its garage or yard (buildings/Collection.h)
                 if (!any && g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
@@ -270,9 +273,13 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
         }
         if (worst <= 0.0f && !shattered)
             continue;
-        if (worst > 0.0f) {
+        if (worst > 0.0f && std::isfinite(offset.x + offset.y + offset.z)) { // (never a NaN corner: see addDent)
             v.position += offset;
-            v.normal = glm::normalize(v.normal + tilt * 1.5f);
+            // (a hard dent can tilt a normal right round to nothing: a NaN there lit the panel
+            // NaN, and DLSS and bloom spread it into black boxes round the car, 12-26 playtest)
+            const glm::vec3 n = v.normal + tilt * 1.5f;
+            if (glm::dot(n, n) > 1e-12f)
+                v.normal = glm::normalize(n);
         }
         const auto mat = redline::Material(int(v.material + 0.5f));
         if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
@@ -285,10 +292,20 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
     }
 }
 
+namespace {
+// A standing trailer's kingpin plate: about an inch over the highest fifth wheel, as a driver cranks the legs
+// so the plate slides in under it. kStandLift: what the sand shoes already lift its nose (CarModels.cpp).
+constexpr float kStandAbovePlate = 0.06f;
+constexpr float kStandLift = 0.04f;
+} // namespace
+
 CarSystem::CarSystem(PhysicsWorld& physics, const std::vector<CarModelData>& models)
     : m_physics(physics), m_models(models)
 {
     m_crash = std::make_unique<softbody::CrashSystem>(physics, models);
+    for (const CarModelData& md : models)
+        if (!md.physics.trailer && md.coupling.z != 0.0f)
+            m_highestPlate = std::max(m_highestPlate, md.coupling.y);
 }
 
 CarSystem::~CarSystem()
@@ -308,6 +325,7 @@ void CarSystem::clear()
     m_heaps.clear();
     m_slots.clear();
     m_slotCar.clear();
+    m_passing.clear();
     m_crashes.clear();
     m_remembered.active = false;
     lastCarId = 0;
@@ -380,6 +398,7 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     auto hitch = std::make_shared<Hitch>();
     hitch->tractor = tractor->id;
     hitch->trailer = trailer->id;
+    trailer->vehicle->lowerLandingGear(false); // on the road, wound up
     hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor->vehicle, *trailer->vehicle, kingpin);
     tractor->hitch = hitch;
     trailer->hitch = hitch;
@@ -396,6 +415,100 @@ void CarSystem::uncouple(Car& car)
     if (Car* trailer = byId(car.hitch->trailer); trailer && trailer->vehicle)
         trailer->vehicle->lowerLandingGear(true);
     car.hitch->joint.reset();
+}
+
+bool CarSystem::couple(Car& tractor, Car& trailer)
+{
+    if (!tractor.vehicle || !trailer.vehicle || (tractor.hitch && tractor.hitch->coupled()) ||
+        (trailer.hitch && trailer.hitch->coupled()))
+        return false;
+    const CarModelData& tm = m_models[size_t(tractor.model)];
+    const CarModelData& rm = m_models[size_t(trailer.model)];
+    if (tm.physics.trailer || !rm.physics.trailer)
+        return false;
+    // Wherever they let each other through for the backing in, the joint's group takes over now.
+    for (size_t i = 0; i < m_passing.size(); ++i)
+        if (m_passing[i].first == tractor.id || m_passing[i].second == trailer.id) {
+            Car* a = byId(m_passing[i].first);
+            Car* b = byId(m_passing[i].second);
+            if (a && b && a->vehicle && b->vehicle)
+                redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, false);
+            m_passing.erase(m_passing.begin() + std::ptrdiff_t(i--));
+        }
+    // The jaws close on the kingpin over the plate: the joint at the tractor's plate, where the trailer is now.
+    const glm::vec3 plate = tractor.current.position + tractor.current.rotation * tm.coupling;
+    auto hitch = std::make_shared<Hitch>();
+    hitch->tractor = tractor.id;
+    hitch->trailer = trailer.id;
+    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor.vehicle, *trailer.vehicle, plate);
+    tractor.hitch = hitch;
+    trailer.hitch = hitch;
+    trailer.vehicle->lowerLandingGear(false); // the driver winds the legs up and pulls away
+    if (!trailer.slosh && rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
+        trailer.slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    return true;
+}
+
+void CarSystem::stepCoupling()
+{
+    // A tractor backing under a standing trailer, the way a driver does it: lined up behind it (within
+    // about 20 degrees and half a metre either side), the plate a little under the trailer's kingpin
+    // plate. From the moment its tail reaches the trailer's nose the two let each other through; the
+    // jaws lock when the kingpin is over the plate's slot, rolling back at walking pace or less.
+    std::vector<std::pair<uint32_t, uint32_t>> passing;
+    for (auto& t : m_cars) {
+        if (!t->vehicle || (t->hitch && t->hitch->coupled()))
+            continue;
+        const CarModelData& tm = m_models[size_t(t->model)];
+        if (tm.physics.trailer || tm.coupling.z == 0.0f)
+            continue;
+        const glm::vec3 plate = t->current.position + t->current.rotation * tm.coupling;
+        const glm::vec3 tFwd = t->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        // How far behind the plate the tractor's tail reaches (its frame: half its length back from the middle).
+        const float tailBehind = tm.coupling.z + tm.halfExtents.z;
+        for (auto& r : m_cars) {
+            if (!r->vehicle || r.get() == t.get() || (r->hitch && r->hitch->coupled()))
+                continue;
+            const CarModelData& rm = m_models[size_t(r->model)];
+            if (!rm.physics.trailer || rm.coupling.z == 0.0f)
+                continue;
+            if (glm::length(plate - r->current.position) > rm.halfExtents.z + tailBehind + 4.0f)
+                continue;
+            const glm::vec3 rFwd = r->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            if (glm::dot(tFwd, rFwd) < 0.94f)
+                continue;
+            // The plate in the trailer's frame: ahead of the kingpin (+) or past it (-), off its line, below it (+).
+            const glm::vec3 q = glm::inverse(r->current.rotation) * (plate - r->current.position);
+            const float ahead = q.z - rm.coupling.z, off = q.x - rm.coupling.x, under = rm.coupling.y - q.y;
+            // (The tail meets the trailer's nose, which overhangs the kingpin, before it's under the kingpin.)
+            const float noseAhead = std::max(rm.halfExtents.z + rm.center.z - rm.coupling.z, 0.0f);
+            if (std::abs(off) > 0.5f || ahead < -0.6f || ahead > tailBehind + noseAhead + 0.6f || under < -0.12f || under > 0.4f)
+                continue;
+            passing.push_back({t->id, r->id});
+            const glm::vec3 rel = t->vehicle->state().velocity - r->vehicle->state().velocity;
+            if (std::abs(ahead) < 0.08f && std::abs(off) < 0.3f && glm::length(rel) < 2.5f) {
+                couple(*t, *r);
+                passing.pop_back();
+                break;
+            }
+        }
+    }
+    // New pairs let each other through; pairs that drove apart (or coupled) find each other again.
+    for (const auto& p : passing)
+        if (std::find(m_passing.begin(), m_passing.end(), p) == m_passing.end()) {
+            Car* a = byId(p.first);
+            Car* b = byId(p.second);
+            redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, true);
+        }
+    for (const auto& p : m_passing)
+        if (std::find(passing.begin(), passing.end(), p) == passing.end()) {
+            Car* a = byId(p.first);
+            Car* b = byId(p.second);
+            const bool joined = a && a->hitch && a->hitch->coupled();
+            if (a && b && a->vehicle && b->vehicle && !joined)
+                redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, false);
+        }
+    m_passing = std::move(passing);
 }
 
 Car* CarSystem::coupledTo(const Car& car)
@@ -461,7 +574,17 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
-    car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
+    const CarModelData& md = m_models[size_t(model)];
+    if (md.physics.trailer && md.physics.landingGearReach > 0.0f) {
+        // A trailer stands on its landing gear, cranked so its kingpin plate waits just above the highest
+        // fifth wheel (vvslov 12-26: wound up, its nose sat on the legs' stubs, too low for any tractor).
+        redline::physics::VehicleSettings s = md.physics;
+        s.landingGearReach += std::max(0.0f, m_highestPlate + kStandAbovePlate - (md.coupling.y + kStandLift));
+        car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
+        car->vehicle->lowerLandingGear(true);
+    } else {
+        car->vehicle = std::make_unique<Vehicle>(m_physics, md.physics, position, rot);
+    }
     car->current = car->previous = {position, rot};
     car->wheels = car->previousWheels = car->vehicle->wheels();
     car->spawnPosition = position;
@@ -951,6 +1074,7 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
 {
     ++m_stepCount;
     stepHeaps(dt);
+    stepCoupling();
     for (auto& c : m_cars) {
         c->previous = c->current;
         c->previousWheels = c->wheels;
@@ -1002,8 +1126,10 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
             if (vc.engine() == vehicles::EngineState::Off && input.throttle > 0.3f && vc.has(vehicles::kHasEngine)) {
                 vc.command(vehicles::Command::EngineStart);
             }
-            if (!vc.engineRunning())
+            if (!vc.engineRunning()) {
                 in.throttle = 0.0f;
+                in.noPower = true; // nor backwards on the brake key (vvslov 12-26: it reversed before the engine caught)
+            }
             // Cruise control holds the speed until the brake (or a crash) cancels it.
             if (vc.cruiseSpeed() > 0.0f) {
                 if (in.brake > 0.05f || in.handbrake)
@@ -1104,7 +1230,10 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
     const glm::quat inv = glm::inverse(car.current.rotation);
     Dent d;
     d.point = inv * (worldPoint - car.current.position);
-    d.direction = glm::normalize(inv * worldDirection);
+    const glm::vec3 dir = inv * worldDirection;
+    if (!(glm::dot(dir, dir) > 1e-12f) || !std::isfinite(d.point.x + d.point.y + d.point.z))
+        return; // no direction (or a bad contact): a NaN dent would poison every vertex near it
+    d.direction = glm::normalize(dir);
     d.depth = std::clamp(0.009f * (speed - 2.0f), 0.004f, 0.17f);
     d.radius = std::clamp(0.3f + 0.035f * speed, 0.3f, 0.85f);
     if (speed > 4.0f) { // the soft-body crash does the big shapes: this is just the local crease
@@ -1115,7 +1244,9 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
         if (glm::length(e.point - d.point) < 0.25f) {
             e.depth = std::min(std::max(e.depth, d.depth) + 0.3f * std::min(e.depth, d.depth), 0.22f);
             e.radius = std::max(e.radius, d.radius);
-            e.direction = glm::normalize(e.direction + d.direction);
+            const glm::vec3 both = e.direction + d.direction; // (two opposite hits cancel out: keep the first)
+            if (glm::dot(both, both) > 1e-6f)
+                e.direction = glm::normalize(both);
             d.depth = 0.0f;
             break;
         }
