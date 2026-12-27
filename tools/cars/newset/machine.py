@@ -232,7 +232,59 @@ MACHINES.update({
     },
 })
 
-DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1"}
+# Airport and fire, and the rink. The crash tender's two turrets each turn and aim on a lever pair; the 1934 fire
+# engine's windscreen folds flat and its spotlight swings; the ice resurfacer lifts its conditioner, tips its snow tank
+# and swings out its edger brush; the pushback tug raises its cab to see over an airliner's nose.
+MACHINES.update({
+    # A 2023 6x6 airport crash tender: 36 t full, 0-80 km/h in about 25 s, 115 km/h.
+    "crash": {
+        "name": "Watchfire Firebreak 6x6", "mass": 36000, "top": 115.0, "lock": 22.0,
+        "steer": {"knuckle_L": 22.0, "knuckle_R": 22.0},
+        "levers": {"arm_swing": ("roof_cannon", []),
+                   "arm_lift": ("roof_cannon_barrel", []),
+                   "arm_swing2": ("bumper_cannon", []),
+                   "arm_reach2": ("bumper_cannon_barrel", [])},
+        "swing": 120.0,
+        "followers": {"cannon_joystick": ("arm_swing", 18.0)},
+        "labels": {"arm_swing": "roof turret turn", "arm_lift": "roof turret aim", "arm_swing2": "bumper turret turn",
+                   "arm_reach2": "bumper turret aim"},
+        "tools": ["bumper_cannon_barrel"],
+    },
+    # A 1934 open-cab pumper: a V12 of about 180 kW, 6 t, 80 km/h.
+    "pumper34": {
+        "name": "Watchfire Imperial 1000", "mass": 6000, "top": 80.0, "lock": 28.0,
+        "steer": {"knuckle_L": 26.0, "knuckle_R": 26.0},
+        "levers": {"arm_tilt": ("windscreen", []),
+                   "arm_swing": ("spot_lamp", [])},
+        "labels": {"arm_tilt": "windscreen", "arm_swing": "spotlight"},
+        "tools": ["windscreen"],
+    },
+    # A 2022 electric ice resurfacer: 4.6 t with its water, about 15 km/h.
+    "icemaker": {
+        "name": "Boreas Glaze", "mass": 4600, "top": 15.0, "lock": 25.0,
+        "steer": {"knuckle_L": 24.0, "knuckle_R": 24.0},
+        "levers": {"arm_lift": ("lift_arm_lower_L", ["lift_arm_lower_R", "lift_arm_upper_L", "lift_arm_upper_R", "conditioner"]),
+                   "arm_tilt": ("snow_tank", ["dump_door"]),
+                   "arm_swing": ("brush_arm", [])},
+        "followers": {"blade_lever": ("arm_lift", 14.0), "dump_lever": ("arm_tilt", 14.0)},
+        "labels": {"arm_lift": "conditioner", "arm_tilt": "snow tank", "arm_swing": "edger brush"},
+        "tools": ["conditioner", "snow_tank"],
+    },
+    # A 2021 towbarless-class pushback tug: 38 t of ballast, 32 km/h, all four wheels steered (the physics steers the
+    # front pair to the lock that gives the same turn), the cab rising 72 cm.
+    "pushback": {
+        "name": "Grizzard Skidder T40", "mass": 38000, "top": 32.0, "lock": 35.0,
+        "seat": (3.15, 0.66, 0.85), "seat_on": "cab",
+        "steer": {"knuckle_F_L": 17.0, "knuckle_F_R": 17.0, "knuckle_R_L": -17.0, "knuckle_R_R": -17.0},
+        "levers": {"arm_lift": ("cab", []),
+                   "arm_reach": ("hitch_pin_front", ["hitch_pin_rear"])},
+        "followers": {"cab_lift_switch": ("arm_lift", 12.0)},
+        "labels": {"arm_lift": "cab up", "arm_reach": "hitch pins"},
+        "tools": ["cab"],
+    },
+})
+
+DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1", "door_L": "door0", "door_R": "door1"}
 HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door")
 
 
@@ -367,7 +419,9 @@ def tool_tips(g, piece):
         for q in (side[np.argmax(np.linalg.norm(side - mid, axis=1))], side[np.argmin(side[:, 1])], side[np.argmax(side[:, 2])]):
             if not any(np.linalg.norm(q - o) < 0.05 for o in out):
                 out.append(q)
-    return [[round(float(v), 4) for v in q] for q in out]
+    # (A tool that rests on the ground, an ice resurfacer's conditioner: its corners a little above it, else the
+    # machine settling on its tyres would press them in and stop the first lift.)
+    return [[round(float(q[0]), 4), round(max(float(q[1]), 0.03), 4), round(float(q[2]), 4)] for q in out]
 
 
 def convert_machine(src, out_root, slug):

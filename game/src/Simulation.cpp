@@ -753,37 +753,44 @@ void Simulation::putPlayerInWater(float x, float z, float yaw)
 }
 
 // The turn of the piece a machine's cab sits on (an excavator's upper on its swing lever), about its pivot: the
-// identity when the seat is on the body.
-static glm::quat seatTurn(const CarModelData& md, const Car& car, glm::vec3& pivot)
+// identity when the seat is on the body. A cab that slides instead (a pushback tug's, raised to see over a nose)
+// gives its rise in `shift`.
+static glm::quat seatTurn(const CarModelData& md, const Car& car, glm::vec3& pivot, glm::vec3* shift = nullptr)
 {
     pivot = glm::vec3(0.0f);
+    if (shift)
+        *shift = glm::vec3(0.0f);
     if (md.seatPiece < 0 || size_t(md.seatPiece) >= md.parts.size())
         return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     const PiecePart& p = md.parts[size_t(md.seatPiece)];
     if (p.driver != PieceDriver::Work || p.which < 0 || p.which >= 8)
         return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     const float v = std::clamp(car.work[size_t(p.which)], -1.0f, 1.0f);
-    float deg = v * p.degrees;
+    float at = v; // (its table: lever -1..1 to degrees, or to a share of a slide's travel)
     if (p.table.size() >= 2) {
-        // (its table: lever -1..1 to degrees)
-        deg = p.table.back().y * p.degrees;
+        at = p.table.back().y;
         for (size_t i = 1; i < p.table.size(); ++i)
             if (v <= p.table[i].x) {
                 const float k = (v - p.table[i - 1].x) / std::max(p.table[i].x - p.table[i - 1].x, 1e-6f);
-                deg = (p.table[i - 1].y + (p.table[i].y - p.table[i - 1].y) * std::clamp(k, 0.0f, 1.0f)) * p.degrees;
+                at = p.table[i - 1].y + (p.table[i].y - p.table[i - 1].y) * std::clamp(k, 0.0f, 1.0f);
                 break;
             }
     }
     pivot = p.pivot;
-    return glm::angleAxis(glm::radians(deg), glm::normalize(p.axis));
+    if (p.slide != 0.0f) {
+        if (shift)
+            *shift = glm::normalize(p.axis) * (at * p.slide);
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+    return glm::angleAxis(glm::radians(at * p.degrees), glm::normalize(p.axis));
 }
 
 glm::vec3 Simulation::seatPosition(const Car& car) const
 {
     const CarModelData& md = m_carModels[size_t(car.model)];
-    glm::vec3 pivot;
-    const glm::quat turn = seatTurn(md, car, pivot);
-    return car.current.position + car.current.rotation * (pivot + turn * (md.driverSeat - pivot));
+    glm::vec3 pivot, shift;
+    const glm::quat turn = seatTurn(md, car, pivot, &shift);
+    return car.current.position + car.current.rotation * (pivot + turn * (md.driverSeat - pivot) + shift);
 }
 
 glm::quat Simulation::seatRotation(const Car& car) const
