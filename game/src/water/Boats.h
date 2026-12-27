@@ -15,6 +15,9 @@
 #include <redline/physics/PhysicsWorld.h>
 
 #include <Jolt/Physics/Body/MassProperties.h>
+#include <Jolt/Physics/Collision/CollisionGroup.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -22,6 +25,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,6 +52,9 @@ struct BoatDesign {
     // physics' numbers below are the same either way.
     std::string pack;
     HullShape hull;
+    // A sailing yacht's fin keel: how far it hangs below the canoe body (m). The physics floats the body (hull above),
+    // the keel's lead is in the centre of mass, and the model is drawn that much lower.
+    float keel = 0.0f;
     HydroTuning tuning;
     float mass = 2700.0f;                     // kg, ready to go (fuel, gear, one aboard)
     glm::vec3 centreOfMass{0.0f, 0.62f, -0.7f}; // hull frame
@@ -130,6 +138,15 @@ enum class BoatModel : int {
     OreDog,           // harbour tug
     Brannigan,        // fireboat Cornelius Brannigan
     Stormcrow41,      // offshore race catamaran (vvslov's boats 02)
+    // Batch 2 (12-26): the boats you meet along the marinas and docks.
+    Breezeway19,      // bowrider (vvslov's boats 02)
+    Cormorant23,      // cuddy cabin (boats 02)
+    Tideway21,        // bowrider (boats 01)
+    Ondina23,         // mahogany lake runabout (boats 01)
+    Lanzon25,         // open fishing launch (boats 02)
+    Libeccio33,       // limousine tender (boats 02)
+    Solenne40,        // cruising sailing yacht, under power (any-kind set)
+    Fulgore118,       // 37 m motor yacht (boats 01)
     Count
 };
 const std::vector<BoatDesign>& boatCatalogue();
@@ -173,6 +190,10 @@ struct Boat {
     uint32_t id = 0;
     int model = 0;
     JPH::BodyID body;
+    // Near the player, a boat drawn from a handed-over model has its inside to walk in: the model's fixed
+    // body as a mesh (cabins, stairs, salons, walls), felt by people only, set onto the boat each step
+    // (BoatWalk.cpp). Inside its hull the walker passes through the plain deck shape (body) instead.
+    JPH::BodyID walk;
     redline::physics::BoneTransform previous, current; // hull frame origin, for drawing between steps
     glm::vec3 velocity{0.0f}, angularVelocity{0.0f};
     BoatControls controls;     // what the helm asks for
@@ -249,6 +270,16 @@ public:
     // After it: positions and speeds for drawing and the driver.
     void afterPhysics(float dt);
 
+    // Walking inside (BoatWalk.cpp): the walk meshes of the pack boats within kWalkRange of `p` are made
+    // (built off the main thread the first time a model is near) and the ones further off are dropped.
+    static constexpr float kWalkRange = 45.0f;
+    void prepareWalks(const glm::vec3& p);
+    // Is `p` (world) within the model's hull box, grown by `margin`, with its walk mesh in place?
+    bool walkInside(const Boat& b, const glm::vec3& p, float margin) const;
+    // The collision group a walker's rigid copy takes inside `b`: clear of b's own shape.
+    JPH::CollisionGroup riderGroup(const Boat& b) const;
+    size_t walkCount() const;
+
     // The nearest boat whose hull comes within `reach` of `point`.
     Boat* nearest(const glm::vec3& point, float reach);
     Boat* find(JPH::BodyID body);
@@ -314,6 +345,12 @@ private:
                   glm::vec3& forceAt);
     void addHole(Boat& b, const glm::vec3& at, float area);
     void stepAnchor(Boat& b, WaterSystem& water, float dt);
+    // Walking inside: one mesh per model (empty: no pack, or not loaded yet), and the boats' group table
+    // (subgroup 0 the boat, 1 a walker inside it: they don't meet).
+    std::map<int, std::shared_future<JPH::RefConst<JPH::Shape>>> m_walkShapes;
+    JPH::Ref<JPH::GroupFilterTable> m_groups;
+    void placeWalk(Boat& b);
+    void dropWalk(Boat& b);
 };
 
 } // namespace sandbox::water
