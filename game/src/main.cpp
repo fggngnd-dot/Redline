@@ -117,7 +117,9 @@
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
 #include "fx/EffectBudget.h"
+#include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
+#include "fx/SmokeColumn.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
 #include "destruction/HeroView.h"
@@ -605,6 +607,9 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
+//   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
+//   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -1038,6 +1043,9 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
+    float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
+    bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1971,6 +1979,12 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
+            o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
+        } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
+            o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--car-fire-out")) {
+            o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -2523,6 +2537,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::fx::registerFireFlipbooks(textureLibrary); // car fires: baked Mantaflow flames (tools/fire)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
@@ -2533,6 +2548,7 @@ int run(int argc, char** argv, bool timeTravel)
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
     };
+    sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -7787,7 +7803,10 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
-                redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+                for (int k = 0; k < (frame == opt.carFireAt ? opt.carFires : 1); ++k)
+                    redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
+                sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
@@ -10678,7 +10697,7 @@ int run(int argc, char** argv, bool timeTravel)
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
             for (const sandbox::CarFire& f : sim.services().fires())
                 if (f.carId == c->id)
-                    burnt = std::max(burnt, std::clamp(f.burning / 50.0f, 0.0f, 1.0f));
+                    burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
@@ -11000,6 +11019,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope goreScope("draw list: gore");
             goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Smoke spreads out under a roof instead of rising through it (the dev showroom's hall).
+        {
+            std::vector<redline::Bounds> roofs;
+            if (vehicleShowroom.isOpen()) {
+                redline::Bounds hall;
+                hall.include(vehicleShowroom.origin());
+                hall.include(vehicleShowroom.origin() + vehicleShowroom.layout().size);
+                roofs.push_back(hall);
+            }
+            sandbox::fx::setSmokeCeilings(roofs);
         }
         // Breakable buildings: what stands, what's falling, the rubble and the dust.
         {
@@ -12459,6 +12489,17 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // The vehicle showroom is a lit hall off the map with no windows: the clock outside must not
+            // reach it. It took the time of day's exposure target (0.45 at noon, 0.12 at night) and its
+            // fog (the evening sky's colour over the hall's 100+ m), so over a long session it went
+            // steadily darker and redder as night fell outside: vvslov's 12-26 playtest, 19:20-21:55,
+            // put down to the explosions going off at the time.
+            if (vehicleShowroom.contains(viewPos)) {
+                frameEnv.exposureKey = std::max(frameEnv.exposureKey, 0.42f);
+                frameEnv.exposure = std::min(frameEnv.exposure, 1.2f);
+                frameEnv.fogDensity = 0.0f;
+                frameEnv.fogEnd = 0.0f;
+            }
             // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
             // pressed against the lens hid everything): a see-through puff fades out as the camera comes
             // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.
@@ -12472,13 +12513,25 @@ int run(int argc, char** argv, bool timeTravel)
                 if (radius > 8.0f)
                     continue; // a whole smoke column or wall of fire: only its own puffs fade
                 const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
-                const float edge = glm::length(centre - viewPos) - radius;
+                float edge = glm::length(centre - viewPos) - radius;
+                if (flags & 32768) {
+                    // A baked flipbook card is flat: how far the camera is from the card itself, not from
+                    // the sphere round it (a tall smoke card's sphere reached the camera from metres away
+                    // and faded the whole column out).
+                    const glm::mat3 inv = glm::inverse(in.rotation);
+                    const glm::vec3 local = inv * (viewPos - in.position);
+                    const glm::vec3 nearest = in.position + in.rotation * glm::clamp(local, b.min, b.max);
+                    edge = glm::length(nearest - viewPos);
+                }
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+            if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
+                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.

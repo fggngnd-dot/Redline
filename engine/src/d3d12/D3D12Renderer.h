@@ -370,6 +370,8 @@ private:
     Texture m_ambient;      // the sky / bounce light part of the scene colour (ambient occlusion takes some back out)
     Texture m_ao, m_aoBlur; // ambient occlusion, raw and smoothed
     Texture m_depth;        // reversed-Z
+    Texture m_depthCopy;    // m_depth as the solid pass left it, read by the see-through pass (soft fire)
+    Texture m_sceneColorCopy; // the scene colour likewise (the heat shimmer over a fire)
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing
     std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)

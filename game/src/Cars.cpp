@@ -247,6 +247,23 @@ redline::physics::HumanoidPose seatedPose()
     return p;
 }
 
+namespace {
+// Smooth 3D value noise (0..1) for burn patterns: patches with soft edges, not a grid of cells.
+float burnHash(const glm::vec3& c)
+{
+    return std::fmod(std::abs(std::sin(glm::dot(c, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
+}
+float burnNoise(const glm::vec3& p)
+{
+    const glm::vec3 i = glm::floor(p), f = p - i;
+    const glm::vec3 u = f * f * (3.0f - 2.0f * f);
+    auto h = [&](float x, float y, float z) { return burnHash(i + glm::vec3(x, y, z)); };
+    const float a = glm::mix(glm::mix(h(0, 0, 0), h(1, 0, 0), u.x), glm::mix(h(0, 1, 0), h(1, 1, 0), u.x), u.y);
+    const float b = glm::mix(glm::mix(h(0, 0, 1), h(1, 0, 1), u.x), glm::mix(h(0, 1, 1), h(1, 1, 1), u.x), u.y);
+    return glm::mix(a, b, u.z);
+}
+} // namespace
+
 void applyDents(const redline::MeshData& original, const std::vector<Dent>& dents, redline::MeshData& out)
 {
     out.vertices = original.vertices;
@@ -254,14 +271,19 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
         out.indices = original.indices;
     out.origin = original.origin;
     out.bounds = original.bounds;
+    float gutted = 0.0f;
+    for (const Dent& d : dents)
+        gutted = std::max(gutted, d.gutted);
     for (redline::Vertex& v : out.vertices) {
         glm::vec3 offset(0.0f), tilt(0.0f);
-        float worst = 0.0f;
+        float worst = 0.0f, burnt = gutted > 0.0f ? 0.5f + 0.5f * gutted : 0.0f;
         bool shattered = false;
         for (const Dent& d : dents) {
             const glm::vec3 r = v.position - d.point;
             const float dist = glm::length(r);
             shattered |= dist < d.shatter;
+            if (dist < d.scorch)
+                burnt = std::max(burnt, 1.0f - dist / d.scorch);
             if (dist >= d.radius)
                 continue;
             const float f = 1.0f - dist / d.radius;
@@ -271,7 +293,7 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                 tilt -= r / dist * (2.0f * d.depth * f / d.radius);
             worst = std::max(worst, d.depth * f);
         }
-        if (worst <= 0.0f && !shattered)
+        if (worst <= 0.0f && !shattered && burnt <= 0.0f)
             continue;
         if (worst > 0.0f && std::isfinite(offset.x + offset.y + offset.z)) { // (never a NaN corner: see addDent)
             v.position += offset;
@@ -282,7 +304,62 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                 v.normal = glm::normalize(n);
         }
         const auto mat = redline::Material(int(v.material + 0.5f));
-        if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
+        if (burnt > 0.0f) {
+            // Fire: a ragged edge (patches catch before the paint round them), blistered dark
+            // brown paint behind it, then soot black, flaked to grey ash and bare rusting steel
+            // where it burnt longest. A patch per few centimetres, not per vertex.
+            const glm::vec3 cell = glm::floor(v.position * 9.0f);
+            const float n = std::fmod(std::abs(std::sin(glm::dot(cell, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
+            const float edge = burnt + 0.16f * (n - 0.5f);
+            if (edge > 0.12f) {
+                if (mat == redline::Material::CarGlass) {
+                    shattered = true;
+                } else if (mat != redline::Material::Lamp) {
+                    glm::vec3 c = glm::mix(glm::vec3(0.16f, 0.1f, 0.06f), glm::vec3(0.075f, 0.05f, 0.035f), std::min(1.0f, (edge - 0.12f) * 5.0f)); // blistered brown
+                    if (edge > 0.4f)
+                        c = glm::mix(c, glm::vec3(0.03f, 0.028f, 0.026f), std::min(1.0f, (edge - 0.4f) * 6.0f)); // soot
+                    if (edge > 0.85f && n > 0.8f)
+                        c = glm::vec3(0.17f, 0.165f, 0.16f); // ash, where it burnt longest
+                    else if (edge > 0.8f && n < 0.15f)
+                        c = glm::vec3(0.2f, 0.085f, 0.04f); // the steel underneath, rusting
+                    if (gutted > 0.3f) {
+                        // Burnt out: the paint gone to grey-white ash and orange-brown rust in big
+                        // drifts, soot left in the creases and low down.
+                        const float m = burnNoise(v.position * 2.2f) * 0.65f + burnNoise(v.position * 7.0f + 3.1f) * 0.35f;
+                        const float k = std::min(1.0f, (gutted - 0.3f) * 2.0f);
+                        const glm::vec3 ash(0.36f, 0.34f, 0.31f), rust(0.25f, 0.115f, 0.05f), soot(0.05f, 0.045f, 0.04f);
+                        glm::vec3 shell = glm::mix(ash, rust, glm::smoothstep(0.38f, 0.52f, m)); // ash drifts, rust between
+                        shell = glm::mix(shell, soot, glm::smoothstep(0.66f, 0.78f, m));        // soot left in places
+                        shell *= 0.85f + 0.3f * burnNoise(v.position * 19.0f);
+                        c = glm::mix(c, shell, k * (v.normal.y < -0.3f ? 0.4f : 1.0f));
+                    }
+                    if (mat == redline::Material::Paint && edge < 0.32f && gutted <= 0.3f) {
+                        // The first scorch: still the car's own paint (tinted), going dark brown.
+                        // The switch to fixed colours below then falls inside dark paint, where it
+                        // doesn't show as a line.
+                        v.color *= glm::mix(glm::vec3(1.0f), glm::vec3(0.3f, 0.2f, 0.13f), glm::smoothstep(0.12f, 0.32f, edge));
+                    } else if (mat == redline::Material::Paint) {
+                        v.color = c;
+                        // Still paint, so the burn doesn't cut the body into triangles of two
+                        // materials (a material is one per triangle: that left pale, jagged
+                        // islands of untouched paint in the soot). uv.x -1: a fixed colour the
+                        // car's paint doesn't tint; uv.y -1: a dull satin coat, no clear-coat shine.
+                        v.uv = glm::vec2(-1.0f, -1.0f);
+                    } else {
+                        v.color = c;
+                        v.material = float(redline::Material::Plain);
+                        v.uv = glm::vec2(0.0f);
+                        v.layer = -1.0f;
+                    }
+                }
+                if (mat == redline::Material::Lamp)
+                    shattered = true;
+            }
+        }
+        if (mat == redline::Material::CarGlass && gutted > 0.5f) {
+            v.material = float(redline::Material::Plain); // the glass gone: an open, burnt-black hole
+            v.color = {0.02f, 0.018f, 0.017f};
+        } else if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
             v.material = float(redline::Material::Plain); // shattered safety glass: milky and crazed
             v.color = {0.42f, 0.45f, 0.47f};
         } else if (mat == redline::Material::Lamp && (worst > 0.03f || shattered)) {

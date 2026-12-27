@@ -267,6 +267,8 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     if (C.w > -1.5) {
         float4 D = asfloat(gLights[li * 3u + 2u]);
         k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
+    } else if (C.w > -2.5) {
+        k *= asfloat(gLights[li * 3u + 2u]).x; // a point light's own halo strength (LocalLight::halo)
     }
     return C.rgb * k;
 }
@@ -3850,20 +3852,156 @@ LitOut LitPS(LitVSOut i)
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
-    if (pane && flame) {
+    bool flipbook = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32768u) != 0u;
+    if (pane && flame && flipbook && drawParams.y < 0.0) {
+        // Heat shimmer over a fire (params.y < 0): see GLShaders.inl. tSrc4 (lit slot 8) = the scene colour.
+        float here = length(i.rel);
+        float2 q = float2(i.uv.x * 5.0, i.uv.y * 3.0 + gTime * 2.3);
+        float2 wob = float2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + float2(4.1, gTime * 1.1)) - 0.5)
+                   + 0.5 * float2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * saturate(i.uv.x)) * smoothstep(0.0, 0.35, i.uv.y) * smoothstep(1.0, 0.55, i.uv.y);
+        float2 suv = i.svPos.xy * gInvScreenSize + wob * (-drawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r;
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        mask *= behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0;
+        color = tSrc4.SampleLevel(sLinear, suv, 0).rgb;
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = saturate(mask * 1.5);
+        reflectWeight = 0.0;
+    } else if (pane && (flame || haze) && flipbook) {
+        // Fire from a baked simulation (flags 32 + 512 + 32768), or its smoke column
+        // (32 + 256 + 32768): see GLShaders.inl.
+        // tSrc3 (lit table slot 7) = a copy of the scene's depth, for the soft edges.
+        float opacity = saturate(drawParams.x);
+        float clock = max(drawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        uint i0 = (uint)fmod(f0, 32.0), i1 = (uint)fmod(f0 + 1.0, 32.0);
+        const float2 cell = float2(0.125, 0.25);
+        float Lr = (float)max(i.layer, 0);
+        float2 fuv = saturate(i.uv);
+        float2 c0 = float2((float)(i0 % 8u), (float)(i0 / 8u)) * cell, c1 = float2((float)(i1 % 8u), (float)(i1 / 8u)) * cell;
+        uint tw, th, tl;
+        tAlbedo.GetDimensions(tw, th, tl);
+        float2 tsz = float2((float)tw, (float)th) * cell;
+        float2 dxu = ddx(fuv) * tsz, dyu = ddy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dxu, dxu), dot(dyu, dyu)), 1e-6)), 0.0, 3.0);
+        float2 mv = (tNormalMap.SampleLevel(sLinear, float3(c0 + fuv * cell, Lr), lod).xy * 2.0 - 1.0) * 0.08;
+        float2 ua = saturate(fuv - mv * fa), ub = saturate(fuv + mv * (1.0 - fa));
+        float3 glow = lerp(tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                           tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float3 fm = lerp(tArm.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                         tArm.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float here = length(i.rel);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r; // reversed: 0 = sky
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        float soft = (behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0) * smoothstep(0.3, 1.2, here);
+        // The frame's own edges (the smoke runs off its top): faded, not cut off in a line.
+        soft *= smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x);
+        float cover = saturate(fm.r * opacity * soft);
+        float3 sootLit = indoors ? roomLight * 1.4
+                                 : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(L.y, 0.0)) + gSkyZenith * gAmbientIntensity * 0.6;
+        // Deeper towards orange the cooler it is: green and blue fall away faster, so only
+        // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
+        glow = pow(max(glow, 0.0), float3(1.0, 1.3, 2.1));
+        if (haze && drawParams.y < 0.0) {
+            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
+            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
+            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float turn = -drawParams.y - 1.0;
+            float2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
+            float2 q = float2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
+            float so = turn * 3.7;
+            float rr = length(cq);
+            float2 rim = q / max(length(q), 1e-3);
+            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
+            float edge = 0.5 + 0.46 * bump;
+            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
+            float2 lq = q * 2.6 + so;
+            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
+            float lump = valueNoise(lq) * 0.6 + lerp(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
+            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
+            float3 Vh = float3(gCameraPos.x - P.x, 0.0, gCameraPos.z - P.z);
+            Vh = length(Vh) > 1e-4 ? normalize(Vh) : float3(0.0, 0.0, 1.0);
+            float3 Rh = float3(Vh.z, 0.0, -Vh.x);
+            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
+            float3 Nw = normalize(Rh * nx + float3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            float3 Ls = L;
+            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
+            float3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
+                                   : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
+            float3 skyPart = indoors ? roomLight * 0.08 : gSkyZenith * gAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float flameGlow = 0.35 * max(drawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = i.albedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
+        } else if (haze) {
+            // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
+            // and the fire below (b) reaches the smoke seen there, worked out through the
+            // simulation's own soot; the vertex colour is the soot's (near black, or grey).
+            // The card's own fades go on after the soot has been made opaque (applied before, the
+            // clamp below cut them to a hard edge: steps where one card met the next at noon).
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float fadeY = smoothstep(1.0, 0.88, fuv.y) * smoothstep(0.0, 0.3, fuv.y), fade = smoothstep(0.0, 0.12, fuv.x) * smoothstep(1.0, 0.88, fuv.x);
+            // The column's outline: see GLShaders.inl.
+            // Billows: the width swells and pinches up the column, on world height so the cards
+            // stacked up it agree (on the card's own coordinates each card had its own: bands).
+            float billow = valueNoise(float2(P.y * 0.23 - clock * 0.012, P.x * 0.04 + P.z * 0.04)) * 0.65
+                         + valueNoise(float2(P.y * 0.61 + 3.3 - clock * 0.02, P.z * 0.07)) * 0.35;
+            float halfW = lerp(0.5, 0.36, fuv.y) * (0.72 + 0.5 * billow);
+            float2 tq = float2(fuv.x * 4.0, P.y * 0.42 + clock * 0.045);
+            tq = float2(tq.x * 0.866 + tq.y * 0.5, tq.y * 0.866 - tq.x * 0.5);
+            float tornAA = saturate(1.6 - fwidth(tq.x) * 5.1 * 2.0);
+            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + lerp(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
+            soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
+            cover = saturate(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y)) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
+            float3 shares = tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb * (1.0 - fa) +
+                            tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb * fa;
+            float3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
+                                     : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(L.y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
+            float3 skyPart = indoors ? roomLight * 0.5 * shares.g : gSkyZenith * gAmbientIntensity * 0.6 * shares.g;
+            // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
+            // light and its underside goes darker (the reference car fires: black smoke reads as
+            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
+            float2 bq = float2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
+            bq = float2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
+            // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
+            // a blocky camouflage pattern.)
+            float aa1 = saturate(1.6 - fwidth(bq.x) * 4.2), aa2 = saturate(1.6 - fwidth(bq.x) * 8.6);
+            float lump = valueNoise(bq) * 0.55 + lerp(0.5, valueNoise(bq * 2.1 + 3.7), aa1) * 0.3 + lerp(0.5, valueNoise(bq * 4.3 - 1.9), aa2) * 0.15;
+            float2 bu = bq - float2(-0.125, 0.217); // (a quarter of a cell down the column, in the turned coordinates)
+            float lumpUp = valueNoise(bu) * 0.55 + lerp(0.5, valueNoise(bu * 2.1 + 3.7), aa1) * 0.3 + lerp(0.5, valueNoise(bu * 4.3 - 1.9), aa2) * 0.15;
+            float topLit = clamp(0.5 + (lump - lumpUp) * 5.0, 0.0, 1.0); // brighter where the lump rises toward its top
+            cover *= smoothstep(0.0, 0.3, lump + cover * 0.5);
+            float3 soot = i.albedo;
+            float flameGlow = shares.b * max(drawParams.z, 0.0) * 0.3 * smoothstep(0.6, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            color = soot * (sunPart * (0.08 + 1.6 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + float3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
+        } else {
+            float3 light = glow * max(drawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
+            color = float3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        }
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = cover;
+        reflectWeight = 0.0;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));
         float heat = saturate(drawParams.y);
         // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
         float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames carry how far up each point is in their vertex colour: see GLShaders.inl.
+        float tipH = i.albedo.b > 0.5 ? i.albedo.g : 0.3;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
@@ -3887,9 +4025,10 @@ LitOut LitPS(LitVSOut i)
             color += float3(1.0, 0.38, 0.09) * 0.3 * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
-            float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = saturate(drawParams.x) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
+            float3 q3 = P * 5.5 + float3(gTime * 0.6, -gTime * 1.0, gTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
