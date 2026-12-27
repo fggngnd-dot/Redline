@@ -177,9 +177,9 @@ jobs:
             @{ name = "teo-gear-wheel"; part = 2; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
             @{ name = "teo-binoculars"; part = 2; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
             @{ name = "el-span-down"; part = 3; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
-            @{ name = "street-crater"; part = 2; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
+            @{ name = "street-crater"; part = 3; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
             @{ name = "facade-blast"; part = 1; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
-            @{ name = "tower-fire"; part = 2; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
+            @{ name = "tower-fire"; part = 3; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
             @{ name = "solstice-takeover-by-hand"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 fly" } # 12-26 crash: the dev menu's "Fly it from here" over a street of parked cars, then Y (pilot), out of the seat, Y; no freed mesh may be drawn
             @{ name = "solstice-takeover-pilot"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --month 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 pilot" } # the same with "Pilot flies you round Kaskaw", in January (the lake ice rebuilt its squares under the jump)
             @{ name = "skyscraper-collapse"; part = 3; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
@@ -192,6 +192,8 @@ jobs:
           # and benchmarked below). A new scene without a part goes to part 2. 12-26: the two Solstice
           # take-over scenes take ~30 min each on WARP (95 frames of a 747 over a street), so they have
           # part 4 to themselves (by-hand in part 1 ran it into the 150-min cap).
+          # 12-26 night: frames-2 again ran past the cap on a slow runner (133 of 150 min on main), so
+          # street-crater and tower-fire went to part 3.
           $partNo = switch ($env:FRAMES_PART) { "frames-2" { 2 } "frames-3" { 3 } "frames-4" { 4 } default { 1 } }
           $runs = @($runs | Where-Object { $(if ($_.part) { $_.part } else { 2 }) -eq $partNo })
           Write-Host "$($env:FRAMES_PART): $($runs.Count) scenes: $(($runs | ForEach-Object { $_.name }) -join ', ')"
