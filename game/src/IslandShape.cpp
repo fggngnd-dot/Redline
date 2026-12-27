@@ -48,8 +48,11 @@ const std::vector<std::vector<glm::vec2>>& mainland()
             {-5150, -5300}, {-5350, -4600}, {-5600, -3900}, {-5850, -3200}, {-6100, -2500}, {-6400, -1800},
             {-6650, -1050}, {-6800, -300}, {-6800, 400}, {-6650, 1100}, {-6400, 1750}, {-6100, 2400},
             {-5800, 3050}, {-5450, 3650}, {-5000, 4250},
-            // The long south-west shore, slanting in to the toe.
-            {-4450, 4750}, {-3850, 5200}, {-3200, 5620}, {-2550, 6020}, {-1900, 6380}, {-1250, 6660},
+            // The Neverglades' south-west lobe (map milestone 9): low swamp
+            // country bulging out past Redwater's hills, its coast broken into
+            // the Thousand-ish Islands, curving back in to the toe.
+            {-5250, 4800}, {-5410, 5020}, {-5370, 5230}, {-5540, 5470}, {-5470, 5720}, {-5600, 5930}, {-5390, 6170}, {-5180, 6330}, {-4900, 6500}, {-4250, 6880}, {-3450, 7120},
+            {-2600, 7200}, {-1850, 7080}, {-1250, 6860},
             // The toe: Confluence Point, where the Cedar River meets the sea.
             {-650, 6850}, {-200, 6960}, {150, 6970}, {450, 6850},
             // The south-east shore, nearly straight, behind the Lost Keys

@@ -25,6 +25,18 @@ namespace sandbox::fx {
 
 inline constexpr float kEffectScreens = 5.0f;
 
+// How much of each effect to draw (0.2..1): smoke columns and fires draw fewer, bigger puffs and
+// fewer flame cards, far ones first, when the frame's effects run over budget, so the budget
+// itself rarely has to leave anything out (it went for the faint smoke first: columns fell apart
+// into separate balls while the flames, at full opacity, kept their place).
+float effectDetail();
+void setEffectDetail(float detail);
+// Once a frame, from the budget's count (screens of cover before anything was left out).
+void steerEffectDetail(float coverage, float screens = kEffectScreens);
+// Whether to draw one of an effect's optional parts (a flame card round the main ones), `pick`
+// 0..1 its own fixed draw, `dist` metres from the camera: 0 leave it out .. 1 full, fading between.
+float effectKeep(float pick, float dist);
+
 struct EffectBudgetStats {
     size_t puffs = 0;         // see-through effect instances this frame
     size_t dropped = 0;       // ...left out to stay in budget
@@ -39,16 +51,19 @@ float screenCoverage(float radius, float distance, float tanHalfFovY, float aspe
 struct EffectCost {
     float cover = 0.0f;   // share of the screen (screenCoverage)
     float opacity = 0.0f; // how much it shows (params.x)
+    float distance = 0.0f; // metres from the camera
 };
 
-// Which effects to leave out (true) so the rest fit in `screens`: the
-// faintest first, between equals the costliest. Fills `st`.
+// Which effects to leave out (true) so the rest fit in `screens`: those that
+// add least to the picture first (faint and far), between equals the costliest. Fills `st`.
 std::vector<char> chooseDrops(const std::vector<EffectCost>& effects, float screens, EffectBudgetStats& st);
 
 // Leaves out the faintest see-through effects until their coverage fits in
 // `screens`. Other instances are untouched and keep their order.
+// `viewDir` (unit, or zero): what lies wholly outside the view costs nothing (puffs over and
+// behind the camera filled the budget and the smoke in front was left out).
 EffectBudgetStats budgetEffects(std::vector<redline::MeshInstance>& instances, const glm::vec3& viewPos, float tanHalfFovY,
-                                float aspect, float screens = kEffectScreens);
+                                float aspect, float screens = kEffectScreens, const glm::vec3& viewDir = glm::vec3(0.0f));
 
 // Is this instance a see-through effect (smoke, steam, dust, spray, fire)?
 bool isEffect(const redline::MeshInstance& in);
