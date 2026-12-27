@@ -724,7 +724,9 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     check(sim.seatAircraft() == b && !sim.playerAircraft() && b->pilot.engaged(), "F in the air: back to a cabin seat, the pilot flies",
           b->pilot.engaged());
     run(idle, 20.0f);
-    check(b->position.y > 700.0f && !b->state.stalled, "and it flies on (m)", b->position.y);
+    // (Handed over at 900 m it heads down for the tour's 600 m over the towns, a light plane through the gusts
+    // that come with height: flying on, not falling.)
+    check(b->position.y > 450.0f && !b->state.stalled, "and it flies on (m)", b->position.y);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.0f);
     check(sim.playerAircraft() == b && !b->pilot.engaged(), "F again: up front with the controls", sim.playerAircraft() == b);

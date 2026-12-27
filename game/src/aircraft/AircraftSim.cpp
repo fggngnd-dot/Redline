@@ -295,7 +295,7 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a, bool full
         wp.name = t.name;
         // Over the city high enough to clear Sentinel Tower's masts; low over the small towns to see them.
         wp.altitude = t.isCity ? 800.0f : 600.0f;
-        wp.speed = 115.0f; // 225 kt: a sightseeing pace, flaps up
+        wp.speed = std::min(115.0f, spec.cruiseSpeed); // 225 kt (or its own cruise, slower): a sightseeing pace, flaps up
         if (spec.tourHeight < 600.0f) {
             // Helicopters and the airship: low over the towns, above the city's towers.
             wp.altitude = t.isCity ? 700.0f : m_world->groundHeight(t.centre) + spec.tourHeight;
