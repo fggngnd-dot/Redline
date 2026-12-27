@@ -1654,7 +1654,7 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
 const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
                                  "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
                                  "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
-                                 "kestren-graupel", "kestren-foehn"};
+                                 "kestren-graupel", "kestren-foehn", "kestren-hoarfrost"};
 
 void planeChecks(const char* slug)
 {
@@ -1736,9 +1736,10 @@ void planeChecks(const char* slug)
         });
         check(off && offAt < 1100.0f, "off the ground inside 1,100 m (m)", offAt);
         check(offSpeed > 1.05f * vs1 && offSpeed < (flyer ? 1.8f : 1.6f) * vs1, "lifts off a little over its flaps-1 stall (kt; the 1903 flyer gathers speed low first)", offSpeed / kKt);
-        // (The 1903 flyer barely: it flew a few feet up. A rocket plane goes up like one.)
-        const float climbLo = flyer ? 0.05f : 2.5f, climbHi = spec.rocketBurn > 0.0f ? 90.0f : 30.0f;
-        check(a->velocity.y > climbLo && a->velocity.y < climbHi, "climbs (m/s; a racing Bearcat's 26, a rocket plane's 80)", a->velocity.y);
+        // (The 1903 flyer barely: it flew a few feet up. A rocket plane goes up like one; a jet fighter, the MiG-15's
+        // class, at up to 50.)
+        const float climbLo = flyer ? 0.05f : 2.5f, climbHi = spec.rocketBurn > 0.0f ? 90.0f : spec.propPower <= 0.0f ? 55.0f : 30.0f;
+        check(a->velocity.y > climbLo && a->velocity.y < climbHi, "climbs (m/s; a racing Bearcat's 26, a jet fighter's 50, a rocket plane's 80)", a->velocity.y);
         check(!a->state.stalled, "never stalled", 0.0);
         if (!spec.fixedGear)
             check(a->state.gear < 0.05f, "its wheels fold away", a->state.gear);

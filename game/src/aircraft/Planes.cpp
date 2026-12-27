@@ -564,6 +564,35 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         c.push_back(std::move(d));
     }
+    // Kestren Aerospace Hoarfrost (1950), sized from the Mikoyan-Gurevich MiG-15bis.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 3681.0f; n.maxKg = 6045.0f; n.wingArea = 20.6f; n.span = 10.08f; n.length = 10.11f;
+        n.engines = 1; n.topSpeed = 298.8889f; // 1076 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.7532f};
+        n.jetKn = 26.5f; // one Klimov VK-1 class centrifugal turbojet
+        AircraftDesign d = plane("kestren-hoarfrost", "Kestren Aerospace", "Hoarfrost", 1950, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {2.16f, -0.7554f, -1.205f}, 0.33f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-2.16f, -0.7554f, -1.205f}, 0.33f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.8454f, 2.56f}, 0.24f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, 0.64f, 0.88f};
+        d.doorOutside = {1.6f, -1.05f, 0.9f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, 0.44f, 0.18f};
+        d.insideHi = {0.5f, 1.64f, 1.78f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.37f, -2.67f}, {5.0f, 0.66f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.41f, -1.06f}, {2.78f, 0.66f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.45f, 0.56f}, {0.72f, 0.77f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.43f, 2.18f}, {0.62f, 0.63f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.34f, 3.79f}, {0.61f, 0.6f, 0.81f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
 }
 
 } // namespace sandbox::aircraft
