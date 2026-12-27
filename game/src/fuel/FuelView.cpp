@@ -2,6 +2,7 @@
 
 #include "Simulation.h"
 #include "power/PowerGrid.h"
+#include "fx/EffectBudget.h"
 #include "fx/ExplosionFx.h"
 #include "fx/SmokeColumn.h"
 
@@ -197,7 +198,11 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 const bool middle = rr < r * 0.45f;
                 const fx::FireSim sim = middle ? fx::FireSim::Engine : (i % 3 == 0 ? fx::FireSim::Licks : fx::FireSim::Small);
                 const float scale = hh / (2.0f * fx::fireSimWidth(sim)) * (middle ? 1.0f : 1.2f);
-                if (fx::drawFireCard(sim, base, scale, k * 7.3f + ps * 5.0f, i % 2 == 1, glm::vec3(0.0f), 0.92f, 2.2f, viewPos, time, out))
+                // (Far off or over the effect budget, the edge's small ones fade out first: fx::effectKeep.)
+                const float keep = middle || i < 3 ? 1.0f : fx::effectKeep(0.1f + 0.85f * hash01(k * 5.1f + ps), glm::length(base - viewPos));
+                if (keep < 0.02f && fx::smokeColumnReady())
+                    continue;
+                if (fx::drawFireCard(sim, base, scale, k * 7.3f + ps * 5.0f, i % 2 == 1, glm::vec3(0.0f), 0.92f * keep, 2.2f, viewPos, time, out))
                     continue;
                 const glm::mat3 mm = yawMat(time * 0.5f + k) * glm::mat3(glm::vec3(w, 0, 0), glm::vec3(0, hh, 0), glm::vec3(0, 0, w));
                 out.push_back({m_flame.get(), mm, base, kFlame});
