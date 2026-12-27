@@ -584,7 +584,23 @@ float Island::computeHeight(glm::vec2 p) const
     // The airport's pad is fill laid over everything: streams run under it
     // in culverts (they fade out over its last 60 m).
     const float out = airportPadDistance(p.x, p.y);
-    return out < 60.0f ? glm::mix(h, 0.6f, smooth(60.0f, 0.0f, std::max(out, 0.0f))) : h;
+    float g = out < 60.0f ? glm::mix(h, 0.6f, smooth(60.0f, 0.0f, std::max(out, 0.0f))) : h;
+    // Off each runway end, the approach: out to 3 km the ground stays under a surface rising
+    // 1 in 50 from the pad, in a fan widening 15% a side from 150 m (ICAO's shape). Higher
+    // ground is eased down into it over 250 m either side, so a ridge becomes a low saddle,
+    // never a cut. (A Solstice on its way into 27R clipped a 14 m ridge 400 m short.)
+    for (const AirportRunwayLine& r : kAirportRunways)
+        for (int end = 0; end < 2; ++end) {
+            const float d = end ? p.x - r.x1 : r.x0 - p.x; // out past that threshold
+            if (d <= 0.0f || d > 3300.0f)
+                continue;
+            const float halfW = 150.0f + 0.15f * d, side = std::abs(p.y - r.z);
+            const float w = smooth(halfW + 250.0f, halfW, side) * smooth(3300.0f, 3000.0f, d);
+            const float surface = 0.6f + 0.02f * d;
+            if (w > 0.0f && g > surface)
+                g -= w * (g - surface);
+        }
+    return g;
 }
 
 float Island::cliffHeight(glm::vec2 p, float* rockyOut) const

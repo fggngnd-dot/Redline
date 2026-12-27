@@ -26,7 +26,7 @@ constexpr float kPaint = 0.012f; // paint above its pavement
 // The field's plan: runway and parallel taxiway centre lines (world z), the
 // exits off each taxiway, and how far the holding points stand off.
 constexpr int kRunways = 4, kTaxiways = 6;
-constexpr float kRwyZ[kRunways] = {3520.0f, 4380.0f, 4800.0f, 5200.0f};               // 09L, 09C, 09R, 10
+constexpr float kRwyZ[kRunways] = {kAirportRunways[0].z, kAirportRunways[1].z, kAirportRunways[2].z, kAirportRunways[3].z}; // 09L, 09C, 09R, 10
 constexpr float kTwyZ[kTaxiways] = {3700.0f, 4200.0f, 4580.0f, 5000.0f, 5390.0f, 4880.0f}; // A to F
 constexpr const char* kTwyName[kTaxiways] = {"A", "B", "C", "D", "E", "F"};
 // An exit: a straight run along z at x from a parallel taxiway, across any
@@ -343,10 +343,13 @@ void Airport::layout(const World& world)
     // the field, 4 km (out over the new fill at its east end); 09L/27R on
     // the north side; 09R/27L and 10/28 on the south field (the parallel
     // that needed another number), the last out over the drained glades.
-    m_runways = {{"09L/27R", {900.0f, kRwyZ[0]}, {4150.0f, kRwyZ[0]}, 60.0f},
-                 {"09C/27C", {900.0f, kRwyZ[1]}, {4900.0f, kRwyZ[1]}, 60.0f},
-                 {"09R/27L", {1000.0f, kRwyZ[2]}, {3250.0f, kRwyZ[2]}, 60.0f},
-                 {"10/28", {650.0f, kRwyZ[3]}, {3270.0f, kRwyZ[3]}, 60.0f}};
+    // (Ends from kAirportRunways in Island.h, which also keeps their approaches clear.)
+    static const char* const kNames[kRunways] = {"09L/27R", "09C/27C", "09R/27L", "10/28"};
+    m_runways.clear();
+    for (int i = 0; i < kRunways; ++i) {
+        const AirportRunwayLine& l = kAirportRunways[i];
+        m_runways.push_back({kNames[i], {l.x0, l.z}, {l.x1, l.z}, 60.0f});
+    }
     for (const Runway& r : m_runways)
         runway(world, r, 7.5f);
     auto nearRunway = [](float z, float r) {

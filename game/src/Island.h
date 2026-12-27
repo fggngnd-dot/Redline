@@ -45,6 +45,18 @@ inline constexpr AirportBox kAirportBoxes[6] = {
     {3340.0f, 4600.0f, 4300.0f, 5150.0f},
     {590.0f, 5440.0f, 2250.0f, 5850.0f},
 };
+// Kaskaw International's runways (world x of each threshold, z of the centre line): the
+// ground off each end is kept under a 1 in 50 approach surface (Island::computeHeight), so
+// nothing stands in the glide path. Airport.cpp lays the runways from the same numbers.
+struct AirportRunwayLine {
+    float x0, x1, z;
+};
+inline constexpr AirportRunwayLine kAirportRunways[4] = {
+    {900.0f, 4150.0f, 3520.0f}, // 09L/27R
+    {900.0f, 4900.0f, 4380.0f}, // 09C/27C
+    {1000.0f, 3250.0f, 4800.0f}, // 09R/27L
+    {650.0f, 3270.0f, 5200.0f}, // 10/28
+};
 // Whether p lies on the pad (inside any box).
 inline bool onAirportPad(float x, float z)
 {
