@@ -242,8 +242,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
     control `work:camp`; `--work-all 1` shows every car's work controls set).
   - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
-- **Working machines** (`addAnyKindMachines`, catalogue 380-394, `assets/vehicle-lists/machines.txt`, class Work):
-  the building machines and the farm and forest ones from vvslov's any-kind set. Ten are Grizzard building machines.
+- **Working machines** (`addAnyKindMachines`, catalogue 380-398, `assets/vehicle-lists/machines.txt`, class Work):
+  the building, farm, forest, airport and fire machines from vvslov's any-kind set. Ten are Grizzard building machines.
   Two run on tracks, the GX33 excavator and the Ox dozer. The
   other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
   G14 grader, the AT60 all-terrain crane, the B3 backhoe loader and the Highlegs straddle carrier. They are
@@ -276,6 +276,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     their big back wheels and the combine its big front ones, so axles with different tyres don't fight. The steam
     engine's valve gear doesn't move with its crank yet, and it goes by the slow four-cylinder's engine sound until it
     has a recording of its own.
+  - **Airport, fire and the rink** (395-398): the Watchfire Firebreak 6x6 airport crash tender (two water turrets,
+    roof and bumper, each turning and aiming on a lever pair; a six-speed automatic to 115 km/h), the 1934 Watchfire
+    Imperial 1000 open-cab pumper (its windscreen folds flat, its spotlight swings), the Boreas Glaze electric ice
+    resurfacer (conditioner, snow tank and edger brush) and the Grizzard Skidder T40 pushback tug. The tug's cab
+    rises 72 cm on I / K, and the driver's seat rises with it (`seat_on` follows a sliding piece too). All four of
+    its wheels steer: the physics steers the front pair to the lock that gives the same turn. The turrets don't
+    spray water yet.
   - `--seat-view` (with `--drive` and `--fly-at`) puts the camera at the driver's eyes. `REDLINE_HEAVY_WORK=arm_lift=0.5,...`
     poses a still.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
