@@ -88,8 +88,12 @@ void noteMeshDrawnAfterFree(const Mesh* mesh)
 
 void setMeshUploader(MeshUploader* uploader)
 {
-    std::unique_lock lock(uploaderLock());
-    g_uploader = uploader;
+    {
+        std::unique_lock lock(uploaderLock());
+        g_uploader = uploader;
+    }
+    if (!uploader)
+        releaseFreedMeshes(true);
 }
 
 std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
@@ -200,8 +204,60 @@ void Mesh::trackMotion()
         m_gpu->trackMotion();
 }
 
+namespace {
+struct HeldMesh {
+    void* memory;
+    uint64_t frame; // the frame count when it was freed
+};
+std::vector<HeldMesh>& heldMeshes()
+{
+    static std::vector<HeldMesh> v;
+    return v;
+}
+uint64_t g_meshFrames = 0;
+} // namespace
+
+void* Mesh::operator new(std::size_t size)
+{
+    return ::operator new(size);
+}
+
+void Mesh::operator delete(void* p) noexcept
+{
+    if (!p)
+        return;
+    std::lock_guard<std::mutex> l(liveLock());
+    heldMeshes().push_back({p, g_meshFrames});
+}
+
+void releaseFreedMeshes(bool all)
+{
+    std::vector<void*> release;
+    {
+        std::lock_guard<std::mutex> l(liveLock());
+        ++g_meshFrames;
+        auto& held = heldMeshes();
+        size_t keep = 0;
+        for (const HeldMesh& h : held) {
+            // Freed during frame N (count N): kept through the end of frame N and N+1.
+            if (all || h.frame + 2 <= g_meshFrames)
+                release.push_back(h.memory);
+            else
+                held[keep++] = h;
+        }
+        held.resize(keep);
+        if (all)
+            freedMeshes().clear();
+    }
+    for (void* p : release)
+        ::operator delete(p);
+}
+
 Mesh::~Mesh()
 {
+    // Whatever still holds a stale pointer reads no geometry (the GPU buffers themselves are retired by the
+    // renderer once the frames in flight are done with them).
+    m_gpu.reset();
     std::lock_guard<std::mutex> l(liveLock());
     auto it = liveMeshes().find(this);
     if (it == liveMeshes().end())

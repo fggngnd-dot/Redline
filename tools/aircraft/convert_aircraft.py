@@ -307,9 +307,11 @@ def convert(src, key, slug, out_root, spec):
     lo, hi = allP.min(0), allP.max(0)
     lines.append("bounds %.3f %.3f %.3f %.3f %.3f %.3f" % (*lo, *hi))
     gr = info.get("ground", {})
-    if gr:
+    if gr and "main_wheel_centre" in gr:
         mw = blender_to_game(gr["main_wheel_centre"])
         lines.append("ground %.3f %.3f %.3f %.3f %.3f" % (gr.get("nose_up_deg", 0.0), gr["wheel_radius"], *mw))
+    elif gr and "height" in gr:  # the helicopters' files give only the ground's height (skids or tyres on it, level)
+        lines.append("ground 0.000 0.000 0.000 %.3f 0.000" % gr["height"])
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
         axis = p.get("axis", [0, 0, 1])
@@ -349,6 +351,26 @@ SPECS = {
     "whinchat": {"name": "Vvslov Aircraft Whinchat"},
     "goldcrest": {"name": "Vvslov Aircraft Goldcrest"},
     "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
+    # Helicopters-01 (12-25): seats only, as the Lacewing. The four the files call "Vvslov Aircraft" are KESTREN
+    # (as the Brambling; re-exported with Kestren badges and lettering), and the 1946 four-seater is the
+    # Phalarope (the files' "Sandpiper" clashed with the Sandpiper 8 boat).
+    "shoebill": {"name": "Kestren Aerospace Shoebill"},
+    "wryneck": {"name": "Kestren Aerospace Wryneck"},
+    "dipper": {"name": "Kestren Aerospace Dipper"},
+    "sandpiper": {"name": "Kestren Aerospace Phalarope"},
+    "deathwatch": {"name": "Orlo Rotorcraft Deathwatch"},
+    "ladybird": {"name": "Orlo Rotorcraft Ladybird"},
+    "stonefly": {"name": "Orlo Rotorcraft Stonefly"},
+    "midge": {"name": "Orlo Rotorcraft Midge"},
+    "goliath_beetle": {"name": "Orlo Rotorcraft Goliath Beetle"},
+    "katydid": {"name": "Orlo Rotorcraft Katydid"},
+    "cranefly": {"name": "Orlo Rotorcraft Cranefly"},
+    "hawkmoth": {"name": "Orlo Rotorcraft Hawkmoth"},
+    "june_bug": {"name": "Orlo Rotorcraft June Bug"},
+    "luna_moth": {"name": "Orlo Rotorcraft Luna Moth"},
+    "bumblebee": {"name": "Orlo Rotorcraft Bumblebee"},
+    "carpenter_bee": {"name": "Orlo Rotorcraft Carpenter Bee"},
+    "titan_beetle": {"name": "Orlo Rotorcraft Titan Beetle"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
     # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
     "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],

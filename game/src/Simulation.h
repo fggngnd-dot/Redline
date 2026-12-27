@@ -676,6 +676,8 @@ public:
         return any;
     }
     const std::string& aircraftSeat() const { return m_seatName; }
+    // Riding in an aircraft's seat other than the pilot's (hands in his lap).
+    bool aircraftPassenger() const { return m_seatAircraft != 0 && m_pilotAircraft == 0 && m_player->state() == Player::State::InCar; }
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
     aircraft::Aircraft* parkAircraft(int model, glm::vec2 ground, float yaw);
@@ -952,6 +954,8 @@ private:
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
     glm::vec3 m_cabinStand{0.0f}; // where he stopped in the cabin (its frame): held there, not slid off a banked floor
     bool m_cabinStandHeld = false;
+    uint32_t m_aboardLast = 0; // the aircraft he was last aboard, and when
+    float m_aboardLastAt = -1e9f;
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;

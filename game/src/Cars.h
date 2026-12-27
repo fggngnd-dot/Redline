@@ -311,6 +311,8 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
 
 // How a person sits in a car seat (hands on the wheel).
 redline::physics::HumanoidPose seatedPose();
+// A passenger with nothing to hold: sat back, palms down on the thighs.
+redline::physics::HumanoidPose passengerSeatedPose();
 
 // The supercars on the street: only in the wealthy districts (The Mile, The Ring, Gold Shore, Linden Park,
 // Beverly Chills), and rare there. Returns an exotic model at p for a draw u (0..1) that falls under chance,

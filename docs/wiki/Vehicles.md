@@ -285,11 +285,18 @@ copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how eac
 its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
 gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
 gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
-top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
-and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+top speed against that class. The Motorcycles-01 set adds 18 more (`addMotorcyclesOne`, catalogue numbers
+44-61): the Montresca Merlo RC, Nottola 1200, Perno 985 (hub-steered), Sentiero 800 and Rondine Postino 125
+delivery scooter; the Kazehara Arashi 1000R (2009), Arashi 1000N and Arashi 600; the Minato Sabaku 650
+dual-sport; the Ironwake Halfmile 1200, Drifter II, Stub 1200, Girder 132, Stillwater E, Barnacle rat bike and
+Longbow; the Voltra Kiir electric superbike and the Orlo Tiger Beetle turbine bike (it rides on the
+direct-drive path and borrows the electric whine until a recorded turbine is cut). The set's Kestren Updraft
+flying bike is not in the game. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace nine of the older drawn ones
 (Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
 the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
-Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+Arashi E, Tora 400 by the Merlo RC, Enduro 300 by the Sabaku 650; the police RT 1250 and the Pup 125 mini bike
+have no match and stay drawn): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
 the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
 ## Quads, the trike and the side-by-side
@@ -339,6 +346,10 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
   first class seat where there is one. Up close in a cabin the camera goes to his eyes. Take-offs and landings on the tour come with Kaskaw International's
   runways.
+- **Crashes**: an aircraft that stops dead (over 15 m/s of speed gone in one physics step, which no landing
+  does) or hits water faster than 30 m/s is wrecked: its engines and its pilot stop, and anyone aboard (at the
+  controls, in a seat or on their feet in the cabin) is wasted. `REDLINE_AIR_ONLY=crash` dives the Solstice
+  into the lake to check it.
 - **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
   aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
   boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.
@@ -375,6 +386,34 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
   then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
   recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **The Helicopters-01 set** (vvslov's, 12-25): seventeen more helicopters, all flown, boarded and kept like
+  the Lacewing (seats only: **F** at the pilot's door climbs aboard; the keys are the Lacewing's). Orlo
+  Rotorcraft: the **Deathwatch** (stealth scout, tail fan in the fin, retracting wheels), **Ladybird** (light
+  five-seat single, skids), **Stonefly** (mountain utility single, skids), **Midge** (one-seat ultralight,
+  two-stroke, skids), **Goliath Beetle** (armoured attack twin, tail wheel), **Katydid** (stretched seven-seat
+  single, skids), **Cranefly** (the heavy flying crane, six blades), **Hawkmoth** (executive twin, ringed tail
+  fan, retracting wheels), **June Bug** (classic two-blade troop slick, skids), **Luna Moth** (modern twin with
+  swept blades, tilted tail fan), **Bumblebee** (1952 nose-engine rescue transport, four wheels), **Carpenter
+  Bee** (1954 tail-wheel workhorse, folding tail) and **Titan Beetle** (1955 twin-piston giant, its main legs
+  folding into the engine pods). Kestren Aerospace (the files say "Vvslov Aircraft"; re-exported with Kestren
+  badges and lettering): the **Shoebill** (1940 transport with two rotors on outriggers, reworked with a
+  helicopter's tail), the **Wryneck** (1942 scout, two meshing rotors, no tail rotor), the **Dipper** (1943
+  two-seat fabric helicopter) and the **Phalarope** (1946 four-seater, called "Sandpiper" in the files; renamed
+  for the Sandpiper 8 boat). Their numbers (`aircraft/Helicopters.cpp`) are each type's own: weights, power,
+  rotor size and speed and top speed from the maker's table, gear, hubs, doors and seats from the model; the
+  rest (`helicopterFlight` in `aircraft/Rotorcraft.cpp`) is the Lacewing's scaled by momentum theory and size:
+  the thrust to spare from power over the hover's, the inflow through the disc, inertias by mass and length,
+  the hub's stiffness (next to none for a two-blade teetering rotor; twins roll by their collectives' difference),
+  the rotor's damping on the new inertias, drag from the top speed. Skids are four sliding contact points
+  (`AircraftDesign::Leg::skid`); twin rotors turn opposite ways; tail fans, cooling fans and drive shafts turn
+  with the rotor. `RedlineAircraftChecks` runs every one through the Lacewing's checks (parking level, start-up,
+  lift-off, hover, forward flight at its own type's speed, roll, yaw, the crew's pilot's route and landing on
+  its spot, boarding): `REDLINE_AIR_ONLY=helis`, or one by its slug (`orlo-cranefly`). Each seat faces the way
+  it's built: club seats and seats named "facing_back" face aft, and the seats measured on each model (rays from
+  the seat find its backrest: `kSeatFacing` in `aircraft/Aircraft.cpp`) face across or aft: the troop benches of
+  the Titan Beetle, Bumblebee and Carpenter Bee face the aisle, the June Bug's door seat faces out of the door,
+  the Cranefly's and Wryneck's observers face aft. In a seat with no room behind it the camera looks from Teo's
+  eyes, the way his seat faces.
 - **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
   tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
   flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
