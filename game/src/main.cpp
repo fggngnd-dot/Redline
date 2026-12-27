@@ -12530,8 +12530,21 @@ int run(int argc, char** argv, bool timeTravel)
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
             for (const auto& [at, file] : opt.screenshots)
-                if (at == frame)
+                if (at == frame) {
+                    // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):
+                    // a shot due before they're all in waits a frame, and the shots after it with it.
+                    static int probeWaits = 0;
+                    if (!renderer.probeReadyFor(view.position) && probeWaits < 8) {
+                        ++probeWaits;
+                        for (auto& later : opt.screenshots)
+                            if (later.first >= frame)
+                                ++later.first;
+                        if (opt.frames >= 0)
+                            ++opt.frames;
+                        break;
+                    }
                     renderer.screenshotPath = file;
+                }
             drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
