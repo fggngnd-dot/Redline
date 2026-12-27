@@ -23,7 +23,12 @@ struct LocomotionState {
     uint32_t seed = 0;           // picks between variants (which idle, which everyday walk)
     float legScale = 1.0f;       // their legs against the 1.78 m body the clips were made for: a shorter person takes
                                  // shorter, quicker steps at the same speed (and their feet don't slide)
+    float armsOut = 0.0f;        // radians each upper arm is held further out from the side: a broader body than
+                                 // the clips' 75 kg one keeps its arms and hands clear of its belly and hips
 };
+
+// How far out a body of this height and mass holds its arms past the clips' 1.78 m, 75 kg one (LocomotionState::armsOut).
+float armsOutFor(float heightMetres, float massKg); // REDLINE_NO_ARMS_OUT=1: 0 for everyone (to compare)
 
 // Standing and moving on foot.
 redline::physics::HumanoidPose locomotionPose(const LocomotionState& s);

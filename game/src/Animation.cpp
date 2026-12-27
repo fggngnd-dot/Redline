@@ -1,5 +1,7 @@
 #include "Animation.h"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
@@ -57,6 +59,15 @@ HumanoidPose airPose(const LocomotionState& s)
 
 } // namespace
 
+float armsOutFor(float heightMetres, float massKg)
+{
+    static const bool off = std::getenv("REDLINE_NO_ARMS_OUT") != nullptr;
+    if (off)
+        return 0.0f;
+    const float bmi = massKg / std::max(heightMetres * heightMetres, 1.0f);
+    return std::clamp((bmi - 24.5f) * 0.016f, 0.0f, 0.16f);
+}
+
 HumanoidPose locomotionPose(const LocomotionState& s)
 {
     HumanoidPose p;
@@ -67,6 +78,10 @@ HumanoidPose locomotionPose(const LocomotionState& s)
         p.local[Pelvis] = rotZ(lean) * p.local[Pelvis];
         if (!s.grounded)
             p = blendPoses(p, airPose(s), 0.85f);
+        if (s.armsOut > 0.0f) {
+            p.local[UpperArmL] = rotZ(s.armsOut) * p.local[UpperArmL];
+            p.local[UpperArmR] = rotZ(-s.armsOut) * p.local[UpperArmR];
+        }
         return p;
     }
     const float walk = smooth01(s.speed / 1.2f);           // 0 standing .. 1 walking
@@ -102,7 +117,7 @@ HumanoidPose locomotionPose(const LocomotionState& s)
 
     // --- Arms: swing against the legs ---
     const float armSwing = walk * (0.30f + 0.55f * run);
-    const float out = 0.07f + 0.10f * run + 0.02f * std::sin(s.time * 0.9f) * (1.0f - walk);
+    const float out = 0.07f + 0.10f * run + 0.02f * std::sin(s.time * 0.9f) * (1.0f - walk) + s.armsOut;
     const float elbow = -(0.18f + walk * 0.25f + run * 1.05f);
     p.local[UpperArmL] = rotZ(out) * rotX(armSwing * sinP);
     p.local[UpperArmR] = rotZ(-out) * rotX(-armSwing * sinP);

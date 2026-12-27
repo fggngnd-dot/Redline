@@ -2597,6 +2597,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             static const HumanoidRig reference; // the 1.78 m body the clips were made for
             const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
             p.loco.legScale = std::clamp(rig.restJoint(ThighL).y / reference.restJoint(ThighL).y, 0.8f, 1.2f);
+            p.loco.armsOut = armsOutFor(rig.height(), rig.mass());
         }
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;

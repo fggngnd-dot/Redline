@@ -225,6 +225,7 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             LocomotionState idle;
             idle.time = hairClock + 3.7f * float(i);
             idle.seed = uint32_t(hashOf(0x1d1e, i));
+            idle.armsOut = armsOutFor(rig.height(), rig.mass());
             if (motion == "walk" || motion == "run") {
                 idle.speed = motion == "walk" ? 1.4f : 4.6f;
                 idle.phase = std::fmod(strideAdvance(idle.speed * hairClock, idle.speed, idle) + 1.3f * float(i), 6.2831853f);
