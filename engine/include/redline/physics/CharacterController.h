@@ -57,6 +57,10 @@ public:
     // Bodies it walks through (an aircraft's outer hull while inside its cabin). Empty: none.
     void setIgnored(std::vector<JPH::BodyID> bodies) { m_ignored = std::move(bodies); }
     const std::vector<JPH::BodyID>& ignored() const { return m_ignored; }
+    // Makes the capsule this tall (head to toe, from the feet up; settings().height is the standing height).
+    // false, and no change, when the taller shape would not fit where it stands (no room above the head).
+    bool setHeight(float height);
+    float height() const { return m_height; }
     // The thinner rigid copy that bodies bump into (invalid if there's none).
     JPH::BodyID innerBody() const;
 
@@ -68,6 +72,7 @@ private:
     CharacterSettings m_settings;
     JPH::Ref<JPH::CharacterVirtual> m_character;
     float m_hitMomentum = 0.0f;
+    float m_height = 0.0f;
     glm::vec3 m_hitDirection{0.0f};
     std::vector<JPH::BodyID> m_ignored;
 };

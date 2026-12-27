@@ -907,6 +907,7 @@ struct Options {
     bool newSetRow = false;  // --new-set: the same show, of vvslov's handed-over cars (NewSetCars.h)
     int showOnly = -1;       // --show-only N: the car show holds only catalogue model N, out in the open
     std::string showSlug;    // --show-slug S: the same, for the model with that slug (numbers move with the time car)
+    int walkInDeck = 0;                         // --walk-in-deck N: on its Nth deck over the floor (a double-decker's top)
     float walkInZ = -1000.0f, walkInYaw = 0.0f; // --walk-in Z YAW: Teo stands inside the lone show vehicle, on its floor
                                                 // down its middle at Z (its frame, m), facing YAW (degrees, 0 = its nose)
     int showPaint = -1;      // --show-paint N: the car show's cars in paint pick N
@@ -1442,6 +1443,8 @@ Options parseOptions(int argc, char** argv)
             o.showLights = true;
         } else if (!std::strcmp(argv[i], "--show-only") && i + 1 < argc) {
             o.showOnly = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--walk-in-deck") && i + 1 < argc) {
+            o.walkInDeck = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--walk-in") && i + 2 < argc) {
             o.walkInZ = float(std::atof(argv[++i]));
             o.walkInYaw = float(std::atof(argv[++i]));
@@ -6229,7 +6232,8 @@ int run(int argc, char** argv, bool timeTravel)
                         car->paint.linear = glm::pow(glm::clamp(opt.showColour, 0.0f, 1.0f), glm::vec3(2.2f));
                     if (const auto& plan = sim.carModels()[m].walk; plan && showOnly >= 0 && opt.walkInZ > -999.0f) {
                         // Stood inside it, its door open (vehicles/WalkIn.h).
-                        car->openDoor(plan->door & 3, 1e6f);
+                        if (!plan->opening)
+                            car->openDoor(plan->door & 3, 1e6f);
                         // He waits at its door until its cabin is made (a worker, ~0.1 s), then steps in (below).
                         sim.spawnPlayer(car->current.position + car->current.rotation * plan->outside, 0.0f, false);
                         walkInCar = car->id;
@@ -6531,7 +6535,9 @@ int run(int argc, char** argv, bool timeTravel)
         }
         if (walkInCar && sim.walkIn().hasCabin(walkInCar)) {
             if (const sandbox::Car* car = sim.cars().byId(walkInCar)) {
-                const glm::vec3 at = car->current.position + car->current.rotation * glm::vec3(0.0f, car->model >= 0 ? sim.carModels()[size_t(car->model)].walk->floor + 0.1f : 0.0f, opt.walkInZ);
+                const sandbox::WalkInPlan& plan = *sim.carModels()[size_t(car->model)].walk;
+                const float floor = opt.walkInDeck > 0 && size_t(opt.walkInDeck) <= plan.decks.size() ? plan.decks[size_t(opt.walkInDeck - 1)] : plan.floor;
+                const glm::vec3 at = car->current.position + car->current.rotation * glm::vec3(0.0f, floor + 0.1f, opt.walkInZ);
                 const glm::vec3 f = car->current.rotation * glm::vec3(std::sin(glm::radians(opt.walkInYaw)), 0.0f, std::cos(glm::radians(opt.walkInYaw)));
                 sim.spawnPlayer(at, std::atan2(f.x, f.z), false);
                 faceCameraBehindPlayer();

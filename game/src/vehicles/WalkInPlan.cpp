@@ -63,6 +63,18 @@ std::shared_ptr<WalkInPlan> readWalkInPlan(const std::string& slug)
                 plan->noWheel = true;
             } else if (key == "duck") {
                 plan->duck = true;
+            } else if (key == "deck") {
+                float y = 0.0f;
+                in >> y;
+                plan->decks.push_back(y);
+            } else if (key == "stairs") {
+                float x = 0.0f, y = 0.0f, z = 0.0f;
+                while (in >> x >> y >> z)
+                    plan->stairs.emplace_back(x, y, z);
+            } else if (key == "opening") {
+                plan->opening = true;
+            } else if (key == "headroom") {
+                in >> plan->headroom;
             } else if (key == "doorpiece") {
                 std::string piece;
                 in >> piece;

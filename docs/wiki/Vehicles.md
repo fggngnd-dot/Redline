@@ -473,15 +473,22 @@ too), the step or ramp up to it, the driver's seat, the seats, the beds and the 
 - The cabin is a walkers-only shape (`PeopleOnly`) made on a worker from the vehicle's light body, glass and fixed
   fittings once you're near (about 0.1 s), with the door opening, the way in and anything over the doorway cut
   out. It's carried with the vehicle every step, so nothing falls through, and the camera stays inside its walls.
-- **Too low to stand in** (the Nomad Hightop, the Wander and Wander E, the Hako and the House Car, under 1.85 m
-  inside, and the Duchess, whose door is a narrow opening over the front wheel straight onto its seats): F at the
-  door puts you on the seat nearest it, Left / Right moves you along, and F again climbs out.
+- **Lower than Teo is tall** (the House Car's 1.67 m, the Duchess's top deck at 1.72 m): he stoops. His walking
+  capsule shrinks to the roof over him and just ahead of him (`Player::setHeadroom`,
+  `CharacterController::setHeight`, down to 1.35 m) and grows back only where there's room. A plan's `headroom`
+  turns it on.
+- **The Duchess** (an open-platform double-decker) has no door: you walk onto its open back platform (`opening`),
+  along its lower deck, and **F at the foot of its stairs** carries you up the tight spiral to the top deck (`deck`,
+  `stairs`; the turn is 28 cm wide, too tight for a walker's capsule); F at the top brings you down. Its driver
+  sits in a cab of his own (`nowheel`).
+- **Too low to walk in** (the Wander, the Wander E and the Hako, about 1.3 m inside): F at the door puts you on the
+  seat nearest it, Left / Right moves you along, and F again climbs out.
 - Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
 
 `RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through
 the door, up onto the floor, dropped every metre along it, each seat and bed, a locker, the wheel, driven off and
-turned with you inside, back out onto the ground), then the Meridienne on a downtown street with a driver at the
-wheel.
+turned with you inside, back out onto the ground; a double-decker's stairs up and down, each deck, stooping under a
+low roof), then the Meridienne on a downtown street with a driver at the wheel.
 
 ## The vehicle showroom
 

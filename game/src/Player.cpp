@@ -625,7 +625,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         m_crouched = !m_crouched;
     if (input.sprint && amount > 0.05f && m_crouched && body.canSprint)
         m_crouched = false; // breaking into a run stands you up
-    m_crouchBlend += ((m_crouched ? 1.0f : 0.0f) - m_crouchBlend) * std::min(1.0f, dt * 8.0f);
+    {
+        // A low inside: the capsule shrinks to fit under it (and grows back only where there's room again), and he
+        // bends as far as that takes: a bowed walk, part way to the crouch.
+        const float standing = m_controller.settings().height;
+        const float fit = m_headroom > 0.0f ? std::min(standing, m_headroom - 0.04f) : standing;
+        if (!m_controller.setHeight(fit))
+            m_controller.setHeight(std::min(m_controller.height(), standing)); // (no room yet: stays as it is)
+        m_stoop += (std::clamp((standing - m_controller.height()) / 0.35f, 0.0f, 1.0f) - m_stoop) * std::min(1.0f, dt * 8.0f);
+    }
+    m_crouchBlend += ((m_crouched ? 1.0f : 0.55f * m_stoop) - m_crouchBlend) * std::min(1.0f, dt * 8.0f);
     if (m_takedown > 0.0f) {
         m_takedown = std::max(0.0f, m_takedown - dt);
         wish = glm::vec3(0.0f);
@@ -637,6 +646,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
+    else if (m_stoop > 0.01f)
+        maxSpeed = std::min(maxSpeed, kWalkSpeed); // bent under a low roof: no running
     maxSpeed *= body.speed;
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on

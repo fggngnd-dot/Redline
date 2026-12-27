@@ -955,6 +955,8 @@ private:
     std::unique_ptr<WalkIn> m_walkIn;
     uint32_t m_walkCar = 0; // seated or lying in this walk-in vehicle (m_walkSpot)
     float m_walkSlideWait = 0.0f;
+    uint32_t m_stairCar = 0;   // climbing (or coming down) this vehicle's stairs (WalkInPlan::stairs)
+    float m_stairS = 0.0f, m_stairDir = 0.0f, m_stairPhase = 0.0f; // how far along them, which way, the stride
     int m_walkSpot = -1;
     std::string m_walkPrompt;
     void stepWalkInBefore(const SimInput& input);

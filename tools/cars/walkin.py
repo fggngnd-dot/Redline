@@ -11,6 +11,9 @@ For each vehicle it works out, in the car frame (+X left, +Y up, +Z nose):
   wheel     where to stand to take the wheel: beside and behind the driver's seat, on the floor there
   sit/bed   seats and beds: flat, upward cushions a seat's or a bed's height over the floor under them, with a
             back (a wall or a seat back) along one long side for a seat; the hips over the middle
+  headroom  under STAND (1.85 m) over its floor: he walks it stooped (under STOOP, 1.6 m: low, seats only)
+  opening   an open platform instead of a door (PLATFORM below), with `deck` floors over the main one and the
+            `stairs` line up to them (F carries him along it)
   use       the pieces that open by hand (lockers, drawers, the fridge, the bed lift; usedoor: a door inside,
             cut out of the cabin and opened as the walker comes to it)
 --sheet draws each plan from above over the floor (the game's own geometry) for checking by eye.
@@ -28,10 +31,20 @@ import pack  # noqa: E402
 
 # The way in: (piece, Car::door slot). A piece not already on that slot (a coach's door on the boot's control, a
 # pickup camper's back door) is handed over to it (doorpiece).
-# Ridden seated only: the Duchess's door is a 1.2 m opening over its front wheel that gives straight onto seats.
-SEATED_ONLY = {"alder-road-duchess"}
+# Ridden seated only (none now: the Duchess's front door is its driver's cab; it's boarded at the back, PLATFORM).
+SEATED_ONLY = set()
+# Boarded by an open platform with no door (an open-platform double-decker), with a deck over its main floor and a
+# winding stair up to it (F carries him up and down it: too tight for a walker's capsule). Measured from its light
+# body: the platform's open side (x 1.15..1.36, z -3.85..-3.05, floor 0.48), the treads 0.72, 0.96, 1.20 along -x at
+# the back, the 1.44 landing, then 1.69..2.65 forward up the offside; its decks have 1.79 and 1.72 m of head room.
+PLATFORM = {
+    "alder-road-duchess": dict(slot=2, lo=(1.15, 0.48, -3.85), hi=(1.36, 2.40, -3.05), ramp=((2.10, 0.0, -3.40), (1.30, 0.48, -3.40), 0.70),
+                               outside=(1.90, -3.40), deck=2.65, headroom=1.72,
+                               stairs=[(0.15, 0.48, -3.62), (-0.04, 0.72, -3.75), (-0.70, 1.30, -3.80), (-0.95, 1.44, -3.80),
+                                       (-0.80, 1.69, -3.50), (-0.80, 2.65, -2.62), (-0.70, 2.65, -2.40)]),
+}
 # The cab is apart from the living box (a pickup camper, an expedition truck): no wheel or other front seat from inside.
-CAB_APART = {"harlan-bandera-camper", "nordlund-fjell-polar-6x6"}
+CAB_APART = {"harlan-bandera-camper", "nordlund-fjell-polar-6x6", "alder-road-duchess"}
 COACHES = {"alder-road-duchess", "grassland-silverliner"}
 ENTRY = {
     "halloran-brightwater-34": ("door_front_R", 1), "halloran-brightwater-74": ("door_front_R", 1),
@@ -52,7 +65,8 @@ WORDS = {"fridge_door": "the fridge", "oven_door": "the oven", "bed_lift": "the 
          "pantry_door": "the pantry", "sink_door": "the cupboard under the sink", "galley_locker": "the galley locker",
          "cutlery_drawer": "the cutlery drawer", "dresser_drawer": "the dresser drawer", "laundry_door": "the laundry cupboard",
          "vanity_door": "the vanity", "bath_vanity_door": "the vanity", "slide_locker": "the locker", "dinette_locker": "the locker under the seat"}
-STAND = 1.85  # m of head room to stand up in (else the inside is "low": in and out of its seats only)
+STAND = 1.85  # m of head room to stand up in (else he stoops, Player::setHeadroom)
+STOOP = 1.60  # m of head room to walk in stooped (else the inside is "low": in and out of its seats only)
 
 
 def tris(m):
@@ -187,14 +201,32 @@ def plan(packs, slug):
     main = min(biggest(0.35), biggest(half[0] - 0.3))
     roof = float(np.percentile(P[:, 1], 99.5)) - 0.12
     lo = np.array([-half[0] + 0.12, min(sill, main) - 0.25, -half[2] + 0.12])
+    plat = PLATFORM.get(slug)
+    if plat:
+        lo[1] = min(main, plat["lo"][1]) - 0.11
     hi = np.array([half[0] - 0.12, roof, half[2] - 0.12])
-    low = roof - main < STAND or slug in SEATED_ONLY
+    # Lower than a walker but more than a deep stoop: he walks it stooped (headroom); lower still: seats only.
+    low = roof - main < STOOP or slug in SEATED_ONLY
     L1 = [f"# {slug}: tools/cars/walkin.py (car frame, metres)"]
     L1.append("box %.3f %.3f %.3f %.3f %.3f %.3f" % (*lo, *hi))
     L1.append("floor %.3f" % main)
     if low:
         L1.append("low")
-    L1.append("door %d %.3f %.3f %.3f %.3f %.3f %.3f" % (slot, *dlo, *dhi))
+    elif roof - main < STAND and not plat:
+        L1.append("headroom %.3f" % (roof - main))
+    if plat:
+        L1.append("door %d %.3f %.3f %.3f %.3f %.3f %.3f" % (plat["slot"], *plat["lo"], *plat["hi"]))
+        L1.append("opening")
+        L1.append("headroom %.3f" % plat["headroom"])
+        foot, top, width = plat["ramp"]
+        L1.append("ramp %.3f %.3f %.3f %.3f %.3f %.3f %.3f" % (*foot, *top, width))
+        L1.append("outside %.3f 0 %.3f" % plat["outside"])
+        L1.append("nowheel")
+        L1.append("deck %.3f" % plat["deck"])
+        L1.append("stairs " + " ".join("%.3f %.3f %.3f" % p for p in plat["stairs"]))
+        leaves = []
+    else:
+        L1.append("door %d %.3f %.3f %.3f %.3f %.3f %.3f" % (slot, *dlo, *dhi))
     for k in leaves:
         if pieces.get(k, {}).get("driver", "") != "door%d" % slot:
             L1.append("doorpiece " + k)
@@ -212,7 +244,7 @@ def plan(packs, slug):
         t_ = (n[:, 1] > 0.85) & (cen[:, 0] > dlo[0]) & (cen[:, 0] < dhi[0]) & (cen[:, 2] > dhi[2] - 0.05) & (cen[:, 2] < dhi[2] + 0.3)
     t_ &= (cen[:, 1] > 0.1) & (cen[:, 1] < dlo[1] + 0.08)
     thresh = float(cen[t_, 1].max()) if t_.any() else sill
-    if thresh > 0.4:
+    if thresh > 0.4 and not plat:
         # A ramp felt only by walkers from the ground outside up to the threshold, no steeper than ~35 degrees.
         run = max(0.8, thresh / 0.7)
         if sideDoor:
@@ -227,12 +259,13 @@ def plan(packs, slug):
         L1.append("ramp %.3f %.3f %.3f %.3f %.3f %.3f %.3f" % (*foot, *top, width))
         out = foot + (foot - top) * np.array([1, 0, 1]) / max(np.linalg.norm((foot - top)[[0, 2]]), 1e-6) * 0.4
     # A door less than a walker's height over its threshold: he ducks through it with F instead.
-    if dhi[1] + 0.3 - max(thresh, dlo[1] - 0.3) < 1.85:
+    if dhi[1] + 0.3 - max(thresh, dlo[1] - 0.3) < 1.85 and not plat:
         L1.append("duck")
-    L1.append("outside %.3f 0 %.3f" % (out[0], out[2]))
+    if not plat:
+        L1.append("outside %.3f 0 %.3f" % (out[0], out[2]))
     # Where to stand to take the wheel: inboard of the seat and a little behind it, on the floor there.
     sd = seats.get("seat_driver")
-    if slug in CAB_APART:
+    if slug in CAB_APART and not plat:
         L1.append("nowheel")
     if sd is not None and slug not in CAB_APART:
         wx, wz = sd[0] * 0.4, sd[2] - 0.6
@@ -315,6 +348,8 @@ def plan(packs, slug):
         if seatsFound >= (80 if coach else 12):
             break
     for kind, name, at, yaw in spots:
+        if plat and at[1] < main + 0.3:
+            continue  # (under the platform's stair: not a seat)
         L1.append("%s %s %.3f %.3f %.3f %.0f" % (kind, name, *at, yaw))
     for name, p in pieces.items():
         if p["driver"] != "fixed" or name not in Nr:

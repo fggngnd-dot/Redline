@@ -273,7 +273,7 @@ void WalkIn::place(Cabin& c, const Car& car, const WalkInPlan& plan)
     c.position = toGlm(JPH::Vec3(pos));
     c.rotation = toGlm(rot);
     bi.SetPositionAndRotation(c.body, pos, rot, JPH::EActivation::DontActivate);
-    const float open = plan.door >= 0 && plan.door < 4 ? car.door[size_t(plan.door)] : 0.0f;
+    const float open = plan.opening ? 1.0f : plan.door >= 0 && plan.door < 4 ? car.door[size_t(plan.door)] : 0.0f;
     // The doorway stands open only while the door does (nearly all the way).
     const glm::vec3 doorAt = open > 0.8f ? c.position + kAway : c.position + c.rotation * ((plan.doorLo + plan.doorHi) * 0.5f);
     bi.SetPositionAndRotation(c.door, JPH::RVec3(toJolt(doorAt)), rot, JPH::EActivation::DontActivate);
@@ -359,12 +359,12 @@ void WalkIn::before(const std::vector<std::unique_ptr<Car>>& cars, const std::ve
         // In it, or stepping into its open doorway.
         const glm::vec3 local = glm::inverse(car.current.rotation) * (me - car.current.position);
         const glm::vec3 doorMid = (plan.doorLo + plan.doorHi) * 0.5f;
-        const float open = car.door[size_t(plan.door & 3)];
+        const float open = plan.opening ? 1.0f : car.door[size_t(plan.door & 3)];
         const bool atDoor = glm::length(glm::vec2(local.x - doorMid.x, local.z - doorMid.z)) < 1.4f && local.y < plan.hi.y;
         if (plan.contains(local, 0.05f) || (atDoor && open > 0.5f)) {
             inside = car.id;
             // The door stays open while he's in the doorway.
-            if (atDoor && car.doorTarget[size_t(plan.door & 3)] > 0.5f)
+            if (atDoor && !plan.opening && car.doorTarget[size_t(plan.door & 3)] > 0.5f)
                 car.doorHold[size_t(plan.door & 3)] = std::max(car.doorHold[size_t(plan.door & 3)], 1.0f);
             // Doors inside open as he comes to them, and swing shut behind him.
             for (size_t u = 0; u < plan.uses.size(); ++u)

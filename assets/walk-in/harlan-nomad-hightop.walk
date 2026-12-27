@@ -1,7 +1,7 @@
 # harlan-nomad-hightop: tools/cars/walkin.py (car frame, metres)
 box -1.115 0.250 -2.858 1.115 2.623 2.858
 floor 0.800
-low
+headroom 1.823
 door 3 -1.030 0.504 -0.498 -0.871 1.871 0.594
 ramp -1.840 0.000 0.048 -0.990 0.567 0.048 1.092
 duck

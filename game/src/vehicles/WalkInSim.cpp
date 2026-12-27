@@ -51,7 +51,7 @@ glm::vec3 toWorld(const Car& c, const glm::vec3& local) { return c.current.posit
 
 // What F does inside (or at the door of) a walk-in vehicle, for the player standing at `local`.
 struct WalkAct {
-    enum class Kind { None, Wheel, Spot, Use, Door } kind = Kind::None;
+    enum class Kind { None, Wheel, Spot, Use, Door, Stairs } kind = Kind::None;
     int index = -1;
 };
 
@@ -83,7 +83,13 @@ WalkAct walkActAt(const Car& car, const CarModelData& md, const WalkInPlan& plan
         if (!plan.uses[u].door && plan.uses[u].part >= 0)
             consider(WalkAct::Kind::Use, int(u), (plan.uses[u].lo + plan.uses[u].hi) * 0.5f - glm::vec3(0.0f, 0.6f, 0.0f), 0.8f, 1.4f);
     // (The way out wins over a cupboard beside it.)
-    consider(WalkAct::Kind::Door, plan.door, (plan.doorLo + plan.doorHi) * 0.5f - glm::vec3(0.0f, 0.9f, 0.0f), 1.0f, 1.6f, 0.3f);
+    // Its stairs (a double-decker's tight spiral): from their foot up, or from their top down (index 0 / 1).
+    if (plan.stairs.size() >= 2) {
+        consider(WalkAct::Kind::Stairs, 0, plan.stairs.front(), 0.8f, 0.5f, 0.2f);
+        consider(WalkAct::Kind::Stairs, 1, plan.stairs.back(), 0.8f, 0.5f, 0.2f);
+    }
+    if (!plan.opening) // (an open platform: he just walks off it)
+        consider(WalkAct::Kind::Door, plan.door, (plan.doorLo + plan.doorHi) * 0.5f - glm::vec3(0.0f, 0.9f, 0.0f), 1.0f, 1.6f, 0.3f);
     return best;
 }
 
@@ -107,7 +113,7 @@ float duckFacing(const WalkInPlan& plan)
 
 const Car* Simulation::walkInCar() const
 {
-    const uint32_t id = m_walkCar ? m_walkCar : m_walkIn->inside();
+    const uint32_t id = m_walkCar ? m_walkCar : m_stairCar ? m_stairCar : m_walkIn->inside();
     return id ? m_cars->byId(id) : nullptr;
 }
 
@@ -163,6 +169,26 @@ void Simulation::stepWalkInBefore(const SimInput& input)
     if (input.askPilot)
         walkInDriver();
     m_walkIn->before(m_cars->cars(), m_carModels, *m_player, m_playerCar, m_carFences.get(), kStep);
+    // A low inside (a double-decker's decks, under the landing over its stairs): he stoops, as low as the roof
+    // over him and just ahead of him makes him (down to a deep stoop), and straightens up where there's room.
+    {
+        const Car* in = m_player->state() == Player::State::OnFoot ? m_cars->byId(m_walkIn->inside()) : nullptr;
+        float room = 0.0f;
+        if (in && m_carModels[size_t(in->model)].walk->headroom > 0.0f) {
+            const glm::vec3 feet = m_player->feet(), v = m_player->velocity();
+            const float yaw = glm::length(glm::vec2(v.x, v.z)) > 0.3f ? std::atan2(v.x, v.z) : m_player->yaw();
+            const float tall = m_player->rig().height() + 0.1f;
+            room = tall;
+            for (const glm::vec2 o : {glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 0.45f), glm::vec2(-0.25f, 0.35f), glm::vec2(0.25f, 0.35f),
+                                      glm::vec2(-0.3f, 0.0f), glm::vec2(0.3f, 0.0f)}) {
+                const glm::vec3 at = feet + glm::vec3(std::sin(yaw) * o.y + std::cos(yaw) * o.x, 0.0f, std::cos(yaw) * o.y - std::sin(yaw) * o.x);
+                const float f = m_walkIn->cabinRay(in->id, at + glm::vec3(0.0f, 0.6f, 0.0f), at + glm::vec3(0.0f, tall, 0.0f));
+                room = std::min(room, 0.6f + (tall - 0.6f) * f);
+            }
+            room = std::max(room, 1.35f); // (any lower is a wall, not a roof)
+        }
+        m_player->setHeadroom(room);
+    }
     // Sitting: a push left or right shifts him over onto the seat beside him (a coach's window seat past the
     // aisle one).
     m_walkSlideWait = std::max(0.0f, m_walkSlideWait - kStep);
@@ -221,7 +247,8 @@ bool Simulation::walkInStand(const Car& car, const glm::vec3& local, float faceY
             continue; // (no floor, or only something far below the one he's getting up onto)
         const glm::vec3 feet(q.x, y, q.z);
         // Head room, and a clear way from where he was (sitting, lying, at the wheel) to there.
-        if (m_walkIn->cabinRay(car.id, toWorld(car, feet + up * 0.4f), toWorld(car, feet + up * 1.75f)) < 1.0f)
+        const float head = plan.headroom > 0.0f ? 1.3f : 1.75f; // (a low deck: room to stand stooped)
+        if (m_walkIn->cabinRay(car.id, toWorld(car, feet + up * 0.4f), toWorld(car, feet + up * head)) < 1.0f)
             continue;
         const glm::vec3 start = from ? *from : glm::vec3(local.x, y + 0.9f, local.z);
         const glm::vec3 end = from ? glm::vec3(feet.x, from->y, feet.z) : feet + up * 0.9f;
@@ -237,6 +264,8 @@ bool Simulation::walkInStand(const Car& car, const glm::vec3& local, float faceY
 
 bool Simulation::walkInGetInOrOut()
 {
+    if (m_stairCar)
+        return true; // (on the stairs: he carries on up or down them)
     // Sitting or lying in one of its places: up, on the floor beside it.
     if (Car* car = m_cars->byId(m_walkCar); car && m_walkSpot >= 0) {
         const WalkInPlan& plan = *m_carModels[size_t(car->model)].walk;
@@ -307,11 +336,27 @@ bool Simulation::walkInGetInOrOut()
             m_walkCar = car->id;
             m_walkSpot = act.index;
             return true;
+        case WalkAct::Kind::Stairs: {
+            float length = 0.0f;
+            for (size_t k = 0; k + 1 < plan.stairs.size(); ++k)
+                length += glm::length(plan.stairs[k + 1] - plan.stairs[k]);
+            m_player->enterCar();
+            m_stairCar = car->id;
+            m_stairDir = act.index == 0 ? 1.0f : -1.0f;
+            m_stairS = act.index == 0 ? 0.0f : length;
+            return true;
+        }
         case WalkAct::Kind::Use:
             if (size_t(act.index) < car->useTarget.size())
                 car->useTarget[size_t(act.index)] = car->useTarget[size_t(act.index)] > 0.5f ? 0.0f : 1.0f;
             return true;
         case WalkAct::Kind::Door:
+            if (plan.duck && car->door[size_t(plan.door & 3)] > 0.8f && !plan.contains(local, 0.0f)) {
+                // In its doorway from outside, a door too low to walk through upright: he ducks in.
+                if (!walkInStand(*car, duckInside(plan), duckFacing(plan)))
+                    m_messages.push_back("There's no room just inside.");
+                return true;
+            }
             if (plan.duck && car->door[size_t(plan.door & 3)] > 0.8f) {
                 // A door too low to walk through upright: he ducks out through it, onto the ground.
                 const glm::vec3 f = car->current.rotation * (plan.outside - (plan.doorLo + plan.doorHi) * 0.5f);
@@ -324,7 +369,9 @@ bool Simulation::walkInGetInOrOut()
                 car->openDoor(plan.door & 3, 6.0f);
             return true;
         default:
-            return true; // (nothing in reach: F inside never puts him in the driving seat from outside)
+            if (plan.contains(local, 0.05f))
+                return true; // (nothing in reach: F inside never puts him in the driving seat from outside)
+            break;           // (in its doorway from outside: as at its door, below)
         }
     }
     // Outside, at its door: open it (a low one: straight in onto its first seat).
@@ -338,8 +385,8 @@ bool Simulation::walkInGetInOrOut()
         const glm::vec3 local = toLocal(car, me);
         const float toDoor = glm::length(glm::vec2(local.x - plan.outside.x, local.z - plan.outside.z));
         const float toDriver = glm::length(glm::vec2(local.x - md.driverDoor.x, local.z - md.driverDoor.z));
-        if (toDoor > 1.4f || toDoor > toDriver || std::abs(local.y - plan.outside.y) > 1.0f)
-            continue;
+        if (plan.opening || toDoor > 1.4f || toDoor > toDriver || std::abs(local.y - plan.outside.y) > 1.0f)
+            continue; // (an open platform: walk on, nothing to open)
         if (plan.low && !plan.spots.empty()) {
             car.openDoor(plan.door & 3, 1.5f);
             m_player->enterCar();
@@ -370,7 +417,7 @@ bool Simulation::walkInGetInOrOut()
 void Simulation::stepWalkInAfter()
 {
     // The vehicle he rides in (walking or in one of its places) carries the camera along.
-    const uint32_t rider = m_walkCar ? m_walkCar : (m_player->state() == Player::State::OnFoot ? m_walkIn->inside() : 0u);
+    const uint32_t rider = m_walkCar ? m_walkCar : m_stairCar ? m_stairCar : (m_player->state() == Player::State::OnFoot ? m_walkIn->inside() : 0u);
     glm::mat4 move(1.0f);
     float turn = 0.0f;
     if (m_walkIn->after(m_cars->cars(), *m_player, rider, move, turn)) {
@@ -378,8 +425,49 @@ void Simulation::stepWalkInAfter()
         m_cabinCarryTurn += turn;
         m_cabinCarried = true;
     }
-    // In one of its places, as it moves.
     m_walkPrompt.clear();
+    // On its stairs: he climbs (or comes down) them at a careful pace, side-on and stooped round the spiral.
+    if (m_stairCar) {
+        Car* car = m_cars->byId(m_stairCar);
+        const WalkInPlan* plan = car ? m_carModels[size_t(car->model)].walk.get() : nullptr;
+        if (!car || !plan || plan->stairs.size() < 2 || m_player->state() != Player::State::InCar || m_playerCar) {
+            m_stairCar = 0;
+            return;
+        }
+        float length = 0.0f;
+        for (size_t k = 0; k + 1 < plan->stairs.size(); ++k)
+            length += glm::length(plan->stairs[k + 1] - plan->stairs[k]);
+        m_stairS = std::clamp(m_stairS + m_stairDir * 0.6f * kStep, 0.0f, length);
+        // Where that is along the line, and which way it runs there.
+        glm::vec3 at = plan->stairs.front(), dir(0.0f, 0.0f, 1.0f);
+        float left = m_stairS;
+        for (size_t k = 0; k + 1 < plan->stairs.size(); ++k) {
+            const glm::vec3 d = plan->stairs[k + 1] - plan->stairs[k];
+            const float len = glm::length(d);
+            if (left <= len || k + 2 == plan->stairs.size()) {
+                at = plan->stairs[k] + d * std::clamp(left / std::max(len, 1e-3f), 0.0f, 1.0f);
+                if (glm::length(glm::vec2(d.x, d.z)) > 0.01f)
+                    dir = d * m_stairDir;
+                break;
+            }
+            left -= len;
+        }
+        const float yaw = std::atan2(dir.x, dir.z);
+        m_stairPhase = std::fmod(m_stairPhase + strideAdvance(0.6f * kStep, 0.6f), 2.0f * kPi);
+        LocomotionState loco;
+        loco.speed = 0.6f;
+        loco.phase = m_stairPhase;
+        loco.time = m_time;
+        m_player->holdPose(locomotionPose(loco), toWorld(*car, at), car->current.rotation * yawQ(yaw));
+        const bool done = m_stairDir > 0.0f ? m_stairS >= length - 1e-3f : m_stairS <= 1e-3f;
+        if (done) {
+            const glm::vec3 f = car->current.rotation * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
+            m_player->exitCar(toWorld(*car, at + glm::vec3(0.0f, 0.03f, 0.0f)), std::atan2(f.x, f.z), glm::vec3(0.0f));
+            m_stairCar = 0;
+        }
+        return;
+    }
+    // In one of its places, as it moves.
     if (m_walkCar) {
         Car* car = m_cars->byId(m_walkCar);
         if (!car || m_player->state() != Player::State::InCar || m_playerCar || !m_carModels[size_t(car->model)].walk) {
@@ -411,6 +499,7 @@ void Simulation::stepWalkInAfter()
         const WalkAct act = walkActAt(*car, md, plan, toLocal(*car, m_player->feet()), m_player->yaw());
         switch (act.kind) {
         case WalkAct::Kind::Wheel: m_walkPrompt = walkInDriverHas(*car) ? "F: take the wheel back" : "F: take the wheel"; break;
+        case WalkAct::Kind::Stairs: m_walkPrompt = act.index == 0 ? "F: up the stairs" : "F: down the stairs"; break;
         case WalkAct::Kind::Spot:
             m_walkPrompt = plan.spots[size_t(act.index)].kind == WalkInPlan::Spot::Kind::Bed ? "F: lie down" : "F: sit down";
             break;
@@ -430,7 +519,7 @@ void Simulation::stepWalkInAfter()
     for (const auto& cp : m_cars->cars()) {
         const Car& car = *cp;
         const CarModelData& md = m_carModels[size_t(car.model)];
-        if (!md.walk || car.crash || glm::length(car.vehicle->state().velocity) > 1.0f)
+        if (!md.walk || car.crash || glm::length(car.vehicle->state().velocity) > 1.0f || md.walk->opening)
             continue;
         const WalkInPlan& plan = *md.walk;
         const glm::vec3 local = toLocal(car, me);

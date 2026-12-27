@@ -45,6 +45,10 @@ struct WalkInPlan {
     float floor = 0.0f;           // its main floor's height (read: `floor`; else 0.75 m over the door's bottom)
     bool noWheel = false;         // its cab is apart from where you walk (a pickup's camper): no wheel from inside
     bool duck = false;            // its door is too low to walk through upright: F ducks him in or out through it
+    bool opening = false;         // no door at all (an open-platform bus's back platform): `door` and its box are the opening
+    float headroom = 0.0f;        // under his height inside (a double-decker's decks): he stoops (Player::setHeadroom); 0 = room
+    std::vector<float> decks;     // floors over the main one (a double-decker's top deck)
+    std::vector<glm::vec3> stairs; // the way up to them, foot to top (the line up the middle of the treads)
     std::vector<std::string> doorPieces;        // its piece, when that isn't already worked by the slot (a coach's door on the
                                   // boot's control, a pickup camper's back door): handed over to the slot
     glm::vec3 doorLo{0.0f}, doorHi{0.0f}; // the doorway (the shut door's own box)

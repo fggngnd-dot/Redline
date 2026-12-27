@@ -136,11 +136,13 @@ int main()
             (void)l;
             continue;
         }
-        // F at the door opens it.
-        press(sim);
-        run(sim, SimInput{}, 90);
-        const float open = car().door[size_t(plan.door & 3)];
-        check(open > 0.85f, name + ": F at its door opens it", open);
+        // F at the door opens it (an open platform has none: he walks straight on).
+        if (!plan.opening) {
+            press(sim);
+            run(sim, SimInput{}, 90);
+            const float open = car().door[size_t(plan.door & 3)];
+            check(open > 0.85f, name + ": F at its door opens it", open);
+        }
         // In through the doorway and up its steps, onto the floor.
         const glm::vec3 doorMid = (plan.doorLo + plan.doorHi) * 0.5f;
         const bool side = std::abs(doorMid.x) > (plan.hi.x - plan.lo.x) * 0.3f;
@@ -153,23 +155,57 @@ int main()
         glm::vec3 l = toLocal(car(), sim.player().feet());
         if (std::getenv("REDLINE_WALK_DEBUG"))
             std::printf("    in at local %.2f %.2f %.2f (aimed at %.2f %.2f)\n", double(l.x), double(l.y), double(l.z), double(in.x), double(in.z));
-        check(plan.contains(l, 0.0f) && l.y > plan.floor - 0.3f, name + ": walked in from outside, up onto its floor", l.y);
+        check(plan.contains(l, 0.0f) && l.y > std::min(plan.floor, plan.doorLo.y + 0.05f) - 0.3f,
+              name + (plan.opening ? ": walked on from the street, up onto its platform" : ": walked in from outside, up onto its floor"), l.y);
+        // Up its stairs to the deck above, and back down.
+        // (F at their foot: he climbs them, a tight spiral, and steps off at the top; F there brings him down.)
+        if (!plan.stairs.empty()) {
+            auto climb = [&]() {
+                press(sim);
+                for (int i = 0; i < 20 * 60 && sim.player().state() != Player::State::OnFoot; ++i)
+                    sim.update(SimInput{}, Simulation::kStep);
+                run(sim, SimInput{}, 30);
+                return toLocal(car(), sim.player().feet());
+            };
+            walkTo(sim, car(), plan.stairs.front(), 5.0f);
+            const glm::vec3 up = climb();
+            const float top = plan.decks.empty() ? plan.stairs.back().y : plan.decks.front();
+            check(up.y > top - 0.2f && sim.player().state() == Player::State::OnFoot, name + ": F at its stairs, up them onto the deck above", up.y);
+            walkTo(sim, car(), plan.stairs.back() + glm::vec3(0.0f, 0.0f, 0.6f), 3.0f);
+            walkTo(sim, car(), plan.stairs.back(), 3.0f);
+            const glm::vec3 down = climb();
+            check(down.y < plan.stairs.front().y + 0.3f && plan.contains(down, 0.0f), name + ": ... and F at the top brings him back down", down.y);
+        }
+        // Under a roof lower than he is tall, he stoops.
+        if (plan.headroom > 0.0f && plan.headroom < sim.player().rig().height() + 0.04f) {
+            sim.spawnPlayer(toWorld(car(), glm::vec3(0.0f, plan.floor + 0.05f, (plan.lo.z + plan.hi.z) * 0.5f)), 0.0f, false);
+            run(sim, SimInput{}, 40);
+            check(sim.player().stooping(), name + ": its roof is lower than he is tall, so he stoops", plan.headroom);
+        }
         // Stood anywhere on its floor, he stays on it: the middle of each 1 m of its length.
         int fell = 0;
         float worst = 0.0f;
-        for (float z = plan.lo.z + 0.8f; z < plan.hi.z - 0.8f; z += 1.0f) {
-            const glm::vec3 at(0.0f, std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f), z); // (feet; his head just under its roof)
+        std::vector<float> dropFrom{std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f)}; // (feet; his head just under its roof)
+        if (!plan.decks.empty()) {
+            dropFrom = {plan.floor + 0.3f}; // (each deck: just over its floor)
+            for (float d : plan.decks)
+                dropFrom.push_back(d + 0.3f);
+        }
+        for (float z = plan.lo.z + 0.8f; z < plan.hi.z - 0.8f; z += 1.0f)
+        for (float y : dropFrom) {
+            const glm::vec3 at(0.0f, y, z);
             sim.spawnPlayer(toWorld(car(), at), 0.0f, false);
             run(sim, SimInput{}, 50);
             const glm::vec3 q = toLocal(car(), sim.player().feet());
-            if (!plan.contains(q, 0.0f) || q.y < plan.lo.y + 0.2f) {
+            if (!plan.contains(q, 0.0f) || q.y < std::min(plan.lo.y + 0.2f, plan.doorLo.y - 0.1f)) {
                 ++fell;
                 if (std::getenv("REDLINE_WALK_DEBUG"))
                     std::printf("    fell from z %.2f: now local %.2f %.2f %.2f\n", double(z), double(q.x), double(q.y), double(q.z));
             }
             worst = std::max(worst, plan.lo.y + 0.2f - q.y);
         }
-        check(fell == 0, name + ": dropped onto its floor every metre along it, he stays on it (none fall through)", fell);
+        check(fell == 0, name + (plan.decks.empty() ? ": dropped onto its floor every metre along it, he stays on it (none fall through)"
+                                                    : ": dropped onto each deck every metre along it, he stays in it (none fall through)"), fell);
         // A seat and the bed: F sits him down (or lays him down), F gets him up again, inside.
         for (size_t s = 0; s < plan.spots.size(); ++s) {
             const WalkInPlan::Spot& sp = plan.spots[s];
@@ -246,7 +282,7 @@ int main()
         if (std::getenv("REDLINE_WALK_DEBUG"))
             std::printf("    at the door inside: door %.2f target %.2f, prompt '%s'\n", double(car().door[size_t(plan.door & 3)]),
                         double(car().doorTarget[size_t(plan.door & 3)]), sim.walkInPrompt().c_str());
-        if (car().doorTarget[size_t(plan.door & 3)] < 0.5f)
+        if (!plan.opening && car().doorTarget[size_t(plan.door & 3)] < 0.5f)
             press(sim);
         run(sim, SimInput{}, 60);
         if (std::getenv("REDLINE_WALK_DEBUG")) {
@@ -268,7 +304,7 @@ int main()
         // (In the middle of its length, but a step away from the door's well.)
         const float midZ = (plan.lo.z + plan.hi.z) * 0.5f;
         const float awayZ = std::abs(doorMid.z - midZ) < 1.2f ? midZ + (doorMid.z > midZ ? -1.2f : 1.2f) : midZ;
-        const glm::vec3 standAt(0.0f, std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f), awayZ);
+        const glm::vec3 standAt(0.0f, plan.decks.empty() ? std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f) : plan.floor + 0.05f, awayZ);
         sim.spawnPlayer(toWorld(car(), standAt), 0.0f, false);
         run(sim, SimInput{}, 60);
         const glm::vec3 before = toLocal(car(), sim.player().feet());
