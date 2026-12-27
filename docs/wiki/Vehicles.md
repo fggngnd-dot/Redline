@@ -287,11 +287,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     axles that steer opposite ways; its searchlight on Q / E), the 2022 Boreas 600 snow groomer on two wide tracks
     (blade lift, turn, tilt and wings, its tiller and side finishers), the 1948 Boreas Coach snow coach (skis in
     front, tracks behind; only the tracks drive), the 1942 Corvane M-Half half-track (gun ring, gun and windscreen
-    armour on the levers), the 1943 Corvane Duckling amphibious truck (windscreen and surf shield; it drives on land
-    only until the boats can float it) and the 2034 Selene moon rover (six wheels, the outer pairs steering opposite
+    armour on the levers), the 1943 Corvane Duckling amphibious truck (windscreen and surf shield; it drives into the
+    water and floats, below) and the 2034 Selene moon rover (six wheels, the outer pairs steering opposite
     ways; its arm works like an excavator's, its gripper and solar wings on the Shift keys). Where the drawn tracks
     or skis don't say where the physics stands, the `MACHINES` entry gives it (`axles`, or `crawler` for a tracked
     one with no track path).
+  - **The Duckling in the water**: once water reaches its hull, the boats' own hull model holds it up
+    (`water::hullForces` on a `HullShape` for its 4.7 m steel hull: `vehicles/Amphibian.cpp`). Its propeller drives it
+    at about 9 km/h on the throttle (the brake backs it), and its rudder steers with the wheel. On land the water
+    leaves it alone. `RedlineMachineChecks` floats it in a 1.4 m lake, drives it and turns it. Nothing in the boats'
+    code changed for it.
   - **The Ermine snowmobile** (405): the 2025 Boreas Ermine 850, ridden astride like a quad and listed with them.
     Its skis steer and its track drives (`VehicleSettings::snowRunner`). The game tells it how much of what's under
     each ski and the track is snow or ice (`WheelSurface::snow`, from the weather). On packed snow it does 118 km/h

@@ -8,6 +8,7 @@
 #include "../game/src/CarModels.h"
 #include "../game/src/Cars.h"
 #include "../game/src/OneOffCars.h"
+#include "../game/src/vehicles/Amphibian.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -197,6 +198,60 @@ int main()
             check(most < wall + 0.06f, "worked out at a wall, the tool stops at it (past its face, m)", most - wall);
         }
     }
+    // The amphibian (the Duckling): in a flat lake 1.4 m deep over the yard it floats up off its wheels, its
+    // propeller drives it at a boat's pace and its rudder turns it; on dry land the water leaves it alone.
+    int amphibians = 0;
+    for (size_t m = 0; m < md.size(); ++m) {
+        const CarDesign& d = carCatalogue()[m];
+        const vehicles::AmphibianDesign* ad = vehicles::amphibianFor(d.slug);
+        const char* only = std::getenv("REDLINE_CAR");
+        if (!ad || d.hidden || !md[m].modelled || (only && (d.make + " " + d.model).find(only) == std::string::npos))
+            continue;
+        ++amphibians;
+        const std::string name = d.make + " " + d.model;
+        std::printf("%s in the water\n", name.c_str());
+        for (const float level : {1.4f, -5.0f}) {
+            Yard yard;
+            Car* c = yard.cars->spawn(int(m), 1, {0.0f, 0.05f, 0.0f}, 0.0f);
+            water::FlatWater lake;
+            lake.level = level;
+            vehicles::AmphibianState st;
+            auto step = [&](float throttle, float steer) {
+                DriverInput in;
+                in.throttle = std::max(throttle, 0.0f);
+                in.steer = steer;
+                yard.cars->beforePhysics(c, in, kStep);
+                vehicles::stepAmphibian(yard.world, *c->vehicle, md[m].physics.mass, *ad, st, lake, throttle, steer, kStep);
+                yard.world.step(kStep);
+                yard.cars->afterPhysics(kStep);
+            };
+            for (int i = 0; i < 60 * 8; ++i)
+                step(0.0f, 0.0f);
+            if (level < 0.0f) {
+                check(st.displaced == 0.0f && c->vehicle->state().wheelsOnGround == 4, name + ": on dry land the water leaves it on its wheels", st.displaced);
+                continue;
+            }
+            const float rideY = c->current.position.y;
+            check(st.afloat && c->vehicle->state().wheelsOnGround == 0, name + ": in 1.4 m of water it floats off its wheels (m up)", rideY);
+            const glm::vec3 up = c->current.rotation * glm::vec3(0, 1, 0);
+            check(up.y > 0.98f, name + ": and floats level (cos of its tilt)", up.y);
+            const glm::vec3 from = c->current.position;
+            for (int i = 0; i < 60 * 20; ++i)
+                step(1.0f, 0.0f);
+            const float speed = glm::length(glm::vec2(c->vehicle->state().velocity.x, c->vehicle->state().velocity.z)) * 3.6f;
+            std::printf("    thrust %.0f N, %.2f m3 displaced, %d wheels down\n", double(st.thrust), double(st.displaced),
+                        c->vehicle->state().wheelsOnGround);
+            const float went = glm::length(c->current.position - from);
+            check(speed > 5.0f && speed < 14.0f && went > 15.0f, name + ": its propeller drives it at a boat's pace (km/h)", speed);
+            const glm::vec3 f0 = c->current.rotation * glm::vec3(0, 0, 1);
+            for (int i = 0; i < 60 * 10; ++i)
+                step(1.0f, 1.0f);
+            const glm::vec3 f1 = c->current.rotation * glm::vec3(0, 0, 1);
+            const float turned = glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(glm::vec2(f0.x, f0.z)), glm::normalize(glm::vec2(f1.x, f1.z))), -1.0f, 1.0f)));
+            check(turned > 45.0f && st.afloat, name + ": its rudder turns it, afloat (degrees in 10 s)", turned);
+        }
+    }
+    check(amphibians > 0 || std::getenv("REDLINE_CAR"), "there is an amphibian to check", double(amphibians));
     check(machines > 0, "there are working machines to check", double(machines));
     std::printf("\n%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;

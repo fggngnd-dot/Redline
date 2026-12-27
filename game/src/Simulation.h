@@ -43,6 +43,7 @@
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
 #include "weather/Floods.h"
+#include "vehicles/Amphibian.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "aircraft/Aircraft.h"
@@ -809,6 +810,7 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    void stepAmphibians(const redline::physics::DriverInput& drive); // an amphibious truck in the water: vehicles/Amphibian.h
     // Winter S5: the ice's collision round the player, what stands on it (and
     // breaks through), cold water, climbing out of a hole.
     void stepIce(const SimInput& input);
@@ -913,6 +915,7 @@ private:
     bool m_toldFrost = false;
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
+    std::unordered_map<uint32_t, vehicles::AmphibianState> m_amphibians; // by car id, while one's in the water
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;

@@ -2351,6 +2351,7 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
+    { RL_SIM_SCOPE("sim: amphibians"); stepAmphibians(input.drive); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
@@ -4174,6 +4175,39 @@ int Simulation::groundKindAt(glm::vec2 p) const
 }
 
 bool Simulation::pavedAt(glm::vec2 p) const { return groundKindAt(p) != 2; }
+
+void Simulation::stepAmphibians(const redline::physics::DriverInput& drive)
+{
+    // Which models float (looked up once).
+    static const std::vector<const vehicles::AmphibianDesign*> designs = [] {
+        std::vector<const vehicles::AmphibianDesign*> out;
+        for (const CarDesign& d : carCatalogue())
+            out.push_back(vehicles::amphibianFor(d.slug));
+        return out;
+    }();
+    for (const auto& c : m_cars->cars()) {
+        const size_t model = size_t(c->model);
+        if (!c->vehicle || model >= designs.size() || !designs[model])
+            continue;
+        const glm::vec3 at = c->current.position;
+        const glm::vec2 xz{at.x, at.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(xz, &level);
+        const bool sea = !inland && m_sea && m_world->groundHeight(xz) < kWaterLevel && !m_world->dugBelowSea(xz);
+        if (!inland && !sea) {
+            m_amphibians.erase(c->id);
+            continue;
+        }
+        water::FlatWater lake; // (a lake inland lies flat at its own level)
+        lake.level = level;
+        water::WaterSampler& w = inland ? static_cast<water::WaterSampler&>(lake) : static_cast<water::WaterSampler&>(*m_sea);
+        const bool player = c.get() == m_playerCar;
+        const float throttle = player ? drive.throttle - drive.brake : 0.0f; // (the brake pedal backs the propeller)
+        const float steer = player ? drive.steer : 0.0f;
+        vehicles::stepAmphibian(*m_physics, *c->vehicle, carCatalogue()[model].physics.mass, *designs[model],
+                                m_amphibians[c->id], w, throttle, steer, kStep);
+    }
+}
 
 void Simulation::stepRoadGrip()
 {
