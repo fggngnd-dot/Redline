@@ -207,7 +207,8 @@ int main()
             // (A handed-over car's width is measured over its widest point, mirrors or not: a lifted truck's flares, a
             // hypercar's mirrors on stalks inside its body line. So its body reaches that width, to the centimetre.)
             // (A quad's widest point is often its tyres, a couple of centimetres past the fenders: the body may stop short.)
-            const float shy = d.powersport ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
+            // (Nor does an open-wheel racer's: its tyres stand out in the air past the tub and the wings' end plates.)
+            const float shy = d.powersport || d.openCockpit ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
             check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
                   double(b.max.x));
             // (A car of the past carries its aerial: a whip on the fender, a service car's radio whip up to a metre over
@@ -292,9 +293,12 @@ int main()
         // A working 4x4 or small pickup of before 2000 on a small engine (the Croft 90 follows a 111 hp Defender
         // 90 Tdi: 0-100 in about 16 s and 135 km/h flat out; the Tanuki Hopper a 67 hp BRAT): judged by its day too.
         // An airport ground machine held to an airside speed (a baggage tug's 30 km/h, a belt loader's 24, a
-        // container loader's 16, an apron bus's 60): judged at its own speed, never on a road's.
-        const bool airside = d.vehicleClass == sandbox::VehicleClass::Airport && s.governedSpeed > 0.0f &&
-                             s.governedSpeed * 3.6f < 70.0f;
+        // container loader's 16, an apron bus's 60): judged at its own speed, never on a road's. So is an old bus held to
+        // its own (the 1954 Duchess double-decker's 55 km/h).
+        const bool airside = (d.vehicleClass == sandbox::VehicleClass::Airport || (d.vehicleClass == sandbox::VehicleClass::Transit && vintage)) &&
+                             s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 70.0f;
+        // A land-speed streamliner (the Salt Spear, about 750 km/h on the salt, 6 degrees of lock): no handbrake turns.
+        const bool landSpeed = d.vehicleClass == sandbox::VehicleClass::Special && s.maxSteerDegrees > 0.0f && s.maxSteerDegrees < 10.0f;
         const bool slowUtility = dayOf > 0 && dayOf < 2000 && s.engineTorque < 300.0f &&
                                  (d.vehicleClass == sandbox::VehicleClass::OffRoad || d.vehicleClass == sandbox::VehicleClass::Pickup);
 
@@ -355,6 +359,10 @@ int main()
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
+            } else if (truck && vintage) {
+                // A coach or truck of the 1930s-50s (the 1937 Silverliner: about 95 km/h flat out on its petrol six).
+                check(zeroTo80 > 12.0f && zeroTo80 < 60.0f, name + ": 0-80 km/h in a believable time (an old coach or truck)", zeroTo80);
+                check(top > 80.0f && top < 140.0f, name + ": believable top speed (an old coach or truck)", top);
             } else if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
@@ -373,7 +381,9 @@ int main()
                 check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
                 // Hypercars are real: a V12 supercar tops out around 350 km/h, the fastest near 440.
                 // (The 1988 electric prototype is held to about 130, like the real ones.)
-                check(top > (d.oneOff && d.sound == sandbox::EngineSound::Electric ? 120.0f : 150.0f) && top < 440.0f, name + ": believable top speed", top);
+                // (A land-speed streamliner, geared for the salt flats, goes on to 800.)
+                check(top > (d.oneOff && d.sound == sandbox::EngineSound::Electric ? 120.0f : 150.0f) && top < (landSpeed ? 800.0f : 440.0f),
+                      name + ": believable top speed", top);
             }
         }
         // Brakes from 100 km/h.
@@ -415,7 +425,10 @@ int main()
             // (An airside machine at the speed it's held to, on the lock for a steady 0.3 g, and holds at least
             // 0.12 of it (a belt loader on part throttle sheds speed in the turn): a tug's 1.1 m track
             // and 25 degrees of lock at its 30 km/h ask 2 g of it, which would roll a real one too.)
-            const float cornerKmh = airside ? 0.9f * s.governedSpeed * 3.6f : d.powersport ? 40.0f : 60.0f;
+            // (A bubble car on a narrow back axle, the Pip 200's 0.52 m: a steady half-g turn at 50 km/h, as a quad's,
+            // since its own rollover limit is about 0.6 g: tighter, a real one tips onto its door.)
+            const bool narrowBack = s.rearTrack < 0.7f && !d.powersport;
+            const float cornerKmh = airside ? 0.9f * s.governedSpeed * 3.6f : d.powersport ? 40.0f : narrowBack ? 50.0f : 60.0f;
             for (int i = 0; i < 60 * 60 && r.kmh() < cornerKmh; ++i)
                 r.step(in);
             in.throttle = 0.35f;
@@ -424,7 +437,7 @@ int main()
                 const float v = cornerKmh / 3.6f;
                 in.steer = glm::degrees(std::atan(s.wheelbase / (v * v / (0.3f * 9.81f)))) / std::max(s.maxSteerDegrees, 5.0f);
             }
-            if (d.powersport) {
+            if (d.powersport || narrowBack) {
                 // A steady half-g turn, as a rider takes a bend (a quad's own limit is ~0.8 g, where it starts to roll
                 // without the rider hanging off the inside): the lock for a radius of v^2 / 0.5 g.
                 const float v = cornerKmh / 3.6f;
@@ -486,7 +499,7 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            if (!truck && !(vintage && d.oneOff) && !deltaTrike && !airside)
+            if (!truck && !(vintage && d.oneOff) && !deltaTrike && !airside && !landSpeed)
                 check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",

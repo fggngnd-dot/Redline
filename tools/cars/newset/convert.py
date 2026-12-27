@@ -43,7 +43,7 @@ LIT_LENSES = {"lens_red": 1.0, "lens_amber": 3.0}
 # lens. At the shared tail brightness the Umbra's and Lama's lit tails read as dull red paint at night.
 LED_TAILS = {"sovrano", "lancetr", "seraph", "umbra", "stormgtx", "h8", "vargr", "vargrlt", "lama", "aperta", "etwo",
              "falkeone", "terra", "turbine", "storm05"}
-SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost")
+SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost", "glass_ws")  # (glass_ws: the "any kind" set's canopies)
 DISPLAY = re.compile(r"^(needle|ui_.*|screen|hg_screen)$")
 
 
@@ -817,6 +817,28 @@ TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "
 # from the tyre's outer face points move out (1.5 cm when not given).
 # The Halyard Aft's front arch wraps in low ahead of the tyre, 3 cm in from its outer face.
 HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045), "t3halaft": (0.06, 0.006, 0.04)}
+# Cars whose belly pan has a slot for each front tyre drawn tight round it at rest (car key: drop m, margin): the
+# slot's ends are moved fore and aft until the tyre hanging that far clears them. The Salt Spear's enclosed front
+# wheels drop through slots in its floor.
+SLOT_CLEAR = {"aksaltspear": (0.04, 0.006)}
+
+
+def clear_slots(body, drop, margin):
+    """Moves the body points across a tyre's width that it would meet hanging up to drop below rest forward or back
+    along the car, out to the tyre's circle plus margin (the ends of a slot in the floor)."""
+    moved = 0
+    for x, y, z, R, hw in ARCHES:
+        for P in body.P:
+            for d in np.linspace(0.0, drop, 9):
+                q = P - np.array([x, y - d, z])
+                r = R + margin
+                hit = (np.abs(q[:, 0]) < hw + margin) & (np.abs(q[:, 1]) < r) & (np.hypot(q[:, 1], q[:, 2]) < r)
+                if hit.any():
+                    out = np.sqrt(np.maximum(r * r - q[hit, 1] ** 2, 0.0))
+                    P[hit, 2] = z + np.where(q[hit, 2] >= 0.0, out, -out)
+                    moved += int(hit.sum())
+    if moved:
+        print("  moved %d floor points clear of the hanging tyres" % moved)
 
 
 def clear_hanging(body, drop, margin, band=0.015):
@@ -859,6 +881,10 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("homeward", "fernway", "thimble")
 # Group 3 (12-26): the cars whose tyre brushed its arch somewhere in its travel (the Rampart 400 at 22 degrees of lock).
 STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3lareinass", "t3ramp67", "t3kurier", "t3hopper",
                                                 "t3coyle34", "t3halaft")})
+# The "any kind" set's bubble car (12-27): its 10 inch tyres sit 1-2 cm under the arch lips; 5 cm of bump wanted.
+STEER_CLEAR["akbubble"] = (0.006, 0.05)
+# The Salt Spear's front spats hug the tyre: steered its 6 degrees at rest, it met their inner faces.
+STEER_CLEAR["aksaltspear"] = (0.006, 0.04)
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 
@@ -983,6 +1009,8 @@ def convert(src, out_root, slug=None):
     lock = float(r.get("steer_lock") or 34.0)
     if key in HANG_CLEAR:
         clear_hanging(near[""][0], *HANG_CLEAR[key])
+    if key in SLOT_CLEAR:
+        clear_slots(near[""][0], *SLOT_CLEAR[key])
     if key in LID_CLEAR:
         clear_lids(near, r["moving"])
     if key in STEER_CLEAR:

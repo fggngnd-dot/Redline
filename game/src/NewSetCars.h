@@ -68,6 +68,9 @@ void addTrueToLifeCars3(std::vector<CarDesign>& list);
 void addAirportSetCars(std::vector<CarDesign>& list);
 // Its ground machines: catalogue numbers 325-334.
 void addAirportSetMachines(std::vector<CarDesign>& list);
+// vvslov's "any kind" set, its cars and buses: catalogue numbers 340-345 (the set's boats, machines and rail go to
+// their own threads).
+void addAnyKindVehicles(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

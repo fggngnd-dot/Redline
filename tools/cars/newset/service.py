@@ -274,7 +274,9 @@ DROOP = {"bagtug": 0.044, "beltloader": 0.03}
 # A tug handed over with its train behind it: the pieces left off (drawbars, carts, their wheels and loads).
 TRAIN = {"bagtug": ("drawbar_", "cart_")}
 BUMP_AIRPORT = {"bagtug": 0.06, "beltloader": 0.06, "uldloader": 0.06, "apronbus": 0.05, "stairs": 0.05, "medlift": 0.07}
-BUMP = {**BUMP_AIRPORT, "prisonvan": 0.07, "sideloader": 0.05, "frontloader": 0.05, "schoolbus": 0.055, "melty": 0.055, "mailtruck": 0.065, "rollback": 0.075}
+BUMP = {**BUMP_AIRPORT, "prisonvan": 0.07, "sideloader": 0.05, "frontloader": 0.05, "schoolbus": 0.055, "melty": 0.055, "mailtruck": 0.065, "rollback": 0.075,
+        # The "any kind" set's old buses (12-27): their arches leave 4-5.5 cm of bump (the Duchess's front at full lock).
+        "akdoubledeck": 0.045, "akdecocoach": 0.055}
 
 CAB = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3",
        "window_L": "window0", "window_R": "window1", "hood": "hood", "steering_wheel": "steer", "gear_lever": "gear",
@@ -469,7 +471,8 @@ def tuck(g, boxes, node="body"):
 # its pieces, seats and lamps go up; the wheels, knuckles and axles stay. The arches clear the tyres by as much more,
 # and the tyres may rise that much further. (City bus: 5 cm at the back, the twin tyres' outer arch lips; loaders:
 # 5 cm at the tandem. Each now rises 9 cm, a real truck's jounce.)
-BODY_LIFT = {"citybus": 0.04, "articbus": 0.04, "sideloader": 0.045, "frontloader": 0.045, "cabover": 0.03, "melty": 0.03,
+BODY_LIFT = {"akdoubledeck": 0.02, "akdecocoach": 0.02,  # the old buses: 6-7.5 cm of rise each over a parking-lot bump
+             "citybus": 0.04, "articbus": 0.04, "sideloader": 0.045, "frontloader": 0.045, "cabover": 0.03, "melty": 0.03,
              # The airport machines: the Kessels' small tyres sit in tight arches (9 cm of rise each over a 15 cm
              # kerb cut), the apron bus's back pair and the stair truck's back twins brush their lips at full bump.
              "bagtug": 0.03, "beltloader": 0.03, "uldloader": 0.03, "apronbus": 0.02, "stairs": 0.03}

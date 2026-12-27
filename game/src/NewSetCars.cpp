@@ -1142,6 +1142,84 @@ void addAirportSetMachines(std::vector<CarDesign>& list)
     }
 }
 
+void addAnyKindVehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's "any kind" set (12-25), its cars: the Pip 200 bubble car, two Volante Corse open-wheel racers (1967 and
+    // 2026) and the Salt Spear land-speed streamliner, catalogue numbers 340-343. None of them in town traffic: the
+    // racers and the streamliner are for the track and the dev menu, the Pip one of a kind. Handling: handling.txt.
+    static const HandedOver entries[] = {
+        {"Pip", "200", "pip-200", 1957, BodyStyle::Hatchback, EngineSound::Inline4, 1, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Scuderia", "Volante 67", "scuderia-volante-67", 1967, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Volante Corse", "Volante 26", "volante-corse-volante-26", 2026, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Volante Corse", "Salt Spear", "volante-corse-salt-spear", 2024, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Special},
+    };
+    addBlock(list, entries, 340);
+    for (size_t i = 340; i < 344 && i < list.size(); ++i) {
+        CarDesign& d = list[i];
+        d.share = 0.0f;
+        if (d.paints.size() > 1)
+            d.paints.resize(1); // (each in the colours vvslov gave it)
+        if (d.slug == std::string("scuderia-volante-67") || d.slug == std::string("volante-corse-volante-26"))
+            d.openCockpit = true; // no windscreen: the driver sits in the open
+    }
+
+    // Its two buses, 344-345: the 1954 Alder Road Duchess open-platform double-decker (a 9.6 l diesel six, about
+    // 115 bhp, four-speed preselector) and the 1937 Grassland Silverliner highway coach (a 707 cubic inch petrol six
+    // across the tail, four speeds, dual rear wheels). Not on the city's routes: period pieces, driven by the player.
+    CarDesign coach;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::SchoolBus) {
+            coach = d;
+            break;
+        }
+    struct Bus {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque, redline;
+        std::vector<float> gears;
+        float finalDrive, frontal, governed;
+        EngineSound sound;
+    };
+    const Bus buses[] = {
+        {"Alder Road", "Duchess", "alder-road-duchess", 1954, 520.0f, 1900.0f, {5.0f, 2.9f, 1.7f, 1.0f}, 5.2f, 7.6f, 55.0f, EngineSound::Diesel},
+        {"Grassland", "Silverliner", "grassland-silverliner", 1937, 700.0f, 2400.0f, {6.0f, 3.4f, 1.8f, 1.0f}, 4.9f, 7.4f, 95.0f, EngineSound::Inline6},
+    };
+    size_t at = 344;
+    for (const Bus& b : buses) {
+        CarDesign d = coach;
+        d.make = b.make;
+        d.model = b.model;
+        d.slug = b.slug;
+        d.year = b.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = b.sound;
+        d.cylinders = 6;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = b.torque;
+        d.physics.redlineRpm = b.redline;
+        d.physics.shiftUpRpm = b.redline * 0.88f;
+        d.physics.gearRatios = b.gears;
+        d.physics.finalDrive = b.finalDrive;
+        d.physics.frontalArea = b.frontal;
+        d.physics.governedSpeed = b.governed / 3.6f;
+        d.vehicleClass = VehicleClass::Transit;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+}
+
 void addLuxuryCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;

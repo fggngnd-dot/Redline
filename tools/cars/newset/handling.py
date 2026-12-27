@@ -569,13 +569,14 @@ CARS = {
     # vvslov's "any kind" set (12-26): the figures from each research sheet (any-kind/research), gearing worked
     # back from the top speed; bump and lock from check.py --fit.
     "Pip 200": ("1957 two-seat bubble car with its front as the door (studied from the Heinkel Kabine): 200 cc single, four-speed", 0.05, 21, R(
-        "street", "rear", 350, 0.45, -0.12, 1.6, 1.8, 0.4, 4000, 0.4, 0.85, 0.85, 600, 13, 900, 5800, -4.2, 5.8, 5400, 2500, 0.45, 0.4, 1.5, "3.6 2.2 1.4 1.0", extra_droop=0.0)),
+        "street", "rear", 350, 0.45, -0.12, 1.6, 1.8, 0.4, 4000, 0.4, 0.85, 0.85, 600, 13, 900, 5800, -4.2, 5.8, 5000, 2500, 0.45, 0.33, 1.45, "3.6 2.2 1.4 1.0", extra_droop=0.0,
+        engine_inertia=0.02, wheel_mass=6)),  # (and its 10 inch scooter wheels: a car's 20 kg would drag it to 60 km/h)  # (a scooter single's flywheel, as the quads': a car's would eat its 13 Nm)
     "Scuderia Volante 67": ("1967 three-litre grand prix car (studied from the Lotus 49): 3.0 V8 of 415 bhp at 9,500, five-speed", 0.04, 20, R(
         "performance", "rear", 585, 0.3, -0.05, 2.5, 2.7, 0.45, 15000, 0.55, 1.05, 1.08, 1800, 330, 1500, 10000, -3.0, 4.0, 9600, 6000, 0.12, 0.65, 0.95, "2.75 1.95 1.55 1.27 1.07", extra_droop=0.0)),
     "Volante Corse Volante 26": ("2026 grand prix car: 1.6 turbo V6 and a motor, about 750 kW in all, eight-speed, moving wings", 0.03, 18, R(
-        "performance", "rear", 768, 0.28, -0.05, 3.2, 3.4, 0.5, 30000, 0.55, 1.15, 1.18, 2600, 900, 4000, 12500, -3.0, 5.2, 12000, 8000, 0.05, 1.0, 1.4, "3.0 2.4 2.0 1.7 1.45 1.25 1.08 0.95", extra_droop=0.0, downforce_area=4.0, downforce_front=0.45)),
+        "performance", "rear", 768, 0.28, -0.05, 3.2, 3.4, 0.5, 30000, 0.55, 1.0, 1.06, 2600, 900, 4000, 12500, -3.0, 5.2, 12000, 8000, 0.05, 1.0, 1.4, "3.0 2.4 2.0 1.7 1.45 1.25 1.08 0.95", extra_droop=0.0, downforce_area=4.0, downforce_front=0.45)),
     "Volante Corse Salt Spear": ("2024 wheel-driven land-speed streamliner (studied from Speed Demon): twin-turbo V8 of 3,155 hp, five-speed, 6 degrees of lock", 0.04, 6, R(
-        "street", "rear", 2300, 0.4, 0.0, 1.8, 2.0, 0.45, 20000, 0.5, 0.9, 0.92, 3200, 2700, 2500, 8300, -3.0, 1.5, 8000, 5000, 0.2, 0.12, 0.79, "2.5 1.8 1.4 1.15 1.0", extra_droop=0.0)),
+        "street", "rear", 2300, 0.4, 0.0, 3.0, 3.2, 0.5, 20000, 0.5, 0.9, 0.92, 3200, 2700, 2500, 8300, -3.0, 1.5, 8000, 5000, 0.2, 0.12, 0.79, "2.5 1.8 1.4 1.15 1.0", extra_droop=0.0)),
 }
 
 
@@ -599,8 +600,8 @@ def section(name, bump, lock, v):
     # How far each car's wheels hang past the spring's free length on the damper (VehicleSettings::extraDroop):
     # up to 5 cm, as much as its arches leave room for; negative = a droop strap short of it (check.py --fit-droop).
     out.append("extra_droop = %s" % v.get("extra_droop", 0.0))
-    # Optional keys (only the cars that have them): downforce, locking differential, launch control.
-    for k in ("downforce_area", "downforce_front", "diff_lock", "launch_rpm", "lift_front", "lift_rear", "lift_kmh"):
+    # Optional keys (only the cars that have them): downforce, locking differential, launch control, a small flywheel.
+    for k in ("downforce_area", "downforce_front", "diff_lock", "launch_rpm", "lift_front", "lift_rear", "lift_kmh", "engine_inertia", "wheel_mass"):
         if k in v:
             out.append("%s = %s" % (k, v[k]))
     out += ["crumple_strength = %s" % v.get("crumple_strength", 1), "cabin_strength = 1", "gears = " + v["gears"]]

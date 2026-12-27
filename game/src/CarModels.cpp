@@ -1451,6 +1451,7 @@ std::vector<CarDesign> makeCatalogue()
     addTrueToLifeCars3(list);     // vvslov's true-to-life cars, group 3 (NewSetCars.h): numbers 300-319
     addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
+    addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     bigEngines(luxury);
     return list;
 }

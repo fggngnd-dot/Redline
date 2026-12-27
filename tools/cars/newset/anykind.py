@@ -40,6 +40,12 @@ NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Vol
 
 # From the research sheets: drive, engine (x across, height, z from the nose end in the package frame: metres along +X),
 # mass (kg), top speed (km/h), what's twin at the back.
+# A vehicle whose package gives no seat point: the driver's hip from the driver's seat piece's pivot (package frame:
+# +X nose, +Y left, +Z up). The Silverliner's seat slides on rails at floor height (1.2 m, the pedals' 1.17): the hip
+# 0.32 above them (0.42 with the 0.10 every seat point gets) and 8 cm forward, 28 cm under the wheel's centre as in the
+# Duchess's cab.
+SEAT_FROM_PIECE = {"decocoach": ("driver_seat", (0.08, 0.0, 0.32))}
+
 SHEET = {
     "bubble": dict(drive="rear", engine=(0.0, 0.40, -0.70), mass=350, top=85),
     "cigar67": dict(drive="rear", engine=(0.0, 0.35, -0.55), mass=510, top=290),
@@ -153,7 +159,11 @@ def main(src, out_root, as_key=None):
     tips = exhaust_tips(moved, float(cr[2]))
     pts.update(tips)
     seats = {}
-    for n, p in spec.get("points", {}).items():
+    points = dict(spec.get("points", {}))
+    if key in SEAT_FROM_PIECE and "seat_driver" not in points:
+        piece, off = SEAT_FROM_PIECE[key]
+        points["seat_driver"] = [float(v) + o for v, o in zip(spec["pieces"][piece]["pivot"], off)]
+    for n, p in points.items():
         if n.startswith("seat"):
             seats["seat_driver" if n == "seat_driver" else "seat_front" if n in ("seat_passenger", "seat_front") else n] = \
                 [round(float(p[1]), 4), round(float(p[2]) + 0.10, 4), round(float(p[0]) - mid, 4)]

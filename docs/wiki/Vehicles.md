@@ -156,6 +156,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
   The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
   only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
+- **"Any kind" set, its cars and buses** (`addAnyKindVehicles`, catalogue 340-345, `assets/vehicle-lists/any-kind.txt`):
+  the 1957 Pip 200 bubble car (a 200 cc scooter single, the whole front its door), the Scuderia Volante 67 (a 1967
+  three-litre grand prix car) and Volante Corse Volante 26 (a 2026 one), the Volante Corse Salt Spear land-speed
+  streamliner (geared for about 750 km/h, 6 degrees of lock), the 1954 Alder Road Duchess open-platform double-decker
+  and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
+  only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
+  handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
+  own threads.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
