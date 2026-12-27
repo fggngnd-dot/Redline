@@ -1654,7 +1654,8 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
 const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
                                  "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
                                  "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
-                                 "kestren-graupel", "kestren-foehn", "kestren-hoarfrost"};
+                                 "kestren-graupel", "kestren-foehn", "kestren-hoarfrost",
+                                 "kestren-afterglow"};
 
 void planeChecks(const char* slug)
 {

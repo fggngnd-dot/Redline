@@ -589,6 +589,7 @@ constexpr SeatFacing kSeatFacing[] = {
     {"orlo-bumblebee", "seat_bench_left", -0.5f * kHalfTurn},  {"orlo-carpenter-bee", "seat_bench_left", -0.5f * kHalfTurn},
     {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
     {"kestren-whimbrel", "seat_club_rear", 0.0f}, // (the club seating's rear pair face forward)
+    {"kestren-afterglow", "seat_club_front", kHalfTurn}, // (its club seat faces aft, across from the rear one)
 };
 
 // How far below each seat's eye point its cushion is (m), measured off the models by casting rays straight down
@@ -643,6 +644,8 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-graupel", "seat_pilot", 0.76f},  {"kestren-graupel", "seat_rear_seat", 0.76f},
     {"kestren-foehn", "seat_pilot", 0.75f},
     {"kestren-hoarfrost", "seat_pilot", 0.74f},
+    {"kestren-afterglow", "seat_pilot", 0.76f},  {"kestren-afterglow", "seat_copilot", 0.76f},
+    {"kestren-afterglow", "seat_club_front", 0.78f},  {"kestren-afterglow", "seat_club_rear", 0.8f},
 };
 
 } // namespace

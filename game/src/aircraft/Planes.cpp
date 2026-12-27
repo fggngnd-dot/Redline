@@ -593,6 +593,39 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
         };
         c.push_back(std::move(d));
     }
+    // Kestren Aerospace Afterglow (2015), sized from the HondaJet HA-420.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 3350.0f; n.maxKg = 4853.0f; n.wingArea = 17.3f; n.span = 12.12f; n.length = 12.99f;
+        n.engines = 2; n.topSpeed = 217.2222f; // 782 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.0188f};
+        n.jetKn = 9.3f; // two GE Honda HF120 class turbofans, over the wing
+        AircraftDesign d = plane("kestren-afterglow", "Kestren Aerospace", "Afterglow", 2015, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {1.69f, -0.8604f, -0.68f}, 0.225f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.69f, -0.8604f, -0.68f}, 0.225f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.8954f, 4.83f}, 0.19f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "cabin_door";
+        d.doorsWith = {"door_damper_a", "door_damper_a_rod", "door_damper_b", "door_damper_b_rod"};
+        d.doorSill = {0.36f, 0.27f, 1.23f};
+        d.doorOutside = {1.66f, -1.05f, 1.23f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_copilot";
+        d.insideLo = {-0.92f, -0.04f, -1.92f};
+        d.insideHi = {0.92f, 1.27f, 3.45f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.838f, -6.06f}, {2.01f, 1.392f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.741f, -4.44f}, {0.61f, 0.639f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.45f, -2.83f}, {2.21f, 0.69f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.3f, -1.22f}, {5.56f, 0.82f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.26f, 0.4f}, {5.2f, 0.82f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.36f, 2.01f}, {0.84f, 0.81f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.3f, 3.62f}, {0.79f, 0.73f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.08f, 5.23f}, {0.57f, 0.44f, 0.81f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
 }
 
 } // namespace sandbox::aircraft
