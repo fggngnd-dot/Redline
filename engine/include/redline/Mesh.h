@@ -282,6 +282,8 @@ public:
     virtual ~GpuMesh() = default;
     // Dynamic meshes only: replaces every vertex (same count; the triangles stay).
     virtual void updateVertices(const Vertex* vertices, size_t count) = 0;
+    // The same with the vertices already packed (packVertices, e.g. on a worker thread).
+    virtual void updatePacked(const GpuVertex* vertices, size_t count) { (void)vertices, (void)count; }
     // Dynamic meshes: from now on also work out how far each vertex moved since last frame (Mesh::trackMotion).
     virtual void trackMotion() {}
     // False while its data is still on the way to video memory (a streamed
@@ -359,6 +361,8 @@ public:
     ~Mesh();
     // Dynamic meshes: new positions for every vertex (same count), and the new world bounds.
     void updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds);
+    // The same, packed already (packVertices): the packing can run on any thread, this only hands them over.
+    void updatePackedVertices(const std::vector<GpuVertex>& vertices, const Bounds& bounds);
     // Dynamic meshes whose vertices keep their meaning from frame to frame (a skinned body, not a pool of
     // particles): the renderer gets each vertex's own motion, so temporal anti-aliasing and upscaling keep a
     // turning face sharp instead of smearing it (Direct3D 12).

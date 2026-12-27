@@ -176,9 +176,14 @@ def stitches(out, q, e, n, dl, col, w=0.0011, ht=0.0005):
     out.raw(V, VN, TT, lk, col=np.tile(col, (len(V), 1)), uv=np.tile((0.0, -1.0), (len(V), 1)))
 
 
-def seam_stitch(P, N, T, tris, col, crease=28.0, inset=0.005, lift=0.0006, double=True):
+def seam_stitch(P, N, T, tris, col, crease=28.0, inset=0.005, lift=0.0006, double=True, min_len=0.0, max_turn=180.0,
+                min_run=0.0, fcol=None, valley_run=0.35):
     """Stitching along a surface's own seams: the edges where two of its faces meet at more than `crease` degrees
-    (a seat's panels, a bolster's welt), a row each side (twin-needle) a few millimetres in."""
+    (a seat's panels, a bolster's welt), a row each side (twin-needle) a few millimetres in. min_len drops the short
+    edges (a seam's corners, where a coarse model's edges fan round and the dashes went loopy); max_turn drops seam
+    edges sharper than that (a cover's folded corner rather than a sewn seam). min_run drops runs shorter than that;
+    with fcol (a colour per triangle of tris) a VALLEY between faces of one colour shorter than valley_run is
+    left bare: a pleat pressed into one panel, not a sewn seam (loose dashes in the middle of a dark insert)."""
     out = Part("stitch")
     t = T[tris]; A, B, C = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]; fn = _unit(np.cross(B - A, C - A))
     # edges keyed by their rounded end points (0.05 mm), either way round
@@ -192,7 +197,39 @@ def seam_stitch(P, N, T, tris, col, crease=28.0, inset=0.005, lift=0.0006, doubl
     same = np.all(Ks[1:] == Ks[:-1], 1)
     i0, i1 = order[:-1][same], order[1:][same]
     cosang = (en[i0] * en[i1]).sum(1)
-    sharp = cosang < np.cos(np.radians(crease))
+    sharp = (cosang < np.cos(np.radians(crease))) & (cosang > np.cos(np.radians(max_turn)))
+    if min_len > 0:
+        sharp &= np.linalg.norm(eb[i0] - ea[i0], axis=1) > min_len
+    if min_run > 0 and sharp.any():
+        # only seams that run on: a crease edge on its own in the middle of a panel (a fold of the model's mesh, not a
+        # seam) left a short loose dash there. Sharp edges joined end to end; runs shorter than min_run dropped.
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        ks = np.where(sharp)[0]
+        ka_s, kb_s = ka[i0[ks]], kb[i0[ks]]
+        nodes, inv = np.unique(np.r_[ka_s, kb_s], return_inverse=True)
+        a_, b_ = inv[:len(ks)], inv[len(ks):]
+        # a run is a chain of edges through points where exactly two sharp edges meet: a fold that touches a real
+        # seam (a pleat line ending on the panel border) is still its own short run
+        deg = np.bincount(np.r_[a_, b_], minlength=len(nodes))
+        e = np.arange(len(ks))
+        inc = np.r_[a_, b_]
+        ein = np.r_[e, e]
+        mid = deg[inc] == 2
+        order = np.argsort(inc[mid], kind="stable")
+        pairs = ein[mid][order].reshape(-1, 2)          # the two edges at each chain point
+        g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), (len(ks), len(ks)))
+        _, lab = connected_components(g, directed=False)
+        Ls = np.linalg.norm(eb[i0[ks]] - ea[i0[ks]], axis=1)
+        run = np.bincount(lab, Ls, minlength=lab.max() + 1)
+        drop = run[lab] < min_run
+        if fcol is not None:
+            fc = np.concatenate([fcol, fcol, fcol])
+            mid_e = (ea[i0[ks]] + eb[i0[ks]]) / 2
+            valley = ((ec[i1[ks]] - mid_e) * en[i0[ks]]).sum(1) > 0
+            one_col = np.abs(fc[i0[ks]] - fc[i1[ks]]).max(1) < .03
+            drop |= valley & one_col & (run[lab] < valley_run)
+        sharp[ks[drop]] = False
     q_all, e_all, n_all, d_all = [], [], [], []
     for i in (i0[sharp], i1[sharp]) if double else (i0[sharp],):
         a, b, nn = ea[i], eb[i], en[i]; mid = (a + b) / 2; e = _unit(b - a); L = np.linalg.norm(b - a, axis=1)
