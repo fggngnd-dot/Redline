@@ -3030,14 +3030,23 @@ void main()
             float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
             float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
             float bare = smoothstep(edge, edge + 0.025, sn);
+            // The clear coat crazes where the panel folded: its mirror and the flake's glitter go first, so a crumpled
+            // silver or metallic panel reads as bent paint, not liquid chrome (vvslov's 12-26 PC run).
+            float craze = smoothstep(0.0, 0.6, scrape);
+            roughness = mix(roughness, 0.42, craze);
+            mirror *= 1.0 - 0.8 * craze;
+            metal *= 1.0 - 0.6 * craze;
+            flake *= 1.0 - 0.6 * craze;
             float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
             albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
             roughness = mix(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
             albedo = mix(albedo, vec3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
-            metal = mix(metal, 0.35, bare);
-            roughness = mix(roughness, 0.62, bare);
+            // Bare steel ground off by the road: dull grey, scored in streaks along the scrape, never a mirror.
+            float score = valueNoise(vec2(dot(Lp, vec3(0.8, 0.2, 0.55)) * 190.0, Lp.y * 9.0));
+            metal = mix(metal, 0.55, bare);
+            roughness = mix(roughness, 0.5 + 0.18 * score, bare);
             mirror *= 1.0 - bare;
             flake *= 1.0 - bare;
         }

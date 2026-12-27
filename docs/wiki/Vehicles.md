@@ -279,8 +279,17 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
   budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
   metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
-  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. A panel that
-  flies off has a back and closed edges, so a bumper is no longer a flat strip.
+  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
+  its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as
+  liquid chrome. A dent bends only the skin near it: the light body's long triangles (some 2-3 m on
+  handed-over cars) are split to 25 cm when the pieces are cut, and a long beam marks a fold only at
+  the end that actually moved. `RedlineCrashChecks` hits a front corner and checks that nothing 2.5 m
+  or more from it changes, in shape or in shading (across each triangle, as the shaders blend it). A
+  panel that flies off has a back and closed edges, and comes away buckled and scraped, scorched if
+  the car cooked off. A car's own cook-off throws its doors, lids and bumpers but only bulges the
+  shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
+  while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
+  `--crash-demo N close` puts the camera a few metres from the barrier hit.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are

@@ -298,6 +298,111 @@ int main()
         check(frontOpen == 0, at + ": the hood and the front bumper stay on their latches", frontOpen);
     }
 
+    // A corner knock changes the body only round the corner it hit, in shape and in shading (vvslov's 12-26 PC
+    // run: a front corner hit drew the whole side wavy, like liquid chrome, back to the rear quarter).
+    // The game's own car and a handed-over saloon (a light body of long triangles over the lattice).
+    std::vector<int> cornerCars = {0};
+    for (size_t m = 0; m < carCatalogue().size(); ++m)
+        if (carCatalogue()[m].slug == "bmv-5-serious" || carCatalogue()[m].slug == "calloway-regatta" || (std::getenv("REDLINE_CORNER_SLUG") && carCatalogue()[m].slug == std::getenv("REDLINE_CORNER_SLUG")))
+            cornerCars.push_back(int(m));
+    for (int cm : cornerCars) {
+        std::printf("\nA front corner hit at 40 km/h: the body changes only near the corner (%s %s)\n", carCatalogue()[size_t(cm)].make.c_str(),
+                    carCatalogue()[size_t(cm)].model.c_str());
+        KeepingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game = models();
+        game[size_t(cm)] = buildCarModel(carCatalogue()[size_t(cm)], true);
+        {
+            Site site(game);
+            const float half = carCatalogue()[size_t(cm)].length * 0.5f;
+            Car* car = site.cars->spawn(cm, 1, {-2.5f - half, 0.05f, kWallHalfLength + 0.55f}, 1.5707963f);
+            site.steps(car, 20);
+            site.launch(car, {40.0f / 3.6f, 0, 0});
+            site.steps(car, 60);
+            site.cars->finishCrashes();
+            DamageView view(game, site.cars->crashes());
+            std::vector<redline::MeshInstance> out;
+            const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
+            drawCut(view, *car, paint, car->current.position + glm::vec3(0, 2, 6), 1.0f, out);
+            view.endFrame();
+            std::vector<redline::Vertex> built, bent;
+            std::vector<uint32_t> tris;
+            const bool have = car->crash && view.shellBuiltAndBent(*car, built, bent, tris);
+            check(have, "the corner-hit car's body is bent", have ? 1 : 0);
+            if (have) {
+                // Where it hit: the body point that moved most.
+                size_t hit = 0;
+                float most = 0.0f;
+                for (size_t i = 0; i < built.size(); ++i) {
+                    const float m = glm::length(bent[i].position - built[i].position);
+                    if (m > most) {
+                        most = m;
+                        hit = i;
+                    }
+                }
+                const glm::vec3 at = built[hit].position;
+                const float rings[] = {0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 1e9f};
+                float moved[7] = {}, turned[7] = {};
+                int marked[7] = {}, count[7] = {};
+                for (size_t i = 0; i < built.size(); ++i) {
+                    const float d = glm::length(built[i].position - at);
+                    int r = 0;
+                    while (d > rings[r])
+                        ++r;
+                    ++count[r];
+                    moved[r] = std::max(moved[r], glm::length(bent[i].position - built[i].position));
+                    const float c = glm::clamp(glm::dot(glm::normalize(bent[i].normal), glm::normalize(built[i].normal)), -1.0f, 1.0f);
+                    turned[r] = std::max(turned[r], glm::degrees(std::acos(c)));
+                    marked[r] += bent[i].uv.y != built[i].uv.y || bent[i].material != built[i].material ? 1 : 0;
+                }
+                // And between the corners: a long triangle reaching from the dent to the far end shades its whole
+                // length with the dent's turned normals (what the eye sees as the side going wavy). Points across
+                // each triangle, their normals blended as the shaders do.
+                float farShade = 0.0f, longest = 0.0f;
+                for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+                    const redline::Vertex* a[3] = {&built[tris[t]], &built[tris[t + 1]], &built[tris[t + 2]]};
+                    const redline::Vertex* b[3] = {&bent[tris[t]], &bent[tris[t + 1]], &bent[tris[t + 2]]};
+                    for (int k = 0; k < 3; ++k)
+                        longest = std::max(longest, glm::length(a[k]->position - a[(k + 1) % 3]->position));
+                    for (int u = 0; u <= 4; ++u)
+                        for (int w = 0; u + w <= 4; ++w) {
+                            const float wu = float(u) / 4.0f, ww = float(w) / 4.0f, wv = 1.0f - wu - ww;
+                            const glm::vec3 p = a[0]->position * wv + a[1]->position * wu + a[2]->position * ww;
+                            if (glm::length(p - at) < 2.5f)
+                                continue;
+                            const glm::vec3 n0 = a[0]->normal * wv + a[1]->normal * wu + a[2]->normal * ww;
+                            const glm::vec3 n1 = b[0]->normal * wv + b[1]->normal * wu + b[2]->normal * ww;
+                            if (glm::dot(n0, n0) < 1e-8f || glm::dot(n1, n1) < 1e-8f)
+                                continue;
+                            const float c = glm::clamp(glm::dot(glm::normalize(n0), glm::normalize(n1)), -1.0f, 1.0f);
+                            farShade = std::max(farShade, glm::degrees(std::acos(c)));
+                        }
+                }
+                std::printf("    longest edge %.2f m; across the triangles, past 2.5 m the shading turns up to %.1f deg\n", double(longest),
+                            double(farShade));
+                std::printf("    hit at (%.2f %.2f %.2f), pushed in %.0f cm\n", double(at.x), double(at.y), double(at.z), double(most * 100));
+                for (int r = 0; r < 7; ++r)
+                    std::printf("    within %4.1f m: %6d vertices, moved up to %5.1f cm, normals turned up to %5.1f deg, %5d repainted\n",
+                                double(r < 6 ? rings[r] : 99.0f), count[r], double(moved[r] * 100), double(turned[r]), marked[r]);
+                float farMove = 0.0f, farTurn = 0.0f;
+                int farMarked = 0;
+                // (2.5 m: a hard corner hit, half a metre deep, bends the rail it's on about 3 cm two metres back:
+                // the real metal giving. Past that the car is as built.)
+                for (int r = 5; r < 7; ++r) { // beyond 2.5 m from the corner
+                    farMove = std::max(farMove, moved[r]);
+                    farTurn = std::max(farTurn, turned[r]);
+                    farMarked += marked[r];
+                }
+                check(most > 0.03f, "the corner is pushed in (m)", most);
+                check(farMove < 0.012f, "beyond 2.5 m of the corner the body keeps its shape (m moved at most)", farMove);
+                check(std::max(farTurn, farShade) < 2.0f, "and its shine: normals turned at most, at the corners or across the triangles (deg)",
+                      std::max(farTurn, farShade));
+                check(farMarked == 0, "and its paint: no scrapes or smashed lamps there (vertices)", farMarked);
+            }
+        }
+        redline::setMeshUploader(nullptr);
+    }
+
     // A second knock re-bends only the metal it touched (vvslov's 12-26 drive log: 132-189 ms "car damage: bend"
     // stalls in pile-ups, every crash redoing the whole body), and comes out the same as bending it all again.
     std::printf("\nA knock on a crashed car re-bends only where it hit\n");
@@ -1073,7 +1178,7 @@ int main()
                 // (A loose panel that has come off is no longer drawn on the car.)
                 size_t gone = 0;
                 const CarCrash& c = *car->crash;
-                const size_t own = game[m].body.indices.size() / 3;
+                const size_t own = cutTriangleCount(game[m].body); // (its long triangles split: DamageView)
                 for (size_t p = 0; p < c.view().parts.size(); ++p)
                     if (c.view().parts[p] == PartState::Gone)
                         gone = 1;

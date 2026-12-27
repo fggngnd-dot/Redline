@@ -37,6 +37,10 @@ struct PieceStats {
 std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape, const redline::MeshData& mesh, bool glass,
                                   PieceStats* stats = nullptr);
 
+// How many triangles a model's light body has once cut for the damage view (its long triangles split, so a dent
+// bends only the skin near it): for checks that a crashed car draws its own body and nothing else.
+size_t cutTriangleCount(const redline::MeshData& body);
+
 class DamageView {
 public:
     DamageView(const std::vector<CarModelData>& models, const CrashSystem& crashes);
@@ -65,6 +69,10 @@ public:
     // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
     size_t lastBendRedone() const { return m_lastBendRedone; }
     size_t lastBendVertices() const { return m_lastBendVertices; }
+    // For checks: a crashed car's near body shell (not its panels), as built and as last bent, vertex for vertex,
+    // both in the car's frame. False if it hasn't been bent yet.
+    bool shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>& built, std::vector<redline::Vertex>& bent,
+                           std::vector<uint32_t>& indices) const;
 
 private:
     // One model's meshes split into the shell and each part, tied to the lattice.

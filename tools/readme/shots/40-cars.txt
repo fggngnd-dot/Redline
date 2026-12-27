@@ -9,6 +9,7 @@ traffic-cabin | A Kestrel off the street, from the driver's seat: vvslov's own d
 collection-families | Further down the same show, the second 24: eight makes, three generations each, from Garland's 1946 wrecker to Voltaic's 2024 Arc, every make keeping its own grille, lamps and lines | --one-offs --notraffic --nopeople --hour 16 --camera 1087 2.3 -543.5 -128 -9 | at=8
 chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 --hour 12.5 | at=60
 crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 --hour 12.5 | at=60
+crash-close | A few metres from a car that hit a concrete barrier: the dent stays at the nose, cracked paint and dull scraped steel, pale radiator steam | --crash-demo 30 close --hour 12.5 | at=330
 weathered-car | An old, mud-washed car: faded roof, rust blooming at the arches, drip streaks and caked tyres | --notraffic --nopeople --player-at -50 0.2 -20 --occupied-car 1 --car-age 3 --car-dirt 0.8 --camera -47.2 0.9 10.9 -60 -8 --hour 12.5 | at=12
 lifted-pickup | The G-1500 Ridgeback desert runner: long-travel lift, 35-inch mud-terrain tyres, flares, a plate winch bumper and an LED bar | --notraffic --nopeople --player-at -50 0.2 -20 --occupied-car 36 --car-age 0 --car-dirt 0.25 --camera -45.2 1.3 5.6 -125 -5 --hour 12.5 | at=12
 boat-center-console | The Halcyon Gannet 21 Dual at the helm off Navel Pier | --boat 5 --hour 12.5 | at=40

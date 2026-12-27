@@ -72,7 +72,7 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.86f, 0.87f, 0.88f}, Material::Plain, 10, 7);
+        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.95f, 0.96f, 0.97f}, Material::Plain, 10, 7);
         m_steam = std::make_unique<redline::Mesh>(mb.data());
     }
     {
@@ -198,6 +198,88 @@ bool insideZone(const PartDef& p, const glm::vec3& lo, const glm::vec3& hi)
         [[fallthrough]];
     default:
         return lo.z > p.zMin - kRoom && hi.z < p.zMax + kRoom;
+    }
+}
+
+
+// Splits every edge longer than `longest` (m) at its middle, over and over until none is, sharing each middle between
+// the two triangles on that edge so no crack opens. Shape and shading as built stay exactly the same (each new corner
+// is what the shaders blended there), but a dent now bends only the skin near it: a handed-over car's light body has
+// triangles 2-3 m long, and one corner of such a triangle in the dent drew its turned normal and scraped paint all
+// the way down the side (vvslov's 12-26 PC run: a front corner hit, the whole side wavy like liquid chrome).
+constexpr float kLongestEdge = 0.25f; // (m) a dent's reach is ~0.3-0.6 m: its shading stays within a hand's width of it
+
+void splitLongEdges(MeshData& d, float longest)
+{
+    const float limit2 = longest * longest;
+    auto isLong = [&](uint32_t a, uint32_t b) {
+        const glm::vec3 e = d.vertices[a].position - d.vertices[b].position;
+        return glm::dot(e, e) > limit2;
+    };
+    for (int pass = 0; pass < 4; ++pass) { // (at most 16 times shorter: a trailer's 13 m side stays under a metre)
+        // (Most of a built-in car's skin is already fine: a quick look first, and nothing more if none is long.)
+        size_t longOnes = 0;
+        for (size_t t = 0; t + 2 < d.indices.size(); t += 3)
+            longOnes += size_t(isLong(d.indices[t], d.indices[t + 1])) + size_t(isLong(d.indices[t + 1], d.indices[t + 2])) +
+                        size_t(isLong(d.indices[t + 2], d.indices[t]));
+        if (longOnes == 0)
+            break;
+        std::unordered_map<uint64_t, uint32_t> middle;
+        middle.reserve(longOnes);
+        d.vertices.reserve(d.vertices.size() + longOnes);
+        auto mid = [&](uint32_t a, uint32_t b) {
+            const uint64_t key = (uint64_t(std::min(a, b)) << 32) | std::max(a, b);
+            const auto it = middle.find(key);
+            if (it != middle.end())
+                return it->second;
+            const Vertex& va = d.vertices[a];
+            const Vertex& vb = d.vertices[b];
+            Vertex m = va;
+            m.position = (va.position + vb.position) * 0.5f;
+            const glm::vec3 n = va.normal + vb.normal;
+            m.normal = glm::dot(n, n) > 1e-12f ? glm::normalize(n) : va.normal;
+            m.color = (va.color + vb.color) * 0.5f;
+            if (std::floor(va.material) == std::floor(vb.material))
+                m.material = (va.material + vb.material) * 0.5f;
+            m.uv = (va.uv + vb.uv) * 0.5f;
+            const uint32_t at = uint32_t(d.vertices.size());
+            d.vertices.push_back(m);
+            middle.emplace(key, at);
+            return at;
+        };
+        std::vector<uint32_t> out;
+        out.reserve(d.indices.size());
+        bool any = false;
+        for (size_t t = 0; t + 2 < d.indices.size(); t += 3) {
+            const uint32_t v[3] = {d.indices[t], d.indices[t + 1], d.indices[t + 2]};
+            const bool cut[3] = {isLong(v[0], v[1]), isLong(v[1], v[2]), isLong(v[2], v[0])};
+            const int n = int(cut[0]) + int(cut[1]) + int(cut[2]);
+            if (n == 0) {
+                out.insert(out.end(), v, v + 3);
+                continue;
+            }
+            any = true;
+            if (n == 3) {
+                const uint32_t m01 = mid(v[0], v[1]), m12 = mid(v[1], v[2]), m20 = mid(v[2], v[0]);
+                out.insert(out.end(), {v[0], m01, m20, m01, v[1], m12, m20, m12, v[2], m01, m12, m20});
+                continue;
+            }
+            // Turned so the first cut edge runs from r[0] to r[1].
+            int k = cut[0] ? 0 : cut[1] ? 1 : 2;
+            if (n == 2 && k == 0 && cut[2])
+                k = 2; // (edges 2 and 0 cut: start at edge 2 so the second cut is the next edge round)
+            const uint32_t r[3] = {v[k], v[(k + 1) % 3], v[(k + 2) % 3]};
+            const uint32_t ma = mid(r[0], r[1]);
+            if (n == 1) {
+                out.insert(out.end(), {r[0], ma, r[2], ma, r[1], r[2]});
+            } else { // edges r0-r1 and r1-r2 cut
+                const uint32_t mb = mid(r[1], r[2]);
+                out.insert(out.end(), {ma, r[1], mb, r[0], ma, mb, r[0], mb, r[2]});
+            }
+        }
+        d.indices.swap(out);
+        if (!any)
+            break;
     }
 }
 
@@ -353,6 +435,15 @@ void DamageView::build(int model, int variant, bool parallel)
     split.version[variant] = md.packVersion;
 }
 
+size_t cutTriangleCount(const MeshData& body)
+{
+    MeshData d;
+    d.vertices = body.vertices;
+    d.indices = body.indices;
+    splitLongEdges(d, kLongestEdge);
+    return d.indices.size() / 3;
+}
+
 void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& shape, const MeshData& src, int variant, bool parallel)
 {
     const bool glass = variant == 1;
@@ -386,6 +477,8 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
                 }
                 d.indices.push_back(uint32_t(remap[o]));
             }
+        if (variant == 0)
+            splitLongEdges(d, kLongestEdge); // (the near body: the far one is only seen from 60 m on)
         d.bounds = boundsOf(d.vertices);
         const std::vector<uint16_t>& candidates = p == 0 ? st.skinBody : st.parts[p - 1].nodes;
         piece.skin.resize(d.vertices.size());
@@ -546,6 +639,10 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 if (mat == Material::Paint && crumple > 0.2f && v.uv.y > -0.5f)
                     v.uv.y = 2.0f + glm::smoothstep(0.2f, 0.85f, crumple);
             }
+            // Bare metal that folded (a door's inner skin, a bay's sheet, trim): scuffed and dull, not a chrome mirror
+            // (uv.x is a Metal surface's roughness; vvslov's 12-26 PC run).
+            if (mat == Material::Metal && crumple > 0.1f)
+                v.uv.x = std::max(v.uv.x > 0.0f ? v.uv.x : 0.25f, 0.45f + 0.25f * glm::smoothstep(0.1f, 0.6f, crumple));
             if (mat == Material::Lamp && (crumple > 0.05f || dentDepth > 0.03f || shot)) {
                 v.material = float(Material::Plain); // smashed light
                 v.color = {0.05f, 0.05f, 0.05f};
@@ -658,6 +755,22 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
     cm.shapeVersion[variant] = snap.shapeVersion;
     cm.dentVersion[variant] = car.damageVersion;
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+bool DamageView::shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>& built, std::vector<redline::Vertex>& bent,
+                                   std::vector<uint32_t>& indices) const
+{
+    const auto it = m_cars.find(car.id);
+    if (it == m_cars.end() || car.model < 0 || size_t(car.model) >= m_split.size())
+        return false;
+    const Piece& piece = m_split[size_t(car.model)].shell[0];
+    const Bent& b = it->second.shell[0];
+    if (b.vertices.size() != piece.data.vertices.size() || b.vertices.empty())
+        return false;
+    built = piece.data.vertices;
+    bent = b.vertices;
+    indices.assign(piece.data.indices.begin(), piece.data.indices.end());
+    return true;
 }
 
 bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
@@ -826,7 +939,11 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     else if (crash.coolantLeak > 0.0f && crash.coolant > 0.0f)
         h = std::min(h, 0.58f - 0.2f * crash.coolantLeak);
     if (h < 0.6f && !crash.exploded && dist < 300.0f) {
-        const bool smoke = h < 0.3f;
+        // A split radiator steams, pale and thin, for as long as there's coolant to boil off, however hard the
+        // engine was hit: dark smoke only once the engine is cooking dry or seized (vvslov's 12-26 PC run: a fresh
+        // crash's radiator steam came out as dark smoke).
+        const bool steaming = crash.coolantLeak > 0.0f && crash.coolant > 0.0f && !crash.seized && crash.heat < 0.9f;
+        const bool smoke = h < 0.3f && !steaming;
         const glm::vec3 top = snap.pos[st.engineFront] + glm::vec3(0.0f, 0.45f, 0.2f);
         const float seed = float(car.id) * 1.37f;
         const int puffs = smoke ? 14 : 22; // steam: many small, faint, overlapping wisps so it reads as one plume, not beads
@@ -837,11 +954,11 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             const glm::vec3 drift{std::sin(float(i) * 2.1f + seed) * age * 0.9f, age * (smoke ? 5.5f : 2.8f),
                                   -age * 1.2f + std::cos(float(i) * 1.3f) * age * 0.6f};
             const glm::vec3 at = pos + r * top + drift;
-            const float size = (0.25f + age * (smoke ? 1.8f : 1.1f)) * rate * (1.0f - age * 0.45f);
+            const float size = (smoke ? 0.25f + age * 1.8f : 0.18f + age * 0.9f) * rate * (1.0f - age * 0.45f);
             if (size < 0.04f)
                 continue;
             // Flags 32 + 256: drawn see-through with soft edges, x = opacity, fading as the puff spreads.
-            const float opacity = (smoke ? 0.85f : 0.3f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
+            const float opacity = (smoke ? 0.85f : 0.2f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
             // y: 2 = billowing smoke, 1 = a wisp (steam): plain puffs (y 0) read as smooth white balls in daylight.
             out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(glm::vec3(size * 1.3f, 0, 0), glm::vec3(0, size * (smoke ? 1.3f : 1.9f), 0), glm::vec3(0, 0, size * 1.3f)), at, glm::vec4(opacity, smoke ? 2.0f : 1.0f, 0, 288)});
         }
@@ -917,10 +1034,10 @@ float panelDepth(PartKind kind)
 {
     switch (kind) {
     case PartKind::BumperFront:
-    case PartKind::BumperRear: return 0.05f; // the cover over its foam and beam
+    case PartKind::BumperRear: return 0.03f; // the cover over its foam and beam
     case PartKind::Hood:
-    case PartKind::Trunk: return 0.03f;      // skin on its inner frame
-    default: return 0.07f;                   // a door: skin, frame, the window channel
+    case PartKind::Trunk: return 0.02f;      // skin on its inner frame
+    default: return 0.04f;                   // a door: skin, frame, the window channel (7 cm read as a slab)
     }
 }
 } // namespace
@@ -936,7 +1053,10 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
         if (glm::length(pos - viewPos) > 250.0f)
             continue;
         const glm::quat rot = glm::slerp(d.previous.rotation, d.current.rotation, blend);
-        const glm::vec4 params(d.paint.linear, d.paint.metallic ? 8.0f : 0.0f);
+        glm::vec4 params(d.paint.linear, d.paint.metallic ? 8.0f : 0.0f);
+        if (d.burnt > 0.0f) // scorched like the shell it came off (main.cpp's burnt cars): heat-browned, rusting through
+            params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.085f, 0.06f, 0.042f), d.burnt * 0.94f),
+                               float(d.burnt > 0.5f ? (3 << 22) : int(params.w)));
         if (d.wheel >= 0) {
             if (size_t(d.model) < wheelMeshes.size() && wheelMeshes[size_t(d.model)]) {
                 const glm::quat flip = (d.wheel % 2) == 0 ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
@@ -973,6 +1093,35 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
                         shift += piece.skin[i].weight[size_t(k)] * (d.nodes[it->second] - st.lattice.nodes[node].rest);
                 }
                 md.vertices[i].position = x + shift - d.centre;
+            }
+            // A panel torn off is buckled and scraped, not a flat slab: ripples where it folded coming away (its
+            // skin split to a hand's width at the cut, so they show), the paint cracked along them and the edges
+            // ground on the road (uv.y 2..3: the paint shader's scraped metal). vvslov's 12-26 PC run: a cook-off
+            // threw flat slabs.
+            {
+                const float seed = float(d.id % 97u) * 1.37f;
+                glm::vec3 lo(1e9f), hi(-1e9f);
+                for (const Vertex& v : md.vertices) {
+                    lo = glm::min(lo, v.position);
+                    hi = glm::max(hi, v.position);
+                }
+                const float span = std::max(0.3f, glm::length(hi - lo));
+                for (Vertex& v : md.vertices) {
+                    const glm::vec3 X = v.position + glm::vec3(seed);
+                    Crease c = crease(X * 0.45f); // (folds half a metre apart: the cut skin is a quarter metre a side)
+                    c.slope *= 0.45f;
+                    const float amp = 0.015f + 0.015f * noise3(X * 1.7f);
+                    // and a bow across the whole panel, the way a door bends round what it hit
+                    const glm::vec3 rel = (v.position - (lo + hi) * 0.5f) / span;
+                    const float bow = 0.06f * span * (glm::dot(rel, rel) - 0.08f) * (0.5f + 0.5f * std::sin(seed));
+                    v.position += v.normal * (amp * c.height + bow);
+                    const glm::vec3 slope = c.slope - v.normal * glm::dot(c.slope, v.normal);
+                    const glm::vec3 nn = v.normal - slope * amp * 0.85f;
+                    if (glm::dot(nn, nn) > 1e-12f)
+                        v.normal = glm::normalize(nn);
+                    if (Material(int(v.material + 0.5f)) == Material::Paint && v.uv.y > -0.5f)
+                        v.uv.y = 2.0f + glm::clamp(0.35f + 0.4f * noise3(X * 2.3f), 0.0f, 1.0f);
+                }
             }
             md.origin = glm::vec3(0.0f);
             giveThickness(md, panelDepth(def.kind));

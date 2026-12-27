@@ -538,8 +538,9 @@ bool writeRadioDemo(const std::string& path)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
-//   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
-//                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
+//   --crash-demo N [close]     crash test scene by the start: at frame N, cars hit a concrete barrier, each
+//                              other (offset head-on) and one rolls (screenshots of the soft-body damage);
+//                              `close`: the camera stands 4-5 m from where the first car hits the barrier
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
@@ -1068,6 +1069,7 @@ struct Options {
     float gearLook[2] = {0.0f, 0.0f}; // --gear-look YAW PITCH: the follow camera from --gear-at (screenshots)
     bool hasGearLook = false;
     long crashDemo = -1;
+    bool crashClose = false; // --crash-demo N close: the camera a few metres from the barrier hit
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter, 22 park an excavator ahead, 23 park one and climb in (then raises the boom)
     long cityCrewAt = -1;
     long lootDemoAt = -1; // --loot-demo N
@@ -1485,6 +1487,10 @@ Options parseOptions(int argc, char** argv)
             o.openDoors = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "close")) {
+                o.crashClose = true; // (an option of --crash-demo, not its own flag: MSVC caps an else-if chain)
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--hidden")) {
             o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -6331,7 +6337,17 @@ int run(int argc, char** argv, bool timeTravel)
         add(6, 2, start.x + 28.0f, other - 0.4f, west, {-55.0f / 3.6f, 0, 0});
         // A rollover: launched sideways off a ramp that isn't there.
         add(1, 9, start.x - 22.0f, lane, east, {14.0f, 5.5f, 0.0f}, {7.5f, 0.0f, 0.0f});
-        if (!opt.hasCamera) {
+        if (opt.crashClose && !opt.hasCamera) {
+            // Close in on the barrier hit, from the kerb side and a little ahead of the car's nose: the dent, the
+            // scraped paint, the steam and the pieces at a few metres (the coordinator's round 3 ask).
+            flying = true;
+            // (The car comes from -x into the barrier's west face; -z is the kerb side, clear of the other lane.)
+            const glm::vec3 hit = barrierAt + glm::vec3(-0.4f, 0.0f, 0.0f);
+            camera.position = hit + glm::vec3(0.9f, 1.4f, -4.3f);
+            const glm::vec3 look = hit + glm::vec3(-1.1f, 0.5f, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(look.x, -look.z)); // (forward = (sin yaw, -cos yaw))
+            camera.pitch = glm::degrees(std::atan2(look.y, glm::length(glm::vec2(look.x, look.z))));
+        } else if (!opt.hasCamera) {
             flying = true;
             camera.position = {start.x + 12.0f, 3.2f, start.z - 13.0f};
             camera.yaw = 75.0f;
@@ -10765,8 +10781,10 @@ int run(int argc, char** argv, bool timeTravel)
                     burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
-                params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
-                                   burnt > 0.5f ? float(lights) : params.w);
+                // Burnt out: not a black lump but heat-browned steel, ash-grey on top where the paint burned off, the
+                // rust coming through (the paint's wear patterns, bits 22-23, at their worst; vvslov's 12-26 PC run).
+                params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.085f, 0.06f, 0.042f), burnt * 0.94f),
+                                   burnt > 0.5f ? float((lights & ~(3 << 22)) | (3 << 22)) : params.w);
             }
             sandbox::OneOffPose carPose;
             heavyPose = nullptr;
