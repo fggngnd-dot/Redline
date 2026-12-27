@@ -3,6 +3,7 @@
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/BodyLod.cpp
+    src/CpuBody.cpp
     src/OwnBody.cpp
     src/HairStrands.cpp
     src/HumanBody.h
@@ -128,6 +129,8 @@ add_library(RedlineGame STATIC
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
     src/coast/CoastHouses.cpp
+    src/coast/GladesFeatures.cpp
+    src/airport/Airport.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/ClassicTowers.cpp

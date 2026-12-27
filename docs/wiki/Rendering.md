@@ -81,10 +81,19 @@ the same data; a feature normally lands in both.
   (default log2(render / window width) - 0.5, about -1.08 at Quality).
 - **Fire and smoke**: every fire (cars, fuel pools, explosions, buildings) draws its flames and its
   smoke column from Blender fire simulations baked into flipbooks (`tools/fire/README.md`). The
-  smoke column is separate round puffs facing the camera (draw flags 32 + 256 + 32768 with
-  params.y < 0, its turn): each with its own size, speed and birth time, lit like a lumpy ball from
-  the sun's side, orange underneath over the flames; under a roof (`fx::setSmokeCeilings`) they roll
-  out along it. Every screenshot logs what the see-through effects cost against the effect budget. The heat shimmer card is drawn before the other see-through effects, since it
+  smoke column is soft puffs facing the camera (draw flags 32 + 256 + 32768 with params.y < 0, its
+  turn), each with its own size, speed and birth time. A puff has no outline of its own: its lumps
+  and torn edges are cut from one field of rising turbulence in world space, so overlapping puffs
+  merge into one column, lit on the tops that face the sun and orange underneath over the flames.
+  Under a roof (`fx::setSmokeCeilings`) they roll out all round along it. A blast's fireball is the
+  same puffs burnt from inside (params.z = 4 + heat): the shader cuts a temperature from the same
+  field, so hot orange and yellow fold through dark soot in one ragged mass, white only at the core
+  for the first few frames, and as it cools it becomes the blast's grey-brown cloud, which rises,
+  spreads and drifts off for about 20 s. Burning pieces thrown by a
+  blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
+  `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
+  (far ones first) instead of the budget leaving things out at random. Every screenshot logs what
+  the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
 - **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
