@@ -59,6 +59,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
   light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
+  The second batch does the same for the city's working cars and cabs: Checkered Metro Cab, Redfield Marshal,
+  Serene Hybrid Cab, Haven Access Cab, Brawler and Trailmaster Pursuit, Haulmate ambulance, Garrity parcel van,
+  Haulmate Passenger and G-1500 Ridgeback. Its spec keys: `tint` (keeps a glossy dark plastic's colour under a
+  matte code), `front_bench`, `rear_seat` (the patrol cars' moulded prisoner bench), `floor` (a van's floor sits
+  far below its seats), `dash_fill` (closes the heavy vans' gap between dash top and cowl) and `gear`: a two-way
+  radio head with its hand mic and curly cord, a clipboard of job sheets, a parcel scanner in its cradle, each
+  found against the cab's own dash by a ray from the seats. Light roof linings take the suede scan's fine nap.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
