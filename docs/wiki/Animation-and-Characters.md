@@ -31,7 +31,7 @@
   `--hair-strands N` sets how many (0 = the groom alone). At load a sculpted scalp is settled and groomed
   (`OwnBody.cpp`: a hairline that thins over 5-12 mm, ends of uneven length, strands gathered into
   locks that share a shade, a few strays; `REDLINE_HAIR_GROOM=0` off), and as it swings its ends slide
-  over the head rather than standing up off it (`RedlineCharacterChecks` measures both). Teo's own hair (`groom.py`) gathers in small and finger-wide locks, each its own shade; `hairview.py` draws it alone in a minute. **Clothes** (`ClothSim`) move with the body and the wind.
+  over the head rather than standing up off it (`RedlineCharacterChecks` measures both). Teo's own hair (`groom.py`) is a longer top swept to his left over short sides, with a broken fringe, and gathers in small and finger-wide locks of uneven length, each its own shade; `hairview.py` draws it alone in a minute, and `regrow_scalp.py` grows it again inside his finished pack (no sculpt files or Blender needed). **Clothes** (`ClothSim`) move with the body and the wind.
 - **The cinematic camera** (`game/src/camera/`): lenses, a camera operator's springs, cuts that keep
   the 180-degree line, action beats that cut to a building coming down, camera shake by distance.
 

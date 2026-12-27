@@ -927,6 +927,20 @@ void skinVertex(inout vec3 p, inout vec3 n)
     vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
     n = length(m) > 1e-6 ? normalize(m) : n;
 }
+// Where the bind-pose point p was last frame, by last frame's bones (instance extra.z = 1 + where they start in
+// the palette, as in the Direct3D 12 shader): swinging hair gets its own motion, or temporal anti-aliasing
+// blends each strand with where other strands were and a running head of hair turns to frizz.
+vec3 skinBefore(vec3 p)
+{
+    int base = int(aInstExtra.z - 0.5);
+    vec4 q = vec4(p, 1.0);
+    vec3 before = vec3(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        before += vec3(dot(texelFetch(uBones, at), q), dot(texelFetch(uBones, at + 1), q), dot(texelFetch(uBones, at + 2), q)) * aWeights[k];
+    }
+    return before;
+}
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
@@ -974,8 +988,13 @@ void main()
     vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal.xyz;
     vec2 uvOut = aUV;
-    if (uSkinned != 0)
+    vec3 skinMoved = vec3(0.0); // how far skinning moved this point since last frame, in the mesh's frame
+    if (uSkinned != 0) {
+        vec3 bind = position;
         skinVertex(position, modelNormal);
+        if (aInstExtra.z > 0.5)
+            skinMoved = position - skinBefore(bind);
+    }
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
@@ -1110,7 +1129,7 @@ void main()
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
-    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz, 1.0);
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz - rotation * skinMoved, 1.0);
 }
 )GLSL";
 
@@ -1900,7 +1919,7 @@ void main()
         float own = mix(lockOwn, strandOwn, 0.35);
         // Hair shades itself: most strands lie under others and see little of the sun or the sky, so a head of
         // dark hair is dark strands with lit ones on top, not one even sheet (that read as a grey felt cap).
-        strandShade = own * (0.72 + 0.28 * sin(vUV.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
+        strandShade = own * (0.84 + 0.16 * sin(vUV.y * 3.0 + strandOwn * 31.0)); // (varies slowly along each strand, and from strand to strand inside a lock: a faster swing lit each short hair at the crown as its own dash) // 0 deep in, 1 on top (made a shade below)
         // Only a little, and slowly along it: neighbours tilting their own ways, waved every few mm, broke the glint into
         // single bright pixels (a white sparkle over the crown that DLSS shimmers); now it runs along the locks.
         strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(vUV.y * 5.0 + own * 40.0)));
@@ -3573,7 +3592,7 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * 0.75 // (once, not squared: squared, only the top strands glinted, each a lone bright dash across the crown)
                 * (1.4 - 0.85 * smoothstep(0.55, 1.0, vUV.y)); // (the ends, thinning and turned every way, glint less) // a thin glint on the strands on top
             diffuse = scatter * strandShade;
         }
