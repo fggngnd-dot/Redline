@@ -389,8 +389,10 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     const CarModelData& rm = m_models[size_t(trailerModel)];
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     // The trailer's kingpin over the tractor's fifth wheel, the two lined up.
-    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, tm.coupling.y, tm.coupling.z);
-    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, tm.coupling.z - rm.coupling.z);
+    // (A pickup's ball or bed hitch for a caravan: towPoint.)
+    const glm::vec3 plateAt = towPoint(tm, rm);
+    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, plateAt.y, plateAt.z);
+    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, plateAt.z - rm.coupling.z);
     Car* tractor = spawn(tractorModel, paint, position, yaw);
     Car* trailer = spawn(trailerModel, paint / 5u, trailerAt, yaw);
     if (!tractor || !trailer)
@@ -436,7 +438,7 @@ bool CarSystem::couple(Car& tractor, Car& trailer)
             m_passing.erase(m_passing.begin() + std::ptrdiff_t(i--));
         }
     // The jaws close on the kingpin over the plate: the joint at the tractor's plate, where the trailer is now.
-    const glm::vec3 plate = tractor.current.position + tractor.current.rotation * tm.coupling;
+    const glm::vec3 plate = tractor.current.position + tractor.current.rotation * towPoint(tm, rm);
     auto hitch = std::make_shared<Hitch>();
     hitch->tractor = tractor.id;
     hitch->trailer = trailer.id;
@@ -460,18 +462,22 @@ void CarSystem::stepCoupling()
         if (!t->vehicle || (t->hitch && t->hitch->coupled()))
             continue;
         const CarModelData& tm = m_models[size_t(t->model)];
-        if (tm.physics.trailer || tm.coupling.z == 0.0f)
+        // (A pickup backs onto a caravan's coupler with its ball, or under a fifth wheel's pin box: towPoint.)
+        const bool pickup = carCatalogue()[size_t(t->model)].vehicleClass == VehicleClass::Pickup;
+        if (tm.physics.trailer || (tm.coupling.z == 0.0f && !pickup))
             continue;
-        const glm::vec3 plate = t->current.position + t->current.rotation * tm.coupling;
         const glm::vec3 tFwd = t->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
-        // How far behind the plate the tractor's tail reaches (its frame: half its length back from the middle).
-        const float tailBehind = tm.coupling.z + tm.halfExtents.z;
         for (auto& r : m_cars) {
             if (!r->vehicle || r.get() == t.get() || (r->hitch && r->hitch->coupled()))
                 continue;
             const CarModelData& rm = m_models[size_t(r->model)];
-            if (!rm.physics.trailer || rm.coupling.z == 0.0f)
+            if (!rm.physics.trailer || rm.coupling.z == 0.0f || (pickup && tm.coupling.z == 0.0f && rm.hitch == 0) ||
+                (tm.coupling.z != 0.0f && rm.hitch != 0))
                 continue;
+            const glm::vec3 at = towPoint(tm, rm);
+            const glm::vec3 plate = t->current.position + t->current.rotation * at;
+            // How far behind the plate the tractor's tail reaches (its frame: half its length back from the middle).
+            const float tailBehind = at.z + tm.halfExtents.z;
             if (glm::length(plate - r->current.position) > rm.halfExtents.z + tailBehind + 4.0f)
                 continue;
             const glm::vec3 rFwd = r->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
@@ -579,7 +585,9 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         // A trailer stands on its landing gear, cranked so its kingpin plate waits just above the highest
         // fifth wheel (vvslov 12-26: wound up, its nose sat on the legs' stubs, too low for any tractor).
         redline::physics::VehicleSettings s = md.physics;
-        s.landingGearReach += std::max(0.0f, m_highestPlate + kStandAbovePlate - (md.coupling.y + kStandLift));
+        // (A caravan's jack holds its coupler where it's built, just over its pickup's ball: towPoint.)
+        if (!md.hitch)
+            s.landingGearReach += std::max(0.0f, m_highestPlate + kStandAbovePlate - (md.coupling.y + kStandLift));
         car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
         car->vehicle->lowerLandingGear(true);
     } else {

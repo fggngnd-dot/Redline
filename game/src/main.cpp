@@ -792,6 +792,7 @@ struct Options {
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    float workAll = -1.0f;  // --work-all F: every car's job controls held there (a camper set up, a dump body up)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
@@ -1247,6 +1248,8 @@ Options parseOptions(int argc, char** argv)
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--work-all") && i + 1 < argc) {
+            o.workAll = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--car-age") && i + 1 < argc) {
             o.carAge = std::clamp(std::atoi(argv[++i]), 0, 3);
         } else if (!std::strcmp(argv[i], "--car-dirt") && i + 1 < argc) {
@@ -6537,6 +6540,11 @@ int run(int argc, char** argv, bool timeTravel)
             }
             redline::log::info(std::string("Fight demo ") + std::to_string(opt.fightDemo) + (ok ? " started" : " found nobody"));
         }
+        if (opt.workAll >= 0.0f)
+            for (const auto& c : sim.cars().cars()) {
+                c->work.fill(opt.workAll);
+                c->workTarget.fill(opt.workAll);
+            }
         if (walkInCar && sim.walkIn().hasCabin(walkInCar)) {
             if (const sandbox::Car* car = sim.cars().byId(walkInCar)) {
                 const sandbox::WalkInPlan& plan = *sim.carModels()[size_t(car->model)].walk;
@@ -10555,6 +10563,8 @@ int run(int argc, char** argv, bool timeTravel)
                     continue; // torn off in a crash: it's lying in the road
                 if (md.singleFront && i == 1)
                     continue; // a trike: its one front wheel stands for the pair (drawn with the left one, between them)
+                if (md.singleAxle && i < 2)
+                    continue; // a one-axle caravan: the back pair is drawn for both, between them
                 const bool left = (i % 2) == 0;
                 // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
                 const bool rearAxle = i >= 2;
@@ -10575,11 +10585,16 @@ int run(int argc, char** argv, bool timeTravel)
                         const auto& b1 = (*wheels)[1];
                         wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
                     }
+                    if (md.singleAxle) {
+                        const auto& a1 = (*previousWheels)[size_t(i - 2)];
+                        const auto& b1 = (*wheels)[size_t(i - 2)];
+                        wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
+                    }
                 } else {
                     const bool front = i < 2;
                     const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
                     const glm::vec3 local{(left ? 0.5f : -0.5f) * (md.singleFront && i < 2 ? 0.0f : track), md.physics.wheelRadius * sizeR,
-                                          md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
+                                          md.physics.axleCenter + (md.singleAxle ? 0.0f : (front ? 0.5f : -0.5f) * md.physics.wheelbase)};
                     wp = pos + rot * local;
                     steering = rot;
                 }

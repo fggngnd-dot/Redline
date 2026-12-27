@@ -236,6 +236,33 @@ BUS = {
 }
 JOBS.update({"citybus": dict(BUS), "articbus": dict(BUS)})
 
+# The Pop-Top 10 folding camper (rvs-models-5, built set up in camp): one job control, `camp`, 0 packed for the road,
+# 1 set up. Setting up (the file's notes, the real one's order): the crank winds the roof up on its three lifts (the
+# first half), then the two bunks slide out (the second). The canvas folds down into the box under the roof and the end
+# tents go in with their bunks, so packed nothing of it shows (each tent piece follows a track: in with its bunk, then
+# down into the box).
+_CAMP_ROOF = seq((0, 1), (0.5, 0), (1, 0))   # (share of the lift's travel down: down when packed)
+_CAMP_BUNK = seq((0, 1), (0.5, 1), (1, 0))   # (share of the bunk's slide in)
+_TENT_DOWN = 0.95                            # how far the canvas folds down into the box (m: about its height)
+
+
+def _tent(z=0.0):
+    """A tent piece's track, shut (set up) to packed in equal steps: in with its bunk by z, then down into the box."""
+    return {"table": seq((0, 1), (1, 0)), "track": [[0, 0, 0, 0], [0, 0, z, 0], [0, -_TENT_DOWN, z, 0]]}
+
+
+JOBS["rvpop"] = {
+    "lift_1": ("work:camp", _CAMP_ROOF), "lift_2": ("work:camp", _CAMP_ROOF), "lift_3": ("work:camp", _CAMP_ROOF),
+    "lift_crank": ("work:camp", {"table": _CAMP_ROOF, "degrees": 360.0 * 24}),  # (about 24 turns of the crank)
+    # (the roof and its vent ride on the top lift: on the control too, so they're cut out of the far bodies with it)
+    "roof": ("work:camp", {"slide": 0.0, "table": _CAMP_ROOF}), "roof_vent": ("work:camp", {"degrees": 0.0, "table": _CAMP_ROOF}),
+    "bed_front": ("work:camp", _CAMP_BUNK), "bed_rear": ("work:camp", _CAMP_BUNK),
+    "tent_front": ("work:camp", _tent(-1.56)), "tent_poles_F": ("work:camp", _tent(-1.56)),
+    "tent_rear": ("work:camp", _tent(1.24)), "tent_poles_R": ("work:camp", _tent(1.24)),
+    "tent_sides": ("work:camp", _tent()), "tent_door": ("work:camp", _tent()), "tent_cord": ("work:camp", _tent()),
+    "tent_lantern": ("work:camp", _tent()), "tent_cups": ("work:camp", _tent()),
+}
+
 # Job controls a vehicle has with no piece of its own to move (the game acts on them: a bus's kneel).
 CONTROLS = {"citybus": ["kneel"], "articbus": ["kneel"]}
 
@@ -315,6 +342,16 @@ def prepare(spec, key="", slug=None):
         r["moving"][name].pop("motion", None)
     if key in LOCK:
         r["steer_lock"] = min(float(r["steer_lock"]), LOCK[key])
+    if key == "rvpop":
+        # The roof's three lifts nest, each riding 0.42 m down on the one under it, the roof on the top one (the
+        # model's own parents): a plain slide each, not the van door's carriage-and-door track anykind makes of them.
+        for name, down in (("lift_1", 0.42), ("lift_2", 0.42), ("lift_3", 0.42)):
+            m = r["moving"][name]
+            m.pop("path", None)
+            m.pop("parent", None)
+            m["track"] = [[0.0, -down * k / 24.0, 0.0, 0.0] for k in range(25)]
+        r["moving"]["roof"].pop("path", None)
+        r["moving"]["roof"]["parent"] = "lift_3"
     for k, v in TRACK.items():  # (a file's track twice its wheels' spread)
         if key == k:
             r["track_front"] = r["track_rear"] = v

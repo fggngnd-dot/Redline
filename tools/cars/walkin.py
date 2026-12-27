@@ -44,7 +44,9 @@ PLATFORM = {
                                        (-0.80, 1.69, -3.50), (-0.80, 2.65, -2.62), (-0.70, 2.65, -2.40)]),
 }
 # The cab is apart from the living box (a pickup camper, an expedition truck): no wheel or other front seat from inside.
-CAB_APART = {"harlan-bandera-camper", "nordlund-fjell-polar-6x6", "alder-road-duchess"}
+# (A towed one has no cab at all.)
+TOWED = {"larkmoor-skylight-26", "larkmoor-dewdrop", "halloran-summit-ridge-40", "halloran-payload-28", "halloran-pop-top-10"}
+CAB_APART = {"harlan-bandera-camper", "nordlund-fjell-polar-6x6", "alder-road-duchess"} | TOWED
 COACHES = {"alder-road-duchess", "grassland-silverliner"}
 ENTRY = {
     "halloran-brightwater-34": ("door_front_R", 1), "halloran-brightwater-74": ("door_front_R", 1),
@@ -56,6 +58,9 @@ ENTRY = {
     "minato-hako-camper": ("door_rear_R", 3), "nordlund-fjell-polar-6x6": ("door_rear_L", 2),
     "harlan-bandera-camper": ("trunk", 3),
     "alder-road-duchess": ("door_front_R", 1), "grassland-silverliner": ("entry_door", 1),
+    "larkmoor-skylight-26": ("door_front_R", 1), "halloran-summit-ridge-40": ("door_front_R", 1),
+    "halloran-payload-28": ("door_front_R", 1), "halloran-pop-top-10": ("door_front_R", 1),
+    "larkmoor-dewdrop": ("door_front_R", 1),
 }
 # Pieces that open by hand, by name; doors inside you walk through.
 USE = re.compile(r"^(?!slide_(?!locker))(?!.*(hatch|vent|skylight)).*(locker|drawer|fridge|oven|wardrobe|pantry|cupboard|cabinet|vanity_door|sink_door|laundry|toilet_lid|bed_lift|tv_drop|dresser)")

@@ -250,6 +250,12 @@ struct CarDesign {
     // On a drawbar: a cart towed by its drawbar's eye (physics.trailer and physics.dolly; the airport's power cart),
     // or a tug that pulls one at its pin (not a trailer). fifthWheelZ and couplingHeight are the eye or the pin.
     bool drawbar = false;
+    // A caravan, camper or toy hauler (physics.trailer, `hitch` in its .parts): towed behind a pickup by its coupler on
+    // the pickup's ball (1), or by its pin box on a fifth wheel in the pickup's bed (2). fifthWheelZ and couplingHeight
+    // are the ball's middle or the kingpin. 0: not one. towPartner() names the pickup.
+    int hitch = 0;
+    // A trailer on one axle (the Dewdrop, the Pop-Top): its two physics pairs stand either side of it, drawn as one.
+    bool singleAxle = false;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
@@ -389,6 +395,8 @@ struct CarModelData {
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
     bool tractor = false, trailer = false;
     bool drawbar = false;  // CarDesign::drawbar: coupling is the eye of the cart's drawbar or the tug's pin
+    int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
+    bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;
@@ -437,6 +445,12 @@ int carModelWithLivery(Livery livery);
 // A tug and its cart on a drawbar (CarDesign::drawbar): the cart a drawbar tractor pulls when it's spawned or
 // driven, or the tug that pulls a drawbar cart; -1 when the model isn't either.
 int drawbarPartner(int model);
+// The pickup that tows a caravan or camper (CarDesign::hitch): -1 for anything else.
+int towPartner(int model);
+// Where a towing vehicle's ball or bed hitch is for a trailer (car frame): its own coupling for a semi tractor or the
+// airport's tug; for a pickup and a hitch trailer, a ball just behind its back bumper or a fifth wheel a little ahead of
+// its back axle, at the trailer's coupler height (an adjustable ball mount, a hitch's legs set to the trailer).
+glm::vec3 towPoint(const CarModelData& tower, const CarModelData& trailer);
 // What it does for a living: its livery, or a period car's duty.
 Livery serviceOf(const CarDesign& design);
 // The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.
