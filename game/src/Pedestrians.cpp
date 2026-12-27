@@ -2887,7 +2887,10 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
                            (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0) +
                            // which activity, too: a group's turn to talk swaps listening for talking (and back) mid-clip,
                            // which snapped their arms from one clip's pose to the other's in a single step
-                           (int(p.activity) << 18);
+                           (int(p.activity) << 18) +
+                           // and getting up off a seat or sitting down: the stand-up clip starts from its own sitting pose,
+                           // not the phone or the coffee in their hands, so the arms jumped as they rose
+                           (p.rising > 0.0f ? 4 : 0) + (p.seatHeight > 0.05f && p.sitBlend < 1.0f ? 8 : 0);
         HumanoidPose drawn = pose;
         bool changed = false;
         if (!near || p.recoverBlend < 1.0f) {
