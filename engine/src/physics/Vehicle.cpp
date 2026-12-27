@@ -266,6 +266,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     : m_world(world), m_settings(settings)
 {
     const VehicleSettings& s = m_settings;
+    for (int i = 0; i < 4; ++i) // (a snowmobile starts on its runners' take on bare ground)
+        setWheelSurface(i, m_tyreSurface[size_t(i)]);
     JPH::BodyCreationSettings bs(makeBodyShape(s), toJolt(position), toJolt(rotation), JPH::EMotionType::Dynamic,
                                  Layers::Moving);
     bs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -677,6 +679,24 @@ void Vehicle::burst(int wheel)
     bi.AddImpulse(m_body, toJolt(tug), JPH::RVec3(toJolt(at)));
 }
 
+WheelSurface snowRunnerSurface(const WheelSurface& tyre, bool ski)
+{
+    const float k = std::clamp(tyre.snow, 0.0f, 1.0f);
+    WheelSurface o;
+    o.snow = tyre.snow;
+    if (ski) {
+        // Carbide runners under the skis hold a line on snow; on asphalt they skate sideways and scrape.
+        o.grip = glm::mix(0.30f, 0.75f, k);
+        o.rolling = glm::mix(0.12f, 0.0f, k);
+    } else {
+        // The track floats on loose snow (a third of a tyre's plough) and its paddles bite; on asphalt it grips well
+        // enough but its slide rails rub with nothing to cool or wet them.
+        o.grip = glm::mix(0.60f, 0.85f, k);
+        o.rolling = glm::mix(0.10f, 0.01f, k) + tyre.rolling * 0.3f;
+    }
+    return o;
+}
+
 void Vehicle::setWheelSurface(int wheel, const WheelSurface& surface)
 {
     if (wheel < 0 || wheel > 3)
@@ -684,6 +704,9 @@ void Vehicle::setWheelSurface(int wheel, const WheelSurface& surface)
     WheelSurface s = surface;
     s.grip = std::clamp(s.grip, 0.0f, 2.0f);
     s.rolling = std::clamp(s.rolling, 0.0f, 1.0f);
+    m_tyreSurface[size_t(wheel)] = s;
+    if (m_settings.snowRunner)
+        s = snowRunnerSurface(s, wheel < 2);
     m_surface[size_t(wheel)] = s;
 }
 
@@ -941,6 +964,7 @@ void Vehicle::retune(const VehicleSettings& in)
     s.rearWheelLoad = m_settings.rearWheelLoad;
     s.rearAirRide = m_settings.rearAirRide;
     s.landingGearReach = m_settings.landingGearReach;
+    s.snowRunner = m_settings.snowRunner;
     if (s.clutchStrength <= 0.0f)
         s.clutchStrength = m_settings.clutchStrength;
     if (s.gearRatios.empty())
@@ -1497,8 +1521,18 @@ void Vehicle::drive(const DriverInput& in, float dt)
     }
     if (!launch)
         m_launchHeld = false; // the brake's off: the clutch goes in on the held revs, traction control on watch
-    if (forward > 0.0f && m_settings.governedSpeed > 0.0f)
-        forward *= std::clamp((m_settings.governedSpeed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
+    float governed = m_settings.governedSpeed;
+    if (m_settings.snowRunner && m_settings.bareSpeed > 0.0f) {
+        // (On bare ground a snowmobile is ridden gently: its track's rails melt above about 40 km/h with no snow.)
+        float snow = 0.0f;
+        for (const WheelSurface& w : m_surface)
+            snow += std::clamp(w.snow, 0.0f, 1.0f) * 0.25f;
+        const float top = governed > 0.0f ? governed : 60.0f;
+        governed = glm::mix(m_settings.bareSpeed, top, snow);
+        forward *= glm::mix(0.35f, 1.0f, snow); // (and gently)
+    }
+    if (forward > 0.0f && governed > 0.0f)
+        forward *= std::clamp((governed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
     // Stability control, as every car since 2012 has: once the car slides sideways past what a
     // gripping tyre allows (a few degrees between where it points and where it goes), it brakes
     // the wheel that swings the nose back and eases the engine off. Here that wheel's yaw moment

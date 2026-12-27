@@ -4204,7 +4204,11 @@ void Simulation::stepRoadGrip()
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);
-            c->vehicle->setWheelSurface(i, g.surface);
+            redline::physics::WheelSurface under = g.surface;
+            // (How much of it is snow or ice, for a snowmobile's skis and track: VehicleSettings::snowRunner.)
+            under.snow = std::clamp(g.snow + 0.6f * g.slush + g.ice + (g.onIce || in.kind == weather::Ground::LakeIce ? 1.0f : 0.0f),
+                                    0.0f, 1.0f);
+            c->vehicle->setWheelSurface(i, under);
             WheelRoad& r = c->road[size_t(i)];
             r.wet = g.wet;
             r.snow = g.snow;

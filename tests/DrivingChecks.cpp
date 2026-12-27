@@ -279,7 +279,11 @@ int main()
     for (size_t mi = 0; mi < models.size(); ++mi) {
         const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
         const sandbox::CarModelData& model = models[mi];
-        const VehicleSettings& s = model.physics;
+        // (A snowmobile is judged here on bare ground, where it's held to its bare-ground speed: below, on snow.)
+        VehicleSettings bare = model.physics;
+        if (bare.snowRunner)
+            bare.governedSpeed = bare.bareSpeed;
+        const VehicleSettings& s = bare;
         const std::string name = d.make + " " + d.model;
         if (d.slug == "reserved" || (only && name.find(only) == std::string::npos))
             continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
@@ -436,7 +440,12 @@ int main()
                 check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < std::max(2.0f, v * v / (2.0f * 0.7f * 9.81f)),
                       name + ": stops on its tracks off the levers (m)", stopping);
             }
-            else if (airside && s.governedSpeed * 3.6f < 16.0f) {
+            else if (s.snowRunner) {
+                // (A snowmobile on bare road: its skis skate and only its track brakes well, from its 35 km/h within
+                // about four lengths. On snow, below.)
+                const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+                check(stopping / scale < 16.0f, name + ": on bare road it stops from its top within 16 m", stopping / scale);
+            } else if (airside && s.governedSpeed * 3.6f < 16.0f) {
                 // (A machine slower than a jog, a steam traction engine, a roller: scaled up from its top forty-fold or
                 // more, the brakes' first fraction of a second decides it. As a crawler: within a couple of metres.)
                 const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
@@ -585,6 +594,7 @@ int main()
                 r.park(30);
                 WheelSurface surf;
                 surf.grip = grip;
+                surf.snow = grip < 0.5f ? 1.0f : 0.0f; // (packed snow is snow, for a snowmobile's skis and track)
                 for (int w = 0; w < 4; ++w)
                     r.car->setWheelSurface(w, surf);
                 DriverInput in;
@@ -633,6 +643,58 @@ int main()
             check(snowLane < 14.0f, name + ": lane change at 70 on packed snow stays in line (deg)", snowLane);
             // A quad, the trike and the side-by-side tip long before dry tyres let go: a keyboard flick at highway
             // speed (or its top speed, if it can't reach it) must neither roll them nor swap their ends.
+            if (s.snowRunner) {
+                // A snowmobile: on packed snow it's quick and steers on its skis; on bare road it's held to a crawl and
+                // its skis skate. Flat out on each, then the same lock at 30 km/h on each.
+                float snowStop = 0.0f, fromTop = 0.0f;
+                auto ride = [&](float grip, float snow, float& top, float& g) {
+                    Run r(model.physics);
+                    r.park(30);
+                    WheelSurface surf;
+                    surf.grip = grip;
+                    surf.snow = snow;
+                    for (int w = 0; w < 4; ++w)
+                        r.car->setWheelSurface(w, surf);
+                    DriverInput in;
+                    in.throttle = 1.0f;
+                    for (int i = 0; i < 60 * 25; ++i)
+                        r.step(in);
+                    top = r.kmh();
+                    in = {};
+                    in.brake = 1.0f;
+                    const glm::vec3 from = r.car->state().position;
+                    for (int i = 0; i < 60 * 10 && r.kmh() > 30.0f; ++i)
+                        r.step(in);
+                    if (snow > 0.5f) {
+                        snowStop = glm::length(r.car->state().position - from);
+                        fromTop = top;
+                    }
+                    in = {};
+                    in.throttle = 0.3f;
+                    for (int i = 0; i < 60 * 3 && r.kmh() > 30.0f; ++i)
+                        r.step(in);
+                    in.throttle = 0.25f;
+                    in.steer = 0.8f;
+                    for (int i = 0; i < 60 * 2; ++i)
+                        r.step(in);
+                    const glm::vec3 v0 = r.car->state().velocity;
+                    for (int i = 0; i < 60; ++i)
+                        r.step(in);
+                    const glm::vec3 v1 = r.car->state().velocity;
+                    g = glm::length(v1) * std::acos(std::clamp(glm::dot(glm::normalize(v0), glm::normalize(v1)), -1.0f, 1.0f)) / 9.81f;
+                };
+                float snowTop = 0.0f, snowG = 0.0f, bareTop = 0.0f, bareG = 0.0f;
+                ride(0.3f, 1.0f, snowTop, snowG);
+                ride(1.0f, 0.0f, bareTop, bareG);
+                std::printf("    %s: snow top %.0f km/h, turn %.2f g; bare road top %.0f km/h, turn %.2f g\n", name.c_str(),
+                            double(snowTop), double(snowG), double(bareTop), double(bareG));
+                check(snowTop > 90.0f, name + ": on packed snow it gets going (km/h in 25 s)", snowTop);
+                check(bareTop < 40.0f && bareTop < 0.4f * snowTop, name + ": on bare road it's held to a crawl (km/h)", bareTop);
+                check(bareG < 0.75f * snowG, name + ": on bare road its skis skate: it turns less on the same lock (g)", bareG);
+                // (Braked from its top on packed snow down to 30 km/h: its track's paddles bite, at least 0.3 g.)
+                const float vTop = fromTop / 3.6f, v30 = 30.0f / 3.6f;
+                check(snowStop < (vTop * vTop - v30 * v30) / (2.0f * 0.3f * 9.81f), name + ": brakes on packed snow (m from its top to 30)", snowStop);
+            }
             if (d.powersport) {
                 const float dryLane = slideAt(1.0f, 110.0f, 0.3f, 4.0f, 1);
                 check(dryLane < 12.0f, name + ": lane change at 110 on a dry road stays in line, on its wheels (deg)", dryLane);

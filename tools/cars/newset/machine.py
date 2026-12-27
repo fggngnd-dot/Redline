@@ -286,6 +286,15 @@ MACHINES.update({
 
 # Snow, the half-track, the amphibian and the moon rover.
 MACHINES.update({
+    # A 2025 crossover snowmobile, ridden astride: skis steer, the track behind drives. The physics: a pair at the
+    # skis and a narrow pair under the track's middle.
+    "snowmobile": {
+        "name": "Boreas Ermine 850", "mass": 330, "top": 120.0, "lock": 12.5,
+        "axles": {"front": [0.98, 0.12, 1.10], "rear": [-0.40, 0.16, 0.44], "borrow": "drive_axle"},
+        "steer": {"handlebar": -24.0, "lower_column": 24.0, "spindle_L": 12.55, "spindle_R": 11.9},
+        "levers": {},
+        "tools": [],
+    },
     # A 1956 four-track polar crawler: a pontoon pair on each of two steered axles (they turn opposite ways), 25 km/h,
     # 5.5 t, bunks inside. The physics stands on the axles, front-steered to the lock that gives the same turn.
     "polarcrawler": {
@@ -370,7 +379,7 @@ MACHINES.update({
 # slot of its own, so tools/cars/walkin.py can make it the entry.)
 DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1", "door_L": "door0", "door_R": "door1",
          "rear_door": "door3", "side_hatch": "door2"}
-HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door", "hood_side_L", "hood_side_R", "hood_L", "hood_R",
+HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door", "hood_side_L", "hood_side_R", "hood_L", "hood_R", "hood", "side_panel_L", "side_panel_R",
          "hood_top")
 
 
@@ -642,7 +651,7 @@ def convert_machine(src, out_root, slug):
             # (The game's Steer turns -degrees at full left lock: + left in the files.)
             return "steer", {"degrees": -steer[name]}
         if name.startswith("tyre_") or (pieces[name]["limits"] == "spin" and name.startswith(
-                ("bogie_wheel_", "idler_", "return_roller_", "road_wheel_"))):
+                ("bogie_", "idler_", "return_roller_", "road_wheel_", "rear_idler", "drive_axle"))):
             return "spin:wheel", {"degrees": 1.0}
         if m.get("ropes") and name == m["ropes"][0]:
             return "work:" + tables[m["ropes"][1]][0], {"table": [[-1.0, 0.0], [1.0, 0.0]], "degrees": 0.0}

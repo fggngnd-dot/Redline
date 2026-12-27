@@ -1389,6 +1389,10 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         // A 2034 pressurised moon rover on six wheels (driven on four here): hub motors, about 60 kW in all.
         {"Selene", "Rover", "selene-rover", 2034, 600.0f, 3000.0f, 0, 1.40f, redline::physics::DriveLayout::AllWheel,
          EngineSound::Electric},
+        // A 2025 crossover snowmobile (405), ridden astride: an 850 cc two-stroke twin, about 120 kW at 7,900 rpm,
+        // through a belt drive to its track.
+        {"Boreas", "Ermine 850", "boreas-ermine-850", 2025, 125.0f, 8000.0f, 2, 0.55f,
+         redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
     };
     size_t at = 380;
     for (const Entry& e : entries) {
@@ -1437,6 +1441,20 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         d.physics.centerOfMassHeight = e.comHeight;
         if (d.paints.empty())
             d.paints = {{0.93f, 0.72f, 0.10f}};
+        if (std::string(e.slug) == "boreas-ermine-850") {
+            // The snowmobile: ridden astride like a quad, among them; its skis and track want snow
+            // (VehicleSettings::snowRunner): on bare ground it steers poorly and is held to 35 km/h.
+            d.astride = true;
+            d.openCockpit = true;
+            d.vehicleClass = VehicleClass::Quad;
+            d.physics.snowRunner = true;
+            d.physics.bareSpeed = 35.0f / 3.6f;
+            d.physics.centerOfMassForward = 0.10f; // (the engine's over the skis)
+            d.physics.lateralLimitG = 0.7f;         // (a rider on it tips it near a quad's 0.7 g)
+            d.physics.frontalArea = 0.95f;          // (rider and windscreen, not the truck it was copied from)
+            d.physics.dragCoefficient = 0.75f;
+            d.physics.brakeTorque *= 1.4f;          // (a disc on the track's drive shaft, sized for a rider aboard)
+        }
         putAt(list, at++, d);
     }
 }
