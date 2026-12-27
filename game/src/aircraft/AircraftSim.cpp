@@ -218,8 +218,10 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     // "20 m up", and he was put out 40 m away.)
     // (Without a stair truck, a business jet's own fold-down steps, a metre or so: straight down beside it.)
     // (With a stair truck, over the ground itself: right under the door stands the truck's own top step.)
-    // (Measured from the door's sill, not the point beside it: a light plane's door point sits by the wing.)
-    if (const float high = a.toWorld(d.doorSill).y - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at));
+    // (From the lower of the door's sill and the point outside it: on a light plane that point sits up by the
+    // wing, while a big helicopter's or the Zephyrine's sill is above its step, and measured from the sill
+    // they were put out 5-7 m away.)
+    if (const float high = std::min(at.y, a.toWorld(d.doorSill).y) - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at));
         high > (d.airstairs ? 1.0f : 1.8f)) {
         const float side = d.doorOutside.x >= 0.0f ? 1.0f : -1.0f;
         at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * std::min(high, 6.0f)), 0.0f, 0.0f));

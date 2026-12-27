@@ -368,8 +368,11 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         float vs = std::clamp(vsFeed + 0.06f * (wantAlt - a.position.y), gentle ? -3.0f : -9.0f, gentle ? std::min(climbMax, 3.0f) : climbMax);
         // Short of speed: climb less (the thrust can't do both).
         vs = std::min(vs, climbMax * smooth(-12.0f, 2.0f, a.state.airspeed - std::max(wantSpeed, minSpeed) + 6.0f) + 1.0f);
-        if (slow)
-            vs = std::min(vs, std::max(spare * 0.6f, -8.0f));
+        // (Eased in, not switched at the line; and not on the climb-out, which is flown at full thrust on its own
+        // speed schedule: there a Permafrost just over its 1.3 times the stall had the climb cut to nothing and
+        // back every few seconds, the nose swung through 20 deg, and it stalled at the top of a swing.)
+        if (m_phase != PilotPhase::Climb && spare < 5.0f)
+            vs = std::min(vs, spare < 0.0f ? std::max(spare * 0.6f, -8.0f) : 2.0f * spare);
         float pitch = climbPitch(a, vs, dt);
         // (The floor within a few degrees of level for whoever walks about: but never below the attitude that
         // holds the height. Slow and heavy, a big jet's wing needs 6-8 deg; held under that it sank through
