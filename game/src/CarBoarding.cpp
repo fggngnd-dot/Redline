@@ -180,7 +180,7 @@ glm::vec3 standPoint(const CarModelData& m, int door)
 }
 
 // The whole way in or out, as beats (car frame). `pelvisUp`: his pelvis over his feet stood up.
-std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, float pelvisUp, float steer, float look)
+std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, const phys::HumanoidRig& rig, float pelvisUp, float steer, float look)
 {
     const Sides s = sidesFor(b.door);
     const glm::vec3 seat = b.across ? m.driverSeat * glm::vec3(-1.0f, 1.0f, 1.0f) : m.driverSeat; // (the seat by his door)
@@ -193,7 +193,8 @@ std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, float pe
     const bool high = seat.y - b.standY > pelvisUp * 0.75f; // a cab he has to climb up into
     static const HumanoidPose kStand{};
     const HumanoidPose handle = atTheHandle(s), duck = duckingIn(s), side = sideSitting(s), pull = pullingShut(s), step = footUp(s);
-    const HumanoidPose wheel = Occupants::driving(steer, look);
+    HumanoidPose wheel = Occupants::driving(steer, look);
+    Occupants::gripWheel(rig, wheel, m, m.driverSeat, steer); // (as he'll sit once in: no jump at the end)
     std::vector<Beat> beats;
     if (b.phase == CarBoarding::Phase::In) {
         const float w = b.approach - 0.4f; // (the rest of it starts once he's at the door)
@@ -210,7 +211,7 @@ std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, float pe
         beats.push_back({w + 1.6f, seat, 0.0f, pull});                                                    // legs in, reaching for the door
         beats.push_back({w + CarBoarding::kIn, seat, 0.0f, wheel});                                         // pulled it shut
         if (b.across) // in on the passenger's side: over to the wheel
-            beats.push_back({b.length(), m.driverSeat, 0.0f, Occupants::driving(steer, look)});
+            beats.push_back({b.length(), m.driverSeat, 0.0f, wheel});
     } else {
         beats.push_back({0.0f, seat, 0.0f, wheel});
         beats.push_back({0.35f, seat + glm::vec3(s.out * 0.1f, 0.0f, 0.0f), turnedOut * 0.5f, side}); // the door pushed open, turned to it
@@ -348,7 +349,7 @@ bool Simulation::stepBoarding(Car& car)
     glm::vec3 pelvis;
     float yaw = 0.0f;
     HumanoidPose pose;
-    playBeats(beatsFor(m_board, m, pelvisUp, 0.0f, 0.0f), m_board.t, pelvis, yaw, pose);
+    playBeats(beatsFor(m_board, m, m_player->rig(), pelvisUp, 0.0f, 0.0f), m_board.t, pelvis, yaw, pose);
     if (m_board.phase == CarBoarding::Phase::In) {
         if (m_board.t < 1.05f + m_board.approach)
             car.doorTarget[size_t(m_board.door)] = 1.0f, car.doorHold[size_t(m_board.door)] = 0.3f;

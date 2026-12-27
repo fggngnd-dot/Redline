@@ -234,7 +234,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   backing up (`DriverInput::noPower`).
 - **Teo at the wheel**: in a car he sits in the driver's seat with his hands on the wheel, turning it with the
   front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
-  see him through the glass. He is hidden only while ducking. Inside a car the wind leaves his hair and clothes alone.
+  see him through the glass. His hands close round the rim of that model's own steering wheel at ten to two
+  (`Occupants::gripWheel`, from its `steering` piece) and turn with it a little way before the rim slides under
+  them; on a wheel set far off he leans in to reach it. He is hidden only while ducking. Inside a car the wind
+  leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)

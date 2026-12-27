@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Simulation.h"
 #include "World.h"
+#include "vehicles/Occupants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -166,6 +167,32 @@ int main()
     for (int i = 0; i < 180; ++i)
         sim.update({}, Simulation::kStep);
 
+    {
+        // Every modelled steering wheel: the driving pose's hands reach its rim (the pose alone never looked at the
+        // wheel, so on most cars the hands sat below the rim or through it; the L90 loader showed it plainest).
+        const auto& rig = sim.player().rig();
+        const auto& cat = carCatalogue();
+        float worst = 0.0f;
+        int wheels = 0;
+        for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
+            const CarModelData& md = sim.carModels()[i];
+            if (md.astride.on)
+                continue;
+            for (float steer : {-1.0f, 0.0f, 1.0f}) {
+                phys::HumanoidPose pose = Occupants::driving(steer, 0.0f);
+                const float miss = Occupants::gripWheel(rig, pose, md, md.driverSeat, steer);
+                if (miss > 0.02f)
+                    std::printf("    (%s %s: a hand %.3f m short of the rim, steer %.0f)\n", cat[i].make.c_str(), cat[i].model.c_str(), miss, steer);
+                worst = std::max(worst, miss);
+            }
+            for (const PiecePart& p : md.parts)
+                wheels += p.name == "steering" ? 1 : 0;
+            for (const PieceHinge& h : md.hinges)
+                wheels += h.piece == "steering" ? 1 : 0;
+        }
+        std::printf("  %d modelled steering wheels\n", wheels);
+        check(worst < 0.03f, "hands on the rim of every modelled steering wheel, turned either way (m short, worst)", worst);
+    }
     struct Kind {
         const char* name;
         Want want;

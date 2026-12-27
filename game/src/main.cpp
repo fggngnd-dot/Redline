@@ -9955,6 +9955,10 @@ int run(int argc, char** argv, bool timeTravel)
                 sandbox::motion::GripPair g;
                 if (pl.jogging() > 0.5f)
                     g = {redline::anim::Grip::Cup, redline::anim::Grip::Cup}; // a runner's hands, loosely closed
+                // At the wheel: both hands round the rim (they hung relaxed, fingers splayed off it).
+                if (pl.state() == sandbox::Player::State::InCar && sim.playerCar() && !sim.boarding() &&
+                    !sim.carModels()[size_t(sim.playerCar()->model)].astride.on && !std::getenv("REDLINE_OLD_WHEEL_HANDS"))
+                    g = {redline::anim::Grip::Handle, redline::anim::Grip::Handle};
                 if (sim.combat().current() != sandbox::combat::WeaponId::Fists)
                     g = sandbox::motion::gripsForWeapon(int(sim.combat().current()));
                 else if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)

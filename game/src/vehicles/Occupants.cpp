@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include <glm/gtc/quaternion.hpp>
+
+#include <redline/anim/PoseBlend.h>
 
 #include "CarModels.h"
 #include "Cars.h"
@@ -40,6 +43,72 @@ HumanoidPose Occupants::driving(float steer, float look)
     p.local[Head] = glm::angleAxis(std::clamp(look, -0.8f, 0.8f), Y) * p.local[Head];
     (void)Z;
     return p;
+}
+
+float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const CarModelData& m, const glm::vec3& hips, float steer)
+{
+    static const bool off = std::getenv("REDLINE_OLD_WHEEL_HANDS") != nullptr; // (as it was: for comparing)
+    if (off)
+        return 0.0f;
+    glm::vec3 pivot{0.0f}, axis{0.0f};
+    float degrees = 0.0f;
+    bool found = false;
+    for (const PiecePart& p : m.parts)
+        if (p.name == "steering")
+            pivot = p.pivot, axis = p.axis, degrees = p.degrees, found = true;
+    for (const PieceHinge& h : m.hinges)
+        if (h.piece == "steering")
+            pivot = h.pivot, axis = h.axis, degrees = h.degrees, found = true;
+    if (!found || glm::dot(axis, axis) < 1e-6f)
+        return 0.0f;
+    // The column, pointing out of the wheel's face toward the driver.
+    glm::vec3 a = glm::normalize(axis);
+    if (glm::dot(hips - pivot, a) < 0.0f)
+        a = -a;
+    // Up and across the wheel's face (up: the car's up, laid on the face; across: to the driver's right).
+    glm::vec3 up = glm::vec3(0, 1, 0) - a * a.y;
+    if (glm::dot(up, up) < 1e-4f)
+        up = glm::vec3(0, 0, 1) - a * a.z;
+    up = glm::normalize(up);
+    const glm::vec3 across = glm::normalize(glm::cross(up, a));
+    const glm::vec3 right = glm::dot(across, glm::vec3(-1, 0, 0)) >= 0.0f ? across : -across; // car frame: +x is the left
+    // The rim's size: a car's about 37 cm across, a big truck's or a bus's wider. A wheel turned past what the hands
+    // follow, they let the rim slide under them (a shuffle the pose doesn't do).
+    const float radius = m.tractor || m.driverSeat.y > 1.3f ? 0.215f : 0.185f;
+    const float turn = std::clamp(steer * std::max(degrees, 90.0f), -45.0f, 45.0f);
+    const glm::vec3 feet = hips - rig.restJoint(Pelvis);
+    const glm::quat facing(1.0f, 0.0f, 0.0f, 0.0f);
+    auto reach = [&](HumanoidPose& p) {
+        std::array<BoneTransform, BoneCount> world{};
+        rig.poseToWorld(p, feet, facing, world);
+        float worst = 0.0f;
+        for (int side = 0; side < 2; ++side) {
+            // Ten to two: 60 degrees either side of the top, turned with the wheel (steer + = right: clockwise to him).
+            const float clock = glm::radians((side == 0 ? -60.0f : 60.0f) + turn);
+            const glm::vec3 grip = pivot + (up * std::cos(clock) + right * std::sin(clock)) * radius + a * 0.015f;
+            // The wrist sits a palm short of the grip, back along the forearm's line from the shoulder.
+            const glm::vec3 shoulder = world[size_t(side == 0 ? UpperArmL : UpperArmR)].position;
+            const glm::vec3 wrist = grip - glm::normalize(grip - shoulder) * 0.075f * rig.height() / 1.78f;
+            const glm::vec3 out = side == 0 ? -right : right;
+            const glm::vec3 elbow = shoulder + glm::vec3(0.0f, -0.3f, 0.0f) + out * 0.25f;
+            worst = std::max(worst, redline::anim::solveArmIK(rig, p, feet, facing,
+                                                              side == 0 ? redline::anim::Side::Left : redline::anim::Side::Right, wrist, elbow, 1.0f));
+        }
+        return worst;
+    };
+    // A wheel set far off (a small car's, a loader's), he leans in to it, a few degrees at a time, rather than
+    // leaving a hand short of the rim.
+    HumanoidPose tried = pose;
+    float worst = reach(tried);
+    for (int lean = 1; lean <= 3 && worst > 0.005f; ++lean) {
+        HumanoidPose p = pose;
+        p.local[Spine] = glm::angleAxis(glm::radians(5.0f * float(lean)), glm::vec3(1, 0, 0)) * p.local[Spine];
+        const float w = reach(p);
+        if (w < worst)
+            tried = p, worst = w;
+    }
+    pose = tried;
+    return worst;
 }
 
 HumanoidPose Occupants::riding(uint64_t seed, float look)
@@ -143,7 +212,10 @@ void Occupants::update(CarSystem& cars, PedestrianSystem& people, const std::vec
             const uint64_t pseed = mix(uint64_t(c.id) * 0x9E3779B97F4A7C15ull) + uint64_t(s);
             const HumanoidPose pose = s == 0 ? driving(steer, ride.look)
                                              : riding(pseed, 0.5f * ride.look + 0.6f * (unit(pseed ^ 0x51) - 0.5f));
-            people.seat(*p, c.current.position + c.current.rotation * m.seats[size_t(s)], c.current.rotation, pose);
+            HumanoidPose held = pose;
+            if (s == 0)
+                gripWheel(people.rigOf(*p), held, m, m.seats[0], steer);
+            people.seat(*p, c.current.position + c.current.rotation * m.seats[size_t(s)], c.current.rotation, held);
         }
     }
 }
