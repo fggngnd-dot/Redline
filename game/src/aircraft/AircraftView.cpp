@@ -133,6 +133,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return (1.0f - s.gear) * lim;
     if (starts("door_front_") || n == "boarding_ladder")
         return a.door * lim;
+    if (n == "wing_L" || n == "wing_R") // the swing-wing bomber's outer wings: spread slow, swept back past Mach 0.5
+        return std::clamp((s.mach - 0.5f) / 0.35f, 0.0f, 1.0f) * lim;
     if (starts("aileron"))
         return -(left ? s.aileronL : s.aileronR) / 0.35f * 20.0f * kDeg; // (- = trailing edge down)
     if (starts("spoilers_"))
@@ -147,6 +149,11 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
     // (A pack that mirrors a pair's hinge axes, as the Cumulus's left/right elevators and upper/lower rudders, gets
     // the angle mirrored too, so the pair moves together.)
+    if (starts("elevon_tab") || starts("trim_flap_"))
+        return 0.0f;
+    if (starts("elevon_")) // (a tailless wing's: elevator and aileron in one, trailing edge up +)
+        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg - (left ? s.aileronL : s.aileronR) / 0.35f * 20.0f) *
+               (p.axis.x < 0.0f ? -1.0f : 1.0f);
     if (starts("elevator_wheel")) // the blimp's elevator hand wheel: turned a good way for full elevator
         return clampDeg(-s.elevator / 0.52f * 240.0f);
     if (starts("elevator"))
@@ -193,7 +200,7 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return (1.0f - s.gear) * lim;
     if (starts("body_bogie"))
         return (1.0f - s.gear) * lim;
-    if (n.find("gear_door") != std::string::npos)
+    if (n.find("gear_door") != std::string::npos || n.find("leg_door") != std::string::npos || n.find("wheel_door") != std::string::npos)
         return s.gearDoors * lim;
     if (starts("thrust_lever_")) {
         const int e = n.back() - '1';
@@ -514,13 +521,15 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         return xf[i];
     };
     const glm::mat3 R = glm::mat3_cast(a.rotation);
+    glm::vec3 fromPos = a.position; // (the pose it's drawn from: its own, or where it last stood)
+    glm::quat fromRot = a.rotation;
     auto put = [&](const redline::Mesh* m, const Xf& x, bool glass, const redline::Mesh* shadow) {
         if (!m)
             return;
         redline::MeshInstance inst;
         inst.mesh = m;
-        inst.rotation = glm::mat3_cast(a.rotation * x.q);
-        inst.position = a.position + a.rotation * x.t;
+        inst.rotation = glm::mat3_cast(fromRot * x.q);
+        inst.position = fromPos + fromRot * x.t;
         // (Its snow is its own, laid in its frame: see MeshInstance::params, z = -2 - load. None seen from inside:
         // the cabin's floor and seats face up too.)
         const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 1.0f);
@@ -534,8 +543,30 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     (void)R;
     put(s->body[lod][0], {}, false, s->body[2][0]);
     put(s->body[lod][1], {}, true, nullptr);
+    // Dropped wheels (a trolley let go in the air) aren't drawn till they're fitted again; what's left behind
+    // (a launch rail) is drawn where it last stood, while that's near.
+    auto listed = [&](size_t i, const std::vector<std::string>& names) {
+        for (int k = int(i); k >= 0; k = info->pieces[size_t(k)].parentIndex)
+            if (std::find(names.begin(), names.end(), info->pieces[size_t(k)].name) != names.end())
+                return true;
+        return false;
+    };
+    const bool trolleyOff = d.flight && d.flight->dropsGear && a.state.gear < 0.5f;
     for (size_t i = 0; i < n; ++i) {
         const Xf& x = solve(i);
+        if (trolleyOff && !d.dropped.empty() && listed(i, d.dropped))
+            continue;
+        if (!d.leftBehind.empty() && listed(i, d.leftBehind)) {
+            if (!a.stood || glm::length(a.stoodAt - a.position) > 400.0f)
+                continue;
+            fromPos = a.stoodAt;
+            fromRot = a.stoodRotation;
+            put(s->byPiece[i][size_t(lod)][0], x, false, s->byPiece[i][2][0]);
+            put(s->byPiece[i][size_t(lod)][1], x, true, nullptr);
+            fromPos = a.position;
+            fromRot = a.rotation;
+            continue;
+        }
         put(s->byPiece[i][size_t(lod)][0], x, false, s->byPiece[i][2][0]);
         put(s->byPiece[i][size_t(lod)][1], x, true, nullptr);
     }
@@ -566,10 +597,15 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     // turning; the white strobes in the air.
     const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted || a.pilot.engaged();
     const float strobe = std::fmod(time, 1.2f), beacon = std::fmod(time + 0.3f, 1.0f);
+    // (The lamp's size goes with the aircraft's: a 28 cm globe at an airliner's wingtip, a few centimetres at a
+    // jet trainer's; the renderer's halo gives it its soft glow. At full size on a small aircraft it read as a
+    // big solid ball.)
+    const AircraftDesign& design = sys.design(a);
+    const float lampScale = std::clamp((design.flight ? design.flight->span : 20.0f) / 64.0f, 0.22f, 1.0f);
     auto lampAt = [&](const glm::vec3& local, int colour) { // 0 red, 1 green, 2 white
         redline::MeshInstance inst;
         inst.mesh = m_lamps[colour].get();
-        inst.rotation = glm::mat3(1.0f);
+        inst.rotation = glm::mat3_cast(a.rotation) * lampScale;
         inst.position = a.toWorld(local);
         out.push_back(inst);
     };

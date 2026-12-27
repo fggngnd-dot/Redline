@@ -43,10 +43,38 @@ TILES = re.compile(r"^tile_[a-z]$")
 LAMP_GLOW = ("nav_red", "nav_green", "nav_white")
 
 
-def blender_to_game(v):
-    """Blender (nose +X, left +Y, up +Z) to the game's frame (nose +Z, left +X, up +Y)."""
+# A model built standing nose up on its wheels (a taildragger: the files' ground "pitch") is levelled as it's read,
+# turned nose down about the ground under its main wheels, so its frame is the flying attitude the game expects:
+# (rotation, about) in the game frame, or None for one built level.
+LEVEL = None
+
+
+def level(P, direction=False):
+    """Positions (or directions) of the model as built, in the game frame, levelled (see LEVEL)."""
+    if LEVEL is None:
+        return P
+    R, c = LEVEL
+    P = np.asarray(P, dtype=float)
+    return P @ R.T if direction else (P - c) @ R.T + c
+
+
+def set_level(info):
+    """LEVEL for the model its json describes: nose down by its standing pitch, about the ground under the main
+    wheels' axle."""
+    global LEVEL
+    LEVEL = None
+    gr = info.get("ground", {})
+    if gr.get("pitch"):
+        a = np.radians(gr["pitch"])
+        mains = [p["pivot"][0] for n, p in info["pieces"].items() if n.startswith("main_wheel")]
+        c = np.array([0.0, gr["height"], float(np.mean(mains))])
+        LEVEL = (np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]]), c)
+
+
+def blender_to_game(v, direction=False):
+    """Blender (nose +X, left +Y, up +Z) to the game's frame (nose +Z, left +X, up +Y), levelled."""
     x, y, z = v
-    return [float(y), float(z), float(x)]
+    return [float(q) for q in level([float(y), float(z), float(x)], direction)]
 
 
 class Lit:
@@ -139,8 +167,8 @@ def pieces_of(g, strip=""):
             P = g._acc(p["attributes"]["POSITION"])
             N = g._acc(p["attributes"]["NORMAL"]) if "NORMAL" in p["attributes"] else np.zeros_like(P)
             T = g._acc(p["indices"]).reshape(-1, 3) if "indices" in p else np.arange(len(P)).reshape(-1, 3)
-            P = P @ rot.T + w[:3, 3]
-            N = N @ nrm.T
+            P = level(P @ rot.T + w[:3, 3])
+            N = level(N @ nrm.T, True)
             N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
             U = uvs.get((n["mesh"], pi), np.zeros((len(P), 2)))
             prims.append((P, N, U, T, p.get("material", -1)))
@@ -149,6 +177,133 @@ def pieces_of(g, strip=""):
             name = name[: -len(strip)]
         out.append((name, prims))
     return out
+
+
+# Ways in added by hand where a model's inside has none a person can walk (spec "cut" and "add", the full model
+# only): "cut" boxes (x0, x1, y0, y1, z0, z1) take the body's surfaces out of a box, clipped at its faces (a
+# stairwell through a deck, a doorway through a bulkhead); "add" parts are built here, plain steel in the
+# model's own materials: ("stair", x0, x1, y0, y1, z0, z1, steps) climbs from y0 at z0 to y1 at z1 (treads,
+# risers, stringers and a handrail each side, or on one: a last (rail x0, rail x1)), ("box", x0, x1, y0, y1, z0, z1, material) a block (a rail, a
+# jamb, a step), ("hidden", ...) a block people stand on that isn't drawn.
+def _clip(poly, axis, val, keep_below):
+    """Sutherland-Hodgman: the part of a convex polygon [(p, n, uv)] on one side of the plane axis = val."""
+    out = []
+    for i in range(len(poly)):
+        a, b = poly[i], poly[(i + 1) % len(poly)]
+        ina = (a[0][axis] <= val) == keep_below
+        inb = (b[0][axis] <= val) == keep_below
+        if ina:
+            out.append(a)
+        if ina != inb:
+            t = (val - a[0][axis]) / (b[0][axis] - a[0][axis])
+            out.append(tuple(a[k] + t * (b[k] - a[k]) for k in range(3)))
+    return out
+
+
+def cut_prims(prims, boxes):
+    res = []
+    for P, N, U, T, m in prims:
+        tri = P[T]
+        lo, hi = tri.min(1), tri.max(1)
+        hit = np.zeros(len(T), bool)
+        for x0, x1, y0, y1, z0, z1 in boxes:
+            hit |= ((lo[:, 0] < x1) & (hi[:, 0] > x0) & (lo[:, 1] < y1) & (hi[:, 1] > y0) & (lo[:, 2] < z1) &
+                    (hi[:, 2] > z0))
+        if not hit.any():
+            res.append((P, N, U, T, m))
+            continue
+        nP, nN, nU, nT = [P], [N], [U[:, :2]], [T[~hit]]
+        n = len(P)
+        for t in T[hit]:
+            polys = [[(P[i].copy(), N[i].copy(), U[i, :2].copy()) for i in t]]
+            for b in boxes:
+                nxt = []
+                for poly in polys:
+                    rest = poly
+                    for axis, lo_v, hi_v in ((0, b[0], b[1]), (1, b[2], b[3]), (2, b[4], b[5])):
+                        if len(rest) < 3:
+                            break
+                        nxt.append(_clip(rest, axis, lo_v, True))
+                        rest = _clip(rest, axis, lo_v, False)
+                        if len(rest) < 3:
+                            break
+                        nxt.append(_clip(rest, axis, hi_v, False))
+                        rest = _clip(rest, axis, hi_v, True)
+                polys = [q for q in nxt if len(q) >= 3]
+            for poly in polys:
+                nP.append(np.array([v[0] for v in poly])); nN.append(np.array([v[1] for v in poly]))
+                nU.append(np.array([v[2] for v in poly]))
+                nT.append(np.array([[n, n + k, n + k + 1] for k in range(1, len(poly) - 1)], dtype=T.dtype))
+                n += len(poly)
+        res.append((np.concatenate(nP), np.concatenate(nN), np.concatenate(nU), np.concatenate(nT), m))
+    return res
+
+
+def _block(x0, x1, y0, y1, z0, z1):
+    """A box's 24 corners (each face its own four, for flat normals), normals and 12 triangles."""
+    c = np.array([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+                  [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]])
+    faces = [((0, 3, 2, 1), (0, 0, -1)), ((4, 5, 6, 7), (0, 0, 1)), ((0, 4, 7, 3), (-1, 0, 0)),
+             ((1, 2, 6, 5), (1, 0, 0)), ((0, 1, 5, 4), (0, -1, 0)), ((3, 7, 6, 2), (0, 1, 0))]
+    P, N, T = [], [], []
+    for k, (f, nrm) in enumerate(faces):
+        P += [c[i] for i in f]; N += [nrm] * 4
+        T += [[4 * k, 4 * k + 1, 4 * k + 2], [4 * k, 4 * k + 2, 4 * k + 3]]
+    return np.array(P, float), np.array(N, float), np.array(T)
+
+
+def added_blocks(parts):
+    """[(box, material name, drawn)] of the spec's "add" parts."""
+    out = []
+    for part in parts:
+        kind = part[0]
+        if kind == "stair":
+            x0, x1, y0, y1, z0, z1, steps = part[1:8]
+            sides = part[8] if len(part) > 8 else (True, True)  # (a rail on the x0 side, on the x1 side)
+            rise, run = (y1 - y0) / steps, (z1 - z0) / steps
+            for i in range(steps):
+                ya, za = y0 + i * rise, z0 + i * run
+                zb = za + run
+                # The tread (a step top across the stair), and the riser closing the step below it.
+                out.append(((x0, x1, ya + rise - 0.04, ya + rise, min(za, zb), max(za, zb)), "tread", True))
+                out.append(((x0 + 0.03, x1 - 0.03, ya, ya + rise - 0.04, min(za, za + 0.03 * np.sign(run)),
+                             max(za, za + 0.03 * np.sign(run))), "steel", True))
+                # Stringers and handrail posts every other step.
+                for x, railed in ((x0 - 0.05, sides[0]), (x1, sides[1])):
+                    if not railed:  # (left open: stepped off sideways at the top)
+                        continue
+                    out.append(((x, x + 0.05, ya - 0.12, ya + rise + 0.06, min(za, zb), max(za, zb)), "steel", True))
+                    if i % 2 == 0:
+                        out.append(((x + 0.01, x + 0.04, ya + rise, ya + rise + 0.95, za + 0.5 * run - 0.015,
+                                     za + 0.5 * run + 0.015), "steel", True))
+                    out.append(((x + 0.005, x + 0.045, ya + rise + 0.92, ya + rise + 0.96, min(za, zb), max(za, zb)),
+                                "steel", True))
+        elif kind == "stairx":  # the same, climbing along x: (z0, z1, y0, y1, x0, x1, steps)
+            z0, z1, y0, y1, x0, x1, steps = part[1:8]
+            for box, name, shown in added_blocks([("stair", z0, z1, y0, y1, x0, x1, steps) + tuple(part[8:])]):
+                out.append(((box[4], box[5], box[2], box[3], box[0], box[1]), name, shown))
+        elif kind in ("box", "hidden"):
+            out.append((tuple(part[1:7]), part[7] if len(part) > 7 else "steel", kind == "box"))
+    return out
+
+
+def edit_body(g, prims, spec, drawn):
+    """The body's surfaces with the spec's cuts and added parts (drawn: for the picture, else for walking on)."""
+    if spec.get("cut"):
+        prims = cut_prims(prims, spec["cut"])
+    names = [m.get("name", "") for m in g.j.get("materials", [])]
+
+    def mat(name):
+        for want in ((name,) if name != "tread" else ("panel_black", "rubber", "dark")) + ("steel", "alu"):
+            if want in names:
+                return names.index(want)
+        return -1
+    for box, name, shown in added_blocks(spec.get("add", ())):
+        if drawn and not shown:
+            continue
+        P, N, T = _block(*box[0:2], *box[2:4], *box[4:6])
+        prims = prims + [(P, N, np.zeros((len(P), 2)), T, mat(name))]
+    return prims
 
 
 class Mesh:
@@ -248,6 +403,7 @@ def convert(src, key, slug, out_root, spec):
     full = Glb(os.path.join(src, f"{key}.glb"))
     lods = Glb(os.path.join(src, f"{key}_lods.glb"))
     info = json.load(open(os.path.join(src, f"{key}.json")))
+    set_level(info)
     out = os.path.join(out_root, slug)
     os.makedirs(out, exist_ok=True)
     pieces = set(info["pieces"]) | {"body"}
@@ -258,6 +414,8 @@ def convert(src, key, slug, out_root, spec):
         for name, prims in pieces_of(g, strip):
             if name not in pieces:
                 continue
+            if lod == 0 and name == "body":
+                prims = edit_body(g, prims, spec, True)
             m = meshes.setdefault(name, Mesh())
             for P, N, U, T, mi in prims:
                 mat, col, u = lit(mi)
@@ -288,7 +446,7 @@ def convert(src, key, slug, out_root, spec):
     box = cabin_box(spec)
     stats = {"near": sum(len(a[5]) for _, a in near)}
     if box:
-        body = [p for n, p in pieces_of(full) if n == "body"][0]
+        body = edit_body(full, [p for n, p in pieces_of(full) if n == "body"][0], spec, False)
         col = collision(body, box, spec.get("passages", ()))
         near.append(("collide@0", col))
         stats["collide"] = len(col[5])
@@ -315,7 +473,7 @@ def convert(src, key, slug, out_root, spec):
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
         axis = p.get("axis", [0, 0, 1])
-        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1])  # ("slide": no axis)
+        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1], True)  # ("slide": no axis)
         lim = p.get("limits")
         parent = p.get("parent", "body")
         if lim == "spin":
@@ -323,10 +481,10 @@ def convert(src, key, slug, out_root, spec):
         elif isinstance(lim, list):
             kind = "turn %g %g" % (lim[0], lim[1])
         elif isinstance(lim, dict) and "vector" in lim:
-            v = blender_to_game(lim["vector"])
+            v = blender_to_game(lim["vector"], True)
             kind = "slide %g %g %g" % tuple(v)
         elif isinstance(lim, dict) and "path" in lim:
-            pts = [blender_to_game(q) for q in lim["path"]]
+            pts = [blender_to_game(q, True) for q in lim["path"]]  # (offsets of the piece)
             kind = "path " + " ".join("%g %g %g" % tuple(q) for q in pts)
         else:
             kind = "fixed 0 0"
@@ -372,6 +530,59 @@ SPECS = {
     "carpenter_bee": {"name": "Orlo Rotorcraft Carpenter Bee"},
     "titan_beetle": {"name": "Orlo Rotorcraft Titan Beetle"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
+    # Planes-01 (12-26): seats only. The eleven the files call "Vvslov Aircraft" are KESTREN, re-exported from the
+    # handoff's scripts with Kestren badges and lettering (Redline-Vehicles originals/planes-01-kestren-rework).
+    "wheatear": {"name": "Kestren Aerospace Wheatear"},
+    "whimbrel": {"name": "Kestren Aerospace Whimbrel"},
+    "stonechat": {"name": "Kestren Aerospace Stonechat"},
+    "turnstone": {"name": "Kestren Aerospace Turnstone"},
+    "redstart": {"name": "Kestren Aerospace Redstart"},
+    "sanderling": {"name": "Kestren Aerospace Sanderling"},
+    "godwit": {"name": "Kestren Aerospace Godwit"},
+    "dabchick": {"name": "Kestren Aerospace Dabchick"},
+    "treecreeper": {"name": "Kestren Aerospace Treecreeper"},
+    "hoopoe": {"name": "Kestren Aerospace Hoopoe"},
+    "whitethroat": {"name": "Kestren Aerospace Whitethroat"},
+    "marrable": {"name": "Marrable Brothers No. 1"},
+    "graupel": {"name": "Kestren Aerospace Graupel"},
+    "foehn": {"name": "Kestren Aerospace Foehn"},
+    "hoarfrost": {"name": "Kestren Aerospace Hoarfrost"},
+    "afterglow": {"name": "Kestren Aerospace Afterglow"},
+    # The heavy freighter: seats only for now. Its model has the cargo deck and the upper deck but no ladder or stair
+    # between them, so the flight deck can't be walked to (a walk-in hold waits for one).
+    # The heavy freighter: walked from the crew door in the hold up to the flight deck. Its model has the upper
+    # deck's hatch but no way up to it a person can walk, so a steel stair is added up the hold's centre line,
+    # rising aft through a stairwell cut in the deck beside the flight deck's doorway (a second doorway cut in
+    # the bulkhead over it), with a guard rail round the well; the hold's cargo stays where it's lashed.
+    "overcast": {"name": "Kestren Aerospace Overcast", "cabin": [3.35, -2.95, 3.7, -8.5, 29.5],
+                 "cut": [(0.45, 1.25, 1.2, 1.9, 21.0, 23.5), (0.45, 1.25, 1.75, 3.7, 21.5, 21.7)],
+                 "add": [("stair", 0.5, 1.2, -2.89, 1.70, 25.2, 21.0, 15),
+                         ("box", 0.40, 0.44, 2.66, 2.70, 21.7, 23.52), ("box", 0.40, 0.44, 2.18, 2.21, 21.7, 23.52),
+                         ("box", 1.26, 1.30, 2.66, 2.70, 21.7, 23.52), ("box", 1.26, 1.30, 2.18, 2.21, 21.7, 23.52),
+                         ("box", 0.40, 1.30, 2.66, 2.70, 23.48, 23.52), ("box", 0.40, 1.30, 2.18, 2.21, 23.48, 23.52),
+                         ("box", 0.405, 0.435, 1.70, 2.66, 22.58, 22.62), ("box", 0.405, 0.435, 1.70, 2.66, 23.47, 23.51),
+                         ("box", 1.265, 1.295, 1.70, 2.66, 22.58, 22.62), ("box", 1.265, 1.295, 1.70, 2.66, 23.47, 23.51),
+                         ("box", 1.25, 1.31, 1.70, 3.7, 21.55, 21.72, "panel_grey"),
+                         ("box", 0.44, 1.31, 3.64, 3.7, 21.55, 21.72, "panel_grey")]},
+    # The four-propeller arctic freighter: seats only for now, as the Overcast.
+    # The four-propeller freighter: walked from the crew door up to the flight deck and back through the
+    # bulkhead's doorway into the hold. The model's way up is a row of rungs on the deck's face; steel steps
+    # are added in front of them, climbing across the entry from the door. (A rail stands where the loading ramp
+    # starts, as a person goes no further aft on foot.)
+    "permafrost": {"name": "Kestren Aerospace Permafrost", "cabin": [1.6, -2.1, 1.95, -2.9, 14.4],
+                   # (The rungs' grab hoop over the deck's edge goes: the steps' top lands there.)
+                   "cut": [(-0.26, 0.26, -0.36, 0.5, 10.1, 10.42)],
+                   "add": [("stairx", 9.2, 10.0, -1.95, -0.38, 1.15, -0.29, 6, (True, False)),
+                           ("hidden", -1.6, 1.6, -1.95, 1.0, -2.85, -2.75),
+                           ("box", -1.5, 1.5, -0.98, -0.94, -2.82, -2.78), ("box", -1.5, 1.5, -1.45, -1.42, -2.82, -2.78),
+                           ("box", -1.52, -1.48, -1.95, -0.94, -2.82, -2.78), ("box", 1.48, 1.52, -1.95, -0.94, -2.82, -2.78),
+                           ("box", -0.02, 0.02, -1.95, -0.94, -2.82, -2.78)]},
+    # The swing-wing bomber: crew of four up the belly ladder; seats only for now.
+    # The swing-wing bomber: up the ladder through the belly hatch into the crew pod's hatch well, and up out
+    # of the well on steps added in it (the well is 1.07 m deep, more than a person steps).
+    "downburst": {"name": "Kestren Aerospace Downburst", "cabin": [1.45, -1.7, 1.6, 13.85, 20.8],
+                  "add": [("stair", -0.37, 0.37, -1.55, -0.48, 14.35, 15.70, 4),
+                          ("hidden", -0.43, 0.43, -1.62, -1.55, 14.28, 15.70)]},
     # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
     "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
                 # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the
