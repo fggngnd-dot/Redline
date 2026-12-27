@@ -731,6 +731,30 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
     m_motionFrame = m_owner.frameNumber();
 }
 
+void D3D12Mesh::updatePacked(const GpuVertex* vertices, size_t count)
+{
+    if (!dynamicMapped)
+        return;
+    const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
+    const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
+    std::memcpy(dynamicMapped + offset, vertices, fit * sizeof(GpuVertex));
+    dirtySlot = m_owner.frameSlot();
+    m_owner.markDirty(this);
+    if (!m_motionMapped)
+        return;
+    const bool known = m_motionFrame + 1 == m_owner.frameNumber();
+    const size_t all = m_was.size();
+    glm::vec3* step = m_motionMapped + size_t(m_owner.frameSlot()) * all;
+    parallelRanges(std::min(all, count), 8192, [&](size_t begin, size_t end) {
+        for (size_t v = begin; v < end; ++v) {
+            const glm::vec3 d = vertices[v].position - m_was[v];
+            step[v] = known && glm::dot(d, d) < 0.25f ? d : glm::vec3(0.0f);
+            m_was[v] = vertices[v].position;
+        }
+    });
+    m_motionFrame = m_owner.frameNumber();
+}
+
 void D3D12Mesh::trackMotion()
 {
     if (m_motionMapped || !dynamicMapped)
@@ -2580,6 +2604,13 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     m_device->CreateDepthStencilView(m_depth.resource.Get(), &dv, m_depth.rtv);
+    // A copy of the depth for the see-through pass (fire from baked flipbooks
+    // fades where it meets the car or the road): lit table slot 7.
+    createTexture(m_depthCopy, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
+    writeSrv(T_LIT, 7, m_depthCopy.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    // ...and of the colour, which the heat shimmer over a fire bends (slot 8).
+    createTexture(m_sceneColorCopy, kHdrFormat, m_width, m_height, 1, false, zero);
+    writeSrv(T_LIT, 8, m_sceneColorCopy.resource.Get(), kHdrFormat);
 
     m_bloomCount = 0;
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
@@ -2677,6 +2708,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_hudless = {};
     m_uiAlpha = {};
     m_depth = {};
+    m_depthCopy = {};
+    m_sceneColorCopy = {};
     for (Texture& b : m_bloom)
         b = {};
     m_bloomCount = 0;
@@ -3511,7 +3544,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {
                 const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), i});
+                glass.push_back({isShimmerDraw(d.params) ? 3.0e38f : glm::dot(c, c), i}); // (shimmer first: isShimmerDraw)
                 continue;
             }
             m_picked.push_back(i);
@@ -4048,6 +4081,23 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_hizValid = true;
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
+        // (the soft depth and scene copies serve the glass and the flames in the particle layer alike)
+        if (glassBegin < probeBegin && m_glassPso && !wireframe) {
+            if (m_depthCopy.resource) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_depthCopy.resource.Get(), m_depth.resource.Get());
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+            if (m_sceneColorCopy.resource) {
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_sceneColorCopy.resource.Get(), m_sceneColor.resource.Get());
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+        }
         if (glassBegin < particleBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
             drawBatches(cl, glassBegin, particleBegin, nullptr);
@@ -4382,7 +4432,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const uint64_t copied = copyCompleted();
         uint64_t need = 0;
         auto note = [&](const Mesh* mesh) {
-            if (mesh && mesh->gpu()) {
+            // (A freed one is dropped from the draws in gatherDraws: never read it here either.)
+            if (mesh && meshAlive(mesh) && mesh->gpu()) {
                 const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
                 if (v > copied)
                     need = std::max(need, v);

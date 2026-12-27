@@ -1,0 +1,10 @@
+{
+ "name": "wisps",
+ "frames": 32,
+ "cols": 8,
+ "rows": 4,
+ "motion_range": 0.08,
+ "peak": 2.3456757068634033,
+ "loop_start": 57,
+ "crop": 0.8
+}

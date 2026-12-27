@@ -193,6 +193,9 @@ struct MeshInstance {
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
     // 512 with 32: fire, glowing and see-through, licking upward: x = opacity,
     // y = heat (1 white-yellow .. 0 dull red), z = brightness.
+    // 32768 with 32 + 512: fire from a baked flipbook (texture layer and uv 0..1 of a frame
+    // in the vertices): y = its clock in frames, soft against the scene behind it;
+    // y < 0: heat shimmer instead, -y = strength (the scene behind it wobbles).
     // 512 without 32, on water: the moving wave patch round the camera.
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
@@ -271,6 +274,9 @@ struct LocalLight {
     // (highlights from the point nearest the reflection: streaks on wet
     // ground). No cone. radius counts from the line.
     glm::vec3 lineHalf{0.0f};
+    // Point lights (no cone, not a line): how much it glows in the haze (the volumetric
+    // halo), 0..1. A fire's light is under its own smoke: a full halo painted over it.
+    float halo = 1.0f;
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how
@@ -826,6 +832,14 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // The heat shimmer over a fire (flags 32 + 512 + 32768 with params.y < 0): it shows a copy of
+    // the scene taken before the see-through pass, bent. Drawn first of the see-through things,
+    // or it would show the scene without the smoke and flames behind it, wiping them out.
+    static bool isShimmerDraw(const glm::vec4& params)
+    {
+        const int f = int(params.w + 0.5f);
+        return (f & 32) != 0 && (f & 512) != 0 && (f & 32768) != 0 && params.y < 0.0f;
+    }
     // Smoke, steam, flames, rain and snow (see-through, plus flag 256 haze or 512 fire).
     static bool isParticleDraw(const glm::vec4& params)
     {

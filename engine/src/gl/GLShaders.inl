@@ -170,6 +170,8 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     if (C.w > -1.5) {
         vec4 D = gridRow(li * 3 + 2);
         k *= smoothstep(C.w, D.w, dot(-Lv * inversesqrt(max(d2, 1e-6)), D.xyz));
+    } else if (C.w > -2.5) {
+        k *= gridRow(li * 3 + 2).x; // a point light's own halo strength (LocalLight::halo)
     }
     return C.rgb * k;
 }
@@ -925,6 +927,20 @@ void skinVertex(inout vec3 p, inout vec3 n)
     vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
     n = length(m) > 1e-6 ? normalize(m) : n;
 }
+// Where the bind-pose point p was last frame, by last frame's bones (instance extra.z = 1 + where they start in
+// the palette, as in the Direct3D 12 shader): swinging hair gets its own motion, or temporal anti-aliasing
+// blends each strand with where other strands were and a running head of hair turns to frizz.
+vec3 skinBefore(vec3 p)
+{
+    int base = int(aInstExtra.z - 0.5);
+    vec4 q = vec4(p, 1.0);
+    vec3 before = vec3(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        before += vec3(dot(texelFetch(uBones, at), q), dot(texelFetch(uBones, at + 1), q), dot(texelFetch(uBones, at + 2), q)) * aWeights[k];
+    }
+    return before;
+}
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
@@ -972,8 +988,13 @@ void main()
     vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal.xyz;
     vec2 uvOut = aUV;
-    if (uSkinned != 0)
+    vec3 skinMoved = vec3(0.0); // how far skinning moved this point since last frame, in the mesh's frame
+    if (uSkinned != 0) {
+        vec3 bind = position;
         skinVertex(position, modelNormal);
+        if (aInstExtra.z > 0.5)
+            skinMoved = position - skinBefore(bind);
+    }
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
@@ -1108,7 +1129,7 @@ void main()
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
-    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz, 1.0);
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz - rotation * skinMoved, 1.0);
 }
 )GLSL";
 
@@ -1140,6 +1161,8 @@ uniform float uShadowTexel;
 uniform sampler2DArray uAlbedoMaps;
 uniform sampler2DArray uNormalMaps;
 uniform sampler2DArray uArmMaps;
+uniform sampler2D uSoftDepth; // the solid scene's surface (w = distance), copied for the see-through pass
+uniform sampler2D uSoftColor; // ...and its colour (the heat shimmer over a fire bends it)
 uniform int uTexturesLoaded;
 uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
@@ -1896,7 +1919,7 @@ void main()
         float own = mix(lockOwn, strandOwn, 0.35);
         // Hair shades itself: most strands lie under others and see little of the sun or the sky, so a head of
         // dark hair is dark strands with lit ones on top, not one even sheet (that read as a grey felt cap).
-        strandShade = own * (0.72 + 0.28 * sin(vUV.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
+        strandShade = own * (0.84 + 0.16 * sin(vUV.y * 3.0 + strandOwn * 31.0)); // (varies slowly along each strand, and from strand to strand inside a lock: a faster swing lit each short hair at the crown as its own dash) // 0 deep in, 1 on top (made a shade below)
         // Only a little, and slowly along it: neighbours tilting their own ways, waved every few mm, broke the glint into
         // single bright pixels (a white sparkle over the crown that DLSS shimmers); now it runs along the locks.
         strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(vUV.y * 5.0 + own * 40.0)));
@@ -3569,7 +3592,7 @@ void main()
         }
         if (strandRibbon) {
             vec3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * strandShade
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * vStrand * strandShade * 0.75 // (once, not squared: squared, only the top strands glinted, each a lone bright dash across the crown)
                 * (1.4 - 0.85 * smoothstep(0.55, 1.0, vUV.y)); // (the ends, thinning and turned every way, glint less) // a thin glint on the strands on top
             diffuse = scatter * strandShade;
         }
@@ -3701,7 +3724,146 @@ void main()
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
-    if (pane && flame) {
+    bool flipbook = (int(max(vDrawParams.w, 0.0) + 0.5) & 32768) != 0;
+    if (pane && flame && flipbook && vDrawParams.y < 0.0) {
+        // Heat shimmer over a fire (flags 32 + 512 + 32768, params.y < 0): the scene
+        // behind seen through rising, wobbling hot air. -y = strength. A card like the
+        // flames' (uv 0..1, v down): strongest low in the middle, fading out at its edges.
+        float here = length(uCameraPos - P);
+        vec2 q = vec2(vUV.x * 5.0, vUV.y * 3.0 + uTime * 2.3);
+        vec2 wob = vec2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + vec2(4.1, uTime * 1.1)) - 0.5)
+                 + 0.5 * vec2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * clamp(vUV.x, 0.0, 1.0)) * smoothstep(0.0, 0.35, vUV.y) * smoothstep(1.0, 0.55, vUV.y);
+        vec2 ssz = vec2(textureSize(uSoftColor, 0));
+        vec2 suv = gl_FragCoord.xy / ssz + wob * (-vDrawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w;
+        mask *= behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0; // not over what stands in front of it
+        color = texture(uSoftColor, suv).rgb;
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(mask * 1.5, 0.0, 1.0);
+    } else if (pane && (flame || haze) && flipbook) {
+        // (or, flags 32 + 256 + 32768, the smoke column baked the same way: see below)
+        // Fire from a baked simulation (flags 32 + 512 + 32768; tools/fire: Blender
+        // Mantaflow, rendered from the side): a looping flipbook of 32 frames, 8 x 4
+        // in one texture layer. Colour = the flame's own light; ARM = r how much it
+        // covers, g how much of that is flame, b soot; normal map xy = where each pixel
+        // has moved by the next frame. params.y = the clock in frames: two frames are
+        // blended along that motion, so the fire flows instead of stepping.
+        // x = opacity, z = brightness. Soft where it meets the car or the road.
+        float opacity = clamp(vDrawParams.x, 0.0, 1.0);
+        float clock = max(vDrawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        int i0 = int(mod(f0, 32.0)), i1 = int(mod(f0 + 1.0, 32.0));
+        const vec2 cell = vec2(0.125, 0.25);
+        float L = float(max(vLayer, 0));
+        vec2 fuv = clamp(vUV, vec2(0.0), vec2(1.0));
+        vec2 c0 = vec2(float(i0 % 8), float(i0 / 8)) * cell, c1 = vec2(float(i1 % 8), float(i1 / 8)) * cell;
+        // A mip no coarser than 1/8 of a frame, or the frames bleed into each other.
+        vec2 tsz = vec2(textureSize(uAlbedoMaps, 0).xy) * cell;
+        vec2 dx = dFdx(fuv) * tsz, dy = dFdy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0, 3.0);
+        vec2 mv = (textureLod(uNormalMaps, vec3(c0 + fuv * cell, L), lod).xy * 2.0 - 1.0) * 0.08;
+        vec2 ua = clamp(fuv - mv * fa, vec2(0.0), vec2(1.0)), ub = clamp(fuv + mv * (1.0 - fa), vec2(0.0), vec2(1.0));
+        vec3 glow = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        vec3 fm = mix(textureLod(uArmMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uArmMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        float here = length(uCameraPos - P);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w; // 0 = sky
+        float soft = (behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+        // The frame's own edges (the smoke runs off its top): faded, not cut off in a line.
+        soft *= smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x);
+        float cover = clamp(fm.r * opacity * soft, 0.0, 1.0);
+        // Soot: lit like the smoke column (no sheen), black where thick.
+        vec3 sootLit = indoors ? roomLight * 1.4
+                               : uSunColor * uSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(normalize(uSunDir).y, 0.0)) + uSkyZenith * uAmbientIntensity * 0.6;
+        // Deeper towards orange the cooler it is: green and blue fall away faster, so only
+        // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
+        glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
+        if (haze && vDrawParams.y < 0.0) {
+            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
+            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
+            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float turn = -vDrawParams.y - 1.0;
+            vec2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
+            vec2 q = vec2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
+            float so = turn * 3.7;
+            float rr = length(cq);
+            vec2 rim = q / max(length(q), 1e-3);
+            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
+            float edge = 0.5 + 0.46 * bump;
+            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
+            vec2 lq = q * 2.6 + so;
+            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
+            float lump = valueNoise(lq) * 0.6 + mix(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
+            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
+            vec3 Vh = vec3(uCameraPos.x - P.x, 0.0, uCameraPos.z - P.z);
+            Vh = length(Vh) > 1e-4 ? normalize(Vh) : vec3(0.0, 0.0, 1.0);
+            vec3 Rh = vec3(Vh.z, 0.0, -Vh.x);
+            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
+            vec3 Nw = normalize(Rh * nx + vec3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            vec3 Ls = normalize(uSunDir);
+            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
+            vec3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
+            vec3 skyPart = indoors ? roomLight * 0.08 : uSkyZenith * uAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float flameGlow = 0.35 * max(vDrawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = vAlbedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + vec3(1.0, 0.36, 0.08) * flameGlow;
+        } else if (haze) {
+            // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
+            // and the fire below (b) reaches the smoke seen there, worked out through the
+            // simulation's own soot (black where it is thick and in its own shadow, lit at its
+            // rim and on top, orange low down over the flames). The vertex colour is the soot's
+            // (near black from a fire, grey from a smoulder); z = how strongly the fire lights it.
+            // Faded at its top and foot as well: the column is a stack of these.
+            // The card's own fades go on after the soot has been made opaque (applied before, the
+            // clamp below cut them to a hard edge: steps where one card met the next at noon).
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float fadeY = smoothstep(1.0, 0.88, fuv.y) * smoothstep(0.0, 0.3, fuv.y), fade = smoothstep(0.0, 0.12, fuv.x) * smoothstep(1.0, 0.88, fuv.x);
+            // The column's outline: narrow at its foot, spreading as it climbs (the simulation's soot
+            // fills its frame from side to side), its edges torn by rising turbulence.
+            // Billows: the width swells and pinches up the column, on world height so the cards
+            // stacked up it agree (on the card's own coordinates each card had its own: bands).
+            float billow = valueNoise(vec2(P.y * 0.23 - clock * 0.012, P.x * 0.04 + P.z * 0.04)) * 0.65
+                         + valueNoise(vec2(P.y * 0.61 + 3.3 - clock * 0.02, P.z * 0.07)) * 0.35;
+            float halfW = mix(0.5, 0.36, fuv.y) * (0.72 + 0.5 * billow);
+            vec2 tq = vec2(fuv.x * 4.0, P.y * 0.42 + clock * 0.045);
+            tq = vec2(tq.x * 0.866 + tq.y * 0.5, tq.y * 0.866 - tq.x * 0.5);
+            float tornAA = clamp(1.6 - fwidth(tq.x) * 5.1 * 2.0, 0.0, 1.0);
+            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + mix(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
+            soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
+            cover = clamp(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y), 0.0, 1.0) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
+            vec3 shares = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+            vec3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(normalize(uSunDir).y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
+            vec3 skyPart = indoors ? roomLight * 0.5 * shares.g : uSkyZenith * uAmbientIntensity * 0.6 * shares.g;
+            // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
+            // light and its underside goes darker (the reference car fires: black smoke reads as
+            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
+            vec2 bq = vec2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
+            bq = vec2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
+            // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
+            // a blocky camouflage pattern.)
+            float aa1 = clamp(1.6 - fwidth(bq.x) * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fwidth(bq.x) * 8.6, 0.0, 1.0);
+            float lump = valueNoise(bq) * 0.55 + mix(0.5, valueNoise(bq * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bq * 4.3 - 1.9), aa2) * 0.15;
+            vec2 bu = bq - vec2(-0.125, 0.217); // (a quarter of a cell down the column, in the turned coordinates)
+            float lumpUp = valueNoise(bu) * 0.55 + mix(0.5, valueNoise(bu * 2.1 + 3.7), aa1) * 0.3 + mix(0.5, valueNoise(bu * 4.3 - 1.9), aa2) * 0.15;
+            float topLit = clamp(0.5 + (lump - lumpUp) * 5.0, 0.0, 1.0); // brighter where the lump rises toward its top
+            cover *= smoothstep(0.0, 0.3, lump + cover * 0.5);
+            vec3 soot = vAlbedo;
+            float flameGlow = shares.b * max(vDrawParams.z, 0.0) * 0.3 * smoothstep(0.6, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            color = soot * (sunPart * (0.08 + 1.6 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + vec3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
+        } else {
+            vec3 light = glow * max(vDrawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
+            color = vec3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        }
+        ambientPart = vec3(0.0);
+        paneAlpha = cover;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3710,13 +3872,17 @@ void main()
         // the camera moves), rising faster than it spreads, in three octaves so a
         // tongue breaks into curling fingers and torn-off wisps at its edges.
         vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames say in their vertex colour how far up each point is (blue 1
+        // marks them, green = 0 foot .. 1 tip): bright at the foot, cooling to deep orange
+        // and dull red up the tongue, dimmer and torn to rags at the tip.
+        float tipH = vAlbedo.b > 0.5 ? vAlbedo.g : 0.3;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -3746,9 +3912,11 @@ void main()
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.
-            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + vec2(uTime * 0.7, -uTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
+            // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
+            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));

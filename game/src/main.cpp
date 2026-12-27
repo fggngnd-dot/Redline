@@ -118,13 +118,16 @@
 #include "fuel/FuelView.h"
 #include "schools/SchoolsView.h"
 #include "fx/EffectBudget.h"
+#include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
+#include "fx/SmokeColumn.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
 #include "destruction/HeroView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "BodyLod.h"
+#include "CpuBody.h"
 #include "Props.h"
 #include "Simulation.h"
 #include "life/Life.h"
@@ -451,6 +454,7 @@ bool writeRadioDemo(const std::string& path)
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
+//   --shadows N                the Shadows setting for this run only (0 off .. 4), not saved
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
@@ -606,6 +610,9 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
+//   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
+//   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -725,6 +732,12 @@ struct Options {
     int walkStop = -1;
     long ragdollAt = -1;
     long blastAt = -1;
+    // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +6 frames (hand over / take back), out of the seat
+    // at +12 and Y again at +18 (close together: the CI's software renderer takes 20-50 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    long takeoverAt = -1;
+    bool takeoverPilot = false;
+    std::string takeoverModel = "kestren-solstice";
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
@@ -917,6 +930,7 @@ struct Options {
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
     float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
     int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
+    int shadows = -1;              // --shadows 0-4: the Shadows setting for this run only (-1: the setting's own)
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1039,6 +1053,9 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
+    float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
+    bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1212,6 +1229,11 @@ Options parseOptions(int argc, char** argv)
             o.walkStop = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--takeover-at") && i + 2 < argc) {
+            o.takeoverAt = std::strtol(argv[++i], nullptr, 10);
+            o.takeoverPilot = !std::strcmp(argv[++i], "pilot");
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
@@ -1430,6 +1452,8 @@ Options parseOptions(int argc, char** argv)
             o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
+            o.shadows = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 4);
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
             o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--vehicle-showroom")) {
@@ -1972,6 +1996,12 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
+            o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
+        } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
+            o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--car-fire-out")) {
+            o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -2524,6 +2554,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::fx::registerFireFlipbooks(textureLibrary); // car fires: baked Mantaflow flames (tools/fire)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
@@ -2534,6 +2565,7 @@ int run(int argc, char** argv, bool timeTravel)
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
     };
+    sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -3123,7 +3155,14 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::warn("Realistic body not loaded, using simple shapes: " + error);
         }
     }
-    std::vector<redline::Vertex> skinnedVertices;
+    sandbox::CpuBody teoBody; // his body's frame, posed on a task thread
+    struct TeoDraw {
+        redline::Mesh* mesh = nullptr; // the body drawn (full or light)
+        redline::Mesh* ink = nullptr;  // his tattoos on it
+        glm::vec3 anchor{0.0f};
+        bool pending = false;          // started this frame, not handed over yet
+    } teoDraw;
+    glm::vec3 teoAnchorBefore{0.0f}; // last frame's anchor (teoBody.skinned is relative to it)
     std::vector<glm::mat4> playerBonesBefore; // last frame's, for his hair's motion
     std::vector<glm::mat4> boneMatrices(redline::physics::BoneCount);
     std::vector<std::unique_ptr<redline::Mesh>> bodyMeshes;
@@ -3974,9 +4013,10 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
-        renderer.shadowsEnabled = settings.shadows > 0;
-        renderer.shadowDistance = shadowDistanceFor(settings.shadows);
-        renderer.shadowRadius = shadowRadiusFor(settings.shadows);
+        const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
+        renderer.shadowsEnabled = shadowSetting > 0;
+        renderer.shadowDistance = shadowDistanceFor(shadowSetting);
+        renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
@@ -4694,7 +4734,8 @@ int run(int argc, char** argv, bool timeTravel)
                         const int model = models[size_t(devAircraftPick) % models.size()];
                         const glm::vec3 me = sim.player().feet();
                         sandbox::aircraft::Aircraft* a =
-                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(),
+                                                         std::min(130.0f, sandbox::aircraft::aircraftCatalogue()[size_t(model)].flight->cruiseSpeed));
                         if (a) {
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
@@ -4710,25 +4751,27 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
                                       }
                                   });
-                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge; a small one: sat in it). F takes a seat.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
                                           const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
                                           const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
-                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          if (sim.aircraft().walkable(*a))
+                                              sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          else // (too low to stand in: sat in the cabin)
+                                              sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, sat in the cabin while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -6043,7 +6086,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -7791,7 +7834,10 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
-                redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+                for (int k = 0; k < (frame == opt.carFireAt ? opt.carFires : 1); ++k)
+                    redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
+                sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
@@ -8254,6 +8300,37 @@ int run(int argc, char** argv, bool timeTravel)
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
                       window.wasKeyPressed(redline::Key::Y);
+        if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
+            const long t = frame - opt.takeoverAt;
+            if (t == 0) {
+                const auto& cat = sandbox::aircraft::aircraftCatalogue();
+                for (size_t i = 0; i < cat.size(); ++i)
+                    if (cat[i].slug == opt.takeoverModel && sandbox::aircraft::aircraftAvailable(int(i))) {
+                        sandbox::aircraft::Aircraft* a = sim.aircraft().spawnFlying(
+                            int(i), sim.player().feet() + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                        if (!a)
+                            break;
+                        a->state.throttleLever = 0.6f;
+                        a->state.n1.fill(0.6f);
+                        streamer.preload(a->position, 600.0f);
+                        if (opt.takeoverPilot) {
+                            sim.askPilot(*a);
+                            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                        } else {
+                            sim.putPlayerInCockpit(*a);
+                        }
+                        flying = false;
+                        redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
+                        break;
+                    }
+            } else if (t == 6 || t == 18) {
+                in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
+            } else if (t == 12 && sim.seatAircraft()) {
+                in.enterExit = true; // F: up out of the seat
+                redline::log::info("Take-over: out of the seat");
+            }
+        }
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())
@@ -9305,7 +9382,7 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                    ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
+                    ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
@@ -9827,6 +9904,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (sim.playerDucking() || sim.player().state() == sandbox::Player::State::Hidden) {
             // Nothing to draw (he dries off and cools down).
             if (humanMesh) {
+                teoBody.wait(); // (a job left from a skipped frame)
                 const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
                 playerGrime.step(grimeInputs(dt, at, at), {}, at);
                 sim.player().hitMarks.clear();
@@ -9931,16 +10009,8 @@ int run(int argc, char** argv, bool timeTravel)
             }
             const redline::SkinnedMeshData& drawnSkin = playerLight ? playerLod.skin : humanSkin;
             redline::Mesh* const drawnMesh = playerLight ? humanLodMesh.get() : humanMesh.get();
-            redline::Bounds bounds;
-            redline::skinVertices(drawnSkin, boneMatrices, skinnedVertices, bounds);
-            drawLap("dl: Teo: skinning");
-            // His clothes swing, settle and blow about (jacket fronts, hems).
-            sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
-                                 {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
-                                 skinnedVertices);
-            sandbox::updateFolds(playerClothRig, skinnedVertices);
-            drawLap("dl: Teo: cloth");
-            // His face: blinks, breath, effort, pain, anger, fear.
+            // His face: blinks, breath, effort, pain, anger, fear (worked out here: it reads the game and his voice).
+            bool faceOn = false, gazeStill = false;
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
                 sandbox::FaceInputs face;
@@ -9975,11 +10045,12 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
-                sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
-                sandbox::applyGaze(playerGaze, playerFace, humanSkin, boneMatrices, face.out || (face.noBlink && face.talk <= 0.0f && !face.line), dt, skinnedVertices);
+                faceOn = true; // moved on the body's job, with the eyes
+                gazeStill = face.out || (face.noBlink && face.talk <= 0.0f && !face.line);
             }
             drawLap("dl: Teo: face");
-            // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
+            // Rain, sweat, dirt and blood on him (C6). Hits land on last frame's body (the job below has this
+            // frame's): a frame late at most.
             {
                 sandbox::Player& pl = sim.player();
                 for (const sandbox::Player::HitMark& h : pl.hitMarks) {
@@ -9989,12 +10060,10 @@ int run(int argc, char** argv, bool timeTravel)
                         const int next = b == redline::physics::Head ? b : std::min(b + 1, int(redline::physics::BoneCount) - 1);
                         at = glm::mix(bones[size_t(b)].at(blend).position, bones[size_t(next)].at(blend).position, 0.4f);
                     }
-                    playerGrime.hit(at, h.severity, h.bullet, skinnedVertices, anchor);
+                    playerGrime.hit(at, h.severity, h.bullet, teoBody.skinned, teoAnchorBefore);
                 }
                 pl.hitMarks.clear();
-                playerGrime.step(grimeInputs(dt, headAt, anchor), skinnedVertices, anchor);
-                drawLap("dl: Teo: grime step");
-                if (!grimeForced && !opt.grimeLook.empty()) {
+                if (!grimeForced && !opt.grimeLook.empty() && !teoBody.skinned.empty()) {
                     // --grime: show the looks at once (screenshots, checks).
                     grimeForced = true;
                     const std::string& g = opt.grimeLook;
@@ -10010,14 +10079,14 @@ int run(int argc, char** argv, bool timeTravel)
                     if (g == "blood" || g == "beaten" || all) {
                         const glm::vec3 chestAt = bones[redline::physics::Chest].at(blend).position;
                         const glm::quat rot = bones[redline::physics::Chest].at(blend).rotation;
-                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, skinnedVertices, anchor);
+                        playerGrime.hit(chestAt + rot * glm::vec3(0.08f, 0.12f, 0.2f), 0.8f, true, teoBody.skinned, teoAnchorBefore);
                         playerGrime.hit(bones[redline::physics::UpperArmL].at(blend).position + glm::vec3(0.0f, -0.12f, 0.0f), 0.6f,
-                                        true, skinnedVertices, anchor);
+                                        true, teoBody.skinned, teoAnchorBefore);
                     }
                     if (g == "beaten" || all) {
                         const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
                         const glm::quat hr = bones[redline::physics::Head].at(blend).rotation;
-                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, skinnedVertices, anchor);
+                        playerGrime.hit(head + hr * glm::vec3(0.045f, 0.1f, 0.09f), 0.9f, false, teoBody.skinned, teoAnchorBefore);
                     }
                     // Let the blood run and the bruises come up (all of him each step).
                     const int slicesBefore = playerGrime.slices();
@@ -10025,43 +10094,11 @@ int run(int argc, char** argv, bool timeTravel)
                     for (int k = 0; k < 600; ++k)
                         playerGrime.step(sandbox::GrimeInputs{0.25f, 0.0f, glm::vec3(0.0f), 18.0f, 0.0f, -1e9f,
                                                               g == "sweat" || all ? 1.0f : 0.0f},
-                                         skinnedVertices, anchor);
+                                         teoBody.skinned, teoAnchorBefore);
                     playerGrime.setSlices(slicesBefore);
                     if (g == "wet" || g == "rain" || all)
                         playerGrime.force(g == "rain" ? 0.55f : 1.0f, 0.0f, 0.0f);
                 }
-                playerGrime.paint(skinnedVertices);
-            }
-            drawLap("dl: Teo: grime paint");
-            // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
-            if (playerFaceRig.valid())
-                sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
-            drawLap("dl: Teo: skin detail");
-            if (!drawnMesh->tracksMotion())
-                drawnMesh->trackMotion(); // his skin and clothes stay sharp as they move
-            drawnMesh->updateVertices(skinnedVertices, bounds);
-            instances.push_back({drawnMesh, glm::mat3(1.0f), anchor});
-            instances.back().params.w = 32768.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
-            drawLap("dl: Teo: pack + upload");
-            if (playerShadowMesh) {
-                sandbox::poseShadowStandIn(playerShadowStandIn, skinnedVertices, playerShadowVertices);
-                playerShadowMesh->updateVertices(playerShadowVertices, bounds);
-                instances.back().shadowMesh = playerShadowMesh.get();
-            }
-            drawLap("dl: Teo: shadow stand-in");
-            if (playerStrandMesh) {
-                // His strand hair: bent on the GPU by the same head and hair-guide bones.
-                redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
-                                                                                       : playerStrandMesh.get(),
-                                                  glm::mat3(1.0f), anchor};
-                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
-                if (playerBonesBefore.size() == boneMatrices.size())
-                    strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
-                playerBonesBefore = boneMatrices;
-                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
-                strandsInst.shadowMesh = playerStrandNoShadow.get();
-                strandsInst.shadowMeshEverywhere = true;
-                instances.push_back(strandsInst);
             }
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
@@ -10081,13 +10118,51 @@ int run(int argc, char** argv, bool timeTravel)
                                      ? nullptr
                                      : std::make_unique<redline::Mesh>(playerTattoos.mesh, redline::MeshUsage::Dynamic);
                 }
+            }
+            // The rest of him (skinning, clothes, face, eyes, grime, skin detail, packing) runs on a task thread
+            // while the main thread builds the rest of the frame (CpuBody.h); it's handed over further down.
+            {
                 sandbox::TattooMesh& ink = playerLight ? playerLodTattoos : playerTattoos;
                 redline::Mesh* inkMesh = playerLight ? lodTattooMesh.get() : tattooMesh.get();
-                if (inkMesh) {
-                    const redline::Bounds tb = sandbox::poseTattoos(ink, skinnedVertices);
-                    inkMesh->updateVertices(ink.mesh.vertices, tb);
-                    instances.push_back({inkMesh, glm::mat3(1.0f), anchor});
-                }
+                sandbox::CpuBodyParts parts;
+                parts.skin = &drawnSkin;
+                parts.rigSkin = &humanSkin;
+                parts.clothRig = &playerClothRig;
+                parts.cloth = &playerCloth;
+                parts.faceRig = &playerFaceRig;
+                parts.face = &playerFace;
+                parts.gaze = &playerGaze;
+                parts.grime = &playerGrime;
+                parts.standIn = playerShadowMesh ? &playerShadowStandIn : nullptr;
+                parts.tattoos = inkMesh ? &ink : nullptr;
+                sandbox::CpuBodyFrame job;
+                job.bones = boneMatrices;
+                job.anchor = anchor;
+                job.dt = dt;
+                job.weather = {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness};
+                job.face = faceOn;
+                job.gazeStill = gazeStill;
+                job.flush = playerFlush;
+                job.grime = true;
+                job.grimeIn = grimeInputs(dt, headAt, anchor);
+                teoBody.start(parts, std::move(job));
+                teoDraw = {drawnMesh, inkMesh, anchor, true};
+                teoAnchorBefore = anchor;
+            }
+            drawLap("dl: Teo: job started");
+            if (playerStrandMesh) {
+                // His strand hair: bent on the GPU by the same head and hair-guide bones.
+                redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
+                                                                                       : playerStrandMesh.get(),
+                                                  glm::mat3(1.0f), anchor};
+                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
+                if (playerBonesBefore.size() == boneMatrices.size())
+                    strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
+                playerBonesBefore = boneMatrices;
+                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
+                strandsInst.shadowMesh = playerStrandNoShadow.get();
+                strandsInst.shadowMeshEverywhere = true;
+                instances.push_back(strandsInst);
             }
         } else {
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -10682,7 +10757,7 @@ int run(int argc, char** argv, bool timeTravel)
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
             for (const sandbox::CarFire& f : sim.services().fires())
                 if (f.carId == c->id)
-                    burnt = std::max(burnt, std::clamp(f.burning / 50.0f, 0.0f, 1.0f));
+                    burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
@@ -11004,6 +11079,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope goreScope("draw list: gore");
             goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Smoke spreads out under a roof instead of rising through it (the dev showroom's hall).
+        {
+            std::vector<redline::Bounds> roofs;
+            if (vehicleShowroom.isOpen()) {
+                redline::Bounds hall;
+                hall.include(vehicleShowroom.origin());
+                hall.include(vehicleShowroom.origin() + vehicleShowroom.layout().size);
+                roofs.push_back(hall);
+            }
+            sandbox::fx::setSmokeCeilings(roofs);
         }
         // Breakable buildings: what stands, what's falling, the rubble and the dust.
         {
@@ -12464,6 +12550,42 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // Teo's body, posed on its task thread meanwhile (CpuBody.h), as late as
+            // possible so the rest of the draw list overlaps it: hand it to the graphics card.
+            if (teoDraw.pending) {
+                teoDraw.pending = false;
+                const auto waitFrom = redline::profile::Clock::now();
+                teoBody.wait();
+                const auto uploadFrom = redline::profile::Clock::now();
+                redline::profile::add("dl: Teo: waiting for his job", std::chrono::duration<double, std::milli>(uploadFrom - waitFrom).count());
+                redline::profile::add("dl: Teo: his job (on its own thread)", teoBody.ms);
+                if (!teoDraw.mesh->tracksMotion())
+                    teoDraw.mesh->trackMotion(); // his skin and clothes stay sharp as they move
+                teoDraw.mesh->updatePackedVertices(teoBody.packed, teoBody.bounds);
+                instances.push_back({teoDraw.mesh, glm::mat3(1.0f), teoDraw.anchor});
+                instances.back().params.w = 32768.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
+                if (playerShadowMesh && !teoBody.standInVertices.empty()) {
+                    playerShadowMesh->updateVertices(teoBody.standInVertices, teoBody.bounds);
+                    instances.back().shadowMesh = playerShadowMesh.get();
+                }
+                if (teoDraw.ink) {
+                    const sandbox::TattooMesh& ink = playerLight ? playerLodTattoos : playerTattoos;
+                    teoDraw.ink->updateVertices(ink.mesh.vertices, teoBody.tattooBounds);
+                    instances.push_back({teoDraw.ink, glm::mat3(1.0f), teoDraw.anchor});
+                }
+                redline::profile::add("dl: Teo: upload", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - uploadFrom).count());
+            }
+            // The vehicle showroom is a lit hall off the map with no windows: the clock outside must not
+            // reach it. It took the time of day's exposure target (0.45 at noon, 0.12 at night) and its
+            // fog (the evening sky's colour over the hall's 100+ m), so over a long session it went
+            // steadily darker and redder as night fell outside: vvslov's 12-26 playtest, 19:20-21:55,
+            // put down to the explosions going off at the time.
+            if (vehicleShowroom.contains(viewPos)) {
+                frameEnv.exposureKey = std::max(frameEnv.exposureKey, 0.42f);
+                frameEnv.exposure = std::min(frameEnv.exposure, 1.2f);
+                frameEnv.fogDensity = 0.0f;
+                frameEnv.fogEnd = 0.0f;
+            }
             // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
             // pressed against the lens hid everything): a see-through puff fades out as the camera comes
             // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.
@@ -12477,13 +12599,25 @@ int run(int argc, char** argv, bool timeTravel)
                 if (radius > 8.0f)
                     continue; // a whole smoke column or wall of fire: only its own puffs fade
                 const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
-                const float edge = glm::length(centre - viewPos) - radius;
+                float edge = glm::length(centre - viewPos) - radius;
+                if (flags & 32768) {
+                    // A baked flipbook card is flat: how far the camera is from the card itself, not from
+                    // the sphere round it (a tall smoke card's sphere reached the camera from metres away
+                    // and faded the whole column out).
+                    const glm::mat3 inv = glm::inverse(in.rotation);
+                    const glm::vec3 local = inv * (viewPos - in.position);
+                    const glm::vec3 nearest = in.position + in.rotation * glm::clamp(local, b.min, b.max);
+                    edge = glm::length(nearest - viewPos);
+                }
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+            if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
+                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
