@@ -66,6 +66,12 @@ struct Dent {
     float depth = 0.0f;
     float radius = 0.0f;
     float shatter = 0.0f; // glass and lights within this distance break, however shallow the dent (a bullet)
+    // Fire (a car burning, EmergencyServices::updateFires): within this distance the paint blisters and chars
+    // in patches (soot black, grey ash, rust brown where it burnt hottest), the glass crazes and the lamps go.
+    float scorch = 0.0f;
+    // A fire that has had the whole car (0..1, once it has burnt about a minute and a half): the
+    // shell everywhere goes to grey-white ash and rust with soot in the creases, the glass is gone.
+    float gutted = 0.0f;
 };
 
 // What one tyre is running on (winter S2, filled in by the simulation before
@@ -213,6 +219,12 @@ public:
     Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // Drops the kingpin out of the fifth wheel (the trailer stands on its landing gear).
     void uncouple(Car& car);
+    // Couples a tractor to a standing trailer where they are now: the kingpin locks into the fifth wheel at
+    // the tractor's plate and the landing gear winds up (false: either one is already in a rig).
+    bool couple(Car& tractor, Car& trailer);
+    // Backing a tractor under a standing trailer, once a step: lined up and close, the plate slides in under
+    // the trailer's nose (the two let each other pass) and the jaws lock on the kingpin when it's there.
+    void stepCoupling();
     // A heavy truck's or trailer's job pieces, once a step: landing legs down when it stands alone, the fifth
     // wheel rocking with the trailer, the rest easing to their targets.
     void stepWork(Car& car, float dt);
@@ -303,6 +315,9 @@ private:
     float m_daylight = 1.0f;
     bool m_heavyRain = false;
     uint64_t m_stepCount = 0;
+    // A tractor backing under a trailer: the pairs whose bodies let each other through for now (car ids).
+    std::vector<std::pair<uint32_t, uint32_t>> m_passing;
+    float m_highestPlate = 0.0f; // the highest fifth wheel of any tractor: standing trailers' kingpins wait just above it
 };
 
 // Applies dents to a copy of a car's mesh: pushes the panels in, breaks

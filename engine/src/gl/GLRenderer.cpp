@@ -35,6 +35,13 @@ std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* n
 // Every shader gets it, with the map on texture unit 15 (cloudShadow / cloudDensity in kCommon).
 glm::vec4 g_cloudShadowInfo{0.0f};
 constexpr int kCloudShadowUnit = 15;
+// The close shadow cascade's map and place this frame (GLRenderer::render; x = 0: none): every lit shader may read it
+// (closeShadow in the lit shader), with the map on texture unit 14. y: its reach (m from the camera), z: one pixel
+// in map units, w: how far to look up off the surface (m).
+constexpr int kCloseShadowUnit = 14;
+constexpr int kCloseShadowSize = 2048;
+glm::vec4 g_closeShadowInfo{0.0f};
+glm::mat4 g_closeShadowViewProj{1.0f};
 constexpr int kCloudShadowSize = 512;
 constexpr float kCloudShadowArea = 24000.0f; // m: 12 km round the camera
 
@@ -42,6 +49,9 @@ void applyEnvironment(const Shader& s, const Environment& env)
 {
     s.set("uCloudShadow", kCloudShadowUnit);
     s.set("uCloudShadowInfo", g_cloudShadowInfo);
+    s.set("uCloseShadow", kCloseShadowUnit);
+    s.set("uCloseShadowInfo", g_closeShadowInfo);
+    s.set("uCloseShadowViewProj", g_closeShadowViewProj);
     s.set("uSunDir", glm::normalize(env.sunDirection));
     s.set("uSunColor", env.sunColor);
     s.set("uSunIntensity", env.sunIntensity);
@@ -140,6 +150,13 @@ void GLMesh::updateVertices(const Vertex* vertices, size_t count)
     // Orphan the old store first: the GPU may still be drawing last frame's vertices from it, and writing into it
     // in place makes the driver wait for that (or copy it). A fresh store of the same size is handed out at once.
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void GLMesh::updatePacked(const GpuVertex* vertices, size_t count)
+{
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(count * sizeof(GpuVertex)), vertices, GL_STREAM_DRAW); // (orphaned, as above)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
@@ -515,6 +532,8 @@ GLRenderer::~GLRenderer()
     }
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
+    glDeleteFramebuffers(1, &m_closeShadowFbo);
+    glDeleteTextures(1, &m_closeShadowTexture);
     glDeleteFramebuffers(1, &m_probeFbo);
     glDeleteTextures(1, &m_probeTexture);
     glDeleteTextures(1, &m_probeDepth);
@@ -620,6 +639,20 @@ void GLRenderer::createTargets(glm::ivec2 size)
     // Normal + distance: 32-bit floats (in half floats the distance moves in 1-2 mm steps at
     // arm's length, which ambient occlusion drew as contour rings across a close-up face).
     m_sceneSurface = makeTexture(GL_RGBA32F, GL_RGBA, GL_FLOAT, w, h, GL_NEAREST);
+    m_softDepth = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    glGenFramebuffers(1, &m_softFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_softDepth, 0);
+    m_softColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
+    glGenFramebuffers(1, &m_softColorFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softColorFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_softColor, 0);
+    const bool softColorOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softFbo);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || !softColorOk) {
+        glDeleteFramebuffers(1, &m_softFbo);
+        m_softFbo = 0; // no soft fire edges or shimmer then
+    }
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
@@ -674,10 +707,15 @@ void GLRenderer::releaseTargets()
 {
     if (m_sceneFbo) {
         glDeleteFramebuffers(1, &m_sceneFbo);
-        const GLuint textures[5] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion};
-        glDeleteTextures(5, textures);
+        const GLuint textures[7] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion, m_softDepth, m_softColor};
+        glDeleteTextures(7, textures);
     }
-    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = 0;
+    if (m_softFbo)
+        glDeleteFramebuffers(1, &m_softFbo);
+    if (m_softColorFbo)
+        glDeleteFramebuffers(1, &m_softColorFbo);
+    m_softFbo = m_softColorFbo = m_softColor = 0;
+    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = m_softDepth = 0;
     auto drop = [](Target& t) {
         if (t.fbo) {
             glDeleteFramebuffers(1, &t.fbo);
@@ -710,16 +748,17 @@ void GLRenderer::drawFullscreen()
     ++m_stats.drawCalls;
 }
 
-void GLRenderer::createShadowMap()
+namespace {
+// A depth map the lit shaders compare against (sampler2DShadow), with the framebuffer that draws it.
+void makeShadowTarget(GLuint& tex, GLuint& fbo, int size)
 {
-    if (m_shadowTexture) {
-        glDeleteFramebuffers(1, &m_shadowFbo);
-        glDeleteTextures(1, &m_shadowTexture);
+    if (tex) {
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &tex);
     }
-    glGenTextures(1, &m_shadowTexture);
-    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowMapSize, shadowMapSize, 0, GL_DEPTH_COMPONENT,
-                 GL_FLOAT, nullptr);
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
@@ -729,14 +768,22 @@ void GLRenderer::createShadowMap()
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 
-    glGenFramebuffers(1, &m_shadowFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowTexture, 0);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, tex, 0);
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error("Shadow map framebuffer is incomplete");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+} // namespace
+
+void GLRenderer::createShadowMap()
+{
+    makeShadowTarget(m_shadowTexture, m_shadowFbo, shadowMapSize);
+    if (!m_closeShadowTexture)
+        makeShadowTarget(m_closeShadowTexture, m_closeShadowFbo, kCloseShadowSize);
     m_allocatedShadowSize = shadowMapSize;
 }
 
@@ -811,14 +858,22 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
     stepClock(env.time);
     gatherDraws(meshes, instances);
-    if (static const bool cascadeLog = std::getenv("REDLINE_CASCADE_LOG") != nullptr; cascadeLog) {
-        // What Direct3D 12's shadow cascades would draw here (OpenGL has one shadow map).
-        const glm::mat4& p = unjittered.projection;
-        const float nearPlane = p[3][2] / (p[2][2] - 1.0f);
-        const glm::vec3 fwd = -glm::vec3(unjittered.view[0][2], unjittered.view[1][2], unjittered.view[2][2]);
-        logCascadeCasters(fitCascades(unjittered.position, fwd, p, nearPlane, shadowDistance, uint32_t(shadowMapSize),
+    // The cascades Direct3D 12 would draw here: OpenGL keeps one big map plus the close cascade (fitted for its own size).
+    const glm::mat4& unjProj = unjittered.projection;
+    const float unjNear = unjProj[3][2] / (unjProj[2][2] - 1.0f);
+    const glm::vec3 unjFwd = -glm::vec3(unjittered.view[0][2], unjittered.view[1][2], unjittered.view[2][2]);
+    if (static const bool cascadeLog = std::getenv("REDLINE_CASCADE_LOG") != nullptr; cascadeLog)
+        logCascadeCasters(fitCascades(unjittered.position, unjFwd, unjProj, unjNear, shadowDistance, uint32_t(shadowMapSize),
                                       env.sunDirection));
-    }
+    // REDLINE_NO_CLOSE_SHADOWS=1: the big map only (before/after pictures, cost checks).
+    static const bool noCloseShadows = std::getenv("REDLINE_NO_CLOSE_SHADOWS") != nullptr;
+    const bool closeShadows = shadowsEnabled && !noCloseShadows;
+    const CascadeFit closeFit = fitCascades(unjittered.position, unjFwd, unjProj, unjNear, shadowDistance,
+                                            uint32_t(kCloseShadowSize), env.sunDirection);
+    g_closeShadowViewProj = closeFit.lightViewProj[0];
+    g_closeShadowInfo = closeShadows ? glm::vec4(1.0f, closeFit.splits[0], 1.0f / float(kCloseShadowSize), closeFit.texel[0] * 1.5f)
+                                     : glm::vec4(0.0f);
+    const Frustum closeFrustum(closeFit.lightViewProj[0]);
 
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
@@ -846,9 +901,27 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
         m_clusterPass = nullptr;
     }
+    const size_t closeBegin = m_batches.size();
+    if (closeShadows) {
+        // The close cascade's casters: the same kinds, inside its own (small) box.
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && closeFrustum.intersects(d.bounds, true))
+                m_picked.push_back(i);
+        }
+        ClusterPass closeClusters;
+        closeClusters.view.frustum = closeFrustum;
+        closeClusters.view.ignoreNear = true;
+        m_clusterPass = &closeClusters;
+        batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
+    }
     const size_t sceneBegin = m_batches.size();
     for (size_t b = 0; b < sceneBegin; ++b)
         m_stats.shadowTriangles += batchTriangles(m_batches[b]);
+    for (size_t b = closeBegin; b < sceneBegin; ++b)
+        m_stats.cascadeTriangles[0] += batchTriangles(m_batches[b]);
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
@@ -868,7 +941,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {
                 const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), i});
+                glass.push_back({isShimmerDraw(d.params) ? 3.0e38f : glm::dot(c, c), i}); // (shimmer first: isShimmerDraw)
                 continue;
             }
             m_picked.push_back(i);
@@ -990,11 +1063,22 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         if (!m_layerParams.empty())
             glUniform4fv(m_depthShader->location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
         glActiveTexture(GL_TEXTURE0);
-        drawBatches(0, sceneBegin, *m_depthShader);
+        drawBatches(0, closeBegin, *m_depthShader);
+        if (closeShadows) {
+            // 1b) The close cascade: the same casters near the camera, into its own sharp map.
+            glBindFramebuffer(GL_FRAMEBUFFER, m_closeShadowFbo);
+            glViewport(0, 0, kCloseShadowSize, kCloseShadowSize);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            m_depthShader->set("uLightViewProj", closeFit.lightViewProj[0]);
+            drawBatches(closeBegin, sceneBegin, *m_depthShader);
+        }
         glDisable(GL_DEPTH_CLAMP);
         glDisable(GL_POLYGON_OFFSET_FILL);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
+    glActiveTexture(GL_TEXTURE0 + kCloseShadowUnit);
+    glBindTexture(GL_TEXTURE_2D, m_closeShadowTexture);
+    glActiveTexture(GL_TEXTURE0);
 
     // The lit shader's uniforms (main pass, or a probe face with its own view-projection).
     bool lightGridBuilt = false;
@@ -1110,6 +1194,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBindTexture(GL_TEXTURE_2D_ARRAY, &sh == m_probeShader.get() ? 0 : m_probeTexture); // not while drawing into it
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
+        sh.set("uSoftDepth", 11); // see-through fire: a copy of the scene's distances (bound before the glass)
+        sh.set("uSoftColor", 12); // ...and of its colour (heat shimmer)
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
         sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
@@ -1211,6 +1297,26 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         // colour (the lit shader writes a pane's ambient as black at the pane's alpha).
         const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_COLOR_ATTACHMENT0 + 2, GL_NONE};
         glDrawBuffers(4, colourOnly);
+        // Fire from baked flipbooks fades out where it meets the car or the road
+        // (soft particles): it reads the solid scene's distances, copied here
+        // because the surface target is still bound to the framebuffer.
+        if (m_softFbo) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, m_sceneFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0 + 1);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_softFbo);
+            glBlitFramebuffer(0, 0, m_targetSize.x, m_targetSize.y, 0, 0, m_targetSize.x, m_targetSize.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glReadBuffer(GL_COLOR_ATTACHMENT0); // and the colour, which the heat shimmer over a fire bends
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_softColorFbo);
+            glBlitFramebuffer(0, 0, m_targetSize.x, m_targetSize.y, 0, 0, m_targetSize.x, m_targetSize.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glDrawBuffers(4, colourOnly);
+            glActiveTexture(GL_TEXTURE0 + 11);
+            glBindTexture(GL_TEXTURE_2D, m_softDepth);
+            glActiveTexture(GL_TEXTURE0 + 12);
+            glBindTexture(GL_TEXTURE_2D, m_softColor);
+            glActiveTexture(GL_TEXTURE0);
+        }
         drawBatches(glassBegin, probeBegin, *m_litShader);
         const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
         glDrawBuffers(4, all);
@@ -1264,6 +1370,19 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     applyEnvironment(*m_resolveShader, env);
     bindTexture(3, m_sceneSurface);
     m_resolveShader->set("uSurface", 3);
+    {
+        const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
+        std::vector<glm::vec4> mins(n), maxs(n);
+        for (size_t v = 0; v < n; ++v) {
+            mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
+            maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
+        }
+        m_resolveShader->set("uResolveIndoorCount", int(n));
+        if (n > 0) {
+            glUniform4fv(m_resolveShader->location("uResolveIndoorMin"), GLsizei(n), &mins[0].x);
+            glUniform4fv(m_resolveShader->location("uResolveIndoorMax"), GLsizei(n), &maxs[0].x);
+        }
+    }
     glActiveTexture(GL_TEXTURE0 + 4);
     glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
     m_resolveShader->set("uShadowMap", 4);
@@ -1277,7 +1396,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uFogDensity", env.fogDensity);
     m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);
     m_resolveShader->set("uTime", env.time);
-    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f),
+    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f),
                                               volumetricReach, volumetricForward));
     m_resolveShader->set("uLightGrid", 9);
     m_resolveShader->set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
@@ -1285,6 +1404,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
     m_resolveShader->set("uScreenSize", glm::vec2(viewportSize));
     m_resolveShader->set("uCloudPass", glm::vec4(m_cloudsDrawn ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
+    m_resolveShader->set("uHaloReach", std::clamp(env.lampHaloReach, 0.05f, 1.0f));
     if (m_cloudsDrawn) {
         glActiveTexture(GL_TEXTURE0 + 10);
         glBindTexture(GL_TEXTURE_2D, m_cloudTargets[m_cloudCurrent].light);

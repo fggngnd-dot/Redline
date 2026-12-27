@@ -1,5 +1,6 @@
 #include "redline/physics/CollisionStreamer.h"
 #include "redline/Log.h"
+#include "redline/Profiler.h"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
@@ -245,26 +246,29 @@ void CollisionStreamer::update(const std::vector<glm::vec3>& focusPoints)
     });
 }
 
+bool CollisionStreamer::warm(const glm::vec3& pos, float radius)
+{
+    schedule({pos}, radius);
+    collectFinished();
+    const int reach = int(std::ceil(radius / m_settings.chunkSize)) + 1;
+    const ChunkCoord centre = chunkAt(pos);
+    for (int dz = -reach; dz <= reach; ++dz)
+        for (int dx = -reach; dx <= reach; ++dx) {
+            const ChunkCoord c{centre.x + dx, centre.z + dz};
+            if (c.x < m_settings.minChunk.x || c.z < m_settings.minChunk.y || c.x > m_settings.maxChunk.x ||
+                c.z > m_settings.maxChunk.y || distanceToChunk(pos, c) > radius)
+                continue;
+            if (!m_loaded.count(key(c)))
+                return false;
+        }
+    return true;
+}
+
 void CollisionStreamer::preload(const glm::vec3& pos, float radius, float timeoutSeconds)
 {
+    profile::Scope scope("collision preload"); // a deliberate wait (startup, scripted jumps): named so the hitch log says so
     const auto start = std::chrono::steady_clock::now();
-    schedule({pos}, radius);
-    for (;;) {
-        collectFinished();
-        bool all = true;
-        const int reach = int(std::ceil(radius / m_settings.chunkSize)) + 1;
-        const ChunkCoord centre = chunkAt(pos);
-        for (int dz = -reach; dz <= reach && all; ++dz)
-            for (int dx = -reach; dx <= reach && all; ++dx) {
-                const ChunkCoord c{centre.x + dx, centre.z + dz};
-                if (c.x < m_settings.minChunk.x || c.z < m_settings.minChunk.y || c.x > m_settings.maxChunk.x ||
-                    c.z > m_settings.maxChunk.y || distanceToChunk(pos, c) > radius)
-                    continue;
-                if (!m_loaded.count(key(c)))
-                    all = false;
-            }
-        if (all)
-            break;
+    while (!warm(pos, radius)) {
         if (std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() > timeoutSeconds) {
             log::warn("Collision preload timed out");
             break;

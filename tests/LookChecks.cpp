@@ -244,6 +244,27 @@ int main()
         sandbox::applyCloudFog({0.0f, 2.0f, 0.0f}, overcast);
         sandbox::applyCloudFog({0.0f, 2.0f, 0.0f}, fair);
         check(overcast.fogDensity > fair.fogDensity * 1.5f, "an overcast sky thickens the haze", overcast.fogDensity / fair.fogDensity);
+        Environment clearNight = Environment::preset(Environment::TimeOfDay::Night);
+        clearNight.cloudCover = 0.1f;
+        clearNight.wetness = 0.0f;
+        clearNight.rain = 0.0f;
+        Environment rainyNight = clearNight;
+        rainyNight.rain = 0.7f;
+        rainyNight.wetness = 1.0f;
+        rainyNight.cloudCover = 0.95f;
+        Environment clearBase = clearNight;
+        sandbox::applyCloudFog({0.0f, 2.0f, 300.0f}, clearNight);
+        sandbox::applyCloudFog({0.0f, 2.0f, 300.0f}, rainyNight);
+        std::printf("  night haze: clear %.5f, rain %.5f; lamp halo reach %.2f / %.2f, strength %.2f / %.2f\n",
+                    double(clearNight.fogDensity), double(rainyNight.fogDensity), double(clearNight.lampHaloReach),
+                    double(rainyNight.lampHaloReach), double(clearNight.lampHaloStrength), double(rainyNight.lampHaloStrength));
+        check(clearNight.fogDensity <= clearBase.fogDensity * 0.7f, "a dry, clear night: thin haze, the blacks stay black",
+              clearNight.fogDensity / clearBase.fogDensity);
+        check(clearNight.lampHaloReach < 0.3f && clearNight.lampHaloStrength < 0.6f,
+              "...and lamp halos stay small and close to the lamp", clearNight.lampHaloReach);
+        check(rainyNight.lampHaloReach > 0.45f && rainyNight.lampHaloStrength > 0.9f &&
+                  rainyNight.fogDensity > clearNight.fogDensity * 3.0f,
+              "a rainy night keeps the thick haze and wide halos", rainyNight.fogDensity / clearNight.fogDensity);
     }
 
     std::printf("Street clutter (step 8)\n");

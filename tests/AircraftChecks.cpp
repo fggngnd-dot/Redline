@@ -18,11 +18,13 @@
 #include "aircraft/Rotorcraft.h"
 #include "aircraft/AircraftAudio.h"
 #include "aircraft/AircraftPacks.h"
+#include "aircraft/AircraftView.h"
 #include "aircraft/FlightModel.h"
 #include "Simulation.h"
 #include "World.h"
 
 #include <redline/Audio.h>
+#include <redline/Mesh.h>
 #include <redline/SoundBank.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -34,6 +36,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -459,6 +464,46 @@ void pilotChecks(int model)
 }
 
 } // namespace
+
+// The aircraft loader (AircraftView) never frees a mesh it handed out for this frame's draw list: a pack read a
+// second time while the first was still going onto the card a few meshes a frame put every mesh up again and freed
+// the ones drawn (the same bug crashed the showroom's boats on vvslov's PC, 12-26). One mesh onto a stand-in "card"
+// a frame, the Solstice drawn close every frame, every mesh drawn still alive after each update.
+struct StandInGpu final : redline::GpuMesh {
+    void updateVertices(const redline::Vertex*, size_t) override {}
+};
+struct StandInUploader final : redline::MeshUploader {
+    std::unique_ptr<redline::GpuMesh> upload(const redline::MeshData&, redline::MeshUsage) override { return std::make_unique<StandInGpu>(); }
+};
+
+void loaderChecks(int model)
+{
+    std::printf("Loader: no mesh freed while drawn\n");
+    StandInUploader uploader;
+    redline::setMeshUploader(&uploader);
+    int freedWhileDrawn = 0, frames = 0;
+    bool ready = false;
+    {
+        Field f;
+        Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, 0.0f}, 0.0f);
+        AircraftView view;
+        std::vector<redline::MeshInstance> out;
+        const auto start = std::chrono::steady_clock::now();
+        while (a && !view.fullModelReady(model) && std::chrono::steady_clock::now() - start < std::chrono::seconds(240)) {
+            out.clear();
+            view.draw(out, f.air, *a, 15.0f, false, float(frames) / 60.0f);
+            view.update(1.0f / 60.0f, 1.0e-9); // one mesh a frame: the upload spans many frames
+            for (const redline::MeshInstance& i : out)
+                freedWhileDrawn += (i.mesh && !redline::meshAlive(i.mesh)) || (i.shadowMesh && !redline::meshAlive(i.shadowMesh));
+            ++frames;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ready = view.fullModelReady(model);
+    }
+    check(ready, "the full model comes in a mesh a frame (frames)", frames);
+    check(freedWhileDrawn == 0, "no mesh drawn was freed that frame", freedWhileDrawn);
+    redline::setMeshUploader(nullptr);
+}
 
 // In the game: its cabin is too low to stand in, so Teo climbs aboard at the door into the pilot's seat, goes back
 // to a cabin seat in the air (the crew's pilot flies), comes forward again, and climbs out once it's parked.
@@ -2241,6 +2286,7 @@ int main()
         check(glm::length(p[0] - p[1]) < 1e-3f, "two runs end in the same place (m)", glm::length(p[0] - p[1]));
     }
 
+    loaderChecks(model);
     audioChecks(model);
     pilotChecks(model);
     gameChecks(model);
