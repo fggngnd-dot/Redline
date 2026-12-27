@@ -57,6 +57,7 @@ private:
     glm::vec3 m_position{0.0f};
     float m_currentDistance = 3.3f;
     float m_fov = 62.0f;
+    float m_firstPerson = 0.0f; // 0..1: in a cabin with no room behind him, the view from his eyes (eased)
     bool m_hasTarget = false;
 };
 

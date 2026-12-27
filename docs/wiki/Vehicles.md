@@ -477,6 +477,10 @@ too), the step or ramp up to it, the driver's seat, the seats, the beds and the 
   capsule shrinks to the roof over him and just ahead of him (`Player::setHeadroom`,
   `CharacterController::setHeight`, down to 1.35 m) and grows back only where there's room. A plan's `headroom`
   turns it on.
+- **The camera inside** stands well over his right shoulder, so he's beside the aisle rather than in it. Where
+  there's no room to stand back 1.6 m (a double-decker's aisle, a van), it moves to his eyes, and back out as
+  soon as there's room (`ThirdPersonCamera`, `closeIn` + `walls`). Its near clip comes in to 4 cm so poles and
+  seat backs right by the eye aren't cut away.
 - **The Duchess** (an open-platform double-decker) has no door: you walk onto its open back platform (`opening`),
   along its lower deck, and **F at the foot of its stairs** carries you up the tight spiral to the top deck (`deck`,
   `stairs`; the turn is 28 cm wide, too tight for a walker's capsule); F at the top brings you down. Its driver
