@@ -605,6 +605,7 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --cook-off-at N            the car nearest the camera goes up at frame N (its tank cooking off: a car blast)
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
