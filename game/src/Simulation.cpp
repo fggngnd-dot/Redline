@@ -3924,7 +3924,13 @@ void Simulation::stepBody(const SimInput& input)
         return;
     body::Activity a;
     a.inCar = m_playerCar != nullptr;
-    const glm::vec3 v = m_player->velocity();
+    glm::vec3 v = m_player->velocity();
+    // Aboard an aircraft (seated, or standing in its cabin): his own pace is against its floor, not the 250 m/s
+    // it carries him at. (Taken as running, an hour's tour wore him out and killed him.)
+    if (const aircraft::Aircraft* ac = m_aircraft->find(m_seatAircraft ? m_seatAircraft : m_cabinAircraft)) {
+        v -= ac->velocity;
+        a.inCar = a.inCar || m_seatAircraft != 0;
+    }
     a.speed = a.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
     a.sprinting = input.sprint && !a.inCar && m_player->state() == Player::State::OnFoot;
     a.aiming = m_combat->aiming();

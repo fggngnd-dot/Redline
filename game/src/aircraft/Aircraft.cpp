@@ -862,8 +862,12 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     a->state.onGround = false;
     a->snowLoad = 0.0f; // (blown clean)
     a->state.parkingBrake = false;
-    a->state.gear = 0.0f;
-    a->state.gearLeverDown = false;
+    // (Fixed gear stays down: started in the air with it "up", a Goldcrest could never lower it, and came
+    // down on its wing.)
+    const FlightSpec* fs = aircraftCatalogue()[size_t(model)].flight;
+    const bool fixed = fs && fs->fixedGear;
+    a->state.gear = fixed ? 1.0f : 0.0f;
+    a->state.gearLeverDown = fixed;
     a->state.throttleLever = 0.72f;
     a->state.n1.fill(0.72f);
     a->state.airspeed = speed;

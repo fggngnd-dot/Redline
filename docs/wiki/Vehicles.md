@@ -373,9 +373,20 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
   a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
   flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the
-  controls a person would, so the aircraft flies by the same flight model. The tour (**Y** in the cabin in the
-  air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
-  island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
+  controls a person would, so the aircraft flies by the same flight model. **Y** in the cabin or at the controls in
+  the air gives a short ride: the nearest two or three towns, as many as fit in about ten
+  minutes with the way back, then down at the airport. **Shift+Y** (also on a short ride, to stretch it), or the
+  dev menu's "Pilot flies you round Kaskaw", gives the whole tour: every town and the city once, in order round
+  the island (about 20 minutes in a light plane, an hour in the Solstice, hours in the blimp); getting up from
+  the controls to walk about also hands over for the whole tour. **Y** again on
+  either has the pilot head straight in to land. Either way it lands at Kaskaw International: a plane on the longest runway (toward the end with clear ground
+  under its approach), off at the first exit from where it has slowed, onto the taxiway and parked there with
+  its stairs or door open; a helicopter on the helipad; the blimp on the airfield's most open grass, coming in
+  along a line clear of the buildings. With Teo up and about, the seat-belt sign seats him for the landing.
+  After the last stop the pilot says where it's landing. A slow aircraft can't beat this game's wind up high
+  (it grows with height): the blimp comes down under it, gives up a stop it can't reach in ten minutes, and
+  lands where the wind lets it on the field. Teo walks off down the stairs, or F by the door climbs down.
+  Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
   wings near level and the turns gentle, and holds its height. Standing still in a flying cabin, Teo keeps his
   place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a

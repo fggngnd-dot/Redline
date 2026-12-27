@@ -8301,6 +8301,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
                       window.wasKeyPressed(redline::Key::Y);
+        in.askPilotFull = window.isKeyDown(redline::Key::LeftShift) || window.isKeyDown(redline::Key::RightShift);
         if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
             const long t = frame - opt.takeoverAt;
             if (t == 0) {
