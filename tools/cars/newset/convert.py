@@ -870,6 +870,41 @@ def two_sided(a):
             np.concatenate([U, Ub]), np.concatenate([T, T[:, ::-1] + len(P)]))
 
 
+
+def mark_inside(meshes, sill=0.30, margin=0.05, ref=None):
+    """uv.y -1 on the surfaces inside the car (cabin, bay, door cards, lid undersides): the shaders cake road
+    mud on dark plain plastic unless it is marked so, which put brown blotches over handed-over
+    cars' seats, dash, door cards and bay walls. Inside = above the sill line, inside the body's
+    outline (its width at that length, less a margin) and away from the wheel arches, which keep
+    their mud with the tyres and lower trim."""
+    body = [a for nm, a in meshes if nm == "body"]
+    if ref is None and not body:
+        return meshes
+    B = ref if ref is not None else body[0][0]
+    z0, z1 = float(B[:, 2].min()), float(B[:, 2].max())
+    bins = np.linspace(z0, z1, 41)
+    ext = np.array([np.abs(B[(B[:, 2] >= bins[i]) & (B[:, 2] <= bins[i + 1]), 0]).max(initial=0.0) for i in range(40)])
+    out = []
+    for nm, a in meshes:
+        if nm.startswith(("wheel_", "brake_", "glass_")):
+            out.append((nm, a)); continue
+        P, N, C, M, U, T = a
+        k = np.clip(np.searchsorted(bins, P[:, 2]) - 1, 0, 39)
+        inside = (P[:, 1] > sill) & (np.abs(P[:, 0]) < ext[k] - margin) & (P[:, 2] > z0 + 0.15) & (P[:, 2] < z1 - 0.15)
+        for (ax, ay, az, rad, _w) in ARCHES:
+            near = ((P[:, 1] - ay) ** 2 + (P[:, 2] - az) ** 2 < (rad + 0.12) ** 2) & (np.abs(P[:, 0]) > abs(ax) - 0.3)
+            inside &= ~near
+        # plain and metal inside; paint where it faces in (a lid's underside, a door's inner skin): the satin
+        # inner coat, which the shaders' grime and rust masks leave alone too
+        side = np.sign(P[:, 0]) * N[:, 0]
+        within = (np.abs(P[:, 0]) < ext[k] + .02) & (P[:, 2] > z0 - .02) & (P[:, 2] < z1 + .02)
+        inner = within & ((M == PAINT) | (M == PLAIN) | (M == METAL)) & (((N[:, 1] < -.4) & (P[:, 1] > .6)) | ((side < -.5) & (P[:, 1] > sill)))
+        sel = ((inside & ((M == PLAIN) | (M == METAL))) | inner) & (U[:, 1] > -1.5)   # (-2: a cabin clear coat, kept)
+        if sel.any():
+            U = U.copy(); U[sel, 1] = -1.0
+        out.append((nm, (P, N, C, M, U, T)))
+    return out
+
 def convert(src, out_root, slug=None):
     key = os.path.basename(os.path.normpath(src))
     spec = json.load(open(os.path.join(src, key + ".json")))
@@ -923,6 +958,7 @@ def convert(src, out_root, slug=None):
     meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
     meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
     meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    meshes = mark_inside(meshes)
     write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
     near_tris = sum(a[5].shape[0] for _, a in meshes)
 
@@ -956,6 +992,7 @@ def convert(src, out_root, slug=None):
         k = lod[1].get("knuckle_" + c)
         if k and k[0].P:
             light.append((name, k[0].shifted(centre[c]).arrays()))
+    light = mark_inside(light)
     write_pack(os.path.join(out, slug + ".carpack"), light)
 
     # The supercars' files (second batch) name a few things differently: tyre_front, suspension_bump (the bump

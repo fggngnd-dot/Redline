@@ -1,4 +1,5 @@
 #include "buildings/MarinaPity.h"
+#include "buildings/MarinaGarage.h"
 #include "buildings/Collection.h"
 
 #include "Foliage.h"
@@ -189,6 +190,8 @@ void spiralTurn(const Ctx& c, int cob, int turn, bool top)
 // The lift stops of a cob: heights above the street, and their labels.
 void cobStops(int cob, std::vector<float>& heights, std::vector<std::string>& labels)
 {
+    heights.push_back(garage::kFloor); // the big-vehicle garage under the plaza (MarinaGarage.h)
+    labels.push_back("Garage (big vehicles)");
     heights.push_back(0.0f);
     labels.push_back("Street");
     const int n = kCobTurns[cob];
@@ -216,12 +219,13 @@ void shaft(const Ctx& c, int cob)
     cobStops(cob, stops, labels);
     const glm::vec3 col{0.78f, 0.76f, 0.72f};
     c.mb.texture = sf.concreteWall;
-    boxL(c, {o.x - h, 0.0f, o.y - h}, {o.x + h, top, o.y - h + t}, col, Material::Concrete);
-    boxL(c, {o.x - h, 0.0f, o.y - h}, {o.x - h + t, top, o.y + h}, col, Material::Concrete);
-    boxL(c, {o.x + h - t, 0.0f, o.y - h}, {o.x + h, top, o.y + h}, col, Material::Concrete);
-    boxL(c, {o.x - h, 0.0f, o.y + h - t}, {o.x - 0.7f, top, o.y + h}, col, Material::Concrete);
-    boxL(c, {o.x + 0.7f, 0.0f, o.y + h - t}, {o.x + h, top, o.y + h}, col, Material::Concrete);
-    float y = 0.0f;
+    const float bottom = stops.front(); // down to the garage
+    boxL(c, {o.x - h, bottom, o.y - h}, {o.x + h, top, o.y - h + t}, col, Material::Concrete);
+    boxL(c, {o.x - h, bottom, o.y - h}, {o.x - h + t, top, o.y + h}, col, Material::Concrete);
+    boxL(c, {o.x + h - t, bottom, o.y - h}, {o.x + h, top, o.y + h}, col, Material::Concrete);
+    boxL(c, {o.x - h, bottom, o.y + h - t}, {o.x - 0.7f, top, o.y + h}, col, Material::Concrete);
+    boxL(c, {o.x + 0.7f, bottom, o.y + h - t}, {o.x + h, top, o.y + h}, col, Material::Concrete);
+    float y = bottom;
     for (float s : stops) {
         if (s > y + 0.01f)
             boxL(c, {o.x - 0.7f, y, o.y + h - t}, {o.x + 0.7f, s, o.y + h}, col, Material::Concrete);
@@ -234,7 +238,7 @@ void shaft(const Ctx& c, int cob)
     // At each stop: a level landing in front of the doors, the frame, the level painted on the wall.
     for (size_t i = 0; i < stops.size(); ++i) {
         const float s = stops[i];
-        if (i > 0 && i + 1 < stops.size())
+        if (i > 1 && i + 1 < stops.size()) // (the garage and the street have their own floors)
             boxL(c, {o.x - 1.6f, s - 0.55f, o.y + h}, {o.x + 1.6f, s, o.y + h + 1.9f}, kLane, Material::Concrete);
         boxL(c, {o.x - 0.82f, s, o.y + h}, {o.x - 0.7f, s + 2.52f, o.y + h + 0.05f}, glm::vec3(0.8f), Material::Metal);
         boxL(c, {o.x + 0.7f, s, o.y + h}, {o.x + 0.82f, s + 2.52f, o.y + h + 0.05f}, glm::vec3(0.8f), Material::Metal);
@@ -327,17 +331,6 @@ void bridge(const Ctx& c)
     }
 }
 
-void plaza(const Ctx& c, const LandmarkPlacement& site)
-{
-    const Surfaces& sf = surfaces();
-    const glm::vec2 lo = site.min, hi = site.max;
-    c.mb.texture = sf.concrete;
-    c.mb.box({lo.x, 0.0f, lo.y}, {hi.x, c.F.base - 0.01f, hi.y}, glm::vec3(0.88f), Material::Concrete);
-    c.mb.texture = sf.sidewalk;
-    c.mb.quadXZ(lo.x, lo.y, hi.x, hi.y, c.F.base, glm::vec3(0.8f, 0.78f, 0.74f), Material::Concrete);
-    c.mb.texture = -1;
-}
-
 void plazaDressing(const Ctx& c, bool far)
 {
     if (far)
@@ -360,7 +353,7 @@ void plazaDressing(const Ctx& c, bool far)
     // Trees along the river side.
     int n = 0;
     for (float x = -66.0f; x <= 66.0f; x += 11.0f)
-        if (std::abs(x) > 9.0f)
+        if (std::abs(x) > 9.0f && x > -57.0f) // (not on the garage stairs' head-house)
             broadleafTree(c.mb, c.P(x, 0.0f, 27.0f), 0xC0BB5ull + uint64_t(++n) * 104729ull, 0.8f, false);
 }
 
@@ -384,6 +377,7 @@ TowerLayout makeLayout(const World& world)
     L.halfExtent = (site->max - site->min) * 0.5f;
     L.floorHeight = kCobPitch;
     L.glass = [&world] { return marinaGlass(world); };
+    addMarinaGarageLayout(L); // the big-vehicle garage's lamps and room (before the cobs: it's the lowest level)
     const char* names[2] = {"West cob lift", "East cob lift"};
     for (int cob = 0; cob < 2; ++cob) {
         BankSpec b;
@@ -500,6 +494,8 @@ glm::vec3 cobBay(const World& world, int cob, int turn, int bay, float* yaw)
 void collectionPlaques(const Ctx& c, const World& world)
 {
     for (const OneOff& car : collection()) {
+        if (marinaGarageReserved(world, car.id) >= 0)
+            continue; // parked down in the big-vehicle garage, its plaque there (MarinaGarage.cpp)
         glm::vec3 facing{0.0f};
         const glm::vec3 at = collectionPlaque(world, car, &facing);
         const float floorY = at.y - 1.05f;
@@ -519,7 +515,7 @@ void buildMarinaPity(MeshBuilder& mb, const World& world, const LandmarkPlacemen
     Ctx c{mb, marinaLayout(world).frame};
     if (!marinaPlacement(world))
         return;
-    plaza(c, site);
+    buildMarinaGarage(mb, world, site, far); // the plaza over the big-vehicle garage, its ramp, the garage
     if (far) {
         for (int cob = 0; cob < 2; ++cob) {
             const glm::vec2 o = kCob[cob];

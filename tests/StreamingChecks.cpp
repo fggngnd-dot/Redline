@@ -16,7 +16,10 @@
 //         then eases back out;
 //       - moving fast, chunks ahead are built before the camera gets there;
 //         a teleport is not a speed;
-//       - no holes once loaded, standing still.
+//       - no holes once loaded, standing still;
+//       - a teleport (12-26 night playtest: 990 ms in one frame) loads over
+//         frames: no update() spends much more than the upload budget, and
+//         areaReady() says when it's all in, as preload() would.
 //
 // Run RedlineStreamingChecks; non-zero exit if any check failed.
 
@@ -186,6 +189,7 @@ std::atomic<uint64_t> g_tickets{0};   // tickets given out by finish()
 std::atomic<int> g_prepared{0};       // prepare() calls (any thread)
 std::atomic<int> g_preparedLive{0};   // prepared uploads not yet finished or thrown away
 bool g_holdCopies = false;            // true: copies land only when the check says
+int g_finishCostUs = 0;               // finish() takes this long (a real copy's main-thread cost)
 
 class FakeGpu final : public GpuMesh {
 public:
@@ -213,6 +217,8 @@ public:
     {
         if (!dynamic_cast<FakePrepared*>(p.get()))
             return nullptr;
+        if (g_finishCostUs > 0)
+            std::this_thread::sleep_for(std::chrono::microseconds(g_finishCostUs));
         return std::make_unique<FakeGpu>(++g_tickets);
     }
     void flushPrepared() override
@@ -441,6 +447,38 @@ void streamerChecks()
         for (int k = 0; k < 120; ++k)
             w.update(far, {1.0f, 0.0f, 0.0f}, 1.0f / 60.0f);
         check(w.stats().prefetchMetres < 1.0f, "streamer: standing still, no look-ahead");
+    }
+
+    // --- A teleport loads over frames, never all in one ---
+    {
+        StreamerSettings s = testSettings();
+        s.uploadBudgetMs = 4.0f;
+        WorldStreamer w(s, quadChunk);
+        w.preload(home, 400.0f, 5.0f);
+        g_finishCostUs = 600; // each copy costs the main thread 0.6 ms: ~30 chunk layers to go is ~20 ms in one go
+        const glm::vec3 there{home.x + 3000.0f, 2.0f, home.z + 2000.0f}; // (inside the test world: +-6 km)
+        w.jumped(there);
+        check(w.areaReady(there, 400.0f) < 0.5f, "teleport: right after the jump most of the place isn't in yet");
+        double worstMs = 0.0;
+        int frames = 0;
+        const auto start = std::chrono::steady_clock::now();
+        while (w.areaReady(there, 400.0f) < 1.0f && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
+            const auto t0 = std::chrono::steady_clock::now();
+            w.update(there, {0.0f, 0.0f, -1.0f}, 1.0f / 60.0f);
+            worstMs = std::max(worstMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            ++frames;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(w.areaReady(there, 400.0f) >= 1.0f, "teleport: the whole place comes in a frame at a time (" + std::to_string(frames) +
+                                                       " frames)");
+        // The budget, one copy past it and room for a slow machine: the 12-26 freeze was a single 990 ms frame.
+        check(worstMs < 4.0 + 0.6 + 12.0, "teleport: no frame spends much more than the 4 ms upload budget on it (worst " +
+                                              std::to_string(int(worstMs + 0.5)) + " ms)");
+        const auto t0 = std::chrono::steady_clock::now();
+        w.preload(there, 400.0f, 5.0f);
+        const double preloadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        check(preloadMs < 20.0, "teleport: preload() then has nothing to wait for (same rule as areaReady)");
+        g_finishCostUs = 0;
     }
 
     setMeshUploader(nullptr);

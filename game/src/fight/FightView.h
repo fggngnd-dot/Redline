@@ -38,6 +38,8 @@ public:
 
     // Wasted: "watch the aftermath" prompt, and the fade to black and back at the hospital. Draw it last.
     void drawCurtain(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const std::string& wakeKey);
+    // The whole screen black at `alpha` (a teleport loading in), with a word low in the middle if one is given.
+    void drawBlack(redline::Renderer& renderer, glm::ivec2 size, float alpha, const std::string& word);
 
 private:
     struct Shout {
