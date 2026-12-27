@@ -42,6 +42,12 @@ public:
     // Dead in the seat (the car blown up round them): slumped, chin on the chest, arms hanging.
     static redline::physics::HumanoidPose deadInSeat(uint64_t seed);
     static redline::physics::HumanoidPose riding(uint64_t seed, float look);
+    // The driving pose's hands put on the model's own steering wheel (its "steering" piece: the rim round the column
+    // at 10 and 2, turning with it), for a body of `rig` with its hips at `hips` (car frame). No steering piece:
+    // left as it is. (The pose alone never looked at the wheel: on most, the hands sat below the rim or through it.)
+    // Returns how far the worse hand is left short of its grip (m; 0 = both on the rim).
+    static float gripWheel(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model,
+                          const glm::vec3& hips, float steer);
 
 private:
     struct Ride {

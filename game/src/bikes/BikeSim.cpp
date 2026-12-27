@@ -622,7 +622,9 @@ void Simulation::seatPlayerIn(const Car& car)
         const glm::vec3 v = car.vehicle->state().velocity;
         const float sway = std::clamp(glm::dot(v, car.current.rotation * glm::vec3(1, 0, 0)) * 0.04f, -0.2f, 0.2f);
         m_driveLook += (-steer * 0.9f + sway - m_driveLook) * 0.08f;
-        m_player->sitIn(seatPosition(car), seatRotation(car), Occupants::driving(steer, m_driveLook));
+        redline::physics::HumanoidPose pose = Occupants::driving(steer, m_driveLook);
+        Occupants::gripWheel(m_player->rig(), pose, md, glm::inverse(car.current.rotation) * (seatPosition(car) - car.current.position), steer);
+        m_player->sitIn(seatPosition(car), seatRotation(car), pose);
         return;
     }
     const CarModelData::Astride& a = md.astride;

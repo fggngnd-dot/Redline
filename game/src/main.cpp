@@ -690,7 +690,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pose                     animals spawned by these flags stand still for the camera
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 //   --first-person             start with the camera view in first person (as the V key / the Camera setting)
-//   --first-person-look Y P    ...and hold the view at that look (yaw from the way he faces, pitch; pictures)
+//   --first-person-look Y P    ...and hold the view at that look (yaw from the way he faces, pitch; pictures; in a seat too)
 //   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
 //   --choose N                 answer mission choices with option N (0: wait at the choice, for screenshots)
@@ -10082,6 +10082,10 @@ int run(int argc, char** argv, bool timeTravel)
                 const float k = 1.0f - std::exp(-2.5f * step);
                 seatLookYaw -= seatLookYaw * k;
                 seatLookPitch += (-6.0f - seatLookPitch) * k;
+            }
+            if (opt.firstPersonLook) { // (--first-person-look: held, for pictures)
+                seatLookYaw = opt.fpLook[0];
+                seatLookPitch = opt.fpLook[1];
             }
             const redline::physics::BoneTransform head = sim.playerBones()[redline::physics::Head].at(blend);
             const float yr = glm::radians(seatLookYaw), pr = glm::radians(seatLookPitch);

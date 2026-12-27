@@ -20,6 +20,8 @@
 #include "World.h"
 #include "vehicles/Occupants.h"
 
+#include <redline/anim/Skeleton.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +29,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <string>
+#include <vector>
 
 using namespace sandbox;
 namespace phys = redline::physics;
@@ -167,6 +170,90 @@ int main()
     for (int i = 0; i < 180; ++i)
         sim.update({}, Simulation::kStep);
 
+    {
+        // Every modelled steering wheel: the driving pose's hands reach its rim (the pose alone never looked at the
+        // wheel, so on most cars the hands sat below the rim or through it; the L90 loader showed it plainest).
+        const auto& rig = sim.player().rig();
+        const auto& cat = carCatalogue();
+        float worst = 0.0f;
+        int wheels = 0;
+        for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
+            const CarModelData& md = sim.carModels()[i];
+            if (md.astride.on)
+                continue;
+            for (float steer : {-1.0f, 0.0f, 1.0f}) {
+                phys::HumanoidPose pose = Occupants::driving(steer, 0.0f);
+                const float miss = Occupants::gripWheel(rig, pose, md, md.driverSeat, steer);
+                if (miss > 0.02f)
+                    std::printf("    (%s %s: a hand %.3f m short of the rim, steer %.0f)\n", cat[i].make.c_str(), cat[i].model.c_str(), miss, steer);
+                worst = std::max(worst, miss);
+            }
+            bool has = false;
+            for (const PiecePart& p : md.parts)
+                has = has || p.name == "steering" || p.name == "steering_wheel" || p.driver == PieceDriver::Steer;
+            for (const PieceHinge& h : md.hinges)
+                has = has || h.piece == "steering";
+            wheels += has ? 1 : 0;
+        }
+        std::printf("  %d modelled steering wheels\n", wheels);
+        check(worst < 0.03f, "hands on the rim of every modelled steering wheel, turned either way (m short, worst)", worst);
+
+        // And the fists go round the rim: each closed hand's middle on the rim (off its circle, m), its knuckle line
+        // along it (cos to the rim's own line; first person showed them palm down over the wheel, round nothing).
+        float offRim = 0.0f, across = 1.0f;
+        std::vector<float> alongs;
+        int measured = 0;
+        redline::anim::DetailPose fists;
+        fists.left = redline::anim::gripPose(redline::anim::Grip::Handle, redline::anim::Side::Left);
+        fists.right = redline::anim::gripPose(redline::anim::Grip::Handle, redline::anim::Side::Right);
+        for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
+            const CarModelData& md = sim.carModels()[i];
+            if (md.astride.on)
+                continue;
+            glm::vec3 pivot{0.0f}, axis{0.0f};
+            bool found = false;
+            for (const PiecePart& p : md.parts)
+                if (p.name == "steering" || p.name == "steering_wheel" || (!found && p.driver == PieceDriver::Steer))
+                    pivot = p.pivot, axis = p.axis, found = true;
+            for (const PieceHinge& h : md.hinges)
+                if (h.piece == "steering")
+                    pivot = h.pivot, axis = h.axis, found = true;
+            if (!found || glm::dot(axis, axis) < 1e-6f)
+                continue;
+            const glm::vec3 a = glm::normalize(axis);
+            const float radius = md.steeringRim > 0.0f ? md.steeringRim : md.tractor || md.driverSeat.y > 1.3f ? 0.215f : 0.185f;
+            phys::HumanoidPose pose = Occupants::driving(0.0f, 0.0f);
+            Occupants::gripWheel(rig, pose, md, md.driverSeat, 0.0f);
+            std::array<phys::BoneTransform, phys::BoneCount> world{};
+            rig.poseToWorld(pose, md.driverSeat - rig.restJoint(phys::Pelvis), glm::quat(1, 0, 0, 0), world);
+            std::array<phys::BoneTransform, redline::anim::DetailCount> d{};
+            redline::anim::detailTransforms(world, fists, redline::anim::defaultDetailRig(), d);
+            for (int side = 0; side < 2; ++side) {
+                using namespace redline::anim;
+                const glm::vec3 at = gripSocket(d, side == 0 ? Side::Left : Side::Right).position;
+                glm::vec3 radial = at - pivot;
+                const float along = glm::dot(radial, a);
+                radial -= a * along;
+                const float off = std::sqrt(std::pow(glm::length(radial) - radius, 2.0f) + std::pow(std::max(0.0f, std::abs(along) - 0.03f), 2.0f));
+                const glm::vec3 k = glm::normalize(d[size_t(side == 0 ? IndexL1 : IndexR1)].position - d[size_t(side == 0 ? PinkyL1 : PinkyR1)].position);
+                const glm::vec3 tangent = glm::normalize(glm::cross(a, glm::normalize(radial)));
+                offRim = std::max(offRim, off);
+                across = std::min(across, std::abs(glm::dot(k, tangent)));
+                alongs.push_back(std::abs(glm::dot(k, tangent)));
+                if (std::getenv("BOARDING_ALL"))
+                    std::printf("    %s %s side %d: %.3f m off the rim, knuckles %.2f along it\n", cat[i].make.c_str(), cat[i].model.c_str(), side, off, std::abs(glm::dot(k, tangent)));
+            }
+            ++measured;
+        }
+        std::printf("  %d wheels: the fists %.3f m off the rim at worst, knuckles along it %.2f at least\n", measured, offRim, across);
+        check(offRim < 0.05f, "both fists on the rim (m off it, worst)", offRim);
+        // (The forearm turns only so far, about 85 degrees: a wheel far over to one side or lying flat leaves a fist
+        // part way round. Before, the fists lay across every rim, cos 0.01-0.1.)
+        std::sort(alongs.begin(), alongs.end());
+        const float tenth = alongs.empty() ? 0.0f : alongs[alongs.size() / 10];
+        check(across > 0.3f, "each fist's knuckles along the rim, not across it (cos, least)", across);
+        check(tenth > 0.45f && (alongs.empty() || alongs[alongs.size() / 2] > 0.85f), "and well along it on nine wheels in ten (cos, the tenth worst)", tenth);
+    }
     struct Kind {
         const char* name;
         Want want;
