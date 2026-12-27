@@ -554,9 +554,7 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             return;
         }
         // The localiser: a heading pursuing the centreline 2.5 km ahead; the glide path, 3 deg.
-        // (Tighter as the runway nears: held to 2.5 km ahead all the way in, it crossed the threshold 50 m left of
-        // the centreline.)
-        const float wantHeading = rwHeading - std::atan2(right, std::clamp(out * 0.6f, 1000.0f, 2500.0f * k));
+        const float wantHeading = rwHeading - std::atan2(right, std::max(450.0f, 2500.0f * k));
         // Flaps and gear out on the way in, the speed coming back with them.
         int wantFlaps = 0;
         if (out < 30000.0f * k) wantFlaps = detentNear(spec, 5);

@@ -2397,6 +2397,7 @@ int main()
     gameChecks(model);
     byHandChecks(model);
     tourChecks(model, -0.6f, 0.6f);
+    tourLandingChecks(model, true);
     crashChecks(model);
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         tourChecks(m, -0.8f, 0.4f); // (the single-aisle cabin: he crept out through its wall in a turn)
