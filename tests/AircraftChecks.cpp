@@ -461,7 +461,7 @@ void pilotChecks(int model)
         last = ph;
     }
     check(airborne && liftoffZ < 3000.0f, "takes off inside 3 km of runway (m)", liftoffZ);
-    if (spec.mass / spec.wingArea < 12.0f) {
+    if (spec.mass / spec.wingArea < 8.0f) {
         // The 1903 flyer: a hop down the runway in ground effect (its longest flight was 260 m in 59 s), down on
         // its skids, stopped.
         check(touched && touchZ - liftoffZ > 200.0f, "flies a hop down the runway, a few metres up (m in the air)", touchZ - liftoffZ);

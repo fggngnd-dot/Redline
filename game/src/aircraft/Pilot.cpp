@@ -415,9 +415,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::TakeoffRoll: {
         in.throttleFull = true;
         const float vr = 1.21f * stallSpeed(spec, flapsNow, a.position.y);
-        // (A wing as lightly loaded as the 1903 flyer's, under 12 kg a square metre, has barely more power than it
+        // (A wing as lightly loaded as the 1903 flyer's, about 6 kg a square metre (an ultralight like the Treecreeper carries nearly twice that, and climbs), has barely more power than it
         // needs: off the ground it stays low, nose only just up, gathering speed in ground effect to climb.)
-        const bool lightWing = spec.mass / spec.wingArea < 12.0f;
+        const bool lightWing = spec.mass / spec.wingArea < 8.0f;
         if (lightWing && !a.state.onGround) {
             const float vs = stallSpeed(spec, flapsNow, a.position.y);
             pitchTo(a, glm::radians(std::clamp(3.0f + 1.5f * (a.state.airspeed - 1.45f * vs), 1.0f, 9.0f)), 6.0f, in);
@@ -581,7 +581,7 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::Flare: {
         const Runway& rw = m_plan.arrival;
         const glm::vec2 d = rw.dir();
-        if (spec.mass / spec.wingArea < 12.0f) {
+        if (spec.mass / spec.wingArea < 8.0f) {
             // The 1903 flyer's hop ends with the power eased back, the nose held just up, and it settles onto its
             // skids at little more than its flying speed (no flare to speak of: pull up and it stalls).
             const float vs = stallSpeed(spec, 0, a.position.y);
