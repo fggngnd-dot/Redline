@@ -325,6 +325,7 @@ struct Pedestrian {
         glm::vec3 was{0.0f}; // where the clip had the ankle last step (how fast it moves: the standing foot barely does)
         float weight = 0.0f;
         float out = 1.0f; // seconds since it let go (it eases off over kRelease)
+        float yaw = 0.0f; // which way they faced when it came down (turning on the spot lets it go)
         bool on = false, seen = false;
     };
     std::array<FootLock, 2> footLock{};

@@ -186,6 +186,9 @@ int main()
         std::map<std::string, int> snapsBy;
         std::map<std::string, float> worstBy;
         int drawnSamples = 0, drawnSnaps = 0, drawnBigSnaps = 0;
+        // Feet as drawn, up close, by speed: standing (under 5 cm/s), setting off or stopping (to 0.6 m/s), walking.
+        double bandSlip[3] = {}, bandTravel[3] = {}, bandTime[3] = {};
+        int jumps[3] = {};
         std::map<uint32_t, Track> tracks;
         double shownSlip = 0.0, slip = 0.0, travel = 0.0, turnSlip = 0, turnTravel = 0, straightSlip = 0, straightTravel = 0;
         double gaitSlip[int(motion::Gait::Count)] = {}, gaitTravel[int(motion::Gait::Count)] = {};
@@ -251,6 +254,27 @@ int main()
                                        " speed " + std::to_string(p.loco.speed);
                         }
                     }
+                }
+                if (t.have && p.hasShown && p.stagger <= 0.0f && !p.ragdoll &&
+                    (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                     p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing)) {
+                    auto shownMoved = [&](int f, int k) {
+                        const glm::vec3 d = p.drawBones()[size_t(f)].position - t.shownFeet[k].position;
+                        return glm::length(glm::vec2(d.x, d.z));
+                    };
+                    double ss = std::min(shownMoved(FootL, 0), shownMoved(FootR, 1));
+                    const int band = p.loco.speed < 0.05f ? 0 : p.loco.speed < 0.6f ? 1 : 2;
+                    if (ss > 0.1) { ++jumps[band]; if (std::getenv("STOP_JUMPS")) std::printf("    jump %.2f person %u st %d speed %.2f act %d\n", ss, p.id, int(p.state), p.loco.speed, int(p.activity)); ss = 0.0; }
+                    bandSlip[band] += ss;
+                    static int traced = 0;
+                    static uint32_t who = 0;
+                    if (std::getenv("STOP_TRACE") && band == 1 && who == 0 && traced < 1) who = p.id, ++traced;
+                    if (who == p.id)
+                        std::printf("    trace %u st %d speed %.2f phase %.2f L %.3f R %.3f lockL %d %.2f lockR %d %.2f yaw %.3f\n", p.id, int(p.state),
+                                    p.loco.speed, p.loco.phase, shownMoved(FootL, 0), shownMoved(FootR, 1), int(p.footLock[0].on),
+                                    p.footLock[0].weight, int(p.footLock[1].on), p.footLock[1].weight, p.yaw);
+                    bandTravel[band] += p.loco.speed * Simulation::kStep;
+                    bandTime[band] += Simulation::kStep;
                 }
                 const int st = int(p.state);
                 if (t.have && st != t.state) {
@@ -326,6 +350,15 @@ int main()
         // the captures (MotionClip.cpp mendLimbJerks), a chat's talk/listen swap, smokers' arms at each turn
         // and the kerb step under foot IK; about a dozen are left in these 20 s.
         std::printf("    %d over 34 deg\n", drawnBigSnaps);
+        const char* bandName[3] = {"standing", "setting off or stopping", "walking"};
+        for (int k = 0; k < 3; ++k)
+            std::printf("    up close, %s: feet slid %.2f m in %.0f person-seconds (%.3f m/s, %.3f per metre walked)\n", bandName[k], bandSlip[k],
+                        bandTime[k], bandSlip[k] / std::max(bandTime[k], 1e-6), bandSlip[k] / std::max(bandTravel[k], 1e-6));
+        // As it was (REDLINE_OLD_SLOW_FEET=1): 0.051 m/s standing, 1.44 m per metre setting off or stopping; now 0.030 and 0.95.
+        check(bandTime[0] < 30.0 || bandSlip[0] / bandTime[0] < 0.042, "standing people's feet stay put (m/s slid, up close)",
+              bandSlip[0] / std::max(bandTime[0], 1e-6));
+        check(bandTravel[1] < 3.0 || bandSlip[1] / bandTravel[1] < 1.2, "setting off and stopping, the feet don't glide (m slid per m)",
+              bandSlip[1] / std::max(bandTravel[1], 1e-6));
         check(drawnBigSnaps <= drawnSamples / 4000, "nobody's arms or legs jump from one pose to another (snaps over 34 deg in a step)",
               drawnBigSnaps);
         // Two side by side keep their own steps (a group isn't marching): by chance about 1 in 10 is in step.

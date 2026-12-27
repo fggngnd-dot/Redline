@@ -2627,29 +2627,48 @@ bool PedestrianSystem::lockFeet(const World& w, Pedestrian& p, const HumanoidRig
     rig.poseToWorld(pose, p.position, facing, world);
     const glm::vec3 forward = facing * glm::vec3(0, 0, 1);
     const float pace = std::max(p.loco.speed, 0.4f);
+    // Setting off, slowing to a stop and standing about (under 0.6 m/s) the clip's stride is blended with the idle
+    // stance, so the foot carrying the weight rides along with the body instead of staying behind on the ground:
+    // both feet glided at the walking speed until the walk proper began. Then the slower foot of the two is the
+    // one standing, and standing still both are.
+    static const bool oldSlow = std::getenv("REDLINE_OLD_SLOW_FEET") != nullptr; // (as it was: for comparing)
+    const bool slow = p.loco.speed < 0.6f && !oldSlow;
+    const bool still = p.loco.speed < 0.05f;
+    glm::vec3 ankles[2];
+    float heights[2], speeds[2];
+    for (int side = 0; side < 2; ++side) {
+        Pedestrian::FootLock& lock = p.footLock[size_t(side)];
+        ankles[side] = world[size_t(side == 0 ? FootL : FootR)].position;
+        heights[side] = ankles[side].y - groundY(w, {ankles[side].x, ankles[side].z});
+        speeds[side] = lock.seen ? glm::length(glm::vec2(ankles[side].x - lock.was.x, ankles[side].z - lock.was.z)) / dt : pace;
+        lock.was = ankles[side];
+        lock.seen = true;
+    }
     bool changed = false;
     for (int side = 0; side < 2; ++side) {
         Pedestrian::FootLock& lock = p.footLock[size_t(side)];
         const int foot = side == 0 ? FootL : FootR, shin = side == 0 ? ShinL : ShinR;
-        const glm::vec3 ankle = world[size_t(foot)].position;
+        const glm::vec3 ankle = ankles[side];
         const float rest = rig.restJoint(foot).y; // the ankle's height standing
-        const float height = ankle.y - groundY(w, {ankle.x, ankle.z});
-        const float moving = lock.seen ? glm::length(glm::vec2(ankle.x - lock.was.x, ankle.z - lock.was.z)) / dt : pace;
-        lock.was = ankle;
-        lock.seen = true;
+        const float height = heights[side];
+        const float moving = speeds[side], other = speeds[1 - side];
         const glm::vec2 drift(ankle.x - lock.at.x, ankle.z - lock.at.z);
         const bool held = lock.on || lock.weight > 0.0f;
         if ((held && glm::length(drift) > 1.5f) || std::abs(height - rest) > 0.5f) {
             lock = {}; // (carried off, a jump, a teleport: nothing to hold)
             continue;
         }
-        const bool standing = height < rest + 0.09f && moving < 0.6f * pace;
-        if (lock.on && (height > rest + 0.05f || moving > 0.7f * pace + 0.2f || glm::length(drift) > 0.35f)) {
+        const bool carrying = still || moving <= other; // the slower foot (slow: see above)
+        const bool standing = height < rest + 0.09f && (slow ? carrying : moving < 0.6f * pace);
+        const float turned = std::abs(std::remainder(p.yaw - lock.yaw, 6.2831853f));
+        const bool lifts = slow ? (!still && moving > other + 0.15f) : moving > 0.7f * pace + 0.2f;
+        if (lock.on && (height > rest + 0.05f || lifts || glm::length(drift) > (slow ? 0.25f : 0.35f) || turned > 0.45f)) {
             lock.on = false; // the stride lifts it: let go
             lock.out = 0.0f;
         } else if (!lock.on && standing && lock.weight < 0.05f) {
             lock.on = true;
             lock.at = ankle;
+            lock.yaw = p.yaw;
         }
         // In over a moment as it lands; out over a little longer, easing (the foot starts from still and picks up
         // speed, no flick).
