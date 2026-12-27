@@ -37,6 +37,8 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
 
 // The puff card in a soot colour (0 black, 1 grey, 2 a blast's brown-grey); null with textures off.
 const redline::Mesh* smokePuffCard(int kind);
+// The puff card in any soot or dust colour (sRGB), cached a few steps per channel; null with textures off.
+const redline::Mesh* smokePuffCardTinted(const glm::vec3& colour);
 // One puff of radius `r` centred on `centre`, facing the camera: params (opacity, -(1 + turn), z).
 // z = 0..1 how much the flames under it light its underside, or 4 + heat for a fireball's puff
 // (heat 0 cold soot .. 1 orange-yellow .. 1.2 a white-hot core: the shader burns it from the same field).

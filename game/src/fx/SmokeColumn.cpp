@@ -8,7 +8,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/vec3.hpp>
+#include <map>
 #include <memory>
 
 namespace sandbox::fx {
@@ -101,6 +104,26 @@ const redline::Mesh* smokePuffCard(int kind)
     ensureMeshes();
     Cards& c = cards();
     return (kind == 2 ? c.brown : kind == 1 ? c.grey : c.black).get();
+}
+
+const redline::Mesh* smokePuffCardTinted(const glm::vec3& colour)
+{
+    ensureMeshes();
+    Cards& c = cards();
+    if (c.layer < 0)
+        return nullptr;
+    static auto* tinted = new std::map<uint32_t, std::unique_ptr<redline::Mesh>>; // (never freed: see Cards)
+    static int tintedLayer = -2;
+    if (tintedLayer != c.layer) {
+        tinted->clear();
+        tintedLayer = c.layer;
+    }
+    const glm::ivec3 q = glm::clamp(glm::ivec3(glm::round(colour * 15.0f)), glm::ivec3(0), glm::ivec3(15));
+    const uint32_t key = uint32_t(q.x) | uint32_t(q.y) << 4 | uint32_t(q.z) << 8;
+    auto& mesh = (*tinted)[key];
+    if (!mesh)
+        mesh = buildCard(c.layer, glm::vec3(q) / 15.0f);
+    return mesh.get();
 }
 
 void pushSmokePuff(const redline::Mesh* card, const glm::vec3& centre, float r, float opacity, float turn, float z,
