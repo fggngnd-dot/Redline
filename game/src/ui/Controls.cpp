@@ -17,7 +17,7 @@ const std::vector<ActionInfo>& actions()
         {"walk", "Walk", in::key(Key::LeftAlt), in::kNone, in::kNone, "On foot and driving"},
         {"crouch", "Crouch / sneak (toggle)", in::key(Key::LeftControl), in::kNone, in::pad(in::PadB), "On foot and driving"},
         {"jump", "Jump / Handbrake", in::key(Key::Space), in::kNone, in::pad(in::PadA), "On foot and driving"},
-        {"enter", "Enter / exit vehicle, take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
+        {"enter", "Enter / exit vehicle (rolling: brakes to a stop, then out; again: jump), take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
         {"horn", "Horn / Greet on foot (with Sprint: antagonize)", in::key(Key::H), in::kNone, in::pad(in::PadLS), "On foot and driving"},
         {"phone", "Phone: take out (Backspace on its home screen puts it away)", in::key(Key::Up), in::kNone, in::pad(in::PadUp), "On foot and driving"},
         {"lights", "Headlights", in::key(Key::L), in::kNone, in::pad(in::PadRight), "On foot and driving"},

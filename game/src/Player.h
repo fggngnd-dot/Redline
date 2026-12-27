@@ -112,7 +112,7 @@ public:
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
-    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
+    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity, bool easeFromPose = false); // ease: from the pose he's in (stepped out), over 0.3 s
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
 
@@ -257,6 +257,16 @@ private:
     int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
+    // Foot locks (stepOnFoot): a foot that comes down stays where it landed until the stride lifts it, the leg
+    // bent to reach it, so the feet don't skate over the ground when the stride and his speed disagree
+    // (setting off, stopping, turning, between walk and run). weight eases the lock in and out.
+    struct FootLock {
+        bool on = false;
+        glm::vec3 at{0.0f};
+        float weight = 0.0f;
+    };
+    std::array<FootLock, 2> m_footLock{};
+    void lockFeet(float dt);
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     glm::vec3 m_carried{0.0f};        // the ground's speed when he last stood on it (kept in the air)

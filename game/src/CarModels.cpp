@@ -37,7 +37,11 @@ float seatHipY(const CarDesign& d)
 {
     if (d.livery == Livery::SemiTractor)
         return 1.75f;
-    return std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    const float low = std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    // Vans, pickups and medium-duty cabs (the rollback, the dump truck, the mixer...): the floor is up
+    // over the frame and the driver sits high, his head well over the window sill. (From the floor he
+    // sat with his head below it, out of sight behind the door: vvslov's 12-26 playtest.)
+    return std::max(low, std::min(d.beltFront - 0.45f, d.roofHeight - 1.0f));
 }
 // Under this roof height there is no head room for a back row (a two-seat supercar).
 constexpr float kBackSeatRoof = 1.25f;
