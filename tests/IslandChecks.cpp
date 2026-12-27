@@ -454,6 +454,22 @@ int main()
             longest = std::max(longest, glm::distance(r.west, r.east));
         check(kia.runways().size() == 4 && longest > 3950.0f, "four runways, the longest Miami-length (m)", longest);
         check(kia.gates().size() >= 130, "Miami International's count of gates", double(kia.gates().size()));
+        // Off every runway end, nothing pokes up through the 1 in 50 approach surface out to 3 km
+        // (a 14 m ridge 400 m short of 27R once stood in the Solstice's glide path).
+        {
+            float worst = -1e9f;
+            for (const airport::Runway& r : kia.runways())
+                for (int end = 0; end < 2; ++end) {
+                    const glm::vec2 th = end ? r.east : r.west;
+                    const float out = end ? 1.0f : -1.0f;
+                    for (float d = 25.0f; d <= 3000.0f; d += 25.0f)
+                        for (float side = -150.0f; side <= 150.0f; side += 50.0f) {
+                            const glm::vec2 q{th.x + out * d, th.y + side};
+                            worst = std::max(worst, is.heightAt(q) - (0.6f + 0.02f * d));
+                        }
+                }
+            check(worst < 0.5f, "every runway's approach is clear of the ground (worst metres above the 1:50 surface)", worst);
+        }
         // Every gate, hangar and runway entry reachable on the taxi graph.
         std::vector<int> seen(kia.taxiNodes().size(), 0);
         std::vector<int> todo{0};
