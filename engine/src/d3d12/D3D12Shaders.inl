@@ -27,9 +27,10 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProj;        // camera-relative, reversed-Z
     float4x4 gInvViewProj;
     float4x4 gPrevViewProj;    // temporal AA: last frame's view-projection, from this frame's camera-relative positions
-    float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
-    float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
-    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
+    float4x4 gLightViewProj[5]; // per shadow cascade, camera-relative (0: the close one round the camera)
+    float4 gCascadeSplits;      // far end of cascades 0-3 (metres along the view direction)
+    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, cascades 0-3
+    float4 gCascadeLast;        // cascade 4: x far end (the shadow distance), y its texel; z the blend share
     float3 gCameraPos;   float gTime;
     float3 gSunDir;      float gSunIntensity;
     float3 gSunColor;    float gAmbientIntensity;
@@ -76,7 +77,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveInfo;        // x waves, y steepness Q, z seconds ahead of the phases, w 1 = wave patch drawn
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
-    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z lamp halo reach (share of each light's reach), w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w water on the lens (lensDrops)
@@ -93,6 +94,18 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
+
+// The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
+float cascadeSplit(uint c) { return c < 4 ? gCascadeSplits[c] : gCascadeLast.x; }
+float cascadeTexel(uint c) { return c < 4 ? gCascadeTexel[c] : gCascadeLast.y; }
+uint cascadeOf(float viewDepth)
+{
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 4; ++k)
+        if (viewDepth > cascadeSplit(k)) c = k + 1;
+    return c;
+}
+
 
 cbuffer DrawConstants : register(b1)
 {
@@ -158,6 +171,21 @@ float cloudDensity(float3 p)
     return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
 }
 
+
+// The light of the room this camera-relative point is in (0 = not in one): the lit shader, and
+// the composite (no sun contact shadows indoors).
+float3 indoorLight(float3 rel)
+{
+    float3 light = 0.0;
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k) {
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            light = gIndoorLight[k].rgb;
+            break;
+        }
+    }
+    return light;
+}
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
@@ -231,7 +259,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;
     float d2 = dot(Lv, Lv);
-    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    float r2 = P.w * P.w * gWaveLook.z * gWaveLook.z; // the glow keeps to the inner part of the light's reach (half; less on a clear night)
     if (d2 >= r2)
         return 0.0;
     float fall = 1.0 - d2 / r2;
@@ -239,6 +267,8 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     if (C.w > -1.5) {
         float4 D = asfloat(gLights[li * 3u + 2u]);
         k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
+    } else if (C.w > -2.5) {
+        k *= asfloat(gLights[li * 3u + 2u]).x; // a point light's own halo strength (LocalLight::halo)
     }
     return C.rgb * k;
 }
@@ -1174,6 +1204,8 @@ LitVSOut LitVS(VSIn i)
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
+    if (((uint)(max(i.instParams.w, 0.0) + 0.5) & 32768u) != 0u)
+        o.noSnow = 1.0; // a person skinned on the CPU (MeshInstance flag 32768): lit and shadowed as a person
     o.objPos = i.pos;
     o.objNrm = i.nrm.xyz;
     o.objUp = i.inst1.xyz;
@@ -1269,7 +1301,7 @@ LitVSOut LitVS(VSIn i)
         W = dot(W, W) > 1e-12 ? normalize(W) : float3(0.0, 1.0, 0.0);
         float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
-        float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y); // |uv.x|: this strand's width (lashes finer)
+        float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y) * (1.0 - 0.8 * smoothstep(0.65, 1.0, i.uv.y)); // (the last third tapers to a point) // |uv.x|: this strand's width (lashes finer)
         // Far off, scalp hairs are drawn finer still, so more of them stay: a few pixel-wide ones made hard dark chunks.
         float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
         float drawn = max(halfW, finest * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
@@ -1365,16 +1397,15 @@ static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0
 // thin part lit? (see the GL shader's sunShadowAt).
 float sunShadowAt(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
     [unroll] for (int k = 0; k < 4; ++k)
-        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - 0.0002);
+        sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k * 3] * gShadowTexel, c), ls.z - bias);
     return sum * 0.25;
 }
 
@@ -1389,20 +1420,21 @@ float receiverPlane(float3 dx, float3 dy, float2 off)
     float2 dz = float2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det;
     return clamp(dot(dz, off), -0.002, 0.002);
 }
-float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
+
+// One cascade's filtered look-up (3x3, or the people's disc when spread > 0); -1 when the point is off its map.
+// plane: tilt the taps with the receiver's slope (skin; not clothes, whose folds jump in slope from
+// triangle to triangle and came out in hard-edged patches; see the OpenGL shader)
+float cascadeShadow(uint c, float3 rel, float3 N, float spread, bool plane)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
     // Look the point up a little off the surface, scaled to the cascade's
     // pixel size, to avoid "shadow acne".
-    float3 p = rel + N * gCascadeTexel[c] * 1.5;
+    float3 p = rel + N * cascadeTexel(c) * 1.5;
     float4 ls = mul(gLightViewProj[c], float4(p, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    if (any(uv < 0.0) || any(uv > 1.0)) return -1.0;
+    // The depth bias: about 12 cm over a cascade's ~700 m depth, but only ~2.5 cm on the close one (its pixels are a centimetre).
+    float bias = c == 0 ? 0.00004 : 0.0002;
     float sum = 0.0;
-    float s;
     if (spread > 0.0) {
         // The light's projection is orthographic: screen-space steps map straight through it.
         float3 dx = mul((float3x3)gLightViewProj[c], gRelDx), dy = mul((float3x3)gLightViewProj[c], gRelDy);
@@ -1410,16 +1442,30 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
         dy.xy *= float2(0.5, -0.5);
         [unroll] for (int k = 0; k < 12; ++k) {
             float2 off = kShadowDisc[k] * spread * gShadowTexel;
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + receiverPlane(dx, dy, off) - 0.0002);
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + off, c), ls.z + (plane ? receiverPlane(dx, dy, off) : 0.0) - bias);
         }
-        s = sum / 12.0;
-    } else {
-        [unroll] for (int y = -1; y <= 1; ++y)
-            [unroll] for (int x = -1; x <= 1; ++x)
-                sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
-        s = sum / 9.0;
+        return sum / 12.0;
     }
-    float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - bias);
+    return sum / 9.0;
+}
+
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0, bool plane = true)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
+    float s = cascadeShadow(c, rel, N, spread, plane);
+    // Over the last part of a slice, fade into the next cascade, so no line shows where they meet.
+    float n0 = c == 0 ? 0.0 : cascadeSplit(c - 1), f0 = cascadeSplit(c);
+    float t = c < 4 ? saturate((viewDepth - lerp(n0, f0, 1.0 - gCascadeLast.z)) / max((f0 - n0) * gCascadeLast.z, 1e-3)) : 0.0;
+    if (t > 0.0) {
+        float s2 = cascadeShadow(c + 1, rel, N, spread, plane);
+        if (s2 >= 0.0) s = s < 0.0 ? s2 : lerp(s, s2, t);
+    }
+    if (s < 0.0) return 1.0;
+    float fade = saturate((viewDepth - gCascadeLast.x * 0.85) / (gCascadeLast.x * 0.15));
     return lerp(s, 1.0, fade);
 }
 
@@ -1537,7 +1583,7 @@ float3 hairLobes(float3 T, float3 V, float3 L, float3 absorb, float rough, out f
     float cosThetaD = max(cos(0.5 * abs(asin(sinI) - asin(sinO))), 0.05);
     float shift = 0.035, b = rough * rough;
     float th = sinI + sinO;
-    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V)))), 0.045); // (hairs shade each other at a glance: uncapped, brown hair went white against the sun)
+    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V)))), 0.08); // (uncapped, brown hair went white against the sun; at 0.045 near-black hair lost its glint)
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
     float f = hairFresnel(cosThetaD * sqrt(saturate(1.0 - h * h)));
@@ -1582,10 +1628,8 @@ float2 envBRDF(float NdotV, float roughness)
 // Normal maps use the OpenGL convention (green = up = toward smaller v).
 // ddy runs down the screen here (up it in GL), which turns both crosses round:
 // without the minus signs every dent is lit as a bump.
-float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
+float3 perturbNormalD(float3 N, float3 dp1, float3 dp2, float2 duv1, float2 duv2, float3 tn)
 {
-    float3 dp1 = ddx(p), dp2 = ddy(p);
-    float2 duv1 = ddx(uv), duv2 = ddy(uv);
     float3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
@@ -1593,6 +1637,10 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
     if (m < 1e-20) return N;
     float invmax = rsqrt(m);
     return normalize(-tn.x * T * invmax + tn.y * B * invmax + tn.z * N);
+}
+float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
+{
+    return perturbNormalD(N, ddx(p), ddy(p), ddx(uv), ddy(uv), tn);
 }
 
 // The folds of bunched cloth, 0 in a crease .. 1 on a ridge; m = metres on the fabric, folds running
@@ -1987,18 +2035,6 @@ float3 gemFire(float3 Nf, float3 V, float ior, float3 keyDir, float3 facetId)
     return col;
 }
 
-float3 indoorLight(float3 rel)
-{
-    float3 light = 0.0;
-    uint n = (uint)gIndoorInfo.x;
-    [loop] for (uint k = 0; k < n; ++k) {
-        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
-            light = gIndoorLight[k].rgb;
-            break;
-        }
-    }
-    return light;
-}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -2051,6 +2087,7 @@ LitOut LitPS(LitVSOut i)
     float metal = 0.0;
     float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float eyeOcc = 1.0;      // an eye: how much of the sky its brow and lids leave the cornea
     float paintFlake = 0.0;  // car paint: how metallic its flake (glints in the sun, below)
     float3 emissive = 0.0;
     float texAO = 1.0;
@@ -2085,6 +2122,7 @@ LitOut LitPS(LitVSOut i)
     // A strand of hair (HairStrands.h): its direction came as the normal; the
     // surface is the round fibre seen side on (uv.x runs across it, -1..1).
     bool strandRibbon = i.strand > -0.5;
+    float strandShade = 1.0; // how far down in the hair this strand lies (see the GL shader)
     if (strandRibbon) {
         strandT = N;
         float3 B = cross(strandT, V);
@@ -2093,8 +2131,13 @@ LitOut LitPS(LitVSOut i)
         float s = clamp(i.uv.x, -1.0, 1.0);
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
         // No hair runs dead straight: each strand tilts its own way and waves a little (see the GL shader).
-        float own = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.62 + 0.14 * sin(i.uv.y * 23.0 + own * 40.0)));
+        float strandOwn = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        // A lock (groomScalp gives its strands one colour, give or take less than a 64th) shades mostly as one, each strand a little its own way.
+        float lockOwn = frac(sin(dot(floor(i.rawColor * 64.0), float3(127.1, 311.7, 74.7))) * 43758.5453);
+        float own = lerp(lockOwn, strandOwn, 0.35);
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.16 + 0.05 * sin(i.uv.y * 5.0 + own * 40.0))); // (as GL: a glint along the locks, no single bright pixels)
+        // Hair shades itself: dark strands under lit ones on top, not one even grey sheet.
+        strandShade = own * (0.72 + 0.28 * sin(i.uv.y * 7.0 + strandOwn * 31.0)); // (varies along each strand and from strand to strand inside a lock) // 0 deep in, 1 on top (made a shade below)
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -2103,13 +2146,177 @@ LitOut LitPS(LitVSOut i)
     // (light through ears and nostrils) and its cavities (no shine in pores).
     bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
+    // A car cabin's trim scan, laid on in the car's own frame from three sides (see the OpenGL lit shader).
+    bool carTrim = i.mat == MAT_PLAIN && abs(i.uv.y + 1.0) < 2e-3 && i.uv.x > 0.5 && i.uv.x < 11.5 &&
+                   abs(i.uv.x - floor(i.uv.x + 0.5)) < 2e-3;
+    bool carpetPile = carTrim && abs(i.uv.x - 4.0) < 2e-3;
+    if (textured && carTrim && !carpetPile) {
+        TextureLayerParams lp = gLayers[i.layer];
+        float3 Lp = i.local * lp.uvScale;
+        float gs = exp2(gUpscale.x); // the upscaler's mip bias, as gradients
+        float3 dLx = ddx(Lp) * gs, dLy = ddy(Lp) * gs;
+        // which way the surface faces, from its smooth normal (the derivatives' face normal is flat per triangle: a
+        // seat's long thin strips each blended the planes their own way and read as brushed streaks, round 10)
+        float3 nl = i.objNrm;
+        float3 w = pow(abs(nl) / max(length(nl), 1e-12), 4.0);
+        w /= max(w.x + w.y + w.z, 1e-6);
+        float meanL = max(dot(tAlbedo.SampleLevel(sLinear, float3(0.5, 0.5, i.layer), 14.0).rgb, float3(0.2126, 0.7152, 0.0722)), 0.02);
+        float detail = 0.0;
+        float3 arm = 0.0, Nt = 0.0;
+        float nearK = 1.0 - smoothstep(0.9, 2.5, length(i.rel)); // within arm's reach the grain stands out more
+        [unroll] for (int a = 0; a < 3; ++a) {
+            float wa = a == 0 ? w.x : a == 1 ? w.y : w.z;
+            float2 tuv = a == 0 ? Lp.zy : a == 1 ? Lp.xz : Lp.xy;
+            float2 gx = a == 0 ? dLx.zy : a == 1 ? dLx.xz : dLx.xy;
+            float2 gy = a == 0 ? dLy.zy : a == 1 ? dLy.xz : dLy.xy;
+            float3 tc = float3(tuv, i.layer);
+            detail += wa * dot(tAlbedo.SampleGrad(sAniso, tc, gx, gy).rgb, float3(0.2126, 0.7152, 0.0722));
+            float2 nxy = (tNormalMap.SampleGrad(sAniso, tc, gx, gy).xy * 2.0 - 1.0) * lp.normalStrength * (1.0 + 0.5 * nearK);
+            float3 tn = normalize(float3(nxy, 1.0)); // (scaled up, a unit z would clip: steep grain went flat and streaky)
+            Nt += wa * perturbNormal(N, P, tuv, tn);
+            arm += wa * tArm.SampleGrad(sAniso, tc, gx, gy).rgb;
+        }
+        albedo *= clamp(1.0 + (1.6 + 0.8 * nearK) * (detail / meanL - 1.0), 0.35, 1.8);
+        N = normalize(Nt);
+        if (abs(i.uv.x - 3.0) > 0.5 && abs(i.uv.x - 6.0) > 0.5) {
+            // Fine creases where the hide has been sat in and bent: thin ridged lines a few centimetres long running
+            // every which way, in the bump and a shade darker in their folds; gone past a couple of metres.
+            float cf = 1.0 - smoothstep(1.2, 2.8, length(i.rel));
+            // (no direction to them: stretched noise read as brushed streaks, round 10)
+            float r1_ = 1.0 - abs(2.0 * valueNoise3(i.local * 70.0) - 1.0);
+            float r2_ = 1.0 - abs(2.0 * valueNoise3(i.local * 125.0 + 7.3) - 1.0);
+            float cr = max(pow(r1_, 10.0), pow(r2_, 12.0)) * smoothstep(0.55, 0.85, valueNoise3(i.local * 5.0));
+            // and the hide's own pebble, round and even, a millimetre across, within arm's reach
+            float pebL = 1.0 - abs(2.0 * valueNoise3(i.local * 1100.0) - 1.0);
+            float hc = cr * 0.00022 * cf + pebL * 0.00005 * nearK;
+            float3 cpx = ddx(P), cpy = ddy(P);
+            float3 q1 = cross(cpy, N), q2 = cross(N, cpx);
+            float cdet = dot(cpx, q1);
+            if (abs(cdet) > 1e-14)
+                N = normalize(abs(cdet) * N - sign(cdet) * (ddx(hc) * q1 + ddy(hc) * q2));
+            albedo *= 1.0 - 0.08 * cr * cf;
+        }
+        texAO = lerp(1.0, arm.r, 0.8);
+        roughness = (saturate(arm.g * lp.roughness)) * (0.80 + 0.32 * valueNoise3(i.local * 4.0)); // rubbed a little shinier in patches
+        // hand polish: the code's fraction (0-0.0018) says how much hands have worn it there (a wheel's rim at ten to two):
+        // smoother, a touch darker, shinier
+        float handWear = clamp((i.uv.x - floor(i.uv.x + 0.5)) / 0.0018, 0.0, 1.0);
+        roughness *= 1.0 - 0.6 * handWear;
+        albedo *= 1.0 - 0.18 * handWear;
+        metal = 0.0;
+        textured = false; // done here
+    } else if (carpetPile) {
+        // Car carpet: a dense, even cut pile (see the OpenGL lit shader).
+        float fade = 1.0 - smoothstep(0.8, 2.5, length(i.rel));
+        float tuft = valueNoise3(i.local * 650.0) * 0.6 + valueNoise3(i.local * 1500.0) * 0.4;
+        float nap = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 37.0) * 0.4;
+        float h = tuft * 0.00025 * fade;
+        float3 dpx = ddx(P), dpy = ddy(P);
+        float3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        float3 g = sign(det) * (ddx(h) * r1 + ddy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        float graze = 1.0 - saturate(abs(dot(N, normalize(-i.rel))));
+        albedo *= (0.95 + 0.10 * (nap - 0.5)) * (1.0 + 0.08 * (tuft - 0.5) * fade) * (1.0 + 0.30 * graze * graze);
+        roughness = 0.97;
+        metal = 0.0;
+        texAO = 0.92 + 0.08 * tuft;
+    } else if (carTrim && abs(i.uv.x - 7.0) < 2e-3) {
+        // Hard moulded plastic: a fine stipple bump, matt with a faint uneven sheen, gone past a couple of metres.
+        float fade = 1.0 - smoothstep(1.2, 3.0, length(i.rel));
+        float h = (valueNoise3(i.local * 900.0) * 0.7 + valueNoise3(i.local * 260.0) * 0.3) * 0.00012 * fade;
+        float3 dpx = ddx(P), dpy = ddy(P);
+        float3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        float3 g = sign(det) * (ddx(h) * r1 + ddy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        roughness = 0.62 + 0.1 * valueNoise3(i.local * 31.0);
+            // scuffed by shoes low down (kick panels, sills, seat bases): paler, smoother scrapes
+        float scuff = smoothstep(0.50, 0.30, i.local.y) * smoothstep(0.55, 0.85, valueNoise3(i.local * float3(26.0, 7.0, 26.0)) * 0.7 + valueNoise3(i.local * 140.0) * 0.3);
+        albedo *= 1.0 + 0.45 * scuff;
+        roughness -= 0.2 * scuff;
+        // a little dust settled on the ledges that face up (the console's flats, the dash's lower shelf), thicker in
+        // drifts, never on the panels that face the seats
+        float dustUp = smoothstep(0.55, 0.92, normalize(i.objNrm).y);
+        float dust = dustUp * (0.15 + 0.6 * smoothstep(0.45, 0.80, valueNoise3(i.local * 9.0)));
+        albedo = lerp(albedo, float3(0.20, 0.19, 0.17), 0.35 * dust);
+        roughness = lerp(roughness, 0.92, 0.5 * dust);
+    } else if (carTrim && abs(i.uv.x - 8.0) < 2e-3) {
+        // Soft-touch (padded dash tops, knee pads, door tops): a pebbled grain half a millimetre across, like a
+        // moulded skin over foam, a softer sheen than hard plastic that varies a little across the panel; the grain
+        // fades out past a couple of metres (no shimmer at road distance).
+        float fade = 1.0 - smoothstep(1.0, 2.6, length(i.rel));
+        float pa = valueNoise3(i.local * 1400.0), pb = valueNoise3(i.local * 420.0);
+        float peb = 1.0 - abs(2.0 * pa - 1.0);
+        float h = (peb * 0.65 + pb * 0.35) * 0.00009 * fade;
+        float3 dpx = ddx(P), dpy = ddy(P);
+        float3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        float3 g = sign(det) * (ddx(h) * r1 + ddy(h) * r2);
+        if (abs(det) > 1e-14)
+            N = normalize(abs(det) * N - g);
+        albedo *= 1.0 + 0.05 * (pb - 0.5) * fade;
+        roughness = 0.74 + 0.08 * valueNoise3(i.local * 23.0);
+        metal = 0.0;
+    } else if (carTrim && abs(i.uv.x - 9.0) < 2e-3) {
+        // Brushed aluminium trim (dash and door strips, pedal faces, spokes): fine lines along the car's width,
+        // their light and dark streaks in the colour and the shine; the lines blend into an even satin once they
+        // get finer than a pixel.
+        float fine = 1.0 - smoothstep(0.25, 1.0, length(fwidth(i.local)) * 1800.0);
+        float st = valueNoise3(i.local * float3(7.0, 1800.0, 1800.0)) * 0.6 + valueNoise3(i.local * float3(2.0, 520.0, 520.0)) * 0.4;
+        albedo *= 1.0 + 0.16 * (st - 0.5) * fine;
+        roughness = 0.30 + 0.10 * (st - 0.5) * fine;
+        metal = 1.0;
+    } else if (carTrim && abs(i.uv.x - 10.0) < 2e-3) {
+        // Perforated speaker grille: round holes 1.2 mm across on a 2 mm grid, laid on the plane the grille faces,
+        // dark inside; they blend into an even grey once they get finer than a pixel.
+        float3 an = abs(cross(ddx(i.local), ddy(i.local))); // which way it faces in the car's own frame
+        float2 g2 = an.x > an.y && an.x > an.z ? i.local.zy : an.y > an.z ? i.local.xz : i.local.xy;
+        float2 cell = frac(g2 * 500.0) - 0.5;
+        float px = length(fwidth(g2)) * 500.0;
+        float hole = (1.0 - smoothstep(0.30 - px, 0.30 + px, length(cell))) * (1.0 - smoothstep(0.3, 0.9, px));
+        albedo *= lerp(1.0 - 0.25 * smoothstep(0.3, 0.9, px), 0.15, hole);
+        roughness = 0.6;
+        metal = 0.0;
+    } else if (carTrim && abs(i.uv.x - 11.0) < 2e-3) {
+        // Carbon fibre in its clear coat: a 2x2 twill of 3 mm tows (see the OpenGL lit shader).
+        float3 an = abs(normalize(i.objNrm));
+        float2 g2 = (an.x > an.y && an.x > an.z ? i.local.zy : an.y > an.z ? i.local.xz : i.local.xy) / 0.003;
+        float2 cell = floor(g2), f = frac(g2);
+        bool warp = fmod(cell.x + cell.y + 4096.0, 4.0) < 2.0;
+        float crown = sin(3.14159 * (warp ? f.y : f.x));
+        float px = length(fwidth(g2));
+        // Which way the warp's fibres run on screen: a tow along the view shines, across it stays dark (the flip).
+        float3 cp1 = ddx(P), cp2 = ddy(P);
+        float2 cg1 = ddx(g2), cg2 = ddy(g2);
+        float3 Tw = cross(cp2, N) * cg1.x + cross(N, cp1) * cg2.x;
+        float3 Vp = V - N * dot(V, N);
+        float along = dot(Tw, Tw) > 1e-20 && dot(Vp, Vp) > 1e-8 ? abs(dot(normalize(Tw), normalize(Vp))) : 0.5;
+        float lit = warp ? along : 1.0 - along;
+        float weave = lerp(0.42, 1.0, lit) * (0.55 + 0.45 * crown);
+        weave = lerp(weave, 0.62, smoothstep(0.6, 1.4, px));
+        albedo *= 0.45 + 0.9 * weave;
+        roughness = lerp(0.06, 0.14, 1.0 - crown);
+        metal = 0.0;
+    }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
+        // Leaf, needle and grass cards: the cut-out is read first, and the gaps (about half of
+        // every card) are dropped before their colour and normal are read (see the GL shader).
+        // The slopes are taken before the cut (times the upscaler's mip bias, as SampleBias
+        // would apply it), so the reads after it pick the same mip and the normal the same tilt.
+        float2 tdx = ddx(tuv), tdy = ddy(tuv);
+        float3 pdx = ddx(P), pdy = ddy(P);
+        float gs = exp2(gUpscale.x);
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        if (leaves && arm.r < 0.5) discard;
+        float3 a = tAlbedo.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         if (skinDetail) {
             float3 dc = float3(tuv, i.layer + 1);
@@ -2130,8 +2337,7 @@ LitOut LitPS(LitVSOut i)
             skinCavity = lerp(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
-        N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        N = perturbNormalD(N, pdx, pdy, tdx, tdy, tn);
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
@@ -2154,8 +2360,6 @@ LitOut LitPS(LitVSOut i)
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
                 if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
-            } else if (arm.r < 0.5) {
-                discard;
             }
             texAO = 1.0;
         }
@@ -2250,17 +2454,26 @@ LitOut LitPS(LitVSOut i)
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
     } else if (i.mat == MAT_GLASS && wall && !pane) {
+        // Curtain wall: mullions every 1.6 m, transoms every floor (3.4 m). Each pixel
+        // takes the frame's real share of it (box-filtered, see pulseCover), so far
+        // towers don't break the frame lines into a grid of dots (12-25 PC stills).
         float2 gc = float2(across / 1.6, P.y / 3.4);
-        float2 g = frac(gc);
         float2 fw = fwidth(gc);
-        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
-        float frame = lerp(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        float cx = pulseCover(gc.x, fw.x, 0.0, 0.05), cy = pulseCover(gc.y, fw.y, 0.0, 0.04);
+        float frame = 1.0 - (1.0 - cx) * (1.0 - cy);
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
         float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
-        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
-        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
+        float2 lc = float2(across / 4.8, P.y / 3.4);
+        float4 wl = windowLight(tower, floor(lc), gNightLights, gTime);
+        // Offices smaller than a pixel: their average glow (windowLight's odds of a lit
+        // office, its mean brightness and colour) instead of one office's, picked at random.
+        float2 lfw = fwidth(lc);
+        float tiny = smoothstep(0.5, 1.5, max(lfw.x, lfw.y));
+        float occ = lerp(0.75, 0.32, gNightLights) * lerp(0.7, 1.3, frac(tower * 9.73)) * 0.9 + 0.06 * step(0.5, gNightLights);
+        float3 avgLit = min(occ, 1.0) * 0.675 * float3(0.88, 0.90, 0.92);
+        emissive = lerp(wl.rgb, avgLit, tiny) * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
@@ -2842,7 +3055,10 @@ LitOut LitPS(LitVSOut i)
         roughness = 0.05;
         metal = 0.0;
         f0s = 0.025;
-        mirror = 0.6 * occ;
+        // The brow, lids and lashes hide most of the sky and street from the cornea: left at full strength the mirrored
+        // street lay over a dark iris and brown eyes read grey-green in the sun. What is left is the catchlight.
+        mirror = 0.6 * occ * occ * 0.3;
+        eyeOcc = occ * occ * 0.3;
         textured = false;
     } else if (fur) {
         // Each hair its own shade, tips catching a little more light than roots.
@@ -2869,7 +3085,7 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
-        if (i.uv.y < -0.5) { // a skin's inner face: body colour in a thin satin coat, no flake (see the GL twin)
+        if (i.uv.y < -0.5 && i.uv.y > -1.5) { // a skin's inner face: body colour in a thin satin coat, no flake (see the GL twin)
             flake = 0.0;
             metal = 0.0;
             roughness = 0.38;
@@ -2883,7 +3099,7 @@ LitOut LitPS(LitVSOut i)
         float3 Lp = i.local;
         float mask = saturate(i.uv.y);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4;
-        if (wear > 0.0) {
+        if (wear > 0.0 && i.uv.y > -0.5) { // not on the satin inner coat (uv.y -1)
             float up = smoothstep(0.35, 0.95, N.y);
             float lum = dot(albedo, float3(0.299, 0.587, 0.114));
             float sunFade = up * wear * (0.75 + 0.25 * n);
@@ -2947,7 +3163,7 @@ LitOut LitPS(LitVSOut i)
         uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
         float wear = (float)((carBits >> 22) & 3u) / 3.0;
         float grime = (float)((carBits >> 13) & 7u) / 7.0;
-        if (wear > 0.0 || grime > 0.0) {
+        if ((wear > 0.0 || grime > 0.0) && i.uv.y > -0.5) { // uv.y -1: metal inside the cabin or a bay
             float n = valueNoise3(i.local * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(i.local * 420.0)));
             roughness = lerp(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -3112,7 +3328,8 @@ LitOut LitPS(LitVSOut i)
     }
     bool snowable = i.noSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
-         i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
+         i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves) &&
+        !(abs(i.uv.y + 1.0) < 2e-3 && (i.mat == MAT_PLAIN || i.mat == MAT_PAINT || i.mat == MAT_METAL)) /* a car's cabin (uv.y -1): no snow or hoar frost inside it (round 8 found rime on the wheel and console) */;
     // An aircraft carries its own snow (params.z = -2 - load, none of the flags that use z; x and y 0, so its
     // paint takes no tint): the ground's cover is laid in the world and would slide over it as it moves, so on
     // it the cover is laid in the mesh's own frame, `load` (0..1) of the ground's depth (snowed on parked,
@@ -3239,7 +3456,10 @@ LitOut LitPS(LitVSOut i)
     if (person && !ownWet) wet *= 0.4;
     // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
     // baked map says (no plastic sheen on a tee or a trainer).
-    if (person && i.mat == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    // Woven cloth (cotton, denim, wool) is rough through and through, 0.75-0.9; only what the map
+    // bakes really smooth (leather, vinyl, a nylon shell) keeps a soft sheen. At 0.58 for everything a
+    // tee or a pair of jeans shone like spandex: the oily, slick look on the crowd.
+    if (person && i.mat == MAT_PLAIN && !strands) roughness = roughness < 0.4 ? max(roughness, 0.62) : max(roughness, 0.78);
     if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
@@ -3371,6 +3591,8 @@ LitOut LitPS(LitVSOut i)
                                                 : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) * lerp(1.0, 0.2, gNightLights))
                                              : volumeLight;
     bool indoors = any(roomLight > 0.0);
+    // Light hair passes light on down between its strands, dark hair swallows it: blonde stays bright all through.
+    if (strandRibbon) strandShade = lerp(lerp(0.40, 0.7, saturate(max(albedo.r, max(albedo.g, albedo.b)) * 2.5)), 1.0, strandShade);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
@@ -3401,7 +3623,7 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0, i.mat == MAT_SKIN) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
         if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
@@ -3445,15 +3667,17 @@ LitOut LitPS(LitVSOut i)
         }
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
-            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
-            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.35 +
-                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.65) * F * saturate(NdotLraw);
+            // (The film is thin and broken up by the pores: a quarter of the light, and not mirror sharp: see the GL shader.)
+            float a1 = max(a * 0.7, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.25 +
+                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.75) * F * saturate(NdotLraw);
+            if (!skinDetail) spec *= specOcclusion(NdotV, ao, roughness); // (no pore map: at least its creases hold no highlight)
         }
         if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
         if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
             float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotLraw); // (eases in: folds just past the shadow line flashed grey)
-            spec = spec * 0.4 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
+            spec = spec * 0.08 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
@@ -3473,11 +3697,10 @@ LitOut LitPS(LitVSOut i)
         }
         if (strandRibbon) {
             float3 scatter;
-            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * i.strand; // (short hairs lying on the skin: less glint)
-            // Each hair its own shine and depth: alike, a combed lock lit up as one flat sheet.
-            float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
-            spec *= 0.15 + 1.1 * one * one;
-            scatter *= 0.55 + 0.75 * frac(one * 7.31);
+            // A thin glint on the strands on top (short hairs lying on the skin: less of it).
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.34, 0.30, wet), scatter) * (1.0 + 0.8 * wet) * i.strand * strandShade * strandShade
+                   * (1.4 - 0.85 * smoothstep(0.55, 1.0, i.uv.y));
+            scatter *= strandShade;
             diffuse = scatter;
         }
         if (fur) {
@@ -3513,9 +3736,21 @@ LitOut LitPS(LitVSOut i)
         }
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
+        // The inside of a car (uv.y -1 cabin trim and bay parts, -2 clear-coated cabin parts):
+        // daylight reaches it from every side and bounces round the trim; lifted in daylight only
+        // (see the OpenGL lit shader).
+        if ((i.layer < 0 || carTrim) && (i.mat == MAT_PLAIN || i.mat == MAT_PAINT) &&
+            (abs(i.uv.y + 1.0) < 2e-3 || abs(i.uv.y + 2.0) < 2e-3))
+        {
+            // The extra light is mostly the sunlit street, the body and the cabin itself bouncing in: near neutral,
+            // a touch warm, not the sky's blue (a lift of the sky colour alone turned black leather navy).
+            float3 bounce = dot(hemi, float3(0.2126, 0.7152, 0.0722)) * float3(1.04, 1.0, 0.93);
+            hemi += 2.0 * smoothstep(0.3, 1.5, gSunIntensity) * lerp(hemi, bounce, 0.75);
+        }
         // Skin's creases stay warm (light bounces around inside them: red survives).
         float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.75, 0.92, 1.0)) : float3(ao, ao, ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
+        if (strandRibbon) ao3 *= strandShade;
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (see the GL shader).
@@ -3524,12 +3759,14 @@ LitOut LitPS(LitVSOut i)
             float3 sheen = hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, up) * gSkyZenith +
                            hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, side) * gSkyHorizon * 0.5;
             // ...and what gets in between the hairs comes out again in their own colour: without it dark hair in the shade was a black hole.
-            ambient += (sheen * 0.4 * i.strand + (up * gSkyZenith + side * gSkyHorizon) * 8.0) * gAmbientIntensity * ao;
+            ambient += (sheen * 0.4 * i.strand + (up * gSkyZenith + side * gSkyHorizon) * 8.0) * gAmbientIntensity * ao * strandShade;
         }
         // Lamps throw no shadow of him: one behind him lit the inner side of his lips and his tongue
         // straight through his head. Skin and teeth that deep get none of it.
         const float reach = i.mat == MAT_SKIN ? smoothstep(0.24, 0.5, texAO) : teeth ? texAO : 1.0;
-        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3 * reach;
+        // Hair under a street lamp: a fibre's own faint glint, not a broad grey shine (see the GL shader).
+        bool hairLit = strands || strandRibbon;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, hairLit ? f0 * 0.3 : f0, hairLit ? max(a, 0.36) : a, NdotV) * ao3 * reach;
         ambientPart = ambient;
     }
 
@@ -3542,6 +3779,7 @@ LitOut LitPS(LitVSOut i)
     float2 brdf = envBRDF(NdotVenv, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
+    else if (i.mat == MAT_SKIN) envSpec3 *= specOcclusion(NdotV, ao, roughness); // (crowd skin without a pore map: creases hold no reflection)
     // Cloth is threads lying every way: it scatters what is around it, never shows it (a bright
     // road stood on denim and nylon as if they were polished metal).
     bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
@@ -3550,7 +3788,8 @@ LitOut LitPS(LitVSOut i)
     // Skin seen edge-on: the fine hairs and pores standing on it break the reflection up, and what it would mirror there is
     // mostly his own neck and ear. Left whole, the bright street drew pale streaks down his jaw and neck.
     if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV);
-    if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
+    if (i.mat == MAT_EYE) envSpec3 *= eyeOcc;
+    if (strandRibbon) envSpec3 = 0.012 * i.strand * strandShade; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a
@@ -3585,8 +3824,12 @@ LitOut LitPS(LitVSOut i)
     bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric;
     bool probeOn = gProbeOn > 0.5;
 #endif
+    // Inside a car the street probe is mostly hidden: blurrier and weaker there (see the OpenGL lit shader).
+    bool cabinGloss = abs(i.uv.y + 2.0) < 2e-3 || (carTrim && abs(i.uv.x - 11.0) < 2e-3); // (clear coats keep a sharp reflection)
+    bool cabinSurf = (i.layer < 0 || carTrim) && (i.mat == MAT_PLAIN || i.mat == MAT_PAINT) && abs(i.uv.y + 1.0) < 2e-3 && !cabinGloss;
+    if (cabinSurf) { envSpec3 *= 0.45; reflectWeight *= 0.45; }
     if (!deferReflection) {
-        float3 rough = probeOn ? (fabric ? probeCloth(R) : roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
+        float3 rough = probeOn ? (cabinSurf ? probeLookup(R, 4.5) : fabric ? probeCloth(R) : roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         // Clothes: that is sky light too. Left out, contact shadows took it for sun and cut it off in hard-edged
@@ -3609,20 +3852,156 @@ LitOut LitPS(LitVSOut i)
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
-    if (pane && flame) {
+    bool flipbook = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32768u) != 0u;
+    if (pane && flame && flipbook && drawParams.y < 0.0) {
+        // Heat shimmer over a fire (params.y < 0): see GLShaders.inl. tSrc4 (lit slot 8) = the scene colour.
+        float here = length(i.rel);
+        float2 q = float2(i.uv.x * 5.0, i.uv.y * 3.0 + gTime * 2.3);
+        float2 wob = float2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + float2(4.1, gTime * 1.1)) - 0.5)
+                   + 0.5 * float2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * saturate(i.uv.x)) * smoothstep(0.0, 0.35, i.uv.y) * smoothstep(1.0, 0.55, i.uv.y);
+        float2 suv = i.svPos.xy * gInvScreenSize + wob * (-drawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r;
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        mask *= behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0;
+        color = tSrc4.SampleLevel(sLinear, suv, 0).rgb;
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = saturate(mask * 1.5);
+        reflectWeight = 0.0;
+    } else if (pane && (flame || haze) && flipbook) {
+        // Fire from a baked simulation (flags 32 + 512 + 32768), or its smoke column
+        // (32 + 256 + 32768): see GLShaders.inl.
+        // tSrc3 (lit table slot 7) = a copy of the scene's depth, for the soft edges.
+        float opacity = saturate(drawParams.x);
+        float clock = max(drawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        uint i0 = (uint)fmod(f0, 32.0), i1 = (uint)fmod(f0 + 1.0, 32.0);
+        const float2 cell = float2(0.125, 0.25);
+        float Lr = (float)max(i.layer, 0);
+        float2 fuv = saturate(i.uv);
+        float2 c0 = float2((float)(i0 % 8u), (float)(i0 / 8u)) * cell, c1 = float2((float)(i1 % 8u), (float)(i1 / 8u)) * cell;
+        uint tw, th, tl;
+        tAlbedo.GetDimensions(tw, th, tl);
+        float2 tsz = float2((float)tw, (float)th) * cell;
+        float2 dxu = ddx(fuv) * tsz, dyu = ddy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dxu, dxu), dot(dyu, dyu)), 1e-6)), 0.0, 3.0);
+        float2 mv = (tNormalMap.SampleLevel(sLinear, float3(c0 + fuv * cell, Lr), lod).xy * 2.0 - 1.0) * 0.08;
+        float2 ua = saturate(fuv - mv * fa), ub = saturate(fuv + mv * (1.0 - fa));
+        float3 glow = lerp(tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                           tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float3 fm = lerp(tArm.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                         tArm.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float here = length(i.rel);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r; // reversed: 0 = sky
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        float soft = (behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0) * smoothstep(0.3, 1.2, here);
+        // The frame's own edges (the smoke runs off its top): faded, not cut off in a line.
+        soft *= smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x);
+        float cover = saturate(fm.r * opacity * soft);
+        float3 sootLit = indoors ? roomLight * 1.4
+                                 : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(L.y, 0.0)) + gSkyZenith * gAmbientIntensity * 0.6;
+        // Deeper towards orange the cooler it is: green and blue fall away faster, so only
+        // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
+        glow = pow(max(glow, 0.0), float3(1.0, 1.3, 2.1));
+        if (haze && drawParams.y < 0.0) {
+            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
+            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
+            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float turn = -drawParams.y - 1.0;
+            float2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
+            float2 q = float2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
+            float so = turn * 3.7;
+            float rr = length(cq);
+            float2 rim = q / max(length(q), 1e-3);
+            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
+            float edge = 0.5 + 0.46 * bump;
+            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
+            float2 lq = q * 2.6 + so;
+            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
+            float lump = valueNoise(lq) * 0.6 + lerp(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
+            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
+            float3 Vh = float3(gCameraPos.x - P.x, 0.0, gCameraPos.z - P.z);
+            Vh = length(Vh) > 1e-4 ? normalize(Vh) : float3(0.0, 0.0, 1.0);
+            float3 Rh = float3(Vh.z, 0.0, -Vh.x);
+            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
+            float3 Nw = normalize(Rh * nx + float3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            float3 Ls = L;
+            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
+            float3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
+                                   : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
+            float3 skyPart = indoors ? roomLight * 0.08 : gSkyZenith * gAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float flameGlow = 0.35 * max(drawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = i.albedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
+        } else if (haze) {
+            // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
+            // and the fire below (b) reaches the smoke seen there, worked out through the
+            // simulation's own soot; the vertex colour is the soot's (near black, or grey).
+            // The card's own fades go on after the soot has been made opaque (applied before, the
+            // clamp below cut them to a hard edge: steps where one card met the next at noon).
+            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            float fadeY = smoothstep(1.0, 0.88, fuv.y) * smoothstep(0.0, 0.3, fuv.y), fade = smoothstep(0.0, 0.12, fuv.x) * smoothstep(1.0, 0.88, fuv.x);
+            // The column's outline: see GLShaders.inl.
+            // Billows: the width swells and pinches up the column, on world height so the cards
+            // stacked up it agree (on the card's own coordinates each card had its own: bands).
+            float billow = valueNoise(float2(P.y * 0.23 - clock * 0.012, P.x * 0.04 + P.z * 0.04)) * 0.65
+                         + valueNoise(float2(P.y * 0.61 + 3.3 - clock * 0.02, P.z * 0.07)) * 0.35;
+            float halfW = lerp(0.5, 0.36, fuv.y) * (0.72 + 0.5 * billow);
+            float2 tq = float2(fuv.x * 4.0, P.y * 0.42 + clock * 0.045);
+            tq = float2(tq.x * 0.866 + tq.y * 0.5, tq.y * 0.866 - tq.x * 0.5);
+            float tornAA = saturate(1.6 - fwidth(tq.x) * 5.1 * 2.0);
+            float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + lerp(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
+            soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
+            cover = saturate(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y)) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
+            float3 shares = tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb * (1.0 - fa) +
+                            tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb * fa;
+            float3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
+                                     : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(L.y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
+            float3 skyPart = indoors ? roomLight * 0.5 * shares.g : gSkyZenith * gAmbientIntensity * 0.6 * shares.g;
+            // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
+            // light and its underside goes darker (the reference car fires: black smoke reads as
+            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
+            float2 bq = float2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
+            bq = float2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
+            // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
+            // a blocky camouflage pattern.)
+            float aa1 = saturate(1.6 - fwidth(bq.x) * 4.2), aa2 = saturate(1.6 - fwidth(bq.x) * 8.6);
+            float lump = valueNoise(bq) * 0.55 + lerp(0.5, valueNoise(bq * 2.1 + 3.7), aa1) * 0.3 + lerp(0.5, valueNoise(bq * 4.3 - 1.9), aa2) * 0.15;
+            float2 bu = bq - float2(-0.125, 0.217); // (a quarter of a cell down the column, in the turned coordinates)
+            float lumpUp = valueNoise(bu) * 0.55 + lerp(0.5, valueNoise(bu * 2.1 + 3.7), aa1) * 0.3 + lerp(0.5, valueNoise(bu * 4.3 - 1.9), aa2) * 0.15;
+            float topLit = clamp(0.5 + (lump - lumpUp) * 5.0, 0.0, 1.0); // brighter where the lump rises toward its top
+            cover *= smoothstep(0.0, 0.3, lump + cover * 0.5);
+            float3 soot = i.albedo;
+            float flameGlow = shares.b * max(drawParams.z, 0.0) * 0.3 * smoothstep(0.6, 1.0, fuv.y) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lump));
+            color = soot * (sunPart * (0.08 + 1.6 * topLit * topLit) + skyPart * (0.6 + 0.6 * lump)) + float3(1.0, 0.36, 0.08) * flameGlow; // (glow from the flames under its foot)
+        } else {
+            float3 light = glow * max(drawParams.z, 0.0) * opacity * soft;
+            // The dim, cool edges of a flame go into its smoke, not into a band of deep red (at night,
+            // with the exposure up, they lit up as a saturated red halfway up the fire).
+            light *= smoothstep(0.02, 0.22, glow.r);
+            color = float3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        }
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = cover;
+        reflectWeight = 0.0;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));
         float heat = saturate(drawParams.y);
         // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
         float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
-        float licks = valueNoise3(fq * 3.3) * 0.5 + valueNoise3(fq * 7.4 + 7.3) * 0.32 + valueNoise3(fq * 15.1 - 3.1) * 0.18;
-        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
+        float licks = valueNoise3(fq * 2.6) * 0.5 + valueNoise3(fq * 5.9 + 7.3) * 0.32 + valueNoise3(fq * 12.1 - 3.1) * 0.18;
+        // A car fire's flames carry how far up each point is in their vertex colour: see GLShaders.inl.
+        float tipH = i.albedo.b > 0.5 ? i.albedo.g : 0.3;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45 - (tipH - 0.3) * 0.55);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
-        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks) * (1.15 - 0.55 * tipH);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.4, 0.6, licks + nv * 0.3);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.3, 0.55, licks + nv * 0.38 - (tipH - 0.3) * 0.35);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
@@ -3646,9 +4025,10 @@ LitOut LitPS(LitVSOut i)
             color += float3(1.0, 0.38, 0.09) * 0.3 * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
-            float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
-            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
-            paneAlpha = saturate(drawParams.x) * nv * nv * clamp(0.3 + 1.3 * eddy, 0.0, 1.3);
+            // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
+            float3 q3 = P * 5.5 + float3(gTime * 0.6, -gTime * 1.0, gTime * 0.4);
+            float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
+            paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
@@ -3687,6 +4067,13 @@ LitOut LitPS(LitVSOut i)
     // is checked as paint, not as bare metal.
     if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+    // Debug view 2 (where each pixel thinks it is): red = lit as outdoors (sun, shadows, sky),
+    // green = indoors (the room's light); blue = how many lamps the light grid lists for its cluster
+    // (full at 32). Flat colours, no light, so a speckle that stays is not in the lighting.
+    if (gUpscale.y > 1.5 && gUpscale.y < 2.5 && !pane) {
+        uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
+        color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -3695,6 +4082,16 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= lining;
     }
     LitOut o;
+    // Never hand on a NaN or an overflow: under DLSS smoke and flames skip DLSS (the particle
+    // layer) and go straight into bloom and local exposure, whose blurs spread one bad pixel
+    // into screen-wide black (NaN) or white (Inf) boxes (vvslov's 12-26 playtest).
+    if (any(isnan(color)) || any(isinf(color)))
+        color = float3(0.0, 0.0, 0.0);
+    color = min(color, 30000.0);
+    if (pane) {
+        color = max(color, 0.0); // (negative light in the layer would dim what is behind it)
+        paneAlpha = isnan(paneAlpha) ? 0.0 : saturate(paneAlpha);
+    }
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
@@ -3778,6 +4175,10 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
+    // No sun indoors: marched toward it inside a room, every boat, car or person nearby on screen
+    // "shaded" what stood under it with a jittered, speckled patch (the vehicle showroom, 12-26).
+    if (any(indoorLight(rel) > 0.0))
+        return color;
     // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
     // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
     // surface only millimetres behind counts as an occluder.
@@ -3848,6 +4249,9 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
+    if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
+        return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
     {
@@ -3921,10 +4325,8 @@ float4 CompositeScene(FullscreenOut i)
 // each pixel's ray through the height fog, jittered per frame for TAA.
 float volumeShadow(float3 rel, float viewDepth)
 {
-    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
-    uint c = 0;
-    [unroll] for (uint k = 0; k < 3; ++k)
-        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeLast.x) return 1.0;
+    uint c = cascadeOf(viewDepth);
     float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
     float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
@@ -4174,7 +4576,12 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    return tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
+    // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
+    if (any(isnan(c)))
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it

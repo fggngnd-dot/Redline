@@ -54,6 +54,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <iosfwd>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -127,6 +128,24 @@ struct ExcavatorRide {
     static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
+// Getting into a car and out of it, as people do it (CarBoarding.cpp): to the driver's door and
+// open it, duck in and sit, pull it shut; and out the same way back. The car is his from the first
+// moment (the police, the radio, the camera), but it doesn't drive until he is in the seat.
+struct CarBoarding {
+    enum class Phase : uint8_t { None, Walk, In, Out, Stop }; // Walk: on foot, to the door (the car isn't his yet); Stop: braking to get out
+    Phase phase = Phase::None;
+    uint32_t carId = 0;
+    int door = 0;                 // softbody PartKind order: 0 front left (+x), 1 front right
+    float t = 0.0f;               // seconds into it
+    glm::vec3 startPelvis{0.0f};  // car frame
+    float startYaw = 0.0f;        // car frame (0 = facing the way the car points)
+    float standY = 0.0f;          // car frame: the ground where he stands at the door
+    float approach = 0.4f;        // seconds to the door from where he was (a step, or a few)
+    bool across = false;          // in by the passenger's door: a slide over to the wheel at the end
+    float length() const { return phase == Phase::In ? kIn + (approach - 0.4f) + (across ? 0.45f : 0.0f) : kOut; }
+    static constexpr float kIn = 2.0f, kOut = 1.7f;
+};
+
 // Something to draw that moved this step: where it was and where it is now.
 struct Moving {
     redline::physics::BoneTransform previous, current;
@@ -161,7 +180,10 @@ public:
     // A new world (e.g. a new seed): everything is dropped and the player
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
-    void spawnPlayer(const glm::vec3& feet, float yaw);
+    // waitForGround = false: no collision wait (a teleport that keeps the game held until warmCollision() says yes).
+    void spawnPlayer(const glm::vec3& feet, float yaw, bool waitForGround = true);
+    // Asks for solid ground within `radius` of `pos` without waiting; true once it's all there.
+    bool warmCollision(const glm::vec3& pos, float radius) { return m_collision->warm(pos, radius); }
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
@@ -596,6 +618,12 @@ public:
     const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
+    // Teo's boats (every one he has taken the helm of) in the save's "boats" block (save/GameSave.cpp):
+    // each kept where he left it, tied up, at anchor or adrift; aboard at the helm if he saved there.
+    void saveBoats(std::ostream& f) const;
+    bool loadBoatLine(const std::string& line);
+    void clearOwnedBoats(); // a new game or a load: his boats go back to their slips (or away)
+    void finishBoatLoad();  // after the player is placed
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
     const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
     // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
@@ -607,7 +635,7 @@ public:
     bool boatTrafficEnabled = false;
     static constexpr int kMaxBoatTraffic = 4;
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
-    // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
+    // A boat within reach to board with F ("F: take the Gannet 21 Dual"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
 
     // Bikes (fleet F1, bikes/Bikes.h): share bikes in their docks along the city's sidewalks, any
@@ -698,6 +726,11 @@ public:
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // Getting in or out of a car: under way (the wheel isn't his yet, or any more).
+    bool boarding() const { return m_board.phase != CarBoarding::Phase::None; }
+    bool walkingToCar() const { return m_board.phase == CarBoarding::Phase::Walk; }
+    // Off in tests (Simulation::deterministic) unless a check turns it on: in and out at once.
+    bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
@@ -750,7 +783,7 @@ public:
 private:
     void noteCarDamage(Car& car, bool hurtDriver);
     void step(const SimInput& input);
-    void getInOrOut();
+    void getInOrOut(bool instant = false); // instant: thrown out, wasted, a mission's teleport
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
     void serviceStep(const std::vector<Disturbance>& seen);
@@ -912,6 +945,16 @@ private:
     void stepDeck();
     void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
+    struct PendingBoat {
+        uint32_t uid = 0;
+        int model = -1;
+        glm::vec3 at{0.0f}, home{0.0f};
+        float yaw = 0.0f, homeYaw = 0.0f, flood = 0.0f;
+        bool haveHome = false, aboard = false;
+        std::string lie; // "tied", "anchor", "adrift"
+    };
+    std::vector<PendingBoat> m_pendingBoats;
+    uint32_t m_nextBoatUid = 1;
     struct BoatTraffic {
         water::Boat* boat = nullptr;
         glm::vec2 target{0.0f};
@@ -944,6 +987,7 @@ private:
     float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
     std::string m_bikePrompt;
     bool getOffBike();
+    bool footDownOff(const bikes::Bike& bike, const glm::quat& rot); // (BikeSim.cpp)
     void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
     void stepBikeDocks(const glm::vec3& me);
     void stepBikesBefore(const SimInput& input);
@@ -960,6 +1004,14 @@ private:
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
+    CarBoarding m_board;
+    void startBoarding(Car& car, int door);
+    static constexpr float kBrakeToLeave = 14.0f; // m/s: F under this (about 50 km/h) brakes to a stop to get out; over it, a jump
+    redline::physics::DriverInput boardingInput(const redline::physics::DriverInput& wanted) const; // what the car gets meanwhile
+    void startLeaving(int door);
+    bool stepBoarding(Car& car); // true: it placed him this step (not in the seat yet, or not any more)
+    void finishLeaving(Car& car);
+    void stepWalkToCar(SimInput& input); // walks him up to the door, then gets in
     std::string m_excavatorPrompt;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;
@@ -1115,6 +1167,7 @@ private:
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
     bool m_ducking = false;
+    float m_driveLook = 0.0f; // the player's head at the wheel, eased into the turn (radians, + = left)
     std::vector<vehicles::ControlEvent> m_vehicleEvents; // the player's car (and the car left running)
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;

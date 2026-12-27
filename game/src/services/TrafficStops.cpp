@@ -306,6 +306,15 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
     // something worse (shots, an officer hit) is over too.
     if (m_wanted.active()) {
         if (m_stop.active()) {
+            // Driving off from it when the worse thing happened (someone in the road, flooring it): that's
+            // fleeing the stop too, on the record and the plate on the hot sheet.
+            const bool drivingOff = player.car && player.car->id == m_stop.carId && !m_fledActive &&
+                                    glm::length(glm::vec2(player.velocity.x, player.velocity.z)) > 2.0f;
+            if (drivingOff) {
+                m_record.fled(time);
+                m_record.wantCar(m_stop.carId);
+                m_fledActive = true;
+            }
             for (auto& u : m_units)
                 if (u->id == m_stop.unit && u->patrol)
                     joinManhunt(w, traffic, *u, time);
