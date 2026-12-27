@@ -704,6 +704,9 @@ public:
     void askPilot(aircraft::Aircraft& a);
     // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
     aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
+    // The tour's way down: Kaskaw International's longest runway and off it onto the taxiway (a plane), or back
+    // where it lifted off, or the airport's helipad (a helicopter, the airship).
+    void landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan& plan) const;
     // Out of a small aircraft's door onto the ground (one you can't stand up in).
     void climbOutOfAircraft(aircraft::Aircraft& a);
     // The parked small aircraft whose door the player stands at (F climbs aboard), or null.
@@ -959,6 +962,7 @@ private:
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;
+    uint32_t m_seatBeltFor = 0; // the aircraft whose seat-belt sign sat Teo down for its landing
     std::string m_seatName, m_aircraftPrompt;
     void stepAircraftBefore(const SimInput& input);
     void stepAircraftAfter();
