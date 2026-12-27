@@ -2902,8 +2902,15 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             changed = p.inertia.active();
         }
         p.poseSource = source;
+        // Sitting down on a bench and getting up, the feet stay where they stood (the clips slid them about 0.4 m/s
+        // over the ground); once down, seatedLegs places them.
+        const bool onSeatEdge = p.seatHeight > 0.05f && (p.rising > 0.0f || p.sitBlend < 1.0f);
         if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f) {
             changed |= plantFeet(*m_poseWorld, p, rig, drawn, dt);
+            changed |= lockFeet(*m_poseWorld, p, rig, drawn, dt);
+        } else if (footIK && near && m_poseWorld && !p.stationed && onSeatEdge && p.recoverBlend >= 1.0f &&
+                   !std::getenv("REDLINE_OLD_SEAT_FEET")) {
+            p.kerbLift[0] = p.kerbLift[1] = 0.0f;
             changed |= lockFeet(*m_poseWorld, p, rig, drawn, dt);
         } else {
             p.footLock = {};

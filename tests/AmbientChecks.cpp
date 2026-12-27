@@ -266,6 +266,15 @@ int main()
                     const int band = p.loco.speed < 0.05f ? 0 : p.loco.speed < 0.6f ? 1 : 2;
                     if (ss > 0.1) { ++jumps[band]; if (std::getenv("STOP_JUMPS")) std::printf("    jump %.2f person %u st %d speed %.2f act %d\n", ss, p.id, int(p.state), p.loco.speed, int(p.activity)); ss = 0.0; }
                     bandSlip[band] += ss;
+                    if (std::getenv("SIT_DEBUG") && p.seatHeight > 0.05f) {
+                        static double sitSlip[3], sitTime[3];
+                        const int k = p.rising > 0.0f ? 2 : p.sitBlend < 1.0f ? 1 : 0;
+                        sitSlip[k] += ss, sitTime[k] += Simulation::kStep;
+                        static int n = 0;
+                        if (++n % 100 == 0)
+                            std::printf("    sit slip: seated %.3f m/s (%.0f s), sitting down %.3f (%.0f s), getting up %.3f (%.0f s)\n", sitSlip[0] / std::max(sitTime[0], 1e-6), sitTime[0],
+                                        sitSlip[1] / std::max(sitTime[1], 1e-6), sitTime[1], sitSlip[2] / std::max(sitTime[2], 1e-6), sitTime[2]);
+                    }
                     static int traced = 0;
                     static uint32_t who = 0;
                     if (std::getenv("STOP_TRACE") && band == 1 && who == 0 && traced < 1) who = p.id, ++traced;
@@ -298,6 +307,9 @@ int main()
                     const float dp = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(db[Pelvis].rotation, t.shown[Pelvis].rotation))));
                     if (dp > worst)
                         worst = dp, worstBone = 0;
+                    if (const char* tr = std::getenv("SNAP_TRACE"); tr && p.id == uint32_t(std::atoi(tr)))
+                        std::printf("    trace %u at %.3f: worst %.2f bone %d act %d blend %.2f sit %.2f rise %.2f recover %.2f state %d\n", p.id, p.activityTime, worst, worstBone,
+                                    int(p.activity), p.activityBlend, p.sitBlend, p.rising, p.recoverBlend, int(p.state));
                     ++drawnSamples;
                     const std::string key = (t.sinceChange < 0.6f ? std::to_string(t.fromState) + ">" : std::string()) + std::to_string(st);
                     drawnBigSnaps += worst > 0.6f ? 1 : 0;
