@@ -1966,11 +1966,11 @@ void tourChecks(int model, float floorLo, float floorHi)
 // A whole pilot's tour, as asked for in the cabin (12-27): once round the island, then down at Kaskaw
 // International. It comes back, lines up, lands, stops, taxis clear of the runway and parks, with Teo alive
 // aboard and the aircraft whole; then he walks off.
-void tourLandingChecks(int model, bool standing)
+void tourLandingChecks(int model, bool standing, bool fullTour = true)
 {
     using namespace sandbox;
     const std::string slug = aircraftCatalogue()[size_t(model)].slug;
-    std::printf("A whole pilot's tour, down at Kaskaw International (%s)\n", slug.c_str());
+    std::printf(fullTour ? "A whole pilot's tour, down at Kaskaw International (%s)\n" : "A short ride with the pilot, down at Kaskaw International (%s)\n", slug.c_str());
     sandbox::WorldSettings settings;
     auto world = std::make_shared<const sandbox::World>(settings);
     sandbox::Simulation::deterministic = true;
@@ -1990,8 +1990,10 @@ void tourLandingChecks(int model, bool standing)
         return;
     a->state.throttleLever = 0.6f;
     a->state.n1.fill(0.6f);
-    sim.askPilot(*a);
+    sim.askPilot(*a, fullTour);
     const FlightPlan& plan = a->pilot.plan();
+    if (!fullTour)
+        check(plan.route.size() >= 1 && plan.route.size() <= 3, "a short ride: one to three stops", double(plan.route.size()));
     check(plan.hasArrival && !plan.repeat, ("the tour ends at " + plan.arrival.name).c_str(), plan.hasArrival);
     std::printf("    the tour: %d stops, then %s (%s)\n", int(plan.route.size()), plan.arrival.name.c_str(), pilotPhaseName(a->pilot.phase()));
     sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
@@ -2063,6 +2065,11 @@ void tourLandingChecks(int model, bool standing)
     check(!a->wrecked, ("the aircraft comes through whole" + (a->wrecked ? " (" + a->wreckedBy + ")" : std::string())).c_str(), a->wrecked);
     check(!sim.wasted(), "Teo is alive", sim.wasted());
     check(a->pilot.phase() == PilotPhase::Parked && a->state.onGround && a->speed() < 0.3f, "down, stopped and parked (s)", t);
+    if (!fullTour)
+        check(t < (spec.envelope.present ? 1500.0f : 900.0f), // (the blimp: 13.5 m/s, and the wind)
+              spec.envelope.present ? "the short ride is down and parked inside 25 minutes (s)"
+                                    : "the short ride is down and parked inside a quarter of an hour (s)",
+              t);
     (void)sink;
     check(touchSink >= 0.0f && touchSink < 3.0f, "a gentle touchdown (m/s of sink as the wheels meet the runway)", touchSink);
     const float offSpot = glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z));
@@ -2160,6 +2167,14 @@ int main()
         const int m = o.size() > 5 ? findAircraft(o.substr(5).c_str()) : model;
         if (m >= 0 && aircraftAvailable(m))
             tourLandingChecks(m, true);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("ride", 0) == 0) {
+        // ride (the Solstice), or ride:SLUG: the short ride Y gives
+        const std::string o(only);
+        const int m = o.size() > 5 ? findAircraft(o.substr(5).c_str()) : model;
+        if (m >= 0 && aircraftAvailable(m))
+            tourLandingChecks(m, false, false);
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "pilot") { // (tuning)
@@ -2428,6 +2443,7 @@ int main()
     byHandChecks(model);
     tourChecks(model, -0.6f, 0.6f);
     tourLandingChecks(model, true);
+    tourLandingChecks(model, false, false); // (Y's short ride)
     crashChecks(model);
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         tourChecks(m, -0.8f, 0.4f); // (the single-aisle cabin: he crept out through its wall in a turn)

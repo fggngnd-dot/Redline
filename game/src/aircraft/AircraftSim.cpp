@@ -167,7 +167,7 @@ void Simulation::standUpInAircraft()
     const bool pilot = m_seatName == d.captainSeat || m_seatName == d.firstOfficerSeat;
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
     if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
-        askPilot(*a);
+        askPilot(*a, false);
     if (!m_aircraft->walkable(*a)) {
         // A cabin too low to stand in: from the controls back to a cabin seat in the air, or out of the door
         // and down its steps on the ground.
@@ -249,7 +249,7 @@ aircraft::Aircraft* Simulation::aircraftToBoard()
     return nullptr;
 }
 
-aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
+aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a, bool fullTour) const
 {
     aircraft::FlightPlan plan;
     plan.repeat = true;
@@ -304,6 +304,30 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         }
     }
     std::rotate(plan.route.begin(), plan.route.begin() + long(first), plan.route.end());
+    if (!fullTour && !plan.route.empty()) {
+        // A short ride: the nearest stops, one after another, as many as fit in about ten minutes with the way
+        // back to the airfield (two or three for a plane, the city and the next town for the blimp). Always one.
+        const glm::vec2 field(2500.0f, 4000.0f); // (Kaskaw International's middle)
+        const float speed = std::max(10.0f, plan.route.front().speed);
+        const float budget = 600.0f - (spec.tourHeight < 600.0f ? 60.0f : 240.0f); // (the approach and landing)
+        std::vector<aircraft::Waypoint> left = plan.route, ride;
+        glm::vec2 at = here;
+        float flown = 0.0f;
+        while (!left.empty() && ride.size() < 3) {
+            size_t best = 0;
+            for (size_t i = 1; i < left.size(); ++i)
+                if (glm::length(left[i].at - at) < glm::length(left[best].at - at))
+                    best = i;
+            const float leg = glm::length(left[best].at - at);
+            if (!ride.empty() && (flown + leg + glm::length(field - left[best].at)) / speed > budget)
+                break;
+            flown += leg;
+            at = left[best].at;
+            ride.push_back(left[best]);
+            left.erase(left.begin() + long(best));
+        }
+        plan.route = ride;
+    }
     // Once round, then down at Kaskaw International (Y on the way lands it sooner).
     plan.repeat = false;
     landAtKaskaw(a, plan);
@@ -463,12 +487,18 @@ void Simulation::landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan&
     plan.taxiFrom = [taxiFrom, t0, d](glm::vec2 at) { return taxiFrom(glm::dot(at - t0, d) + 40.0f); };
 }
 
-void Simulation::askPilot(aircraft::Aircraft& a)
+void Simulation::askPilot(aircraft::Aircraft& a, bool fullTour)
 {
     if (a.pilot.plan().route.empty()) {
-        a.pilot.fly(a, tourPlan(a));
-        if (a.pilot.flying())
+        a.pilot.fly(a, tourPlan(a, fullTour));
+        const auto& route = a.pilot.plan().route;
+        std::string over;
+        for (size_t i = 0; i < route.size(); ++i)
+            over += (i == 0 ? "" : i + 1 == route.size() ? " and " : ", ") + route[i].name;
+        if (a.pilot.flying() && fullTour)
             m_messages.push_back("Pilot: \"Sit back and enjoy it: we're taking you all the way round Kaskaw.\"");
+        else if (a.pilot.flying())
+            m_messages.push_back("Pilot: \"A short ride over " + over + ", then down at Kaskaw International.\" (Shift+Y: the whole island; Y: land sooner)");
     } else {
         a.pilot.resume(a);
         if (a.pilot.flying())
@@ -539,18 +569,24 @@ void Simulation::stepAircraftBefore(const SimInput& input)
     if (input.askPilot) {
         if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft)) {
             a->piloted = false;
-            askPilot(*a);
+            askPilot(*a, input.askPilotFull);
             if (a->pilot.engaged())
                 standUpInAircraft();
             else
                 a->piloted = true;
         } else if (aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {
-            if (c->pilot.flying() && c->pilot.plan().hasArrival)
+            aircraft::FlightPlan whole;
+            if (c->pilot.flying() && input.askPilotFull && c->pilot.phase() == aircraft::PilotPhase::Route &&
+                (whole = tourPlan(*c, true)).route.size() > c->pilot.plan().route.size()) {
+                // Shift+Y on a short ride: the whole island instead.
+                c->pilot.fly(*c, whole);
+                m_messages.push_back("Pilot: \"Change of plan: we'll take you all the way round Kaskaw.\"");
+            } else if (c->pilot.flying() && c->pilot.plan().hasArrival)
                 c->pilot.landNow(), m_messages.push_back("Pilot: \"We'll head in and land.\"");
             else if (c->pilot.flying())
                 m_messages.push_back("Pilot: \"Enjoy the view: we'll keep going round.\"");
             else
-                askPilot(*c);
+                askPilot(*c, input.askPilotFull);
         }
     }
     for (const auto& a : m_aircraft->aircraft())

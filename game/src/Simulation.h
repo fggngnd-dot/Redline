@@ -115,6 +115,7 @@ struct SimInput : PlayerInput {
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
     aircraft::FlightInput flight;        // in an aircraft's captain's seat: the controls (AircraftSim.cpp)
     bool askPilot = false;               // Y in an aircraft: the crew's pilot flies (a tour), or takes the controls back
+    bool askPilotFull = false;           // Shift+Y: the whole island, not a short ride
 };
 
 // Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
@@ -701,9 +702,9 @@ public:
     // The crew's pilot (aircraft/Pilot.h) flies it for you: a tour round Kaskaw, over every town and the city,
     // round and round until you take the controls (sit in the captain's seat) or ask to land. Picks up from
     // wherever it is; the plan carries on when you hand the controls back.
-    void askPilot(aircraft::Aircraft& a);
+    void askPilot(aircraft::Aircraft& a, bool fullTour = true); // (fullTour false: a short ride, ~10 minutes)
     // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
-    aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
+    aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a, bool fullTour = true) const;
     // The tour's way down: Kaskaw International's longest runway and off it onto the taxiway (a plane), or back
     // where it lifted off, or the airport's helipad (a helicopter, the airship).
     void landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan& plan) const;

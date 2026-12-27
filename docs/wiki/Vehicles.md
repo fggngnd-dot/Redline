@@ -338,9 +338,12 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
   a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
   flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the
-  controls a person would, so the aircraft flies by the same flight model. The tour (**Y** in the cabin in the
-  air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city once, in order round
-  the island, then lands at Kaskaw International: a plane on the longest runway (toward the end with clear ground
+  controls a person would, so the aircraft flies by the same flight model. **Y** in the cabin in the air (or
+  getting up from the controls) gives a short ride: the nearest two or three towns, as many as fit in about ten
+  minutes with the way back, then down at the airport. **Shift+Y** (also on a short ride, to stretch it), or the
+  dev menu's "Pilot flies you round Kaskaw", gives the whole tour: every town and the city once, in order round
+  the island (about 20 minutes in a light plane, an hour in the Solstice, hours in the blimp). **Y** again on
+  either has the pilot head straight in to land. Either way it lands at Kaskaw International: a plane on the longest runway (toward the end with clear ground
   under its approach), off at the first exit from where it has slowed, onto the taxiway and parked there with
   its stairs or door open; a helicopter on the helipad; the blimp on the airfield's most open grass, coming in
   along a line clear of the buildings. With Teo up and about, the seat-belt sign seats him for the landing.

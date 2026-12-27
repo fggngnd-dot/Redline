@@ -895,7 +895,12 @@ void Pilot::stepRotor(const Aircraft& a, const FlightSpec& spec, const std::func
         cruiseTo(wp.at + (wp.at - here) * 10.0f, clearHeight(wp.altitude), std::min(speed, cruise * 1.1f));
         if (m_phase == PilotPhase::Climb && m_phaseTime > 40.0f)
             setPhase(PilotPhase::Route);
-        if (glm::length(wp.at - here) < 400.0f) {
+        // Reached: over it, or gone by it (a strong tailwind can carry it wide: it doesn't circle back for a view
+        // it has had), or blown well past what it had made good on this leg.
+        const float togo = glm::length(wp.at - here);
+        m_legBest = std::min(m_legBest, togo);
+        if (togo < 400.0f || (togo < 1500.0f && glm::dot(wp.at - here, vh) < 0.0f) || togo > m_legBest + 3000.0f) {
+            m_legBest = 1e9f;
             m_reached = m_leg;
             ++m_leg;
             if (m_leg >= int(m_plan.route.size())) {
@@ -1110,13 +1115,13 @@ void Pilot::stepAirship(const Aircraft& a, const FlightSpec& spec, const std::fu
         // Down short of the spot (heavy, slow, pushed down by the wind): rolled the rest of the way on its wheel at
         // a walking pace, as the ground crew would walk it in. (It sat 185 m short for hours, throttles closed
         // for the airspeed the wind gave it.)
-        // (Down and going nowhere for five minutes, the wind holding it: that's where it lands, if it's on the
+        // (Down and going nowhere for a minute and a half, the wind holding it: that's where it lands, if it's on the
         // airfield; the ground crew walks it to the mast from there.)
         if (a.state.onGround && along < 0.3f)
             m_legStuck += dt;
         else
             m_legStuck = 0.0f;
-        if (a.state.onGround && m_legStuck > 300.0f && (!m_plan.arrivalInside || m_plan.arrivalInside(here))) {
+        if (a.state.onGround && m_legStuck > 90.0f && (!m_plan.arrivalInside || m_plan.arrivalInside(here))) {
             setPhase(PilotPhase::Rollout);
             return;
         }
