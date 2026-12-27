@@ -205,7 +205,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
   own threads.
 - **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
-  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
+  vvslov's set of 20, fifteen that drive themselves and five you tow: the 1978 Harlan Nomad Hightop and
   2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
   kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
   31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
@@ -218,7 +218,24 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
   and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
   by `RedlineDrivingChecks` as vans and trucks. You can walk about inside them (see "Walking about inside an RV or
-  coach" below); the five towed trailers come next.
+  coach" below).
+- **Towed trailers** (catalogue 375-379, same list and class): the 1961 Larkmoor Skylight 26 aluminium caravan, the
+  1947 Larkmoor Dewdrop teardrop (single axle), the 2023 Halloran Payload 28 toy hauler and the 1984 Halloran
+  Pop-Top 10 folding camper, all on a ball hitch, and the 2025 Halloran Summit Ridge 40 fifth wheel, whose pin box
+  rides on a plate in the pickup's bed (`CarDesign::hitch`: 1 ball, 2 bed plate). They come hitched behind a
+  Garland G-1500 pickup (`towPartner`, `towPoint`: the ball 16 cm behind its bumper, the bed plate just ahead of
+  its back axle), from the dev menu, "Put me in it", `--drive` and a lone car show. Converted by `anykind.py` with
+  each one's coupler written in (`TRAILER`; a single axle's wheels are drawn once, `singleAxle`), with about 12% of
+  the weight on a ball and 20% on a bed plate, brakes on the trailer's own wheels, and a jack under the tongue it
+  stands on when unhitched.
+  - **Unhitching**: stand by the coupler with the rig still and press **F** ("F: unhitch it"): it stands on its
+    jack. **Hitching**: back the pickup straight onto it (within about 20 degrees and half a metre), as with a
+    semi; a pair you've just unhitched doesn't hitch again until it has been driven apart.
+  - **The Pop-Top folds**: packed for the road its roof sits on the box; unhitched, **F at its front** winds it up
+    for camp (the roof lifts on its four posts, the bunks slide out with their tents) and F again packs it down
+    (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
+    control `work:camp`; `--work-all 1` shows every car's work controls set).
+  - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -486,14 +503,21 @@ too), the step or ramp up to it, the driver's seat, the seats, the beds and the 
   along its lower deck, and **F at the foot of its stairs** carries you up the tight spiral to the top deck (`deck`,
   `stairs`; the turn is 28 cm wide, too tight for a walker's capsule); F at the top brings you down. Its driver
   sits in a cab of his own (`nowheel`).
-- **Too low to walk in** (the Wander, the Wander E and the Hako, about 1.3 m inside): F at the door puts you on the
-  seat nearest it, Left / Right moves you along, and F again climbs out.
+- **Too low to walk in** (the Wander, the Wander E and the Hako, about 1.3 m inside, and the Dewdrop teardrop,
+  whose floor is its bed): F at the door puts you on the seat nearest it, Left / Right moves you along, and F again
+  climbs out.
+- **The towed trailers**: walk in while it's hitched or standing on its jack, and ride along inside while the
+  pickup tows it. A caravan's doorway lower than Teo (the Skylight's 1.58 m) has him stoop through it (`doorway`).
+  Whoever walks about inside a hitched trailer is kept clear of both the trailer's and the pickup's own collision
+  shapes (the coupling's collision group keeps a place for riders, `physics/Coupling.cpp`), so stepping in never
+  shoves it. The Pop-Top is walked only set up for camp.
 - Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
 
 `RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through
 the door, up onto the floor, dropped every metre along it, each seat and bed, a locker, the wheel, driven off and
 turned with you inside, back out onto the ground; a double-decker's stairs up and down, each deck, stooping under a
-low roof), then the Meridienne on a downtown street with a driver at the wheel.
+low roof; a towed trailer stands hitched to its pickup, is unhitched with F and, the Pop-Top, set up for camp, then
+hitched again and towed off), then the Meridienne on a downtown street with a driver at the wheel.
 
 ## The vehicle showroom
 
