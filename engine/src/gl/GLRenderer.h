@@ -23,6 +23,7 @@ public:
     void draw(GLuint instanceBuffer, uint32_t first, uint32_t count, const IndexRange* ranges = nullptr,
               uint32_t rangeCount = 0) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    void updatePacked(const GpuVertex* vertices, size_t count) override;
 
 private:
     GLuint m_vao = 0, m_vbo = 0, m_ibo = 0, m_skinVbo = 0;
@@ -95,6 +96,7 @@ private:
         int width = 0, height = 0;
     };
     GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0, m_sceneMotion = 0;
+    GLuint m_softDepth = 0, m_softFbo = 0, m_softColor = 0, m_softColorFbo = 0; // a copy of m_sceneSurface the see-through pass reads (soft fire against the scene)
     Target m_ao, m_aoBlur, m_hdr, m_ldr;
     Target m_taaTargets[2]; // temporal AA: this frame's result and last frame's (Renderer::m_taa.history)
     Target m_cameraFx[2]; // depth of field / motion blur results (ping-pong)

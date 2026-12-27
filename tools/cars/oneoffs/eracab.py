@@ -58,6 +58,11 @@ TRACE = None
 # How far a seat cover's sides turn down below the cushion's and the back's surface (m): a real seat's sides are
 # about 10 cm deep; the pan and the back shell sit under them (bucket, bench).
 FLOORS = (-.055, -.050)
+# The upholstered covers' grid (m between points, along and across): 4 mm shows every crease and seam valley up close
+# (the Collection's near packs). A traffic car's cabin (tools/cars/era_cabin.py) is drawn by every one of that model
+# in the street, so it takes a coarser grid (the shader's grain carries the fine detail); GRID_REAR for its rear seat.
+GRID = .004
+GRID_REAR = None
 
 
 def _traced(p, label, kind, f):
@@ -232,8 +237,11 @@ def bench(p, c, w, back, C, fine=True, tilt=20, dep=.46):
         lea_t = trim_look(col, tr) if tr else lea; ins_t = trim_look(C.get("two", col), C.get("trim2", tr)) if tr else ins
         rng = np.random.default_rng(int(abs(c[2]) * 1000) + 11)
         sw_ = (w / 2 - .004) / (1.04 * 1.02)   # each place's half width: its side stops 4 mm short of the middle
+        global GRID
+        g0_ = GRID; GRID = GRID_REAR or GRID
         for xc in (w / 2, -w / 2):   # (floors: on the base's top and the back's back, below)
             seat_body(p, c + Xl * xc, sw_, back, lea_t, ins_t, th, tilt=tilt, dep=dep, side=1 if xc > 0 else -1, seed=int(rng.integers(1 << 30)), bol=.55, ins_w=.56)
+        GRID = g0_
         shell = trim_look(DARK[1], MOULDED)
         _traced(p, "bench base", "solid", lambda: pod(p, [o - up_c * (.028 + .009 - FLOORS[0] + .020) + fw * dep * .5 + Xl * x for x in (-w * 1.02, w * 1.02)], dep * .50, .020, up_c, lea_t, 6, n, endr=.5))   # the base
         _traced(p, "bench back", "solid", lambda: pod(p, [b0 + bu * h_ - bf * (-.010 + .009 - FLOORS[1] + .022) for h_ in (.02, back * .5, back - .02)], w * 1.02, .022, bf, shell, 5, n, endr=.4))   # the back's own back
@@ -270,11 +278,11 @@ def dash(p, S, C, w, fine=True):
     xs = np.linspace(-W_, W_, 17 if fine else 5); bow = lambda x: -.05 * (x / W_) ** 2
     # the dash moulding itself: one closed section swept door to door (windscreen base, padded top, the roll over
     # its face, the face, the knee pads, its underside back to the firewall), its ends rounded off against the doors
-    ya = cowl - .035 - dy
+    ya = cowl - .035 - dy; dd = C.get("ddep", .27)   # (how far forward it runs to the windscreen's foot: less where the wheel sits far forward)
     def section(x):
         k = np.clip((abs(x) - .12) / .10, 0, 1); kd = np.exp(-((x - hx) / .20) ** 4)   # the face steps down to the stack in the middle
-        P = [(.27, ya), (.12, .030 + .012 * kd), (-.010, .036 + .016 * kd), (-.060, .022), (-.074, -.012), (-.058, -.046), (-.068, -.060), (-.074, -.150),
-             (-.060, -.215 - .02 * (1 - k)), (-.010, -.262 - .03 * (1 - k)), (.10, -.255), (.27, -.20)]
+        P = [(dd, ya), (.12 * dd / .27, .030 + .012 * kd), (-.010, .036 + .016 * kd), (-.060, .022), (-.074, -.012), (-.058, -.046), (-.068, -.060), (-.074, -.150),
+             (-.060, -.215 - .02 * (1 - k)), (-.010, -.262 - .03 * (1 - k)), (.10 * dd / .27, -.255), (dd, -.20)]
         return catmull(np.array(P), 4, closed=True)
     xs_ = np.linspace(-W_, W_, 41 if fine else 9); R = []
     for i, x in enumerate(xs_):
@@ -322,16 +330,42 @@ def dash(p, S, C, w, fine=True):
     sp = [(0, dy - .05, zd - .045), (0, dy - .18, zd - .055), (0, dy - .32, zd - .02), (0, fy + .23, zd + .05)]
     pod(p, catmull(np.array(sp), 3), .115, .040, Zf, in_(C.get("stack", (.25, .25, .255)), .75), 5, n, endr=.5)   # the stack in its own gloss black, so it parts from the dash round it
     nz = unit(np.array([0, .25, -1.])); B = frame(nz); sc = np.array([0, dy - .095, zd - .094])
-    box(p, sc, (.090, .052, .006), BLK, B, .005); box(p, sc + nz * .0065, (.082, .045, .0006), look(LAMP, (.018, .022, .028), 4.0), B)
-    nav_page(p, sc + nz * .0071, nz, .082, .045, fine)
+    # the make's screen (C["screen"]): "stack" in the stack under the roll (default), "float" a tablet standing on the
+    # dash top, "none" (the car keeps its own: a handed-over cabin's screen stays where its maker put it)
+    scr = C.get("screen", "stack")
+    if scr == "stack":
+        box(p, sc, (.090, .052, .006), BLK, B, .005); box(p, sc + nz * .0065, (.082, .045, .0006), look(LAMP, (.018, .022, .028), 4.0), B)
+        nav_page(p, sc + nz * .0071, nz, .082, .045, fine)
+    elif scr == "float":
+        nzf = unit(np.array([0, .18, -1.])); Bf = frame(nzf); fc_ = np.array([0, dy + .095, zd - .020])
+        box(p, fc_, (.130, .060, .007), BLK, Bf, .006); box(p, fc_ + nzf * .0075, (.122, .053, .0006), look(LAMP, (.018, .022, .028), 4.0), Bf)
+        nav_page(p, fc_ + nzf * .0081, nzf, .122, .053, fine)
+        box(p, np.array([0, dy + .035, zd - .012]), (.040, .030, .012), BLK, Bf, .006)   # its foot on the dash top
     if fine:   # vents either side of the screen and at each end: chrome surround, slats, a thumb tab
-        for vx in (-.165, .165, -W_ + .11, W_ - .11):
-            vc = np.array([vx, dy - .065, zd - .088 + bow(vx) * .8]); box(p, vc, (.048, .028, .010), trimlk, B, .006); box(p, vc + nz * .004, (.042, .022, .010), BLK, B, .003)
+        # the make's vents (C["vents"]): "rect" chrome-ringed boxes (default), "round" eyeball vents in turned rings
+        # (the German makers), "band" one slim slot across the middle (and boxes at the ends)
+        vst = C.get("vents", "rect")
+        if vst == "band":
+            vc = np.array([0, dy - .040, zd - .090]); box(p, vc, (.215, .013, .010), trimlk, B, .004); box(p, vc + nz * .004, (.209, .009, .010), BLK, B, .002)
+            for k in range(3): box(p, vc + nz * .012 + B[:, 1] * (-.005 + .005 * k), (.205, .0011, .006), DARK, B)
+            for k in range(-3, 4): box(p, vc + nz * .014 + B[:, 0] * k * .060, (.0012, .009, .005), DARK, B)
+        for vx in ((-W_ + .11, W_ - .11) if vst == "band" else (-.165, .165, -W_ + .11, W_ - .11)):
+            vc = np.array([vx, dy - .065, zd - .088 + bow(vx) * .8])
+            if vst == "round":
+                lathe(p, [(.036, 0), (.036, .010), (.031, .012), (.030, .004)], vc, -nz, trimlk, 36); lathe(p, [(.029, .002), (.029, .008)], vc, -nz, BLK, 32)
+                ball(p, vc + nz * .006, (.026, .026, .012), BLK, 24, 8, .9)
+                for k in range(4): box(p, vc + nz * .016 + B[:, 1] * (-.012 + .008 * k), (.022, .0012, .003), DARK, B)
+                box(p, vc + nz * .020, (.004, .007, .004), trimlk, B, .001)
+                continue
+            box(p, vc, (.048, .028, .010), trimlk, B, .006); box(p, vc + nz * .004, (.042, .022, .010), BLK, B, .003)
             for k in range(5): box(p, vc + nz * .012 + B[:, 1] * (-.016 + .008 * k), (.040, .0013, .006), DARK, B)
             box(p, vc + nz * .016, (.004, .006, .004), trimlk, B, .001)
         cc = np.array([0, dy - .235, zd - .088]); nz2 = unit(np.array([0, .05, -1.])); B2 = frame(nz2)
         box(p, cc, (.098, .050, .006), in_((.06, .06, .065), .3), B2, .005)
-        for dx in (-.060, 0, .060):   # three climate knobs, a knurled ring each, a pointer
+        if C.get("climate", "knobs") == "buttons":   # two knobs either side of a lit read-out, a row of keys (the 2010s)
+            dsp = cc + nz2 * .0062; box(p, dsp, (.032, .014, .0006), look(LAMP, (.012, .016, .022), 4.0), B2)
+            if fine: text(p, "72", .012, dsp + nz2 * .0004 + B2[:, 0] * -.012, B2[:, 0], B2[:, 1], look(LAMP, (.85, .92, 1.), 4.0), 0); text(p, "AUTO", .0055, dsp + nz2 * .0004 + B2[:, 0] * .014, B2[:, 0], B2[:, 1], look(LAMP, (.85, .92, 1.), 4.0), 0)
+        for dx in ((-.072, .072) if C.get("climate", "knobs") == "buttons" else (-.060, 0, .060)):   # climate knobs, a knurled ring each, a pointer
             k0 = cc + B2[:, 0] * dx + nz2 * .006; lathe(p, [(.022, 0), (.022, .016), (.019, .020), (0, .021)], k0, nz2, trimlk, 28); lathe(p, [(.0225, .003), (.0225, .012)], k0, nz2, BLK, 28)
             box(p, k0 + nz2 * .0215 + B2[:, 1] * .012, (.0015, .006, .0003), look(LAMP, (1., .45, .15), 4.0), B2)
         for k in range(6): box(p, cc + B2[:, 0] * (-.075 + .030 * k) + B2[:, 1] * -.038 + nz2 * .006, (.011, .006, .004), DARK, B2, .002)
@@ -345,10 +379,26 @@ def dash(p, S, C, w, fine=True):
         hz_ = sc + B[:, 1] * .068 + nz * .004; box(p, hz_, (.016, .010, .006), BLK, B, .003); prism(p, np.array([[-.007, -.005], [.007, -.005], [0, .007]]), hz_ + nz * .0065, B[:, 0], B[:, 1], .0012, look(PLAIN, (.75, .05, .04), 0, -1), 0)
     # the dials, each sunk in its own hood (Halden's cue)
     gs = C.get("gauges", "two"); fc, ink = C.get("gface", (.09, .09, .095)), C.get("gink", (.9, .9, .85)); gn = gnz; gz = gc + gnz * .001
-    if gs in ("two", "three"):
+    # the make's dials (C["dials"]): "hooded" each big dial sunk in its own hood (default, Halden's cue), "flat" two
+    # dials flush under the one hood with a lit read-out between them (the 2010s family car), "digital" one screen
+    dl = C.get("dials", "hooded")
+    if gs in ("two", "three") and dl == "digital":
+        box(p, gz, (.175, .060, .004), BLK, Bn, .004); box(p, gz + gn * .0045, (.168, .054, .0006), look(LAMP, (.012, .014, .018), 4.0), Bn)
+        if fine:
+            ring_c = look(LAMP, C.get("glow", (.85, .25, .12)), 4.0); wht = look(LAMP, (.88, .90, .92), 4.0)
+            for dx, r_ in ((.095, .046), (-.095, .046)): torus(p, gz + gn * .0052 + Bn[:, 0] * dx, gn, r_, .0016, ring_c, 56, 5)
+            text(p, "0", .034, gz + gn * .0052 + Bn[:, 0] * -.095, Bn[:, 0], Bn[:, 1], wht, 0); text(p, "MPH", .008, gz + gn * .0052 + Bn[:, 0] * -.095 - Bn[:, 1] * .024, Bn[:, 0], Bn[:, 1], wht, 0)
+            text(p, "P", .022, gz + gn * .0052 + Bn[:, 0] * .095, Bn[:, 0], Bn[:, 1], wht, 0)
+            for k in range(14): box(p, gz + gn * .0052 + Bn[:, 0] * (-.026 + .004 * k) + Bn[:, 1] * -.040, (.0014, .004, .0003), wht if k < 9 else ring_c, Bn)
+    elif gs in ("two", "three"):
         for dx, r_, lab, nd in ((.075, .055, [0, 1, 2, 3, 4, 5, 6, 7, 8], .12), (-.075, .055, [0, 20, 40, 60, 80, 100, 120, 140, 160], .03)):
-            gauge(p, gz + (dx, 0, 0), gn, r_, lab, needle=nd, face=fc, ink=ink, fine=fine, bez=trimlk, lit=True); lathe(p, [(.064, -.004), (.064, .030), (.061, .033), (.058, .004)], gz + (dx, 0, 0) - gn * .002, gn, top, 36 if fine else 10, a0=-25, a1=205)
-        for i, (lab, nd) in enumerate(((["E", "", "F"], .7), (["C", "", "H"], .5))): gauge(p, gz + ((-1) ** i * .165, -.012, .004), gn, .024, lab, (200, -20), nd, fc, ink, fine=fine, bez=trimlk, lit=True)
+            gauge(p, gz + (dx, 0, 0), gn, r_, lab, needle=nd, face=fc, ink=ink, fine=fine, bez=trimlk, lit=True)
+            if dl == "hooded": lathe(p, [(.064, -.004), (.064, .030), (.061, .033), (.058, .004)], gz + (dx, 0, 0) - gn * .002, gn, top, 36 if fine else 10, a0=-25, a1=205)
+        if dl == "flat":   # the read-out between them: trip, fuel range, the outside temperature
+            box(p, gz + gn * .002, (.020, .040, .0006), look(LAMP, (.012, .016, .022), 4.0), Bn)
+            if fine: text(p, "412", .009, gz + gn * .0026 + Bn[:, 1] * .012, Bn[:, 0], Bn[:, 1], look(LAMP, (.85, .90, .95), 4.0), 0); text(p, "38F", .007, gz + gn * .0026 - Bn[:, 1] * .014, Bn[:, 0], Bn[:, 1], look(LAMP, (.85, .90, .95), 4.0), 0)
+        for i, (lab, nd) in enumerate(((["E", "", "F"], .7), (["C", "", "H"], .5))):
+            if dl != "digital": gauge(p, gz + ((-1) ** i * .165, -.012, .004), gn, .024, lab, (200, -20), nd, fc, ink, fine=fine, bez=trimlk, lit=True)
 
 
 # --- console --------------------------------------------------------------------------------------------------------
@@ -403,12 +453,24 @@ def console(p, C, lea, thread, fine=True):
     top = yt - .01; lid = [(0, top + .020, z) for z in (hz - .28, hz - .06)]; pod(p, lid, xc + .006, .022, Yu, lea, 3.5, n, endr=.9)   # armrest lid
     if fine: stitch(p, [(sx * (xc - .004), top + .042, z) for sx in (-1, 1) for z in ([hz - .29, hz - .05] if sx < 0 else [hz - .05, hz - .29])], Yu, thread)
     # shifter: chrome ring, wrinkled leather boot, lever, knob with the shift pattern on its top
-    g0 = np.array([0, top + .003, hz + .14]); torus(p, g0, Yu, .052, .006, trimlk, 36, 8)
-    prof = [(.050, 0)] + [(.050 - .030 * t + .004 * np.sin(t * 9 * np.pi), .075 * t) for t in np.linspace(.08, 1, 12)] + [(.012, .080)]
-    lathe(p, prof, g0, Yu, lea, 28); cyl(p, g0 + (0, .078, 0), g0 + (0, .13, -.012), .007, CHR, 10)
-    kb = g0 + (0, .15, -.014); ball(p, kb, (.024, .028, .026), BLK, 22, 14, .9); cyl(p, kb + (0, .025, 0), kb + (0, .029, 0), .016, trimlk, 20)
-    if fine:
-        for i, ch_ in enumerate("12345R"): text(p, ch_, .006, kb + (-.008 + .008 * (i % 3), .0295, .006 - .010 * (i // 3)), Xl, -Zf, WHT, .0002)
+    g0 = np.array([0, top + .003, hz + .14])
+    if C.get("shift", "manual") == "auto":
+        # an automatic's selector: a gloss plate with the gate cut in it, P R N D lit beside the slot, the lever in a
+        # brush seal, its grip a padded handle with the release button on the driver's side
+        plate = in_(C.get("stack", (.08, .08, .085)), .8); box(p, g0 + (0, .004, 0), (.050, .004, .085), plate, None, .010)
+        box(p, g0 + (.004, .0085, -.010), (.007, .0008, .055), BLK, None, .0008)
+        lv = g0 + (.004, .008, .030); cyl(p, lv, lv + (0, .075, -.010), .008, DARK, 12)
+        kb = lv + (0, .095, -.016); pod(p, [kb + (0, -.024, .010), kb + (0, .014, -.006)], .020, .028, Zf, lea, 3.0, 22, endr=.9)
+        box(p, kb + (.024 * np.sign(C.get("hx", .37)), .002, .004), (.004, .008, .010), trimlk, None, .002)
+        if fine:
+            for i, ch_ in enumerate("PRND"): text(p, ch_, .0075, g0 + (-.026, .0087, .052 - .022 * i), Xl, -Zf, look(LAMP, (1., .97, .9), 4.0), .0002)
+    else:
+        torus(p, g0, Yu, .052, .006, trimlk, 36, 8)
+        prof = [(.050, 0)] + [(.050 - .030 * t + .004 * np.sin(t * 9 * np.pi), .075 * t) for t in np.linspace(.08, 1, 12)] + [(.012, .080)]
+        lathe(p, prof, g0, Yu, lea, 28); cyl(p, g0 + (0, .078, 0), g0 + (0, .13, -.012), .007, CHR, 10)
+        kb = g0 + (0, .15, -.014); ball(p, kb, (.024, .028, .026), C.get("knoblk", BLK), 22, 14, .9); cyl(p, kb + (0, .025, 0), kb + (0, .029, 0), .016, trimlk, 20)
+        if fine:
+            for i, ch_ in enumerate(C.get("gears", "12345R")): text(p, ch_, .006, kb + (-.008 + .008 * (i % 3), .0295, .006 - .010 * (i // 3)), Xl, -Zf, WHT, .0002)
     # cup holders ahead of the lid, a switch row by the shifter
     for k, dz in enumerate((-.03, .05)):
         cq = np.array([0, top + .002, hz + dz]); torus(p, cq, Yu, .036, .004, DARK, 28, 6); cyl(p, cq, cq - (0, .07, 0), .033, BLK, 22)
@@ -511,7 +573,7 @@ def _upholster(p, path, U, Sx, prof, looks, stitch_x=(), thread=None, pipe_x=(),
     P = np.asarray(path, float); m = len(P); rows = []
     def at(i, x): return P[i] + Sx[i] * x + U[i] * prof(i, x)
     for x0, x1, lk in looks:
-        n = max(6, int(abs(x1 - x0) / .004) + 1); xs = np.linspace(x0, x1, n)
+        n = max(6, int(abs(x1 - x0) / GRID) + 1); xs = np.linspace(x0, x1, n)
         R = np.array([[at(i, x) for x in xs] for i in range(m)])
         a, b, c = R[m // 2, n // 2], R[m // 2 + 1, n // 2], R[m // 2, n // 2 + 1]   # wound so the cover faces out (along U)
         flip = np.dot(np.cross(b - a, c - a), U[m // 2]) > 0   # (loft winds its rings the other way round: round 7 found
@@ -579,7 +641,7 @@ def seat_body(p, c, w, back, lea, insert, thread, tilt=16, dep=.50, side=1, fine
         for g_ in grooves: g = max(g, np.exp(-((s_ - g_) / gw) ** 2)) if np.isscalar(s_) else np.maximum(g, np.exp(-((s_ - g_) / gw) ** 2))
         return h - gd * g * (1 - (ax / iw) ** 6)
     # --- cushion: back edge tucked under the backrest, flat run, front roll over and down
-    r = .040; run = np.linspace(-.03, dep - r, int((dep - r + .03) / .004) + 1); th = np.radians(np.linspace(0, 105, 18))[1:]
+    r = .040; run = np.linspace(-.03, dep - r, int((dep - r + .03) / GRID) + 1); th = np.radians(np.linspace(0, 105, 18))[1:]
     o = c + (0, -.105, -.12) - up_c * .028
     P = [o + fw * s for s in run] + [o + fw * (dep - r) - up_c * r + fw * r * np.sin(t) + up_c * r * np.cos(t) for t in th]
     U = [up_c] * len(run) + [up_c * np.cos(t) + fw * np.sin(t) for t in th]
@@ -598,7 +660,7 @@ def seat_body(p, c, w, back, lea, insert, thread, tilt=16, dep=.50, side=1, fine
     lk_in, lk_l, lk_r = vary(insert, rng), vary(wear if side < 0 else lea, rng), vary(wear if side > 0 else lea, rng)
     _traced(p, "cushion cover", "cover", lambda: _upholster(p, P, U, Sx, cush, [(-W * reach, -iw, lk_l), (-iw, iw, lk_in), (iw, W * reach, lk_r)], stitch_x=(-iw - .007, iw + .007) if fine else (), thread=thread if fine else None, pipe_x=(-iw, iw) if fine else (), pipe=lea))
     # --- back: from under the cushion's rear up, the top rolling over backward; bolsters full at the ribs, thin at the shoulders
-    b0 = c + (0, -.03, -.165) + bf * .010; rb = .035; run = np.linspace(-.10, back - rb, int((back - rb + .10) / .004) + 1); th = np.radians(np.linspace(0, 110, 18))[1:]
+    b0 = c + (0, -.03, -.165) + bf * .010; rb = .035; run = np.linspace(-.10, back - rb, int((back - rb + .10) / GRID) + 1); th = np.radians(np.linspace(0, 110, 18))[1:]
     P = [b0 + bu * s for s in run] + [b0 + bu * (back - rb) - bf * rb + bu * rb * np.sin(t) + bf * rb * np.cos(t) for t in th]
     U = [bf] * len(run) + [bf * np.cos(t) + bu * np.sin(t) for t in th]
     S = np.r_[run, (back - rb) + rb * th]; P, U = np.array(P), np.array(U); Sx = np.tile(Xl, (len(P), 1))

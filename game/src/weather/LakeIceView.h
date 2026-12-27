@@ -38,6 +38,9 @@ private:
         int frame = 0;
     };
     std::unordered_map<uint64_t, Chunk> m_chunks;
+    // A square's old mesh, rebuilt after it was put in this frame's list: freed at the next draw, once that frame
+    // is on the screen (freed at once, the renderer read freed memory: the 12-26 crash on taking over a plane).
+    std::vector<std::unique_ptr<redline::Mesh>> m_retired;
     // One mesh per kind of thing (and colour): [kind][variant].
     std::unique_ptr<redline::Mesh> m_things[5][3];
     std::unique_ptr<redline::Mesh> m_flagDown;

@@ -1,4 +1,6 @@
 #include "fx/ExplosionFx.h"
+
+#include "fx/SmokeColumn.h"
 #include "Surfaces.h"
 
 #include <algorithm>
@@ -288,7 +290,22 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             }
         }
         // Smoke: a black column rising and drifting off, thinning out.
-        if (t > 0.5f) {
+        if (t > 0.5f && smokeColumnReady()) {
+            // From the baked plume (fx/SmokeColumn): it climbs off the fireball, its foot lifting
+            // away from the ground as the fire under it dies, spreading and thinning for ~8 s.
+            const float age = t - 0.5f;
+            const float k = std::min(1.0f, age / 8.0f);
+            SmokeColumn col;
+            col.base = c + glm::vec3(0.0f, R * 0.9f + age * (1.2f + 0.25f * age), 0.0f);
+            col.width = R * (0.75f + 0.6f * k);
+            col.thickness = 0.95f * (1.0f - k * k) * std::min(1.0f, age * 2.5f);
+            col.glow = std::max(0.0f, 1.0f - age / 1.5f);
+            col.segments = 7;
+            col.seed = float(b.seed % 97u) * 0.37f;
+            if (col.thickness > 0.01f)
+                drawSmokeColumn(col, viewPos, glm::vec3(0.0f), time, out);
+        }
+        if (t > 0.5f && !smokeColumnReady()) {
             const int puffs = 12;
             const float last = std::min(t - 0.5f, kLife - 1.0f);
             for (int i = 0; i < puffs; ++i) {
@@ -316,6 +333,10 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 const float r = R * 0.8f * hash01(s + 1u);
                 const float h = (0.7f + 0.6f * hash01(s + 2u)) * k * (0.85f + 0.15f * std::sin(time * 11.0f + float(i)));
                 const glm::vec3 at(b.centre.x + std::cos(a) * r, b.groundY + h * 0.7f, b.centre.z + std::sin(a) * r);
+                if (drawFireCard(i % 2 ? FireSim::Small : FireSim::Licks, glm::vec3(at.x, b.groundY, at.z), 0.5f + h * 0.5f,
+                                 float(b.seed % 61u) + float(i) * 9.1f, i % 2 == 1, glm::vec3(0.0f), 0.9f * std::min(1.0f, k * 2.0f), 2.2f,
+                                 viewPos, time, out))
+                    continue;
                 out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.6f * k + 0.1f, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, 0.6f * k + 0.1f)),
                                at, fireParams(0.9f, 0.7f, 6.0f)});
             }

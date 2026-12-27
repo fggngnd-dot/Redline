@@ -2445,6 +2445,18 @@ void EmergencyServices::igniteCar(Car& car, float smoulder)
     car.traffic = true; // nobody tidies a burning car away
 }
 
+void EmergencyServices::ageCarFires(float seconds, bool putOut)
+{
+    for (CarFire& f : m_fires)
+        if (!f.out) {
+            f.smoulder = 0.0f;
+            f.intensity = 1.0f;
+            f.burning = std::max(f.burning, seconds - 2.1f); // the next scorch update (every 2 s) catches up
+            f.exploded = f.exploded || seconds > 100.0f;    // the shell, not a blast
+            f.outAt = putOut ? seconds : -1.0f;
+        }
+}
+
 void EmergencyServices::hurryExplosion(uint32_t carId, float seconds)
 {
     for (CarFire& f : m_fires)
@@ -2477,6 +2489,32 @@ bool EmergencyServices::burning(uint32_t carId) const
     return false;
 }
 
+bool EmergencyServices::hasFire(uint32_t carId) const
+{
+    for (const CarFire& f : m_fires)
+        if (f.carId == carId && !f.out)
+            return true;
+    return false;
+}
+
+const std::vector<CarFireSpot>& carFireSpots()
+{
+    static const std::vector<CarFireSpot> spots = {
+        {{0.0f, 1.15f, 0.55f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.06f, 1.7f, 1.0f},    // the engine bay, up through the hood
+        {{0.0f, 0.75f, 0.98f}, {0.0f, 0.2f, 1.0f}, 4.0f, 0.05f, 1.0f, 0.6f},    // out of the grille
+        {{1.0f, 0.55f, 0.62f}, {1.0f, 0.0f, 0.0f}, 12.0f, 0.045f, 1.0f, 0.55f}, // the front wheel arches (tyre and liner)
+        {{-1.0f, 0.55f, 0.62f}, {-1.0f, 0.0f, 0.0f}, 15.0f, 0.045f, 1.0f, 0.55f},
+        {{0.0f, 1.5f, 0.2f}, {0.0f, 0.6f, 0.8f}, 20.0f, 0.05f, 1.2f, 0.7f},     // through the windscreen
+        {{1.0f, 1.45f, -0.15f}, {1.0f, 0.2f, 0.0f}, 32.0f, 0.05f, 1.3f, 0.8f},  // the cabin, out of the side windows
+        {{-1.0f, 1.45f, -0.15f}, {-1.0f, 0.2f, 0.0f}, 36.0f, 0.05f, 1.3f, 0.8f},
+        {{0.0f, 1.95f, -0.2f}, {0.0f, 1.0f, 0.0f}, 45.0f, 0.05f, 1.6f, 0.5f},   // over the roof
+        {{1.0f, 0.55f, -0.62f}, {1.0f, 0.0f, 0.0f}, 60.0f, 0.045f, 1.0f, 0.5f}, // the back arches
+        {{-1.0f, 0.55f, -0.62f}, {-1.0f, 0.0f, 0.0f}, 64.0f, 0.045f, 1.0f, 0.5f},
+        {{0.0f, 1.2f, -0.82f}, {0.0f, 1.0f, -0.3f}, 75.0f, 0.05f, 1.3f, 0.6f},  // the trunk
+    };
+    return spots;
+}
+
 void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player,
                                     float time, float dt, ServiceEvents& out)
 {
@@ -2496,6 +2534,9 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
         const CarModelData& md = m_models[size_t(car->model)];
         // Fire comes out of the engine bay (the front of the car).
         f.position = car->current.position + car->current.rotation * glm::vec3(0.0f, md.halfExtents.y * 1.2f, md.halfExtents.z * 0.55f);
+        f.carPosition = car->current.position;
+        f.rotation = car->current.rotation;
+        f.halfExtents = md.halfExtents;
         if (f.out) {
             f.smoulder -= dt;
         } else if (f.smoulder > 0.0f) {
@@ -2503,6 +2544,59 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
         } else {
             f.burning += dt;
             f.intensity = std::min(1.0f, f.intensity + dt * 0.06f);
+            // The car itself burns: every couple of seconds the scorched patches round each
+            // spot that has caught grow (the paint blisters and chars, glass crazes: applyDents),
+            // and the tyres sag and melt down to the rims.
+            if (std::fmod(f.burning, 2.0f) < dt) {
+                Car& burner = *const_cast<Car*>(car);
+                burner.dents.erase(std::remove_if(burner.dents.begin(), burner.dents.end(),
+                                                  [](const Dent& d) { return d.scorch > 0.0f && d.depth <= 0.0f && d.shatter <= 0.0f; }),
+                                   burner.dents.end());
+                for (const CarFireSpot& sp : carFireSpots()) {
+                    const float r = std::min(sp.maxRadius, (f.burning - sp.start) * sp.grow);
+                    if (r <= 0.05f || burner.dents.size() >= 60)
+                        continue;
+                    Dent d;
+                    d.point = sp.at * md.halfExtents;
+                    d.direction = -sp.out;
+                    d.scorch = r;
+                    burner.dents.push_back(d);
+                }
+                if (f.burning > 85.0f) { // the whole car has gone up
+                    Dent d;
+                    d.gutted = std::clamp((f.burning - 85.0f) / 40.0f, 0.0f, 1.0f);
+                    d.scorch = 0.01f;
+                    burner.dents.push_back(d);
+                }
+                ++burner.damageVersion;
+                if (burner.vehicle) {
+                    using TC = redline::physics::TyreCondition;
+                    for (int w = 0; w < 4; ++w) {
+                        const bool front = w < 2;
+                        const float sags = front ? 28.0f : 50.0f, melts = front ? 70.0f : 95.0f;
+                        const TC now = burner.vehicle->tyre(w).condition;
+                        if (f.burning > melts && now != TC::Rim)
+                            burner.vehicle->setTyreCondition(w, TC::Rim);
+                        else if (f.burning > sags && now == TC::Inflated)
+                            burner.vehicle->deflate(w);
+                    }
+                } else {
+                    // Parked, with no physics of its own: the drawn wheels go the same way.
+                    using TC = redline::physics::TyreCondition;
+                    for (int w = 0; w < 4; ++w) {
+                        auto& tyre = burner.wheels[size_t(w)].tyre;
+                        const bool front = w < 2;
+                        if (f.burning > (front ? 70.0f : 95.0f))
+                            tyre.condition = TC::Rim;
+                        else if (f.burning > (front ? 28.0f : 50.0f) && tyre.condition == TC::Inflated)
+                            tyre.condition = TC::Flat;
+                    }
+                }
+            }
+            if (f.outAt > 0.0f && f.burning >= f.outAt) {
+                f.out = true; // (ageCarFires) burnt out: the shell smokes a while
+                f.smoulder = 90.0f;
+            }
             // Left to burn, it goes up.
             // (Firefighters on it with hoses keep the tank cool. Help drives in from the
             // firehouse now, so give them a fair chance to get there.)

@@ -112,7 +112,7 @@ public:
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
-    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
+    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity, bool easeFromPose = false); // ease: from the pose he's in (stepped out), over 0.3 s
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
 
@@ -168,6 +168,10 @@ public:
     void ignoreBodies(std::vector<JPH::BodyID> bodies) { m_controller.setIgnored(std::move(bodies)); }
     const std::vector<JPH::BodyID>& ignoredBodies() const { return m_controller.ignored(); }
     JPH::BodyID innerBody() const { return m_controller.innerBody(); }
+    // His walking capsule's radius (narrower down an aircraft's aisle, his shoulders turned in).
+    bool setWalkRadius(float r) { return m_controller.setRadius(r); }
+    float walkRadius() const { return m_controller.radius(); }
+    float normalWalkRadius() const { return m_controller.settings().radius; }
     // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
     // The game keeps `climbFrame` (the boat's hull frame to world) up to date every step.
     void climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld);
@@ -257,6 +261,16 @@ private:
     int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
+    // Foot locks (stepOnFoot): a foot that comes down stays where it landed until the stride lifts it, the leg
+    // bent to reach it, so the feet don't skate over the ground when the stride and his speed disagree
+    // (setting off, stopping, turning, between walk and run). weight eases the lock in and out.
+    struct FootLock {
+        bool on = false;
+        glm::vec3 at{0.0f};
+        float weight = 0.0f;
+    };
+    std::array<FootLock, 2> m_footLock{};
+    void lockFeet(float dt);
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     glm::vec3 m_carried{0.0f};        // the ground's speed when he last stood on it (kept in the air)

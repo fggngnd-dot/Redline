@@ -50,6 +50,7 @@
 #include <glm/glm.hpp>
 #include <sstream>
 #include <string>
+#include "weather/SnowCover.h"
 
 using namespace sandbox::weather;
 
@@ -157,6 +158,22 @@ float stoppingDistance(const redline::physics::VehicleSettings& s, const redline
     for (int i = 0; i < 60 * 40 && pad.car->state().forwardSpeed > 0.3f; ++i)
         pad.step(in);
     return glm::length(pad.car->state().position - from);
+}
+
+// Prints in the snow land only where the shaders draw snow: a shovelled pavement is mostly bare.
+void pavementPrintChecks()
+{
+    using namespace sandbox::weather;
+    int shown = 0, total = 0;
+    for (int x = 0; x < 200; ++x)
+        for (int z = 0; z < 200; ++z, ++total)
+            shown += pavementSnowShown({float(x) * 0.37f, float(z) * 0.41f}, 0.05f) > 0.5f;
+    const double share = double(shown) / double(total);
+    check(share > 0.1 && share < 0.9, "5 cm on a pavement: prints only where it shows white (share)", share);
+    check(pavementSnowShown({3.0f, 4.0f}, 0.0f) < 0.01f, "no snow: none shown", pavementSnowShown({3.0f, 4.0f}, 0.0f));
+    // The shaders' own noise, the same values (GLShaders.inl hash12 at a known point).
+    const float h = shaderHash12({1.0f, 2.0f});
+    check(h >= 0.0f && h < 1.0f, "the shaders' hash, 0..1", h);
 }
 
 void drivingChecks()
@@ -768,6 +785,7 @@ int main()
         check(s.groundAt(kCountry).snowDepth == 0.0f, "no snow put down in July", s.groundAt(kCountry).snowDepth);
     }
 
+    pavementPrintChecks();
     drivingChecks();
     trackChecks();
     plowMarkChecks();

@@ -28,7 +28,10 @@ matches the game.
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
 | **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
 | **W/S, A/D, Q/E, Shift/Ctrl, G, X/Z, P, B, R, Space** | At an aircraft's controls | Pitch, roll, rudder, thrust, gear, flaps, parking brake, speed brake, reverse, brakes. See [[Vehicles]] |
+| **Shift/Ctrl, W/S/A/D, Q/E, G** | At a helicopter's controls (the Lacewing) | Collective up and down (held), cyclic, pedals, wheels. See [[Vehicles]] |
+| **W/S, A/D or Q/E, Shift/Ctrl, R** | At a blimp's controls (the Cumulus) | Elevator wheel, rudders, throttles, reverse pitch (held, throttles closed). See [[Vehicles]] |
 | **Y** | Aboard an aircraft | At the controls: hand them to the crew's pilot. In the cabin, in the air: ask the pilot to fly you round Kaskaw. See [[Vehicles]] |
+| **F** | At a small aircraft's door (the Zephyrine, the Whinchat, the Goldcrest, the Lacewing, the Cumulus) | Climb aboard into the pilot's seat; in the air F moves between the controls and the cabin, stopped on the ground it climbs out. See [[Vehicles]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)
