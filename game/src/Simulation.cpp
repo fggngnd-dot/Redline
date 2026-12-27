@@ -1758,6 +1758,13 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             continue;
         const float falloff = 1.0f - dist / (radius * 1.5f);
         const float mass = car->vehicle->settings().mass;
+        if (m_blastFromCar && dist < 1.2f) {
+            // The car's own tank going up: it jumps a little on its springs and settles back on its wheels. (The
+            // full push, off its middle, sent it up 8 m/s turning, and it landed on its roof, a heap that didn't
+            // read as a car: the PC check of round 3.) Its panels and glass fly; the shell stays.
+            bi.AddImpulse(car->vehicle->body(), toJolt(glm::vec3(0.0f, 1.0f, 0.0f) * std::min(2.2f, strength * 0.16f) * mass));
+            continue;
+        }
         bi.AddImpulse(car->vehicle->body(), toJolt(glm::normalize(d + glm::vec3(0.0f, 1.2f, 0.0f)) * strength * 0.6f * falloff * mass),
                       toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
     }

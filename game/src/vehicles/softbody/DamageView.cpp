@@ -459,12 +459,16 @@ void DamageView::build(int model, int variant, bool parallel)
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
         scope.emplace("car damage: split");
-    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel, false);
+    // The near body is cut fine from the start (its long triangles split, splitLongEdges): cut coarse and split
+    // only at the first hit, a crashed car showed its coarse cut for the second or so the fine one took in the
+    // background, and in that second the side went wavy and dark like liquid chrome (the PC check of round 3:
+    // 0.5 s after the hit, a white car dark grey all over). About half a megabyte a model.
+    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel, variant == 0);
     split.built[variant] = true; // (only once it's all cut)
     split.version[variant] = md.packVersion;
     ++split.stamp[variant];
     if (variant == 0)
-        split.fine = false;
+        split.fine = true;
 }
 
 size_t cutTriangleCount(const MeshData& body)
@@ -533,7 +537,6 @@ bool DamageView::cutReady(int model, int variant, bool fine)
     const MeshData& src = variantOf(md, variant);
     fine = fine && variant == 0;
     bool older = false; // an older cut of it stands meanwhile (its pack has changed since, or it isn't split fine yet)
-    bool wasFine = false;
     {
         std::unique_lock<std::mutex> lock(m_splitLocks[size_t(model)], std::try_to_lock);
         if (!lock.owns_lock())
@@ -541,7 +544,6 @@ bool DamageView::cutReady(int model, int variant, bool fine)
         if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()) && (!fine || split.fine || src.empty()))
             return true;
         older = split.built[variant]; // (the coarse cut, or the last pack's, is drawn meanwhile)
-        wasFine = split.fine;
     }
     // Not cut yet: on a thread of its own, from a copy of its mesh, so the hit doesn't stall the frame. A
     // handed-over car's pack is read on demand (vvslov's 12-26 drive log: 66-123 ms "split" on the main thread
@@ -572,8 +574,7 @@ bool DamageView::cutReady(int model, int variant, bool fine)
     }
     if (!job.result.valid() && !src.empty()) {
         job.version = md.packVersion;
-        // A crash cuts the near body fine; a door opening or a thrown panel is happy with the coarse cut.
-        job.fine = fine || (variant == 0 && wasFine);
+        job.fine = variant == 0; // (always: see build)
         const CarStructure* st = &m_crashes.structure(model);
         job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant, f = job.fine]() {
             // One cut at a time: a blast among eight cars asks for eight at once, and eight threads cutting on a
@@ -687,7 +688,9 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
             }
             // Bare metal that folded (a door's inner skin, a bay's sheet, trim): scuffed and dull, not a chrome mirror
             // (uv.x is a Metal surface's roughness; vvslov's 12-26 PC run).
-            if (mat == Material::Metal && crumple > 0.1f)
+            // Only bright metal (chrome, polished alloy): a dark radiator or condenser core roughened like that went
+            // a flat black slab with no shading (the PC check of round 3).
+            if (mat == Material::Metal && crumple > 0.1f && v.color.r + v.color.g + v.color.b > 1.2f)
                 v.uv.x = std::max(v.uv.x > 0.0f ? v.uv.x : 0.25f, 0.45f + 0.25f * glm::smoothstep(0.1f, 0.6f, crumple));
             if (mat == Material::Lamp && (crumple > 0.05f || dentDepth > 0.03f || shot)) {
                 v.material = float(Material::Plain); // smashed light

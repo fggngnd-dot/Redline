@@ -3148,7 +3148,7 @@ LitOut LitPS(LitVSOut i)
             flake *= 1.0 - cover;
         }
         if (scrape > 0.0) { // crash damage: ragged bare steel, scorched cracked paint round it (see the GL twin)
-            float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
+            float sn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 31.0) * 0.33 + valueNoise3(Lp * 120.0) * 0.07; // (the fine octave small: at 0.15 it pocked a crumpled hood with lone bare specks)
             float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
             float bare = smoothstep(edge, edge + 0.06, sn); // (a soft edge: 0.025 cut hard-edged patches like camouflage)
             // The clear coat crazes where the panel folded: its mirror and the flake's glitter go first, so a crumpled
