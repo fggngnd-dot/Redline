@@ -88,11 +88,16 @@ private:
         // The model's packVersion each variant was cut from: a supercar's or heavy truck's light copy is read
         // only when one is about (CarPacks.h), so its pieces are cut again once the real mesh is in.
         int version[3] = {-1, -1, -1};
+        // The near body's long triangles split (splitLongEdges): only for a model that has crashed, cut again in
+        // the background at its first hit, so the hundreds of models cut at start-up don't carry the extra skin.
+        bool fine = false;
+        int stamp[3] = {0, 0, 0}; // bumped whenever a variant's pieces are replaced (what a car's bent copy follows)
     };
     struct Bent {
         std::unique_ptr<redline::Mesh> mesh;
         std::vector<redline::Vertex> vertices;
         bool hidden = false;                   // shattered side window, gone
+        size_t indexCount = 0;                 // of the piece it was made from
     };
     struct CarMeshes {
         uint32_t shapeVersion[3] = {0, 0, 0};
@@ -124,6 +129,7 @@ private:
     };
     struct DebrisMesh {
         std::unique_ptr<redline::Mesh> mesh;
+        std::future<redline::MeshData> job; // its shape, being worked out on a thread of its own
         bool seen = false;
     };
 
@@ -132,13 +138,14 @@ private:
     void build(int model, int variant, bool parallel = true);
     // Cuts a split's variant from `src` (any thread: it reads only what it's given).
     static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
-                        bool parallel);
+                        bool parallel, bool fine);
     // On the main thread: true once the model's pieces for that variant can be drawn. A model read on demand is
     // cut in the background (false until then, unless an older cut still stands).
-    bool cutReady(int model, int variant);
+    bool cutReady(int model, int variant, bool fine = false);
     struct Cut {
         std::future<Split> result;
         int version = -1;
+        bool fine = false;
     };
     std::unordered_map<size_t, Cut> m_cuts; // model * 3 + variant
     void bend(const Car& car, CarMeshes& cm, int variant);

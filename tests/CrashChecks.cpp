@@ -325,6 +325,11 @@ int main()
             const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
             drawCut(view, *car, paint, car->current.position + glm::vec3(0, 2, 6), 1.0f, out);
             view.endFrame();
+            // (Its near body is cut again fine in the background at the first hit: bent again from that.)
+            view.finishCuts();
+            out.clear();
+            drawCut(view, *car, paint, car->current.position + glm::vec3(0, 2, 6), 2.0f, out);
+            view.endFrame();
             std::vector<redline::Vertex> built, bent;
             std::vector<uint32_t> tris;
             const bool have = car->crash && view.shellBuiltAndBent(*car, built, bent, tris);
@@ -419,6 +424,10 @@ int main()
             std::vector<redline::MeshInstance> out;
             const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
             const glm::vec3 eye = car->current.position + glm::vec3(0, 2, 6);
+            drawCut(view, *car, paint, eye, 0.5f, out);
+            view.endFrame();
+            view.finishCuts(); // (the near body cut again fine at the first hit: bent again from that)
+            out.clear();
             drawCut(view, *car, paint, eye, 1.0f, out);
             view.endFrame();
             const float fullMs = view.lastBendMs();
@@ -438,6 +447,10 @@ int main()
             // The same car bent from scratch.
             DamageView fresh(game, site.cars->crashes());
             std::vector<redline::MeshInstance> out2;
+            drawCut(fresh, *car, paint, eye, 1.5f, out2);
+            fresh.endFrame();
+            fresh.finishCuts();
+            out2.clear();
             drawCut(fresh, *car, paint, eye, 2.0f, out2);
             fresh.endFrame();
             const auto* bentAll = out2.empty() || !out2[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out2[0].mesh->gpu());
@@ -1168,7 +1181,9 @@ int main()
                     out.clear();
                 }
                 out.clear();
-                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out);
+                view.endFrame();
+                view.finishCuts(); // (the near body cut again fine at the first hit: drawn bent from that)
+                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 2.0f, out);
                 view.endFrame();
                 size_t drawn = 0;
                 for (const redline::MeshInstance& in : out)
