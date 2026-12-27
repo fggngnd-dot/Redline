@@ -3000,14 +3000,14 @@ void main()
             // Crash damage: paint cracked and scraped off in ragged patches (smaller pieces first, growing with
             // the fold), a rim of scorched, crazed paint round each, and bare steel inside.
             float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
-            float edge = 0.95 - scrape * 0.42;
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
             float bare = smoothstep(edge, edge + 0.025, sn);
             float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
             albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
             roughness = mix(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
-            albedo = mix(albedo, vec3(0.26, 0.26, 0.27) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            albedo = mix(albedo, vec3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
             metal = mix(metal, 0.35, bare);
             roughness = mix(roughness, 0.62, bare);
             mirror *= 1.0 - bare;

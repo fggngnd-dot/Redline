@@ -829,7 +829,7 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         const bool smoke = h < 0.3f;
         const glm::vec3 top = snap.pos[st.engineFront] + glm::vec3(0.0f, 0.45f, 0.2f);
         const float seed = float(car.id) * 1.37f;
-        const int puffs = smoke ? 12 : 8;
+        const int puffs = smoke ? 14 : 22; // steam: many small, faint, overlapping wisps so it reads as one plume, not beads
         const float rate = smoke ? 0.5f + (0.3f - h) * 2.0f : 0.35f + (0.6f - h);
         for (int i = 0; i < puffs; ++i) {
             const float life = smoke ? 4.5f : 2.6f;
@@ -841,8 +841,9 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             if (size < 0.04f)
                 continue;
             // Flags 32 + 256: drawn see-through with soft edges, x = opacity, fading as the puff spreads.
-            const float opacity = (smoke ? 0.85f : 0.6f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
-            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
+            const float opacity = (smoke ? 0.85f : 0.3f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
+            // y: 2 = billowing smoke, 1 = a wisp (steam): plain puffs (y 0) read as smooth white balls in daylight.
+            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(glm::vec3(size * 1.3f, 0, 0), glm::vec3(0, size * (smoke ? 1.3f : 1.9f), 0), glm::vec3(0, 0, size * 1.3f)), at, glm::vec4(opacity, smoke ? 2.0f : 1.0f, 0, 288)});
         }
     }
     return true;

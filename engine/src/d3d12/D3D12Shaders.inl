@@ -3144,14 +3144,14 @@ LitOut LitPS(LitVSOut i)
         }
         if (scrape > 0.0) { // crash damage: ragged bare steel, scorched cracked paint round it (see the GL twin)
             float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
-            float edge = 0.95 - scrape * 0.42;
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
             float bare = smoothstep(edge, edge + 0.025, sn);
             float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
             albedo = lerp(albedo, albedo * 0.3 + 0.015, soot * 0.85);
             roughness = lerp(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
-            albedo = lerp(albedo, float3(0.26, 0.26, 0.27) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            albedo = lerp(albedo, float3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
             metal = lerp(metal, 0.35, bare);
             roughness = lerp(roughness, 0.62, bare);
             mirror *= 1.0 - bare;
