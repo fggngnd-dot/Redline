@@ -12660,7 +12660,9 @@ int run(int argc, char** argv, bool timeTravel)
                     shadowBase = renderer.localShadowContrast; // (the settings changed it)
                 renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
             }
+            loading.cover(); // the first frames: still the loading screen on top (LoadingScreen.h)
             renderer.render(drawList, instances, view, frameEnv, size);
+            loading.covered();
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();
                 std::printf("[redline] Render: %.0fk tris in %zu meshes, %zu culled, %zu occluded (%.0fk tris), clusters %zu of %zu drawn "

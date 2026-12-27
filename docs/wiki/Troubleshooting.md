@@ -24,6 +24,7 @@
 | `REDLINE_NO_CACHE=1` | Don't use the shader, pipeline or texture caches |
 | `REDLINE_HITCH_MS=N` | Log frames slower than N ms (default 50) |
 | `REDLINE_HITCH_SECTIONS=N` | Name N sections per logged hitch (default 6) |
+| `REDLINE_SHADER_SALT=N` | Test only: build the lit shaders as a program the graphics driver hasn't seen (any N above 0), so a launch is as slow as the first one after a game update. No driver cache is cleared |
 | `REDLINE_NO_DLSS=1` | Never load NVIDIA Streamline |
 | `REDLINE_SHADER_COMPILER=fxc` | Compile D3D12 shaders as Shader Model 5.0 to compare |
 | `REDLINE_D3D12_WARP=1` | Draw Direct3D 12 with Windows' software renderer (what CI does) |

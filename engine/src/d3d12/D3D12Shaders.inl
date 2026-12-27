@@ -4145,6 +4145,11 @@ LitOut LitPS(LitVSOut i)
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
     const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
+#ifdef REDLINE_SHADER_SALT
+    // A test knob (REDLINE_SHADER_SALT=N): a different program for the graphics driver, as after a game update, so
+    // a launch can be timed with none of these shaders in the driver's own cache. Adds nothing anyone can see.
+    o.color.a += REDLINE_SHADER_SALT * 1e-30;
+#endif
     return o;
 }
 )HLSL";

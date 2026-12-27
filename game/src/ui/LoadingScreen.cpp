@@ -68,12 +68,43 @@ void LoadingScreen::finish()
     if (!m_active)
         return;
     m_active = false;
+    // The game's first few frames still show this screen (cover()): the first one can take seconds after an
+    // update, while the graphics driver gets its new shaders ready, and a frozen picture of the street reads as
+    // a hang where a loading screen at 100% doesn't.
+    m_coverFrames = m_shownOnScreen ? kCoverFrames : 0;
     if (m_shownOnScreen)
         m_renderer.overlay.clear();
     const redline::ProcessMemory pm = redline::processMemory();
     char ram[96];
     std::snprintf(ram, sizeof(ram), " (RAM %.0f MB, peak %.0f)", pm.ramMB, pm.peakRamMB);
     redline::log::info("Loading: done in " + std::to_string(int(seconds() + 0.5)) + " s" + ram);
+}
+
+void LoadingScreen::cover()
+{
+    if (m_coverFrames <= 0)
+        return;
+    const glm::ivec2 size = m_window.framebufferSize();
+    if (size.x <= 0 || size.y <= 0)
+        return;
+    m_what = "Getting the graphics card ready";
+    m_shown = 1.0f;
+    m_coverStart = Clock::now();
+    paint(size);
+}
+
+void LoadingScreen::covered()
+{
+    if (m_coverFrames <= 0)
+        return;
+    const double ms = std::chrono::duration<double, std::milli>(Clock::now() - m_coverStart).count();
+    m_coverMs += ms;
+    if (--m_coverFrames == 0 || ms < 100.0) {
+        m_coverFrames = 0; // a quick one: the card is ready, the game shows from the next frame
+        char line[128];
+        std::snprintf(line, sizeof line, "Loading: first frames drawn behind the loading screen in %.0f ms", m_coverMs);
+        redline::log::info(line);
+    }
 }
 
 void LoadingScreen::draw()
@@ -87,7 +118,22 @@ void LoadingScreen::draw()
         return;
     }
     m_shown = m_progress;
+    paint(size);
+    // An empty world behind it: just the overlay on a cleared frame.
+    redline::CameraView view;
+    const glm::vec2 s(size);
+    view.projection = glm::perspective(glm::radians(60.0f), s.x / s.y, 0.1f, 1000.0f);
+    redline::Environment env;
+    const bool gameFrames = m_renderer.gameFrames;
+    m_renderer.gameFrames = false; // no frame generation while loading
+    m_renderer.render({}, {}, view, env, size);
+    m_renderer.gameFrames = gameFrames;
+    m_window.endFrame();
+    m_drawMs = std::chrono::duration<double, std::milli>(Clock::now() - m_lastDraw).count();
+}
 
+void LoadingScreen::paint(glm::ivec2 size)
+{
     using redline::Rgba;
     const glm::vec2 s(size);
     const float u = s.y / 1080.0f; // design at 1080p, scale to the window
@@ -105,16 +151,6 @@ void LoadingScreen::draw()
         m_canvas.text(std::to_string(int(m_shown * 100.0f + 0.5f)) + "%", {s.x * 0.5f, s.y * 0.62f + 175.0f * u}, 26.0f * u,
                       Rgba{0.55f, 0.55f, 0.6f, 1.0f}, redline::TextAlign::Center);
     }
-    // An empty world behind it: just the overlay on a cleared frame.
-    redline::CameraView view;
-    view.projection = glm::perspective(glm::radians(60.0f), s.x / s.y, 0.1f, 1000.0f);
-    redline::Environment env;
-    const bool gameFrames = m_renderer.gameFrames;
-    m_renderer.gameFrames = false; // no frame generation while loading
-    m_renderer.render({}, {}, view, env, size);
-    m_renderer.gameFrames = gameFrames;
-    m_window.endFrame();
-    m_drawMs = std::chrono::duration<double, std::milli>(Clock::now() - m_lastDraw).count();
 }
 
 } // namespace sandbox::ui
