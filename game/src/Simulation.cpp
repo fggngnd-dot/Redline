@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "coast/CoastFeatures.h"
 #include "vehicles/CarFences.h"
 #include "weather/SnowCover.h"
 
@@ -462,7 +463,10 @@ Simulation::Simulation(std::shared_ptr<const World> world, float playerHeight, f
         geo.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
         geo.inRiver = [this](glm::vec2 p) {
             const RiverInfo r = m_world->island().river(p);
-            return r.distance < r.halfWidth;
+            if (r.distance < r.halfWidth)
+                return true;
+            // The Neverglades' sloughs and ponds: sheltered, flat calm water.
+            return m_world->island().glades(p).wet > 0.5f && m_world->island().shoreDistance(p) > 0.0f;
         };
         geo.halfSize = m_world->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
@@ -524,6 +528,7 @@ Simulation::~Simulation()
     m_board = {};
     m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
+    m_harbour.clear();
     m_boatTraffic.clear();
     m_boats.reset();
     m_playerBike = nullptr;
@@ -603,6 +608,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     }
     m_excavatorBodies.clear();
     m_marina.clear();
+    m_harbour.clear();
     m_boatTraffic.clear();
     m_boats->clear();
     m_playerBike = nullptr;
@@ -1003,6 +1009,7 @@ void Simulation::placeMarina()
 {
     // Navel Pier's south side: slips along the pier wall, out where the lake is deep enough.
     m_marina.clear();
+    m_harbour.clear();
     m_boatTraffic.clear();
     const LandmarkPlacement* pier = nullptr;
     for (const LandmarkPlacement& l : m_world->landmarks())
@@ -1041,11 +1048,95 @@ void Simulation::placeMarina()
         x += d.hull.length + 4.0f;
         ++next;
     }
+    placeHarbours();
     if (!m_marina.empty())
         redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
                            std::to_string(int(m_marina.front()->current.position.x)) + ".." +
                            std::to_string(int(m_marina.back()->current.position.x)) + ", z " +
                            std::to_string(int(m_marina.front()->current.position.z)));
+}
+
+void Simulation::placeHarbours()
+{
+    // Each coast pier gets the boats its town would keep there: Deadbolt's
+    // charter and pleasure boats, Dam Fine's work skiffs and bass boat, the
+    // fishing pier's jon boats and a canoe. They lie alongside the
+    // pier's T-head and the outer end of its stem, wherever the water is deep
+    // enough for their keels; the ferry pier is left clear for the ferry.
+    using water::BoatModel;
+    struct Fleet {
+        const char* pier;
+        bool ferry; // the ferry lands at the T-head: keep it clear
+        std::vector<BoatModel> boats;
+    };
+    const Fleet fleets[] = {
+        {"Master Key Pier", false, {BoatModel::BigShoulders25, BoatModel::Largemouth20, BoatModel::LazySusan22, BoatModel::WaveWeasel,
+                             BoatModel::GoldCoast42, BoatModel::Muskrat14}},
+        {"Eager Beaver Harbor Pier", true, {BoatModel::Muskrat14, BoatModel::BigShoulders25, BoatModel::Muskrat14, BoatModel::Largemouth20,
+                                      BoatModel::PaddleDuck}},
+        {"Confluence Point Fishing Pier", false, {BoatModel::Muskrat14, BoatModel::PaddleDuck, BoatModel::Muskrat14}},
+    };
+    const Island& isl = m_world->island();
+    for (const Fleet& fleet : fleets) {
+        const coast::Feature* f = nullptr;
+        for (const coast::Feature& c : m_world->coast().features())
+            if (c.kind == coast::FeatureKind::Pier && c.name.find(fleet.pier) != std::string::npos)
+                f = &c;
+        if (!f)
+            continue;
+        const glm::vec2 d = f->seaward, side(d.y, -d.x);
+        const float end = f->size;
+        int tied = 0;
+        // Berths: along the T-head's sea face (boats lie across the pier, one each
+        // side), unless the ferry lands there, then down both sides of the stem
+        // toward shore (boats lie along it), each boat its own length apart.
+        float cursor[2] = {end - 1.0f, end - 1.0f};
+        int head = fleet.ferry ? 2 : 0;
+        for (const BoatModel bm : fleet.boats) {
+            const int model = int(bm);
+            const water::BoatDesign& des = water::boatCatalogue()[size_t(model)];
+            const float half = des.hull.length * 0.5f;
+            const float beam = water::overallBeam(des.hull);
+            const float draft = water::boatRestWaterline(model);
+            for (int tries = 0; tries < 6; ++tries) {
+                glm::vec2 c, out, bow;
+                int sideUsed = -1;
+                if (head < 2 && half < 6.5f) {
+                    // Across the T-head's face: the head is 14 m wide.
+                    const float sgn = head == 0 ? -1.0f : 1.0f;
+                    out = d;
+                    bow = sgn < 0.0f ? -side : side;
+                    c = f->at + d * (end + 4.0f + beam * 0.5f + 0.7f) + side * (sgn * 3.6f);
+                    ++head;
+                } else {
+                    sideUsed = cursor[0] >= cursor[1] ? 0 : 1;
+                    const float sgn = sideUsed == 0 ? -1.0f : 1.0f;
+                    if (cursor[sideUsed] - 2.0f * half < end * 0.3f)
+                        break;
+                    out = side * sgn;
+                    bow = d;
+                    c = f->at + d * (cursor[sideUsed] - half) + side * (sgn * (1.8f + beam * 0.5f + 0.7f));
+                    cursor[sideUsed] -= 2.0f * half + 2.5f;
+                }
+                bool deep = true;
+                for (float t : {-half, 0.0f, half})
+                    for (float w : {-0.5f, 0.5f})
+                        deep = deep && isl.heightAt(c + bow * t + out * (w * beam)) < kWaterLevel - std::max(draft + 0.6f, 1.2f);
+                if (!deep)
+                    continue; // too shallow here for the keel: the next berth along
+                const glm::vec3 at(c.x, kWaterLevel - draft, c.y);
+                m_harbour.push_back(m_boats->spawnMoored(model, at, std::atan2(bow.x, bow.y)));
+                ++tied;
+                break;
+            }
+        }
+        const glm::vec2 headAt = f->at + d * end;
+        redline::log::info(std::string("Harbour: ") + f->name + ", " + std::to_string(tied) + " boats, T-head at " +
+                           std::to_string(int(headAt.x)) + " " + std::to_string(int(headAt.y)) + ", seaward " +
+                           std::to_string(d.x).substr(0, 5) + " " + std::to_string(d.y).substr(0, 5));
+    }
+    if (!m_harbour.empty())
+        redline::log::info("Harbours: " + std::to_string(m_harbour.size()) + " boats tied up at the coast piers");
 }
 
 water::Boat* Simulation::boatOffPier(int model)
@@ -2456,6 +2547,23 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     { RL_SIM_SCOPE("sim: aircraft after"); stepAircraftAfter(); } // (before the player's: it carries him)
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
+    // Standing still in a flying aircraft's cabin: the floor banks and pitches with it, and a real one's people
+    // feel the pull square to the floor (a turn flown properly), so they don't slide. Ours feels the world's
+    // gravity, so he crept down the slope of every turn and out through the wall: held where he stopped.
+    if (const aircraft::Aircraft* ca = m_aircraft->find(m_cabinAircraft);
+        ca && m_player->state() == Player::State::OnFoot && !ca->state.onGround) {
+        const glm::vec3 here = ca->toLocal(m_player->feet());
+        const bool still = glm::length(input.move) < 0.05f;
+        if (still && m_cabinStandHeld) {
+            const glm::vec3 want = ca->toWorld(glm::vec3(m_cabinStand.x, here.y, m_cabinStand.z));
+            m_player->carry(glm::translate(glm::mat4(1.0f), want - m_player->feet()), 0.0f);
+        } else {
+            m_cabinStand = here;
+        }
+        m_cabinStandHeld = still;
+    } else {
+        m_cabinStandHeld = false;
+    }
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     { RL_SIM_SCOPE("sim: combat"); m_combat->afterPhysics(*m_player); }

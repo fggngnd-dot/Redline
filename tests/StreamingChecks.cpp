@@ -217,8 +217,13 @@ public:
     {
         if (!dynamic_cast<FakePrepared*>(p.get()))
             return nullptr;
-        if (g_finishCostUs > 0)
-            std::this_thread::sleep_for(std::chrono::microseconds(g_finishCostUs));
+        if (g_finishCostUs > 0) {
+            // Busy, not asleep: a sleep on Windows lasts up to a timer tick (~15 ms), whatever it asked for (this
+            // check's 12-27 red on Windows CI: worst 17 ms).
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(g_finishCostUs);
+            while (std::chrono::steady_clock::now() < until) {
+            }
+        }
         return std::make_unique<FakeGpu>(++g_tickets);
     }
     void flushPrepared() override

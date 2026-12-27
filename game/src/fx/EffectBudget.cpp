@@ -6,6 +6,28 @@
 
 namespace sandbox::fx {
 
+namespace {
+float g_detail = 1.0f;
+} // namespace
+
+float effectDetail() { return g_detail; }
+void setEffectDetail(float detail) { g_detail = std::clamp(detail, 0.2f, 1.0f); }
+
+void steerEffectDetail(float coverage, float screens)
+{
+    // Over budget: less next frame, at once in proportion; with room to spare, back slowly.
+    if (coverage > screens * 0.85f)
+        setEffectDetail(g_detail * std::clamp(screens * 0.8f / std::max(coverage, 1e-3f), 0.6f, 0.97f));
+    else if (coverage < screens * 0.6f)
+        setEffectDetail(g_detail * 1.02f);
+}
+
+float effectKeep(float pick, float dist)
+{
+    const float keep = std::clamp(g_detail * std::min(1.0f, 30.0f / std::max(dist, 1.0f)), 0.0f, 1.0f);
+    return std::clamp((keep - pick) * 6.0f + 0.5f, 0.0f, 1.0f);
+}
+
 bool isEffect(const redline::MeshInstance& in)
 {
     const int flags = int(in.params.w);
@@ -38,8 +60,10 @@ std::vector<char> chooseDrops(const std::vector<EffectCost>& effects, float scre
         order[i] = i;
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         const EffectCost &x = effects[a], &y = effects[b];
-        if (x.opacity != y.opacity)
-            return x.opacity < y.opacity;
+        // What it adds to the picture: how much it shows, less the farther it is.
+        const float wx = x.opacity / (1.0f + x.distance / 25.0f), wy = y.opacity / (1.0f + y.distance / 25.0f);
+        if (wx != wy)
+            return wx < wy;
         return x.cover != y.cover ? x.cover > y.cover : a < b;
     });
     for (size_t i : order) {
@@ -53,8 +77,12 @@ std::vector<char> chooseDrops(const std::vector<EffectCost>& effects, float scre
 }
 
 EffectBudgetStats budgetEffects(std::vector<redline::MeshInstance>& instances, const glm::vec3& viewPos, float tanHalfFovY,
-                                float aspect, float screens)
+                                float aspect, float screens, const glm::vec3& viewDir)
 {
+    // The view as a cone round its corners: sin and cos of its half-angle.
+    const float tanCorner = std::max(tanHalfFovY, 1e-3f) * std::sqrt(1.0f + aspect * aspect);
+    const float cosCone = 1.0f / std::sqrt(1.0f + tanCorner * tanCorner), sinCone = tanCorner * cosCone;
+    const bool cull = glm::dot(viewDir, viewDir) > 0.5f;
     std::vector<size_t> where;
     std::vector<EffectCost> costs;
     for (size_t i = 0; i < instances.size(); ++i) {
@@ -72,7 +100,16 @@ EffectBudgetStats budgetEffects(std::vector<redline::MeshInstance>& instances, c
         }
         const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
         where.push_back(i);
-        costs.push_back({screenCoverage(radius, glm::length(centre - viewPos), tanHalfFovY, aspect), in.params.x});
+        const glm::vec3 rel = centre - viewPos;
+        const float dist = glm::length(rel);
+        float cover = screenCoverage(radius, dist, tanHalfFovY, aspect);
+        if (cull && dist > radius) {
+            // Outside the cone by more than its radius: not drawn, so free (the renderer culls it).
+            const float along = glm::dot(rel, viewDir), off = std::sqrt(std::max(dist * dist - along * along, 0.0f));
+            if (off * cosCone - along * sinCone > radius)
+                cover = 0.0f;
+        }
+        costs.push_back({cover, in.params.x, dist});
     }
     EffectBudgetStats st;
     const std::vector<char> drop = chooseDrops(costs, screens, st);

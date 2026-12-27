@@ -52,7 +52,7 @@ public:
 
     static constexpr size_t kMaxBlasts = 40; // a pile-up's chain of 20-30 blasts keeps all its pieces
     static constexpr size_t kMaxScorches = 24;
-    static constexpr float kLife = 12.0f;       // seconds a blast is drawn (smoke last)
+    static constexpr float kLife = 24.0f;       // seconds a blast is drawn (its cloud last)
     static constexpr float kScorchLife = 240.0f;
 
     struct Debris {
@@ -85,6 +85,7 @@ public:
 
 private:
     std::unique_ptr<redline::Mesh> m_puff, m_smoke, m_spark, m_chunk, m_scorch;
+    std::unique_ptr<redline::Mesh> m_ember; // a burning piece's streak: deeper orange than a spark
     std::vector<Blast> m_blasts;
     std::vector<Scorch> m_scorches;
     std::vector<Lying> m_lying;
