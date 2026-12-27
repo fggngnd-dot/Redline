@@ -191,7 +191,8 @@ int main()
         worstJerk = std::max(worstJerk, results[p].hipJerk);
     }
     check(steady < 0.35f, "planted feet stay put walking, jogging, turning, sprinting, stopping (worst mean slide, m/s)", steady);
-    check(starts < 1.3f, "setting off and turning round on the spot: little slide (worst mean, m/s)", starts);
+    // (1.3 until the feet stepped instead of skating: setting off into a jog was 0.94, now about 0.05)
+    check(starts < 0.3f, "setting off and turning round on the spot: little slide (worst mean, m/s)", starts);
     check(worstPop < 0.2f, "no pops: worst joint jump in one step (m)", worstPop);
     check(worstJerk < 8.0f, "smooth hips: worst change in the pelvis's speed in one step (m/s)", worstJerk);
     if (g_failures)

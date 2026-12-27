@@ -269,6 +269,7 @@ private:
         bool on = false;
         glm::vec3 at{0.0f};
         float weight = 0.0f;
+        bool stepping = false; // let go because the body left it behind: it steps (lifts) to catch up
     };
     std::array<FootLock, 2> m_footLock{};
     void lockFeet(float dt);

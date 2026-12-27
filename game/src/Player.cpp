@@ -1120,28 +1120,38 @@ void Player::lockFeet(float dt)
         const glm::vec3 ankle = m_bones[size_t(foot)].position;
         const float rest = m_rig.restJoint(foot).y; // the ankle's height standing
         const float height = ankle.y - ground.y;
-        const bool down = m_loco.grounded && height < rest + 0.025f;
         const glm::vec2 drift(ankle.x - lock.at.x, ankle.z - lock.at.z);
         const bool held = lock.on || lock.weight > 0.0f;
         if (!m_loco.grounded || (held && glm::length(drift) > 1.5f) || std::abs(height - rest) > 0.5f) {
             lock = {}; // (in the air, carried off, a jump: nothing to hold)
             continue;
         }
-        if (lock.on && (height > rest + 0.06f || glm::length(drift) > 0.35f))
+        const bool down = m_loco.grounded && height < rest + 0.025f;
+        // Dragged too far while still on the ground (setting off, turning on the spot: the clip's blend from standing
+        // slides the feet), it steps: up and over to where the clip has it in 0.18 s, rather than skating there
+        // (setting off into a jog skated 0.94 m/s, turning round 0.48). REDLINE_NO_FOOT_STEP=1: as it was.
+        static const bool noStep = std::getenv("REDLINE_NO_FOOT_STEP") != nullptr;
+        constexpr float kStepSeconds = 0.18f, kStepHeight = 0.08f;
+        if (lock.on && (height > rest + 0.06f || glm::length(drift) > 0.35f)) {
             lock.on = false; // up in the air (or dragged too far): let go
-        else if (!lock.on && down && lock.weight < 0.05f) {
+            lock.stepping = !noStep && height <= rest + 0.06f;
+        } else if (!lock.on && down && lock.weight < 0.05f) {
             lock.on = true;
+            lock.stepping = false;
             lock.at = ankle;
         }
         // In quickly as it lands; out as the stride lifts it (by its height, so it slides back to the stride in the
         // air, not along the ground), or over a short moment once it has let go.
         const float lift = 1.0f - std::clamp((height - (rest + 0.01f)) / 0.05f, 0.0f, 1.0f);
         lock.weight = lock.on ? std::min(std::min(1.0f, lock.weight + dt / 0.04f), std::max(lift, glm::length(drift) > 0.25f ? 0.0f : lift))
-                              : std::max(0.0f, std::min(lock.weight, lift) - dt / 0.10f);
+                              : lock.stepping ? std::max(0.0f, lock.weight - dt / kStepSeconds)
+                                              : std::max(0.0f, std::min(lock.weight, lift) - dt / 0.10f);
         if (lock.weight <= 0.001f)
             continue;
         // Where the ankle goes: held where it landed (at the height the stride has it now, so heel and toe still roll).
         glm::vec3 target = glm::mix(ankle, glm::vec3(lock.at.x, ankle.y, lock.at.z), lock.weight * lock.weight * (3.0f - 2.0f * lock.weight));
+        if (!lock.on && lock.stepping)
+            target.y += kStepHeight * 4.0f * lock.weight * (1.0f - lock.weight); // up and over, not along the ground
         const glm::vec3 hip = m_bones[size_t(thigh)].position, knee = m_bones[size_t(shin)].position;
         const float a = glm::length(knee - hip), b = glm::length(ankle - knee);
         if (a < 1e-3f || b < 1e-3f)
