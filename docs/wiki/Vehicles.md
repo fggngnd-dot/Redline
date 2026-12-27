@@ -242,8 +242,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
     control `work:camp`; `--work-all 1` shows every car's work controls set).
   - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
-- **Working machines** (`addAnyKindMachines`, catalogue 380-398, `assets/vehicle-lists/machines.txt`, class Work):
-  the building, farm, forest, airport and fire machines from vvslov's any-kind set. Ten are Grizzard building machines.
+- **Working machines** (`addAnyKindMachines`, catalogue 380-404, `assets/vehicle-lists/machines.txt`, class Work):
+  the building, farm, forest, airport, fire, snow and military machines and the moon rover from vvslov's any-kind set. Ten are Grizzard building machines.
   Two run on tracks, the GX33 excavator and the Ox dozer. The
   other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
   G14 grader, the AT60 all-terrain crane, the B3 backhoe loader and the Highlegs straddle carrier. They are
@@ -283,6 +283,20 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     rises 72 cm on I / K, and the driver's seat rises with it (`seat_on` follows a sliding piece too). All four of
     its wheels steer: the physics steers the front pair to the lock that gives the same turn. The turrets don't
     spray water yet.
+  - **Snow, war and the moon** (399-404): the 1956 Boreas Longnight polar crawler (four tracked pontoons on two
+    axles that steer opposite ways; its searchlight on Q / E), the 2022 Boreas 600 snow groomer on two wide tracks
+    (blade lift, turn, tilt and wings, its tiller and side finishers), the 1948 Boreas Coach snow coach (skis in
+    front, tracks behind; only the tracks drive), the 1942 Corvane M-Half half-track (gun ring, gun and windscreen
+    armour on the levers), the 1943 Corvane Duckling amphibious truck (windscreen and surf shield; it drives on land
+    only until the boats can float it) and the 2034 Selene moon rover (six wheels, the outer pairs steering opposite
+    ways; its arm works like an excavator's, its gripper and solar wings on the Shift keys). Where the drawn tracks
+    or skis don't say where the physics stands, the `MACHINES` entry gives it (`axles`, or `crawler` for a tracked
+    one with no track path).
+  - **Walking inside a machine**: the Longnight (its two bunks, in by the back door), the Selene (its cabin and bunk,
+    in by the side hatch), the snow coach (its benches, stooped under a 1.64 m roof) and the M-Half's open troop bay
+    (its benches, in by the back door) have walk-in plans like the RVs'. `tools/cars/walkin.py` takes a cabin's
+    ceiling from `ROOF` when a roof rack or mast sits over it, and its seats and bunks from `SPOTS` when the
+    cushions read wrongly.
   - `--seat-view` (with `--drive` and `--fly-at`) puts the camera at the driver's eyes. `REDLINE_HEAVY_WORK=arm_lift=0.5,...`
     poses a still.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
