@@ -130,6 +130,50 @@ jobs:
           Pop-Location
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
+      # WARP keeps the frames' GPU memory in system memory, so a scene's peak counts against the commit limit
+      # (memory + page file). The runner starts with a ~3 GB page file, 18.9 GB of commit; the Solstice
+      # take-over scenes need about 9.6 GB of commit at their peak, beside the rest, and lost the device when
+      # an allocation hit the limit (Windows grew its page file only after the failure). A fixed 16 GB page
+      # file on D:, added now (no reboot: NtCreatePagingFile, as Windows itself does at boot).
+      - name: Page file for the software GPU (16 GB on D:)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
+        shell: pwsh
+        run: |
+          $want = 16GB
+          $free = (Get-PSDrive D).Free
+          Write-Host ("D: has {0:N1} GB free beside the build" -f ($free / 1GB))
+          if ($free -lt $want + 8GB) { Write-Host "::error::D: has too little room for a 16 GB page file and the scenes' output"; exit 1 }
+          $before = (Get-CimInstance Win32_OperatingSystem).TotalVirtualMemorySize * 1KB
+          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file before: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize) }
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class PageFile {
+              [StructLayout(LayoutKind.Sequential)]
+              public struct UnicodeString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+              [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool enable, bool thread, out bool was);
+              [DllImport("ntdll.dll")] static extern int NtCreatePagingFile(ref UnicodeString name, ref long min, ref long max, uint priority);
+              public static int Create(string path, long min, long max) {
+                  bool was;
+                  int st = RtlAdjustPrivilege(15, true, false, out was); // SeCreatePagefilePrivilege
+                  if (st != 0) return st;
+                  string nt = @"\??\" + path;
+                  UnicodeString name = new UnicodeString();
+                  name.Buffer = Marshal.StringToHGlobalUni(nt);
+                  name.Length = (ushort)(nt.Length * 2);
+                  name.MaximumLength = (ushort)(nt.Length * 2 + 2);
+                  try { return NtCreatePagingFile(ref name, ref min, ref max, 0); }
+                  finally { Marshal.FreeHGlobal(name.Buffer); }
+              }
+          }
+          "@
+          $st = [PageFile]::Create("D:\pagefile.sys", $want, $want)
+          Write-Host ("NtCreatePagingFile: 0x{0:X8}" -f $st)
+          $os = Get-CimInstance Win32_OperatingSystem
+          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file now: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize) }
+          Write-Host ("Commit limit: {0:N1} GB (was {1:N1} GB), {2:N1} GB free" -f ($os.TotalVirtualMemorySize * 1KB / 1GB), ($before / 1GB), ($os.FreeVirtualMemory * 1KB / 1GB))
+          if ($os.TotalVirtualMemorySize * 1KB -lt $before + 10GB) { Write-Host "::error::the 16 GB page file didn't take: the commit limit is still $([math]::Round($os.TotalVirtualMemorySize * 1KB / 1GB, 1)) GB"; exit 1 }
+
       - name: Direct3D 12 frames (WARP software renderer)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
         shell: pwsh
