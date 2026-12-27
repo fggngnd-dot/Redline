@@ -48,6 +48,11 @@ target_link_libraries(RedlineMotionChecks PRIVATE RedlineGame)
 add_executable(RedlineCrashChecks CrashChecks.cpp)
 target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
 
+# Semis the way a driver uses them: every tractor backed under every standing trailer and driven
+# away with it; and no drive either way with the engine off.
+add_executable(RedlineCouplingChecks CouplingChecks.cpp)
+target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.
