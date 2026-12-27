@@ -48,6 +48,7 @@ public:
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    void updatePacked(const GpuVertex* vertices, size_t count) override;
     // Streamed meshes: false until the copy queue has copied its data in.
     bool resident() const override;
     void trackMotion() override;
