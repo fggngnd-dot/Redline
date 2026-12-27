@@ -221,6 +221,54 @@ def collision(prims_body, box, passages=()):
     return a
 
 
+def _fill_from(values, weight, blur=6):
+    """Each pixel's weighted mean of the values round it, filled in from coarser and coarser levels (push-pull)
+    where nothing with weight lies near: values HxWxC float, weight HxW 0..1."""
+    from PIL import Image, ImageFilter
+
+    def down(a):
+        h, w = a.shape[:2]
+        a = a[: h - h % 2, : w - w % 2]
+        return 0.25 * (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2])
+
+    def box(a, r, axis):
+        pad = [(0, 0)] * a.ndim
+        pad[axis] = (r + 1, r)
+        cs = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+        n = a.shape[axis]
+        hi = np.take(cs, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+        lo = np.take(cs, np.arange(0, n), axis=axis)
+        return ((hi - lo) / (2 * r + 1)).astype(np.float32)
+
+    def blurred(a):
+        r = max(1, int(round(blur * 0.58)))  # three box passes: close to a Gaussian of that radius
+        for _ in range(3):
+            a = box(box(a, r, 0), r, 1)
+        return a
+
+    vw = np.concatenate([values * weight[..., None], weight[..., None]], axis=2).astype(np.float32)
+    levels = [vw]
+    while min(levels[-1].shape[:2]) > 1:  # (down to one texel: a region with no weight anywhere near still gets the mean)
+        levels.append(down(levels[-1]))
+    filled = None
+    for lv in reversed(levels):
+        lv = blurred(lv) if lv is levels[0] else lv
+        if filled is not None:
+            up = np.repeat(np.repeat(filled, 2, axis=0), 2, axis=1)
+            h, w = lv.shape[:2]
+            up = np.pad(up, ((0, max(0, h - up.shape[0])), (0, max(0, w - up.shape[1])), (0, 0)), mode="edge")[:h, :w]
+            for _ in range(2):  # (smoothed: a plain repeat leaves the coarse levels' squares in a big fill)
+                up = box(box(up, 1, 0), 1, 1)
+            wgt = np.clip(lv[..., -1:] * 4.0, 0.0, 1.0) * (lv[..., -1:] > 1e-3)
+            mean = np.where(lv[..., -1:] > 1e-3, lv[..., :-1] / np.maximum(lv[..., -1:], 1e-3), 0.0)  # (summed-area round-off: no tiny weights)
+            lv = np.concatenate([mean * wgt + up[..., :-1] * (1.0 - wgt), np.ones_like(wgt)], axis=2)
+        else:
+            mean = np.where(lv[..., -1:] > 1e-3, lv[..., :-1] / np.maximum(lv[..., -1:], 1e-3), 0.0)  # (summed-area round-off: no tiny weights)
+            lv = np.concatenate([mean, np.ones_like(lv[..., -1:])], axis=2)
+        filled = lv
+    return filled[..., :-1]
+
+
 def polish_skin(color, orm):
     """Bare polished metal, as it should read in the game (PIL RGB images in, the same out).
 
@@ -243,21 +291,37 @@ def polish_skin(color, orm):
     # size inside a bare panel counts and a painted panel or marking never does.
     share = np.asarray(metal.resize((max(1, size[0] // 8), max(1, size[1] // 8)), Image.BILINEAR)
                        .filter(ImageFilter.GaussianBlur(4)).resize(size, Image.BILINEAR), dtype=np.float32) / 255.0
-    core = (o[..., 2] < 128) & (o[..., 1] >= 88) & (share > 0.45)
+    # ...and over ~100 pixels: a wing's skin has long bands so thick with specks that metal is the smaller part
+    # close by (the Hoarfrost's wing kept its white patches), but the panel round the band is still metal.
+    wide = np.asarray(metal.resize((max(1, size[0] // 16), max(1, size[1] // 16)), Image.BILINEAR)
+                      .filter(ImageFilter.GaussianBlur(6)).resize(size, Image.BILINEAR), dtype=np.float32) / 255.0
+    near = np.asarray(metal.filter(ImageFilter.GaussianBlur(5)), dtype=np.float32) / 255.0
+    mixed = near * (1.0 - near) * 4.0  # 1 where metal and specks are interleaved, 0 inside a plain painted area
+    c = np.asarray(color, dtype=np.float32)
+    lum = c.mean(axis=2)
+    # The metal's own brightness round each pixel (metal pixels only), to tell a light speck from a marking.
+    isMetal = (o[..., 2] > 127).astype(np.float32)
+    metalLum = _fill_from(lum[..., None], isMetal, blur=8)[..., 0]
+    # A speck is light (as light as the metal round it or lighter: markings, numbers and painted bands are
+    # darker or coloured) and has a fair share of metal round it; the share's bar is low near the edge of
+    # a panel, where the strip along a wing's length showed the specks were missed.
+    # (Their roughness is their tell, 0.35-0.6: the skins' paint is smoother and their dark markings rougher.)
+    core = (o[..., 2] < 128) & (o[..., 1] >= 88) & (o[..., 1] <= 150) & (lum > metalLum - 10.0) & \
+        ((share > 0.25) | ((wide > 0.3) & ((mixed > 0.35) | (share > 0.05))))
     # (grown by two pixels: the compressed edge round each speck goes with it)
     speck = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5)), dtype=np.float32) / 255.0
-    speck *= (share > 0.3)
+    speck *= (share > 0.2) | (wide > 0.25)
     soft = np.asarray(Image.fromarray((speck * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3)), dtype=np.float32) / 255.0
     inMetal = np.maximum(o[..., 2] / 255.0, speck)
-    # The colour: the specks take the panel's colour round them, softly (no white flecks).
-    c = np.asarray(color, dtype=np.float32)
-    weight = (1.0 - speck)[..., None]
-    around = np.asarray(Image.fromarray((c * weight).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)
-    norm = np.asarray(Image.fromarray((weight[..., 0] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)[..., None] / 255.0
-    around = around / np.maximum(norm, 1e-3)
-    c = c * (1.0 - speck[..., None]) + np.clip(around, 0, 255) * speck[..., None]
-    # White flecks painted on the metal where the ORM map has none: brighter than the panel round them.
-    local = np.asarray(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)
+    # The colour: the specks take the colour of the bare metal round them (never of a marking beside them),
+    # filled in from as far as it takes, so a large speck gets no dark hole in the middle.
+    around = _fill_from(c, isMetal * (1.0 - speck), blur=6)
+    edge = np.asarray(Image.fromarray((speck * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32) / 255.0
+    edge = np.maximum(edge, speck * 0.0)[..., None]  # (a soft rim: no hard bites out of a painted band beside it)
+    c = c * (1.0 - edge) + np.clip(around, 0, 255) * edge
+    # White flecks painted on the metal where the ORM map has none: brighter than the bare metal round them
+    # (metal only: a dark marking beside it would make the metal next to it look like a fleck).
+    local = _fill_from(c, isMetal, blur=6)
     excess = (c - local).mean(axis=2)
     fleck = np.clip((excess - 12.0) / 16.0, 0.0, 1.0) * (o[..., 2] > 127)
     c = c * (1.0 - fleck[..., None]) + local * fleck[..., None]
