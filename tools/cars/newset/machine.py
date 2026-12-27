@@ -172,6 +172,66 @@ MACHINES.update({
     },
 })
 
+# Farm and forest. The tractors' three-point hitch on I/K (the lower links lead, the lift arms and drop links follow),
+# a big tractor's front hitch on T/G; the combine's header on I/K, reel on Shift+I/K, unloading auger on Q/E and grain
+# tank covers on T/G; the forest harvester's crane like an excavator's, its head on Shift+I/K.
+MACHINES.update({
+    # A 1951 row-crop tractor on a narrow front (two wheels on one pedestal): about 26 km/h in road gear, 2.7 t.
+    "hartland51": {
+        "name": "Hartland 40", "mass": 2750, "top": 26.0, "lock": 35.0,
+        "seat": (0.04, 0.0, 1.22),
+        "steer": {"front_pedestal": 35.0},
+        "levers": {"arm_lift": ("lower_links", ["lift_arms", "drop_links"])},
+        "labels": {"arm_lift": "hitch"},
+        "tools": ["lower_links"],
+    },
+    # A 2025 large tractor: 300 kW, 60 km/h on the road, 11 t, both hitches.
+    "hartland9": {
+        "name": "Hartland 900", "mass": 11200, "top": 60.0, "lock": 21.0,
+        "steer": {"knuckle_L": 21.0, "knuckle_R": 21.0},
+        "levers": {"arm_lift": ("lift_arms", ["lower_links", "drop_links"]),
+                   "arm_reach": ("front_arms", [])},
+        "labels": {"arm_lift": "rear hitch", "arm_reach": "front hitch"},
+        "tools": ["lower_links", "front_arms"],
+    },
+    # A 2024 combine harvester with its grain header on: 40 km/h on the road, 18 t, steered by the back pair.
+    "combine": {
+        "name": "Hartland Harvester", "mass": 18500, "top": 40.0, "lock": 28.0, "rear_steer": True,
+        "steer": {"knuckle_L": -28.0, "knuckle_R": -28.0},
+        "levers": {"arm_lift": ("feeder", []),
+                   "arm_tilt": ("reel_arms", []),
+                   "arm_swing": ("unload_auger", []),
+                   "arm_reach": ("tank_cover_L", ["tank_cover_R"])},
+        "followers": {"joystick_R": ("arm_lift", 16.0)},
+        "labels": {"arm_lift": "header", "arm_tilt": "reel", "arm_swing": "unloading auger", "arm_reach": "tank covers"},
+        "tools": ["header"],
+    },
+    # A 2024 eight-wheel-class forest harvester (two bogies in front): 25 km/h, 20 t, its crane on the front frame.
+    "harvester": {
+        "name": "Grizzard Timberjaw 8", "mass": 20500, "top": 25.0, "lock": 35.0,
+        "steer": {"front_frame": 35.0},
+        "levers": {"arm_swing": ("crane_slew", []),
+                   "arm_lift": ("main_boom", []),
+                   "arm_reach": ("jib", []),
+                   "arm_tilt": ("head", []),
+                   "arm_reach2": ("jib_ext_1", ["jib_ext_2"]),
+                   "arm_swing2": ("front_knife_L", ["front_knife_R", "rear_knife_L", "rear_knife_R", "roller_arm_L",
+                                                    "roller_arm_R"])},
+        "swing": 125.0,
+        "followers": {"joystick_L": ("arm_swing", 18.0), "joystick_R": ("arm_lift", 18.0)},
+        "labels": {"arm_lift": "boom", "arm_swing": "crane swing", "arm_reach": "jib", "arm_tilt": "head tilt",
+                   "arm_reach2": "jib extension", "arm_swing2": "grip"},
+        "tools": ["head"],
+    },
+    # A 1922 eight-horse steam traction engine: 8 km/h, 11 t, the whole front axle swung by chains off a roller.
+    "traction22": {
+        "name": "Hartland Traction 8", "mass": 11000, "top": 8.0, "lock": 22.0,
+        "seat": (-1.0, -0.05, 0.73),
+        "steer": {"front_axle": 22.0},
+        "levers": {},
+    },
+})
+
 DOORS = {"cab_door": "door0", "cab_door_L": "door0", "cab_door_R": "door1"}
 HOODS = ("engine_hood", "engine_door_L", "engine_door_R", "cooler_door", "pump_door")
 

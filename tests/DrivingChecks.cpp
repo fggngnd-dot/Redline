@@ -432,7 +432,12 @@ int main()
                 stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
             if (crawler) // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive)
                 check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < 2.0f, name + ": stops on its tracks off the levers (m)", stopping);
-            else
+            else if (airside && s.governedSpeed * 3.6f < 12.0f) {
+                // (A walking-pace machine, a steam traction engine: scaled up from its top a hundred-fold or more, a few
+                // centimetres either way would decide it. As a crawler: within a couple of metres from its top.)
+                const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+                check(stopping / scale < 2.5f, name + ": stops within a couple of metres from its top (m)", stopping / scale);
+            } else
             check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
@@ -533,7 +538,9 @@ int main()
             // A road tyre tops out around 1.3 g; downforce presses it harder with speed, so a winged car may
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
-            check(cornerG > (airside ? 0.12f : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
+            const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
@@ -567,7 +574,9 @@ int main()
         // Keyboard driving: the keys are all-or-nothing, so a player corners with full throttle and
         // full lock. Peak sideslip (degrees between where the car points and where it goes). Stability
         // control has to keep these small; REDLINE_SLIDE=1 prints the whole table.
+        float slideGrowth = 0.0f; // how much the slide grew in its last half second
         auto slideAt = [&](float grip, float kmh, float throttle, float seconds, int pattern) {
+                float betaSecondLast = 0.0f;
                 Run r(s);
                 r.park(30);
                 WheelSurface surf;
@@ -590,18 +599,32 @@ int main()
                         if (r.kmh() < 5.0f)
                             break;
                     }
+                    // (Steered by its back wheels, a combine or a forklift crabs: its middle runs at an angle to its nose
+                    // in any turn. Its front axle, which doesn't steer, is the one that should go where it points.)
+                    const glm::vec3 frontAt = glm::vec3(0, 0, s.axleCenter + 0.5f * s.wheelbase);
+                    const glm::vec3 axleWas = r.car->state().position + r.car->state().rotation * frontAt;
                     r.step(in);
-                    const glm::vec3 v = r.car->state().velocity, f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                    const glm::vec3 axleNow = r.car->state().position + r.car->state().rotation * frontAt;
+                    const glm::vec3 v = s.rearSteer ? (axleNow - axleWas) / kStep : r.car->state().velocity,
+                                    f = r.car->state().rotation * glm::vec3(0, 0, 1);
                     const glm::vec2 fv{v.x, v.z}, ff{f.x, f.z};
                     if (glm::length(fv) > 8.5f) // (slower, a tight turn's angle is geometry, not a slide)
                         beta = std::max(beta, glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(fv), glm::normalize(ff)), -1.0f, 1.0f))));
+                    if (i == int(seconds * 60.0f) - 31)
+                        betaSecondLast = beta;
                 }
+                slideGrowth = beta - betaSecondLast;
                 return beta;
             };
         {
-            const float snowFloored = slideAt(0.3f, 40.0f, 1.0f, 3.0f, 0), wetLane = slideAt(0.72f, 110.0f, 0.3f, 4.0f, 1),
+            const float snowFloored = slideAt(0.3f, 40.0f, 1.0f, 3.0f, 0), snowGrowth = slideGrowth, wetLane = slideAt(0.72f, 110.0f, 0.3f, 4.0f, 1),
                         snowLane = slideAt(0.3f, 70.0f, 0.3f, 4.0f, 1);
-            check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
+            // (Steered by its back wheels at full lock, a combine ploughs on snow: both axles slide wide, its front at a
+            // steady angle to its nose that stops growing. A spin keeps growing.)
+            if (s.rearSteer)
+                check(snowFloored < 25.0f && snowGrowth < 1.5f, name + ": floored round a bend on packed snow, ploughs but doesn't spin (deg)", snowFloored);
+            else
+                check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
             check(wetLane < 12.0f, name + ": lane change at 110 on a wet road stays in line (deg)", wetLane);
             check(snowLane < 14.0f, name + ": lane change at 70 on packed snow stays in line (deg)", snowLane);
             // A quad, the trike and the side-by-side tip long before dry tyres let go: a keyboard flick at highway

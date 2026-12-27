@@ -1323,6 +1323,9 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         float redline; // rpm (a machine's diesel: rated speed)
         int cylinders;
         float comHeight; // m: its centre of mass above the ground
+        // Which wheels drive: all, or only the big pair when the two axles' tyres differ (a tractor's back wheels, a
+        // combine's front ones) so the axles don't fight. Geared by the driven pair's tyres.
+        redline::physics::DriveLayout drive = redline::physics::DriveLayout::AllWheel;
     };
     static const Entry entries[] = {
         // A 33 t crawler excavator: a 7 l six, about 200 kW at 2,000 rpm.
@@ -1345,6 +1348,18 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         {"Grizzard", "B3", "grizzard-b3", 2023, 500.0f, 2200.0f, 4, 0.90f},
         // A port straddle carrier, 62 t: a 13 l six, about 330 kW; its weight low in its legs' frame.
         {"Grizzard", "Highlegs", "grizzard-highlegs", 2024, 1500.0f, 2100.0f, 6, 3.20f},
+        // Farm and forest (390-394). A 1951 row-crop tractor: a 4.2 l petrol four, 27 kW at 1,450 rpm; back wheels
+        // only, tall on its narrow front.
+        {"Hartland", "40", "hartland-40", 1951, 190.0f, 1450.0f, 4, 0.85f, redline::physics::DriveLayout::RearWheel},
+        // A 2025 large tractor: a 9 l six, about 300 kW (its front axle's lead taken as the back's: back drive).
+        {"Hartland", "900", "hartland-900", 2025, 1650.0f, 2100.0f, 6, 1.20f, redline::physics::DriveLayout::RearWheel},
+        // A 2024 combine harvester: a 13 l six, about 400 kW; the big front pair drives.
+        {"Hartland", "Harvester", "hartland-harvester", 2024, 2200.0f, 2100.0f, 6, 1.90f, redline::physics::DriveLayout::FrontWheel},
+        // A 2024 forest harvester on six wheels: a 7 l six, about 210 kW; all of them drive.
+        {"Grizzard", "Timberjaw 8", "grizzard-timberjaw-8", 2024, 1250.0f, 2000.0f, 6, 1.35f},
+        // A 1922 steam traction engine: two-cylinder compound, about 30 kW on the drawbar at 200 rpm, geared down to
+        // the back wheels; its weight high in the boiler.
+        {"Hartland", "Traction 8", "hartland-traction-8", 1922, 1400.0f, 260.0f, 2, 1.40f, redline::physics::DriveLayout::RearWheel},
     };
     size_t at = 380;
     for (const Entry& e : entries) {
@@ -1359,12 +1374,14 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         d.share = 0.0f;
         d.paints.clear();
         d.metallicShare = 0.0f;
-        d.sound = EngineSound::Diesel;
+        // (The 1951 tractor runs on petrol; the steam engine has no recording of its own yet and goes by the slow
+        // four's.)
+        d.sound = e.year < 1960 ? EngineSound::Inline4 : EngineSound::Diesel;
         d.cylinders = e.cylinders;
-        d.physics.drive = redline::physics::DriveLayout::AllWheel;
+        d.physics.drive = e.drive;
         d.physics.engineTorque = e.torque;
         d.physics.redlineRpm = e.redline;
-        d.physics.idleRpm = 750.0f;
+        d.physics.idleRpm = std::min(750.0f, e.redline * 0.4f);
         d.physics.shiftUpRpm = e.redline * 0.9f;
         d.physics.gearRatios = {6.0f};
         d.physics.finalDrive = 10.0f;
@@ -1377,9 +1394,11 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         // (Its tyres' size comes from the pack when the model is built: read it here.)
         NewSetSpec spec;
         if (!d.physics.tracked && d.physics.governedSpeed > 0.0f && readNewSetSpec(d.slug, spec) && spec.tyreRadius > 0.1f) {
-            d.physics.finalDrive = e.redline / 60.0f * 6.2831853f * spec.tyreRadius / (d.physics.governedSpeed * 1.15f * 6.0f);
+            const float driven = e.drive == redline::physics::DriveLayout::RearWheel && spec.rearTyreRadius > 0.1f
+                                     ? spec.rearTyreRadius : spec.tyreRadius;
+            d.physics.finalDrive = e.redline / 60.0f * 6.2831853f * driven / (d.physics.governedSpeed * 1.15f * 6.0f);
             // Its brakes: wet discs in the axles, about 0.7 g on a dry site whatever it weighs.
-            d.physics.brakeTorque = d.physics.mass * 9.81f * 0.7f * spec.tyreRadius / 4.0f;
+            d.physics.brakeTorque = d.physics.mass * 9.81f * 0.7f * driven / 4.0f;
             d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
         }
         // Its weight over the middle of its tracks (an excavator's counterweight balances its arm), low down.
