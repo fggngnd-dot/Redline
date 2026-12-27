@@ -6,6 +6,7 @@
 #include <shared_mutex>
 #include "Random.h"
 #include "springfield/StreetDressing.h"
+#include "buildings/Collection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -464,6 +465,11 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
                                  }),
                   out.end());
     }
+    // Nothing stands in the way out of a Collection car's garage or yard (buildings/Collection.h).
+    if (world.settings().year == 0)
+        out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
+                                 [&](const StreetProp& p) { return buildings::collectionKeepsClear(world, {p.position.x, p.position.z}, 0.4f, false); }),
+                  out.end());
 }
 
 } // namespace sandbox

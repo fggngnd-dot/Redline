@@ -718,8 +718,8 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
-    // do, at that frame (an aircraft 600 m over Teo); then Y at +90 frames (hand over / take back), out of the seat
-    // at +180 and Y again at +240. (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +25 frames (hand over / take back), out of the seat
+    // at +50 and Y again at +70 (close together: the CI's software renderer takes ~20 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
     long takeoverAt = -1;
     bool takeoverPilot = false;
     std::string takeoverModel = "kestren-solstice";
@@ -4673,7 +4673,8 @@ int run(int argc, char** argv, bool timeTravel)
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
+                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -5981,7 +5982,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -8200,7 +8201,7 @@ int run(int argc, char** argv, bool timeTravel)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                            sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? "seat_first" : "seat_lounge");
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                         } else {
                             sim.putPlayerInCockpit(*a);
                         }
@@ -8208,9 +8209,9 @@ int run(int argc, char** argv, bool timeTravel)
                         redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
                         break;
                     }
-            } else if (t == 90 || t == 240) {
+            } else if (t == 25 || t == 70) {
                 in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
-            } else if (t == 180 && sim.seatAircraft()) {
+            } else if (t == 50 && sim.seatAircraft()) {
                 in.enterExit = true; // F: up out of the seat
                 redline::log::info("Take-over: out of the seat");
             }
@@ -9240,6 +9241,18 @@ int run(int argc, char** argv, bool timeTravel)
                     }
                 }
                 seatEyeView = eyeWanted > 0.0f;
+                // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
+                // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
+                static bool cabinEye = false;
+                if (sim.cabinAircraft() && !sim.seatAircraft() && eyeWanted == 0.0f) {
+                    cabinEye = follow.boom() < (cabinEye ? 1.0f : 0.7f);
+                    if (cabinEye) {
+                        eyeWanted = 1.0f;
+                        follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    }
+                } else {
+                    cabinEye = false;
+                }
                 follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
                 if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
                     follow.eyeView = 0.0f;

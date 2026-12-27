@@ -2268,6 +2268,23 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     { RL_SIM_SCOPE("sim: aircraft after"); stepAircraftAfter(); } // (before the player's: it carries him)
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
+    // Standing still in a flying aircraft's cabin: the floor banks and pitches with it, and a real one's people
+    // feel the pull square to the floor (a turn flown properly), so they don't slide. Ours feels the world's
+    // gravity, so he crept down the slope of every turn and out through the wall: held where he stopped.
+    if (const aircraft::Aircraft* ca = m_aircraft->find(m_cabinAircraft);
+        ca && m_player->state() == Player::State::OnFoot && !ca->state.onGround) {
+        const glm::vec3 here = ca->toLocal(m_player->feet());
+        const bool still = glm::length(input.move) < 0.05f;
+        if (still && m_cabinStandHeld) {
+            const glm::vec3 want = ca->toWorld(glm::vec3(m_cabinStand.x, here.y, m_cabinStand.z));
+            m_player->carry(glm::translate(glm::mat4(1.0f), want - m_player->feet()), 0.0f);
+        } else {
+            m_cabinStand = here;
+        }
+        m_cabinStandHeld = still;
+    } else {
+        m_cabinStandHeld = false;
+    }
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     { RL_SIM_SCOPE("sim: combat"); m_combat->afterPhysics(*m_player); }
