@@ -20,6 +20,7 @@ struct SmokeColumn {
     float thickness = 1.0f; // 0..1: how much it hides (1: fresh soot near the fire)
     float glow = 0.0f;     // 0..1: how strongly the flames under it light its foot
     bool black = true;     // soot from a fire, or grey from a smoulder or steam
+    bool blast = false;    // a blast's cloud: lighter brown-grey soot, lit grey-brown by day (black read as a hole)
     int segments = 11;     // how tall and full it is: 6 puffs each (8 under a roof) at full detail, ~0.75 x width of climb each
     float seed = 0.0f;     // its own point in the loop and its own wander
 };
@@ -33,6 +34,14 @@ bool smokeColumnReady();
 // Adds the column's cards to `out`. `wind` in m/s (horizontal part used).
 void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::vec3& wind, float time,
                      std::vector<redline::MeshInstance>& out);
+
+// The puff card in a soot colour (0 black, 1 grey, 2 a blast's brown-grey); null with textures off.
+const redline::Mesh* smokePuffCard(int kind);
+// One puff of radius `r` centred on `centre`, facing the camera: params (opacity, -(1 + turn), z).
+// z = 0..1 how much the flames under it light its underside, or 4 + heat for a fireball's puff
+// (heat 0 cold soot .. 1 orange-yellow .. 1.2 a white-hot core: the shader burns it from the same field).
+void pushSmokePuff(const redline::Mesh* card, const glm::vec3& centre, float r, float opacity, float turn, float z,
+                   const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
 
 // One flame card from a baked fire simulation (flags 32 + 512 + 32768): standing on `foot`,
 // turned to the camera about the vertical, `scale` x the simulation's own size, at `phase`

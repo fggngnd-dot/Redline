@@ -3924,23 +3924,34 @@ LitOut LitPS(LitVSOut i)
                 soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
             }
             float turn = -drawParams.y - 1.0;
+            // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
+            float fireHeat = drawParams.z > 3.5 ? drawParams.z - 4.0 : -1.0;
+            bool fireball = fireHeat > -0.5;
             float2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
             float rr = length(cq);
             float3 Vh = float3(gCameraPos.x - P.x, 0.0, gCameraPos.z - P.z);
             Vh = length(Vh) > 1e-4 ? normalize(Vh) : float3(0.0, 0.0, 1.0);
             float3 Rh = float3(Vh.z, 0.0, -Vh.x);
-            float3 wq = float3(P.x, P.y - gTime * 1.3, P.z) * 0.42; // (world space: per-pixel view axes streaked it)
+            float3 wq = float3(P.x, P.y - gTime * (fireball ? 1.8 : 1.3), P.z) * (fireball ? 0.55 : 0.42); // (world space: per-pixel view axes streaked it)
             wq = float3(wq.x * 0.8 - wq.y * 0.6, wq.x * 0.6 + wq.y * 0.8, wq.z * 0.9 + wq.x * 0.3) + float3(turn * 0.05, 0.0, 0.0);
             float fw = length(fwidth(wq));
-            float aa1 = clamp(1.6 - fw * 2.1 * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fw * 4.4 * 4.2, 0.0, 1.0);
-            float lump = valueNoise3(wq) * 0.5 + lerp(0.5, valueNoise3(wq * 2.1 + 3.7), aa1) * 0.32 + lerp(0.5, valueNoise3(wq * 4.4 - 1.9), aa2) * 0.18;
+            float aa1 = clamp(1.6 - fw * 2.1 * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fw * 4.4 * 4.2, 0.0, 1.0), aa3 = clamp(1.6 - fw * 9.3 * 4.2, 0.0, 1.0);
+            // (The finer octaves are only worked out where they show: on the PC the effect budget sits near
+            // its five screens of smoke with burning cars about, so every sample of every puff pixel counts.)
+            float n1 = valueNoise3(wq), n2 = aa1 > 0.0 ? valueNoise3(wq * 2.1 + 3.7) : 0.5;
+            float n3 = aa2 > 0.0 ? valueNoise3(wq * 4.4 - 1.9) : 0.5;
+            float n4 = aa3 > 0.0 ? valueNoise3(wq * 9.3 + 5.3) : 0.5;
+            float lump = n1 * 0.46 + lerp(0.5, n2, aa1) * 0.28 + lerp(0.5, n3, aa2) * 0.16 + lerp(0.5, n4, aa3) * 0.10;
+            // Lit tops: the two coarse octaves a little way down the field against the same here (the fine
+            // ones only add speckle to the light).
             float3 wu = wq + float3(0.6, -0.8, 0.0) * 0.18;
-            float lumpDown = valueNoise3(wu) * 0.5 + lerp(0.5, valueNoise3(wu * 2.1 + 3.7), aa1) * 0.32 + lerp(0.5, valueNoise3(wu * 4.4 - 1.9), aa2) * 0.18;
-            float topLit = saturate(0.5 + (lump - lumpDown) * 6.0);
+            float coarse = n1 * 0.46 + lerp(0.5, n2, aa1) * 0.28;
+            float coarseDown = valueNoise3(wu) * 0.46 + (aa1 > 0.0 ? lerp(0.5, valueNoise3(wu * 2.1 + 3.7), aa1) : 0.5) * 0.28;
+            float topLit = clamp(0.5 + (coarse - coarseDown) * 8.0, 0.0, 1.0);
             float fall = saturate(1.0 - rr * rr);
             fall *= fall; // (a smooth bell: no slope at its rim)
-            float dens = fall * 2.0 + (lump - 0.5) * 2.2 - 0.2; // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.65, dens);
+            float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
+            float shape = smoothstep(0.0, 0.95, dens);
             cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
             float nx = cq.x, ny = -cq.y;
             float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -3948,10 +3959,23 @@ LitOut LitPS(LitVSOut i)
             float lit = saturate(dot(Nw, Ls) * 0.5 + 0.5);
             float upFace = saturate(Nw.y * 0.5 + 0.5);
             float3 sunPart = indoors ? roomLight * 0.26 * (0.3 + 0.7 * upFace)
-                                     : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.15 + 0.95 * lit);
-            float3 skyPart = indoors ? roomLight * 0.07 : gSkyZenith * gAmbientIntensity * 0.6 * (0.35 + 0.35 * upFace);
-            float flameGlow = 0.35 * max(drawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
-            color = i.albedo * (sunPart + skyPart) * (0.65 + 0.7 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
+                                     : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.08 + 1.1 * lit * lit); // (its sunward folds lit, the rest in its own shade)
+            float3 skyPart = indoors ? roomLight * 0.07 : gSkyZenith * gAmbientIntensity * 0.8 * (0.45 + 0.35 * upFace);
+            float flameGlow = 0.35 * (fireball ? 0.0 : saturate(drawParams.z)) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
+            color = i.albedo * (sunPart + skyPart) * (0.45 + 1.1 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
+            if (fireball) {
+                float3 hq = float3(P.x, P.y - gTime * 2.0, P.z) * 0.8 + float3(0.0, turn * 0.11, 0.0);
+                hq = float3(hq.x * 0.8 + hq.z * 0.6, hq.y, hq.z * 0.8 - hq.x * 0.6);
+                float fold = valueNoise3(hq) * 0.62 + lerp(0.5, valueNoise3(hq * 2.3 + 1.7), aa2) * 0.38;
+                float T = fireHeat * (0.35 + 0.65 * fall) * (0.1 + 1.5 * fold) + (lump - 0.5) * 0.5 * clamp(fireHeat * 2.0, 0.0, 1.0); // (a cooled puff is only soot: no dull red left in it)
+                float3 fire = T < 0.5 ? lerp(float3(0.3, 0.035, 0.006), float3(0.95, 0.24, 0.03), smoothstep(0.3, 0.5, T))
+                            : (T < 0.8 ? lerp(float3(0.95, 0.24, 0.03), float3(1.0, 0.52, 0.1), (T - 0.5) / 0.3)
+                                       : lerp(float3(1.0, 0.52, 0.1), float3(1.0, 0.88, 0.66), smoothstep(1.0, 1.4, T)));
+                float burn = smoothstep(0.32, 0.52, T);
+                float3 sootGlow = float3(1.0, 0.32, 0.06) * 0.05 * saturate(fireHeat) * (1.0 - upFace);
+                color = lerp(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
+                cover = max(cover, saturate(shape * 1.7) * soft);
+            }
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the

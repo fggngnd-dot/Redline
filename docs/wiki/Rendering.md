@@ -85,7 +85,11 @@ the same data; a feature normally lands in both.
   turn), each with its own size, speed and birth time. A puff has no outline of its own: its lumps
   and torn edges are cut from one field of rising turbulence in world space, so overlapping puffs
   merge into one column, lit on the tops that face the sun and orange underneath over the flames.
-  Under a roof (`fx::setSmokeCeilings`) they roll out all round along it. Burning pieces thrown by a
+  Under a roof (`fx::setSmokeCeilings`) they roll out all round along it. A blast's fireball is the
+  same puffs burnt from inside (params.z = 4 + heat): the shader cuts a temperature from the same
+  field, so hot orange and yellow fold through dark soot in one ragged mass, white only at the core
+  for the first few frames, and as it cools it becomes the blast's grey-brown cloud, which rises,
+  spreads and drifts off for about 20 s. Burning pieces thrown by a
   blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
   `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
   (far ones first) instead of the budget leaving things out at random. Every screenshot logs what

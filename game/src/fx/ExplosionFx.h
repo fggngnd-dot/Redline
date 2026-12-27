@@ -52,7 +52,7 @@ public:
 
     static constexpr size_t kMaxBlasts = 40; // a pile-up's chain of 20-30 blasts keeps all its pieces
     static constexpr size_t kMaxScorches = 24;
-    static constexpr float kLife = 12.0f;       // seconds a blast is drawn (smoke last)
+    static constexpr float kLife = 24.0f;       // seconds a blast is drawn (its cloud last)
     static constexpr float kScorchLife = 240.0f;
 
     struct Debris {
