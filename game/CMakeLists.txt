@@ -12,6 +12,7 @@ add_library(RedlineGame STATIC
     src/furniture/FurnitureStream.h
     src/HumanBody.cpp
     src/BodyLod.cpp
+    src/CpuBody.cpp
     src/OwnBody.cpp
     src/HairStrands.cpp
     src/HumanBody.h
