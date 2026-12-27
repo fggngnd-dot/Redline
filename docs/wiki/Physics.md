@@ -8,7 +8,7 @@ behaviour needs more than rigid bodies.
 
 | Header | What it does |
 | --- | --- |
-| `PhysicsWorld.h` | Bodies, shapes, ray and shape casts, bullet casts, impacts (with relative velocity) for sounds and damage |
+| `PhysicsWorld.h` | Bodies, shapes, ray and shape casts, bullet casts, impacts (with relative velocity) for sounds and damage. Layers: static, moving, ragdoll, character, and `PeopleOnly` (shapes only walking characters meet, such as the outline round a parked car's paint) |
 | `CharacterController.h` | A walking character on Jolt's `CharacterVirtual`: walls stop it, kerbs and stairs are stepped up, slopes walked, props pushed |
 | `Humanoid.h` | A human body at real size: 14 physics bones, real joint limits, and the ragdoll built from them, with muscles (joint motors) so a body can stay alive while it falls; limbs can be severed |
 | `Vehicle.h` | Four-wheeled cars and trucks on Jolt's vehicle constraint: springs, tyres with weight transfer, an engine with a torque curve, gearbox, brakes, punctures and flats, and hooks for crash damage (bent hull, wheel alignment, a wheel torn off, lost power) |

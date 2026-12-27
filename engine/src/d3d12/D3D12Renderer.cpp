@@ -67,7 +67,7 @@ enum RtvSlot : uint32_t {
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
-    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
+    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA, RTV_PARTICLES,
     RTV_LOCAL0, RTV_LOCAL1, // local exposure: 1/16 size brightness, blurred across then down
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
     RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
@@ -97,6 +97,7 @@ enum Table : uint32_t {
     T_LOCAL_BLUR0,     // local exposure, 2 and 3: slot 0 = local brightness image 0 (+1: image 1)
     T_LOCAL_BLUR1,
     T_CLOUDS,          // volumetric clouds: slot 1 depth, 10 weather map, 11 placement, 12 shape, 13 detail, 14 last frame
+    T_PARTICLES,       // DLSS: slot 0 the particle layer (smoke, flames, rain, snow), laid over DLSS's picture
     T_COUNT,
 };
 
@@ -105,9 +106,10 @@ struct FrameConstants {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
     glm::mat4 prevViewProj; // temporal AA
-    glm::mat4 lightViewProj[4];
-    glm::vec4 cascadeSplits;
-    glm::vec4 cascadeTexel;
+    glm::mat4 lightViewProj[5];
+    glm::vec4 cascadeSplits;   // far ends of cascades 0-3
+    glm::vec4 cascadeTexel;    // metres per shadow pixel, cascades 0-3
+    glm::vec4 cascadeLast;     // cascade 4: far end (the shadow distance), texel; z: the blend share
     glm::vec3 cameraPos;     float time;
     glm::vec3 sunDir;        float sunIntensity;
     glm::vec3 sunColor;      float ambientIntensity;
@@ -501,7 +503,7 @@ struct ShaderSources {
 struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
-        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
+        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
 };
 
@@ -535,6 +537,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.ssaoPS = &b.add(src.post, "SsaoPS", "ps_5_0");
     s.ssaoBlurPS = &b.add(src.post, "SsaoBlurPS", "ps_5_0");
     s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
+    s.particleOverPS = &b.add(src.post, "ParticleOverPS", "ps_5_0");
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     s.cloudPS = &b.add(src.post, "CloudPS", "ps_5_0");
     s.cloudShadowPS = &b.add(src.post, "CloudShadowPS", "ps_5_0");
@@ -1551,7 +1554,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[2].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE; // outside the map = lit
     // Surface textures: repeat, and stay sharp at grazing angles (streets seen far ahead).
     samplers[3].Filter = D3D12_FILTER_ANISOTROPIC;
-    samplers[3].MaxAnisotropy = 8;
+    // 16x: road markings, pavement and grass 30-150 m ahead stay crisp (on current
+    // cards it costs next to nothing over 8x). REDLINE_ANISOTROPY=1..16 overrides.
+    samplers[3].MaxAnisotropy = 16;
+    if (const char* an = std::getenv("REDLINE_ANISOTROPY"))
+        samplers[3].MaxAnisotropy = UINT(std::clamp(std::atoi(an), 1, 16));
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     // Cloud noise (clouds C1): linear, repeating, with mips.
     samplers[4].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1605,6 +1612,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& ssaoPS = *sh.ssaoPS;
     const auto& ssaoBlurPS = *sh.ssaoBlurPS;
     const auto& dlssMotionPS = *sh.dlssMotionPS;
+    const auto& particleOverPS = *sh.particleOverPS;
     const auto& stretchPS = *sh.stretchPS;
     const auto& cloudPS = *sh.cloudPS;
     const auto& cloudShadowPS = *sh.cloudShadowPS;
@@ -1677,8 +1685,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
-        // See-through glass: same shaders, blended over the colour target, the
-        // surface target left alone, depth tested but not written.
+        // See-through glass: same shaders, blended over the colour and ambient
+        // targets, the surface target left alone, depth tested but not written.
         d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         d.BlendState.IndependentBlendEnable = TRUE;
@@ -1696,8 +1704,17 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
+        // The ambient target is dimmed with the colour (the lit shader writes a pane's ambient as black at its alpha).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[0];
         if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
+        // Under DLSS, smoke, flames, rain and snow go to a layer of their own
+        // (cleared to nothing): premultiplied colour, and in alpha how much they
+        // cover what is behind them.
+        b.SrcBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
+            m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
     // Full-screen passes.
     auto fullscreen = [&](const ComPtr<ID3DBlob>& ps, DXGI_FORMAT format, bool additive, ComPtr<ID3D12PipelineState>& pso,
@@ -1732,6 +1749,24 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
     fullscreen(dlssMotionPS, kDlssMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
     fullscreen(stretchPS, kHdrFormat, false, m_stretchPso, "Stretch pipeline");
+    {
+        // DLSS: the particle layer (premultiplied) laid over DLSS's picture.
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
+        d.VS = bytecode(fullVS);
+        d.PS = bytecode(particleOverPS);
+        d.NumRenderTargets = 1;
+        d.RTVFormats[0] = kHdrFormat;
+        D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_ONE;
+        b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        b.BlendOp = D3D12_BLEND_OP_ADD;
+        b.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE;
+        make(d, m_particleOverPso, "DLSS particle layer pipeline");
+    }
     {
         // Volumetric clouds: two targets (light + see-through, start / opaque distance).
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
@@ -2537,6 +2572,10 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
     // Motion vectors for DLSS and Frame Generation (render size).
     colorTarget(m_dlssMotion, kDlssMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    // DLSS: smoke, flames, rain and snow, drawn at the render size and laid over its picture.
+    if (m_postAtDisplay) {
+        colorTarget(m_particles, kHdrFormat, m_width, m_height, RTV_PARTICLES);
+    }
     // Frame Generation: the picture before the HUD, and the HUD's opacity (window size).
     m_frameGenTargets = streamline::frameGenLoaded();
     if (m_frameGenTargets) {
@@ -2565,6 +2604,13 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     m_device->CreateDepthStencilView(m_depth.resource.Get(), &dv, m_depth.rtv);
+    // A copy of the depth for the see-through pass (fire from baked flipbooks
+    // fades where it meets the car or the road): lit table slot 7.
+    createTexture(m_depthCopy, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
+    writeSrv(T_LIT, 7, m_depthCopy.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    // ...and of the colour, which the heat shimmer over a fire bends (slot 8).
+    createTexture(m_sceneColorCopy, kHdrFormat, m_width, m_height, 1, false, zero);
+    writeSrv(T_LIT, 8, m_sceneColorCopy.resource.Get(), kHdrFormat);
 
     m_bloomCount = 0;
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
@@ -2612,6 +2658,8 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_DLSS_MOTION, 2, m_motion.resource.Get(), kMotionFormat);
     if (m_postAtDisplay)
         writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
+    if (m_particles.resource)
+        writeSrv(T_PARTICLES, 0, m_particles.resource.Get(), kHdrFormat);
     writeTaaTables();
     writeProbeViews();
     writeCloudViews();
@@ -2656,9 +2704,12 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_cameraFx = {};
     m_dlssColor = {};
     m_dlssMotion = {};
+    m_particles = {};
     m_hudless = {};
     m_uiAlpha = {};
     m_depth = {};
+    m_depthCopy = {};
+    m_sceneColorCopy = {};
     for (Texture& b : m_bloom)
         b = {};
     m_bloomCount = 0;
@@ -3210,6 +3261,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // Frame Generation runs this frame (its plugin and its images are ready).
     const bool frameGenOn = wantFrameGen && streamline::frameGenLoaded() && m_frameGenTargets;
     const int frameGenMultiplier = frameGenOn ? std::clamp(frameGeneration, 2, std::max(frameGenMax, 2)) : 1;
+    // DLSS: smoke, flames, rain and snow drawn into a layer of their own and laid
+    // over DLSS's picture (see the scene pass). REDLINE_DLSS_PARTICLE_LAYER=0 keeps
+    // them in the scene, for comparing on a real card.
+    static const bool particleLayerWanted = [] {
+        const char* e = std::getenv("REDLINE_DLSS_PARTICLE_LAYER");
+        return !(e && e[0] == '0');
+    }();
+    const bool particleLayer = dlss && particleLayerWanted && !wireframe && m_particlePso && m_particleOverPso &&
+                               m_particles.resource;
+    bool particlesDrawn = false;
 
     Frame& frame = m_frames[m_frameIndex];
     // This frame slot's timestamps from kFrames ago are finished (its fence was waited on): turn them into pass times.
@@ -3247,13 +3308,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
     // Far cascades kept between redraws (m_cascadeKept): they use the light
-    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all four every frame.
+    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
     static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
     bool drawCascade[kCascades];
     {
-        static constexpr uint32_t kEvery[kCascades] = {1, 1, 2, 4};
-        static constexpr uint32_t kPhase[kCascades] = {0, 0, 1, 2}; // cascades 2 and 3 never on the same frame
+        static constexpr uint32_t kEvery[kCascades] = {1, 1, 1, 2, 4};
+        static constexpr uint32_t kPhase[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
         const glm::vec3 sunNow = glm::normalize(env.sunDirection);
         const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
         ++m_cascadeFrame;
@@ -3294,6 +3355,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
     fc.cascadeTexel = {cascadeTexel[0], cascadeTexel[1], cascadeTexel[2], cascadeTexel[3]};
+    fc.cascadeLast = {splits[4], cascadeTexel[4], kCascadeBlend, 0.0f};
     fc.cameraPos = camPos;
     fc.sunDir = toSun;
     fc.sunIntensity = env.sunIntensity;
@@ -3343,7 +3405,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
-        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
+        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
             fc.waves[w] = env.water.waves[w];
@@ -3352,14 +3414,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        fc.waveLook.z = std::clamp(env.lampHaloReach, 0.05f, 1.0f); // (z was spare): lamp halo reach, share of the light's reach
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
-        // DLSS: sharper texture mips, as if drawn at the window's size (NVIDIA:
-        // log2(render / display width) - 1). REDLINE_DLSS_MIP_BIAS overrides.
+        // DLSS: sharper texture mips, as if drawn closer to the window's size.
+        // NVIDIA suggests log2(render / display width) - 1 (-1.58 at Quality); on the
+        // RTX 5060 Ti (12-25 stills) -1.0 looked the same after DLSS and cut the street's
+        // scene pass from 4.05 to 3.21 ms, so half a mip less: log2(r / d) - 0.5.
+        // REDLINE_DLSS_MIP_BIAS overrides.
         float mipBias = 0.0f;
         if (dlss) {
-            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 1.0f;
+            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 0.5f;
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
@@ -3478,7 +3544,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {
                 const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), i});
+                glass.push_back({isShimmerDraw(d.params) ? 3.0e38f : glm::dot(c, c), i}); // (shimmer first: isShimmerDraw)
                 continue;
             }
             m_picked.push_back(i);
@@ -3499,6 +3565,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
     std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    // Under DLSS, smoke, flames, rain and snow after the glass, into their own layer
+    // (see the scene pass), each lot still farthest first.
+    size_t particleBegin = glassBegin + glass.size();
+    if (particleLayer) {
+        const auto split = std::stable_partition(glass.begin(), glass.end(),
+                                                 [&](const auto& g) { return !isParticleDraw(m_draws[g.second].params); });
+        particleBegin = glassBegin + size_t(split - glass.begin());
+    }
     for (const auto& g : glass) {
         m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
         m_records.push_back(instanceRecord(m_draws[g.second], camPos));
@@ -4007,9 +4081,44 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_hizValid = true;
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
+        // (the soft depth and scene copies serve the glass and the flames in the particle layer alike)
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
+            if (m_depthCopy.resource) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_depthCopy.resource.Get(), m_depth.resource.Get());
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+            if (m_sceneColorCopy.resource) {
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_sceneColorCopy.resource.Get(), m_sceneColor.resource.Get());
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+        }
+        if (glassBegin < particleBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(cl, glassBegin, probeBegin, nullptr);
+            drawBatches(cl, glassBegin, particleBegin, nullptr);
+        }
+        // Under DLSS: smoke, flames, rain and snow into the particle layer. They
+        // write no motion of their own (they churn and drift by themselves, over a
+        // surface that moves differently), so DLSS dragged their old picture along
+        // with whatever was behind: the smeared, square halo round smoke on
+        // vvslov's PC (12-25). Laid over DLSS's picture instead (after DLSS, below),
+        // at the render size, so they cost what they did. Its mask for this
+        // ("bias current colour") is ignored by the current DLSS models.
+        if (particleLayer && particleBegin < probeBegin) {
+            transition(cl, m_particles, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            cl->ClearRenderTargetView(m_particles.rtv, none, 0, nullptr);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_particles.rtv, m_surface.rtv, m_ambient.rtv, m_motion.rtv};
+            cl->OMSetRenderTargets(4, rtvs, FALSE, &m_depth.rtv);
+            cl->SetPipelineState(m_particlePso.Get());
+            drawBatches(cl, particleBegin, probeBegin, nullptr);
+            transition(cl, m_particles, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            particlesDrawn = true;
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -4066,11 +4175,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.motion = {m_dlssMotion.resource.Get(), m_dlssMotion.state, m_width, m_height};
         if (autoExposure)
             in.exposure = {m_exposure.resource.Get(), m_exposure.state, 1, 1};
-        // The jitter moved the picture by +x pixels right and +y pixels up
-        // (projection offset): DLSS wants it in its motion vectors' axes (y down).
-        glm::vec2 jitterSign{1.0f, -1.0f};
-        if (const char* js = std::getenv("REDLINE_DLSS_JITTER_SIGN")) { // "1,-1" (default), for checking on a real card
-            float x = 1.0f, y = -1.0f;
+        // DLSS wants how far the jitter moved the picture, in render pixels, x right
+        // and y down (NVIDIA's Streamline sample passes its clip-space pixel offset
+        // as is). Our jitter is added to projection[2][0] and [2][1] (Graphics.cpp),
+        // which glm's right-handed projection divides by w = -z: the picture moves
+        // the other way, -x pixels (left) and +y pixels down. Sending +x/-y (until
+        // 12-25) told DLSS the opposite of every shift: it lined each frame up two
+        // jitter steps off, which reads as a fine dotted grid on detailed walls and
+        // an over-soft picture (NVIDIA's guide 3.7.4: "screen door", static
+        // objects fuzzy), what vvslov saw on the RTX 5060 Ti.
+        glm::vec2 jitterSign{-1.0f, 1.0f};
+        if (const char* js = std::getenv("REDLINE_DLSS_JITTER_SIGN")) { // "-1,1" (default), for checking on a real card
+            float x = -1.0f, y = 1.0f;
             if (std::sscanf(js, "%f,%f", &x, &y) == 2)
                 jitterSign = {x, y};
         }
@@ -4112,6 +4228,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             }
             // This frame: the render-size picture stretched to the window's size.
             drawFullscreen(cl, m_stretchPso.Get(), m_composite, T_DLSS_STRETCH);
+        }
+        // Smoke, flames, rain and snow over DLSS's picture (drawn at the render size, stretched).
+        // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
+        // scene): read it that much over, so rain and snowflakes hold still.
+        if (particlesDrawn) {
+            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), 0.0f, 0.0f};
+            drawFullscreen(cl, m_particleOverPso.Get(), m_composite, T_PARTICLES, 0, shift);
         }
         transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         stamp("DLSS");
@@ -4309,7 +4432,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const uint64_t copied = copyCompleted();
         uint64_t need = 0;
         auto note = [&](const Mesh* mesh) {
-            if (mesh && mesh->gpu()) {
+            // (A freed one is dropped from the draws in gatherDraws: never read it here either.)
+            if (mesh && meshAlive(mesh) && mesh->gpu()) {
                 const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
                 if (v > copied)
                     need = std::max(need, v);
@@ -4798,13 +4922,17 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
         }
     }
 
-    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes,
+    // and only what is drawn: a shadow stand-in (a car's or boat's coarser far body, a prop's simple
+    // shape) sits in the same place as the real thing, a little bigger or smaller, so ambient-occlusion
+    // rays hit it where nothing shows. That was the black, speckled patches with straight edges on
+    // the vehicle showroom's floor, walls and boats (vvslov's 12-25 and 12-26 playtests).
     constexpr float kReach = 120.0f;
     m_rtPicked.clear();
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         const int flags = int(d.params.w + 0.5f);
-        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+        if (d.coarseOnly || d.shadowProxy || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
             continue;
         const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)

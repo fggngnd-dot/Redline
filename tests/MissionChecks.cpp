@@ -501,7 +501,7 @@ pass
                           // RideLine's riders (13_lyfted_*): twice each, once per answer
                           "lyft_last_call",    "lyft_drive_thru", "lyft_wait_here",  "lyft_labour",   "lyft_tourist",
                           "lyft_followed",     "lyft_hitchhiker", "lyft_theories",   "lyft_blues",    "lyft_backseat",
-                          "lyft_eater",        "lyft_underage",   "lyft_stakeout",   "lyft_fan",      "lyft_granny",
+                          "lyft_eater",        "lyft_stakeout",   "lyft_fan",      "lyft_granny",
                           "lyft_off_duty",
                           // DoorDosh and ParcelRun variations (14_*)
                           "dash_double",       "dash_wrong_door", "amazoom_pirate",

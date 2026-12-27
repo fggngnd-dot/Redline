@@ -55,6 +55,32 @@ redrawn every day from `main`.
 - **Things to do**: a branching story, side jobs, gig apps, bounty hunting, street dice, pool, darts,
   karts, golf, chess hustlers. See [[Story, Jobs and Activities|Story-Jobs-and-Activities]].
 
+## New since 23 December
+
+All merged into `main`:
+
+- **Vehicles**: the new line of cars, 40 more cars (20 true-to-life and a 20-car luxury pack), vvslov's
+  corrected true-to-life models and Falke 6R, the city and service trucks, 19 motorbikes, a trike, quads
+  and a side-by-side, and a dev **vehicle showroom**
+  where every vehicle stands in one hall. Every one is in the [[Vehicle Catalogue|Vehicle-Catalogue]],
+  which the game's own vehicle list now keeps current. See also [[Vehicles]] and [[Vehicle Families|Vehicle-Families]].
+- **Teo's new body**: Teo plays in his sculpted body by default. See
+  [[Animation and Characters|Animation-and-Characters]].
+- **Saving**: save slots, autosave and quicksave, stats and the 100% checklist, save pictures. See
+  [[Saving and Progress|Saving-and-Progress]].
+- **Pause map**: a PROGRESS page with the 100% checklist and Teo's stats, and night windows. See
+  [[The World|The-World]] and [[Saving and Progress|Saving-and-Progress]].
+- **Clouds you can fly through**: thunderheads, a low cloud deck, rounded undersides and natural sizes,
+  the world going dull inside a cloud. See [[Weather and Seasons|Weather-and-Seasons]].
+- **Sentinel Tower**: the walk up to floor 40 and fixes from the Christmas Eve playtest. See
+  [[Sentinel Tower|Sentinel-Tower]].
+- **Seats that fit**: every seat's height is measured off its model, so people sit with real legs, at
+  home and at the bar. See [[The World|The-World]].
+
+**Coming next** (still in pull requests, not in the game yet): the first aircraft, sharper close
+shadows, clear nights, more cloud work and Teo at the wheel. The full list is on
+[[Work in Progress|Work-in-Progress]].
+
 ## House rules (short version)
 
 - **Original, not a copy.** Inspired by GTA; our own city, names, characters and story.

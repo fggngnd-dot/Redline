@@ -16,6 +16,7 @@
 #include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatPacks.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
 #include "water/WaterSystem.h"
@@ -491,7 +492,7 @@ void wakeChecks()
                     }
             }
         }
-        std::printf("  (Big Shoulders at %.1f and %.1f m/s)\n", double(humpSpeed), double(planeSpeed));
+        std::printf("  (Gannet 21 at %.1f and %.1f m/s)\n", double(humpSpeed), double(planeSpeed));
         check(hump > 0.08f && hump < 0.6f, "near hull speed: wake 30 m off the track, m (real 25 ft boat ~0.2-0.5)", hump);
         check(plane < hump, "on the plane it leaves a smaller wake than ploughing at hull speed, m", plane);
         check(close < 0.6f, "flat out, the wake right behind stays a believable size (worst within 8 m), m", close);
@@ -595,6 +596,59 @@ void audioChecks()
     check(s->sunk && audio.gulpsPlayed() == gulps + 1, "a holed boat goes under with a gulp", audio.gulpsPlayed() - gulps);
 }
 
+
+// vvslov's handed-over boats (BoatPacks.h): each model's pack sits where the physics floats the boat. The hull the
+// water sees is sized from the model (length, beam, draft), the deck the player walks on is at the model's floor,
+// and the helm seat is the model's. Packs live in private storage: without them the boat is drawn from code.
+void packChecks()
+{
+    std::printf("vvslov's boat models\n");
+    const bool required = std::getenv("REDLINE_REQUIRE_VEHICLE_PACKS") && std::string(std::getenv("REDLINE_REQUIRE_VEHICLE_PACKS")) == "1";
+    for (int m = 0; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& d = boatCatalogue()[size_t(m)];
+        if (d.pack.empty())
+            continue;
+        const BoatPackInfo* info = boatPackInfo(d.pack);
+        if (!info) {
+            std::printf("    %s: pack %s not here (no access to the private storage), drawn from code\n", d.name.c_str(), d.pack.c_str());
+            check(!required, d.name + ": its pack is here", 0.0);
+            continue;
+        }
+        const glm::vec3 size = info->hullHi - info->hullLo;
+        const float wl = boatRestWaterline(m);
+        const glm::vec3 seat = info->point("seat_driver") ? *info->point("seat_driver") + info->packToHull() : glm::vec3(0.0f);
+        const glm::vec3 helmFeet = info->point("helm") ? *info->point("helm") + info->packToHull() : glm::vec3(0.0f);
+        std::printf("    %-16s model %.2f x %.2f m, draft %.2f | physics %.2f x %.2f m, floats at %.2f | seat %.2f %.2f %.2f, helm floor %.2f\n",
+                    d.name.c_str(), size.z, size.x, info->draft(), d.hull.length, overallBeam(d.hull), wl, seat.x, seat.y, seat.z,
+                    helmFeet.y);
+        check(std::abs(size.z - d.hull.length) < 0.1f, d.name + ": hull length against the model's, m", size.z - d.hull.length);
+        check(std::abs(size.x - overallBeam(d.hull)) < 0.25f, d.name + ": beam against the model's, m", size.x - overallBeam(d.hull));
+        // The water line painted on the model is the one the physics floats it at (to within a hand's breadth).
+        check(std::abs(wl - info->draft()) < 0.12f, d.name + ": floats at the model's waterline, m off", wl - info->draft());
+        check(glm::length(seat - d.helmSeat) < 0.08f, d.name + ": the helm seat is the model's, m off", glm::length(seat - d.helmSeat));
+        check(std::abs(helmFeet.y - d.deckY) < 0.08f, d.name + ": the deck at the helm is the model's floor, m off", helmFeet.y - d.deckY);
+        const auto light = readBoatPack(d.pack, false);
+        size_t tris[4] = {0, 0, 0, 0}, glass = 0;
+        for (const auto& [name, mesh] : light) {
+            const int lod = name.back() - '0';
+            if (lod >= 1 && lod <= 3)
+                tris[lod] += mesh.indices.size() / 3;
+            if (name.find("_glass@3") != std::string::npos)
+                glass += mesh.indices.size() / 3;
+        }
+        check(tris[1] > 100000 && tris[2] > 25000 && tris[3] > 5000, d.name + ": three distance versions (LOD3 triangles)", double(tris[3]));
+        // Glass stays glass at every distance (vvslov's 12-26 playtest: windows black until close): the farthest
+        // version still has its windows apart, drawn see-through, with no solid dark copy in the body.
+        size_t darkGlass = 0;
+        for (const auto& [name, mesh] : light)
+            if (name == "body@3")
+                for (const redline::Vertex& v : mesh.vertices)
+                    darkGlass += v.material == float(redline::Material::CarGlass) ? 1 : 0;
+        check(darkGlass == 0, d.name + ": no glass left in the far body (it's apart, see-through)", double(darkGlass));
+        (void)glass;
+    }
+}
+
 // Boats B1: walking about on deck, the helmsman getting up, the anchor, running aground.
 void deckChecks()
 {
@@ -603,27 +657,6 @@ void deckChecks()
     const int kBS = int(BoatModel::BigShoulders25);
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
     const HullModel& hull = boatHull(kBS);
-
-    // Boats B1b: the Blender-built model ships as a boat pack and replaces the code-built one.
-    std::printf("The Blender model\n");
-    {
-        const BoatMeshes bm = boatMeshes(kBS);
-        const double tris = double(bm.hull.indices.size() / 3);
-        check(tris > 40000.0, boatSlug(kBS) + ".boatpack loads: hull triangles", tris);
-        check(bm.engine.indices.size() / 3 > 3000, "and its outboard, triangles", double(bm.engine.indices.size() / 3));
-        // It stands where the physics floats it: the hull's beam and length match the lines.
-        glm::vec3 lo(1e9f), hi(-1e9f);
-        for (const redline::Vertex& v : bm.hull.vertices) {
-            if (v.material != float(redline::Material::Paint) && v.material != float(redline::Material::Plain))
-                continue;
-            if (v.position.y > hull.sheerAft + 0.05f)
-                continue;
-            lo = glm::min(lo, v.position);
-            hi = glm::max(hi, v.position);
-        }
-        check(std::fabs((hi.x - lo.x) - d.hull.beam) < 0.2f, "modelled beam against the physics hull's, m", hi.x - lo.x);
-        check(std::fabs((hi.z - lo.z) - d.hull.length) < 0.35f, "modelled length against the physics hull's, m", hi.z - lo.z);
-    }
 
     std::printf("Walking aboard\n");
     {
@@ -1110,26 +1143,7 @@ int main(int argc, char** argv)
         check(ms < 1.0, "cheaply, ms a step", ms);
     }
 
-    // Boats B1b: the Blender-built model ships as a boat pack and replaces the code-built one.
-    std::printf("The Blender model\n");
-    {
-        const BoatMeshes bm = boatMeshes(kBS);
-        const double tris = double(bm.hull.indices.size() / 3);
-        check(tris > 40000.0, boatSlug(kBS) + ".boatpack loads: hull triangles", tris);
-        check(bm.engine.indices.size() / 3 > 3000, "and its outboard, triangles", double(bm.engine.indices.size() / 3));
-        // It stands where the physics floats it: the hull's beam and length match the lines.
-        glm::vec3 lo(1e9f), hi(-1e9f);
-        for (const redline::Vertex& v : bm.hull.vertices) {
-            if (v.material != float(redline::Material::Paint) && v.material != float(redline::Material::Plain))
-                continue;
-            if (v.position.y > hull.sheerAft + 0.05f)
-                continue;
-            lo = glm::min(lo, v.position);
-            hi = glm::max(hi, v.position);
-        }
-        check(std::fabs((hi.x - lo.x) - d.hull.beam) < 0.2f, "modelled beam against the physics hull's, m", hi.x - lo.x);
-        check(std::fabs((hi.z - lo.z) - d.hull.length) < 0.35f, "modelled length against the physics hull's, m", hi.z - lo.z);
-    }
+    packChecks();
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");

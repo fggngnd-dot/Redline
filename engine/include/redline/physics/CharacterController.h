@@ -9,6 +9,7 @@
 
 #include <glm/vec3.hpp>
 #include <memory>
+#include <vector>
 
 namespace redline::physics {
 
@@ -50,6 +51,18 @@ public:
     glm::vec3 lastHitDirection() const { return m_hitDirection; }
 
     const CharacterSettings& settings() const { return m_settings; }
+    // Moves the feet to `feet` keeping the velocity (carried along by what it stands in: an aircraft's cabin
+    // set onto the aircraft each step).
+    void shift(const glm::vec3& feet);
+    // Bodies it walks through (an aircraft's outer hull while inside its cabin). Empty: none.
+    void setIgnored(std::vector<JPH::BodyID> bodies) { m_ignored = std::move(bodies); }
+    const std::vector<JPH::BodyID>& ignored() const { return m_ignored; }
+    // The thinner rigid copy that bodies bump into (invalid if there's none).
+    JPH::BodyID innerBody() const;
+    // Narrows (or widens back) the capsule: a person turns their shoulders to pass down an aircraft's aisle.
+    // Widening waits (returns false) while the wider capsule would sink into something.
+    bool setRadius(float radius);
+    float radius() const { return m_radius; }
 
 private:
     void OnContactAdded(const JPH::CharacterVirtual* character, const JPH::CharacterContact& contact,
@@ -60,6 +73,8 @@ private:
     JPH::Ref<JPH::CharacterVirtual> m_character;
     float m_hitMomentum = 0.0f;
     glm::vec3 m_hitDirection{0.0f};
+    std::vector<JPH::BodyID> m_ignored;
+    float m_radius = 0.0f;
 };
 
 } // namespace redline::physics

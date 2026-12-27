@@ -1,0 +1,188 @@
+{
+ "id": "holloway-1250",
+ "name": "Twelve-Fifty",
+ "maker": "Holloway Coachworks",
+ "year": 1952,
+ "slug": "holloway-coachworks-twelve-fifty",
+ "length": 4.06,
+ "width": 1.62,
+ "height": 1.12,
+ "wheelbase": 2.4,
+ "frontOverhang": 0.74,
+ "frontTrack": 1.3,
+ "rearTrack": 1.32,
+ "wheelRadius": 0.3,
+ "rearWheelRadius": 0.3,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.15,
+ "rearTyreWidth": 0.15,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.861,
+   0.105,
+   -1.9977
+  ],
+  [
+   0.861,
+   1.1157,
+   1.9991
+  ]
+ ],
+ "driverHips": [
+  0.32,
+  0.335,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.32,
+  0.7,
+  0.08
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7937403171426322,
+    0.6,
+    0.3320160119002863
+   ],
+   "axis": [
+    0.2683281572999748,
+    -0.894427190999916,
+    -0.3577708763999664
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.7437437491122398,
+    0.23897250789313096
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.7639585268047857,
+    -1.275909754321351
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.32,
+    0.7,
+    0.08
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.41772977259374594,
+   1.15
+  ],
+  "exhaust": [
+   0.0,
+   0.23,
+   0.7399999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.26,
+    1.7967405319213867
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.26,
+    1.7967400550842285
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.67,
+    0.15,
+    0.7699999999999998
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.67,
+    0.15,
+    0.7699999999999998
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.67,
+    0.15,
+    -0.5900000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.67,
+    0.15,
+    -0.5900000000000001
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 234270,
+   "glass": 14652,
+   "engine": 18504,
+   "exhaust": 3728,
+   "door_left": 15049,
+   "door_right": 15049,
+   "hood": 36554,
+   "trunk": 38574,
+   "steering": 2774,
+   "wheel_front": 37985,
+   "wheel_rear": 37985,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58419,
+   "glass": 3348,
+   "far": 3790,
+   "wheel_front": 4276,
+   "wheel_front_far": 698,
+   "wheel_rear": 4276,
+   "wheel_rear_far": 698,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 536838,
+ "movingParts": 15
+}

@@ -141,7 +141,7 @@ private:
 public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
 private:
-    static constexpr uint32_t kCascades = 4;
+    static constexpr uint32_t kCascades = kShadowCascades; // the close one + four slices
     // Command lists recorded beside the main one each frame: the pre-pass list
     // (dynamic-mesh copies), one per shadow cascade, and the reflection probe's.
     // The cascades and the probe are recorded on worker threads while the main
@@ -327,6 +327,8 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_localLumPso, m_localBlurPso, m_taaPso,
         m_dofPso, m_motionBlurPso;
+    ComPtr<ID3D12PipelineState> m_particlePso;     // DLSS: smoke, flames, rain and snow into m_particles (glass's, own alpha)
+    ComPtr<ID3D12PipelineState> m_particleOverPso; // DLSS: m_particles laid over DLSS's picture
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
     ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
     ComPtr<ID3D12PipelineState> m_shadowOpaquePso; // solid casters: depth only, no pixel shader
@@ -369,6 +371,8 @@ private:
     Texture m_ambient;      // the sky / bounce light part of the scene colour (ambient occlusion takes some back out)
     Texture m_ao, m_aoBlur; // ambient occlusion, raw and smoothed
     Texture m_depth;        // reversed-Z
+    Texture m_depthCopy;    // m_depth as the solid pass left it, read by the see-through pass (soft fire)
+    Texture m_sceneColorCopy; // the scene colour likewise (the heat shimmer over a fire)
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing
     std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)
@@ -384,6 +388,7 @@ private:
     // m_composite (and every pass after it: depth of field, motion blur,
     // bloom, exposure, tone mapping runs at the window's size).
     Texture m_dlssColor;    // render size, HDR: the composite before DLSS
+    Texture m_particles;    // render size, DLSS only: smoke, flames, rain and snow, premultiplied; alpha = how much they cover
     Texture m_dlssMotion;   // render size: motion vectors for every pixel, sky included (last frame minus now, UV)
     bool m_postAtDisplay = false; // the targets above are made for DLSS (m_composite at the window's size, UAV)
     bool m_dlssFailed = false;    // DLSS failed this session: back to TAA

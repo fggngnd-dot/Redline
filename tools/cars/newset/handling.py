@@ -277,7 +277,7 @@ CARS = {
         gears="2.97 2.07 1.43 1.0 0.84 0.56")),
     # vvslov's city service cars (city-service-models-1, Round 1) and the realistic set (first-24-cars), 12-23. Each
     # follows the real class its size came from (the handoff's research/sizes_vs_real_cars.md).
-    "Checkered Metro Cab": ("1978 purpose-built cab (follows the Checker A11): 5.0 V8, three-speed automatic, live rear axle, built for 300,000 miles", 0.04, 34, R(
+    "Checkered Metro Cab": ("1978 purpose-built cab (follows the Checker A11): 5.0 V8, three-speed automatic, live rear axle, built for 300,000 miles", 0.045, 34, R(
         "street", "rear", 1700, 0.58, 0.12, 1.3, 1.45, 0.4, 9000, 0.4, 0.92, 0.92, 2000, 325, 600, 4400, -2.07, 2.73, 4000, 1800, 0.35,
         0.47, 2.4, "2.52 1.52 1.0", extra_droop=0.05)),
     "Hoshida Serene Hybrid Cab": ("2018 mid-size hybrid saloon on taxi duty (follows the Camry Hybrid): 2.5 four and two motors, e-CVT, heavy-duty springs", 0.06, 32, R(
@@ -290,7 +290,7 @@ CARS = {
         "street", "all", 2150, 0.66, 0.16, 1.55, 1.7, 0.44, 26000, 0.55, 1.02, 1.02, 3300, 515, 650, 6500, -4.87, 3.73, 6100, 2600, 0.2,
         0.34, 2.95, TEN, extra_droop=0.05)),
     "Regent Laureate": ("2018 long-wheelbase luxury limousine (follows the Phantom VIII): 6.75 twin-turbo V12, eight-speed, air springs, all-wheel steer", 0.045, 31, R(
-        "street", "rear", 2560, 0.6, 0.06, 1.1, 1.2, 0.55, 22000, 0.5, 0.98, 0.98, 3600, 900, 600, 5600, -3.7, 2.81, 5200, 1800, 0.2,
+        "street", "rear", 2560, 0.6, 0.06, 1.1, 1.2, 0.72, 22000, 0.5, 0.98, 0.98, 3600, 900, 600, 5600, -3.7, 2.81, 5200, 1800, 0.2,
         0.32, 2.75, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", extra_droop=-0.16)),
     "Ashcombe Vesper GT8": ("2014 front-engine grand tourer (follows the V8 Vantage): 4.7 V8, six-speed, rear transaxle", 0.05, 31, R(
         "performance", "rear", 1630, 0.46, 0.04, 1.8, 2.0, 0.45, 30000, 0.55, 1.05, 1.07, 3600, 490, 750, 7300, -2.9, 3.91, 7000, 3200, 0.16,

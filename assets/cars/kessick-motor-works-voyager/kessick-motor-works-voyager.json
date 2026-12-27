@@ -1,0 +1,184 @@
+{
+ "id": "kessick-voyager",
+ "name": "Voyager",
+ "maker": "Kessick Motor Works",
+ "year": 1978,
+ "slug": "kessick-motor-works-voyager",
+ "length": 7.3,
+ "width": 2.4,
+ "height": 3.12,
+ "wheelbase": 4.3,
+ "frontOverhang": 1.0,
+ "frontTrack": 1.96,
+ "rearTrack": 1.82,
+ "wheelRadius": 0.42,
+ "rearWheelRadius": 0.42,
+ "rimRadius": 0.23,
+ "tyreWidth": 0.225,
+ "rearTyreWidth": 0.225,
+ "clearance": 0.24,
+ "box": [
+  [
+   -1.3172,
+   0.2139,
+   -3.936
+  ],
+  [
+   1.3172,
+   3.3005,
+   3.6495
+  ]
+ ],
+ "driverHips": [
+  0.48,
+  0.96,
+  0.28
+ ],
+ "steeringWheel": [
+  0.48,
+  1.4,
+  0.62
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    1.1988411868671438,
+    0.6,
+    2.453855057489958
+   ],
+   "axis": [
+    -0.13794014696151086,
+    -0.9196009797434057,
+    -0.36784039189736234
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.7111849534061433,
+    3.8581365028990717
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.48,
+    1.4,
+    0.62
+   ],
+   "axis": [
+    0.0,
+    0.766044443118978,
+    -0.6427876096865394
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.6887033833604351,
+   3.1999999999999997
+  ],
+  "exhaust": [
+   0.0,
+   0.33999999999999997,
+   2.0999999999999996
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.4600000000000001,
+    3.5506365299224854
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.4600000000000001,
+    3.5506372451782227
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    1.06,
+    0.26,
+    2.01
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -1.06,
+    0.26,
+    2.01
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    1.06,
+    0.26,
+    -1.01
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -1.06,
+    0.26,
+    -1.01
+   ]
+  },
+  {
+   "name": "hitch",
+   "at": [
+    0.0,
+    0.5449999999999999,
+    -3.78
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 519618,
+   "glass": 19694,
+   "engine": 13654,
+   "exhaust": 4176,
+   "door_left": 30133,
+   "door_right": 30211,
+   "glass_door_left": 4084,
+   "glass_door_right": 4084,
+   "hood": 15758,
+   "steering": 2773,
+   "wheel_front": 33862,
+   "wheel_rear": 33862,
+   "brake_front": 3184,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58309,
+   "glass": 23034,
+   "far": 4641,
+   "wheel_front": 4314,
+   "wheel_front_far": 697,
+   "wheel_rear": 4314,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 788873,
+ "movingParts": 16
+}

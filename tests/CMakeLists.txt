@@ -48,6 +48,11 @@ target_link_libraries(RedlineMotionChecks PRIVATE RedlineGame)
 add_executable(RedlineCrashChecks CrashChecks.cpp)
 target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
 
+# Semis the way a driver uses them: every tractor backed under every standing trailer and driven
+# away with it; and no drive either way with the engine off.
+add_executable(RedlineCouplingChecks CouplingChecks.cpp)
+target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.
@@ -198,6 +203,11 @@ target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
 # brake, stoppie, fall over without a rider and throw the rider in a crash.
 add_executable(RedlineBikeChecks BikeChecks.cpp)
 target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
+
+# Aircraft (fleet A1): the Solstice airliner parks, taxis, takes off inside
+# a 3.25 km runway, holds cruise hands off, rolls, yaws and stalls like a 747.
+add_executable(RedlineAircraftChecks AircraftChecks.cpp)
+target_link_libraries(RedlineAircraftChecks PRIVATE RedlineGame)
 
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
@@ -399,3 +409,17 @@ target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR=
 # The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
 add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
 target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
+
+# Not a check: writes every vehicle in the game as JSON for the wiki's vehicle catalogue (tools/wiki/build_wiki.py).
+# The Linux CI job runs it on main and passes the file to the Wiki workflow.
+add_executable(RedlineVehicleList VehicleList.cpp)
+target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)
+
+# Getting into a car and out of it (CarBoarding.cpp): the door, the duck and sit, no driving
+# until he's in, out on his feet beside it; a car, a pickup, a semi tractor.
+add_executable(RedlineBoardingChecks BoardingChecks.cpp)
+target_link_libraries(RedlineBoardingChecks PRIVATE RedlineGame)
+
+# How cleanly Teo moves on foot: foot skate, pops, hip jerk (MovementChecks.cpp).
+add_executable(RedlineMovementChecks MovementChecks.cpp)
+target_link_libraries(RedlineMovementChecks PRIVATE RedlineGame)

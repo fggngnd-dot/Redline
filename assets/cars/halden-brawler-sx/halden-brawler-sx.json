@@ -1,0 +1,176 @@
+{
+ "id": "halden-brawler-87",
+ "name": "Brawler SX",
+ "maker": "Halden",
+ "year": 1987,
+ "slug": "halden-brawler-sx",
+ "length": 4.62,
+ "width": 1.78,
+ "height": 1.32,
+ "wheelbase": 2.56,
+ "frontOverhang": 0.96,
+ "frontTrack": 1.5,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.315,
+ "rearWheelRadius": 0.315,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.9635,
+   0.1315,
+   -2.349
+  ],
+  [
+   0.9635,
+   1.3245,
+   2.2991
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.4,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.36,
+  0.86,
+  -0.04
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.8932544953512185,
+    0.6,
+    0.6916994094742528
+   ],
+   "axis": [
+    0.403705173614631,
+    -0.8971226080325132,
+    -0.17942452160650266
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.8212497969421693,
+    0.797953697219319
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    0.86,
+    -0.04
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4491021342150169,
+   1.35
+  ],
+  "exhaust": [
+   0.0,
+   0.23,
+   0.8
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.29000000000000004,
+    2.1736557483673096
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.29000000000000004,
+    2.1736555099487305
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.15,
+    0.8150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.15,
+    0.8150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.15,
+    -0.675
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.15,
+    -0.675
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 436781,
+   "glass": 36408,
+   "engine": 13299,
+   "exhaust": 4624,
+   "door_left": 39984,
+   "door_right": 40039,
+   "glass_door_left": 8444,
+   "glass_door_right": 8444,
+   "hood": 40773,
+   "steering": 3182,
+   "wheel_front": 33637,
+   "wheel_rear": 33637,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 58592,
+   "glass": 17376,
+   "far": 8764,
+   "wheel_front": 4522,
+   "wheel_front_far": 698,
+   "wheel_rear": 4522,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 779262,
+ "movingParts": 16
+}

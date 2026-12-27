@@ -245,6 +245,8 @@ public:
     bool scatter(); // dev menu, tests: somebody shouts "cops!"
     bool enabled = true;
     int maxGames = 2;
+    // (Tests) starts the throws, talk and stakes from another seed: four sittings that are really four games.
+    void reseed(uint64_t seed) { m_rng = Random{seed}; }
 
 private:
     friend struct SiteFinder;

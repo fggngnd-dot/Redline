@@ -108,6 +108,36 @@ void stateSum(const Simulation& sim, const char* scene)
                 sim.body().clock(), (unsigned long long)h);
 }
 
+// The same, bit for bit and system by system (people, traffic, physics cars), so the first step and the first
+// system where two machines part shows (PR 340: GitHub's AMD runner and an Intel one part 2-3 s into the first scene).
+void bitSums(const Simulation& sim, const char* label)
+{
+    auto fnv = [](uint64_t& h, const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) {
+            h ^= static_cast<const uint8_t*>(p)[i];
+            h *= 1099511628211ull;
+        }
+    };
+    uint64_t hp = 1469598103934665603ull, ht = hp, hc = hp;
+    for (const auto& p : sim.pedestrians().people()) {
+        fnv(hp, &p->id, sizeof p->id);
+        fnv(hp, &p->position, sizeof p->position);
+        fnv(hp, &p->yaw, sizeof p->yaw);
+    }
+    for (const auto& a : sim.traffic().agents()) {
+        fnv(ht, &a->id, sizeof a->id);
+        fnv(ht, &a->position, sizeof a->position);
+        fnv(ht, &a->speed, sizeof a->speed);
+        fnv(ht, &a->s, sizeof a->s);
+    }
+    for (const auto& c : sim.cars().cars()) {
+        fnv(hc, &c->current.position, sizeof c->current.position);
+        fnv(hc, &c->current.rotation, sizeof c->current.rotation);
+    }
+    std::printf("[bits] %s: people %016llx traffic %016llx cars %016llx\n", label, (unsigned long long)hp, (unsigned long long)ht,
+                (unsigned long long)hc);
+}
+
 // While set, run() prints a checksum every game second (the first scene, where CI runs part from local ones).
 const char* g_sumEach = nullptr;
 int g_sumSteps = 0;
@@ -118,6 +148,11 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(input, Simulation::kStep);
+        if (g_sumEach && g_sumSteps < 180) { // (every step of the first three seconds)
+            char label[64];
+            std::snprintf(label, sizeof label, "step %d", g_sumSteps + 1);
+            bitSums(sim, label);
+        }
         if (g_sumEach && ++g_sumSteps % 60 == 0) {
             char label[96];
             std::snprintf(label, sizeof label, "%s, %d s in", g_sumEach, g_sumSteps / 60);
@@ -317,6 +352,7 @@ int main()
     std::printf("A firefighter walks round a parked car:\n");
     stateSum(sim, "A firefighter walks round a parked car");
     g_sumEach = "firefighter";
+    bitSums(sim, "firefighter scene start");
     {
         // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
         const glm::vec3 me = sim.player().feet();
@@ -352,6 +388,77 @@ int main()
                             double(parked->current.position.x), double(parked->current.position.z), double(glm::length(parked->current.position - at)));
             check(there, "she gets there", took);
             check(inside == 0.0f, "never inside the car's body (m)", inside);
+            sim.pedestrians().remove(id);
+        }
+        // The end she'd go round is shut: another car parked across it, nose to the first one's
+        // door (on Windows the street's own parked cars once did this: she stood pinned
+        // between the two for the whole half minute). She goes round the open end instead.
+        // (Its own street clear first: the kerb's parked cars would crowd the scene.)
+        {
+            std::vector<Car*> near;
+            for (const auto& c : sim.cars().cars())
+                if (c.get() != parked && glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.z)) < 14.0f)
+                    near.push_back(c.get());
+            for (Car* c : near)
+                sim.cars().remove(c);
+        }
+        Car* across = parked ? sim.cars().spawn(0, 0x3060a0u, at + glm::vec3(-1.7f, 0.0f, -3.3f), 1.5707963f) : nullptr;
+        run(sim, 1.0f);
+        Pedestrian* m2 = sim.pedestrians().spawnResponder(w, Pedestrian::Role::Firefighter, 0, me + glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0);
+        if (parked && across && m2) {
+            const uint32_t id = m2->id;
+            const glm::vec2 goal{me.x + 12.0f, me.z};
+            bool there = false;
+            const float took = run(sim, 30.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.5f;
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < 0.8f;
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (she ended %.1f m from it at %.1f %.1f; the cars at %.1f %.1f and %.1f %.1f)\n",
+                            double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)), double(q->position.x), double(q->position.z),
+                            double(parked->current.position.x), double(parked->current.position.z), double(across->current.position.x),
+                            double(across->current.position.z));
+            check(there, "another car across one end: she goes round the other", took);
+            sim.pedestrians().remove(id);
+        } else
+            check(false, "a second car across one end", 0.0);
+        if (across)
+            sim.cars().remove(across);
+        // A goal right up against the car's end (an ambulance's back doors, someone lying by a
+        // bumper), coming at it from the corner: she walks straight to it. (Crossing the end
+        // toward a goal that close turned paramedics to and fro on the spot on Windows: the
+        // patient never got treated.)
+        Pedestrian* m3 = parked ? sim.pedestrians().spawnResponder(w, Pedestrian::Role::Paramedic, 0,
+                                                                   at + glm::vec3(0.5f * carCatalogue()[0].width + 1.0f, 0.0f,
+                                                                                  0.5f * carCatalogue()[0].length + 0.9f),
+                                                                   0.0f, 0)
+                                : nullptr;
+        if (parked && m3) {
+            const uint32_t id = m3->id;
+            const glm::vec2 goal{parked->current.position.x - 0.35f, parked->current.position.z + 0.5f * carCatalogue()[0].length + 0.3f};
+            bool there = false;
+            const float took = run(sim, 20.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.4f;
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < q->orders.arriveWithin + 0.05f; // as he counts it
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (he ended %.1f m from it at %.1f %.1f)\n", double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)),
+                            double(q->position.x), double(q->position.z));
+            check(there, "a goal by the car's bumper: he walks straight to it", took);
             sim.pedestrians().remove(id);
         }
     }

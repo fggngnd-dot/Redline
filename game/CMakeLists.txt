@@ -169,6 +169,7 @@ add_library(RedlineGame STATIC
     src/interiors/InteriorSystem.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
+    src/buildings/MarinaGarage.cpp
     src/buildings/Collection.cpp
     src/buildings/CollectionView.cpp
     src/buildings/MarinaPity.h
@@ -205,6 +206,7 @@ add_library(RedlineGame STATIC
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
+    src/CarBoarding.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -317,6 +319,22 @@ add_library(RedlineGame STATIC
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
     src/water/BoatDeck.h
+    src/aircraft/Aircraft.cpp
+    src/aircraft/Aircraft.h
+    src/aircraft/AircraftAudio.cpp
+    src/aircraft/AircraftAudio.h
+    src/aircraft/AircraftPacks.cpp
+    src/aircraft/AircraftPacks.h
+    src/aircraft/AircraftSim.cpp
+    src/aircraft/AircraftView.cpp
+    src/aircraft/AircraftView.h
+    src/aircraft/FlightModel.cpp
+    src/aircraft/FlightModel.h
+    src/aircraft/Pilot.cpp
+    src/aircraft/Rotorcraft.cpp
+    src/aircraft/Airship.cpp
+    src/aircraft/Rotorcraft.h
+    src/aircraft/Pilot.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
     src/bikes/BikeMeshKit.cpp
@@ -338,6 +356,10 @@ add_library(RedlineGame STATIC
     src/water/BoatSpray.h
     src/water/BoatMeshes.cpp
     src/water/BoatMeshes.h
+    src/water/BoatPacks.cpp
+    src/water/BoatPacks.h
+    src/water/BoatPackView.cpp
+    src/water/BoatPackView.h
     src/water/Boats.cpp
     src/water/Boats.h
     src/water/BoatAudio.cpp
@@ -367,6 +389,7 @@ add_library(RedlineGame STATIC
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
+    src/vehicles/CarFences.cpp
     src/vehicles/VehicleControls.h
     src/vehicles/VehicleAudio.cpp
     src/vehicles/VehicleAudio.h
@@ -503,6 +526,8 @@ add_library(RedlineGame STATIC
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
     src/fx/EffectBudget.cpp
+    src/fx/FireFlipbooks.cpp
+    src/fx/SmokeColumn.cpp
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

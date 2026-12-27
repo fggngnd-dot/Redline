@@ -542,6 +542,8 @@ bool EncounterSystem::stepLoot(Simulation& sim, Encounter& e, const EncounterInp
     l.position = in.feet + glm::vec3(0.0f, 0.9f, 0.0f);
     if (victim && !victim->wounds.dead && !upright(*victim))
         return true; // knocked over in the scramble: up again in a moment
+    if (victim && victim->state != Pedestrian::State::Responding && !victim->wounds.dead)
+        stage(*victim); // back on her feet (getting up, people run): she stays for her bag
     if (!victim || victim->wounds.dead) {
         // Nobody to give it back to: it's his now (quietly).
         l.gone = true;

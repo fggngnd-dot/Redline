@@ -33,7 +33,11 @@ constexpr JPH::ObjectLayer Static = 0;    // the world: ground, buildings, inter
 constexpr JPH::ObjectLayer Moving = 1;    // props and anything else that moves
 constexpr JPH::ObjectLayer Ragdoll = 2;   // body parts of a ragdoll
 constexpr JPH::ObjectLayer Character = 3; // the solid stand-in for a walking character (pushes props)
-constexpr JPH::ObjectLayer Count = 4;
+// Felt only by walking characters (their CharacterVirtual): a close-fitting shape round something whose own
+// collision shape is looser than what's drawn (a car's bodywork: see game/src/vehicles/CarFences.h). Nothing
+// else hits it: no cars, props, ragdolls, bullets or ray casts.
+constexpr JPH::ObjectLayer PeopleOnly = 4;
+constexpr JPH::ObjectLayer Count = 5;
 } // namespace Layers
 
 // glm <-> Jolt conversions.
@@ -91,6 +95,9 @@ public:
 
     // Advances the simulation. Use a fixed dt (e.g. 1/60 s) for stable results.
     void step(float dt);
+    // Every world's step() so far, together: how many and how long (wall clock). For timing the physics in checks.
+    static int stepsTaken();
+    static double stepSeconds();
 
     JPH::PhysicsSystem& system() { return *m_system; }
     const JPH::PhysicsSystem& system() const { return *m_system; }
@@ -110,7 +117,7 @@ public:
     // pushes dynamic bodies and carries characters standing on it. Move it
     // with moveKinematic() each step so it has a velocity to carry them with.
     JPH::BodyID addKinematic(const JPH::Shape* shape, const glm::vec3& position,
-                             const glm::quat& rotation = glm::quat(1, 0, 0, 0));
+                             const glm::quat& rotation = glm::quat(1, 0, 0, 0), JPH::ObjectLayer layer = Layers::Moving);
     // Sets the velocity that takes the body to `position` over the next `dt`.
     void moveKinematic(JPH::BodyID id, const glm::vec3& position, const glm::quat& rotation, float dt);
     void removeAndDestroy(JPH::BodyID id);

@@ -85,6 +85,7 @@ public:
     float facing() const { return m_facing; }
     // How long to lie there before getting up (seconds; hurt people stay longer).
     void setStayDown(float seconds) { m_stayDown = seconds; }
+    float stayDown() const { return m_stayDown; }
     // How hard they are to knock off balance (1 = anyone on the street; Teo
     // is tougher): every hit's loss of balance is divided by it.
     void setToughness(float t) { m_toughness = t > 0.1f ? t : 0.1f; }

@@ -1,0 +1,84 @@
+name: Vehicle list
+
+# The game's own vehicle list (tests/VehicleList.cpp) for the wiki's vehicle catalogue, on every push to main:
+# a small Linux job that builds only RedlineVehicleList, saves the list as the `vehicle-list` artifact and starts
+# the Wiki workflow. The Linux job of "Build and test" writes the same list, but main's full test runs are often
+# cancelled by the next push, and then the wiki fell behind the game.
+#
+# Light on the runners: one Linux runner, no Windows, no checks, no textures; the vehicle packs (assets/vehicles.txt)
+# and the compiler's cache are kept between runs, so a run that changes little builds little.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # starts the Wiki workflow once the list is up
+
+concurrency:
+  group: vehicle-list
+  cancel-in-progress: false # a newer push replaces a waiting run; a running one finishes
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build ccache libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl-dev libxkbcommon-dev
+
+      - name: Cache the vehicle packs
+        uses: actions/cache@v4
+        with:
+          path: |
+            out/build/unix-release/bin/assets/vehicles
+            out/build/unix-release/bin/assets/packs
+          key: vehicle-packs-${{ hashFiles('assets/vehicles.txt') }}
+          restore-keys: vehicle-packs-
+
+      - name: Cache the compiler's work
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: vehicle-list-ccache-${{ github.run_id }}
+          restore-keys: vehicle-list-ccache-
+
+      - name: Configure
+        env:
+          # The vehicle packs decide which vehicles the game lists (without its pack a vehicle stays hidden), so they
+          # are read as in "Build and test", with the repository secret REDLINE_PACKS_TOKEN.
+          GH_TOKEN: ${{ secrets.REDLINE_PACKS_TOKEN }}
+          REDLINE_REQUIRE_VEHICLE_PACKS: "1"
+        run: |
+          cmake --preset unix-release -DREDLINE_DOWNLOAD_ASSETS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build the list program
+        run: |
+          ccache --max-size=2G >/dev/null
+          cmake --build out/build/unix-release --target RedlineVehicleList
+          ccache --show-stats | head -5 || true
+
+      - name: Write the list
+        run: |
+          cd out/build/unix-release/bin
+          ./RedlineVehicleList vehicles.json
+
+      - name: Upload the vehicle list
+        uses: actions/upload-artifact@v4
+        with:
+          name: vehicle-list
+          path: out/build/unix-release/bin/vehicles.json
+          retention-days: 30
+
+      - name: Publish it on the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run wiki.yml --ref main -R "$GITHUB_REPOSITORY" || echo "::warning::couldn't start the Wiki workflow; it picks the list up on its next run"

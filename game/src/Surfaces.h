@@ -38,7 +38,15 @@ struct Surfaces {
     int travertine = -1, marbleWhite = -1, graniteBlack = -1; // made in code (Surfaces.cpp): polished stones
     int oak = -1; // pale white oak planks (wood_floor, shared with the places' floors): the Sentinel's timber
     int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1, sentinelLounge = -1;
+    // Car trim (the one-off cars' cabins): scanned leather, suede, carpet and cloth. A pack marks a cabin vertex
+    // with a trim code in uv.x (CarTrim below, uv.y -1 = inside); the loader gives it the layer, and the lit
+    // shaders lay the scan on in the car's own frame (no UVs needed) with the vertex colour as its tone.
+    int carTrim[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 };
+
+// Trim codes in a car pack's uv.x (tools/cars/oneoffs/trim.py): 0 = none. HardPlastic has no scan (the shaders
+// draw its fine moulded grain themselves).
+enum class CarTrim : int { None = 0, Leather = 1, WornLeather = 2, Suede = 3, Carpet = 4, Vinyl = 5, Cloth = 6, HardPlastic = 7 };
 
 // Adds every surface texture set to the library (call once, at startup).
 void registerSurfaces(redline::TextureLibrary& library);
