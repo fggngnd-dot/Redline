@@ -6,6 +6,7 @@ target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/vehicles/WalkInPlan.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
+target_include_directories(RedlineDrivingChecks PRIVATE ${CMAKE_SOURCE_DIR}/game/src) # (vehicles/WalkInPlan.cpp)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Traffic and pedestrians on the real island: cars keep to their lanes and stop
@@ -404,6 +405,7 @@ target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
 add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/vehicles/WalkInPlan.cpp ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp)
 target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
+target_include_directories(RedlineVehicleClassChecks PRIVATE ${CMAKE_SOURCE_DIR}/game/src) # (vehicles/WalkInPlan.cpp)
 target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
