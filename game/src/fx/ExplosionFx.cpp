@@ -1,5 +1,6 @@
 #include "fx/ExplosionFx.h"
 
+#include "fx/EffectBudget.h"
 #include "fx/SmokeColumn.h"
 #include "Surfaces.h"
 
@@ -65,6 +66,11 @@ ExplosionFx::ExplosionFx()
         MeshBuilder mb; // a spark streak, along +z, 1 m long
         mb.ellipsoid({0.0f, 0.0f, 0.5f}, {0.025f, 0.025f, 0.5f}, {1.0f, 0.78f, 0.42f}, Material::Emissive, 6, 4);
         m_spark = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // an ember streak, along +z, 1 m long: deep orange, thinner
+        mb.ellipsoid({0.0f, 0.0f, 0.5f}, {0.018f, 0.018f, 0.5f}, {1.0f, 0.42f, 0.1f}, Material::Emissive, 6, 4);
+        m_ember = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb; // a torn piece of car: charred plate
@@ -247,8 +253,8 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             const float rise = t < 0.5f ? 0.6f * t : 0.3f + late * 2.4f + late * late * 0.9f;
             const float heatBase = std::clamp(0.95f - t / 0.9f, 0.0f, 1.0f);
             const float opacity = t < 1.1f ? 0.95f : std::max(0.0f, 0.95f - (t - 1.1f) / 1.0f);
-            const float bright = 1.4f + 4.0f * std::max(0.0f, 1.0f - t / 1.0f);
-            const int puffs = 11;
+            const float bright = 1.2f + 3.0f * std::max(0.0f, 1.0f - t / 0.5f); // (white-hot only for a moment, then orange)
+            const int puffs = 5 + int(6.0f * effectDetail()); // (fewer, when the frame's effects are over budget)
             for (int i = 0; i < puffs; ++i) {
                 const uint32_t s = b.seed + uint32_t(i) * 101u;
                 const float a = 6.2831853f * hash01(s);
@@ -332,20 +338,41 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 continue;
             const float burn = 1.0f - smooth01((t - 2.0f) / 4.0f);
             if (burn > 0.02f) {
-                const float flick = 0.8f + 0.2f * std::sin(time * 13.0f + float(i) * 2.0f);
-                const float fs = d.size * 1.6f * burn + 0.08f;
-                out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.35f * fs, 0, 0), glm::vec3(0, 0.6f * flick * fs, 0), glm::vec3(0, 0, 0.35f * fs)),
-                               p + glm::vec3(0.0f, d.size * 0.4f, 0.0f), fireParams(0.95f, 0.8f, 7.0f)});
+                // Burning: a streak of embers along its flight, short and thin (a glowing ball round
+                // the piece read as a white egg floating in the air); where it has landed, a small
+                // flame from the baked fire licking up off it.
+                const glm::vec3 was = debrisAt(b, d, std::max(0.0f, t - 0.06f));
+                const glm::vec3 step = p - was;
+                const float moved = glm::length(step);
+                const float flick = 0.75f + 0.25f * std::sin(time * 13.0f + float(i) * 2.0f);
+                if (moved > 0.02f) {
+                    const glm::vec3 along = step / moved;
+                    const float len = std::min(1.6f, moved * 4.0f) * burn;
+                    const float k = (0.5f + 0.5f * d.size) * flick * burn;
+                    for (int e = 0; e < 3; ++e) { // the piece's own streak and two embers shed off it
+                        const float off = float(e) * 0.22f;
+                        const glm::vec3 jit(hash01(b.seed + uint32_t(i) * 61u + uint32_t(e)) - 0.5f, 0.3f * float(e),
+                                            hash01(b.seed + uint32_t(i) * 67u + uint32_t(e)) - 0.5f);
+                        const float ke = k * (e == 0 ? 1.0f : 0.45f);
+                        out.push_back({m_ember.get(), alongZ(along) * glm::mat3(glm::vec3(ke, 0, 0), glm::vec3(0, ke, 0), glm::vec3(0, 0, len * (1.0f - 0.3f * float(e)))),
+                                       p - along * (len + off) + jit * (0.25f * float(e))});
+                    }
+                } else if (!drawFireCard(FireSim::Small, p, (0.35f + 0.5f * d.size) * burn * flick, float(b.seed % 53u) + float(i) * 7.7f, i % 2 == 1,
+                                         glm::vec3(0.0f), 0.9f, 2.0f, viewPos, time, out)) {
+                    const float fs = d.size * 0.6f * burn;
+                    out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.3f * fs, 0, 0), glm::vec3(0, 0.6f * flick * fs, 0), glm::vec3(0, 0, 0.3f * fs)),
+                                   p + glm::vec3(0.0f, d.size * 0.3f, 0.0f), fireParams(0.8f, 0.55f, 3.0f)});
+                }
             }
             // The trail: where it was a moment ago, in thinning smoke.
-            for (int k = 1; k <= 4; ++k) {
-                const float back = float(k) * 0.12f;
+            for (int k = 1; k <= 3; ++k) { // (three: each counts in the effect budget)
+                const float back = float(k) * 0.14f;
                 if (t - back < 0.05f)
                     break;
                 const glm::vec3 q = debrisAt(b, d, t - back);
                 if (glm::length(q - p) < 0.05f)
                     break; // landed: no trail
-                const float op = 0.55f * (1.0f - float(k) / 5.0f) * burn;
+                const float op = 0.55f * (1.0f - float(k) / 4.0f) * burn;
                 out.push_back({m_smoke.get(), glm::mat3(0.25f + 0.12f * float(k)), q + glm::vec3(0.0f, 0.15f * float(k), 0.0f),
                                glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }

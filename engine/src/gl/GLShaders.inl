@@ -3779,37 +3779,59 @@ void main()
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
         glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
         if (haze && vDrawParams.y < 0.0) {
-            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
-            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
-            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
-            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)). It has no outline
+            // of its own: a soft round falloff, its lumps and torn edges cut from one field of rising
+            // turbulence in world space (across the view and up), so the puffs overlapping in a column
+            // share it and merge into one torn mass instead of reading as separate balls. Lit from the
+            // sun's side by the same field (its tops, where it rises towards the light) and only a little
+            // by the puff's own roundness; its underside orange over the flames (z).
+            // Its own fade into what stands behind it, over a puff's depth rather than 0.7 m, and against
+            // the farthest of five points round the pixel: faded per pixel, a puff drifting up a wall
+            // traced every window recess and frame through dense smoke as sharp dark lines.
+            {
+                ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
+                float far = behind;
+                for (int t = 0; t < 4; ++t) {
+                    ivec2 o = ivec2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
+                    float b2 = texelFetch(uSoftDepth, clamp(sp + o, ivec2(0), sz), 0).w;
+                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                }
+                soft = (far > 0.0 ? clamp((far - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+            }
             float turn = -vDrawParams.y - 1.0;
             vec2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
-            vec2 q = vec2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
-            float so = turn * 3.7;
             float rr = length(cq);
-            vec2 rim = q / max(length(q), 1e-3);
-            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
-            float edge = 0.5 + 0.46 * bump;
-            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
-            vec2 lq = q * 2.6 + so;
-            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
-            float lump = valueNoise(lq) * 0.6 + mix(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
-            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
             vec3 Vh = vec3(uCameraPos.x - P.x, 0.0, uCameraPos.z - P.z);
             Vh = length(Vh) > 1e-4 ? normalize(Vh) : vec3(0.0, 0.0, 1.0);
             vec3 Rh = vec3(Vh.z, 0.0, -Vh.x);
-            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
-            vec3 Nw = normalize(Rh * nx + vec3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            // The field: plain world space, rising with the smoke (~1.3 m/s) and turned off the noise's grid.
+            // (Not on the view's axes: worked out per pixel, their tiny turn across the screen times the
+            // world's coordinates, thousands of metres, made the field race sideways into vertical streaks.)
+            vec3 wq = vec3(P.x, P.y - uTime * 1.3, P.z) * 0.42;
+            wq = vec3(wq.x * 0.8 - wq.y * 0.6, wq.x * 0.6 + wq.y * 0.8, wq.z * 0.9 + wq.x * 0.3) + vec3(turn * 0.05, 0.0, 0.0);
+            float fw = length(fwidth(wq));
+            float aa1 = clamp(1.6 - fw * 2.1 * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fw * 4.4 * 4.2, 0.0, 1.0);
+            float lump = valueNoise3(wq) * 0.5 + mix(0.5, valueNoise3(wq * 2.1 + 3.7), aa1) * 0.32 + mix(0.5, valueNoise3(wq * 4.4 - 1.9), aa2) * 0.18;
+            vec3 wu = wq + vec3(0.6, -0.8, 0.0) * 0.18; // (a little way down the field)
+            float lumpDown = valueNoise3(wu) * 0.5 + mix(0.5, valueNoise3(wu * 2.1 + 3.7), aa1) * 0.32 + mix(0.5, valueNoise3(wu * 4.4 - 1.9), aa2) * 0.18;
+            float topLit = clamp(0.5 + (lump - lumpDown) * 6.0, 0.0, 1.0);
+            // Soft round falloff, eaten from its edge inwards by the field: torn, never a drawn outline.
+            float fall = clamp(1.0 - rr * rr, 0.0, 1.0);
+            fall *= fall; // (a smooth bell: no slope at its rim, so no edge to see)
+            float dens = fall * 2.0 + (lump - 0.5) * 2.2 - 0.2; // (torn: the field eats into it)
+            float shape = smoothstep(0.0, 0.65, dens);
+            cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.3, 0.0, 1.0);
+            float nx = cq.x, ny = -cq.y;
+            vec3 Nw = normalize(Rh * nx * 0.45 + vec3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
             vec3 Ls = normalize(uSunDir);
-            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
+            float lit = clamp(dot(Nw, Ls) * 0.5 + 0.5, 0.0, 1.0);
             float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
-            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
-            vec3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
-                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
-            vec3 skyPart = indoors ? roomLight * 0.08 : uSkyZenith * uAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above, its tops a little lighter.
+            vec3 sunPart = indoors ? roomLight * 0.26 * (0.3 + 0.7 * upFace)
+                                   : uSunColor * uSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.15 + 0.95 * lit);
+            vec3 skyPart = indoors ? roomLight * 0.07 : uSkyZenith * uAmbientIntensity * 0.6 * (0.35 + 0.35 * upFace);
             float flameGlow = 0.35 * max(vDrawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
-            color = vAlbedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + vec3(1.0, 0.36, 0.08) * flameGlow;
+            color = vAlbedo * (sunPart + skyPart) * (0.65 + 0.7 * lump) + vec3(1.0, 0.36, 0.08) * flameGlow;
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the

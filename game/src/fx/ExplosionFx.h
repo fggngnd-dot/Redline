@@ -85,6 +85,7 @@ public:
 
 private:
     std::unique_ptr<redline::Mesh> m_puff, m_smoke, m_spark, m_chunk, m_scorch;
+    std::unique_ptr<redline::Mesh> m_ember; // a burning piece's streak: deeper orange than a spark
     std::vector<Blast> m_blasts;
     std::vector<Scorch> m_scorches;
     std::vector<Lying> m_lying;

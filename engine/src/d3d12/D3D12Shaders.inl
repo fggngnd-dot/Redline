@@ -3904,37 +3904,54 @@ LitOut LitPS(LitVSOut i)
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
         glow = pow(max(glow, 0.0), float3(1.0, 1.3, 2.1));
         if (haze && drawParams.y < 0.0) {
-            // A round puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): a lumpy
-            // ball of soot, lit like one from the sun's side (a sphere's normal across the card, turned
-            // to the camera), its underside orange over the flames (z), its outline bumpy all round.
-            soft /= max(smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x), 1e-3);
+            // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): see GLShaders.inl.
+            // No outline of its own: a soft falloff torn by one field of rising turbulence in world space,
+            // shared by the overlapping puffs so they merge into one column.
+            // Its fade into what stands behind it: over 3 m, against the farthest of five points round
+            // the pixel (per pixel it traced window recesses through dense smoke as sharp dark lines).
+            {
+                uint dw, dh;
+                tSrc3.GetDimensions(dw, dh);
+                int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
+                float far = behind;
+                for (int t = 0; t < 4; ++t) {
+                    int2 o = int2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
+                    int2 q2 = clamp(sp + o, int2(0, 0), sz);
+                    float d2 = tSrc3.Load(int3(q2, 0)).r;
+                    float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
+                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                }
+                soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
+            }
             float turn = -drawParams.y - 1.0;
             float2 cq = (fuv - 0.5) * 2.0; // -1..1 across the card, y down
-            float2 q = float2(cos(turn) * cq.x - sin(turn) * cq.y, sin(turn) * cq.x + cos(turn) * cq.y);
-            float so = turn * 3.7;
             float rr = length(cq);
-            float2 rim = q / max(length(q), 1e-3);
-            float bump = valueNoise(rim * 1.4 + so) * 0.55 + valueNoise(rim * 3.1 + so * 1.7 + 4.0) * 0.3 + valueNoise(q * 3.5 + so) * 0.15;
-            float edge = 0.5 + 0.46 * bump;
-            float shape = 1.0 - smoothstep(edge - 0.26, edge + 0.04, rr);
-            float2 lq = q * 2.6 + so;
-            float aa = clamp(1.6 - fwidth(lq.x) * 4.2, 0.0, 1.0); // (finer than a pixel: its mean)
-            float lump = valueNoise(lq) * 0.6 + lerp(0.5, valueNoise(lq * 2.1 + 3.7), aa) * 0.4;
-            cover = clamp(opacity * soft * shape * (0.7 + 0.6 * lump) * 2.4, 0.0, 1.0);
             float3 Vh = float3(gCameraPos.x - P.x, 0.0, gCameraPos.z - P.z);
             Vh = length(Vh) > 1e-4 ? normalize(Vh) : float3(0.0, 0.0, 1.0);
             float3 Rh = float3(Vh.z, 0.0, -Vh.x);
-            float nx = cq.x / edge + (lump - 0.5) * 0.7, ny = -cq.y / edge + (lump - 0.5) * 0.5;
-            float3 Nw = normalize(Rh * nx + float3(0.0, ny, 0.0) + Vh * sqrt(max(1.0 - nx * nx - ny * ny, 0.08)));
+            float3 wq = float3(P.x, P.y - gTime * 1.3, P.z) * 0.42; // (world space: per-pixel view axes streaked it)
+            wq = float3(wq.x * 0.8 - wq.y * 0.6, wq.x * 0.6 + wq.y * 0.8, wq.z * 0.9 + wq.x * 0.3) + float3(turn * 0.05, 0.0, 0.0);
+            float fw = length(fwidth(wq));
+            float aa1 = clamp(1.6 - fw * 2.1 * 4.2, 0.0, 1.0), aa2 = clamp(1.6 - fw * 4.4 * 4.2, 0.0, 1.0);
+            float lump = valueNoise3(wq) * 0.5 + lerp(0.5, valueNoise3(wq * 2.1 + 3.7), aa1) * 0.32 + lerp(0.5, valueNoise3(wq * 4.4 - 1.9), aa2) * 0.18;
+            float3 wu = wq + float3(0.6, -0.8, 0.0) * 0.18;
+            float lumpDown = valueNoise3(wu) * 0.5 + lerp(0.5, valueNoise3(wu * 2.1 + 3.7), aa1) * 0.32 + lerp(0.5, valueNoise3(wu * 4.4 - 1.9), aa2) * 0.18;
+            float topLit = saturate(0.5 + (lump - lumpDown) * 6.0);
+            float fall = saturate(1.0 - rr * rr);
+            fall *= fall; // (a smooth bell: no slope at its rim)
+            float dens = fall * 2.0 + (lump - 0.5) * 2.2 - 0.2; // (torn: the field eats into it)
+            float shape = smoothstep(0.0, 0.65, dens);
+            cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
+            float nx = cq.x, ny = -cq.y;
+            float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
             float3 Ls = L;
-            float lit = clamp(dot(Nw, Ls) * 0.6 + 0.4, 0.0, 1.0);
-            float upFace = clamp(Nw.y * 0.5 + 0.5, 0.0, 1.0);
-            // Indoors as dark as outdoors: soot under a ceiling's lamps, lit from above.
-            float3 sunPart = indoors ? roomLight * 0.35 * (0.15 + 0.85 * upFace * upFace)
-                                   : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.12 + 1.05 * lit);
-            float3 skyPart = indoors ? roomLight * 0.08 : gSkyZenith * gAmbientIntensity * 0.6 * (0.3 + 0.45 * upFace);
+            float lit = saturate(dot(Nw, Ls) * 0.5 + 0.5);
+            float upFace = saturate(Nw.y * 0.5 + 0.5);
+            float3 sunPart = indoors ? roomLight * 0.26 * (0.3 + 0.7 * upFace)
+                                     : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(Ls.y, 0.0)) * (0.15 + 0.95 * lit);
+            float3 skyPart = indoors ? roomLight * 0.07 : gSkyZenith * gAmbientIntensity * 0.6 * (0.35 + 0.35 * upFace);
             float flameGlow = 0.35 * max(drawParams.z, 0.0) * 0.4 * (1.0 - upFace) * (0.5 + 0.5 * lump);
-            color = i.albedo * (sunPart + skyPart) * (0.75 + 0.5 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
+            color = i.albedo * (sunPart + skyPart) * (0.65 + 0.7 * lump) + float3(1.0, 0.36, 0.08) * flameGlow;
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the

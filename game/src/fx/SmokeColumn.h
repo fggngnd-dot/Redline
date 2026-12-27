@@ -1,6 +1,6 @@
 #pragma once
-// A column of smoke: separate round puffs facing the camera (MeshInstance flags 32 + 256 + 32768,
-// params.y < 0), each born just over the flames at its own time, with its own size, turn and
+// A column of smoke: soft round puffs facing the camera (MeshInstance flags 32 + 256 + 32768,
+// params.y < 0) whose lumps the shader cuts from one field of turbulence, so they merge; each born just over the flames at its own time, with its own size, turn and
 // speed, growing and drifting apart as it rises, curving over with the wind, thick near its
 // source and thinning high up; under a roof they roll out along it. Shared by every fire: cars,
 // fuel spills and tankers, buildings, blasts.
@@ -20,7 +20,7 @@ struct SmokeColumn {
     float thickness = 1.0f; // 0..1: how much it hides (1: fresh soot near the fire)
     float glow = 0.0f;     // 0..1: how strongly the flames under it light its foot
     bool black = true;     // soot from a fire, or grey from a smoulder or steam
-    int segments = 11;     // how tall and full it is: 4 puffs each (7 under a roof), ~0.75 x width of climb each
+    int segments = 11;     // how tall and full it is: 6 puffs each (8 under a roof) at full detail, ~0.75 x width of climb each
     float seed = 0.0f;     // its own point in the loop and its own wander
 };
 

@@ -1,5 +1,6 @@
 #include "fx/SmokeColumn.h"
 
+#include "fx/EffectBudget.h"
 #include "fx/FireFlipbooks.h"
 
 #include <redline/Mesh.h>
@@ -102,10 +103,10 @@ bool smokeColumnReady()
 void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::vec3& wind, float time,
                      std::vector<redline::MeshInstance>& out)
 {
-    // Separate round puffs, each born at the fire at its own time and rising, growing and drifting
-    // apart: a lumpy outline, not the two straight edges of stacked cards. Each faces the camera,
-    // turns slowly, and is lit from the sun's side by the shader (flags 32 + 256 + 32768 with
-    // params.y < 0: -(1 + its turn in radians)).
+    // Round puffs, each born at the fire at its own time and rising, growing and drifting apart.
+    // Each faces the camera and turns slowly; the shader (flags 32 + 256 + 32768 with params.y < 0:
+    // -(1 + its turn in radians)) gives it a soft outline with no edge of its own and cuts its lumps
+    // from one field of turbulence in world space, so overlapping puffs read as one torn column.
     ensureMeshes();
     const redline::Mesh* card = (c.black ? cards().black : cards().grey).get();
     if (!card || c.segments <= 0 || c.width <= 0.01f)
@@ -123,10 +124,8 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     const float drift = std::min(0.85f, 0.12f + windSpeed * 0.05f);
     const float flick = 0.72f + 0.16f * std::sin(time * 9.3f + c.seed) + 0.12f * std::sin(time * 14.7f + c.seed * 3.1f);
     const float thick = std::clamp(c.thickness, 0.0f, 1.0f);
-    // How high it climbs before it has spread and thinned away, and where it starts: above the
-    // flames, narrow (they must still read through it).
-    const float climb = c.width * 0.75f * float(c.segments); // (~18 m for a car: then it has thinned away)
-    const float start = c.width * 0.4f;
+    // A blast's column can be several metres across: past ~4.5 m its puffs only covered more of the screen.
+    const float width = std::min(c.width, 4.5f);
     const float roof = [&] {
         float r = 1e30f;
         for (const redline::Bounds& b : ceilings())
@@ -135,33 +134,48 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
                 r = std::min(r, b.max.y - 0.3f);
         return r;
     }();
-    // Under a roof it doesn't thin away in the open air: it climbs to the roof and rolls along it.
-    const float climbHere = roof < 1e29f ? std::max(climb, (roof - c.base.y) * 1.5f) : climb;
-    const int puffs = (roof < 1e29f ? 7 : 4) * c.segments; // (inside the effect budget with several cars alight; more under a roof, where it gathers)
+    const bool indoors = roof < 1e29f;
+    // How high it climbs before it has spread and thinned away, and where it starts: above the
+    // flames, narrow (they must still read through it). Under a roof it climbs to the roof and
+    // rolls along it, a little way past where it meets it.
+    const float climb = width * 0.75f * float(c.segments); // (~18 m for a car: then it has thinned away)
+    const float start = width * 0.4f;
+    const float headroom = std::max(roof - c.base.y, 1.0f);
+    const float climbHere = indoors ? headroom * 1.35f : climb;
+    // Fewer puffs far off and when the frame's effects are over budget (fx::effectDetail): the ones
+    // left grow a little and thicken, so the column keeps its shape instead of losing puffs at random.
+    // A column costs its puffs' area: n x r^2, so n x (1/n^0.25)^2 = n^0.5 of what it was.
+    const float dist = glm::length(viewPos - (c.base + glm::vec3(0.0f, std::min(climbHere, 20.0f) * 0.4f, 0.0f)));
+    const float lod = std::clamp(effectDetail() * std::min(1.0f, 26.0f / std::max(dist, 1.0f)), 0.12f, 1.0f);
+    const int full = (indoors ? 8 : 6) * c.segments; // (at full detail: the budget thins it out when it must)
+    const float want = std::max(3.0f, float(full) * lod);
+    const int puffs = std::min(full, int(std::ceil(want)));
+    const float last = want - std::floor(want); // the last puff fades in and out as the count changes
+    const float grow = std::pow(float(full) / want, 0.25f);
+    const float thicken = std::min(1.6f, std::sqrt(float(full) / want));
     for (int k = 0; k < puffs; ++k) {
         const float life = 9.0f + 5.0f * hash(k, 1); // (rising ~3 m/s off the fire, slowing as it spreads)
         const float a = std::fmod(time / life + hash(k, 2) + 100.0f, 1.0f); // 0 born .. 1 gone
-        const float big = 0.75f + 0.5f * hash(k, 3);
-        float r = c.width * (0.3f + 0.85f * a) * big;                      // its radius
+        const float big = 0.8f + 0.4f * hash(k, 3);
+        float r = width * (0.35f + 0.85f * a) * big * grow;                // its radius
         float y = start + climbHere * std::pow(a, 1.1f) * (0.85f + 0.3f * hash(k, 4)); // (about 1.5 m/s: it fills the air just over the flames)
-        glm::vec3 side = across * ((hash(k, 5) - 0.5f) * 2.0f * c.width * (0.35f + 1.3f * a)) +
-                         dir * ((hash(k, 6) - 0.5f) * c.width * (0.5f + 1.2f * a));
+        glm::vec3 side = across * ((hash(k, 5) - 0.5f) * 2.0f * width * (0.3f + 1.1f * a)) +
+                         dir * ((hash(k, 6) - 0.5f) * width * (0.5f + 1.0f * a));
         const glm::vec3 bend = dir * (drift * y * (0.25f + 0.9f * a)) +
                                across * (std::sin(time * 0.17f + c.seed * 5.0f + y * 0.08f) * 0.12f * y);
         float spreadOut = 1.0f;
         if (c.base.y + y + r * 0.45f > roof) {
-            // Under a roof: it flattens against it and rolls outward, thinning towards the edge.
+            // Under a roof: it flattens against it and rolls outward all round from where the column
+            // meets it (each puff its own way: no wind indoors), thinning as it spreads.
             const float over = c.base.y + y + r * 0.45f - roof;
+            const float way = hash(k, 7) * 6.283f;
+            const glm::vec2 out2 = glm::vec2(std::cos(way), std::sin(way)) * (over * 1.1f + r * 0.5f);
+            side = glm::vec3(out2.x, 0.0f, out2.y) + side * 0.4f;
+            r = std::min(r * (1.0f + 0.06f * over), std::max(width * 2.2f, headroom * 0.3f));
             y = roof - c.base.y - r * 0.45f;
-            glm::vec2 out2(side.x + bend.x, side.z + bend.z);
-            if (glm::length(out2) < 0.2f)
-                out2 = glm::vec2(std::cos(hash(k, 7) * 6.283f), std::sin(hash(k, 7) * 6.283f));
-            out2 = glm::normalize(out2) * over * 0.9f;
-            side += glm::vec3(out2.x, 0.0f, out2.y);
-            r *= 1.0f + 0.14f * over;
-            spreadOut = 1.0f / (1.0f + 0.025f * over);
+            spreadOut = 1.0f / (1.0f + 0.12f * over);
         }
-        const glm::vec3 centre = c.base + bend + side + glm::vec3(0.0f, y, 0.0f);
+        const glm::vec3 centre = c.base + (indoors ? glm::vec3(0.0f) : bend) + side + glm::vec3(0.0f, y, 0.0f); // (no wind under a roof)
         glm::vec3 toCam = viewPos - centre;
         toCam.y = 0.0f;
         const float d = glm::length(toCam);
@@ -169,12 +183,14 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
         const glm::vec3 right(face.z, 0.0f, -face.x);
         const glm::mat3 m(right * (2.0f * r), glm::vec3(0.0f, 2.0f * r, 0.0f), face);
         // Fades in just above the flames, thick while young, thinning as it spreads.
-        const float opacity = thick * spreadOut * std::min(1.0f, a / 0.04f) * (1.0f - std::pow(a, roof < 1e29f ? 3.0f : 1.4f)) * (0.95f - 0.35f * a);
+        float opacity = thick * spreadOut * thicken * std::min(1.0f, a / 0.05f) * (1.0f - std::pow(a, indoors ? 2.0f : 1.4f)) * (0.95f - 0.35f * a);
+        if (k == puffs - 1 && last > 0.0f)
+            opacity *= last;
         if (opacity < 0.01f)
             continue;
         const float turn = std::fmod(hash(k, 8) * 6.283f + time * (hash(k, 9) - 0.5f) * 0.5f + 628.3f, 6.283f);
         const float glow = std::clamp(c.glow, 0.0f, 1.0f) * flick * std::max(0.0f, 1.0f - a * 7.0f);
-        // (drawn at the smoke's front, as the column's cards were: it doesn't cut into a wall behind)
+// (drawn at the smoke's front, as the column's cards were: it doesn't cut into a wall behind)
         const glm::vec3 front = face * std::min(0.6f * r, 0.35f * d);
         out.push_back({card, m, centre + front - glm::vec3(0.0f, r, 0.0f), glm::vec4(opacity, -(1.0f + turn), glow, 32.0f + 256.0f + kFireFlag)});
     }
