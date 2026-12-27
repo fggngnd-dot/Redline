@@ -49,6 +49,13 @@ struct FlightPlan {
     bool hasDeparture = false, hasArrival = false;
     Runway departure, arrival;
     std::vector<Waypoint> route;
+    // Taxiing in from where it really is once it has slowed on the runway (empty: the planned taxiIn stands).
+    std::function<std::vector<glm::vec2>(glm::vec2)> taxiFrom;
+    // An airship's last straight line in to its spot, along the arrival's start to end (m; 0: straight at the
+    // spot from wherever it is).
+    float finalLine = 0.0f;
+    // Where an airship down short in the wind may count as arrived (the airfield); empty: anywhere.
+    std::function<bool(glm::vec2)> arrivalInside;
     bool repeat = false;            // fly the route again until asked to land (a tour on a loop)
     std::vector<glm::vec2> taxiIn;  // after landing: off the runway to the stand (world x, z), then stop
     // From a gate: the tug pushes it back, tail first, through these points (where the aircraft's origin goes,

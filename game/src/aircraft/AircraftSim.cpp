@@ -4,6 +4,8 @@
 #include "Simulation.h"
 #include "airport/Airport.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <redline/Log.h>
 
 #include <algorithm>
@@ -196,16 +198,23 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     m_seatAircraft = m_pilotAircraft = m_cabinAircraft = 0;
     m_seatName.clear();
     glm::vec3 at = a.toWorld(d.doorOutside + glm::vec3(0.3f, 0.0f, 0.0f));
+    // What's under a point: the first thing down from just above it (not from 3 m up: under a high wing that met
+    // the wing, and he stood on top of it), the ground if nothing.
+    auto floorUnder = [&](const glm::vec3& p) {
+        const float groundY = m_world->groundHeight({p.x, p.z});
+        const RayHit h = m_physics->castRay(p + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(p.x, std::min(p.y - 40.0f, groundY - 1.0f), p.z), false);
+        return h.hit ? h.point.y : groundY;
+    };
     // A door well up (an airliner's, at the top of its airstairs): at the foot of the flight, on the ground.
-    if (const float high = at.y - m_world->groundHeight({at.x, at.z}); high > 1.0f) {
+    // (Well up over what it stands on, not over the terrain: parked on a raised road the Zephyrine's door was
+    // "20 m up", and he was put out 40 m away.)
+    // (Without a stair truck, a business jet's own fold-down steps, a metre or so: straight down beside it.)
+    // (With a stair truck, over the ground itself: right under the door stands the truck's own top step.)
+    if (const float high = at.y - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at)); high > (d.airstairs ? 1.0f : 1.8f)) {
         const float side = d.doorOutside.x >= 0.0f ? 1.0f : -1.0f;
-        at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * high), 0.0f, 0.0f));
+        at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * std::min(high, 6.0f)), 0.0f, 0.0f));
     }
-    const float floorY = m_world->groundHeight({at.x, at.z});
-    // (From just above the step, not 3 m up: under a high wing that met the wing, and he stood on top of it.)
-    const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(at.x, std::min(at.y - 4.0f, floorY - 1.0f), at.z), false);
-    if (h.hit)
-        at = h.point + glm::vec3(0.0f, 0.03f, 0.0f);
+    at.y = floorUnder(at) + 0.03f;
     const glm::vec3 out = a.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
     m_player->ignoreBodies({});
     m_player->exitCar(at, std::atan2(out.x, out.z), glm::vec3(0.0f));
@@ -313,10 +322,54 @@ void Simulation::landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan&
     if (spec.rotor.present || spec.envelope.present) {
         // A helicopter or the airship: back onto the clear ground it lifted off from, or else the airport's helipad.
         const bool fromGround = a.state.onGround || a.moored;
-        const glm::vec2 spot = fromGround ? here : field.helipad();
+        glm::vec2 spot = fromGround ? here : field.helipad();
+        if (!fromGround && spec.envelope.present) {
+            // The airship: not the helipad (60 m of hull, tucked in by the terminal piers, and it ran into one rolling
+            // the last bit): the most open grass on the field, as far as it can be from the runways (in 160 m), any
+            // taxiway or apron (80 m), any building (200 m: the hull swings round on the ground) and the tower (300 m).
+            const auto plan = field.mapPlan();
+            const glm::vec3 cab = field.towerCab();
+            float best = -1e30f;
+            for (float x = 900.0f; x <= 4200.0f; x += 40.0f)
+                for (float z = 3300.0f; z <= 4950.0f; z += 40.0f) {
+                    const glm::vec2 p(x, z);
+                    if (!airport::Airport::inside(p, -100.0f)) // (100 m inside the fence)
+                        continue;
+                    float open = glm::length(p - glm::vec2(cab.x, cab.z)) / 300.0f;
+                    for (const auto& r : plan)
+                        open = std::min(open, glm::length(p - glm::clamp(p, r.lo, r.hi)) / (r.kind == 3 ? 200.0f : r.kind == 0 ? 160.0f : 80.0f));
+                    const float score = std::min(open, 1.0f) * 10000.0f - glm::length(p - field.helipad());
+                    if (score > best)
+                        best = score, spot = p;
+                }
+        }
         const float y = m_world->groundHeight(spot);
-        const glm::vec2 into = glm::length(spot - from) > 1.0f ? glm::normalize(spot - from) : glm::vec2(1.0f, 0.0f);
-        plan.arrival.name = fromGround ? "where it took off" : "the helipad";
+        glm::vec2 into = glm::length(spot - from) > 1.0f ? glm::normalize(spot - from) : glm::vec2(1.0f, 0.0f);
+        // The airship comes in low along a straight line for its last 700 m: one with no building near it (of the
+        // four ways in, the clear one nearest the way it's coming from).
+        if (!fromGround && spec.envelope.present) {
+            const auto rects = field.mapPlan();
+            float bestScore = -1e30f;
+            for (const glm::vec2 c : {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)}) {
+                float nearest = 1e30f;
+                for (float k = 0.0f; k <= 700.0f; k += 25.0f) {
+                    const glm::vec2 p = spot - c * k;
+                    for (const auto& r : rects)
+                        if (r.kind == 3)
+                            nearest = std::min(nearest, glm::length(p - glm::clamp(p, r.lo, r.hi)));
+                }
+                const float score = std::min(nearest, 80.0f) * 10.0f + glm::dot(c, into);
+                if (score > bestScore)
+                    bestScore = score, into = c;
+            }
+        }
+        plan.arrival.name = fromGround ? "where it took off" : spec.envelope.present ? "the airfield" : "the helipad";
+        if (spec.envelope.present && !fromGround) {
+            plan.finalLine = 700.0f;
+            plan.arrivalInside = [](glm::vec2 p) { return airport::Airport::inside(p); };
+        }
+        if (std::getenv("REDLINE_PILOT_TRACE"))
+            std::printf("    [pilot] arrival spot %.0f %.0f, in along %.0f %.0f\n", spot.x, spot.y, into.x, into.y);
         plan.arrival.start = {spot.x, y, spot.y};
         plan.arrival.end = {spot.x + into.x * 100.0f, y, spot.y + into.y * 100.0f};
         plan.arrival.width = 30.0f;
@@ -361,42 +414,53 @@ void Simulation::landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan&
     const glm::vec2 d = glm::normalize(t1 - t0);
     const float slowAt = 300.0f + vapp * vapp / (2.0f * 2.5f);
     const int rwIndex = int(best - field.runways().data());
-    const auto& nodes = field.taxiNodes();
-    const auto& edges = field.taxiEdges();
-    int entry = -1, lastEntry = -1;
-    float entryAlong = 1e9f, lastAlong = -1e9f;
-    for (int i = 0; i < int(nodes.size()); ++i) {
-        const airport::TaxiNode& n = nodes[size_t(i)];
-        if (n.kind != airport::TaxiNode::RunwayEntry || n.ref != rwIndex)
-            continue;
-        const float al = glm::dot(n.p - t0, d);
-        if (al >= slowAt && al < entryAlong)
-            entry = i, entryAlong = al;
-        if (al > lastAlong && al < glm::length(t1 - t0) - 100.0f)
-            lastEntry = i, lastAlong = al;
-    }
-    if (entry < 0)
-        entry = lastEntry;
-    if (entry < 0)
-        return; // (no exit: it stops on the runway)
-    auto neighbour = [&](int n, int notThis, airport::TaxiNode::Kind kind) {
-        for (const auto& e : edges) {
-            const int o = e.a == n ? e.b : e.b == n ? e.a : -1;
-            if (o >= 0 && o != notThis && nodes[size_t(o)].kind == kind)
-                return o;
+    // Off the runway at the first exit at least `minAlong` down it: the exit, its hold, onto the taxiway and along
+    // clear of the exit. (Planned where it should be down to taxi speed, and again where it really is once it is:
+    // a Solstice that rolled past the planned exit turned round on the runway, and stuck off the taxiway.)
+    const float span = spec.span;
+    auto taxiFrom = [&field, rwIndex, t0, t1, d, span](float minAlong) {
+        std::vector<glm::vec2> out;
+        const auto& nodes = field.taxiNodes();
+        const auto& edges = field.taxiEdges();
+        int entry = -1, lastEntry = -1;
+        float entryAlong = 1e9f, lastAlong = -1e9f;
+        for (int i = 0; i < int(nodes.size()); ++i) {
+            const airport::TaxiNode& n = nodes[size_t(i)];
+            if (n.kind != airport::TaxiNode::RunwayEntry || n.ref != rwIndex)
+                continue;
+            const float al = glm::dot(n.p - t0, d);
+            if (al >= minAlong && al < entryAlong)
+                entry = i, entryAlong = al;
+            if (al > lastAlong && al < glm::length(t1 - t0) - 100.0f)
+                lastEntry = i, lastAlong = al;
         }
-        return -1;
+        if (entry < 0)
+            entry = lastEntry;
+        if (entry < 0)
+            return out; // (no exit: it stops on the runway)
+        auto neighbour = [&](int n, int notThis, airport::TaxiNode::Kind kind) {
+            for (const auto& e : edges) {
+                const int o = e.a == n ? e.b : e.b == n ? e.a : -1;
+                if (o >= 0 && o != notThis && nodes[size_t(o)].kind == kind)
+                    return o;
+            }
+            return -1;
+        };
+        out.push_back(nodes[size_t(entry)].p);
+        const int hold = neighbour(entry, -1, airport::TaxiNode::Hold);
+        if (hold < 0)
+            return out;
+        out.push_back(nodes[size_t(hold)].p);
+        const int twy = neighbour(hold, entry, airport::TaxiNode::Taxiway);
+        if (twy < 0)
+            return out;
+        out.push_back(nodes[size_t(twy)].p);
+        out.push_back(nodes[size_t(twy)].p + d * std::max(80.0f, span * 1.3f));
+        return out;
     };
-    plan.taxiIn.push_back(nodes[size_t(entry)].p);
-    const int hold = neighbour(entry, -1, airport::TaxiNode::Hold);
-    if (hold < 0)
-        return;
-    plan.taxiIn.push_back(nodes[size_t(hold)].p);
-    const int twy = neighbour(hold, entry, airport::TaxiNode::Taxiway);
-    if (twy < 0)
-        return;
-    plan.taxiIn.push_back(nodes[size_t(twy)].p);
-    plan.taxiIn.push_back(nodes[size_t(twy)].p + d * std::max(80.0f, spec.span * 1.3f));
+    plan.taxiIn = taxiFrom(slowAt);
+    // (The airport lives as long as the world; the pilot asks again from where it slowed, with room to turn off.)
+    plan.taxiFrom = [taxiFrom, t0, d](glm::vec2 at) { return taxiFrom(glm::dot(at - t0, d) + 40.0f); };
 }
 
 void Simulation::askPilot(aircraft::Aircraft& a)

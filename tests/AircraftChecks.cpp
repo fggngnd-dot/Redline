@@ -2065,9 +2065,13 @@ void tourLandingChecks(int model, bool standing)
     check(a->pilot.phase() == PilotPhase::Parked && a->state.onGround && a->speed() < 0.3f, "down, stopped and parked (s)", t);
     (void)sink;
     check(touchSink >= 0.0f && touchSink < 3.0f, "a gentle touchdown (m/s of sink as the wheels meet the runway)", touchSink);
-    if (rotor) {
-        check(glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z)) < 40.0f, "on its spot (m off)",
-              glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z)));
+    const float offSpot = glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z));
+    if (aircraftCatalogue()[size_t(model)].flight->envelope.present) {
+        // (The airship in this game's wind, which grows with height to 20-30 m/s at its cruising height and beats
+        // its 13 m/s: down on the airfield's open grass, near its spot or where the wind lets it come down.)
+        check(airport::Airport::inside(at) && offSpot < 150.0f, "on the airfield, by its spot (m off)", offSpot);
+    } else if (rotor) {
+        check(offSpot < 40.0f, "on its spot (m off)", offSpot);
     } else {
         check(airport::Airport::inside(at), "at Kaskaw International", 1.0);
         float offRunway = 1e9f;
