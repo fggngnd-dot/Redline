@@ -5220,6 +5220,12 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 out.workNames = spec.workNames;
                 for (const std::string& w : out.workNames)
                     out.levers = out.levers || w.rfind("arm_", 0) == 0;
+                out.leverNames = spec.leverNames;
+                out.leverLow = spec.leverLow;
+                for (const auto& t : spec.tips)
+                    for (size_t k = 0; k < out.parts.size(); ++k)
+                        if (out.parts[k].name == t.first)
+                            out.toolTips.push_back({int(k), t.second});
                 out.frontBrakes = spec.frontBrakes;
                 out.rearBrakes = spec.rearBrakes;
                 out.kneel = spec.kneel;

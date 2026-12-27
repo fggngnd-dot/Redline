@@ -799,6 +799,7 @@ void CarSystem::stepWork(Car& c, float dt)
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
+    const std::array<float, 8> before = c.work;
     for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k) {
         const std::string& name = md.workNames[k];
         if (name.rfind("arm_", 0) == 0) {
@@ -810,7 +811,7 @@ void CarSystem::stepWork(Car& c, float dt)
             if (swing)
                 c.work[k] -= 2.0f * std::floor((c.work[k] + 1.0f) * 0.5f);
             else
-                c.work[k] = std::clamp(c.work[k], -1.0f, 1.0f);
+                c.work[k] = std::clamp(c.work[k], md.leverLow[size_t(lever)], 1.0f);
             if (fixed) {
                 const std::string list = fixed;
                 const size_t at = list.find(name + "=");
@@ -983,6 +984,52 @@ void CarSystem::stepWork(Car& c, float dt)
             c.vehicle->setLoad(mass, (empty * d.emptyComHeight + load * d.loadComHeight) / mass,
                                (empty * d.emptyComForward + load * d.loadComForward) / mass);
             c.loadCarried = fill;
+        }
+    }
+    // A lever stops when the tool would go into the ground, a wall or a car: each of its corners from where it was
+    // to where it's going, against everything but the machine itself (stills set the pose outright).
+    if (md.levers && !md.toolTips.empty() && !fixed && c.work != before) {
+        OneOffPose was, now;
+        for (size_t k = 0; k < was.work.size(); ++k) {
+            was.work[k] = before[k];
+            now.work[k] = c.work[k];
+        }
+        std::vector<glm::mat3> t0, t1;
+        std::vector<glm::vec3> s0, s1;
+        posePieces(md, was, t0, s0);
+        posePieces(md, now, t1, s1);
+        std::vector<JPH::BodyID> self{c.vehicle->body()};
+        for (const auto& [piece, at] : md.toolTips) {
+            if (size_t(piece) >= t0.size() || size_t(piece) >= t1.size())
+                continue;
+            const glm::vec3 from = c.current.position + c.current.rotation * (t0[size_t(piece)] * at + s0[size_t(piece)]);
+            const glm::vec3 to = c.current.position + c.current.rotation * (t1[size_t(piece)] * at + s1[size_t(piece)]);
+            if (glm::dot(to - from, to - from) <= 1e-8f)
+                continue;
+            // A centimetre short of anything (so the car settling never leaves it just inside a face).
+            const glm::vec3 reach = to + glm::normalize(to - from) * 0.01f;
+            RayHit hit = m_physics.castBullet(from, reach, self);
+            // A corner already in something may come out of it: up out of the ground under it (a blade resting a
+            // little into the dirt; past the ground, the rest of the way still counts), or back out of a wall.
+            const size_t own = self.size();
+            for (int tries = 0; hit.hit && hit.fraction <= 1e-4f && tries < 3; ++tries) {
+                const RayHit down = m_physics.castBullet(from + glm::vec3(0.0f, 0.5f, 0.0f), from, self);
+                const bool ground = down.hit && down.fraction > 1e-4f && down.body == hit.body && to.y >= from.y - 1e-4f;
+                if (!ground) {
+                    const RayHit back = m_physics.castBullet(reach, from, self);
+                    if (!(back.hit && back.fraction > 1e-4f && back.body == hit.body))
+                        break; // (still in it, or further in)
+                }
+                self.push_back(hit.body);
+                hit = m_physics.castBullet(from, reach, self);
+            }
+            self.resize(own);
+            if (hit.hit) {
+                for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k)
+                    if (md.workNames[k].rfind("arm_", 0) == 0)
+                        c.work[k] = before[k];
+                break;
+            }
         }
     }
 }

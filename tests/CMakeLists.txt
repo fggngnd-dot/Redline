@@ -54,6 +54,11 @@ target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
 add_executable(RedlineCouplingChecks CouplingChecks.cpp)
 target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
 
+# The working machines as the player works them: every lever moves what it says, and the tool stops at the
+# ground and at a wall instead of going into them.
+add_executable(RedlineMachineChecks MachineChecks.cpp)
+target_link_libraries(RedlineMachineChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.

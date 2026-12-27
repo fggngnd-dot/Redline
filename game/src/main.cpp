@@ -7384,11 +7384,14 @@ int run(int argc, char** argv, bool timeTravel)
                             k, redline::physics::TyreCondition(std::clamp(opt.tyresState, 0, 4)));
             horn = window.isKeyDown(redline::Key::H);
             // A working machine's levers (an excavator's boom, swing, stick and bucket; a dozer's blade and ripper):
-            // I / K lift, Q / E swing, T / G reach out and in, Z / X curl and dump (CarSystem::stepWork, arm_ controls).
+            // I / K lift, Q / E swing, T / G reach out and in, Shift + I / K dump and curl (CarSystem::stepWork, arm_
+            // controls). In a car none of them does anything else (Q / E, T and G are on-foot keys); in a machine
+            // the body panel (I) and the collapse test key (K) step aside.
             if (sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers) {
                 auto axis = [&](redline::Key plus, redline::Key minus) { return float(window.isKeyDown(plus)) - float(window.isKeyDown(minus)); };
-                in.levers = {axis(redline::Key::I, redline::Key::K), axis(redline::Key::Q, redline::Key::E),
-                             axis(redline::Key::T, redline::Key::G), axis(redline::Key::X, redline::Key::Z)};
+                const bool shift = window.isKeyDown(redline::Key::LeftShift) || window.isKeyDown(redline::Key::RightShift);
+                const float ik = axis(redline::Key::I, redline::Key::K);
+                in.levers = {shift ? 0.0f : ik, axis(redline::Key::Q, redline::Key::E), axis(redline::Key::T, redline::Key::G), shift ? ik : 0.0f};
                 for (const auto& [name, v] : opt.levers)
                     if (frame >= opt.leversFrom)
                         in.levers[size_t(std::clamp(name, 0, 3))] = v;
@@ -7764,6 +7767,8 @@ int run(int argc, char** argv, bool timeTravel)
                 placeIn.interactHeld = false;
             }
             pocketIn = bodyView.readInput(window, onFootNow, bodyShops->keysTaken());
+            if (sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers)
+                pocketIn.togglePanel = false; // (I is a machine's lever)
             if (bodyView.panelOpen() && !bodyShops->keysTaken())
                 placeIn.browse = 0;
             if (frame == 2) {
@@ -7907,7 +7912,8 @@ int run(int argc, char** argv, bool timeTravel)
                 h.impulse = glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * (opt.shovePlayerStrength * 75.0f);
                 sim.player().stagger(h);
             }
-            if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
+            if ((!flying && window.wasKeyPressed(redline::Key::K) && !(sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers)) ||
+                frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
             sim.services().scent().wet = wet; // rain washes a trail out faster
             if (frame == 2 && opt.noPatrols)

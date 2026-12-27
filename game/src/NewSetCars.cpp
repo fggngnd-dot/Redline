@@ -243,6 +243,25 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.topSpeed;
         else if (key == "seat_on")
             in >> out.seatOn;
+        else if (key == "tip") {
+            std::pair<std::string, glm::vec3> t;
+            in >> t.first >> t.second.x >> t.second.y >> t.second.z;
+            if (in)
+                out.tips.push_back(t);
+        } else if (key == "lever_low") {
+            int n = -1;
+            float v = -1.0f;
+            in >> n >> v;
+            if (n >= 0 && n < 4)
+                out.leverLow[size_t(n)] = v;
+        } else if (key == "lever") {
+            int n = -1;
+            std::string name;
+            in >> n;
+            std::getline(in >> std::ws, name);
+            if (n >= 0 && n < 4)
+                out.leverNames[size_t(n)] = name;
+        }
         else if (key == "kneel")
             in >> out.kneel;
         else if (key == "work") {

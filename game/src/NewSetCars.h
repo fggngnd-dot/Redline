@@ -28,6 +28,9 @@ struct NewSetSpec {
     bool tracked = false;              // a crawler: on tracks (VehicleSettings::tracked), its wheels not drawn
     float topSpeed = 0.0f;             // km/h, a machine's own (its tracks' governed speed); 0 = not given
     std::string seatOn;                // the piece the driver's seat turns with (an excavator's upper), "" = the body
+    std::vector<std::pair<std::string, glm::vec3>> tips; // `tip piece x y z`: a tool's corners that meet the world first
+    std::array<float, 4> leverLow{-1.0f, -1.0f, -1.0f, -1.0f}; // `lever_low N v`: lever N's lowest (0 = its rest is the end)
+    std::array<std::string, 4> leverNames; // `lever N name`: what a machine's lever N works (lift, swing, reach, tilt)
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)

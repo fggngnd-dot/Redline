@@ -709,6 +709,8 @@ public:
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Just in a working machine (its first ten seconds at the controls): its levers' keys (CarModelData::leverNames).
+    const std::string& machinePrompt() const { return m_machinePrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
     uint32_t parkExcavatorAhead(float ahead = 9.0f);
     // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
@@ -991,6 +993,9 @@ private:
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
     std::string m_excavatorPrompt;
+    std::string m_machinePrompt;
+    uint32_t m_machineHintCar = 0;
+    float m_machineHintUntil = 0.0f;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;
         bool seen = false;

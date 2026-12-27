@@ -409,7 +409,12 @@ struct CarModelData {
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     bool tracked = false;    // CarDesign::tracked: no wheels drawn
     int seatPiece = -1;      // CarDesign::seatOn: the part (parts[]) the driver turns with, -1 = the body
-    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Z/X)
+    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Shift+I/K)
+    // A machine's tool corners (parts[first], a point at rest): a lever stops when one would go into the ground,
+    // a wall or a car (CarSystem::stepWork).
+    std::vector<std::pair<int, glm::vec3>> toolTips;
+    std::array<float, 4> leverLow{-1.0f, -1.0f, -1.0f, -1.0f}; // each lever's lowest (0: the file's rest is the end)
+    std::array<std::string, 4> leverNames; // what each lever works ("boom", "swing"...), for the hint; "" = none
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;

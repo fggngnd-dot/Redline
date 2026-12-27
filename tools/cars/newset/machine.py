@@ -48,6 +48,8 @@ MACHINES = {
                    "arm_tilt": ("bucket", ["rocker", "hlink", "bucket_barrel", "bucket_rod"])},
         "swing": 180.0,
         "followers": {"joystick_L": ("arm_swing", 20.0), "joystick_R": ("arm_lift", 20.0)},
+        "labels": {"arm_lift": "boom", "arm_swing": "swing", "arm_reach": "stick", "arm_tilt": "bucket"},
+        "tools": ["bucket", "stick"],
     },
     # A 20 t class crawler dozer: 10.5 km/h forward.
     "dozer": {
@@ -56,6 +58,8 @@ MACHINES = {
                    "arm_reach": ("ripper_arm", ["-ripper_beam", "ripper_lift_barrel", "ripper_lift_rod",
                                                 "ripper_tilt_barrel", "ripper_tilt_rod"])},
         "followers": {"joystick_L": ("arm_lift", 20.0), "joystick_R": ("arm_reach", 20.0)},
+        "labels": {"arm_lift": "blade", "arm_reach": "ripper"},
+        "tools": ["blade", "ripper_beam"],
     },
 }
 
@@ -88,7 +92,7 @@ def lever_tables(spec, levers):
         if hi <= 0.0:
             hi = float(lim[1])
         ctl = lambda a: a / hi if a >= 0.0 else -a / lo  # noqa: E731
-        out[lead] = (lever, [[-1.0, lo], [0.0, 0.0], [1.0, hi]])
+        out[lead] = (lever, [[-1.0, lo], [0.0, 0.0], [1.0, hi]] if lo < 0.0 else [[0.0, 0.0], [1.0, hi]])
         for f in followers:
             sign = -1.0 if f.startswith("-") else 1.0
             f = f.lstrip("-")
@@ -131,6 +135,26 @@ def with_wheels(src, key, r, mid, spec):
             f.write(raw[:8] + struct.pack("<I", 20 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest)
     json.dump(spec, open(os.path.join(out, key + ".json"), "w"), indent=1)
     return out
+
+
+def tool_tips(g, piece):
+    """A tool's corners that meet the world first (game frame, at rest): on each side of its middle, the point
+    farthest out from where it's carried, the lowest and the foremost."""
+    i = [k for k, nd in enumerate(g.j["nodes"]) if nd.get("name") == piece]
+    if not i or "mesh" not in g.j["nodes"][i[0]]:
+        return []
+    W = g.world[i[0]]
+    P = np.vstack([g._acc(pr["attributes"]["POSITION"]) for pr in g.j["meshes"][g.j["nodes"][i[0]]["mesh"]]["primitives"]])
+    P = P @ W[:3, :3].T + W[:3, 3]
+    mid = P.mean(0)
+    out = []
+    for side in (P[P[:, 0] >= mid[0]], P[P[:, 0] < mid[0]]):
+        if len(side) == 0:
+            continue
+        for q in (side[np.argmax(np.linalg.norm(side - mid, axis=1))], side[np.argmin(side[:, 1])], side[np.argmax(side[:, 2])]):
+            if not any(np.linalg.norm(q - o) < 0.05 for o in out):
+                out.append(q)
+    return [[round(float(v), 4) for v in q] for q in out]
 
 
 def convert_machine(src, out_root, slug):
@@ -213,11 +237,19 @@ def convert_machine(src, out_root, slug):
     with open(os.path.join(out_root, slug, slug + ".parts"), "a") as f:
         f.write("tracked 1\n")
         f.write("top_speed %.4g\n" % m["top"])
+        moved = Glb(os.path.join(wsrc, key + ".glb"))
+        for piece in m.get("tools", []):
+            for q in tool_tips(moved, piece):
+                f.write("tip %s %.4f %.4f %.4f\n" % (piece, q[0], q[1], q[2]))
         if m.get("seat_on"):
             f.write("seat_on %s\n" % m["seat_on"])
-        for lever in LEVERS:
+        for n, lever in enumerate(LEVERS):
             if lever in m["levers"]:
                 f.write("work %s\n" % lever)
+                f.write("lever %d %s\n" % (n, m["labels"][lever]))
+                lead = m["levers"][lever][0]
+                if lead in tables and tables[lead][1][0][0] >= 0.0:
+                    f.write("lever_low %d 0\n" % n)  # (its rest is as far down as it goes)
     return info
 
 

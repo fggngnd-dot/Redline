@@ -2327,6 +2327,22 @@ void Simulation::step(const SimInput& rawInput)
                 c->controls.command(vehicles::Command::LeaveRunning);
     if (m_playerCar)
         m_playerCar->levers = input.levers;
+    {
+        // A working machine's levers, shown for its first ten seconds at the controls.
+        const CarModelData* md = m_playerCar ? &m_carModels[size_t(m_playerCar->model)] : nullptr;
+        const uint32_t id = md && md->levers ? m_playerCar->id : 0u;
+        if (id != m_machineHintCar) {
+            m_machineHintCar = id;
+            m_machineHintUntil = m_time + 10.0f;
+        }
+        m_machinePrompt.clear();
+        if (id && m_time < m_machineHintUntil) {
+            static const char* keys[4] = {"I/K", "Q/E", "T/G", "Shift+I/K"};
+            for (size_t k = 0; k < 4; ++k)
+                if (!md->leverNames[k].empty())
+                    m_machinePrompt += (m_machinePrompt.empty() ? "" : "    ") + std::string(keys[k]) + ": " + md->leverNames[k];
+        }
+    }
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
