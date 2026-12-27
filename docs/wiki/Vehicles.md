@@ -438,6 +438,28 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
   shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
   real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
+- **Planes-01** (vvslov's set of 19, lettered Kestren Aerospace, plus the
+  Marrable Brothers No. 1 of 1903). Each is flown by the same sizer (`aircraft/Planes.cpp`, `planeFlight`):
+  its real class's wing, weight, power or thrust and top speed on the nearest flown yardstick (the Whinchat for
+  light singles and twins, the Brambling for heavy turboprops, the Zephyrine for light jets, the Cloudbreak for
+  heavy jets). Light planes: Wheatear (a Cessna 310's class), Whimbrel (Navajo), Stonechat (T-6 Texan II),
+  Turnstone (Beech 18, tail wheel), Redstart (a raced Bearcat), Sanderling (H-1 racer), Godwit (Long-EZ
+  canard), Dabchick (ICON A5 amphibian), Treecreeper (Quicksilver ultralight), Hoopoe (X-19, flown with its
+  propellers forward), Whitethroat (Me 163 rocket plane), the No. 1 (flown lying prone in its hip cradle).
+  Jets: Graupel (T-45 trainer, two seats in tandem), Foehn (Vampire, twin tail booms), Hoarfrost (MiG-15
+  class), Afterglow (HondaJet class, its club seat facing aft). Heavies: Overcast (An-124 class, four
+  turbofans with reversers, 12 wheel legs), Permafrost (An-12 class, four turboprops) and Downburst (Tu-160
+  class swing-wing bomber: its outer wings spread slow and sweep back past Mach 0.5). The small ones are
+  boarded with **F** at the door straight into the pilot's seat. The three heavies are walked in: **F** at
+  the door climbs its own ladder or steps onto the floor inside (and **F** by the door inside climbs back
+  down). The Overcast's model had no way up from the hold to its flight deck, so a steel stair was added up
+  the hold's centre line through a stairwell cut in the deck beside the flight deck's doorway, with a guard
+  rail round it; the Permafrost gets steel steps from its crew door up to the flight deck (where its model
+  had a row of rungs), and its hold is walkable back to the ramp; the Downburst's belly hatch opens into a
+  well under the crew pod, and steps in the well lead up into it (the pilots sit past the navigators'
+  console, reached from behind it). These are drawn and walked on like the rest of the model
+  (`convert_aircraft.py` "cut" and "add"). Navigation lamps are sized to the aircraft: a few centimetres
+  at a trainer's wingtip, the full 28 cm globe on an airliner.
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near

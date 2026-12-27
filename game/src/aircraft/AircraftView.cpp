@@ -597,10 +597,15 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     // turning; the white strobes in the air.
     const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted || a.pilot.engaged();
     const float strobe = std::fmod(time, 1.2f), beacon = std::fmod(time + 0.3f, 1.0f);
+    // (The lamp's size goes with the aircraft's: a 28 cm globe at an airliner's wingtip, a few centimetres at a
+    // jet trainer's; the renderer's halo gives it its soft glow. At full size on a small aircraft it read as a
+    // big solid ball.)
+    const AircraftDesign& design = sys.design(a);
+    const float lampScale = std::clamp((design.flight ? design.flight->span : 20.0f) / 64.0f, 0.22f, 1.0f);
     auto lampAt = [&](const glm::vec3& local, int colour) { // 0 red, 1 green, 2 white
         redline::MeshInstance inst;
         inst.mesh = m_lamps[colour].get();
-        inst.rotation = glm::mat3(1.0f);
+        inst.rotation = glm::mat3_cast(a.rotation) * lampScale;
         inst.position = a.toWorld(local);
         out.push_back(inst);
     };
