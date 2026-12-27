@@ -1,0 +1,13 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set machines. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-grizzard-at60-cfae38f7.zip cfae38f78d85bbb74386dc5807d7b692301b8b03fed0769c35d84a03ca04e7bc 5819993
+vehicle-grizzard-b3-e9b37add.zip e9b37addcfe05040c05e34d006a1f230a2972d533a2144963aeacb82cc93cafb 4702306
+vehicle-grizzard-colossus-5b02685d.zip 5b02685d1b3d959c41c8b054c66f360e5553557811d54ea8c78a0241cafe43a4 4488705
+vehicle-grizzard-f50-0f7b4601.zip 0f7b4601804a98613afbd0b560f92832606d06c2dea2b0917a0b885010ceef22 3563601
+vehicle-grizzard-g14-8aafe0ee.zip 8aafe0eed046a5882b1debf9447af96d3cc6feb36e035cb510b4102a9968f73e 5383207
+vehicle-grizzard-gx33-bfe426f2.zip bfe426f248454f781c1eaf81bded30151cf13e9b1ab8359cec9d9183131cffa3 4527746
+vehicle-grizzard-highlegs-fd7b5c2a.zip fd7b5c2aba507169c1df4763f2bf3fc866ff1a6b7ea6bdbe4dc74b2aacc0ac93 6398519
+vehicle-grizzard-l90-18134328.zip 181343283aa5e2c30424c2a5be14e7ff106977528b79f70aa17fbe2d8d3f2d7e 4067397
+vehicle-grizzard-ox-ec8aba9d.zip ec8aba9d1a3e46edf3dcc3a2cefb10b7fc779969b4161fb72107937e11bc5711 4161775
+vehicle-grizzard-r12-136b0049.zip 136b0049ac2bbcf6efbf79893173d12560a5f3fc22444ba682245deb22a10bd7 3664242
