@@ -653,7 +653,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         // (A propeller at idle pulls nothing at landing speed, so a propeller aircraft keeps a little power on
         // till lower: closed at 9 m, the Brambling met the runway at 3.1 m/s. A draggy slow one, an ultralight,
         // keeps it on till it's nearly down, or it bleeds off to the stall in the flare.)
-        in.throttleIdle = agl < (spec.propPower > 0.0f ? 4.5f : 9.0f) &&
+        // (Floating level in the flare with the power on, eight seconds: closed, as a pilot would. The heavy
+        // Permafrost held 15 m up on power for a minute and climbed away.)
+        in.throttleIdle = (agl < (spec.propPower > 0.0f ? 4.5f : 9.0f) || m_phaseTime > 8.0f) &&
                           a.state.airspeed > 1.12f * stallSpeed(spec, a.state.flapLever, a.position.y);
         if (!in.throttleIdle)
             speedTo(a, approachSpeed(spec) - 2.0f, dt, in);
