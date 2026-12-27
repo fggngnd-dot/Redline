@@ -167,7 +167,7 @@ void Simulation::standUpInAircraft()
     const bool pilot = m_seatName == d.captainSeat || m_seatName == d.firstOfficerSeat;
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
     if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
-        askPilot(*a, false);
+        askPilot(*a); // (getting up to walk about: the whole tour, no landing sprung on him; Y gives a short ride)
     if (!m_aircraft->walkable(*a)) {
         // A cabin too low to stand in: from the controls back to a cabin seat in the air, or out of the door
         // and down its steps on the ground.
