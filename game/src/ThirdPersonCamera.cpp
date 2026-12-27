@@ -90,7 +90,16 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     // In a cabin too tight to stand back in (a double-decker's top deck, a van's aisle): his own eyes, so he never
     // fills the view. Back out over his shoulder as soon as there's room.
     {
-        const bool tight = closeIn > 0.0f && walls && target < 1.6f;
+        bool tight = closeIn > 0.0f && walls && target < 1.6f;
+        // ...or where anything (a luggage rack, a pole, a locker) comes within 40 cm of where the camera would be.
+        if (closeIn > 0.0f && walls && !tight) {
+            const glm::vec3 upV = glm::normalize(glm::cross(right, f));
+            for (const glm::vec3& d : {right, -right, upV, -upV, f, -f})
+                if (walls(m_position, m_position + d * 0.4f) < 1.0f) {
+                    tight = true;
+                    break;
+                }
+        }
         m_firstPerson += (float(tight) - m_firstPerson) * (1.0f - std::exp(-10.0f * dt));
         if (closeIn <= 0.0f)
             m_firstPerson = 0.0f;

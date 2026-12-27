@@ -478,7 +478,8 @@ too), the step or ramp up to it, the driver's seat, the seats, the beds and the 
   `CharacterController::setHeight`, down to 1.35 m) and grows back only where there's room. A plan's `headroom`
   turns it on.
 - **The camera inside** stands well over his right shoulder, so he's beside the aisle rather than in it. Where
-  there's no room to stand back 1.6 m (a double-decker's aisle, a van), it moves to his eyes, and back out as
+  there's no room to stand back 1.6 m (a double-decker's aisle, a van), or anything (a luggage rack, a pole) would
+  come within 40 cm of it, it moves to his eyes, and back out as
   soon as there's room (`ThirdPersonCamera`, `closeIn` + `walls`). Its near clip comes in to 4 cm so poles and
   seat backs right by the eye aren't cut away.
 - **The Duchess** (an open-platform double-decker) has no door: you walk onto its open back platform (`opening`),
