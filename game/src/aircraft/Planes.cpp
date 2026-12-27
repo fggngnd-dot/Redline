@@ -44,7 +44,12 @@ FlightSpec planeFlight(const PlaneNumbers& n)
     // The Whinchat (Cessna 172S: 16.2 m^2 on 11.0 m, 8.28 m long, 1,050 kg as flown) is the yardstick: its
     // derivatives are per unit of wing and speed, so they carry over to other conventional light aeroplanes;
     // the wing, mass, inertias, power and drag are each type's own.
-    const FlightSpec& base = whinchatFlight();
+    // (A jet: the Zephyrine, Learjet 45, 17.68 m long; a heavy jet, the Cloudbreak, 767-300F, 54.94 m; a heavy
+    // turboprop, the Brambling, ATR 42 class, 22.67 m: the nearest yardstick of the same kind.)
+    const bool jet = n.jetKn > 0.0f;
+    const FlightSpec& base = jet ? (n.maxKg > 60000.0f ? cloudbreakFlight() : zephyrineFlight())
+                                 : n.maxKg > 15000.0f ? bramblingFlight() : whinchatFlight();
+    const float baseLength = jet ? (n.maxKg > 60000.0f ? 54.94f : 17.68f) : n.maxKg > 15000.0f ? 22.67f : 8.28f;
     FlightSpec f = base;
     f.wingArea = n.wingArea;
     f.span = n.span;
@@ -52,10 +57,10 @@ FlightSpec planeFlight(const PlaneNumbers& n)
     f.mass = n.emptyKg + 0.45f * (n.maxKg - n.emptyKg); // crew, some passengers, tanks half full
     // Inertias by mass and size squared; a twin's engines out on the wing add their own to roll and yaw (each
     // engine and nacelle about a seventh of the empty weight, at a third of the span out).
-    const float km = f.mass / base.mass, kb = n.span / base.span, kl = n.length / 8.28f;
+    const float km = f.mass / base.mass, kb = n.span / base.span, kl = n.length / baseLength;
     f.inertia = {base.inertia.x * km * kb * kb, base.inertia.y * km * kl * kl,
                  base.inertia.z * km * 0.5f * (kb * kb + kl * kl)};
-    if (n.engines >= 2) {
+    if (n.engines >= 2 && &base == &whinchatFlight()) { // (the other yardsticks have their engines in theirs)
         const float arm = n.span / 3.0f, nacelles = float(n.engines) * n.emptyKg / 7.0f * arm * arm;
         f.inertia.x += nacelles;
         f.inertia.z += nacelles;
@@ -73,6 +78,15 @@ FlightSpec planeFlight(const PlaneNumbers& n)
         f.spoolDown = 3.0f;
         f.idleShare = 0.08f;
         f.reverseShare = 0.35f; // beta range: the blades past flat on the ground
+    }
+    if (jet) {
+        // Jets: each engine's static thrust, spooling as a turbofan does; reversers where it has them.
+        f.propPower = 0.0f;
+        f.thrust = n.jetKn * 1000.0f;
+        f.spoolUp = n.maxKg > 60000.0f ? 7.0f : 5.0f;
+        f.spoolDown = 3.0f;
+        f.idleShare = 0.05f;
+        f.reverseShare = n.reversers ? 0.35f : 0.0f;
     }
     if (n.rocketKn > 0.0f) {
         // A rocket: its chamber's thrust, lit in a second, off at idle, for as long as the fuel lasts.
@@ -95,11 +109,15 @@ FlightSpec planeFlight(const PlaneNumbers& n)
     }
     const float v = n.topSpeed, q = 0.5f * kRho * v * v;
     const float cl = f.mass * kG / (q * n.wingArea);
+    // (A jet's thrust lapses with speed as totalThrust() has it: 1 - 0.45 M + 0.2 M^2 at sea level.)
+    const float mach = v / 340.3f, jetLapse = std::max(0.2f, 1.0f - 0.45f * mach + 0.2f * mach * mach);
     const float powerDrag = n.rocketKn > 0.0f ? f.thrust / (q * n.wingArea)
+                            : jet             ? f.thrust * jetLapse * float(n.engines) / (q * n.wingArea)
                                               : f.propEfficiency * f.propPower * float(n.engines) / (v * q * n.wingArea);
     f.CD0 = std::clamp(powerDrag - f.inducedK * cl * cl, 0.016f, 0.06f);
     // Gear and flaps: the Whinchat's flap detents with placards scaled by speed; folding gear adds its drag down.
-    const float ks = n.topSpeed / 63.8f;
+    // (The yardstick's own top speed: Whinchat 63.8 m/s, Brambling 154, Zephyrine 237, Cloudbreak 250.)
+    const float ks = n.topSpeed / (jet ? (n.maxKg > 60000.0f ? 250.0f : 237.0f) : n.maxKg > 15000.0f ? 154.0f : 63.8f);
     for (FlightSpec::Detent& d : f.detents)
         if (d.maxSpeed < 900.0f)
             d.maxSpeed *= ks;
@@ -111,14 +129,18 @@ FlightSpec planeFlight(const PlaneNumbers& n)
         }
     f.fixedGear = n.fixedGear;
     if (!n.fixedGear) {
-        f.gearCD = 0.012f;
-        // (A slow one's placard is nearer its top speed: the gear comes down above its approach speed.)
-        f.gearMaxSpeed = std::max(0.55f * n.topSpeed, std::min(0.85f * n.topSpeed, 45.0f));
+        if (!jet) {
+            f.gearCD = 0.012f;
+            // (A slow one's placard is nearer its top speed: the gear comes down above its approach speed.)
+            f.gearMaxSpeed = std::max(0.55f * n.topSpeed, std::min(0.85f * n.topSpeed, 45.0f));
+        } else {
+            f.gearMaxSpeed = std::min(0.5f * n.topSpeed, 135.0f); // (jets: 200-260 kt)
+        }
     }
     f.dropsGear = n.dropsGear;
     f.tailwheel = n.tailwheel;
     f.restPitch = n.restPitch;
-    f.cruiseSpeed = 0.78f * n.topSpeed;
+    f.cruiseSpeed = jet ? std::min(0.78f * n.topSpeed, 170.0f) : 0.78f * n.topSpeed; // (a jet tours at 330 kt at most)
     f.tourHeight = std::clamp(4.5f * n.topSpeed + 200.0f, 450.0f, 900.0f);
     return f;
 }
@@ -417,7 +439,7 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
     {
         PlaneNumbers n;
         n.emptyKg = 1905.0f; n.maxKg = 4309.0f; n.wingArea = 19.6f; n.span = 9.3f; n.length = 5.7f;
-        n.powerKw = 0.0f; n.engines = 1; n.propDiameter = 1.0f; n.topSpeed = 250.0f; // 900 km/h
+        n.engines = 1; n.topSpeed = 250.0f; // 900 km/h
         n.turbine = false; n.fixedGear = false; n.tailwheel = true; n.centreOfMass = {0.0f, -0.05f, -0.08f};
         n.rocketKn = 16.7f; n.rocketBurn = 270.0f; // the Walter motor: 1,700 kgf, 4.5 minutes flat out
         n.dropsGear = true;
@@ -478,6 +500,67 @@ void addPlanesOne(std::vector<AircraftDesign>& c)
             {H::Kind::Box, {0.0f, 0.446f, -0.8f}, {3.98f, 1.004f, 0.73f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, 0.415f, 0.65f}, {5.77f, 1.045f, 0.73f}, 0.0f, 0.0f, 0.0f},
             {H::Kind::Box, {0.0f, -0.195f, 2.11f}, {0.63f, 0.435f, 0.73f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Graupel (1991), sized from the BAE/McDonnell Douglas T-45A Goshawk.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 4460.0f; n.maxKg = 6387.0f; n.wingArea = 17.7f; n.span = 9.39f; n.length = 11.99f;
+        n.engines = 1; n.topSpeed = 288.3333f; // 1038 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, -0.8128f};
+        n.jetKn = 26.0f; // one Rolls-Royce Turbomeca Adour 871 class turbofan
+        AircraftDesign d = plane("kestren-graupel", "Kestren Aerospace", "Graupel", 1991, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {1.98f, -0.8004f, -1.42f}, 0.285f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.98f, -0.8004f, -1.42f}, 0.285f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.8704f, 3.64f}, 0.215f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, 0.5f, 2.18f};
+        d.doorOutside = {1.6f, -1.05f, 1.6f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_rear_seat";
+        d.insideLo = {-0.5f, 0.3f, 0.21f};
+        d.insideHi = {0.5f, 1.7f, 3.08f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 1.476f, -5.23f}, {0.41f, 1.364f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.41f, -3.6f}, {0.56f, 0.54f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.29f, -1.97f}, {4.39f, 0.66f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.43f, -0.34f}, {1.7f, 0.79f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.4f, 1.29f}, {0.53f, 0.61f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.48f, 2.92f}, {0.51f, 0.71f, 0.81f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.24f, 4.54f}, {0.44f, 0.45f, 0.81f}, 0.0f, 0.0f, 0.0f},
+        };
+        c.push_back(std::move(d));
+    }
+    // Kestren Aerospace Foehn (1949), sized from the de Havilland Vampire FB.5.
+    {
+        PlaneNumbers n;
+        n.emptyKg = 3290.0f; n.maxKg = 5620.0f; n.wingArea = 24.3f; n.span = 11.58f; n.length = 9.37f;
+        n.engines = 1; n.topSpeed = 245.0f; // 882 km/h
+        n.turbine = false; n.fixedGear = false; n.tailwheel = false; n.centreOfMass = {0.0f, -0.05f, 0.4252f};
+        n.jetKn = 14.9f; // one de Havilland Goblin 3 class centrifugal turbojet
+        AircraftDesign d = plane("kestren-foehn", "Kestren Aerospace", "Foehn", 1949, n);
+        d.legs = {
+            {"main_gear_L", "main_wheel_", {1.66f, -0.7654f, 0.13f}, 0.32f, 0.16f, 0.44f, false, true},
+            {"main_gear_R", "main_wheel_", {-1.66f, -0.7654f, 0.13f}, 0.32f, 0.16f, 0.44f, false, true},
+            {"nose_gear", "nose_wheel", {0.0f, -0.8854f, 2.59f}, 0.2f, 0.16f, 0.12f, true, false},
+        };
+        d.door = "canopy";
+        d.doorSill = {0.3f, 0.14f, 1.41f};
+        d.doorOutside = {1.6f, -1.05f, 1.0f};
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_pilot";
+        d.insideLo = {-0.5f, -0.06f, 0.71f};
+        d.insideHi = {0.5f, 1.14f, 2.31f};
+        d.hull = {
+            {H::Kind::Box, {0.0f, 0.853f, -4.45f}, {1.23f, 0.587f, 0.76f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.041f, -2.93f}, {1.27f, 0.099f, 0.76f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.006f, -1.42f}, {3.21f, 0.384f, 0.76f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.04f, 0.09f}, {5.0f, 0.58f, 0.76f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, 0.0f, 1.6f}, {0.69f, 0.67f, 0.76f}, 0.0f, 0.0f, 0.0f},
+            {H::Kind::Box, {0.0f, -0.06f, 3.11f}, {0.57f, 0.6f, 0.76f}, 0.0f, 0.0f, 0.0f},
         };
         c.push_back(std::move(d));
     }

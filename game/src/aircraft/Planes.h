@@ -27,12 +27,17 @@ struct PlaneNumbers {
                                  // (1 in 20) lifts more at no angle
     bool flaps = true;           // has flaps (the 1903 flyer has none: every notch flies as the first)
     bool dropsGear = false;      // its wheels are a trolley it lets go of (FlightSpec::dropsGear)
+    float jetKn = 0.0f;          // a jet: each engine's static thrust (kN; with reheat where it has it) instead of
+                                 // propellers. The jets fly on the Zephyrine's (Learjet) derivatives, the heavies
+                                 // (over 60 t) on the Cloudbreak's, a heavy turboprop (over 15 t) on the Brambling's
+    bool reversers = false;      // a jet with thrust reversers
     float rocketKn = 0.0f;       // a rocket motor's thrust (kN) instead of propellers; and its fuel, as seconds
     float rocketBurn = 0.0f;     // at full throttle
     glm::vec3 centreOfMass{0.0f};
 };
 
-// The flight numbers from a type's table, the rest the Whinchat's (Cessna 172) scaled by mass, size and power.
+// The flight numbers from a type's table, the rest a yardstick's (the Whinchat's, Cessna 172, for light propeller
+// aeroplanes) scaled by mass, size and power.
 FlightSpec planeFlight(const PlaneNumbers& n);
 
 void addPlanesOne(std::vector<AircraftDesign>& catalogue);

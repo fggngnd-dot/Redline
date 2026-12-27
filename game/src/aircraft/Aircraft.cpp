@@ -640,6 +640,8 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-hoopoe", "seat_pilot", 0.75f},  {"kestren-hoopoe", "seat_copilot", 0.75f},
     {"kestren-hoopoe", "seat_cabin", 0.79f},  {"kestren-whitethroat", "seat_pilot", 0.82f},
     {"marrable-no1", "seat_pilot", 0.42f}, // (lying in the hip cradle: the eye that far above the wing's cloth)
+    {"kestren-graupel", "seat_pilot", 0.76f},  {"kestren-graupel", "seat_rear_seat", 0.76f},
+    {"kestren-foehn", "seat_pilot", 0.75f},
 };
 
 } // namespace

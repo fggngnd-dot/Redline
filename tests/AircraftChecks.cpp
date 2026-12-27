@@ -1653,7 +1653,8 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
 // crew's pilot flies it round and lands it; Teo boards it and sits in each seat the way the seat faces.
 const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
                                  "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
-                                 "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1"};
+                                 "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
+                                 "kestren-graupel", "kestren-foehn"};
 
 void planeChecks(const char* slug)
 {
@@ -1752,6 +1753,19 @@ void planeChecks(const char* slug)
             const float q = 0.5f * airDensity(1500.0f) * spec.cruiseSpeed * spec.cruiseSpeed;
             const float cl = spec.mass * 9.81f / (q * spec.wingArea);
             lever = std::clamp(q * spec.wingArea * (spec.CD0 + spec.inducedK * cl * cl + spec.gearCD * 0.0f) / spec.thrust, 0.1f, 1.0f);
+        } else if (spec.propPower <= 0.0f) {
+            // (A jet's too: three quarters of a fighter's thrust at its touring speed climbs at 50 m/s. The lever
+            // whose thrust, as totalThrust gives it, matches the drag there.)
+            const float q = 0.5f * airDensity(1500.0f) * spec.cruiseSpeed * spec.cruiseSpeed;
+            const float cl = spec.mass * 9.81f / (q * spec.wingArea);
+            const float drag = q * spec.wingArea * (spec.CD0 + spec.inducedK * cl * cl);
+            FlightState probe;
+            float lo = 0.0f, hi = 1.0f;
+            for (int i = 0; i < 30; ++i) {
+                probe.n1.fill(0.5f * (lo + hi));
+                (totalThrust(spec, probe, spec.cruiseSpeed, 1500.0f) < drag ? lo : hi) = 0.5f * (lo + hi);
+            }
+            lever = std::clamp(0.5f * (lo + hi), 0.1f, 1.0f);
         }
         a->state.throttleLever = lever;
         a->state.n1.fill(lever);
