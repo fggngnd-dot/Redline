@@ -196,7 +196,14 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     m_seatAircraft = m_pilotAircraft = m_cabinAircraft = 0;
     m_seatName.clear();
     glm::vec3 at = a.toWorld(d.doorOutside + glm::vec3(0.3f, 0.0f, 0.0f));
-    const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 3.0f, 0.0f), at - glm::vec3(0.0f, 4.0f, 0.0f), false);
+    // A door well up (an airliner's, at the top of its airstairs): at the foot of the flight, on the ground.
+    if (const float high = at.y - m_world->groundHeight({at.x, at.z}); high > 1.0f) {
+        const float side = d.doorOutside.x >= 0.0f ? 1.0f : -1.0f;
+        at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * high), 0.0f, 0.0f));
+    }
+    const float floorY = m_world->groundHeight({at.x, at.z});
+    // (From just above the step, not 3 m up: under a high wing that met the wing, and he stood on top of it.)
+    const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(at.x, std::min(at.y - 4.0f, floorY - 1.0f), at.z), false);
     if (h.hit)
         at = h.point + glm::vec3(0.0f, 0.03f, 0.0f);
     const glm::vec3 out = a.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
@@ -204,6 +211,16 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     m_player->exitCar(at, std::atan2(out.x, out.z), glm::vec3(0.0f));
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+}
+
+bool Simulation::atDoorOnGround(const aircraft::Aircraft& a) const
+{
+    if (!m_aircraft->walkable(a) || m_player->state() != Player::State::OnFoot || m_seatAircraft || !a.state.onGround ||
+        a.speed() > 0.5f || a.pilot.flying() || a.door < 0.85f)
+        return false;
+    const glm::vec3 me = a.toLocal(m_player->feet());
+    const glm::vec3& sill = m_aircraft->design(a).doorSill;
+    return glm::length(glm::vec2(me.x - sill.x, me.z - sill.z)) < 1.4f && std::abs(me.y - sill.y) < 1.3f;
 }
 
 aircraft::Aircraft* Simulation::aircraftToBoard()
@@ -250,6 +267,7 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         if (spec.tourHeight < 600.0f) {
             // Helicopters and the airship: low over the towns, above the city's towers.
             wp.altitude = t.isCity ? 700.0f : m_world->groundHeight(t.centre) + spec.tourHeight;
+            wp.lowest = t.isCity ? 650.0f : 0.0f; // (an airship under a headwind: never down among the towers)
             wp.speed = spec.cruiseSpeed;
         }
         stops.push_back({std::atan2(t.centre.y - mid.y, t.centre.x - mid.x), wp});
@@ -420,6 +438,11 @@ bool Simulation::aircraftGetInOrOut()
     aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft);
     if (!a)
         return false;
+    // By the door with it stopped on the ground: off, down its steps (its own, or the stair truck's).
+    if (atDoorOnGround(*a)) {
+        climbOutOfAircraft(*a);
+        return true;
+    }
     // A seat within reach.
     const aircraft::AirPackInfo* info = m_aircraft->info(*a);
     if (!info)
@@ -638,7 +661,9 @@ void Simulation::stepAircraftAfter()
     } else if (const aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft); c && m_player->state() == Player::State::OnFoot) {
         const aircraft::AirPackInfo* info = m_aircraft->info(*c);
         const glm::vec3 me = c->toLocal(m_player->feet());
-        if (info)
+        if (atDoorOnGround(*c))
+            m_aircraftPrompt = "F: get off, down the steps";
+        else if (info)
             for (const auto& [name, p] : info->points)
                 if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
                     glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < 1.1f)

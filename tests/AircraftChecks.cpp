@@ -1995,7 +1995,8 @@ void tourLandingChecks(int model, bool standing)
     check(plan.hasArrival && !plan.repeat, ("the tour ends at " + plan.arrival.name).c_str(), plan.hasArrival);
     std::printf("    the tour: %d stops, then %s (%s)\n", int(plan.route.size()), plan.arrival.name.c_str(), pilotPhaseName(a->pilot.phase()));
     sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
-    float stepT = 0.0f;
+    float stepT = 0.0f, lastVy = 0.0f, touchSink = -1.0f;
+    bool wasDown = false;
     const float stepFrom = std::getenv("REDLINE_STEP_FROM") ? std::strtof(std::getenv("REDLINE_STEP_FROM"), nullptr) : -1.0f;
     auto run = [&](float seconds) {
         for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) {
@@ -2004,6 +2005,10 @@ void tourLandingChecks(int model, bool standing)
                 if (trace)
                     std::printf("    [%.0f s, health %.0f] %s\n", stepT, sim.health(), m.c_str());
             stepT += sandbox::Simulation::kStep;
+            if (a->state.onGround && !wasDown && touchSink < 0.0f)
+                touchSink = -lastVy;
+            wasDown = a->state.onGround;
+            lastVy = a->velocity.y;
             if (stepFrom > 0.0f && stepT > stepFrom && stepT < stepFrom + 1.5f) {
                 const glm::vec3 l = a->toLocal(sim.player().feet());
                 std::printf("      step %.3f cabin %d state %d ground %d local %.3f %.3f %.3f vel %.2f %.2f %.2f acc-y %.2f\n", stepT,
@@ -2021,7 +2026,9 @@ void tourLandingChecks(int model, bool standing)
         run(2.0f);
     }
     float t = 0.0f, sink = 0.0f, firstGround = -1.0f;
-    const float limit = std::getenv("REDLINE_TOUR_SECONDS") ? std::strtof(std::getenv("REDLINE_TOUR_SECONDS"), nullptr) : 4500.0f;
+    // (About an hour round the island at an airliner's 115 m/s; a light plane or the blimp takes longer.)
+    const float limit = std::getenv("REDLINE_TOUR_SECONDS") ? std::strtof(std::getenv("REDLINE_TOUR_SECONDS"), nullptr)
+                                                            : 4500.0f * std::max(1.0f, 115.0f / std::max(spec.cruiseSpeed, 10.0f));
     PilotPhase was = a->pilot.phase();
     bool lostSaid = false;
     for (; t < limit && !(a->pilot.phase() == PilotPhase::Parked && a->speed() < 0.3f); t += 1.0f) {
@@ -2040,11 +2047,12 @@ void tourLandingChecks(int model, bool standing)
                         sim.player().feet().y, sim.player().feet().z, a->position.x, a->position.y, a->position.z);
         }
         if (trace && std::getenv("REDLINE_TRACE_FROM") && t >= std::strtof(std::getenv("REDLINE_TRACE_FROM"), nullptr) && t < std::strtof(std::getenv("REDLINE_TRACE_FROM"), nullptr) + 40.0f)
-            std::printf("    t %5.0f %-12s x %.0f y %.1f z %.0f ground %.1f bank %5.1f pitch %5.1f vs %5.1f ias %5.1f cabin %d seat %d state %d local %.2f %.2f %.2f\n", t,
+            std::printf("    t %5.0f %-12s x %.0f y %.1f z %.0f ground %.1f bank %5.1f pitch %5.1f vs %5.1f ias %5.1f cabin %d seat %d state %d local %.2f %.2f %.2f gnd %d lever %.2f brk %.2f pb %d wreck %d\n", t,
                         pilotPhaseName(a->pilot.phase()), a->position.x, a->position.y, a->position.z, world->groundHeight({a->position.x, a->position.z}),
                         glm::degrees(bankOf(*a)), glm::degrees(pitchOf(*a)), a->velocity.y, a->state.airspeed,
                         sim.cabinAircraft() == a, sim.seatAircraft() == a, int(sim.player().state()), a->toLocal(sim.player().feet()).x,
-                        a->toLocal(sim.player().feet()).y, a->toLocal(sim.player().feet()).z);
+                        a->toLocal(sim.player().feet()).y, a->toLocal(sim.player().feet()).z, int(a->state.onGround),
+                        a->state.throttleLever, a->input.brakes, int(a->state.parkingBrake), int(a->wrecked));
         else if (trace && (int(t) % 30 == 0 || a->pilot.phase() != was))
             std::printf("    t %5.0f %-14s pos %7.0f %6.0f %7.0f ias %5.1f vs %5.1f\n", t, pilotPhaseName(a->pilot.phase()), a->position.x,
                         a->position.y, a->position.z, a->state.airspeed, a->velocity.y);
@@ -2055,7 +2063,8 @@ void tourLandingChecks(int model, bool standing)
     check(!a->wrecked, ("the aircraft comes through whole" + (a->wrecked ? " (" + a->wreckedBy + ")" : std::string())).c_str(), a->wrecked);
     check(!sim.wasted(), "Teo is alive", sim.wasted());
     check(a->pilot.phase() == PilotPhase::Parked && a->state.onGround && a->speed() < 0.3f, "down, stopped and parked (s)", t);
-    check(sink < 3.5f, "a gentle touchdown (m/s of sink)", sink);
+    (void)sink;
+    check(touchSink >= 0.0f && touchSink < 3.0f, "a gentle touchdown (m/s of sink as the wheels meet the runway)", touchSink);
     if (rotor) {
         check(glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z)) < 40.0f, "on its spot (m off)",
               glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z)));
@@ -2094,9 +2103,26 @@ void tourLandingChecks(int model, bool standing)
                 sim.takeMessages();
             }
         };
+        if (trace)
+            std::printf("    at the door: local %.2f %.2f %.2f, door %.2f, stairs %.2f\n", a->toLocal(sim.player().feet()).x,
+                        a->toLocal(sim.player().feet()).y, a->toLocal(sim.player().feet()).z, a->door, a->stairsAt);
         walkTo(d.doorOutside + glm::vec3(side * 1.0f, 0.0f, 0.0f), 6.0f);
+        if (trace)
+            std::printf("    out the door: local %.2f %.2f %.2f\n", a->toLocal(sim.player().feet()).x, a->toLocal(sim.player().feet()).y,
+                        a->toLocal(sim.player().feet()).z);
         walkTo(d.doorOutside + glm::vec3(side * 12.0f, -d.doorOutside.y, 0.0f), 20.0f);
         run(1.0f);
+        if (sim.cabinAircraft() == a || sim.player().feet().y - world->groundHeight({sim.player().feet().x, sim.player().feet().z}) > 1.0f) {
+            // (No stair truck at this one, or he couldn't get through: F by the door, down its own steps.)
+            sim.standPlayerInAircraft(*a, d.doorSill + glm::vec3(-0.5f * side, 0.2f, 0.0f), 0.0f);
+            run(0.5f);
+            if (trace)
+                std::printf("    by the door: \"%s\" (local %.2f %.2f %.2f, sill %.2f %.2f %.2f, door %.2f)\n", sim.aircraftPrompt().c_str(),
+                            a->toLocal(sim.player().feet()).x, a->toLocal(sim.player().feet()).y, a->toLocal(sim.player().feet()).z,
+                            d.doorSill.x, d.doorSill.y, d.doorSill.z, a->door);
+            sim.update(f, sandbox::Simulation::kStep);
+            run(2.0f);
+        }
     }
     const float groundY = world->groundHeight({sim.player().feet().x, sim.player().feet().z});
     std::printf("    he ends at %.1f %.1f %.1f (ground %.1f)\n", sim.player().feet().x, sim.player().feet().y, sim.player().feet().z, groundY);

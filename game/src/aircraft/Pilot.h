@@ -39,6 +39,8 @@ struct Waypoint {
     float altitude = 600.0f; // m above sea level (raised if the ground ahead is higher)
     float speed = 115.0f;    // m/s true airspeed on the leg toward it
     std::string name;        // "Shy Town skyline", for the cabin's announcements
+    float lowest = 0.0f;     // m above sea level the airship may come down to, under a headwind (over the
+                             // city: above the towers); 0: 130 m over the ground
 };
 
 struct FlightPlan {
@@ -138,6 +140,12 @@ private:
     void stepAirship(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground,
                      float groundY, float agl, float dt, FlightInput& in);
     float m_pitchIntegral = 0.0f;
+    // The airship against the wind: how much of the leg's distance it still had to go, and since when (a stop it
+    // can't make any way toward in ten minutes is given up), and how low it has come to get under the wind.
+    float m_legBest = 1e9f, m_legStuck = 0.0f, m_windLow = 0.0f;
+    float m_climbShort = 0.0f; // a helicopter: how far its climb rate fell short of what it wanted, last step
+    float m_taxiPush = 0.0f; // extra taxi power to break away from a standstill
+    bool m_goingAround = false; // past the aim point still flying after being on final: climbing away to try again
     glm::vec2 m_accelIntegral{0.0f};
     float m_collectiveIntegral = 0.0f;
     void joinRoute(const Aircraft& a);

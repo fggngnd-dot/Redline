@@ -698,7 +698,11 @@ float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, 
         // through the propeller's efficiency can give (a normally aspirated engine loses power with the air).
         const float sigma = rho / 1.225f;
         for (int e = 0; e < spec.engines && e < 4; ++e) {
-            const float power = spec.idleShare + (1.0f - spec.idleShare) * s.n1[size_t(e)];
+            // (At idle the propeller hardly pulls once there's air coming at it: its blades meet the oncoming
+            // air at next to no angle, and from about 35 m/s it only windmills. With the static idle pull kept up
+            // to any speed, a light aircraft at idle on a 3 deg approach gained speed all the way down.)
+            const float idle = spec.idleShare * std::clamp(1.0f - airspeed / 35.0f, 0.0f, 1.0f);
+            const float power = idle + (1.0f - idle) * s.n1[size_t(e)];
             const float pull = spec.thrust * power * sigma * std::max(0.3f, 1.0f - 0.25f * airspeed / 60.0f);
             const float most = spec.propEfficiency * spec.propPower * power * std::pow(sigma, 1.1f) / std::max(airspeed, 5.0f);
             float t = std::min(pull, most);

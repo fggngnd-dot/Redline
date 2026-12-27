@@ -711,6 +711,8 @@ public:
     void climbOutOfAircraft(aircraft::Aircraft& a);
     // The parked small aircraft whose door the player stands at (F climbs aboard), or null.
     aircraft::Aircraft* aircraftToBoard();
+    // On foot in a walkable cabin by its door, with it stopped on the ground and the door open: F gets him off.
+    bool atDoorOnGround(const aircraft::Aircraft& a) const;
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
