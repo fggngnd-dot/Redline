@@ -6221,8 +6221,21 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
                 const float zAt = showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
                 const redline::physics::RayHit hitAt = sim.physics().castRay({x, 3.0f, zAt}, {x, -1.0f, zAt});
-                if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
-                                                         yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
+                const glm::vec3 showAt(x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt);
+                sandbox::Car* shown = nullptr;
+                // (A lone caravan stands hitched behind its pickup, as it's met on the road.)
+                if (const int tower = showOnly >= 0 && d.physics.trailer ? sandbox::towPartner(int(m)) : -1; tower >= 0) {
+                    const sandbox::CarModelData& tm = sim.carModels()[size_t(tower)];
+                    const glm::vec3 behind = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                             glm::vec3(0.0f, 0.0f, sandbox::towPoint(tm, sim.carModels()[m]).z - sim.carModels()[m].coupling.z);
+                    if (sandbox::Car* t = sim.cars().spawnRig(tower, int(m), uint32_t(std::max(opt.showPaint, 0)), showAt - behind, yaw)) {
+                        t->keep = true;
+                        shown = sim.cars().coupledTo(*t);
+                    }
+                } else {
+                    shown = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), showAt, yaw + (showOnly >= 0 ? 0.0f : 0.95f));
+                }
+                if (sandbox::Car* car = shown) {
                     car->keep = true;
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
