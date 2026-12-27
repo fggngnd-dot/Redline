@@ -1028,6 +1028,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    long cookOffAt = -1; // --cook-off-at F: at frame F the car nearest the camera goes up (pictures of a car blast)
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1947,6 +1948,8 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cook-off-at") && i + 1 < argc) {
+            o.cookOffAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -7712,6 +7715,8 @@ int run(int argc, char** argv, bool timeTravel)
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.cookOffAt)
+                redline::log::info(sim.cookOffNearestCar(flying ? camera.position : here, 0.05f) ? "A car is going up" : "No car near enough to blow up");
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");

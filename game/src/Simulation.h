@@ -422,6 +422,8 @@ public:
     }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
+    // The nearest car goes up in `seconds` (its tank cooking off: a vehicle blast). For pictures (--cook-off-at).
+    bool cookOffNearestCar(const glm::vec3& near, float seconds, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
     // Test helper: somebody calls the police on the player (`stars`: how bad).
     void reportPlayer(int stars);
