@@ -1204,8 +1204,8 @@ LitVSOut LitVS(VSIn i)
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
-    if (((uint)(max(i.instParams.w, 0.0) + 0.5) & 32768u) != 0u)
-        o.noSnow = 1.0; // a person skinned on the CPU (MeshInstance flag 32768): lit and shadowed as a person
+    if (((uint)(max(i.instParams.w, 0.0) + 0.5) & 16777216u) != 0u)
+        o.noSnow = 1.0; // a person skinned on the CPU (MeshInstance flag 16777216): lit and shadowed as a person
     o.objPos = i.pos;
     o.objNrm = i.nrm.xyz;
     o.objUp = i.inst1.xyz;
@@ -3237,8 +3237,8 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
-        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+        // (Never on a person, who carries their own wetness: Teo's draw flag was once 32768, bit 15 of these
+        // too, and his dark olive jacket took the caked mud as big pale and dark blotches.)
         if (i.mat == MAT_PLAIN && cg > 0.0 && !ownWet && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;

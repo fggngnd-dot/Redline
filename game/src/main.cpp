@@ -12622,7 +12622,7 @@ int run(int argc, char** argv, bool timeTravel)
                     teoDraw.mesh->trackMotion(); // his skin and clothes stay sharp as they move
                 teoDraw.mesh->updatePackedVertices(teoBody.packed, teoBody.bounds);
                 instances.push_back({teoDraw.mesh, glm::mat3(1.0f), teoDraw.anchor});
-                instances.back().params.w = 32768.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
+                instances.back().params.w = 16777216.0f; // skinned on the CPU: lit and shadowed as a person (Renderer.h)
                 if (playerShadowMesh && !teoBody.standInVertices.empty()) {
                     playerShadowMesh->updateVertices(teoBody.standInVertices, teoBody.bounds);
                     instances.back().shadowMesh = playerShadowMesh.get();

@@ -206,8 +206,10 @@ struct MeshInstance {
     // 524288 on a person: strand hair (Material::Strands) drawn four times as wide (their middle copy keeps every fourth).
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
-    // 32768: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
+    // 16777216: a person skinned on the CPU (the player, a lineup): lit and shadowed as people are, with the
     // soft, person-biased sun shadow (without it their clothes took the world's hard lookup: shadow acne).
+    // (It was 32768 until cars' road grime, bits 13-15, turned every car muddier than about half into a
+    // "person": no snow on it, a person's soft shadow. Cars use bits up to 23; a float holds 2^24 exactly.)
     // z = -2 - load (x = y = 0, none of the flags above that use z): an aircraft, carrying its own snow: the
     // ground's snow cover is laid in its mesh's own frame, not the world's (it would slide over it as it moves),
     // load 0..1 of the ground's depth (snowed on parked, blown off on the take-off run).

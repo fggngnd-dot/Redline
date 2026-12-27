@@ -1118,7 +1118,7 @@ void main()
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vRawColor = aColor;
     vUV = uvOut;
-    vNoSnow = (uSkinned != 0 || (int(max(aInstParams.w, 0.0) + 0.5) & 32768) != 0) ? 1.0 : 0.0; // people (skinned on the GPU, or flag 32768) don't wear the ground's snow
+    vNoSnow = (uSkinned != 0 || (int(max(aInstParams.w, 0.0) + 0.5) & 16777216) != 0) ? 1.0 : 0.0; // people (skinned on the GPU, or flag 16777216) don't wear the ground's snow
     vOwnWet = aNormal.w;
     vObjPos = position;
     vObjNormal = modelNormal;
@@ -3129,8 +3129,8 @@ void main()
     {
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
-        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+        // (Never on a person, who carries their own wetness: Teo's draw flag was once 32768, bit 15 of these
+        // too, and his dark olive jacket took the caked mud as big pale and dark blotches.)
         if (vMaterial == MAT_PLAIN && cg > 0.0 && !ownWet && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
