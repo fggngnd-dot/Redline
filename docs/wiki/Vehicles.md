@@ -242,7 +242,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
     control `work:camp`; `--work-all 1` shows every car's work controls set).
   - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
-- **Working machines** (`addAnyKindMachines`, catalogue 380-404, `assets/vehicle-lists/machines.txt`, class Work):
+- **Working machines** (`addAnyKindMachines`, catalogue 380-405, `assets/vehicle-lists/machines.txt`, class Work):
   the building, farm, forest, airport, fire, snow and military machines and the moon rover from vvslov's any-kind set. Ten are Grizzard building machines.
   Two run on tracks, the GX33 excavator and the Ox dozer. The
   other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
@@ -292,6 +292,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     ways; its arm works like an excavator's, its gripper and solar wings on the Shift keys). Where the drawn tracks
     or skis don't say where the physics stands, the `MACHINES` entry gives it (`axles`, or `crawler` for a tracked
     one with no track path).
+  - **The Ermine snowmobile** (405): the 2025 Boreas Ermine 850, ridden astride like a quad and listed with them.
+    Its skis steer and its track drives (`VehicleSettings::snowRunner`). The game tells it how much of what's under
+    each ski and the track is snow or ice (`WheelSurface::snow`, from the weather). On packed snow it does 118 km/h
+    and its skis bite. On bare road the skis skate, so it turns about half as hard on the same lock, the track's slide
+    rails drag, and it's held to 35 km/h (`bareSpeed`). `RedlineDrivingChecks` rides it flat out and through a turn
+    on each.
   - **Walking inside a machine**: the Longnight (its two bunks, in by the back door), the Selene (its cabin and bunk,
     in by the side hatch), the snow coach (its benches, stooped under a 1.64 m roof) and the M-Half's open troop bay
     (its benches, in by the back door) have walk-in plans like the RVs'. `tools/cars/walkin.py` takes a cabin's
