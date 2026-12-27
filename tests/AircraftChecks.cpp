@@ -1671,6 +1671,132 @@ void cumulusChecks()
     zephyrineGameChecks(model, "Cumulus", 13.5f, 0.4f);
 }
 
+// The dev menu's "Fly it from here": the aircraft appears 600 m over a street with Teo in the captain's seat,
+// and his stick and yoke fly it (12-26: on the PC the path looked the same each flight, so prove the controls
+// reach it).
+void byHandChecks(int model)
+{
+    using namespace sandbox;
+    std::printf("Flying it by hand from the take-over (%s)\n", aircraftCatalogue()[size_t(model)].slug.c_str());
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    Aircraft* a = sim.aircraft().spawnFlying(model, {900.0f, 640.0f, -480.0f}, 0.0f, 130.0f);
+    check(a != nullptr, "in the air over a street", 1.0);
+    if (!a)
+        return;
+    a->state.throttleLever = 0.6f;
+    a->state.n1.fill(0.6f);
+    sim.putPlayerInCockpit(*a);
+    auto run = [&](const SimInput& in, float seconds) {
+        for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) {
+            sim.update(in, sandbox::Simulation::kStep);
+            sim.takeMessages();
+        }
+    };
+    SimInput level;
+    run(level, 1.0f);
+    check(sim.playerAircraft() == a && sim.aircraftSeat() == sim.aircraft().design(*a).captainSeat && !a->pilot.engaged(),
+          "in the captain's seat, the controls his (no pilot flying)", 1.0);
+    const float h0 = headingOf(*a);
+    SimInput right;
+    right.flight.roll = 1.0f;
+    run(right, 4.0f);
+    const float bank = glm::degrees(bankOf(*a));
+    run(level, 6.0f);
+    const float turned = glm::degrees(wrap(headingOf(*a) - h0));
+    check(bank > 15.0f, "full right aileron: it rolls right (deg of bank in 4 s)", bank);
+    check(std::abs(turned) > 5.0f, "and turns (deg of heading)", turned);
+    const float p0 = glm::degrees(pitchOf(*a));
+    SimInput back;
+    back.flight.pitch = 1.0f;
+    run(back, 2.0f);
+    check(glm::degrees(pitchOf(*a)) > p0 + 2.0f, "the yoke back: the nose comes up (deg)", glm::degrees(pitchOf(*a)) - p0);
+}
+
+// The dev menu's "Pilot flies you round Kaskaw" as played on the PC (12-26): the aircraft appears 600 m over a
+// street with Teo in a cabin seat and the crew's pilot flying; he gets up and stands in the cabin while it flies
+// the tour, round the circuit and down onto the runway. He stays aboard, on its floor, the whole way.
+void tourChecks(int model, float floorLo, float floorHi)
+{
+    using namespace sandbox;
+    const std::string slug = aircraftCatalogue()[size_t(model)].slug;
+    std::printf("Standing in the cabin through a pilot's tour (%s)\n", slug.c_str());
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    sandbox::SimInput idle;
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    Aircraft* a = sim.aircraft().spawnFlying(model, {900.0f, 640.0f, -480.0f}, 0.0f, 130.0f);
+    check(a != nullptr, "in the air over a street", 1.0);
+    if (!a)
+        return;
+    a->state.throttleLever = 0.6f;
+    a->state.n1.fill(0.6f);
+    sim.askPilot(*a);
+    const AirPackInfo* info = sim.aircraft().info(*a);
+    const std::string seat = info && info->point("seat_first") ? "seat_first" : info && info->point("seat_lounge") ? "seat_lounge"
+                                                                                                                 : sim.aircraft().passengerSeat(*a);
+    sim.seatPlayerInAircraft(*a, seat);
+    auto run = [&](float seconds) {
+        for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) {
+            sim.update(idle, sandbox::Simulation::kStep);
+            sim.takeMessages();
+        }
+    };
+    run(3.0f);
+    check(sim.seatAircraft() == a && a->pilot.flying(), (std::string("in ") + seat + ", the crew's pilot flying").c_str(), 1.0);
+    sandbox::SimInput f;
+    f.enterExit = true;
+    sim.update(f, sandbox::Simulation::kStep);
+    run(2.0f);
+    auto local = [&]() { return a->toLocal(sim.player().feet()); };
+    const glm::vec3 l0 = local();
+    check(sim.cabinAircraft() == a && sim.player().state() == sandbox::Player::State::OnFoot, "F: up out of the seat, standing in the cabin",
+          int(sim.player().state()));
+    check(l0.y > floorLo && l0.y < floorHi, "on the cabin's floor, not up through its roof (m above the origin)", l0.y);
+    // The tour's first three stops (a lap of the island is 40 minutes): aboard all the way, on the floor, through
+    // its turns. (No landing yet: the tour's runway comes with Kaskaw International.)
+    const int stops = std::min(3, int(a->pilot.plan().route.size()));
+    int reached = 0, leg = a->pilot.leg();
+    bool aboard = true;
+    float lostAt = -1.0f;
+    const float limit = std::getenv("REDLINE_TOUR_SECONDS") ? std::strtof(std::getenv("REDLINE_TOUR_SECONDS"), nullptr) : 1500.0f;
+    float t = 0.0f, lowest = 1e9f;
+    for (; t < limit && reached < stops; t += 1.0f) {
+        run(1.0f);
+        if (a->pilot.leg() != leg) { // (the game takes the pilot's "reached" for its own messages)
+            leg = a->pilot.leg();
+            ++reached;
+        }
+        const glm::vec3 l = local();
+        const float off = std::max(floorLo - l.y, l.y - floorHi);
+        if (aboard && (sim.cabinAircraft() != a || off > 0.0f)) {
+            aboard = false;
+            lostAt = t;
+            std::printf("    lost him at %.0f s (%s): cabin %d state %d local %.2f %.2f %.2f, world y %.1f, aircraft y %.1f pitch %.1f bank %.1f\n",
+                        t, pilotPhaseName(a->pilot.phase()), sim.cabinAircraft() == a, int(sim.player().state()), l.x, l.y, l.z,
+                        sim.player().feet().y, a->position.y, glm::degrees(pitchOf(*a)), glm::degrees(bankOf(*a)));
+        }
+        lowest = std::min(lowest, a->position.y);
+        if (trace && int(t) % 10 == 0)
+            std::printf("    t %4.0f %-14s alt %6.0f want %6.0f ias %5.1f lever %.2f pitch %5.1f bank %5.1f vs %5.1f local %6.2f %6.2f %6.2f cabin %d state %d\n", t, pilotPhaseName(a->pilot.phase()),
+                        a->position.y, a->pilot.nextWaypoint() ? a->pilot.nextWaypoint()->altitude : -1.0f, a->state.airspeed, a->state.throttleLever,
+                        glm::degrees(pitchOf(*a)), glm::degrees(bankOf(*a)), a->velocity.y, l.x, l.y, l.z, sim.cabinAircraft() == a, int(sim.player().state()));
+    }
+    check(reached >= stops, "flies the tour on, three stops round the island (stops reached)", reached);
+    check(aboard, "he stays aboard, on the cabin floor, all the way (s when lost)", lostAt);
+    float tourLow = 1e9f;
+    for (const auto& w : a->pilot.plan().route)
+        tourLow = std::min(tourLow, w.altitude);
+    check(lowest > tourLow - 60.0f, "and the pilot holds the tour's height with him walking about (m under its lowest; it sank into the lake before)",
+          tourLow - lowest);
+}
+
 int main()
 {
     const int model = findAircraft("kestren-solstice");
@@ -1680,6 +1806,11 @@ int main()
     }
     const AirPackInfo* info = airPackInfo(aircraftCatalogue()[size_t(model)].slug);
     const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "tour") {
+        byHandChecks(model);
+        tourChecks(model, -0.6f, 0.6f);
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "pilot") { // (tuning)
         pilotChecks(model);
         return g_failures ? 1 : 0;
@@ -1931,6 +2062,12 @@ int main()
     audioChecks(model);
     pilotChecks(model);
     gameChecks(model);
+    byHandChecks(model);
+    tourChecks(model, -0.6f, 0.6f);
+    if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
+        tourChecks(m, -0.8f, 0.4f); // (the single-aisle cabin: he crept out through its wall in a turn)
+    if (const int m = findAircraft("kestren-brambling"); m >= 0 && aircraftAvailable(m))
+        tourChecks(m, -1.4f, 0.4f); // (standing on a floor seam, his fall speed built up and knocked him down)
     zephyrineChecks();
     lacewingChecks();
     cumulusChecks();

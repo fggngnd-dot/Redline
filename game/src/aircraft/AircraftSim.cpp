@@ -415,6 +415,12 @@ void Simulation::stepAircraftAfter()
     // walkable box he's in.
     if (m_player->state() == Player::State::OnFoot) {
         uint32_t in = m_aircraft->cabinOf(m_player->groundBody());
+        // (Already in one: still in it for a step off its floor, a hop or a stumble, anywhere near its box. Lost
+        // for a single step, he wasn't carried: the aircraft flew on 2 m without him and he fell through the back
+        // of the Brambling's cabin.)
+        if (!in && m_cabinAircraft)
+            if (const aircraft::Aircraft* was = m_aircraft->find(m_cabinAircraft); was && m_aircraft->insideCabin(*was, m_player->feet(), 1.0f))
+                in = m_cabinAircraft;
         if (!in)
             for (const auto& a : m_aircraft->aircraft())
                 if (m_aircraft->insideCabin(*a, m_player->feet(), 0.2f))
