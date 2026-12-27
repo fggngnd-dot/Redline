@@ -242,8 +242,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
     control `work:camp`; `--work-all 1` shows every car's work controls set).
   - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
-- **Working machines** (`addAnyKindMachines`, catalogue 380-389, `assets/vehicle-lists/machines.txt`, class Work):
-  ten Grizzard machines from vvslov's any-kind set. Two run on tracks, the GX33 excavator and the Ox dozer. The
+- **Working machines** (`addAnyKindMachines`, catalogue 380-394, `assets/vehicle-lists/machines.txt`, class Work):
+  the building machines and the farm and forest ones from vvslov's any-kind set. Ten are Grizzard building machines.
+  Two run on tracks, the GX33 excavator and the Ox dozer. The
   other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
   G14 grader, the AT60 all-terrain crane, the B3 backhoe loader and the Highlegs straddle carrier. They are
   converted by `tools/cars/newset/anykind.py` and `machine.py`. Each machine's `MACHINES` entry names its levers,
@@ -266,6 +267,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     would take it (`CarSystem::stepWork`). A bucket, blade or fork that would go into the ground, a wall or a parked
     car stops there instead. A corner that starts in the ground can still lift out. `RedlineMachineChecks` moves
     every lever both ways, then lowers each tool onto the ground and into a wall.
+  - **Farm and forest** (390-394): the 1951 Hartland 40 row-crop tractor on its narrow front, the 2025 Hartland 900
+    tractor, the Hartland Harvester combine, the Grizzard Timberjaw 8 forest harvester and the 1922 Hartland Traction 8
+    steam traction engine. The tractors' three-point hitch is on I / K (the 900's front hitch on T / G). The combine's
+    header is on I / K, its reel on Shift+I / K, its unloading auger on Q / E and its grain tank covers on T / G. The
+    combine steers by its back wheels. The harvester's crane works like an excavator's: swing, boom and jib, with
+    the head's tilt, its grip and the jib's extension on the Shift keys. The tractors and the steam engine drive
+    their big back wheels and the combine its big front ones, so axles with different tyres don't fight. The steam
+    engine's valve gear doesn't move with its crank yet, and it goes by the slow four-cylinder's engine sound until it
+    has a recording of its own.
   - `--seat-view` (with `--drive` and `--fly-at`) puts the camera at the driver's eyes. `REDLINE_HEAVY_WORK=arm_lift=0.5,...`
     poses a still.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
