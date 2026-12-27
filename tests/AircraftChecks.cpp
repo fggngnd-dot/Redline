@@ -1834,6 +1834,53 @@ void byHandChecks(int model)
     check(glm::degrees(pitchOf(*a)) > p0 + 2.0f, "the yoke back: the nose comes up (deg)", glm::degrees(pitchOf(*a)) - p0);
 }
 
+// Flown by hand into the lake, nose down at full power (the PC's 12-26 by-hand run dived the Solstice in at
+// ~900 km/h and Teo's health stayed full): the aircraft is wrecked and he doesn't live through it. And a hard
+// landing on the runway, or a parked one bumped, wrecks nothing.
+void crashChecks(int model)
+{
+    using namespace sandbox;
+    std::printf("Crashing it (%s)\n", aircraftCatalogue()[size_t(model)].slug.c_str());
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    // Open water east of the city: the first point 2 km out with the lake under it.
+    glm::vec2 lake{0.0f};
+    for (float x = 1700.0f; x < 6000.0f && lake.x == 0.0f; x += 50.0f)
+        if (world->groundHeight({x, -800.0f}) < kWaterLevel - 5.0f && world->groundHeight({x + 600.0f, -800.0f}) < kWaterLevel - 5.0f)
+            lake = {x + 600.0f, -800.0f};
+    check(lake.x != 0.0f, "found open lake east of the city", lake.x);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    // 500 m up, 1.2 km short of the spot, flying at it (east is +x: yaw 90 deg).
+    Aircraft* a = sim.aircraft().spawnFlying(model, {lake.x - 1200.0f, 500.0f, lake.y}, 1.5707963f, 150.0f);
+    if (!a)
+        return;
+    a->state.throttleLever = 1.0f;
+    a->state.n1.fill(1.0f);
+    sim.putPlayerInCockpit(*a);
+    SimInput dive;
+    dive.flight.pitch = -1.0f;
+    dive.flight.throttle = 1.0f;
+    float fastest = 0.0f;
+    int t = 0;
+    for (; t < 60 * 60 && !a->wrecked; ++t) {
+        sim.update(dive, sandbox::Simulation::kStep);
+        sim.takeMessages();
+        fastest = std::max(fastest, glm::length(a->velocity));
+        if (std::getenv("REDLINE_AIR_TRACE") && (t % 30 == 0 || a->position.y < 60.0f))
+            std::printf("    t %5.1f alt %6.1f v %5.1f seat %d state %d\n", t / 60.0f, a->position.y, glm::length(a->velocity), sim.seatAircraft() == a,
+                        int(sim.player().state()));
+    }
+    for (int i = 0; i < 120; ++i) {
+        sim.update(SimInput{}, sandbox::Simulation::kStep);
+        sim.takeMessages();
+    }
+    check(a->wrecked, "nose down into the lake at full power: wrecked (km/h at the end)", fastest * 3.6f);
+    check(sim.wasted() && sim.health() <= 0.0f, "and Teo at the controls is wasted (health)", sim.health());
+    check(!sim.playerAircraft() && !sim.seatAircraft(), "out of the seat (thrown clear of it)", 1.0);
+}
+
 // The dev menu's "Pilot flies you round Kaskaw" as played on the PC (12-26): the aircraft appears 600 m over a
 // street with Teo in a cabin seat and the crew's pilot flying; he gets up and stands in the cabin while it flies
 // the tour, round the circuit and down onto the runway. He stays aboard, on its floor, the whole way.
@@ -1927,6 +1974,11 @@ int main()
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "tour") {
         byHandChecks(model);
         tourChecks(model, -0.6f, 0.6f);
+        crashChecks(model);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "crash") {
+        crashChecks(model);
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "pilot") { // (tuning)
@@ -2194,6 +2246,7 @@ int main()
     gameChecks(model);
     byHandChecks(model);
     tourChecks(model, -0.6f, 0.6f);
+    crashChecks(model);
     if (const int m = findAircraft("kestren-leeward"); m >= 0 && aircraftAvailable(m))
         tourChecks(m, -0.8f, 0.4f); // (the single-aisle cabin: he crept out through its wall in a turn)
     if (const int m = findAircraft("kestren-brambling"); m >= 0 && aircraftAvailable(m))

@@ -4642,6 +4642,9 @@ int run(int argc, char** argv, bool timeTravel)
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
                             streamer.preload(a->position, 600.0f);
+                            // Its whole model, cabin and all, before he's put in it (a moment's wait on the menu):
+                            // taken over at once, he sat for a second or two in the far model's bare white shell.
+                            aircraftView.prefetch(a->model);
                         }
                         return a;
                     };
@@ -8198,6 +8201,7 @@ int run(int argc, char** argv, bool timeTravel)
                         a->state.throttleLever = 0.6f;
                         a->state.n1.fill(0.6f);
                         streamer.preload(a->position, 600.0f);
+                        aircraftView.prefetch(a->model); // (as the dev menu does: not in the bare far shell)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);

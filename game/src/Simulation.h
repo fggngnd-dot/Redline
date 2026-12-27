@@ -932,6 +932,8 @@ private:
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
     glm::vec3 m_cabinStand{0.0f}; // where he stopped in the cabin (its frame): held there, not slid off a banked floor
     bool m_cabinStandHeld = false;
+    uint32_t m_aboardLast = 0; // the aircraft he was last aboard, and when
+    float m_aboardLastAt = -1e9f;
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;

@@ -322,6 +322,10 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
   first class seat where there is one. Up close in a cabin the camera goes to his eyes. Take-offs and landings on the tour come with Kaskaw International's
   runways.
+- **Crashes**: an aircraft that stops dead (over 15 m/s of speed gone in one physics step, which no landing
+  does) or hits water faster than 30 m/s is wrecked: its engines and its pilot stop, and anyone aboard (at the
+  controls, in a seat or on their feet in the cabin) is wasted. `REDLINE_AIR_ONLY=crash` dives the Solstice
+  into the lake to check it.
 - **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
   aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
   boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.

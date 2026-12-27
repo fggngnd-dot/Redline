@@ -2,6 +2,7 @@
 #include "aircraft/Airship.h"
 #include "aircraft/Helicopters.h"
 #include "aircraft/Rotorcraft.h"
+#include "Island.h"
 
 #include <redline/Log.h>
 
@@ -996,7 +997,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
 
 void AircraftSystem::beforePhysics(float dt, float time)
 {
-    (void)time;
+    m_time = time;
     JPH::BodyInterface& bi = m_physics.bodies();
     for (auto& ap : m_aircraft) {
         Aircraft& a = *ap;
@@ -1096,6 +1097,27 @@ std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
         a.rotation = glm::normalize(toGlm(q));
         a.velocity = toGlm(bi.GetLinearVelocity(a.body));
         a.angularVelocity = toGlm(bi.GetAngularVelocity(a.body));
+        // A crash: a sudden stop (over 15 m/s gone in one step, ~90 g: no landing does that, the gear's springs
+        // spread even a hard one over a tenth of a second), or into water fast (nothing holds it up there: the
+        // lake would let it fall through to its bed). Torn apart: it flies no more, and nobody aboard lives.
+        if (!a.wrecked && !a.moored && a.lastKnown) {
+            const float stop = glm::length(a.velocity - a.lastVelocity);
+            const float ground = groundHeight ? groundHeight(a.position.x, a.position.z) : -1e9f;
+            const bool water = ground < kWaterLevel && a.position.y < kWaterLevel + 0.5f;
+            const float speed = glm::length(a.velocity);
+            if (stop > 15.0f || (water && std::max(speed, glm::length(a.lastVelocity)) > 30.0f)) {
+                a.wrecked = true;
+                a.wreckedAt = m_time;
+                a.wreckedBy = water ? "into the water" : "into the ground";
+                a.pilot.standDown();
+                char line[160];
+                std::snprintf(line, sizeof(line), "Aircraft %u (%s) crashed %s at %.0f km/h (%.0f m/s gone in a step)", a.id,
+                              design(a).name.c_str(), a.wreckedBy.c_str(), std::max(speed, glm::length(a.lastVelocity)) * 3.6f, stop);
+                redline::log::info(line);
+            }
+        }
+        a.lastVelocity = a.velocity;
+        a.lastKnown = true;
         // Its snow: blown off above a fast taxi (most of it in the first few seconds of a take-off run), settling
         // again (over half an hour or so) while it stands still on the ground.
         {
