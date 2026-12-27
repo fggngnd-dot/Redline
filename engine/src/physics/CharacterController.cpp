@@ -1,6 +1,9 @@
 #include "redline/physics/CharacterController.h"
 
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+
+#include <cfloat>
+#include <cmath>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
 #include <algorithm>
@@ -8,22 +11,33 @@
 
 namespace redline::physics {
 
-CharacterController::CharacterController(PhysicsWorld& world, const CharacterSettings& settings, const glm::vec3& feet)
-    : m_world(world), m_settings(settings)
+namespace {
+// A capsule standing on the feet (the position is the bottom of the capsule), `height` tall, head to toe.
+JPH::RefConst<JPH::Shape> standingCapsule(float height, float radius)
 {
-    // A capsule standing on the feet: the position is the bottom of the capsule.
-    const float halfHeight = std::max(0.5f * settings.height - settings.radius, 0.05f);
-    JPH::RefConst<JPH::Shape> shape =
-        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + settings.radius, 0), JPH::Quat::sIdentity(),
-                                            new JPH::CapsuleShape(halfHeight, settings.radius))
-            .Create()
-            .Get();
-    // A slightly thinner copy that props and ragdolls bump into.
-    JPH::RefConst<JPH::Shape> inner =
-        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + settings.radius, 0), JPH::Quat::sIdentity(),
-                                            new JPH::CapsuleShape(halfHeight, settings.radius * 0.9f))
-            .Create()
-            .Get();
+    const float halfHeight = std::max(0.5f * height - radius, 0.05f);
+    return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + radius, 0), JPH::Quat::sIdentity(),
+                                               new JPH::CapsuleShape(halfHeight, radius))
+        .Create()
+        .Get();
+}
+// The thinner rigid copy: 0.9 of the radius, on the same sphere centres.
+JPH::RefConst<JPH::Shape> innerCapsule(float height, float radius)
+{
+    const float halfHeight = std::max(0.5f * height - radius, 0.05f);
+    return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + radius, 0), JPH::Quat::sIdentity(),
+                                               new JPH::CapsuleShape(halfHeight, radius * 0.9f))
+        .Create()
+        .Get();
+}
+} // namespace
+
+CharacterController::CharacterController(PhysicsWorld& world, const CharacterSettings& settings, const glm::vec3& feet)
+    : m_world(world), m_settings(settings), m_radius(settings.radius)
+{
+    JPH::RefConst<JPH::Shape> shape = standingCapsule(settings.height, settings.radius);
+    // A slightly thinner copy that props and ragdolls bump into (its spheres on the same centres).
+    JPH::RefConst<JPH::Shape> inner = innerCapsule(settings.height, settings.radius);
 
     JPH::Ref<JPH::CharacterVirtualSettings> s = new JPH::CharacterVirtualSettings;
     s->mShape = shape;
@@ -128,6 +142,28 @@ void CharacterController::park(const glm::vec3& near)
 {
     m_character->SetPosition(toJolt(near - glm::vec3(0.0f, 60.0f, 0.0f)));
     m_character->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
+bool CharacterController::setRadius(float radius)
+{
+    if (std::abs(radius - m_radius) < 1e-4f)
+        return true;
+    const JPH::PhysicsSystem& sys = m_world.system();
+    struct Skip final : JPH::BodyFilter {
+        const std::vector<JPH::BodyID>& ids;
+        explicit Skip(const std::vector<JPH::BodyID>& i) : ids(i) {}
+        bool ShouldCollide(const JPH::BodyID& id) const override { return std::find(ids.begin(), ids.end(), id) == ids.end(); }
+    } skip(m_ignored);
+    // (Still the person's height head to toe, its bottom still at the feet.)
+    JPH::RefConst<JPH::Shape> shape = standingCapsule(m_settings.height, radius);
+    // Narrowing always fits; widening only where nothing is in the way.
+    const float maxPenetration = radius < m_radius ? FLT_MAX : 0.01f;
+    if (!m_character->SetShape(shape, maxPenetration, sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
+                               sys.GetDefaultLayerFilter(Layers::Character), skip, {}, m_world.tempAllocator()))
+        return false;
+    m_character->SetInnerBodyShape(innerCapsule(m_settings.height, radius));
+    m_radius = radius;
+    return true;
 }
 
 JPH::BodyID CharacterController::innerBody() const

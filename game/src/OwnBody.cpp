@@ -10,6 +10,8 @@
 #include <redline/anim/Skeleton.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -63,6 +65,273 @@ struct BodyFile {
     std::vector<HairSet> hair;
     std::vector<Expression> expressions;
 };
+
+// Hair that lies down (vvslov's 12-26 playtest: "hair needs to flow, not stick out like a washboard").
+// The grooms come with their locks stacked off the head, each a little higher than the next, and the
+// tips held up: from a step away it read as stiff ridges. Every scalp is settled once as it loads,
+// Teo's and the street people's: each point comes part of the way down toward the shell its root
+// grows from (never under it), and longer hair hangs a little with its weight, the tips most.
+// The length of every strand is kept. REDLINE_HAIR_SETTLE=0 leaves the grooms as built (compare), 0..1 sets how much.
+void settleScalp(HairSet& h)
+{
+    float squash = 0.30f; // how much of the height off the head goes (0 none .. 1 flat)
+    if (const char* e = std::getenv("REDLINE_HAIR_SETTLE"))
+        squash = std::clamp(std::strtof(e, nullptr), 0.0f, 1.0f); // (any number 0..1: how much)
+    if (h.hairs == 0 || h.points < 3 || squash <= 0.0f)
+        return;
+    // The head, as an ellipsoid round the roots (they cover the top of the skull).
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        lo = glm::min(lo, h.position[size_t(i) * h.points]);
+        hi = glm::max(hi, h.position[size_t(i) * h.points]);
+    }
+    const glm::vec3 centre{0.5f * (lo.x + hi.x), glm::mix(lo.y, hi.y, 0.35f), 0.5f * (lo.z + hi.z)};
+    const glm::vec3 radii = glm::max(glm::vec3(0.5f * (hi.x - lo.x), hi.y - centre.y, 0.5f * (hi.z - lo.z)), glm::vec3(20.0f));
+    auto shell = [&](const glm::vec3& p) { return glm::length((p - centre) / radii); };
+    std::vector<glm::vec3> was(h.points), now(h.points);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        glm::vec3* p = &h.position[size_t(i) * h.points];
+        std::copy(p, p + h.points, was.begin());
+        float length = 0.0f;
+        for (uint32_t j = 1; j < h.points; ++j)
+            length += glm::length(was[j] - was[j - 1]);
+        if (length < 4.0f)
+            continue; // (fuzz at the hairline)
+        const float root = shell(was[0]);
+        const float hang = std::clamp((length - 25.0f) / 90.0f, 0.0f, 1.0f); // a crop barely, shoulder length most
+        // Down toward the root's shell, more along the strand (the root itself stays put).
+        for (uint32_t j = 0; j < h.points; ++j) {
+            const float t = float(j) / float(h.points - 1);
+            const glm::vec3 v = was[j] - centre;
+            const float k = shell(was[j]);
+            const float off = std::max(k - root, 0.0f);
+            const float want = root + off * (1.0f - squash * (0.35f + 0.65f * t));
+            now[j] = k > 1e-4f ? centre + v * (want / k) : was[j];
+        }
+        // Re-walk it at its own segment lengths, the tips turned a little toward the ground.
+        for (uint32_t j = 1; j < h.points; ++j) {
+            const float t = float(j) / float(h.points - 1);
+            const float seg = glm::length(was[j] - was[j - 1]);
+            glm::vec3 d = now[j] - p[j - 1];
+            const float dl = glm::length(d);
+            d = dl > 1e-5f ? d / dl : glm::vec3(0.0f, -1.0f, 0.0f);
+            d = glm::normalize(d + glm::vec3(0.0f, -0.45f * hang * t * t, 0.0f));
+            glm::vec3 q = p[j - 1] + d * seg;
+            // Never into the head: stay on or over the root's shell.
+            const float k = shell(q);
+            if (k < root * 0.995f && k > 1e-4f)
+                q = centre + (q - centre) * (root * 0.995f / k);
+            p[j] = q;
+        }
+    }
+}
+
+float groomHash(uint32_t a, uint32_t b)
+{
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return float(h & 0xFFFFFFu) / 16777216.0f;
+}
+
+// Cuts a strand back to `keep` of its length (same number of points, spaced along what is left).
+void shortenStrand(glm::vec3* p, uint32_t points, float keep, std::vector<glm::vec3>& was)
+{
+    std::copy(p, p + points, was.begin());
+    std::vector<float> at(points, 0.0f);
+    for (uint32_t j = 1; j < points; ++j)
+        at[j] = at[j - 1] + glm::length(was[j] - was[j - 1]);
+    const float want = at[points - 1] * keep;
+    uint32_t k = 1;
+    for (uint32_t j = 1; j < points; ++j) {
+        const float d = want * float(j) / float(points - 1);
+        while (k < points - 1 && at[k] < d)
+            ++k;
+        const float span = std::max(at[k] - at[k - 1], 1e-6f);
+        p[j] = glm::mix(was[k - 1], was[k], std::clamp((d - at[k - 1]) / span, 0.0f, 1.0f));
+    }
+}
+
+// The cut, after it has settled (vvslov's 12-26 playtest: the hair read as a solid cap, with a ruler-straight
+// fringe and no locks, nothing that could flow):
+// - a hairline that thins out and breaks up at the forehead, temples and nape, instead of stopping on a line;
+// - ends of uneven length, so the fringe isn't one straight edge;
+// - strands gathered into locks (their ends drawn together), with a few loose ones on their own.
+// REDLINE_HAIR_GROOM=0: as the pack has it.
+void groomScalp(HairSet& h)
+{
+    if (const char* e = std::getenv("REDLINE_HAIR_GROOM"); e && std::strtof(e, nullptr) <= 0.0f)
+        return;
+    if (h.hairs < 200 || h.points < 3)
+        return;
+    const uint32_t P = h.points;
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        lo = glm::min(lo, h.position[size_t(i) * P]);
+        hi = glm::max(hi, h.position[size_t(i) * P]);
+    }
+    const glm::vec3 centre{0.5f * (lo.x + hi.x), glm::mix(lo.y, hi.y, 0.35f), 0.5f * (lo.z + hi.z)};
+    const glm::vec3 radii = glm::max(glm::vec3(0.5f * (hi.x - lo.x), hi.y - centre.y, 0.5f * (hi.z - lo.z)), glm::vec3(20.0f));
+    const float radius = (radii.x + radii.y + radii.z) / 3.0f;
+    auto shell = [&](const glm::vec3& p) { return glm::length((p - centre) / radii); };
+    auto lengthOf = [&](uint32_t i) {
+        const glm::vec3* p = &h.position[size_t(i) * P];
+        float l = 0.0f;
+        for (uint32_t j = 1; j < P; ++j)
+            l += glm::length(p[j] - p[j - 1]);
+        return l;
+    };
+    // Where each root sits round the head (azimuth, 0 = front) and how high (elevation).
+    constexpr int kBins = 48;
+    auto place = [&](const glm::vec3& r, float& az, float& el) {
+        const glm::vec3 d = glm::normalize((r - centre) / radii + glm::vec3(0.0f, 1e-5f, 0.0f));
+        az = std::atan2(d.x, d.z);
+        el = std::asin(std::clamp(d.y, -1.0f, 1.0f));
+    };
+    auto binOf = [&](float az) { return std::clamp(int((az + 3.14159265f) / 6.2831853f * float(kBins)), 0, kBins - 1); };
+    std::array<float, kBins> line;
+    line.fill(10.0f);
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        if (lengthOf(i) < 4.0f)
+            continue; // (the fuzz below the line stays as it is)
+        float az, el;
+        place(h.position[size_t(i) * P], az, el);
+        float& m = line[size_t(binOf(az))];
+        m = std::min(m, el);
+    }
+    std::array<float, kBins> smooth;
+    for (int b = 0; b < kBins; ++b) {
+        const float a = line[size_t((b + kBins - 1) % kBins)], c = line[size_t(b)], d = line[size_t((b + 1) % kBins)];
+        smooth[size_t(b)] = c > 9.0f ? 10.0f : (std::min(a, 9.0f) + 2.0f * c + std::min(d, 9.0f)) / (2.0f + (a < 9.0f) + (d < 9.0f));
+    }
+    // The hairline: thinning over a band of 5-12 mm that wanders round the head, each strand its own chance.
+    auto bandAt = [&](float az) {
+        const float u = (az + 3.14159265f) / 6.2831853f * 11.0f, f = u - std::floor(u);
+        const float a = groomHash(uint32_t(std::floor(u)) % 11u, 1), b = groomHash(uint32_t(std::floor(u) + 1.0f) % 11u, 1);
+        return 5.0f + 7.0f * glm::mix(a, b, f * f * (3.0f - 2.0f * f));
+    };
+    std::vector<glm::vec3> was(P);
+    std::vector<uint8_t> keep(h.hairs, 1);
+    uint32_t dropped = 0;
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        glm::vec3* p = &h.position[size_t(i) * P];
+        const float len = lengthOf(i);
+        if (len < 4.0f)
+            continue;
+        float az, el;
+        place(p[0], az, el);
+        const float depth = (el - smooth[size_t(binOf(az))]) * radius; // mm above the line
+        const float band = bandAt(az);
+        const float in = std::clamp(depth / band, 0.0f, 1.0f), dense = in * in * (3.0f - 2.0f * in);
+        if (groomHash(i, 2) > 0.18f + 0.82f * dense) {
+            keep[i] = 0;
+            ++dropped;
+            continue;
+        }
+        // Ends of uneven length: a lock's own share, and each strand's; shorter and finer toward the line.
+        const float lock = groomHash(uint32_t(int(std::floor(p[0].x / 7.0f)) * 7919 + int(std::floor(p[0].z / 7.0f)) * 104729 + int(std::floor(p[0].y / 7.0f))), 3);
+        const glm::vec3 drop = p[P - 1] - p[0];
+        const float fringe = glm::smoothstep(0.0f, 0.6f, std::cos(az)) * glm::smoothstep(0.0f, 8.0f, drop.z - std::max(drop.y, 0.0f)); // (hanging forward over the brow)
+        const float cut = (1.0f - (0.34f + 0.12f * fringe) * lock - (0.12f + 0.10f * fringe) * groomHash(i, 4)) * (0.55f + 0.45f * dense); // (locks of uneven length)
+        if (cut < 0.995f)
+            shortenStrand(p, P, cut, was);
+    }
+    // Locks: strands whose roots share a patch of scalp draw their ends together (more toward the tip).
+    const float cell = 8.0f;
+    auto cellOf = [&](const glm::vec3& r) {
+        const glm::ivec3 c = glm::ivec3(glm::floor(r / cell));
+        return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791);
+    };
+    std::map<int64_t, std::pair<std::vector<glm::vec3>, int>> locks; // root + offsets of each point, summed; count
+    std::map<int64_t, glm::vec3> lockColour; // a lock shares one colour, so the shader lights it as one (its shade and glint follow the colour)
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        if (!keep[i] || lengthOf(i) < 4.0f)
+            continue;
+        const glm::vec3* p = &h.position[size_t(i) * P];
+        auto& [sum, n] = locks[cellOf(p[0])];
+        if (sum.empty()) {
+            sum.assign(P, glm::vec3(0.0f));
+            if (i < h.colour.size())
+                lockColour[cellOf(p[0])] = h.colour[i];
+        }
+        for (uint32_t j = 0; j < P; ++j)
+            sum[j] += p[j];
+        ++n;
+    }
+    uint32_t loose = 0;
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        if (!keep[i] || lengthOf(i) < 4.0f)
+            continue;
+        glm::vec3* p = &h.position[size_t(i) * P];
+        const auto& [sum, n] = locks[cellOf(p[0])];
+        if (n < 3)
+            continue;
+        if (groomHash(i, 5) < 0.04f) {
+            ++loose; // (a stray, on its own)
+            continue;
+        }
+        {
+            // One colour for the lock (to a 64th, which the shader reads as the lock's), each strand a shade off it;
+            // fewer strands join toward the lock's edge, so neighbouring locks blend instead of meeting on a line.
+            const glm::vec3 f = glm::fract(p[0] / cell) * 2.0f - 1.0f, edge = glm::abs(f);
+            const float centreness = 1.0f - std::max(edge.x, std::max(edge.y, edge.z));
+            if (i < h.colour.size() && groomHash(i, 7) < 0.45f + 0.45f * centreness) {
+                const glm::vec3 q = (glm::floor(lockColour[cellOf(p[0])] * 64.0f) + 0.5f) / 64.0f;
+                h.colour[i] = q + (glm::vec3(groomHash(i, 8), groomHash(i, 9), groomHash(i, 10)) - 0.5f) * (0.8f / 64.0f);
+            }
+        }
+        const float pull = 0.55f + 0.3f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 6);
+        const glm::vec3 lockRoot = sum[0] / float(n);
+        const float root = shell(p[0]);
+        for (uint32_t j = 1; j < P; ++j) {
+            const float t = float(j) / float(P - 1);
+            const glm::vec3 target = sum[j] / float(n) + (p[0] - lockRoot) * (1.0f - t); // the lock's line, from this root
+            glm::vec3 q = glm::mix(p[j], target, pull * t * t);
+            const float k = shell(q);
+            if (k < root * 0.995f && k > 1e-4f)
+                q = centre + (q - centre) * (root * 0.995f / k);
+            p[j] = q;
+        }
+        // Some lift: on top and at the fringe a lock rises off the head before it lies down (its middle most).
+        float az, el;
+        place(p[0], az, el);
+        const float top = glm::smoothstep(0.35f, 0.9f, el) + 0.6f * glm::smoothstep(0.3f, 0.9f, std::cos(az)) * glm::smoothstep(0.0f, 0.5f, el);
+        const float rise = std::min(top, 1.0f) * lengthOf(i) * (0.06f + 0.08f * groomHash(uint32_t(cellOf(p[0]) & 0xFFFFFFFF), 11));
+        const glm::vec3 out = glm::normalize((p[0] - centre) / (radii * radii) + glm::vec3(0.0f, 1e-6f, 0.0f));
+        for (uint32_t j = 1; j < P; ++j)
+            p[j] += out * (rise * std::sin(3.14159265f * float(j) / float(P - 1)));
+    }
+    // Drop the thinned-out ones (scalp hair has no expression offsets, so the order is free).
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < h.hairs; ++i) {
+        if (!keep[i])
+            continue;
+        if (w != i) {
+            std::copy_n(&h.position[size_t(i) * P], P, &h.position[size_t(w) * P]);
+            if (i < h.colour.size())
+                h.colour[w] = h.colour[i];
+            if (i < h.weights.size())
+                h.weights[w] = h.weights[i];
+        }
+        ++w;
+    }
+    h.position.resize(size_t(w) * P);
+    if (h.colour.size() > w)
+        h.colour.resize(w);
+    if (h.weights.size() > w)
+        h.weights.resize(w);
+    glm::vec3 mean(0.0f);
+    for (uint32_t i = 0; i < w; ++i)
+        mean += i < h.colour.size() ? h.colour[i] : glm::vec3(0.0f);
+    mean /= float(std::max(w, 1u));
+    redline::log::info("Scalp colour (sRGB mean): " + std::to_string(mean.r) + " " + std::to_string(mean.g) + " " + std::to_string(mean.b));
+    redline::log::info("Scalp groomed: " + std::to_string(dropped) + " thinned at the hairline, " + std::to_string(locks.size()) + " locks, " +
+                       std::to_string(loose) + " strays, " + std::to_string(w) + " hairs left");
+    h.hairs = w;
+}
 
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
 {
@@ -175,6 +444,11 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
                 return nullptr;
         body->expressions.push_back(std::move(e));
     }
+    for (HairSet& h : body->hair)
+        if (h.name == "scalp") {
+            settleScalp(h);
+            groomScalp(h);
+        }
     cache[path] = body;
     return body;
 }
@@ -417,12 +691,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = std::min(1.0f, mobility * (0.75f + 0.35f * own + 0.15f * strand)) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
                     w.bone = {uint8_t(Head), uint8_t(firstGuide + a), uint8_t(firstGuide + b), 0};
-                    f = std::clamp(f + 0.4f * (own - 0.5f), 0.0f, 1.0f);
+                    f = std::clamp(f + 0.25f * (own - 0.5f), 0.0f, 1.0f); // (locks part a little, never into teeth)
                     w.weight = {1.0f - follow, follow * (1.0f - f), follow * f, 0.0f};
                 }
                 to.weights.push_back(w);

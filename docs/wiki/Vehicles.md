@@ -19,6 +19,37 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Finding the Collection** (`game/src/buildings/Collection.cpp`): every one of the 48 is unique and waits at
+  one fixed spot of its own, picked from its story (`OneOff::Spot`): at a **kerb** on a street, at the kerb
+  outside a modelled **landmark** or place (the Ironside outside the 1st District station, the Calloway Sovereign
+  Eight outside Union Lake Bank), in the gate bay of a fenced **yard** in the Stockyards or Steel Harbor, or
+  inside a **garage** with its roll-up door open (the room behind it is part of the building and its collision,
+  so you drive straight out). Where the story's place isn't a modelled building, a sign at the spot says what
+  it is ("COACH HOUSE" over a door, "UNION PACKING CO." at a yard gate, "HOTEL AMBASSADEUR VALET" at a kerb).
+  Some wait under a dust cover that comes off when you walk up. No two share a street, a yard or a building;
+  parked cars and street furniture keep clear of their kerbs and ways out. Drive one into Marina Towers and
+  it's yours for good (story flag `collection.<id>`), parked in its own bay. None of them is ever in traffic.
+- **Marina Towers' big-vehicle garage** (`game/src/buildings/MarinaGarage.*`): one level dug under the plaza
+  between the two cobs, 5.5 m clear (4.9 m under its beams), for what the spirals can't take: buses, semis with
+  their trailers, RVs, fire engines, the city's trucks. The way in is a two-way ramp off the east street (6.2 m
+  down over 67 m, at most 14%, eased at both ends so long overhangs don't scrape). Inside: 12 pull-through bays
+  5 x 26 m (a semi with a 53 ft trailer drives in from the north aisle and out onto the south one; the traffic
+  goes one way round: west along the north aisle, east along the south one), 5 long bays along the south wall,
+  a drive-through wash bay, a workshop corner, stairs up to the plaza, and both cobs' lifts stop there. Anything
+  left standing in a bay is kept (save lines `biggarage ...`, a semi with its trailer) and back when you return.
+  The Collection's cars too long for a petal bay (over 6.2 m or 2.45 m wide) have their plaqued bays down
+  here, and the school bus has its own yellow bay. Drive a big vehicle into the towers' drive-in and you're
+  told to take the ramp. Dev flag `--marina-garage` fills a few bays for pictures.
+- **Cabins at the detail raise's level** (first: the Halden Brawler 440; the rest follow in batches): the
+  seats, dash, console, door cards and floor are sculpted from closed lofted parts (`tools/cars/oneoffs/eracab.py`
+  for production cars, `supercab.py` for supercars) with stitched seams, a door sill plate with the car's name and
+  lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
+  the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
+  vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
+  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
+  (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
+  (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -51,6 +82,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   tyres, tandems and lift axles are drawn as they are; the physics carries a tandem as one axle pair.
   Each truck's working parts move on its **job controls** (`Car::work`, stepped in `CarSystem::stepWork`;
   a crew or a mission sets one by name in `Car::jobs`):
+  - **Hooking up a trailer**: back the tractor straight under a standing trailer (within about 20 degrees
+    and half a metre of its line). The plate slides in under the trailer's nose, the jaws lock once the
+    kingpin is over the slot, and the landing legs wind up; then drive away with it. A standing trailer's
+    legs hold its kingpin plate just over the highest fifth wheel of any tractor, so every tractor fits
+    under every trailer (`CarSystem::stepCoupling`, `CarSystem::couple`). Before, a trailer put down on
+    its own stood on its wound-up leg stubs, nose down 30 cm, too low for any tractor.
+    `RedlineCouplingChecks` backs every tractor under every trailer and pulls away with it, and times
+    each tractor bobtail and at 80,000 lb (0-80 km/h about 13 s and 45 s, governed at 108 km/h);
   - fifth wheel rocking under the trailer, landing legs wound down whenever a trailer stands alone,
     trailer back doors (lock rods first) on `cargo`, a tanker's hatches on `loading`;
   - dump truck: the trunk switch tips the body (`hoist`) once the roll tarp (`tarp`) has rolled off, the
@@ -114,7 +153,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Cab drive as taxis in traffic (the Access Cab's sliding rear doors run out and back along their track,
   `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
   patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
-  fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
+  fenced yard behind its "TANGLE CAB CO." sign, and the cover comes off when you walk up to it.
 - **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
   from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
   handling from its real counterpart. They come from vvslov's corrected models (12-25: the rear seat panel
@@ -181,6 +220,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
   drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
   From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Engine off, no drive**: until the engine is running (not started yet, stalled or switched off),
+  neither pedal drives the car. The throttle does nothing, and the brake key only brakes instead of
+  backing up (`DriverInput::noPower`).
+- **Teo at the wheel**: in a car he sits in the driver's seat with his hands on the wheel, turning it with the
+  front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
+  see him through the glass. He is hidden only while ducking. Inside a car the wind leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)
@@ -219,12 +264,27 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
+  reach. That's about 1 m plus 5 cm for every m/s of the hit, up to 3 m, and longer on trucks. Past that,
+  the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
+  gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
+  jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
+  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
+  bumper is no longer a flat strip.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
   kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
   explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
   minutes.
+- **Car fires** (`services/Services.cpp`, drawn in `services/ServiceView.cpp`): a fire starts in the engine
+  bay and spreads in order to the grille, front arches, windscreen, side windows, roof and back
+  (`carFireSpots`). Each spot chars the paint round it (brown blisters, then soot, ash and rust), crazes
+  the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
+  gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
+  simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
+  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
   headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
@@ -306,7 +366,15 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
   wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
-  runways; scheduled passenger flights will use the same pilot.
+  runways.
+- **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
+  aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
+  boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.
+  `Simulation::startFlight` hands it to the crew's pilot on a `FlightPlan` with `pushback` points (a tug at the
+  nose wheel pushes it back tail first at a walking pace, `FlightInput::tug`), `taxiOut` points to the
+  runway, the route, the landing, and `taxiIn` onto the arrival gate's mark (`arrivalStand`,
+  `arrivalNoseWheel`, `arrivalFacing`: a 60 m straight lead-in). Once it stops there, `Aircraft::arrivedAt`
+  names the gate and `Simulation::takeAircraftArrivals()` reports it once; anyone aboard hears the pilot.
 - **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
   touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
@@ -314,22 +382,124 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
   (on the ground: arms the ground spoilers), **R** held: reverse thrust. **F** stands up again (the pilot
   only once it's stopped, or in the air to walk back).
+- **Kestren Aerospace Zephyrine**: an eight-seat business jet (the class of a Learjet 45), two turbofans on
+  the tail and a T-tail. Its numbers are the Learjet's: 28.95 m^2 of wing, flaps 8, 20 and 40 (placards 250,
+  200 and 150 kt), two 15.6 kN engines, and the stability derivatives Roskam gives for the Learjet 24 (roll
+  power eased to a 45's ~70 deg/s). Three legs, a hull of its own pieces (`AircraftDesign::hull`) and a
+  two-part door at the front left whose lower half folds down onto the ground as its steps (no stair truck:
+  `airstairs = false`). The cabin is 1.5 m high inside, too low to stand up in, so it's sat in rather than
+  walked through: **F** at its door climbs aboard into the pilot's seat; in the air **F** goes back to a
+  cabin seat while the crew's pilot flies, and **F** in the cabin comes forward to the controls again;
+  stopped on the ground **F** climbs out by the door. Every other key, the pilot and the tour work as above.
+- **Orlo Rotorcraft Lacewing**: a twin-turbine light helicopter (the class of an AW109) with a five-blade
+  11 m rotor, a tail rotor, retracting wheels and an eight-seat cabin. It flies by its own rotor model
+  (`aircraft/Rotorcraft.cpp`): the rotor comes up to speed over ~20 s once someone is at the controls; thrust
+  follows the collective, the air's density, climb inflow, translational lift past ~10 m/s and ground effect
+  near the ground; the cyclic tilts the disc (with blowback as it gathers speed) and the hub's stiffness and
+  the thrust's lever arm pitch and roll the fuselage; the pedals work the tail rotor, the fin weathervanes it
+  in forward flight. **Shift** / **Ctrl** raise and lower the collective (held), **W** / **S** / **A** / **D**
+  the cyclic, **Q** / **E** the pedals, **G** the wheels; boarding is as the Zephyrine's (**F** at its front
+  left door). The crew's pilot flies it too: it hovers up off the spot, flies the heli tour over the towns
+  at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
+  then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
+  recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
+  tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
+  flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
+  172, a propeller's pull (2.4 kN standing) that falls away with speed as the engine's power and the
+  propeller's efficiency allow (`FlightSpec::propPower`), ~124 kt flat out and a ~50 kt clean stall. **G**
+  does nothing (its wheels never fold, `fixedGear`). Boarded by **F** at its left door like the Zephyrine,
+  the crew's pilot flies it on a pattern scaled to its speed (it joins final a few km out, not 20). Sound: a
+  real recorded light aircraft's flat-six outside and its cabin in flight inside.
+- **Vvslov Aircraft Goldcrest**: a two-seat aerobatic monoplane (the class of an Extra 300L), a 300 hp flat-six
+  on a three-blade propeller, a symmetrical-section wing of 10.7 m^2, no flaps, and a taildragger: it sits 8.4
+  deg nose up on two main wheels and a steerable tail wheel (`FlightSpec::tailwheel`), and **A**/**D** turn it
+  on the tail wheel. Its stick moves the surfaces at once (`surfaceRate`), so it rolls ~350 deg/s, pulls
+  round a loop at 4-6 g, tops out near 185 kt and stalls at ~57 kt. Nobody publishes its derivatives, so they
+  are estimates from its size (named in `goldcrestFlight()`). Teo climbs in over the left wing root under the
+  side-hinged canopy; the pilot in command sits in the back seat. The crew's pilot lifts its tail on the
+  take-off roll, wheel-lands it and holds the stick back once it's slow. Sound: the light aircraft recordings.
+- **Kestren Aerospace Leeward**: a 154-seat single-aisle airliner (the class of a 737-800) in Coastline
+  colours, built for Kaskaw International's Terminal 1 gates: 34.3 m of wing (35.8 m over the winglets), 38.8 m
+  long, two 121 kN turbofans, flaps 1-40 on the 737's detents and placards, spoilers and reversers. Its
+  numbers are estimates from that class (named in `leewardFlight()`): it lifts off at ~165 kt with flaps 5
+  and approaches at ~147 kt. It parks level on its oleos with the L1 door's sill 2.56 m over the apron (0.99
+  m behind the nose wheel, 1.80 m left of the centreline, where Terminal 1's jet bridges dock). Walk it from
+  the flight deck down the aisle to the rear galley: inside any aircraft cabin Teo turns his shoulders in
+  (his walking capsule narrows to 0.22 m), as people do between seat backs ~0.6 m apart. Sit in any seat
+  with **F**; the captain's seat flies it, and **Y** has the crew's pilot take it round Kaskaw. Sound: the
+  airliner recordings.
+- **Kestren Aerospace Flurry**: a 76-seat regional jet (the class of an Embraer 175) in Birchway colours, four
+  abreast with a 2+1 first cabin: 26 m of wing (29 m over the winglets), 31.7 m long, two 63 kN turbofans
+  under the wings, a low tailplane, flaps on the regional jets' six notches (7 to 37 deg). Its numbers are
+  estimates from that class (`flurryFlight()`): it lifts off at ~150 kt with flaps 20 and approaches at ~135
+  kt. Door L1's sill is ~2.3 m over the apron, 0.85 m behind the nose wheel. Walkable from the flight deck to
+  the rear galley like the Leeward; any seat with **F**, the captain's flies it, **Y** for the tour.
+- **Kestren Aerospace Brambling**: a 48-seat twin turboprop (the class of an ATR 42) in Harbor Hop colours,
+  high wing and T-tail, four abreast: 24.6 m of wing, two 1.8 MW turboprops with six-blade propellers, flaps
+  0/15/25/35. Its numbers are estimates from that class (`bramblingFlight()`): it lifts off at ~115 kt with
+  flaps 15, approaches at ~110 kt, and stops on the runway with its propellers in reverse pitch. You board by
+  the rear left door (sill ~1.1 m over the apron; parked, a set of stairs stands at it) and can walk from there
+  through the cabin and the forward baggage room to the flight deck; any seat with **F**, the captain's flies
+  it, **Y** for the tour. Sound: for now the light-aircraft propeller recordings (a real turboprop recording
+  is still to find).
+- **Kestren Aerospace Cloudbreak**: a wide-body twin freighter (the class of a 767-300F) in Strata Cargo
+  colours: 47.6 m of wing (49 m over the winglets), 54.9 m long, two 273 kN turbofans, flaps 1/5/15/20/25/30,
+  four-wheel main bogies. Its numbers are estimates from that class (`cloudbreakFlight()`): it lifts off at
+  ~160 kt with flaps 15 at 140 t and approaches at ~150 kt. Parked, the 3.4 m cargo door ahead of the wing on the left
+  swings up with the crew door L1 (sill ~4.1 m over the apron, stairs at it). Walk from the
+  flight deck through the crew area and the crash wall's door onto the main deck, down the lane along the
+  left side past the pallets and containers; the crew area's seat with **F**, the captain's flies it, **Y**
+  for the tour. Sound: the airliner recordings.
+- **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
+  down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
+  heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
+  and less above it; the hull drags along and across itself, gives a little lift with its angle to the air and
+  carries the Munk moment that turns a long body broadside; the four fins steady it and their elevators and
+  rudders steer it; the gas lifts at the envelope's centre, well above the gondola, so it hangs level like a
+  pendulum. Two piston engines push it on reversible propellers to ~80 km/h (48 km/h cruise). Keys at the
+  controls: **W** / **S** the elevator wheel, **A** / **D** and **Q** / **E** the rudders, **Shift** / **Ctrl**
+  the throttles, **R** held with the throttles closed: reverse pitch (in the air too). Parked with nobody
+  flying it, it's moored by the nose to a mast and swings round it with the wind; anyone taking the controls
+  casts it off. **F** at its gondola door climbs aboard, as the Zephyrine. The crew's pilot gives blimp rides:
+  it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
+  shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
+  real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
   a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
   at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off; the crew's
   pilot takes off, flies a route in order, gives the controls to Teo and takes them back, and lands on the
-  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway.
+  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway. The Zephyrine: parks level
+  on its three legs with its door down, creeps and brakes, lifts off on flaps 8 inside 1.5 km at 105-145 kt,
+  rolls 30-100 deg in a second, stalls clean at 100-140 kt, the pilot lands it the same way, and in the game
+  Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out. The Lacewing:
+  parks level on three wheels with its rotor still and quiet, spins up in under 30 s, stays down with the
+  collective down and lifts off with it up, hovers on the spot, flies forward at 50+ m/s with its nose down,
+  rolls and turns on the pedals, and the crew's pilot flies its route and sets it down on the spot. The Cumulus:
+  moors level on its wheel with its nose in the mast's cup and swings into a breeze, is quiet moored, sinks
+  slowly when stopped (flown heavy), reaches ~80 km/h, climbs nose-up on the elevators, turns slowly on the
+  rudders, stops and backs up on reversed propellers, and the pilot's blimp ride casts off, flies its route,
+  lands by its spot gently and moors again; in the game Teo climbs aboard by its door. The Whinchat: parks
+  level on its wheels, creeps at idle, lifts off on flaps 10 at 47-66 kt inside 500 m and climbs at a light
+  single's rate, holds height hands off, rolls 20-80 deg in a second, stalls clean near 48 kt, and the pilot
+  lands it on the centreline in the touchdown zone. The Goldcrest: sits nose up on its tail wheel, turns on it, takes off
+  tail up inside 400 m, climbs at 1,600-3,700 ft/min, rolls 250-400 deg/s, loops without stalling, stalls near
+  57 kt, and the pilot flies it round and lands it.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
-  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
+  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
+  `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
   `--flight-throttle F`, `--flight-flaps N`, `--aircraft-pilot` (the crew's pilot flies the tour).
 
 ## Boats
 
-Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
-[[Water and Wildlife|Water-and-Wildlife]].
+Thirteen boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. Six
+are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft
+Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol Sciabola 38 and Halcyon Stormcrow
+41 (go-fast catamarans). Any boat Teo takes the helm of is his and stays where he leaves it after a
+reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
 ## Walking into a vehicle
 
@@ -342,6 +512,17 @@ shape seen from above, standing from near the ground to 0.75 m above the body's 
 don't see it, and it costs a few distance checks a step. `RedlineShowroomChecks` walks a person into
 every vehicle in the catalogue from the front, the side and the back, and fails if their legs go more
 than 4 cm into the body or they end up on or past it.
+
+## Getting in and out
+
+Teo walks to the nearer door (round the car's end if he is past it), opens it, ducks or climbs in,
+sits and pulls it shut; out, he opens it, climbs down and swings it shut behind him
+(`game/src/CarBoarding.cpp`, about 2 s each way). The seat sits under each cab's window line, so he is
+seen at the wheel of tall cabs, vans and semis too (`seatHipY` in `CarModels.cpp`). Pressing F while
+the vehicle still rolls under 14 m/s (about 50 km/h) brakes it to a stop first and then he climbs out;
+F again on the way, or F faster than that, is a jump out. A scooter or bike that tips over at walking
+pace puts his foot down and he steps off instead of being thrown. `RedlineBoardingChecks` times all
+of it in a car, a pickup and a semi tractor, from standing and from rolling at 30 km/h.
 
 ## The vehicle showroom
 
@@ -357,6 +538,9 @@ It is not on the map: it only exists while you are in it, hung high over the ope
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
+
+Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
+snow tracks, puffs or drag.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,

@@ -65,6 +65,8 @@ constexpr float kIdleLevel = 0.5f, kRoarLevel = 2.4f, kRumbleLevel = 1.8f;
 // The most the outside of one aircraft plays at once (the voices' gains, by power): kept under the mix's
 // soft limiter so a take-off right beside it is loud without the roar squashing into distortion.
 constexpr float kOutsideCap = 3.0f;
+constexpr float kRotorLevel = 1.0f;
+constexpr float kPropLevel = 0.9f, kGondolaLevel = 0.55f; // a blimp's engines outside, its gondola inside // a helicopter close by (the recording is already loud)
 constexpr float kCabinTaxi = 0.6f, kCabinThrust = 1.6f, kCabinClimb = 1.15f, kCabinCruise = 0.62f;
 constexpr float kCabinRumble = 1.25f;
 
@@ -73,7 +75,8 @@ constexpr float kCabinRumble = 1.25f;
 bool AircraftAudio::enginesRunning(const Aircraft& a)
 {
     // As the beacons: the engines turn once anyone has been at the controls or it's flying.
-    return a.piloted || a.pilot.engaged() || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f;
+    return a.piloted || a.pilot.engaged() || !a.state.onGround || a.state.throttleLever > 0.0f || a.state.n1[0] > 0.01f ||
+           a.state.rotorSpeed > 0.02f;
 }
 
 float AircraftAudio::meanN1(const Aircraft& a)
@@ -122,6 +125,8 @@ AircraftAudio::AircraftAudio(redline::audio::AudioDevice& device) : m_device(dev
     m_thrust = makeLoop(device, "aircraft/cabin_thrust", 0.0f);
     m_climb = makeLoop(device, "aircraft/cabin_climb", 0.0f);
     m_cruise = makeLoop(device, "aircraft/cabin_cruise", 0.0f);
+    m_gondolaLow = makeLoop(device, "aircraft/gondola_low", 0.0f);
+    m_gondolaCruise = makeLoop(device, "aircraft/gondola_cruise", 0.0f);
     m_cabinRumble = makeLoop(device, "aircraft/jet_roar", 5.3f);
     m_touchdown = SoundBank::shared().get("aircraft/touchdown");
 }
@@ -130,7 +135,7 @@ AircraftAudio::~AircraftAudio()
 {
     for (auto& [id, s] : m_slots)
         dropSlot(s);
-    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise, &m_cabinRumble})
+    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise, &m_gondolaLow, &m_gondolaCruise, &m_cabinRumble})
         if (*v)
             m_device.remove(v->get());
 }
@@ -184,7 +189,7 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         const Aircraft& a = *up;
         // Inside: the camera within its cabin (looking from a seat or walking about), not a chase camera
         // outside with the player at the controls.
-        if (a.id == aboard && fleet.insideCabin(a, listener, 0.6f))
+        if (a.id == aboard && fleet.insideHull(a, listener, 0.6f))
             inside = &a;
         if (!enginesRunning(a) || a.wrecked)
             continue;
@@ -201,6 +206,50 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         Slot& s = m_slots[a.id];
         s.seen = true;
         const FlightSpec* spec = fleet.design(a).flight;
+        if (spec && spec->rotor.present) {
+            // A helicopter: its rotor's beat and the turbines (a real recorded helicopter, the one the city's
+            // police and news helicopters use), from the hub, by the rotor's speed and how hard it pulls.
+            if (!s.idle)
+                s.idle = makeLoop(m_device, "cars/helicopter", float(a.id % 7u) * 1.3f);
+            const glm::vec3 hub = a.toWorld(spec->rotor.hub);
+            const glm::vec3 to = hub - listener;
+            const float d = glm::length(to);
+            const float pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
+            const float closing = h.d > 1.0f ? glm::dot(a.velocity, (listener - a.position) / h.d) : 0.0f;
+            const float rs = a.state.rotorSpeed;
+            const bool in = &a == inside;
+            const float gain = kRotorLevel * rs * rs * (0.65f + 0.5f * a.state.collective) * distanceGain(d, 60.0f) * (in ? 0.45f : 1.0f);
+            set(s.idle, paused ? 0.0f : gain, (0.5f + 0.5f * rs) * doppler(closing), in ? 0.0f : pan,
+                std::min(distanceCutoff(d), in ? 1400.0f : 20000.0f));
+            continue;
+        }
+        if (spec && (spec->envelope.present || spec->propPower > 0.0f)) {
+            // A blimp or a light aircraft: piston engines on propellers, idling or pulling.
+            if (!s.idle) {
+                s.idle = makeLoop(m_device, "aircraft/prop_idle", float(a.id % 7u) * 2.3f);
+                s.roar = makeLoop(m_device, "aircraft/prop_power", float(a.id % 5u) * 1.7f);
+            }
+            glm::vec3 props = a.toWorld(0.5f * (spec->envelope.props[0] + spec->envelope.props[1]));
+            if (!spec->envelope.present) {
+                const AirPackInfo* info = fleet.info(a);
+                const glm::vec3* hub = info ? info->point("hub_propeller") : nullptr;
+                props = a.toWorld(hub ? *hub : glm::vec3(0.0f, 0.0f, 2.0f));
+            }
+            const glm::vec3 to = props - listener;
+            const float d = glm::length(to);
+            const float pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
+            const float closing = h.d > 1.0f ? glm::dot(a.velocity, (listener - a.position) / h.d) : 0.0f;
+            const float n1 = meanN1(a);
+            const float power = std::max(smooth(0.15f, 0.8f, n1), smooth(0.3f, 0.9f, a.state.reverse) * n1);
+            const bool in = &a == inside;
+            const float hull = in ? 0.25f : 1.0f;
+            const float dist = distanceGain(d, 35.0f) * hull;
+            const float cut = std::min(distanceCutoff(d), in ? 900.0f : 20000.0f);
+            set(s.idle, paused ? 0.0f : kPropLevel * (1.0f - 0.7f * power) * dist, (0.85f + 0.35f * n1) * doppler(closing),
+                in ? 0.0f : pan, cut);
+            set(s.roar, paused ? 0.0f : kPropLevel * power * dist, (0.85f + 0.2f * n1) * doppler(closing), in ? 0.0f : pan, cut);
+            continue;
+        }
         if (!s.idle && !s.roar) {
             // Start each aircraft (and each side) somewhere else in the loops so they don't beat together.
             const float offset = float(a.id % 7u) * 3.1f;
@@ -299,7 +348,21 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
     // The cabin, for the one the player is inside.
     m_mix = {};
     m_cabinGain = 0.0f;
-    if (inside && enginesRunning(*inside) && !inside->wrecked) {
+    const FlightSpec* insideSpec = inside ? fleet.design(*inside).flight : nullptr;
+    const bool propCabin = insideSpec && (insideSpec->envelope.present || insideSpec->propPower > 0.0f);
+    const bool jetCabin = inside && !(insideSpec && (insideSpec->rotor.present || propCabin));
+    // A blimp's gondola or a light aircraft's cabin: the light aircraft's cabin recording, low or cruise power.
+    if (inside && propCabin && enginesRunning(*inside) && !inside->wrecked && !paused) {
+        const float n1 = meanN1(*inside);
+        const float cruise = smooth(0.25f, 0.75f, n1);
+        set(m_gondolaLow, kGondolaLevel * (1.0f - cruise) * (0.6f + 0.4f * n1), 0.9f + 0.2f * n1);
+        set(m_gondolaCruise, kGondolaLevel * cruise, 0.92f + 0.1f * n1);
+        m_cabinGain = 1.0f;
+    } else {
+        set(m_gondolaLow, 0.0f);
+        set(m_gondolaCruise, 0.0f);
+    }
+    if (inside && jetCabin && enginesRunning(*inside) && !inside->wrecked) {
         const Aircraft& a = *inside;
         const float n1 = meanN1(a);
         m_mix = cabinMix(n1, a.state.onGround, a.sinceGround, a.speed(), a.state.reverse);
@@ -313,7 +376,6 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         set(m_cruise, g * kCabinCruise * m_mix.cruise * (0.75f + 0.25f * air), 0.9f + 0.12f * n1 + 0.04f * air);
         // The engines' low rumble through the floor and the seats: felt more than heard at idle, deep
         // and big at take-off thrust, more of it the more engines (and behind the wing than up front).
-        const FlightSpec* insideSpec = fleet.design(a).flight;
         const int engines = insideSpec ? std::clamp(insideSpec->engines, 1, 4) : 2;
         const float aft = smooth(8.0f, -8.0f, a.toLocal(listener).z);
         const float deep = (0.2f + 0.8f * smooth(0.3f, 0.95f, n1)) * (0.75f + 0.25f * aft);

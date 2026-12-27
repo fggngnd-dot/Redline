@@ -37,7 +37,11 @@ float seatHipY(const CarDesign& d)
 {
     if (d.livery == Livery::SemiTractor)
         return 1.75f;
-    return std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    const float low = std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    // Vans, pickups and medium-duty cabs (the rollback, the dump truck, the mixer...): the floor is up
+    // over the frame and the driver sits high, his head well over the window sill. (From the floor he
+    // sat with his head below it, out of sight behind the door: vvslov's 12-26 playtest.)
+    return std::max(low, std::min(d.beltFront - 0.45f, d.roofHeight - 1.0f));
 }
 // Under this roof height there is no head room for a back row (a two-seat supercar).
 constexpr float kBackSeatRoof = 1.25f;
@@ -1111,6 +1115,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 8600.0f;   // a sleeper tractor with fuel and a driver (about 19,000 lb)
         d.physics.drive = DriveLayout::RearWheel;
         d.physics.engineTorque = 2500.0f; // 1,850 lb-ft, a 15 litre diesel
+        d.physics.governedSpeed = 108.0f / 3.6f; // a fleet governor (67 mph), like the new set's heavy trucks
         d.physics.idleRpm = 600.0f;
         d.physics.redlineRpm = 2100.0f;
         d.physics.shiftUpRpm = 1750.0f;

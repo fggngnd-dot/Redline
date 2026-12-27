@@ -10,6 +10,7 @@
 #include "water/Boats.h"
 
 #include <redline/MeshBuilder.h>
+#include <redline/Profiler.h>
 #include <redline/Neon.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -541,6 +542,7 @@ void VehicleShowroom::close(Simulation& sim)
 {
     if (!m_open)
         return;
+    redline::profile::Scope scope("showroom close");
     removeAll(sim);
     // Its cars' light copies go at the next step, not a minute later (any still out on the streets stay).
     for (const ShowroomSlot& s : m_layout.slots)
@@ -620,8 +622,12 @@ void VehicleShowroom::draw(const glm::vec3& camera, std::vector<redline::MeshIns
         return; // from outside (flying by) only the box: nobody should see it anyway
     // Inside: the room's light in place of the sun and sky, and the lamps nearest the camera.
     redline::IndoorVolume room;
-    room.box.min = m_origin + glm::vec3(0.0f, -0.5f, 0.0f);
-    room.box.max = m_origin + m_layout.size;
+    // A little past the walls and ceiling: their inner faces lie exactly on the hall's edge, where a
+    // pixel fell in or out of the room by rounding, and the ones out were lit as if outside (the sun,
+    // and the roof's shadow): black, speckled patches with straight edges on the walls (vvslov's 12-25
+    // and 12-26 playtests).
+    room.box.min = m_origin + glm::vec3(-0.5f, -0.5f, -0.5f);
+    room.box.max = m_origin + m_layout.size + glm::vec3(0.5f);
     room.light = glm::vec3(1.0f, 0.96f, 0.9f) * 1.6f;
     rooms.insert(rooms.begin(), room);
     // The nearest few dozen lamps as spot lights (all ~130 within 90 m made every car's glass and seats sparkle

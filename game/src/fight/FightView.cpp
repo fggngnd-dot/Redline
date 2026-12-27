@@ -93,6 +93,17 @@ void FightView::drawCurtain(const Simulation& sim, redline::Renderer& renderer, 
     }
 }
 
+void FightView::drawBlack(redline::Renderer& renderer, glm::ivec2 size, float alpha, const std::string& word)
+{
+    if (size.x <= 0 || alpha <= 0.0f)
+        return;
+    m_hud.append(renderer.overlay);
+    const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
+    m_hud.rect({0.0f, 0.0f}, {W, H}, Rgba::black(std::clamp(alpha, 0.0f, 1.0f)));
+    if (!word.empty() && m_hudReady)
+        m_hud.shadowedText(word, {W * 0.5f, H - 120.0f * u}, 30.0f * u, Rgba{1.0f, 1.0f, 1.0f, 0.8f * alpha}, redline::TextAlign::Center);
+}
+
 void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& /*viewProj*/, bool hidden)
 {
     FightSystem& fs = sim.fight();

@@ -58,6 +58,9 @@ public:
 
     // How long the last re-bend took (ms, main thread + helpers).
     float lastBendMs() const { return m_lastBendMs; }
+    // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
+    size_t lastBendRedone() const { return m_lastBendRedone; }
+    size_t lastBendVertices() const { return m_lastBendVertices; }
 
 private:
     // One model's meshes split into the shell and each part, tied to the lattice.
@@ -88,6 +91,24 @@ private:
         std::vector<bool> shattered;           // per part: its window has gone
         bool seen = false;
         float bentAt = -1e9f;                  // when it was last bent (drawBody's time)
+        // What each variant was last bent from: the next bend redoes only the vertices whose nodes or dents changed
+        // since (a crash bends the metal where it hit; the rest of the body keeps last time's vertices).
+        struct Basis {
+            std::vector<glm::vec3> pos;
+            std::vector<glm::mat3> grad;
+            std::vector<float> crumple;
+            std::vector<glm::mat3> partRot;
+            std::vector<glm::vec3> partPos;
+            std::vector<Dent> dents;
+        };
+        Basis basis[3];
+    };
+    // The nodes and dents that changed since a variant's last bend (all of them: nothing to keep).
+    struct Changes {
+        bool all = true;
+        std::vector<uint8_t> nodes;    // per node: 1 = moved or folded since
+        std::vector<Dent> dents;       // dents new, grown or gone since (their reach is redone)
+        std::vector<uint8_t> parts;    // per part: 1 = swung since (its piece is redone)
     };
     struct DebrisMesh {
         std::unique_ptr<redline::Mesh> mesh;
@@ -99,7 +120,7 @@ private:
     void build(int model, int variant, bool parallel = true);
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
-                   int part, Bent& out, bool* shatteredOut);
+                   int part, Bent& out, bool* shatteredOut, const Changes* changes = nullptr);
 
     const std::vector<CarModelData>& m_models;
     const CrashSystem& m_crashes;
@@ -121,6 +142,8 @@ private:
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
     std::unique_ptr<redline::Mesh> m_shardMesh[size_t(ShardKind::Count)]; // glass and bits on the road (one unit-sized mesh a kind)
     float m_lastBendMs = 0.0f;
+    std::atomic<size_t> m_lastBendRedone{0};
+    size_t m_lastBendVertices = 0;
     // Re-bending a car is ~1-3 ms. A wreck that keeps getting knocked (lying on rubble,
     // in a pile of other wrecks, burning) changed its shape every frame and was bent every
     // frame: "car damage: bend" 12-26 ms in the Tuesday playtest. Each car is bent at most

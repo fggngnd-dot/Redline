@@ -106,9 +106,10 @@ struct FrameConstants {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
     glm::mat4 prevViewProj; // temporal AA
-    glm::mat4 lightViewProj[4];
-    glm::vec4 cascadeSplits;
-    glm::vec4 cascadeTexel;
+    glm::mat4 lightViewProj[5];
+    glm::vec4 cascadeSplits;   // far ends of cascades 0-3
+    glm::vec4 cascadeTexel;    // metres per shadow pixel, cascades 0-3
+    glm::vec4 cascadeLast;     // cascade 4: far end (the shadow distance), texel; z: the blend share
     glm::vec3 cameraPos;     float time;
     glm::vec3 sunDir;        float sunIntensity;
     glm::vec3 sunColor;      float ambientIntensity;
@@ -2579,6 +2580,13 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     m_device->CreateDepthStencilView(m_depth.resource.Get(), &dv, m_depth.rtv);
+    // A copy of the depth for the see-through pass (fire from baked flipbooks
+    // fades where it meets the car or the road): lit table slot 7.
+    createTexture(m_depthCopy, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
+    writeSrv(T_LIT, 7, m_depthCopy.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    // ...and of the colour, which the heat shimmer over a fire bends (slot 8).
+    createTexture(m_sceneColorCopy, kHdrFormat, m_width, m_height, 1, false, zero);
+    writeSrv(T_LIT, 8, m_sceneColorCopy.resource.Get(), kHdrFormat);
 
     m_bloomCount = 0;
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
@@ -2676,6 +2684,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_hudless = {};
     m_uiAlpha = {};
     m_depth = {};
+    m_depthCopy = {};
+    m_sceneColorCopy = {};
     for (Texture& b : m_bloom)
         b = {};
     m_bloomCount = 0;
@@ -3274,13 +3284,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
     // Far cascades kept between redraws (m_cascadeKept): they use the light
-    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all four every frame.
+    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
     static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
     bool drawCascade[kCascades];
     {
-        static constexpr uint32_t kEvery[kCascades] = {1, 1, 2, 4};
-        static constexpr uint32_t kPhase[kCascades] = {0, 0, 1, 2}; // cascades 2 and 3 never on the same frame
+        static constexpr uint32_t kEvery[kCascades] = {1, 1, 1, 2, 4};
+        static constexpr uint32_t kPhase[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
         const glm::vec3 sunNow = glm::normalize(env.sunDirection);
         const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
         ++m_cascadeFrame;
@@ -3321,6 +3331,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
     fc.cascadeTexel = {cascadeTexel[0], cascadeTexel[1], cascadeTexel[2], cascadeTexel[3]};
+    fc.cascadeLast = {splits[4], cascadeTexel[4], kCascadeBlend, 0.0f};
     fc.cameraPos = camPos;
     fc.sunDir = toSun;
     fc.sunIntensity = env.sunIntensity;
@@ -3370,7 +3381,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
-        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
+        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
             fc.waves[w] = env.water.waves[w];
@@ -3379,6 +3390,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        fc.waveLook.z = std::clamp(env.lampHaloReach, 0.05f, 1.0f); // (z was spare): lamp halo reach, share of the light's reach
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
@@ -3508,7 +3520,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {
                 const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), i});
+                glass.push_back({isShimmerDraw(d.params) ? 3.0e38f : glm::dot(c, c), i}); // (shimmer first: isShimmerDraw)
                 continue;
             }
             m_picked.push_back(i);
@@ -4045,6 +4057,23 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_hizValid = true;
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
+        // (the soft depth and scene copies serve the glass and the flames in the particle layer alike)
+        if (glassBegin < probeBegin && m_glassPso && !wireframe) {
+            if (m_depthCopy.resource) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_depthCopy.resource.Get(), m_depth.resource.Get());
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+            if (m_sceneColorCopy.resource) {
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_sceneColorCopy.resource.Get(), m_sceneColor.resource.Get());
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+        }
         if (glassBegin < particleBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
             drawBatches(cl, glassBegin, particleBegin, nullptr);
@@ -4379,7 +4408,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const uint64_t copied = copyCompleted();
         uint64_t need = 0;
         auto note = [&](const Mesh* mesh) {
-            if (mesh && mesh->gpu()) {
+            // (A freed one is dropped from the draws in gatherDraws: never read it here either.)
+            if (mesh && meshAlive(mesh) && mesh->gpu()) {
                 const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
                 if (v > copied)
                     need = std::max(need, v);
@@ -4868,13 +4898,17 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
         }
     }
 
-    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes,
+    // and only what is drawn: a shadow stand-in (a car's or boat's coarser far body, a prop's simple
+    // shape) sits in the same place as the real thing, a little bigger or smaller, so ambient-occlusion
+    // rays hit it where nothing shows. That was the black, speckled patches with straight edges on
+    // the vehicle showroom's floor, walls and boats (vvslov's 12-25 and 12-26 playtests).
     constexpr float kReach = 120.0f;
     m_rtPicked.clear();
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         const int flags = int(d.params.w + 0.5f);
-        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+        if (d.coarseOnly || d.shadowProxy || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
             continue;
         const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)
