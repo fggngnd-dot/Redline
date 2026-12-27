@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "vehicles/CarFences.h"
+#include "weather/SnowCover.h"
 
 #include "CarPacks.h"
 #include "PeriodTraffic.h"
@@ -374,6 +375,7 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
+    animatedBoarding = !deterministic; // (tests get in and out at once, unless a check asks)
     m_physics = std::make_unique<PhysicsWorld>();
     // Made here, not on the first step: the HUD, the flood view and the sounds read it
     // every frame, and the title montage draws frames before the world has stepped once
@@ -518,6 +520,7 @@ Simulation::~Simulation()
     m_playerBoat = nullptr;
     m_deckBoatId = m_climbBoatId = 0;
     m_ride = {};
+    m_board = {};
     m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
     m_boatTraffic.clear();
@@ -592,6 +595,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_playerBoat = nullptr;
     m_deckBoatId = m_climbBoatId = 0;
     m_ride = {};
+    m_board = {};
     for (auto& [id, b] : m_excavatorBodies) {
         m_physics->removeAndDestroy(b.tracks);
         m_physics->removeAndDestroy(b.house);
@@ -695,7 +699,7 @@ void Simulation::resetAfterStressTest()
     dropPlayerAt(feet.x, feet.z, yaw, feet.y + 2.0f);
 }
 
-void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
+void Simulation::spawnPlayer(const glm::vec3& feet, float yaw, bool waitForGround)
 {
     dropPlayerBike();
     endExcavatorRide();
@@ -707,7 +711,8 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
         m_boats->leave(*m_playerBoat);
         m_playerBoat = nullptr;
     }
-    m_collision->preload(feet, 60.0f);
+    if (waitForGround)
+        m_collision->preload(feet, 60.0f);
     m_player->teleport(feet, yaw);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
@@ -1310,8 +1315,20 @@ void Simulation::stepDeck()
     }
 }
 
-void Simulation::getInOrOut()
+void Simulation::getInOrOut(bool instant)
 {
+    if (m_board.phase == CarBoarding::Phase::Stop && m_playerCar && !instant) {
+        // F again while he brakes to get out: out now (a jump at speed).
+        m_board.phase = CarBoarding::Phase::None;
+        finishLeaving(*m_playerCar);
+        return;
+    }
+    if (boarding() && !walkingToCar() && m_board.phase != CarBoarding::Phase::Stop)
+        return; // (halfway in or out already)
+    if (walkingToCar() && instant) {
+        m_board = {};
+        return;
+    }
     if (aircraftGetInOrOut())
         return;
     if (m_playerBike) {
@@ -1401,28 +1418,49 @@ void Simulation::getInOrOut()
             feet = car.current.position + rot * other;
             door = 1 - door;
         }
-        m_playerCar->openDoor(door, 1.6f); // out, and it swings shut behind
-        const RayHit ground = m_physics->castRay(feet + glm::vec3(0, 1.5f, 0), feet - glm::vec3(0, 3.0f, 0));
-        if (ground.hit)
-            feet.y = ground.point.y + 0.03f;
-        const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
-        m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
-        m_playerCar->controls.driverLeft(); // the key turns as Teo gets out (unless he leaves it running)
-        m_cars->lastCarId = m_playerCar->id; // left where you parked it (towed if it's in the street cleaning's way)
-        m_playerCar = nullptr;
-        m_cars->playerCarId = 0;
-        redline::log::info("Out of the car");
+        (void)feet;
+        // Stopped or nearly: he climbs out (CarBoarding.cpp). Moving faster, or thrown out: at once.
+        const float speed = glm::length(m_playerCar->vehicle->state().velocity);
+        if (!instant && animatedBoarding && !model.astride.on && speed < 2.0f) {
+            startLeaving(door);
+            return;
+        }
+        if (!instant && animatedBoarding && !model.astride.on && speed < kBrakeToLeave) {
+            // Still rolling, not fast: brake to a stop first, then out (vvslov's 12-26 playtest: F at 30 km/h
+            // in the semi threw him onto the floor). Faster than that, F is a jump out.
+            m_board = {};
+            m_board.phase = CarBoarding::Phase::Stop;
+            m_board.carId = m_playerCar->id;
+            m_board.door = door;
+            return;
+        }
+        m_board.door = door;
+        finishLeaving(*m_playerCar);
         return;
     }
     if (m_player->state() != Player::State::OnFoot)
         return;
-    Car* car = m_cars->nearest(m_player->feet(), 2.6f);
+    Car* car = walkingToCar() ? m_cars->byId(m_board.carId) : m_cars->nearest(m_player->feet(), 2.6f);
     if (!car) {
         // At an excavator's cab door: climb in (no car nearer to hand).
         if (const uint32_t ex = m_city->excavatorAtDoor(m_player->feet(), 1.8f))
             startExcavatorRide(ex);
         return;
     }
+    if (animatedBoarding && !instant && !walkingToCar() && !m_carModels[size_t(car->model)].astride.on) {
+        // Not at a door yet: walk up to the nearer one first (stepWalkToCar), then in.
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        const glm::vec3 local = glm::inverse(car->current.rotation) * (m_player->feet() - car->current.position);
+        const glm::vec3 stand(local.x > 0.0f ? std::abs(md.driverDoor.x) : -std::abs(md.driverDoor.x), 0.0f, md.driverDoor.z);
+        if (glm::length(glm::vec2(local.x - stand.x, local.z - stand.z)) > 0.6f) {
+            m_board = {};
+            m_board.phase = CarBoarding::Phase::Walk;
+            m_board.carId = car->id;
+            return;
+        }
+    }
+    if (walkingToCar())
+        m_board = {};
     car->openDoor(m_carModels[size_t(car->model)].driverDoor.x > 0.0f ? 0 : 1, 0.7f); // in, and pulled shut
     if (m_traffic->agentFor(car)) {
         // Carjacking: the driver is dragged out and runs for it.
@@ -1463,6 +1501,8 @@ void Simulation::getInOrOut()
     // engine is started from the vehicle menu or Teo drives off (the throttle turns the key: Cars.cpp).
     car->controls.driverEntered();
     const CarDesign& d = carCatalogue()[size_t(car->model)];
+    if (animatedBoarding && !m_carModels[size_t(car->model)].astride.on)
+        startBoarding(*car, m_carModels[size_t(car->model)].driverDoor.x > 0.0f ? 0 : 1);
     redline::log::info("Driving a " + d.make + " " + d.model);
 }
 
@@ -2292,7 +2332,7 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->id == m_cars->lastCarId)
                 c->controls.command(vehicles::Command::LeaveRunning);
-    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
+    { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, boardingInput(input.drive), kStep); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
@@ -2370,6 +2410,8 @@ void Simulation::step(const SimInput& rawInput)
         m_player->climbFrameVelocity = c->velocity;
     }
     { RL_SIM_SCOPE("sim: car fences"); m_carFences->step(m_cars->cars(), m_carModels, m_player->feet(), m_playerCar, kStep); }
+    if (walkingToCar())
+        stepWalkToCar(input); // (steers his feet to the door)
     { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
     {
         RL_SIM_SCOPE("sim: combat");
@@ -2499,6 +2541,8 @@ void Simulation::step(const SimInput& rawInput)
             m_messages.push_back("The car's on fire: get out!");
         changeHealth(-5.0f * kStep);
     }
+    if (boarding() && !walkingToCar() && (!m_playerCar || m_playerCar->id != m_board.carId))
+        m_board = {}; // (thrown out, wasted, moved by a mission: whatever he was doing at the door is over)
     if (m_playerCar) {
         Car& car = *m_playerCar;
         const glm::vec3 v = car.vehicle->state().velocity;
@@ -2525,8 +2569,9 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCar = nullptr;
             m_cars->playerCarId = 0;
         } else {
-            seatPlayerIn(car);
             m_playerCarVelocity = v;
+            if (!stepBoarding(car)) // (on his way in or out: placed by that; it may let go of the car)
+                seatPlayerIn(car);
         }
     }
     RL_SIM_SECTION_END(fireSection);
@@ -2849,7 +2894,7 @@ bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)
     float bestD = reach;
     for (const auto& c : m_cars->cars()) {
         const float d = glm::length(c->current.position - near);
-        if (c.get() != m_playerCar && d < bestD && d > 3.0f) {
+        if (c.get() != m_playerCar && d < bestD && d > 3.0f && !m_services->hasFire(c->id)) { // (the next one along: Shift+J again lights another)
             bestD = d;
             best = c.get();
         }
@@ -3768,7 +3813,7 @@ void Simulation::goDown(const std::string& why)
     m_player->stayDown = true;
     m_carrying.clear(); // the bag stays where you fell
     if (m_playerCar)
-        getInOrOut();
+        getInOrOut(true);
     m_player->knockDown(glm::vec3(0.0f, 0.5f, 0.0f) - m_player->velocity() * 0.2f);
     m_combat->select(combat::WeaponId::Fists);
     if (why != "Wasted")
@@ -4128,15 +4173,18 @@ void Simulation::stepRoadGrip()
             const redline::physics::WheelState& ws = c->wheels[size_t(i)];
             const glm::vec3 at = ws.onGround ? ws.contactPoint : (ws.position == glm::vec3(0.0f) ? c->vehicle->state().position : ws.position);
             weather::RoadGripInput in;
-            in.ground = wx.groundAt(at);
-            in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
-            if (ws.onGround && onLakeIce(at)) {
+            // Indoors (a tower's car park, the vehicle showroom): a dry floor, whatever the weather outside.
+            const bool indoors = indoorsAt && indoorsAt(at);
+            if (!indoors)
+                in.ground = wx.groundAt(at);
+            in.kind = indoors || pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            if (!indoors && ws.onGround && onLakeIce(at)) {
                 const weather::IceHere ice = m_ice->at({at.x, at.z});
                 in.kind = weather::Ground::LakeIce;
                 in.iceSnow = ice.snow;
                 in.iceRot = ice.rot;
             }
-            if (in.kind == weather::Ground::Road)
+            if (in.kind == weather::Ground::Road && !indoors)
                 m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
             in.position = {at.x, at.z};
             in.speed = speed;
@@ -4198,8 +4246,8 @@ weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p, bool roofChec
             t.packed = true;
         }
         break;
-    case 1: // pavements: trodden, part shovelled
-        if (g.snowDepth > 0.01f) {
+    case 1: // pavements: trodden, part shovelled (no print on the bare strip the shaders draw there)
+        if (g.snowDepth > 0.01f && (p.y > 30.0f || weather::pavementSnowShown({p.x, p.z}, g.snowDepth) > 0.5f)) {
             t.snow = true;
             t.depth = g.snowDepth * 0.35f;
         }

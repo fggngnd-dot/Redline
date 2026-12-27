@@ -71,6 +71,7 @@ private:
     std::map<std::string, float> m_wantFull;  // this frame: the models within kPreload, at their nearest (m)
     std::set<std::string> m_allowFull;        // from the last frame: the nearest kMaxFull of them
     bool fullWanted(const std::string& slug, float dist, bool aboard);
+    std::vector<std::unique_ptr<redline::Mesh>> m_retired; // let go of by the last update(), freed at the next
     Slot* slot(const std::string& slug, bool wantNear);
     void put(std::vector<redline::MeshInstance>& out, Slot& s, const BoatPackInfo& info, const BoatDesign& d, const Boat* b,
              const glm::vec3& pos, const glm::quat& rot, float dist, bool aboard, float propAngle);

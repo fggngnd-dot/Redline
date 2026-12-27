@@ -159,6 +159,29 @@ bool Simulation::getOffBike()
     return false;
 }
 
+// Off a bike that's going over slowly: onto his feet beside it, on whichever side has room and ground
+// (the side it isn't falling to first). False: nowhere to stand (then he falls with it).
+bool Simulation::footDownOff(const bikes::Bike& bike, const glm::quat& rot)
+{
+    const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+    const glm::vec3 flatFwd = glm::normalize(glm::vec3(fwd.x, 0.0f, fwd.z) + glm::vec3(0.0f, 1e-4f, 0.0f));
+    const glm::vec3 left(flatFwd.z, 0.0f, -flatFwd.x);
+    const glm::vec3 hips = m_bikes->saddlePosition(bike);
+    const float fallingLeft = glm::dot(rot * glm::vec3(0, 1, 0), left) > 0.0f ? 1.0f : -1.0f; // its top leans that way
+    for (float side : {-fallingLeft, fallingLeft}) {
+        const glm::vec3 at = bike.current.position + left * (0.6f * side) - flatFwd * 0.1f;
+        const glm::vec3 chest(at.x, std::max(hips.y, bike.current.position.y + 0.9f) + 0.2f, at.z);
+        if (m_physics->castRay(hips + glm::vec3(0, 0.3f, 0), chest, false).hit)
+            continue;
+        const RayHit hit = m_physics->castRay(chest, chest - glm::vec3(0, 3.0f, 0));
+        if (!hit.hit || hit.point.y > bike.current.position.y + 0.5f)
+            continue; // (no ground, or "ground" is the car it leant on)
+        m_player->exitCar(hit.point + glm::vec3(0.0f, 0.03f, 0.0f), std::atan2(flatFwd.x, flatFwd.z), glm::vec3(0.0f));
+        return true;
+    }
+    return false;
+}
+
 // The rider's body, from where the bike's saddle, bars and pedals are now.
 void Simulation::stepBikeRider(bool snap)
 {
@@ -352,7 +375,14 @@ void Simulation::stepBikesAfter()
             continue;
         // Off over the bars or down the road: the body carries the bike's speed from before the hit.
         const glm::quat rot = m_playerBike->current.rotation;
+        bikes::Bike& fell = *m_playerBike;
         m_playerBike = nullptr;
+        if (glm::length(e.velocity) < 3.0f && footDownOff(fell, rot)) {
+            // Toppling at a walking pace (leant on a car, tipped at a standstill): a foot goes down and he
+            // steps off it, not a tumble over whatever it leant on (vvslov's 12-26 playtest, 12:05).
+            redline::log::info("Stepped off the bike as it went over");
+            continue;
+        }
         m_player->ejectFromCar(e.position, rot, e.velocity);
         redline::log::info("Thrown off the bike");
     }

@@ -251,8 +251,14 @@ void past()
     }
     check(saucers > 0, "the word's out", saucers);
 
-    // Everyone near enough to be frightened out of their wits, until one drops.
-    for (int i = 0; i < 6 && s.fainted.empty(); ++i) {
+    // Everyone near enough to be frightened out of their wits, until one drops. (Down again first, and long
+    // enough for the street to settle: while it's up there they've eyes for nothing else, and they've had
+    // their fright from it.)
+    if (s.fainted.empty()) {
+        s.game.toggleHover();
+        s.run(30.0f);
+    }
+    for (int i = 0; i < 60 && s.fainted.empty(); ++i) { // (it takes someone right beside it: few stand that close)
         s.game.circuits.history.push_back({}); // (another arrival: fresh news to everyone)
         s.game.arrived(false);
         s.run(8.0f);

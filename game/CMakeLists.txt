@@ -3,6 +3,7 @@
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/BodyLod.cpp
+    src/CpuBody.cpp
     src/OwnBody.cpp
     src/HairStrands.cpp
     src/HumanBody.h
@@ -205,6 +206,7 @@ add_library(RedlineGame STATIC
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
+    src/CarBoarding.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -329,6 +331,9 @@ add_library(RedlineGame STATIC
     src/aircraft/FlightModel.cpp
     src/aircraft/FlightModel.h
     src/aircraft/Pilot.cpp
+    src/aircraft/Rotorcraft.cpp
+    src/aircraft/Airship.cpp
+    src/aircraft/Rotorcraft.h
     src/aircraft/Pilot.h
     src/bikes/BikeAudio.cpp
     src/bikes/BikeAudio.h
@@ -522,6 +527,8 @@ add_library(RedlineGame STATIC
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
     src/fx/EffectBudget.cpp
+    src/fx/FireFlipbooks.cpp
+    src/fx/SmokeColumn.cpp
     src/fx/ExplosionFx.cpp
     src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp

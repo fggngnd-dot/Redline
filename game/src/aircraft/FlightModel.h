@@ -64,14 +64,73 @@ struct FlightSpec {
     float idleShare = 0.045f;    // of take-off thrust at idle
     float reverseShare = 0.38f;  // reverse thrust at full reverse, of take-off thrust
     float spoolUp = 5.0f, spoolDown = 3.5f; // s idle to take-off and back
+    // A piston engine on a propeller (when propPower > 0): `thrust` is its static pull at full power, falling
+    // off with speed as the propeller's efficiency and the engine's power allow (W at full power, sea level).
+    float propPower = 0.0f, propEfficiency = 0.8f;
+    bool fixedGear = false;      // the wheels stay down (the G key does nothing)
+    float surfaceRate = 0.7f;    // how fast the control surfaces move (rad/s: hydraulics; a hand on a stick is quicker)
+    bool tailwheel = false;      // a taildragger: it sits nose up on a steerable tail wheel
+    float restPitch = 0.0f;      // its attitude parked on its wheels (radians, + nose up)
     // On the ground.
     float brakeMu = 0.42f;       // best braking with anti-skid on a dry runway (friction share of the load)
     float rollingMu = 0.015f;
     float tillerMax = 1.22f, pedalSteerMax = 0.12f; // nosewheel: 70 deg by the tiller, 7 deg by the pedals
+    // Typical speeds the crew's pilot cruises at and tours at (m/s), and the tour's height over the ground.
+    float cruiseSpeed = 115.0f, tourHeight = 600.0f;
+    // A helicopter's rotor (Rotorcraft.h): when `present`, it flies by the rotor, not by the wing above.
+    struct Rotor {
+        bool present = false;
+        glm::vec3 hub{0.0f};        // aircraft frame
+        float radius = 5.5f;        // m
+        float omega = 40.0f;        // rad/s at 100% rotor speed
+        float thrustShare = 1.55f;  // full collective's thrust over the weight, sea level, out of ground effect
+        float cyclicMax = 0.14f;    // rad the disc tilts at full cyclic
+        float hubStiffness = 30.0e3f; // N m per rad of disc tilt (the flapping hinges' offset)
+        float rollDamping = 15.0e3f, pitchDamping = 27.0e3f, yawDamping = 10.0e3f; // N m per rad/s
+        float pedalYaw = 12.0e3f;   // N m at full pedal (the tail rotor)
+        float blowback = 0.0015f;   // rad the disc flaps back per m/s through it (speed stability)
+        float climbLoss = 0.035f;   // thrust lost per m/s of climb through the disc (the inflow)
+        float flatPlate = 1.6f, verticalArea = 14.0f, sideArea = 9.0f; // m^2 of drag (times Cd) along each axis
+        float finYaw = 0.9f, stabPitch = 0.5f; // m^3: the fin's and the tailplane's turn into the airflow
+        float spinUp = 22.0f, spinDown = 40.0f; // s from stopped to flying speed and back
+    } rotor;
+    // An airship's envelope (Airship.h): when `present`, it floats on its gas and flies by its hull and fins.
+    struct Envelope {
+        bool present = false;
+        float volume = 5740.0f;      // m^3 of gas
+        float heaviness = 120.0f;    // kg it's flown heavy by (weight over the gas's lift), crew and fuel aboard
+        float pressureHeight = 2300.0f; // m: above it the gas valves vent and the lift falls with the air
+        glm::vec3 buoyancy{0.0f};    // the centre of the gas's lift (aircraft frame)
+        glm::vec3 hullCentre{0.0f};  // where the hull's own lift acts (aft of the buoyancy)
+        glm::vec3 fins{0.0f};        // the fins' centre of pressure
+        glm::vec3 nose{0.0f};        // the nose cone (the mooring mast's cup)
+        float finArea = 30.0f;       // m^2 for each pair (horizontal, vertical)
+        float finLift = 3.2f;        // per rad (with the hull's carry-over), on the fin area
+        float controlLift = 0.9f;    // per rad of elevator or rudder, on the fin area
+        float hullLift = 0.25f;      // per rad, on volume^(2/3)
+        float axialCD = 0.042f;      // on volume^(2/3), with the gondola, fins and lines
+        float crossCD = 0.4f, crossArea = 600.0f; // the hull broadside
+        float addedMass = 0.81f;     // k2 - k1 (Lamb's added mass factors for its fineness)
+        float munkShare = 0.22f;     // of the potential-flow Munk moment that the real (viscous) hull keeps
+        float rollDamping = 1.2e5f, pitchDamping = 2.0e5f, yawDamping = 2.0e5f; // N m per rad/s beyond the fins
+        glm::vec3 props[2]{};        // the propellers' hubs (aircraft frame)
+        float thrustFade = 0.3f;     // the propellers' thrust lost from standing to 25 m/s
+        float mastStiffness = 3.0e4f, mastDamping = 3.0e4f; // the mooring mast's hold on the nose (N/m, N s/m)
+    } envelope;
 };
 
 // The Solstice's numbers (Boeing 747-400 class).
 const FlightSpec& solsticeFlight();
+// The Zephyrine's (Learjet 45 class).
+const FlightSpec& leewardFlight();
+const FlightSpec& flurryFlight();
+const FlightSpec& bramblingFlight();
+const FlightSpec& cloudbreakFlight();
+const FlightSpec& zephyrineFlight();
+// The Whinchat's (Cessna 172S class).
+const FlightSpec& whinchatFlight();
+// The Goldcrest's (Extra 300L class aerobatic two-seater).
+const FlightSpec& goldcrestFlight();
 
 // What the pilot asks for this step (each -1..1 unless said).
 struct FlightInput {
@@ -87,6 +146,7 @@ struct FlightInput {
     int flaps = 0;        // pressed: +1 a detent down, -1 a detent up
     bool spoilers = false; // pressed: speed brake lever out / in (on the ground: arms the ground spoilers)
     bool reverse = false; // held: reverse thrust (on the ground, levers at idle)
+    float tug = 0.0f;     // the pushback tug at the nose wheel: how fast it pushes the aircraft backwards (m/s)
 };
 
 // Everything that moves and its own pace: the levers, the surfaces, the gear, the engines.
@@ -119,6 +179,11 @@ struct FlightState {
     float alphaPrev = 0.0f;      // (for the rate of change of the angle of attack)
     bool stalled = false;
     bool overspeedFlaps = false, overspeedGear = false;
+    // Rotorcraft: the collective (0 down .. 1 up), the rotor's speed (0 stopped .. 1 flying), its blades' and the
+    // tail rotor's turn (radians), and the disc's tilt (forward and to the right, radians) for the view.
+    float collective = 0.0f, rotorSpeed = 0.0f, rotorAngle = 0.0f, tailRotorAngle = 0.0f;
+    float discForward = 0.0f, discRight = 0.0f, thrust = 0.0f;
+    float hubAgl = 100.0f;       // the hub's height over the ground (ground effect), set by the aircraft each step
 };
 
 // Moves the levers and everything they drive by one step.

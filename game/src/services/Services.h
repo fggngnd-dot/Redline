@@ -34,6 +34,8 @@
 #include "PursuitTactics.h"
 #include "AirSupport.h"
 
+#include <algorithm>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -82,7 +84,28 @@ struct CarFire {
     bool exploded = false;
     float hosedAt = -1e9f;   // game time water was last on it (cools the tank: it won't go up)
     float sinceStart = 0.0f;
+    // The car it's in (updated every step), for the flames out of its arches, grille and windows.
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 carPosition{0.0f};
+    glm::vec3 halfExtents{1.0f, 0.75f, 2.2f}; // of the car's body box (CarModelData::halfExtents)
+    float outAt = -1.0f; // > 0: goes out by itself this many seconds alight (ageCarFires: a burnt-out shell)
 };
+
+// Where a car fire spreads, in order (car frame, in half extents: x across, y up from the
+// ground, z forward): from the engine bay to the grille, the front wheel arches, through the
+// windscreen into the cabin, out of the side windows, over the roof, to the back. A real car
+// fire takes about 10-15 minutes to gut a car; this one is quicker, as games are.
+struct CarFireSpot {
+    glm::vec3 at;      // where (half extents)
+    glm::vec3 out;     // which way the flames come out
+    float start;       // seconds alight before it catches here
+    float grow;        // m/s the scorched patch spreads
+    float maxRadius;   // m
+    float flames;      // how big its flames get (0..1)
+};
+const std::vector<CarFireSpot>& carFireSpots();
+// How far that spot has caught (0 not yet .. 1 fully), `burning` seconds in.
+inline float carFireSpotStrength(const CarFireSpot& s, float burning) { return std::clamp((burning - s.start) / 8.0f, 0.0f, 1.0f); }
 
 // A building on fire (destruction/BuildingFire), as the fire department sees
 // it: the game hands these over every step (setStructureFires).
@@ -303,12 +326,17 @@ public:
     int maxStructureEngines = 4;
     // A car catches fire (after `smoulder` seconds of smoke).
     void igniteCar(Car& car, float smoulder = 0.0f);
+    // Debug shots (--car-fire-age): every burning car jumps to `seconds` alight (fully ablaze,
+    // no blast), and with putOut goes out right after, leaving the burnt-out shell smoking.
+    void ageCarFires(float seconds, bool putOut);
     // Fuel pouring out under a burning car: it goes up within `seconds`, not the usual minute or so.
     void hurryExplosion(uint32_t carId, float seconds);
     // A blast tore the fuel tank open beside a flame: the fuel goes up in a
     // fireball in `seconds` (the car catches now if it wasn't burning).
     void cookOff(Car& car, float seconds);
     bool burning(uint32_t carId) const;
+    // Any fire on it not yet out, smouldering before it catches included.
+    bool hasFire(uint32_t carId) const;
     // The player was arrested or died: the manhunt is over, everyone goes back to work.
     void standDown();
 

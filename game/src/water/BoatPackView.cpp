@@ -83,6 +83,11 @@ struct BoatPackView::Slot {
     std::string slug;
     std::future<Pack> light, near;
     bool lightReady = false, nearReady = false;
+    // Its light or full pack read and waiting to go onto the card, a few meshes a frame. It isn't asked for again
+    // meanwhile: a second read landing after the first upload put every mesh up again over the ones drawn that
+    // frame and freed them (the showroom crash on vvslov's PC, 12-26: "a mesh was drawn after it had been destroyed",
+    // then the Direct3D 12 renderer read the freed mesh).
+    bool uploading(bool forNear) const { return (!pending.empty() || pendingAt > 0) && pendingNear == forNear; }
     Pack pending;
     size_t pendingAt = 0;
     bool pendingNear = false;
@@ -103,7 +108,8 @@ struct BoatPackView::Slot {
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty())
-                meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
+                if (!meshes.count(e.first)) // one already up stays: it may be in this frame's draw list
+                    meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
             e.second = {};
             if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget)
                 break;
@@ -140,11 +146,11 @@ BoatPackView::Slot* BoatPackView::slot(const std::string& slug, bool wantNear)
         s->slug = slug;
     }
     s->lastUsed = m_clock;
-    if (!s->lightReady && !s->light.valid())
+    if (!s->lightReady && !s->light.valid() && !s->uploading(false))
         s->light = std::async(std::launch::async, [slug] { return readBoatPack(slug, false); });
     if (wantNear) {
         s->nearUsed = m_clock;
-        if (!s->nearReady && !s->near.valid())
+        if (!s->nearReady && !s->near.valid() && !s->uploading(true))
             s->near = std::async(std::launch::async, [slug] { return readBoatPack(slug, true); });
     }
     return s.get();
@@ -165,6 +171,10 @@ bool BoatPackView::fullWanted(const std::string& slug, float dist, bool aboard)
 
 void BoatPackView::update(float seconds, double budget)
 {
+    // What the last update let go of: the frame since has been drawn without it, so it can go now. Never freed in
+    // the update that lets it go, which runs after the boats were put in this frame's draw list (a mesh freed there
+    // is read by the renderer later in the frame: the 12-26 showroom crash).
+    m_retired.clear();
     m_clock += double(seconds);
     if (seconds > 0.0f) {
         // Which full models may be in for the next frame: the nearest kMaxFull of those wanted this one.
@@ -197,17 +207,28 @@ void BoatPackView::update(float seconds, double budget)
                 changed = true;
             }
         }
+        // Out of the nearest kMaxFull for 2 s, or not looked at for kForgetNear: the full model goes (through
+        // m_retired, as it may have been drawn this frame).
         if (s.nearReady && (m_clock - s.nearUsed > kForgetNear || (seconds > 0.0f && !m_allowFull.count(s.slug) && m_clock - s.nearUsed > 2.0))) {
-            for (auto m = s.meshes.begin(); m != s.meshes.end();)
-                m = m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0 ? s.meshes.erase(m) : std::next(m);
+            for (auto m = s.meshes.begin(); m != s.meshes.end();) {
+                if (m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0) {
+                    m_retired.push_back(std::move(m->second)); // (drawn this frame, maybe: freed at the next update)
+                    m = s.meshes.erase(m);
+                } else {
+                    ++m;
+                }
+            }
             s.nearReady = false;
             changed = true;
         }
         if (changed)
             if (const BoatPackInfo* info = boatPackInfo(s.slug))
                 s.index(*info);
-        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty()) {
+            for (auto& [name, mesh] : s.meshes)
+                m_retired.push_back(std::move(mesh));
             it = m_slots.erase(it);
+        }
         else
             ++it;
     }
