@@ -218,7 +218,9 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     // "20 m up", and he was put out 40 m away.)
     // (Without a stair truck, a business jet's own fold-down steps, a metre or so: straight down beside it.)
     // (With a stair truck, over the ground itself: right under the door stands the truck's own top step.)
-    if (const float high = at.y - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at)); high > (d.airstairs ? 1.0f : 1.8f)) {
+    // (Measured from the door's sill, not the point beside it: a light plane's door point sits by the wing.)
+    if (const float high = a.toWorld(d.doorSill).y - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at));
+        high > (d.airstairs ? 1.0f : 1.8f)) {
         const float side = d.doorOutside.x >= 0.0f ? 1.0f : -1.0f;
         at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * std::min(high, 6.0f)), 0.0f, 0.0f));
     }
@@ -777,11 +779,11 @@ void Simulation::stepAircraftAfter()
         else if (low && a->state.onGround && a->speed() < 0.5f)
             m_aircraftPrompt = "F: climb out";
         else if (low && !a->pilot.flying())
-            m_aircraftPrompt = "F: take the controls   Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "F: take the controls   Y: a ride with the pilot (Shift+Y: round Kaskaw)";
         else if (low)
             m_aircraftPrompt = "F: go up front and take the controls";
         else if (!a->state.onGround && !a->pilot.flying() && !m_aircraft->find(m_pilotAircraft))
-            m_aircraftPrompt = "F: stand up   Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "F: stand up   Y: a ride with the pilot (Shift+Y: round Kaskaw)";
         else
             m_aircraftPrompt = "F: stand up";
     } else if (const aircraft::Aircraft* b = aircraftToBoard()) {
@@ -789,17 +791,17 @@ void Simulation::stepAircraftAfter()
     } else if (const aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft); c && m_player->state() == Player::State::OnFoot) {
         const aircraft::AirPackInfo* info = m_aircraft->info(*c);
         const glm::vec3 me = c->toLocal(m_player->feet());
-        if (atDoorOnGround(*c))
+        if (atLadderTop(*c))
+            m_aircraftPrompt = "F: climb down";
+        else if (atDoorOnGround(*c))
             m_aircraftPrompt = "F: get off, down the steps";
         else if (info)
             for (const auto& [name, p] : info->points)
                 if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
                     glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < m_aircraft->design(*c).seatReach)
                     m_aircraftPrompt = "F: " + seatWords(name);
-        if (m_aircraftPrompt.empty() && atLadderTop(*c))
-            m_aircraftPrompt = "F: climb down";
         if (m_aircraftPrompt.empty() && !c->state.onGround && !c->pilot.flying() && !c->piloted)
-            m_aircraftPrompt = "Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "Y: a ride with the pilot (Shift+Y: round Kaskaw)";
     }
 }
 
