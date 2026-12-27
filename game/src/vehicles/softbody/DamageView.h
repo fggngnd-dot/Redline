@@ -18,6 +18,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <future>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -57,6 +58,9 @@ public:
     void endFrame();
 
     // How long the last re-bend took (ms, main thread + helpers).
+    // Waits for every body still being cut in the background and puts the pieces in (for checks and tools: the
+    // game draws a car as it was meanwhile).
+    void finishCuts();
     float lastBendMs() const { return m_lastBendMs; }
     // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
     size_t lastBendRedone() const { return m_lastBendRedone; }
@@ -118,6 +122,17 @@ private:
     // Splits a model's mesh into shell and parts, once (the prewarm thread or
     // the first crash, whichever comes first; the other waits for it).
     void build(int model, int variant, bool parallel = true);
+    // Cuts a split's variant from `src` (any thread: it reads only what it's given).
+    static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
+                        bool parallel);
+    // On the main thread: true once the model's pieces for that variant can be drawn. A model read on demand is
+    // cut in the background (false until then, unless an older cut still stands).
+    bool cutReady(int model, int variant);
+    struct Cut {
+        std::future<Split> result;
+        int version = -1;
+    };
+    std::unordered_map<size_t, Cut> m_cuts; // model * 3 + variant
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
                    int part, Bent& out, bool* shatteredOut, const Changes* changes = nullptr);
@@ -151,6 +166,9 @@ private:
     static constexpr float kBendEvery = 0.12f;
     static constexpr float kBendBudgetMs = 3.0f;
     float m_bendSpentMs = 0.0f;
+    // And at most kDebrisBudgetMs making the meshes of newly thrown panels.
+    static constexpr float kDebrisBudgetMs = 4.0f;
+    float m_debrisSpentMs = 0.0f;
 };
 
 } // namespace sandbox::softbody

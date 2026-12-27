@@ -1576,7 +1576,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
-        m_explosions.push_back({centre, radius, strength});
+        m_explosions.push_back({centre, radius, strength, m_blastFromCar});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {
@@ -2828,6 +2828,25 @@ std::vector<glm::vec3> Simulation::takeServiceShots()
     std::vector<glm::vec3> out;
     out.swap(m_serviceShots);
     return out;
+}
+
+bool Simulation::cookOffNearestCar(const glm::vec3& near, float seconds, float reach)
+{
+    Car* best = nullptr;
+    float bestD = reach;
+    for (const auto& c : m_cars->cars()) {
+        const float d = glm::length(c->current.position - near);
+        if (c.get() != m_playerCar && d < bestD) {
+            bestD = d;
+            best = c.get();
+        }
+    }
+    if (!best)
+        return false;
+    if (const TrafficAgent* a = m_traffic->agentFor(best); a && !a->unit)
+        m_traffic->release(best);
+    m_services->cookOff(*best, seconds);
+    return true;
 }
 
 bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)

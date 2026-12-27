@@ -1038,6 +1038,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    long cookOffAt = -1; // --cook-off-at F: at frame F the car nearest the camera goes up (pictures of a car blast)
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1965,6 +1966,8 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cook-off-at") && i + 1 < argc) {
+            o.cookOffAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -3854,6 +3857,9 @@ int run(int argc, char** argv, bool timeTravel)
     redline::FlyCamera camera;
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
+    follow.dressing = [&world](const glm::vec3& a, const glm::vec3& b, float r) {
+        return world.world ? sandbox::streetDressingSweep(*world.world, a, b, r) : 1.0f;
+    };
     sandbox::ChaseCamera chase;
     // Getting in and out: the view blends between the shoulder and the chase camera (camera/CameraHandoff.h).
     sandbox::cam::CameraHandoff handoff;
@@ -7781,6 +7787,8 @@ int run(int argc, char** argv, bool timeTravel)
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.cookOffAt)
+                redline::log::info(sim.cookOffNearestCar(flying ? camera.position : here, 0.05f) ? "A car is going up" : "No car near enough to blow up");
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
@@ -12077,6 +12085,22 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::Car* car = sim.playerCar();
             const glm::vec3 at = flying && !shotCam ? camera.position : car ? car->current.position : sim.player().feet();
             live.player = {at.x, at.z};
+            // In the vehicle showroom (off the map, over the lake) the minimap showed only blank water (vvslov 12-26):
+            // it shows where *Leave the showroom* takes you back to, with the hall marked there.
+            if (vehicleShowroom.isOpen() && vehicleShowroom.contains(at)) {
+                glm::vec3 back = showroomReturn;
+                if (!showroomReturnSet) { // (started in it: Leave goes to the game's start spot)
+                    glm::vec3 target;
+                    world.world->findSpawn(back, target);
+                }
+                live.player = {back.x, back.z};
+                sandbox::map::MapBlip mb;
+                mb.at = live.player;
+                mb.letter = 'S';
+                mb.colour = {0.95f, 0.75f, 0.25f, 1.0f};
+                mb.label = "VEHICLE SHOWROOM (you leave here)";
+                live.blips.push_back(mb);
+            }
             if (car) {
                 const glm::vec3 f = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
                 live.heading = {f.x, f.z};
@@ -12674,7 +12698,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // hanging in the sky). Nothing under it at all: they fall out of sight.
                 const redline::physics::RayHit ground =
                     sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 300.0f, 0.0f), true);
-                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()));
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()), e.vehicle);
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }

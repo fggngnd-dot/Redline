@@ -2941,7 +2941,9 @@ void main()
         float dirtLevel = float((carBits >> 13) & 7) / 7.0;
         float wear = float((carBits >> 22) & 3) / 3.0;
         vec3 Lp = vLocalPos;
-        float mask = clamp(vUV.y, 0.0, 1.0);
+        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
+        float scrape = vUV.y > 1.5 ? clamp(vUV.y - 2.0, 0.0, 1.0) : 0.0;
+        float mask = vUV.y > 1.5 ? 0.3 : clamp(vUV.y, 0.0, 1.0);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
         if (wear > 0.0 && vUV.y > -0.5) { // not on the satin inner coat (uv.y -1): it never sees the sun or the road
             float up = smoothstep(0.35, 0.95, N.y);
@@ -2993,6 +2995,23 @@ void main()
             metal *= 1.0 - cover;
             mirror *= 1.0 - max(dirt, film * 1.6);
             flake *= 1.0 - cover;
+        }
+        if (scrape > 0.0) {
+            // Crash damage: paint cracked and scraped off in ragged patches (smaller pieces first, growing with
+            // the fold), a rim of scorched, crazed paint round each, and bare steel inside.
+            float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
+            float bare = smoothstep(edge, edge + 0.025, sn);
+            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
+            albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            roughness = mix(roughness, 0.72, soot);
+            mirror *= 1.0 - soot * 0.85;
+            flake *= 1.0 - soot;
+            albedo = mix(albedo, vec3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            metal = mix(metal, 0.35, bare);
+            roughness = mix(roughness, 0.62, bare);
+            mirror *= 1.0 - bare;
+            flake *= 1.0 - bare;
         }
         paintFlake = flake;
         textured = false;

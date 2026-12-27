@@ -3092,7 +3092,9 @@ LitOut LitPS(LitVSOut i)
         float dirtLevel = (float)((carBits >> 13) & 7u) / 7.0;
         float wear = (float)((carBits >> 22) & 3u) / 3.0;
         float3 Lp = i.local;
-        float mask = saturate(i.uv.y);
+        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
+        float scrape = i.uv.y > 1.5 ? saturate(i.uv.y - 2.0) : 0.0;
+        float mask = i.uv.y > 1.5 ? 0.3 : saturate(i.uv.y);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4;
         if (wear > 0.0 && i.uv.y > -0.5) { // not on the satin inner coat (uv.y -1)
             float up = smoothstep(0.35, 0.95, N.y);
@@ -3139,6 +3141,21 @@ LitOut LitPS(LitVSOut i)
             metal *= 1.0 - cover;
             mirror *= 1.0 - max(dirt, film * 1.6);
             flake *= 1.0 - cover;
+        }
+        if (scrape > 0.0) { // crash damage: ragged bare steel, scorched cracked paint round it (see the GL twin)
+            float sn = valueNoise3(Lp * 7.0) * 0.55 + valueNoise3(Lp * 31.0) * 0.3 + valueNoise3(Lp * 120.0) * 0.15;
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
+            float bare = smoothstep(edge, edge + 0.025, sn);
+            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
+            albedo = lerp(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            roughness = lerp(roughness, 0.72, soot);
+            mirror *= 1.0 - soot * 0.85;
+            flake *= 1.0 - soot;
+            albedo = lerp(albedo, float3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            metal = lerp(metal, 0.35, bare);
+            roughness = lerp(roughness, 0.62, bare);
+            mirror *= 1.0 - bare;
+            flake *= 1.0 - bare;
         }
         paintFlake = flake;
         textured = false;

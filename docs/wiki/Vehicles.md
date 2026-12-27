@@ -265,14 +265,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
   gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
-  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
-  bumper is no longer a flat strip.
+  nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
+  (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
+  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
+  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
+  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. A panel that
+  flies off has a back and closed edges, so a bumper is no longer a flat strip.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
-  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
-  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
-  minutes.
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). A
+  car or truck going up throws only its own pieces (panels in its paint, wheels, glass, lamp and trim bits).
+  Other blasts (charges, tanks) throw thin torn sheets of steel (`fx/ExplosionFx`), which land on the
+  ground under them however high they went off and lie there for 4 minutes. Spilled fuel spreads in uneven
+  lobes.
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
   headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
@@ -291,6 +298,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
+Getting off looks for room at each side and behind; the bike itself doesn't count (a kick scooter's stem
+reaches past the rider's hips), only walls, props and other vehicles.
 
 ## Motorbikes
 
@@ -410,7 +419,8 @@ VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
 
 Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
-snow tracks, puffs or drag.
+snow tracks, puffs or drag. The minimap shows the place you'll go back to when you leave, marked
+*S*, since the hall itself is off the map.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
