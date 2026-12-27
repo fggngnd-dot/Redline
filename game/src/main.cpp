@@ -90,6 +90,7 @@
 #include "bikes/BikeMeshes.h"
 #include "bikes/BikePackView.h"
 #include "aircraft/AircraftView.h"
+#include "water/BoatPackView.h"
 #include "water/BoatAudio.h"
 #include "aircraft/AircraftAudio.h"
 #include "water/BoatMeshes.h"
@@ -188,6 +189,7 @@
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
 #include "buildings/Collection.h"
+#include "buildings/MarinaGarage.h"
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
@@ -519,6 +521,7 @@ bool writeRadioDemo(const std::string& path)
 //   --showroom                 line every car model up along the street by the start
 //   --one-offs                 a car show: The Collection's one-off cars, parked at an angle
 //   --vehicle-showroom [ROW]   start in the vehicle showroom (every vehicle, off the map), at that row if named
+//   --teleport-at N X Z        at frame N, the dev menu teleport to X Z (closes the vehicle showroom first)
 //   --open-up                  ... with every door, hood and trunk open
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
@@ -684,6 +687,7 @@ struct Options {
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
     std::string interiorUpkeep; // --interior-upkeep derelict|rundown|worn|kept|smart|luxury|burnt|empty: that building's condition, overridden
     int leanAt = -1;         // --lean-at N: Handcuff 94's Lean tips out at frame N (screenshots)
+    bool marinaGarage = false; // --marina-garage: buses, a semi and its trailer, a fire engine parked in Marina Towers' big-vehicle garage (screenshots)
     int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
@@ -891,6 +895,8 @@ struct Options {
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
+    long teleportAt = -1; // --teleport-at N X Z: the dev menu's teleport at frame N (leaves the showroom too)
+    glm::vec2 teleportTo{0.0f};
     bool showroom = false;
     bool vehicleShowroom = false; // --vehicle-showroom [ROW]
     std::string vehicleShowroomRow;
@@ -1144,6 +1150,8 @@ Options parseOptions(int argc, char** argv)
                 o.interior = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc)
                 o.leanAt = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--marina-garage"))
+                o.marinaGarage = true;
             else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc)
                 o.liftCall = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc)
@@ -1270,6 +1278,10 @@ Options parseOptions(int argc, char** argv)
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--land-at") && i + 1 < argc) {
             o.landAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--teleport-at") && i + 3 < argc) {
+            o.teleportAt = std::strtol(argv[++i], nullptr, 10);
+            o.teleportTo.x = std::strtof(argv[++i], nullptr);
+            o.teleportTo.y = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
         } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
@@ -3157,6 +3169,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     sandbox::bikes::BikePackView bikePacks; // vvslov's handed-over motorbikes, read as they come near
     sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
+    sandbox::water::BoatPackView boatPackView;    // vvslov's handed-over boats (water/BoatPacks.h)
     std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
@@ -3180,6 +3193,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<LightPiece> lightPieces;
     };
     std::vector<CarMeshes> carMeshes;
+    constexpr float kCarUploadMsPerFrame = 4.0f; // time a frame may spend putting newly read car models on the GPU (one at least)
     // (A supercar's meshes come and go with its light copy, CarPacks.h: an empty set until it's in.)
     // A wheel's shadow is a drum of its size (64 triangles): its spokes, treads and lettering never
     // show in one, and most of it falls under the body anyway. The far wheel alone is ~1,400.
@@ -3328,6 +3342,8 @@ int run(int argc, char** argv, bool timeTravel)
     std::vector<std::unique_ptr<sandbox::buildings::TowerView>> towerViews;
     // The Collection: one-off cars in Marina Towers' east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
+    // Marina Towers' big-vehicle garage: buses, semis, RVs left in its bays are kept (buildings/MarinaGarage.h).
+    std::unique_ptr<sandbox::buildings::MarinaGarageKeeper> bigGarage;
     sandbox::buildings::CollectionView collectionView;
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
@@ -3493,7 +3509,10 @@ int run(int argc, char** argv, bool timeTravel)
         // The body is saved in the same file as the places.
         if (!travelling)
             loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](std::ostream& f) {
+        bigGarage = std::make_unique<sandbox::buildings::MarinaGarageKeeper>(*world.world); // (before the save loads)
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](std::ostream& f) {
+            if (bigGarage)
+                bigGarage->save(f);          // big vehicles kept in Marina Towers' garage
             if (mapUi)
                 mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
@@ -3522,7 +3541,9 @@ int run(int argc, char** argv, bool timeTravel)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
             sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
-        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](const std::string& line) {
+            if (bigGarage && bigGarage->loadLine(line))
+                return;
             if (mapUi && mapUi->fog().loadLine(line))
                 return;
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
@@ -4036,12 +4057,35 @@ int run(int argc, char** argv, bool timeTravel)
         const float y = sim.player().yaw();
         return sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * d;
     };
+    // How far round a teleport's arrival the streets must be in (as the old blocking preload), and how long a frame
+    // may spend putting them on the GPU meanwhile (the screen's black: more than in play, never all of it at once).
+    constexpr float kArrivalRadius = 400.0f;
+    constexpr float kArrivalUploadMs = 8.0f;
+    const float uploadBudgetMs = streamer.settings().uploadBudgetMs;
+    struct Arrival {
+        bool active = false;
+        glm::vec2 at{0.0f};
+        float yaw = 0.0f;
+        std::string name;
+        double started = 0.0;
+        float black = 0.0f; // the black screen over it (1 while loading, then fading out)
+        long frames = 0;    // frames it took (logged)
+        void begin(glm::vec2 where, float y, const std::string& n, double now)
+        {
+            active = true, at = where, yaw = y, name = n, started = now, black = 1.0f, frames = 0;
+        }
+    } arrival;
+    // A dev menu jump (a teleport, leaving the vehicle showroom) doesn't freeze the frame while the place
+    // loads (12-26 night playtest: 990 ms in one frame, 708 meshes and 408 MB): Teo goes there at once, the
+    // game holds behind a black screen, and the ground and streets come in a frame at a time (Arrival below).
     auto teleport = [&](glm::vec2 at, const std::string& name) {
+        redline::profile::Scope scope("teleport");
         flying = false;
-        sim.dropPlayerAt(at.x, at.y, sim.player().yaw());
+        const float ground = std::max(world.world->groundHeight(at), 0.0f);
+        sim.spawnPlayer({at.x, ground + 0.5f, at.y}, sim.player().yaw(), false);
         faceCameraBehindPlayer();
-        streamer.preload(sim.player().focus(), 400.0f);
-        frontEnd.dev().notify("Teleported to " + name);
+        streamer.jumped(sim.player().focus());
+        arrival.begin(at, sim.player().yaw(), name, window.time());
     };
     // Saving, loading and the story from the menus.
     // --- Time travel: another year's city, swapped in under the car ---
@@ -6315,6 +6359,8 @@ int run(int argc, char** argv, bool timeTravel)
     // which anyone notices at 60).
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
                                                          : (testRun ? 1e9f : 50.0f);
+    // REDLINE_HITCH_SECTIONS=N lists N sections per hitch (default 6), for tracing one.
+    const int hitchSections = std::getenv("REDLINE_HITCH_SECTIONS") ? std::max(1, std::atoi(std::getenv("REDLINE_HITCH_SECTIONS"))) : 6;
     redline::UploadCounters secondUploads; // for live stats, summed over each second
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
@@ -6354,7 +6400,7 @@ int run(int argc, char** argv, bool timeTravel)
             std::string cause;
             int listed = 0;
             for (const redline::profile::Section& s : redline::profile::lastFrame()) {
-                if (s.ms < 2.0f || listed == 6)
+                if (s.ms < 2.0f || listed == hitchSections)
                     break;
                 cause += std::string(listed++ ? ", " : "") + s.name + " " + std::to_string(int(s.ms + 0.5f));
             }
@@ -7205,6 +7251,11 @@ int run(int argc, char** argv, bool timeTravel)
             const float a = sim.player().yaw() + glm::radians(opt.orbit[0]);
             camera.position = focus + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * opt.orbit[1] + glm::vec3(0, opt.orbit[2], 0);
             camera.lookAt(focus);
+        }
+        if (frame == opt.teleportAt) {
+            if (vehicleShowroom.isOpen())
+                vehicleShowroom.close(sim);
+            teleport(opt.teleportTo, "--teleport-at");
         }
         if (window.wasKeyPressed(redline::Key::V) || (frame == opt.landAt && flying)) {
             redline::profile::Scope landing("fly camera toggle");
@@ -8453,7 +8504,32 @@ int run(int argc, char** argv, bool timeTravel)
             gearView.update(gearSys, float(dt), ear, earRight, pausedG || warming);
         }
         in.cameraYaw = follow.yawRadians();
-        const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
+        if (arrival.active) {
+            // A teleport loading in (Arrival): ask for the ground and the streets there, a frame at a time, until
+            // both are in (or 8 s, a world that can't make it). The game holds meanwhile.
+            redline::profile::Scope scope("teleport: arriving");
+            ++arrival.frames;
+            const glm::vec3 there{arrival.at.x, sim.player().feet().y, arrival.at.y};
+            const bool ground = sim.warmCollision(there, 60.0f);
+            const float streets = streamer.areaReady(sim.player().focus(), kArrivalRadius);
+            streamer.setUploadBudget(kArrivalUploadMs);
+            const double waited = window.time() - arrival.started;
+            const bool giveUp = waited > 8.0 && arrival.frames >= 30; // (frames too: a slow test machine's frame can take seconds)
+            if ((ground && streets >= 1.0f) || giveUp) {
+                if (giveUp)
+                    redline::log::warn("Teleport: gave up waiting for " + arrival.name);
+                sim.dropPlayerAt(arrival.at.x, arrival.at.y, arrival.yaw); // the ground's there: no wait now
+                faceCameraBehindPlayer();
+                streamer.setUploadBudget(uploadBudgetMs);
+                arrival.active = false;
+                frontEnd.dev().notify("Teleported to " + arrival.name);
+                redline::log::info("Teleport: " + arrival.name + " ready in " + std::to_string(int(waited * 1000.0 + 0.5)) +
+                                   " ms over " + std::to_string(arrival.frames) + " frames");
+            }
+        } else if (arrival.black > 0.0f) {
+            arrival.black = std::max(0.0f, arrival.black - float(rawDt) / 0.35f);
+        }
+        const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame() || arrival.active;
         {
             // The pause menu just opened: a picture of the world for a save made from it.
             static bool menuWasUp = false;
@@ -8737,6 +8813,32 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
+                if (bigGarage && opt.marinaGarage && frame == 3) {
+                    // A full garage for the pictures: by slug, in the bays the garage numbers (its school bus bay too).
+                    auto bySlug = [](const char* slug) {
+                        const auto& cat = sandbox::carCatalogue();
+                        for (size_t i = 0; i < cat.size(); ++i)
+                            if (cat[i].slug == slug)
+                                return int(i);
+                        return -1;
+                    };
+                    const auto& bays = sandbox::buildings::marinaGarageBays(*world.world);
+                    auto numbered = [&](int n) {
+                        for (size_t i = 0; i < bays.size(); ++i)
+                            if (bays[i].number == n)
+                                return int(i);
+                        return -1;
+                    };
+                    bigGarage->park(sim, sandbox::buildings::marinaGarageReserved(*world.world, "school-bus"),
+                                    sandbox::carModelWithLivery(sandbox::Livery::SchoolBus), 0u, -6.0f);
+                    bigGarage->park(sim, numbered(4), sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), 7u, 7.5f, semiTrailerModel(0));
+                    bigGarage->park(sim, numbered(5), bySlug("prairie-coach-metroline-40"), 3u, -6.0f);
+                    bigGarage->park(sim, numbered(8), bySlug("halberd-skyline-107"), 0u, -5.0f);
+                    bigGarage->park(sim, numbered(10), bySlug("mani-tex-mex-40124-boom-truck"), 0u, -6.0f);
+                    bigGarage->park(sim, numbered(13), bySlug("garland-g-650-mover-26"), 2u, 0.0f);
+                }
+                if (bigGarage && bigGarage->update(sim, said))
+                    places->persist(); // kept a big vehicle (or one was driven out): autosave
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
@@ -9138,7 +9240,9 @@ int run(int argc, char** argv, bool timeTravel)
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
         } else {
-            if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
+            if (arrival.active) {
+                lastFollowed = sim.player().feet(); // a teleport loading in over frames (Arrival): no wait here
+            } else if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
                 // Moved a long way at once (a mission's teleport, a checkpoint, a load).
                 faceCameraBehindPlayer();
                 streamer.preload(sim.player().focus(), 400.0f);
@@ -9993,12 +10097,16 @@ int run(int argc, char** argv, bool timeTravel)
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
         drawLap("dl: props");
-        // --- Boats: the hull, and the outboard turned by the helm ---
+        // --- Boats: vvslov's models (every piece moving, BoatPackView.h), else the hull and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
             if (glm::dot(pos - viewPos, pos - viewPos) > 1500.0f * 1500.0f)
                 continue;
             const glm::quat rot = glm::slerp(b->previous.rotation, b->current.rotation, blend);
+            const bool aboardBoat = sim.playerBoat() == b.get() || sim.deckBoat() == b.get();
+            if (boatPackView.draw(instances, *b, sim.boats().design(*b), pos, rot, glm::length(pos - viewPos), aboardBoat,
+                                  float(sim.time())))
+                continue;
             const BoatMeshSet& m = boatMeshes[size_t(b->model)];
             const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
             instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
@@ -10010,6 +10118,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f || size_t(b.model) >= boatMeshes.size())
                 continue;
             const glm::quat rot = glm::angleAxis(b.yaw, glm::vec3(0, 1, 0));
+            if (boatPackView.drawStill(instances, sandbox::water::boatCatalogue()[size_t(b.model)], b.position, rot,
+                                       glm::length(b.position - viewPos)))
+                continue;
             const BoatMeshSet& m = boatMeshes[size_t(b.model)];
             const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
             instances.push_back({m.hull.get(), glm::mat3_cast(rot), b.position, gelcoat});
@@ -10194,6 +10305,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
         }
         aircraftView.update(dt);
+        boatPackView.update(dt);
         drawLap("dl: aircraft");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
@@ -10241,12 +10353,26 @@ int run(int argc, char** argv, bool timeTravel)
         // A supercar's light copy came in or was let go (CarPacks.h): its GPU meshes follow.
         if (oneOffDetail.waitForLoads)
             sandbox::carpacks::finishLoads();
-        for (size_t m = 0; m < carMeshes.size(); ++m)
-            if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
-                carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
-                carMeshVersions[m] = sim.carModels()[m].packVersion;
-                sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
-            }
+        // Put on the GPU a few models a frame, not every one that came in at once (12-26 night playtest: 298 meshes,
+        // 157 MB in one 250 ms frame at the start, 88-96 ms ones later): the rest wait a frame or two, unseen as
+        // they already were until their pack came in. Letting go is cheap and always done. A screenshot run
+        // takes them all at once (the same picture whatever the machine's speed).
+        {
+            const auto uploadsFrom = std::chrono::steady_clock::now();
+            const bool all = oneOffDetail.waitForLoads;
+            int uploaded = 0;
+            for (size_t m = 0; m < carMeshes.size(); ++m)
+                if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
+                    const bool upload = !sim.carModels()[m].body.empty();
+                    if (upload && !all && uploaded > 0 &&
+                        std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - uploadsFrom).count() > kCarUploadMsPerFrame)
+                        continue; // next frame
+                    carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
+                    carMeshVersions[m] = sim.carModels()[m].packVersion;
+                    sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
+                    uploaded += upload ? 1 : 0;
+                }
+        }
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
         bool heavyPiecesDrawn = false; // its full model drew them already
@@ -10476,6 +10602,19 @@ int run(int argc, char** argv, bool timeTravel)
         };
         oneOffDetail.beginFrame(double(sim.time()));
         {
+            // The log says when the full cars held change (how many, and what they take on the card).
+            static size_t heldCars = 0, heldMB = 0;
+            const size_t n = oneOffDetail.loaded(), mb = oneOffDetail.heldBytes() >> 20;
+            if (n != heldCars || (mb > heldMB + 8 || mb + 8 < heldMB)) {
+                heldCars = n;
+                heldMB = mb;
+                char msg[96];
+                std::snprintf(msg, sizeof msg, "Full-detail cars held: %zu, %zu MB on the card", n, mb);
+                redline::log::info(msg);
+            }
+        }
+        float cabinView = 0.0f; // set by the cars' loop below
+        {
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
             kv.second.seen = false;
@@ -10491,9 +10630,26 @@ int run(int argc, char** argv, bool timeTravel)
         if (carWipers.size() > 256)
             carWipers.clear();
         const size_t carInstancesFrom = instances.size();
+        // Is the camera inside a car's cabin, or right at one of its open doors? (Lets the exposure open up
+        // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+            if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
+                const glm::vec3 he = sim.carModels()[size_t(c->model)].halfExtents;
+                const glm::vec3 local = glm::conjugate(rot) * (viewPos - pos);
+                float open = std::max(std::max(c->door[0], c->door[1]), std::max(c->door[2], c->door[3]));
+                if (opt.oneOffOpen || (opt.openDoors > 0.0f && c->keep))
+                    open = 1.0f;
+                // Inside the body: 1. Beside it, past the sill, only with a door open: fades over the door's reach.
+                const float side = std::abs(local.x) - he.x * 0.92f;
+                const float ends = std::abs(local.z) - he.z * 0.75f;
+                const float up = local.y - (2.0f * he.y + 0.25f);
+                float inCab = (side <= 0.0f && ends <= 0.0f && up <= 0.0f) ? 1.0f : 0.0f;
+                if (inCab < 1.0f && open > 0.3f && ends <= 0.0f && up <= 0.0f && side > 0.0f)
+                    inCab = std::clamp(1.0f - side / 0.9f, 0.0f, 1.0f) * std::clamp((open - 0.3f) / 0.4f, 0.0f, 1.0f);
+                cabinView = std::max(cabinView, inCab);
+            }
             const auto& vs = c->vehicle->state();
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
@@ -12082,6 +12238,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (!warming && frontEnd.playing())
             death.draw(renderer, size, settings.reduceMotion);
         fightView.drawCurtain(sim, renderer, size, "SPACE");
+        if (arrival.black > 0.0f)
+            fightView.drawBlack(renderer, size, arrival.black, arrival.active ? "LOADING" : "");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
@@ -12319,6 +12477,29 @@ int run(int argc, char** argv, bool timeTravel)
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+            {
+                // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
+                // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
+                // Eased over about a second each way, so walking past a parked car never makes it pump.
+                static float cabinExposure = 0.0f;
+                static double cabinClock = sim.time();
+                const float cdt = float(std::clamp(sim.time() - cabinClock, 0.0, 0.25));
+                cabinClock = sim.time();
+                cabinExposure += (cabinView - cabinExposure) * (1.0f - std::exp(-cdt / 0.6f));
+                if (opt.frames > 0)
+                    cabinExposure = cabinView; // (a test run's still picture: straight there)
+                static const bool cabinOff = std::getenv("REDLINE_NO_CABIN_EXPOSURE") != nullptr; // (to compare)
+                const float e = cabinOff ? 0.0f : cabinExposure * cabinExposure * (3.0f - 2.0f * cabinExposure);
+                // (round 10: at arm's length in a shaded footwell 2.5 stops still left the new grain and print black)
+                renderer.autoExposureStrength = 0.65f + 0.23f * e;
+                renderer.autoExposureRange = 1.6f + 1.2f * e;
+                // and the local exposure lifts the cabin's shade more (its darks squeezed toward middle grey), the
+                // way an eye settles in a car: the settings' own level stays the base it works from
+                static float shadowBase = renderer.localShadowContrast, shadowSet = -1.0f;
+                if (renderer.localShadowContrast != shadowSet)
+                    shadowBase = renderer.localShadowContrast; // (the settings changed it)
+                renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();

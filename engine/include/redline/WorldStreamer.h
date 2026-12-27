@@ -196,6 +196,14 @@ public:
     // Blocks until everything within `radius` of `pos` is loaded at the right
     // detail (or until timeoutSeconds). Use it at startup / after teleporting.
     void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 20.0f);
+    // Without waiting: how much of what preload() would wait for is on the GPU (0..1; 1 = all of it).
+    // update() keeps loading it at its own pace, a frame at a time.
+    float areaReady(const glm::vec3& pos, float radius) const;
+    // The camera jumped there (a teleport): no speed to look ahead with.
+    void jumped(const glm::vec3& pos);
+    // Time per frame for moving finished chunks to the GPU (StreamerSettings::uploadBudgetMs):
+    // raised while a teleport's black screen hides the loading.
+    void setUploadBudget(float ms) { m_settings.uploadBudgetMs = ms; }
     // Called over and over while preload() waits, with how much of the area
     // is ready (0..1): the game draws its loading screen from it, so the
     // window keeps answering while the area loads.
