@@ -347,7 +347,7 @@ UploadCounters takeUploadCounters();
 class Mesh;
 bool meshAlive(const Mesh* mesh);
 uint64_t meshesDrawnAfterFree();
-void noteMeshDrawnAfterFree();
+void noteMeshDrawnAfterFree(const Mesh* mesh = nullptr);
 
 // Geometry stored on the GPU, ready to draw.
 class Mesh {

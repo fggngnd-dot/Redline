@@ -9,7 +9,9 @@
 #include <shared_mutex>
 #include <stdexcept>
 #include <atomic>
+#include <unordered_map>
 #include <unordered_set>
+#include "redline/Profiler.h"
 #include "redline/Log.h"
 
 namespace redline {
@@ -33,16 +35,29 @@ std::mutex& liveLock()
     static std::mutex m;
     return m;
 }
-std::unordered_set<const Mesh*>& liveMeshes()
+// Every live mesh, with the section of the frame it was made in; and the last few thousand freed ones, with
+// where they were made and freed (so a draw of a freed one can say whose it was).
+struct MeshOrigin {
+    const char* made = "";
+    const char* freed = "";
+    size_t indices = 0;
+};
+std::unordered_map<const Mesh*, MeshOrigin>& liveMeshes()
 {
-    static std::unordered_set<const Mesh*> s;
+    static std::unordered_map<const Mesh*, MeshOrigin> s;
+    return s;
+}
+std::unordered_map<const Mesh*, MeshOrigin>& freedMeshes()
+{
+    static std::unordered_map<const Mesh*, MeshOrigin> s;
     return s;
 }
 std::atomic<uint64_t> g_drawnAfterFree{0};
-void addLive(const Mesh* m)
+void addLive(const Mesh* m, size_t indices)
 {
     std::lock_guard<std::mutex> l(liveLock());
-    liveMeshes().insert(m);
+    liveMeshes()[m] = {profile::Scope::openName(), "", indices};
+    freedMeshes().erase(m);
 }
 } // namespace
 
@@ -54,11 +69,21 @@ bool meshAlive(const Mesh* mesh)
 
 uint64_t meshesDrawnAfterFree() { return g_drawnAfterFree.load(); }
 
-void noteMeshDrawnAfterFree()
+void noteMeshDrawnAfterFree(const Mesh* mesh)
 {
-    if (g_drawnAfterFree.fetch_add(1) == 0)
+    const uint64_t n = g_drawnAfterFree.fetch_add(1);
+    if (n == 0)
         log::error("A mesh was drawn after it had been destroyed (a pointer kept past its life): the draw was skipped. "
                    "Report this with redline.log.");
+    if (n < 12 && mesh) {
+        std::lock_guard<std::mutex> l(liveLock());
+        auto it = freedMeshes().find(mesh);
+        if (it != freedMeshes().end())
+            log::error("  the freed mesh (" + std::to_string(it->second.indices / 3) + " triangles) was made in \"" +
+                       it->second.made + "\" and freed in \"" + it->second.freed + "\"");
+        else
+            log::error("  the freed mesh is not among the recently freed ones");
+    }
 }
 
 void setMeshUploader(MeshUploader* uploader)
@@ -133,7 +158,7 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this);
+    addLive(this, data.indices.size());
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -148,7 +173,7 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this);
+    addLive(this, data.indices.size());
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (data.indices.empty())
@@ -178,7 +203,16 @@ void Mesh::trackMotion()
 Mesh::~Mesh()
 {
     std::lock_guard<std::mutex> l(liveLock());
-    liveMeshes().erase(this);
+    auto it = liveMeshes().find(this);
+    if (it == liveMeshes().end())
+        return;
+    MeshOrigin o = it->second;
+    o.freed = profile::Scope::openName();
+    liveMeshes().erase(it);
+    auto& freed = freedMeshes();
+    if (freed.size() > 8192)
+        freed.clear();
+    freed[this] = o;
 }
 
 } // namespace redline

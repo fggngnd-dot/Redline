@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <chrono>
 #include <cmath>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
@@ -147,6 +148,33 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
         for (int k = 0; k < 3; ++k)
             im.boxAxis[k] = hit.boxAxis[k];
     }
+    // Damage only where it's hit (vvslov 12-26: a tap on the back bent the front, smashed its lamps and chipped
+    // its paint). The whole car stops against what it hit in a few milliseconds, and in the lattice that
+    // jolt alone was enough to fold the soft crumple rails and pop the latches at the far end, a long way
+    // past anything a real car's far end feels. A real crash bends metal from the contact inward as far as
+    // the crush reaches, and the rest only rides along. So beyond a reach that grows with the hit, beams stay
+    // springy for this hit (no bending for good, no tearing, no latches popping), and once it's over the far
+    // nodes settle back where they were.
+    struct Held { size_t beam; float yieldStrain, breakStrain, breakForce; };
+    std::vector<Held> held;
+    float reach = 1e9f;
+    auto farFrom = [&](size_t i) { return glm::length(before[i] - hit.point); };
+    if (!hit.blast) {
+        // (A truck's lattice has its rings further apart and its crush runs longer: the reach grows with its length.)
+        // (About 2.4 m at 70 km/h: a clipped corner pushes its wheel back through the knuckle and the arms' inner
+        // mounts, which reach well into the car; a shorter reach held those springy and the wheel sprang back.
+        // A light knock still only reaches a metre and a bit.)
+        reach = std::clamp(0.9f + 0.08f * hit.speed, 1.0f, 3.5f) * std::max(1.0f, (st.zNose - st.zTail) / 4.6f);
+        for (size_t b = 0; b < L.beams.size(); ++b) {
+            Beam& beam = L.beams[b];
+            if (beam.broken || std::min(farFrom(beam.a), farFrom(beam.b)) <= reach)
+                continue;
+            held.push_back({b, beam.yieldStrain, beam.breakStrain, beam.breakForce});
+            beam.yieldStrain = 0.0f; // 0: springs back, whatever the strain
+            beam.breakStrain = 0.0f;
+            beam.breakForce = 0.0f;
+        }
+    }
     const float mass = L.totalMass();
     L.maxSpeed = (hit.blast ? hit.blastStrength : glm::length(hit.velocity)) * 1.5f + 15.0f;
     const float h = 1.0f / 1200.0f;
@@ -163,6 +191,9 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
         }
     }
     lastSubsteps += stats.substeps;
+    if (std::getenv("REDLINE_CRASH_DEBUG") && !hit.blast)
+        for (const WheelDef& wd : st.wheels)
+            std::fprintf(stderr, "  reach %.2f: wheel hub %.2f knuckle %.2f from the hit\n", reach, farFrom(wd.hub), farFrom(wd.knuckle));
     if (std::getenv("REDLINE_CRASH_DEBUG"))
         std::fprintf(stderr, "hit p(%.2f %.2f %.2f) n(%.2f %.2f %.2f) v %.1f fp %.2f %.2f blast %d: t %.3f s, %d substeps, work %.0f J, broke %d, maxPin %.0f\n",
                      hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.speed,
@@ -183,6 +214,28 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
     }
 
     align();
+    if (!held.empty()) {
+        for (const Held& k : held) {
+            Beam& beam = L.beams[k.beam];
+            beam.yieldStrain = k.yieldStrain;
+            beam.breakStrain = k.breakStrain;
+            beam.breakForce = k.breakForce;
+        }
+        // The far end only rode along: back where it was (a half-metre blend into the crushed part).
+        for (size_t i = 0; i < L.nodes.size(); ++i) {
+            Node& n = L.nodes[i];
+            if (n.gone)
+                continue;
+            const float w = glm::smoothstep(reach, reach + 0.5f, farFrom(i));
+            if (w <= 0.0f)
+                continue;
+            n.pos = glm::mix(n.pos, before[i], w);
+            n.prev = n.pos;
+            n.vel *= 1.0f - w;
+        }
+        // (No second align(): the one above already set the frame, and fitting again would nudge every far node by
+        // a hair, so a knock's re-bend would redo the whole car's vertices.)
+    }
 
     // How deep it folded where it was hit.
     float crush = 0.0f;

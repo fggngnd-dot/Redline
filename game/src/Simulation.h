@@ -128,6 +128,24 @@ struct ExcavatorRide {
     static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
+// Getting into a car and out of it, as people do it (CarBoarding.cpp): to the driver's door and
+// open it, duck in and sit, pull it shut; and out the same way back. The car is his from the first
+// moment (the police, the radio, the camera), but it doesn't drive until he is in the seat.
+struct CarBoarding {
+    enum class Phase : uint8_t { None, Walk, In, Out, Stop }; // Walk: on foot, to the door (the car isn't his yet); Stop: braking to get out
+    Phase phase = Phase::None;
+    uint32_t carId = 0;
+    int door = 0;                 // softbody PartKind order: 0 front left (+x), 1 front right
+    float t = 0.0f;               // seconds into it
+    glm::vec3 startPelvis{0.0f};  // car frame
+    float startYaw = 0.0f;        // car frame (0 = facing the way the car points)
+    float standY = 0.0f;          // car frame: the ground where he stands at the door
+    float approach = 0.4f;        // seconds to the door from where he was (a step, or a few)
+    bool across = false;          // in by the passenger's door: a slide over to the wheel at the end
+    float length() const { return phase == Phase::In ? kIn + (approach - 0.4f) + (across ? 0.45f : 0.0f) : kOut; }
+    static constexpr float kIn = 2.0f, kOut = 1.7f;
+};
+
 // Something to draw that moved this step: where it was and where it is now.
 struct Moving {
     redline::physics::BoneTransform previous, current;
@@ -678,6 +696,15 @@ public:
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
     aircraft::Aircraft* parkAircraft(int model, glm::vec2 ground, float yaw);
+    // Parked at a gate: its nose wheel's axle on the stand's stop point (x, z), heading along `facing` (the
+    // way the nose points, x, z). Door shut until someone opens it; doorWorld() says where it is.
+    aircraft::Aircraft* parkAtStand(int model, glm::vec2 noseWheel, glm::vec2 facing);
+    // The crew's pilot takes it on this flight: doors shut, pushed back, taxied out, flown, landed and taxied
+    // in (a plan's pushback/taxiOut/taxiIn points, aircraft/Pilot.h). False if it can't go (wrecked, or Teo has
+    // the controls).
+    bool startFlight(aircraft::Aircraft& a, const aircraft::FlightPlan& plan);
+    // The aircraft that have taxied in to their plan's arrival stand since the last call (once each).
+    std::vector<aircraft::AircraftSystem::Arrival> takeAircraftArrivals() { return std::exchange(m_aircraftArrivals, {}); }
     // In the captain's seat of this aircraft, wherever the player was.
     void putPlayerInCockpit(aircraft::Aircraft& a);
     // Sat down in a named seat ("seat_lounge") of this aircraft, wherever the player was.
@@ -692,9 +719,18 @@ public:
     void askPilot(aircraft::Aircraft& a);
     // The sightseeing tour from where this aircraft is: Shy Town and every town, in order round the island.
     aircraft::FlightPlan tourPlan(const aircraft::Aircraft& a) const;
+    // Out of a small aircraft's door onto the ground (one you can't stand up in).
+    void climbOutOfAircraft(aircraft::Aircraft& a);
+    // The parked small aircraft whose door the player stands at (F climbs aboard), or null.
+    aircraft::Aircraft* aircraftToBoard();
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // Getting in or out of a car: under way (the wheel isn't his yet, or any more).
+    bool boarding() const { return m_board.phase != CarBoarding::Phase::None; }
+    bool walkingToCar() const { return m_board.phase == CarBoarding::Phase::Walk; }
+    // Off in tests (Simulation::deterministic) unless a check turns it on: in and out at once.
+    bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
@@ -747,7 +783,7 @@ public:
 private:
     void noteCarDamage(Car& car, bool hurtDriver);
     void step(const SimInput& input);
-    void getInOrOut();
+    void getInOrOut(bool instant = false); // instant: thrown out, wasted, a mission's teleport
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
     void serviceStep(const std::vector<Disturbance>& seen);
@@ -949,6 +985,7 @@ private:
     float m_bikeDockTimer = 0.0f, m_bikeRealTimer = 0.0f;
     std::string m_bikePrompt;
     bool getOffBike();
+    bool footDownOff(const bikes::Bike& bike, const glm::quat& rot); // (BikeSim.cpp)
     void dropPlayerBike(); // off the bike at once (teleports, resets): it's left where it is
     void stepBikeDocks(const glm::vec3& me);
     void stepBikesBefore(const SimInput& input);
@@ -965,6 +1002,14 @@ private:
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
+    CarBoarding m_board;
+    void startBoarding(Car& car, int door);
+    static constexpr float kBrakeToLeave = 14.0f; // m/s: F under this (about 50 km/h) brakes to a stop to get out; over it, a jump
+    redline::physics::DriverInput boardingInput(const redline::physics::DriverInput& wanted) const; // what the car gets meanwhile
+    void startLeaving(int door);
+    bool stepBoarding(Car& car); // true: it placed him this step (not in the seat yet, or not any more)
+    void finishLeaving(Car& car);
+    void stepWalkToCar(SimInput& input); // walks him up to the door, then gets in
     std::string m_excavatorPrompt;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;
@@ -1071,6 +1116,7 @@ private:
     std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
+    std::vector<aircraft::AircraftSystem::Arrival> m_aircraftArrivals;
     std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
     std::vector<Explosion> m_explosions;

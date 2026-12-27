@@ -61,6 +61,8 @@ public:
     }
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
+    // The innermost open section on this thread ("" outside any): who made or freed a mesh, for the log.
+    static const char* openName() { return s_open ? s_open->m_name : ""; }
 
 private:
     const char* m_name;

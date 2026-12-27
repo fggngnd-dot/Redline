@@ -117,7 +117,9 @@
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
 #include "fx/EffectBudget.h"
+#include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
+#include "fx/SmokeColumn.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
 #include "destruction/HeroView.h"
@@ -450,6 +452,7 @@ bool writeRadioDemo(const std::string& path)
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
+//   --shadows N                the Shadows setting for this run only (0 off .. 4), not saved
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
@@ -489,7 +492,7 @@ bool writeRadioDemo(const std::string& path)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --brake-at N               stamp on the brakes from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
-//   --enter-at N               press F at frame N (get into the nearest car / out)
+//   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --settle S                 test runs: S seconds go by on the street before the fourth frame, with nothing drawn (much
@@ -605,6 +608,9 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
+//   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
+//   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -724,6 +730,12 @@ struct Options {
     int walkStop = -1;
     long ragdollAt = -1;
     long blastAt = -1;
+    // --takeover-at FRAME fly|pilot [SLUG]: what the dev menu's "Fly it from here" / "Pilot flies you round Kaskaw"
+    // do, at that frame (an aircraft 600 m over Teo); then Y at +6 frames (hand over / take back), out of the seat
+    // at +12 and Y again at +18 (close together: the CI's software renderer takes 20-50 s a frame here). (The 12-26 crash: a plane taken over in a street full of parked cars.)
+    long takeoverAt = -1;
+    bool takeoverPilot = false;
+    std::string takeoverModel = "kestren-solstice";
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
@@ -801,7 +813,7 @@ struct Options {
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
     int tyresState = 0;
-    long enterAt = -1;
+    std::vector<long> enterAt; // --enter-at F[,F...]: frames F is pressed (screenshots of getting in and out)
     float settle = 0.0f; // --settle S: seconds simulated before the fourth frame
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
@@ -916,6 +928,7 @@ struct Options {
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
     float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
     int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
+    int shadows = -1;              // --shadows 0-4: the Shadows setting for this run only (-1: the setting's own)
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1038,6 +1051,9 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
+    float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
+    bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1211,6 +1227,11 @@ Options parseOptions(int argc, char** argv)
             o.walkStop = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--takeover-at") && i + 2 < argc) {
+            o.takeoverAt = std::strtol(argv[++i], nullptr, 10);
+            o.takeoverPilot = !std::strcmp(argv[++i], "pilot");
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
@@ -1267,7 +1288,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--handbrake-at") && i + 1 < argc) {
             o.handbrakeAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--enter-at") && i + 1 < argc) {
-            o.enterAt = std::strtol(argv[++i], nullptr, 10);
+            for (char* p = argv[++i]; *p;) {
+                o.enterAt.push_back(std::strtol(p, &p, 10));
+                if (*p == ',')
+                    ++p;
+                else
+                    break;
+            }
         } else if (!std::strcmp(argv[i], "--fly-at") && i + 1 < argc) {
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--land-at") && i + 1 < argc) {
@@ -1423,6 +1450,8 @@ Options parseOptions(int argc, char** argv)
             o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
+            o.shadows = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 4);
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
             o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--vehicle-showroom")) {
@@ -1965,6 +1994,12 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
+            o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
+        } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
+            o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--car-fire-out")) {
+            o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -2517,6 +2552,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::fx::registerFireFlipbooks(textureLibrary); // car fires: baked Mantaflow flames (tools/fire)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     sandbox::aircraft::registerAircraftTextures(textureLibrary);       // the aircraft's painted skins
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
@@ -2527,6 +2563,7 @@ int run(int argc, char** argv, bool timeTravel)
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
     };
+    sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -3599,7 +3636,9 @@ int run(int argc, char** argv, bool timeTravel)
             towerViews.back()->loadHud();
         }
         // Indoors (the towers' floors, the places' rooms): no snow prints there, no rain.
-        sim.indoorsAt = [&towers, &places](const glm::vec3& p) {
+        sim.indoorsAt = [&towers, &places, &vehicleShowroom](const glm::vec3& p) {
+            if (vehicleShowroom.isOpen() && vehicleShowroom.contains(p))
+                return true; // the dev hall: a dry floor (vvslov 12-26: its cars drove in snow)
             for (const auto& t : towers)
                 if (t->inRoom(p))
                     return true;
@@ -3964,9 +4003,10 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
-        renderer.shadowsEnabled = settings.shadows > 0;
-        renderer.shadowDistance = shadowDistanceFor(settings.shadows);
-        renderer.shadowRadius = shadowRadiusFor(settings.shadows);
+        const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
+        renderer.shadowsEnabled = shadowSetting > 0;
+        renderer.shadowDistance = shadowDistanceFor(shadowSetting);
+        renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
@@ -4683,7 +4723,8 @@ int run(int argc, char** argv, bool timeTravel)
                         const int model = models[size_t(devAircraftPick) % models.size()];
                         const glm::vec3 me = sim.player().feet();
                         sandbox::aircraft::Aircraft* a =
-                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                            sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(),
+                                                         std::min(130.0f, sandbox::aircraft::aircraftCatalogue()[size_t(model)].flight->cruiseSpeed));
                         if (a) {
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
@@ -4699,25 +4740,27 @@ int run(int argc, char** argv, bool timeTravel)
                                           frontEnd.dev().notify("Flying the " + sim.aircraft().design(*a).name);
                                       }
                                   });
-                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge). F takes a seat.",
+                    dev.addButton("VEHICLES", "Ride in its cabin", "In the air 600 m up, standing in the cabin (the Solstice: its lounge; a small one: sat in it). F takes a seat.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
                                           const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
                                           const glm::vec3 at = lounge ? glm::vec3(0.0f, lounge->y - 1.4f, lounge->z - 1.5f) : glm::vec3(0.0f, 0.0f, 0.0f);
-                                          sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          if (sim.aircraft().walkable(*a))
+                                              sim.standPlayerInAircraft(*a, at, 0.0f);
+                                          else // (too low to stand in: sat in the cabin)
+                                              sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Aboard the " + sim.aircraft().design(*a).name);
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the lounge while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, sat in the cabin while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -6031,7 +6074,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -7307,14 +7350,15 @@ int run(int argc, char** argv, bool timeTravel)
             if (vehicleMenu.open() && window.rawDown(redline::input::pad(redline::input::PadA)))
                 d.handbrake = false;
         }
-        if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
+        const bool scriptedF = std::find(opt.enterAt.begin(), opt.enterAt.end(), long(frame)) != opt.enterAt.end();
+        if ((!flying && window.wasKeyPressed(redline::Key::F)) || scriptedF) // (scripted: also under a shot camera)
             in.enterExit = true;
         // Out of the car just now: a second press of exit (double-tap F / Y) leaves the engine running.
         {
             const bool inCarNow = sim.playerCar() != nullptr;
             sinceGotOut = (wasInCar && !inCarNow) ? 0.0f : sinceGotOut + dt;
             wasInCar = inCarNow;
-            if (!inCarNow && in.enterExit && sinceGotOut < 0.45f && frame != opt.enterAt) {
+            if (!inCarNow && in.enterExit && sinceGotOut < 0.45f && !scriptedF) {
                 in.enterExit = false;
                 in.leaveRunning = true;
                 sinceGotOut = 99.0f;
@@ -7778,7 +7822,10 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
-                redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+                for (int k = 0; k < (frame == opt.carFireAt ? opt.carFires : 1); ++k)
+                    redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
+                sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
@@ -8241,6 +8288,37 @@ int run(int argc, char** argv, bool timeTravel)
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
                       window.wasKeyPressed(redline::Key::Y);
+        if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
+            const long t = frame - opt.takeoverAt;
+            if (t == 0) {
+                const auto& cat = sandbox::aircraft::aircraftCatalogue();
+                for (size_t i = 0; i < cat.size(); ++i)
+                    if (cat[i].slug == opt.takeoverModel && sandbox::aircraft::aircraftAvailable(int(i))) {
+                        sandbox::aircraft::Aircraft* a = sim.aircraft().spawnFlying(
+                            int(i), sim.player().feet() + glm::vec3(0.0f, 600.0f, 0.0f), sim.player().yaw(), 130.0f);
+                        if (!a)
+                            break;
+                        a->state.throttleLever = 0.6f;
+                        a->state.n1.fill(0.6f);
+                        streamer.preload(a->position, 600.0f);
+                        if (opt.takeoverPilot) {
+                            sim.askPilot(*a);
+                            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                        } else {
+                            sim.putPlayerInCockpit(*a);
+                        }
+                        flying = false;
+                        redline::log::info("Take-over (" + std::string(opt.takeoverPilot ? "pilot" : "by hand") + "): " + cat[i].name);
+                        break;
+                    }
+            } else if (t == 6 || t == 18) {
+                in.askPilot = sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft();
+            } else if (t == 12 && sim.seatAircraft()) {
+                in.enterExit = true; // F: up out of the seat
+                redline::log::info("Take-over: out of the seat");
+            }
+        }
         if (frame == opt.knockProps) {
             redline::log::info("Knocked over " + std::to_string(sim.knockPropsNear(14.0f)) + " pieces of street furniture");
             for (const auto& k : sim.propKnocks().knocked())
@@ -9292,7 +9370,7 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                    ca && sim.aircraft().info(*ca) && sim.aircraft().info(*ca)->hasCabin)
+                    ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
@@ -9821,6 +9899,8 @@ int run(int argc, char** argv, bool timeTravel)
         } else if (humanMesh) {
             // Inside a car the air is still: no wind in his hair or his jacket.
             const bool stillAir = sim.playerCar() && !ridingInOpen;
+            // (In a car the air rides along: the hair feels only the car speeding up, braking and turning.)
+            const glm::vec3 cabinAir = sim.playerCar() ? sim.playerCar()->vehicle->state().velocity : glm::vec3(0.0f);
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -9896,7 +9976,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
-                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
+                                {stillAir ? glm::vec3(0.0f) : opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness, cabinAir}, 0x7e0,
                                 &playerHands);
             drawLap("dl: Teo: hair");
             // Which body: the light one unless the camera is close enough that it could show (his head over
@@ -10593,6 +10673,19 @@ int run(int argc, char** argv, bool timeTravel)
         };
         oneOffDetail.beginFrame(double(sim.time()));
         {
+            // The log says when the full cars held change (how many, and what they take on the card).
+            static size_t heldCars = 0, heldMB = 0;
+            const size_t n = oneOffDetail.loaded(), mb = oneOffDetail.heldBytes() >> 20;
+            if (n != heldCars || (mb > heldMB + 8 || mb + 8 < heldMB)) {
+                heldCars = n;
+                heldMB = mb;
+                char msg[96];
+                std::snprintf(msg, sizeof msg, "Full-detail cars held: %zu, %zu MB on the card", n, mb);
+                redline::log::info(msg);
+            }
+        }
+        float cabinView = 0.0f; // set by the cars' loop below
+        {
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
             kv.second.seen = false;
@@ -10608,9 +10701,26 @@ int run(int argc, char** argv, bool timeTravel)
         if (carWipers.size() > 256)
             carWipers.clear();
         const size_t carInstancesFrom = instances.size();
+        // Is the camera inside a car's cabin, or right at one of its open doors? (Lets the exposure open up
+        // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+            if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
+                const glm::vec3 he = sim.carModels()[size_t(c->model)].halfExtents;
+                const glm::vec3 local = glm::conjugate(rot) * (viewPos - pos);
+                float open = std::max(std::max(c->door[0], c->door[1]), std::max(c->door[2], c->door[3]));
+                if (opt.oneOffOpen || (opt.openDoors > 0.0f && c->keep))
+                    open = 1.0f;
+                // Inside the body: 1. Beside it, past the sill, only with a door open: fades over the door's reach.
+                const float side = std::abs(local.x) - he.x * 0.92f;
+                const float ends = std::abs(local.z) - he.z * 0.75f;
+                const float up = local.y - (2.0f * he.y + 0.25f);
+                float inCab = (side <= 0.0f && ends <= 0.0f && up <= 0.0f) ? 1.0f : 0.0f;
+                if (inCab < 1.0f && open > 0.3f && ends <= 0.0f && up <= 0.0f && side > 0.0f)
+                    inCab = std::clamp(1.0f - side / 0.9f, 0.0f, 1.0f) * std::clamp((open - 0.3f) / 0.4f, 0.0f, 1.0f);
+                cabinView = std::max(cabinView, inCab);
+            }
             const auto& vs = c->vehicle->state();
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
@@ -10637,7 +10747,7 @@ int run(int argc, char** argv, bool timeTravel)
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
             for (const sandbox::CarFire& f : sim.services().fires())
                 if (f.carId == c->id)
-                    burnt = std::max(burnt, std::clamp(f.burning / 50.0f, 0.0f, 1.0f));
+                    burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
@@ -10959,6 +11069,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope goreScope("draw list: gore");
             goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Smoke spreads out under a roof instead of rising through it (the dev showroom's hall).
+        {
+            std::vector<redline::Bounds> roofs;
+            if (vehicleShowroom.isOpen()) {
+                redline::Bounds hall;
+                hall.include(vehicleShowroom.origin());
+                hall.include(vehicleShowroom.origin() + vehicleShowroom.layout().size);
+                roofs.push_back(hall);
+            }
+            sandbox::fx::setSmokeCeilings(roofs);
         }
         // Breakable buildings: what stands, what's falling, the rubble and the dust.
         {
@@ -12418,6 +12539,17 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // The vehicle showroom is a lit hall off the map with no windows: the clock outside must not
+            // reach it. It took the time of day's exposure target (0.45 at noon, 0.12 at night) and its
+            // fog (the evening sky's colour over the hall's 100+ m), so over a long session it went
+            // steadily darker and redder as night fell outside: vvslov's 12-26 playtest, 19:20-21:55,
+            // put down to the explosions going off at the time.
+            if (vehicleShowroom.contains(viewPos)) {
+                frameEnv.exposureKey = std::max(frameEnv.exposureKey, 0.42f);
+                frameEnv.exposure = std::min(frameEnv.exposure, 1.2f);
+                frameEnv.fogDensity = 0.0f;
+                frameEnv.fogEnd = 0.0f;
+            }
             // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
             // pressed against the lens hid everything): a see-through puff fades out as the camera comes
             // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.
@@ -12431,13 +12563,48 @@ int run(int argc, char** argv, bool timeTravel)
                 if (radius > 8.0f)
                     continue; // a whole smoke column or wall of fire: only its own puffs fade
                 const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
-                const float edge = glm::length(centre - viewPos) - radius;
+                float edge = glm::length(centre - viewPos) - radius;
+                if (flags & 32768) {
+                    // A baked flipbook card is flat: how far the camera is from the card itself, not from
+                    // the sphere round it (a tall smoke card's sphere reached the camera from metres away
+                    // and faded the whole column out).
+                    const glm::mat3 inv = glm::inverse(in.rotation);
+                    const glm::vec3 local = inv * (viewPos - in.position);
+                    const glm::vec3 nearest = in.position + in.rotation * glm::clamp(local, b.min, b.max);
+                    edge = glm::length(nearest - viewPos);
+                }
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+            if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
+                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
+            {
+                // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
+                // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
+                // Eased over about a second each way, so walking past a parked car never makes it pump.
+                static float cabinExposure = 0.0f;
+                static double cabinClock = sim.time();
+                const float cdt = float(std::clamp(sim.time() - cabinClock, 0.0, 0.25));
+                cabinClock = sim.time();
+                cabinExposure += (cabinView - cabinExposure) * (1.0f - std::exp(-cdt / 0.6f));
+                if (opt.frames > 0)
+                    cabinExposure = cabinView; // (a test run's still picture: straight there)
+                static const bool cabinOff = std::getenv("REDLINE_NO_CABIN_EXPOSURE") != nullptr; // (to compare)
+                const float e = cabinOff ? 0.0f : cabinExposure * cabinExposure * (3.0f - 2.0f * cabinExposure);
+                // (round 10: at arm's length in a shaded footwell 2.5 stops still left the new grain and print black)
+                renderer.autoExposureStrength = 0.65f + 0.23f * e;
+                renderer.autoExposureRange = 1.6f + 1.2f * e;
+                // and the local exposure lifts the cabin's shade more (its darks squeezed toward middle grey), the
+                // way an eye settles in a car: the settings' own level stays the base it works from
+                static float shadowBase = renderer.localShadowContrast, shadowSet = -1.0f;
+                if (renderer.localShadowContrast != shadowSet)
+                    shadowBase = renderer.localShadowContrast; // (the settings changed it)
+                renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();

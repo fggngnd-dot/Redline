@@ -358,8 +358,12 @@ void streamerChecks()
         std::vector<const Mesh*> during;
         w.collectMeshes(home, during);
         check(rebuilt && during == before, "streamer: through a rebuild the old meshes stay drawn until the copy lands");
-        g_landed = g_tickets.load();
-        pump(w, home, 0.0f, [&] { return w.stats().waitingForCopy == 0; });
+        // (Every copy lands as soon as it's asked for: the rest of the rebuilt chunk's layers may only be
+        // handed over after this, and a ticket past g_landed would wait for ever.)
+        pump(w, home, 0.0f, [&] {
+            g_landed = g_tickets.load();
+            return w.stats().waitingForCopy == 0;
+        });
         std::vector<const Mesh*> after;
         w.collectMeshes(home, after);
         check(after != before && everyDrawnResident(w, home), "streamer: then the new ones replace them");

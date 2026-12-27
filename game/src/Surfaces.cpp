@@ -1,4 +1,5 @@
 #include "Surfaces.h"
+#include "OneOffCars.h"
 #include "interiors/Wear.h"
 
 #include <algorithm>
@@ -254,6 +255,16 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.sentinelSky = picture("sentinel_sky", "sky.jpg");
     s.sentinelDown = picture("sentinel_down", "down.jpg");
     s.sentinelLounge = picture("sentinel_lounge", "lounge.jpg");
+    // Car trim: tile sizes are about the scans' own (Poly Haven's measured sizes); the two leathers a little
+    // larger, so their grain still reads from the open door (round 6). Colour comes from the car (the
+    // shaders keep only each scan's light and dark), so the flat stand-ins are a mid grey.
+    s.carTrim[int(CarTrim::Leather)] = add(lib, "leather_white", 0.42f, {0.5f, 0.5f, 0.5f}, 0.45f, 1.5f);
+    s.carTrim[int(CarTrim::WornLeather)] = add(lib, "fabric_leather_02", 0.65f, {0.5f, 0.5f, 0.5f}, 0.5f, 1.2f);
+    s.carTrim[int(CarTrim::Suede)] = add(lib, "scuba_suede", 0.28f, {0.5f, 0.5f, 0.5f}, 0.9f, 0.7f);
+    s.carTrim[int(CarTrim::Carpet)] = add(lib, "dirty_carpet", 0.60f, {0.5f, 0.5f, 0.5f}, 0.95f, 1.1f);
+    s.carTrim[int(CarTrim::Vinyl)] = add(lib, "leather_red_03", 0.30f, {0.5f, 0.5f, 0.5f}, 0.4f);
+    s.carTrim[int(CarTrim::Cloth)] = add(lib, "poly_wool_herringbone", 0.27f, {0.5f, 0.5f, 0.5f}, 0.9f, 0.9f);
+    setCarTrimLayers(s.carTrim);
 }
 
 const Surfaces& surfaces() { return g_surfaces; }
