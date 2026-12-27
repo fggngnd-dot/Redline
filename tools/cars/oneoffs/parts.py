@@ -228,7 +228,7 @@ def gauge(p, c, n, r, lab, sweep=(220, -40), needle=.3, face=(.03, .03, .035), i
 def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K", spk=None, seam=None):
     """The wheel at c, tilted back by `tilt` degrees from upright. Returns the part and its axis."""
     p = Part("steering"); a = np.radians(tilt); ax = np.array([0, np.sin(a), -np.cos(a)]); B = frame(ax); N = 72 if fine else 20; t = 2 * np.pi * np.arange(N) / N; c = np.asarray(c, float)
-    ring = c + r * (np.outer(np.cos(t), B[:, 0]) + np.outer(np.sin(t), B[:, 1])); rr = {"banjo": .0095, "wood3": .012, "spoke3": .0135, "horn": .0095, "modern": .0165}.get(style, .012)
+    ring = c + r * (np.outer(np.cos(t), B[:, 0]) + np.outer(np.sin(t), B[:, 1])); rr = {"banjo": .0095, "wood3": .012, "spoke3": .0135, "horn": .0095, "modern": .0165, "airbag": .0175}.get(style, .012)
     if style == "chain":  # a welded chain-link rim on four chrome spokes
         n_ = 40 if fine else 16
         for i in range(n_):
@@ -249,7 +249,7 @@ def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K", sp
             for side in (-1, 1):   # baseball stitching: a dash either side of the groove, leaning across it
                 nn = (c - q) / np.linalg.norm(c - q, axis=1, keepdims=True); off = ax * side * .0016
                 e2 = e + ax * side * .35; e2 /= np.linalg.norm(e2, axis=1, keepdims=True); trim.stitches(p, q + off + nn * .0004, e2, nn, np.full(m_, .0024), np.asarray(seam, float), .0008)
-    else: tube(p, ring, rr * (1 + .06 * np.cos(t * 36)) if fine and style != "modern" else rr, WOOD if style == "wood3" else rim, 14 if fine else 6, closed=True)
+    else: tube(p, ring, rr * (1 + .06 * np.cos(t * 36)) if fine and style not in ("modern", "airbag") else rr, WOOD if style == "wood3" else rim, 14 if fine else 6, closed=True)
     hub = c - ax * .035; D = lambda g: np.cos(np.radians(g)) * B[:, 0] + np.sin(np.radians(g)) * B[:, 1]
     if style in ("spoke3", "wood3"):
         for g in (0, 180, 270):
@@ -264,9 +264,17 @@ def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K", sp
         for g in (8, 172): tube(p, catmull([hub + D(g) * .03, hub + D(g) * r * .5 + ax * .01, c + D(g) * r], 6), .011, rim, 12, flat=.6)
         torus(p, hub + ax * .018, ax, r * .62, .0045, CHR, 64 if fine else 16, 8)
         for g in (90, 210, 330): cyl(p, hub + ax * .01, hub + ax * .018 + D(g) * r * .62, .0035, CHR, 8)
+    elif style == "airbag":   # the 2010s wheel: a big airbag pad, two wide spokes carrying button pads, a split lower spoke
+        for g in (0, 180):
+            prism(p, fillet([(.06, -.030), (r - .004, -.018), (r - .004, .018), (.06, .030)], .010, 3), hub, D(g), np.cross(ax, D(g)), .022, rim, .005)
+            if fine:
+                bp = hub + D(g) * .092 + ax * .0125; Bb = np.c_[D(g), np.cross(ax, D(g)), ax]
+                box(p, bp, (.020, .016, .0015), look(PLAIN, (.025, .025, .027), .55, -1.), Bb, .003)
+                for a_, b_ in ((-.009, -.007), (.009, -.007), (-.009, .007), (.009, .007)): box(p, bp + Bb[:, 0] * a_ + Bb[:, 1] * b_ + ax * .0018, (.006, .004, .0012), look(PLAIN, (.06, .06, .065), 0, -1.), Bb, .0012)
+        for g in (250, 290): prism(p, fillet([(.06, -.012), (r - .004, -.010), (r - .004, .010), (.06, .012)], .005, 3), hub, D(g), np.cross(ax, D(g)), .016, rim, .004)
     else:
         for g in (5, 175, 270): prism(p, fillet([(.05, -.024), (r - .004, -.016), (r - .004, .016), (.05, .024)], .008, 3), hub, D(g), np.cross(ax, D(g)), .018, rim, .004)
-    q = .062 if style in ("modern", "horn") else .040
+    q = .062 if style in ("modern", "horn") else .076 if style == "airbag" else .040
     lathe(p, [(q, -.02), (q, .010), (q * .86, .020), (q * .4, .026), (0, .027)], hub, ax, rim if style != "banjo" else CHR, 40 if fine else 12); lathe(p, [(q * .42, .0262), (q * .40, .0275), (0, .0285)], hub, ax, CHR, 32)
     if fine and mark: text(p, mark, q * .44, hub + ax * .0288, B[:, 0], B[:, 1], RED, .0003)
     if fine and style == "spoke3" and q > .03:   # the airbag cover's moulded mark under the badge
