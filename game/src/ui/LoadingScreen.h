@@ -64,6 +64,7 @@ private:
     float m_progress = 0.0f, m_shown = 0.0f;
     int m_coverFrames = 0;
     double m_coverMs = 0.0;
+    double m_slowestDrawMs = 0.0; // the slowest loading frame (the first DLSS frame after an update can take seconds)
     std::chrono::steady_clock::time_point m_start, m_lastDraw, m_coverStart;
 };
 

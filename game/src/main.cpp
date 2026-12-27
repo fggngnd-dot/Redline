@@ -2479,7 +2479,9 @@ int run(int argc, char** argv, bool timeTravel)
     // (textures, the island, the people, the cars, the streets around Teo),
     // and a window that shows nothing reads as a game that won't start.
     // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
-    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    // REDLINE_LOADING_SCREEN=1: a test run (--frames) shows the loading screen as a player sees it, the cover
+    // over the first frames included (to time a first launch the way it plays).
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun || std::getenv("REDLINE_LOADING_SCREEN") != nullptr);
     loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).

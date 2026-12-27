@@ -68,6 +68,28 @@ void LoadingScreen::finish()
     if (!m_active)
         return;
     m_active = false;
+    // DLSS sets itself up on its first frame (seconds, the first launch after an update: NGX getting its kernels
+    // ready). A shown loading screen has drawn DLSS frames since the settings came in; a hidden one (test runs)
+    // draws one now, so a test run's first game frame is like a player's.
+    if (!m_shownOnScreen && m_renderer.dlssMode > 0 && m_renderer.dlssSupported && m_window.isOpen()) {
+        const glm::ivec2 size = m_window.framebufferSize();
+        if (size.x > 0 && size.y > 0) {
+            const auto t0 = Clock::now();
+            redline::CameraView view;
+            view.projection = glm::perspective(glm::radians(60.0f), float(size.x) / float(size.y), 0.1f, 1000.0f);
+            const bool gameFrames = m_renderer.gameFrames;
+            m_renderer.gameFrames = false;
+            m_renderer.render({}, {}, view, redline::Environment{}, size);
+            m_renderer.gameFrames = gameFrames;
+            m_window.endFrame();
+            m_slowestDrawMs = std::max(m_slowestDrawMs, std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+    }
+    if (m_slowestDrawMs > 500.0) {
+        char line[128];
+        std::snprintf(line, sizeof line, "Loading: the slowest loading frame took %.0f ms (DLSS or the driver getting ready)", m_slowestDrawMs);
+        redline::log::info(line);
+    }
     // The game's first few frames still show this screen (cover()): the first one can take seconds after an
     // update, while the graphics driver gets its new shaders ready, and a frozen picture of the street reads as
     // a hang where a loading screen at 100% doesn't.
@@ -130,6 +152,7 @@ void LoadingScreen::draw()
     m_renderer.gameFrames = gameFrames;
     m_window.endFrame();
     m_drawMs = std::chrono::duration<double, std::milli>(Clock::now() - m_lastDraw).count();
+    m_slowestDrawMs = std::max(m_slowestDrawMs, m_drawMs);
 }
 
 void LoadingScreen::paint(glm::ivec2 size)
