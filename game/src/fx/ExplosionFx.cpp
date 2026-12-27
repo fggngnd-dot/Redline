@@ -65,8 +65,27 @@ ExplosionFx::ExplosionFx()
         m_spark = std::make_unique<redline::Mesh>(mb.data());
     }
     {
-        MeshBuilder mb; // a torn piece of car: charred plate
-        mb.box({-0.5f, -0.12f, -0.5f}, {0.5f, 0.12f, 0.5f}, {0.05f, 0.045f, 0.04f}, Material::Plain);
+        // A torn piece of sheet metal (a charge or a tank going off, not a car: a car throws its own pieces):
+        // thin, folded once and twisted, with a ragged outline, scorched dark at the torn edges and bare grey
+        // steel between. (It was a solid block, 24 cm thick.)
+        MeshBuilder mb;
+        const int nu = 6, nv = 4;
+        auto at = [&](int i, int j) {
+            const float u = float(i) / float(nu) - 0.5f, v = float(j) / float(nv) - 0.5f;
+            const bool rim = i == 0 || i == nu || j == 0 || j == nv;
+            const float rag = rim ? 1.0f - 0.2f * hash01(uint32_t(i * 31 + j * 7) + 101u) : 1.0f;
+            return glm::vec3(u * rag, std::abs(u) * 0.55f - 0.12f + u * v * 0.35f, v * 0.7f * rag); // folded, twisted
+        };
+        for (int j = 0; j < nv; ++j)
+            for (int i = 0; i < nu; ++i) {
+                const glm::vec3 a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), e = at(i + 1, j + 1);
+                const bool edge = i == 0 || i == nu - 1 || j == 0 || j == nv - 1;
+                const float g = 0.15f + 0.1f * hash01(uint32_t(i * 13 + j * 17) + 7u);
+                const glm::vec3 col = edge ? glm::vec3(0.04f, 0.036f, 0.032f) : glm::vec3(g, g, g * 1.03f);
+                const glm::vec3 under(0.0f, -0.015f, 0.0f); // 1.5 cm sheet
+                mb.quad(a, c, e, b, col, Material::Plain);
+                mb.quad(a + under, b + under, e + under, c + under, col * 0.8f, Material::Plain);
+            }
         m_chunk = std::make_unique<redline::Mesh>(mb.data());
     }
     {
@@ -87,7 +106,7 @@ void ExplosionFx::clear()
     m_lying.clear();
 }
 
-void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, float groundY, float time)
+void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, float groundY, float time, bool vehicle)
 {
     Blast b;
     b.centre = centre;
@@ -103,7 +122,7 @@ void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, flo
         const float up = -0.15f + 0.95f * hash01(b.seed + uint32_t(i) * 13u + 1u);
         b.sparks.push_back(glm::normalize(glm::vec3(std::cos(a), up, std::sin(a))));
     }
-    const int pieces = 7 + int(std::min(b.radius, 8.0f) * 0.5f);
+    const int pieces = vehicle ? 0 : 7 + int(std::min(b.radius, 8.0f) * 0.5f);
     for (int i = 0; i < pieces; ++i) {
         Debris d;
         const float a = 6.2831853f * hash01(b.seed + uint32_t(i) * 31u + 5u);

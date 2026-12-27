@@ -231,16 +231,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
   gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
-  nodes or dents changed since the last one. A handed-over car's pieces are cut on a thread of their own at
-  its first hit (it shows as it was for a frame or two meanwhile), and first bends wait for room in the
-  frame's bend budget, so a pile-up's hits spread over a few frames instead of one long one. A panel that
+  nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
+  (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
+  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
+  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
+  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. A panel that
   flies off has a back and closed edges, so a bumper is no longer a flat strip.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
-  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
-  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
-  minutes.
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). A
+  car or truck going up throws only its own pieces (panels in its paint, wheels, glass, lamp and trim bits).
+  Other blasts (charges, tanks) throw thin torn sheets of steel (`fx/ExplosionFx`), which land on the
+  ground under them however high they went off and lie there for 4 minutes. Spilled fuel spreads in uneven
+  lobes.
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
   headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.

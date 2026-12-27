@@ -166,6 +166,9 @@ private:
     static constexpr float kBendEvery = 0.12f;
     static constexpr float kBendBudgetMs = 3.0f;
     float m_bendSpentMs = 0.0f;
+    // And at most kDebrisBudgetMs making the meshes of newly thrown panels.
+    static constexpr float kDebrisBudgetMs = 4.0f;
+    float m_debrisSpentMs = 0.0f;
 };
 
 } // namespace sandbox::softbody

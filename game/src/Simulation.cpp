@@ -1430,7 +1430,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
-        m_explosions.push_back({centre, radius, strength});
+        m_explosions.push_back({centre, radius, strength, m_blastFromCar});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {

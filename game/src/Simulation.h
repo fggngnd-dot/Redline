@@ -401,6 +401,7 @@ public:
     struct Explosion {
         glm::vec3 position{0.0f};
         float radius = 0.0f, strength = 0.0f;
+        bool vehicle = false; // a vehicle going up: its own torn panels, glass and trim fly (CrashSystem), no stand-ins
     };
     std::vector<Explosion> takeExplosions();
     // What a witness would say the player looks like right now.

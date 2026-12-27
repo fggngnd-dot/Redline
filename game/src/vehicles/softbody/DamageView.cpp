@@ -4,6 +4,7 @@
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
+#include <unordered_map>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -80,9 +81,14 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
         m_smoke = std::make_unique<redline::Mesh>(mb.data());
     }
     {
-        // A fuel puddle: a thin dark film with a sheen.
+        // A fuel puddle: a thin dark film with a sheen, spread out in uneven lobes the way a spill runs (one round
+        // disc read as a flat black plate on the floor), thinner and duller toward its edges.
         MeshBuilder mb;
-        mb.ellipsoid({0, 0, 0}, {0.42f, 0.006f, 0.42f}, {0.018f, 0.017f, 0.02f}, Material::Metal, 16, 3);
+        mb.ellipsoid({0, 0, 0}, {0.3f, 0.006f, 0.27f}, {0.016f, 0.015f, 0.018f}, Material::Metal, 16, 3);
+        const glm::vec4 lobes[] = {{0.22f, 0.05f, 0.2f, 0.16f}, {-0.2f, 0.12f, 0.17f, 0.12f}, {0.05f, -0.24f, 0.15f, 0.18f},
+                                   {-0.1f, -0.15f, 0.12f, 0.09f}, {0.3f, -0.12f, 0.08f, 0.07f}, {-0.3f, -0.02f, 0.1f, 0.13f}};
+        for (const glm::vec4& l : lobes)
+            mb.ellipsoid({l.x, -0.001f, l.y}, {l.z, 0.004f, l.w}, {0.03f, 0.028f, 0.03f}, Material::Metal, 12, 3);
         m_puddle = std::make_unique<redline::Mesh>(mb.data());
     }
     // Glass and bits: each a unit-sized piece the instance scales to the shard's size.
@@ -398,20 +404,28 @@ bool DamageView::cutReady(int model, int variant)
 {
     Split& split = m_split[size_t(model)];
     const CarModelData& md = m_models[size_t(model)];
-    if (!md.lazyPack) { // (cut at start-up by the prewarm thread: build() takes its lock, so this waits for it
-        build(model, variant); // if it's cutting this one right now, and is free once it's done)
-        return true;
-    }
     const MeshData& src = variantOf(md, variant);
-    if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()))
-        return true;
-    // A model read on demand (a handed-over car's detailed pack): cut on a thread of its own from a copy of
-    // its mesh, so the first crash doesn't stall the frame (vvslov's 12-26 drive log: 66-123 ms "split" on
-    // the main thread at each new model's first hit). Meanwhile an older cut, if any, still stands.
+    bool older = false; // an older cut of it stands meanwhile (its pack has changed since)
+    {
+        std::unique_lock<std::mutex> lock(m_splitLocks[size_t(model)], std::try_to_lock);
+        if (!lock.owns_lock())
+            return false; // the start-up thread is cutting this one right now: drawn as it was a moment longer
+        if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()))
+            return true;
+        older = split.built[variant];
+    }
+    // Not cut yet: on a thread of its own, from a copy of its mesh, so the hit doesn't stall the frame. A
+    // handed-over car's pack is read on demand (vvslov's 12-26 drive log: 66-123 ms "split" on the main thread
+    // at each new model's first hit), and a built-in one the start-up thread hasn't reached yet would otherwise
+    // be cut here (a blast among eight cars in a fresh game: 470 ms in one frame, as in vvslov's dev room).
     Cut& job = m_cuts[size_t(model) * 3 + size_t(variant)];
     if (job.result.valid() && job.result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        std::unique_lock<std::mutex> lock(m_splitLocks[size_t(model)], std::try_to_lock);
+        if (!lock.owns_lock())
+            return older;
         Split fresh = job.result.get();
-        std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
+        if (split.built[variant] && split.version[variant] == job.version)
+            return true; // (the start-up thread got there first)
         if (split.shell.size() < 3)
             split.shell.resize(3);
         if (split.parts.size() != fresh.parts.size())
@@ -432,16 +446,22 @@ bool DamageView::cutReady(int model, int variant)
             return out;
         });
     }
-    return split.built[variant];
+    return older;
 }
 
 void DamageView::finishCuts()
 {
-    for (auto& [key, job] : m_cuts)
-        if (job.result.valid()) {
-            job.result.wait();
-            cutReady(int(key / 3), int(key % 3));
-        }
+    for (int tries = 0; tries < 20000; ++tries) { // (a few seconds at most: the start-up thread lets go of a model once it's cut)
+        bool pending = false;
+        for (auto& [key, job] : m_cuts)
+            if (job.result.valid()) {
+                job.result.wait();
+                pending |= !cutReady(int(key / 3), int(key % 3));
+            }
+        if (!pending)
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
@@ -514,12 +534,12 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 x += n * (amp * c.height);
                 const glm::vec3 slope = c.slope - n * glm::dot(c.slope, n);
                 n = glm::normalize(n - slope * amp * 0.85f);
-                // Paint scraped and cracked off where it folded hardest.
-                if (mat == Material::Paint && crumple > 0.25f && noise3(X * 3.0f) > 1.05f - crumple * 0.7f) {
-                    v.material = float(Material::Metal);
-                    v.color = {0.46f, 0.46f, 0.48f};
-                    v.uv.x = 0.55f;
-                }
+                // Paint scraped and cracked off where it folded hardest: how much, for the paint shader to break up
+                // into ragged bare metal with scorched, cracked paint round it (uv.y 2..3). It used to swap whole
+                // vertices to bare metal, which on a handed-over car's long triangles drew hard-edged black blocks
+                // (vvslov's 12-26 dev room blasts).
+                if (mat == Material::Paint && crumple > 0.2f && v.uv.y > -0.5f)
+                    v.uv.y = 2.0f + glm::smoothstep(0.2f, 0.85f, crumple);
             }
             if (mat == Material::Lamp && (crumple > 0.05f || dentDepth > 0.03f || shot)) {
                 v.material = float(Material::Plain); // smashed light
@@ -916,20 +936,30 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
         DebrisMesh& dm = m_debris[d.id];
         dm.seen = true;
         if (!dm.mesh) {
+            // A blast throws dozens of panels at once: a frame makes a few millisecond's worth of them, and the rest
+            // follow over the next frames (vvslov's 12-26 dev room blasts: 95 ms of them in one frame).
+            if (m_debrisSpentMs >= kDebrisBudgetMs)
+                continue;
             if (!cutReady(d.model, 0))
                 continue; // (drawn once its model's pieces are cut, a frame or two)
+            const auto start = std::chrono::steady_clock::now();
             const Piece& piece = m_split[size_t(d.model)].parts[size_t(d.part)][0];
             const CarStructure& st = m_crashes.structure(d.model);
             const PartDef& def = st.parts[size_t(d.part)];
+            std::unordered_map<uint16_t, size_t> slot; // node -> its place in the part
+            slot.reserve(def.nodes.size());
+            for (size_t j = 0; j < def.nodes.size(); ++j)
+                slot.emplace(def.nodes[j], j);
             MeshData md = piece.data;
             for (size_t i = 0; i < md.vertices.size(); ++i) {
                 glm::vec3 x = md.vertices[i].position + piece.data.origin;
                 glm::vec3 shift(0.0f);
                 for (int k = 0; k < 4; ++k) {
                     const uint16_t node = piece.skin[i].node[size_t(k)];
-                    for (size_t j = 0; j < def.nodes.size(); ++j)
-                        if (def.nodes[j] == node)
-                            shift += piece.skin[i].weight[size_t(k)] * (d.nodes[j] - st.lattice.nodes[node].rest);
+                    if (piece.skin[i].weight[size_t(k)] <= 0.0f)
+                        continue;
+                    if (const auto it = slot.find(node); it != slot.end())
+                        shift += piece.skin[i].weight[size_t(k)] * (d.nodes[it->second] - st.lattice.nodes[node].rest);
                 }
                 md.vertices[i].position = x + shift - d.centre;
             }
@@ -938,6 +968,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
             md.bounds = boundsOf(md.vertices);
             if (!md.indices.empty())
                 dm.mesh = std::make_unique<redline::Mesh>(md);
+            m_debrisSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
         if (dm.mesh)
             out.push_back({dm.mesh.get(), glm::mat3_cast(rot), pos, params});
@@ -972,6 +1003,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
 void DamageView::endFrame()
 {
     m_bendSpentMs = 0.0f;
+    m_debrisSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {
             it = m_cars.erase(it);
