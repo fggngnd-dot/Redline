@@ -19,6 +19,37 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Finding the Collection** (`game/src/buildings/Collection.cpp`): every one of the 48 is unique and waits at
+  one fixed spot of its own, picked from its story (`OneOff::Spot`): at a **kerb** on a street, at the kerb
+  outside a modelled **landmark** or place (the Ironside outside the 1st District station, the Calloway Sovereign
+  Eight outside Union Lake Bank), in the gate bay of a fenced **yard** in the Stockyards or Steel Harbor, or
+  inside a **garage** with its roll-up door open (the room behind it is part of the building and its collision,
+  so you drive straight out). Where the story's place isn't a modelled building, a sign at the spot says what
+  it is ("COACH HOUSE" over a door, "UNION PACKING CO." at a yard gate, "HOTEL AMBASSADEUR VALET" at a kerb).
+  Some wait under a dust cover that comes off when you walk up. No two share a street, a yard or a building;
+  parked cars and street furniture keep clear of their kerbs and ways out. Drive one into Marina Towers and
+  it's yours for good (story flag `collection.<id>`), parked in its own bay. None of them is ever in traffic.
+- **Marina Towers' big-vehicle garage** (`game/src/buildings/MarinaGarage.*`): one level dug under the plaza
+  between the two cobs, 5.5 m clear (4.9 m under its beams), for what the spirals can't take: buses, semis with
+  their trailers, RVs, fire engines, the city's trucks. The way in is a two-way ramp off the east street (6.2 m
+  down over 67 m, at most 14%, eased at both ends so long overhangs don't scrape). Inside: 12 pull-through bays
+  5 x 26 m (a semi with a 53 ft trailer drives in from the north aisle and out onto the south one; the traffic
+  goes one way round: west along the north aisle, east along the south one), 5 long bays along the south wall,
+  a drive-through wash bay, a workshop corner, stairs up to the plaza, and both cobs' lifts stop there. Anything
+  left standing in a bay is kept (save lines `biggarage ...`, a semi with its trailer) and back when you return.
+  The Collection's cars too long for a petal bay (over 6.2 m or 2.45 m wide) have their plaqued bays down
+  here, and the school bus has its own yellow bay. Drive a big vehicle into the towers' drive-in and you're
+  told to take the ramp. Dev flag `--marina-garage` fills a few bays for pictures.
+- **Cabins at the detail raise's level** (first: the Halden Brawler 440; the rest follow in batches): the
+  seats, dash, console, door cards and floor are sculpted from closed lofted parts (`tools/cars/oneoffs/eracab.py`
+  for production cars, `supercab.py` for supercars) with stitched seams, a door sill plate with the car's name and
+  lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
+  the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
+  vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
+  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
+  (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
+  (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -122,7 +153,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Cab drive as taxis in traffic (the Access Cab's sliding rear doors run out and back along their track,
   `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
   patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
-  fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
+  fenced yard behind its "TANGLE CAB CO." sign, and the cover comes off when you walk up to it.
 - **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
   from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
   handling from its real counterpart. They come from vvslov's corrected models (12-25: the rear seat panel
@@ -188,6 +219,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Engine off, no drive**: until the engine is running (not started yet, stalled or switched off),
   neither pedal drives the car. The throttle does nothing, and the brake key only brakes instead of
   backing up (`DriverInput::noPower`).
+- **Teo at the wheel**: in a car he sits in the driver's seat with his hands on the wheel, turning it with the
+  front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
+  see him through the glass. He is hidden only while ducking. Inside a car the wind leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)
@@ -351,8 +385,11 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 
 ## Boats
 
-Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
-[[Water and Wildlife|Water-and-Wildlife]].
+Thirteen boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. Six
+are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft
+Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol Sciabola 38 and Halcyon Stormcrow
+41 (go-fast catamarans). Any boat Teo takes the helm of is his and stays where he leaves it after a
+reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
 ## Walking into a vehicle
 
