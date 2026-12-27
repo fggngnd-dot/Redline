@@ -210,6 +210,11 @@ jobs:
             $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null; $env:REDLINE_FX_POISON = $null
             if ($r.env) { foreach ($k in $r.env.Keys) { Set-Item "env:$k" $r.env[$k] } }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
+            # (Where the runner's memory is before the scene: the take-over scenes lost the software GPU at 12-14 GB
+            # by their second frame while other city scenes peaked at 8-11; this says whether something else holds it.)
+            $os = Get-CimInstance Win32_OperatingSystem
+            Write-Host ("Runner memory: {0:N1} of {1:N1} GB free, commit {2:N1} of {3:N1} GB free" -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB), ($os.FreeVirtualMemory / 1MB), ($os.TotalVirtualMemorySize / 1MB))
+            Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object { Write-Host ("  {0,-24} {1,7:N0} MB working set, {2,7:N0} MB private" -f $_.ProcessName, ($_.WorkingSet64 / 1MB), ($_.PrivateMemorySize64 / 1MB)) }
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
             # 40 min a scene (thunderstorm-country took 20-25+ min on a busy WARP runner, past the old 25)
