@@ -1022,7 +1022,7 @@ void addAirportSetMachines(std::vector<CarDesign>& list)
     // vvslov's airport set, its ground machines (12-25), catalogue numbers 325-334: none of them in town traffic
     // (they work the aprons), each in its handed-over livery only. Their working equipment (lifts, conveyors, stairs,
     // booms, reels, stabilizers) follows the work switch (the trunk switch: service.py). The towed power cart
-    // (Kessel Groundswell 90) waits for a tug that can pull it.
+    // (Kessel Groundswell 90, 335) rides behind the tug.
     auto base = [&](Livery l) {
         for (const CarDesign& d : list)
             if (d.livery == l)
@@ -1096,7 +1096,49 @@ void addAirportSetMachines(std::vector<CarDesign>& list)
             d.hidden = true; // (stays in the list, so every number after it holds)
         if (d.paints.empty())
             d.paints = {{0.93f, 0.93f, 0.91f}};
+        // The tug pulls the power cart by the pin at its tail (CarSystem::spawnRig with the cart).
+        NewSetSpec spec;
+        if (d.slug == std::string("kessel-towline-25") && readNewSetSpec(d.slug, spec) && spec.points.count("tow_rear")) {
+            d.drawbar = true;
+            d.fifthWheelZ = spec.points.at("tow_rear").z;
+            d.couplingHeight = spec.points.at("tow_rear").y;
+        }
         putAt(list, at++, d);
+    }
+    // Catalogue 335: the towed power cart (Kessel Groundswell 90, a 90 kVA diesel set on a four-wheel cart). No seat
+    // and no drive: it stands on its own four wheels, and a tug pulls it by its drawbar, the front axle turning on the
+    // turntable after the drawbar (VehicleSettings::dolly; CarSystem::spawnRig(tug, cart)).
+    {
+        CarDesign d = van;
+        d.make = "Kessel";
+        d.model = "Groundswell 90";
+        d.slug = "kessel-groundswell-90";
+        d.year = 2020;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.vehicleClass = VehicleClass::Airport;
+        d.lazyLight = true;
+        d.drawbar = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec) && spec.points.count("tow_front")) {
+            d.fifthWheelZ = spec.points.at("tow_front").z;
+            d.couplingHeight = spec.points.at("tow_front").y;
+        }
+        d.physics.trailer = true;
+        d.physics.dolly = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 45.0f;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, 335, d);
     }
 }
 

@@ -4652,6 +4652,18 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+int drawbarPartner(int model)
+{
+    const auto& list = carCatalogue();
+    if (model < 0 || size_t(model) >= list.size() || !list[size_t(model)].drawbar)
+        return -1;
+    const bool cart = list[size_t(model)].physics.trailer;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].drawbar && list[i].physics.trailer != cart && !list[i].hidden)
+            return int(i);
+    return -1;
+}
+
 Livery serviceOf(const CarDesign& design) { return design.duty != Livery::None ? design.duty : design.livery; }
 
 int serviceCarModel(Livery service, int year)
@@ -5494,6 +5506,10 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     ps.rearWheelWidth = d.rearTyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
+    if (d.drawbar) {
+        out.drawbar = true;
+        out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+    }
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;

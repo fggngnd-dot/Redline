@@ -274,8 +274,8 @@ int main()
         const std::string name = d.make + " " + d.model;
         if (d.slug == "reserved" || (only && name.find(only) == std::string::npos))
             continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
-        if (sandbox::trailerLivery(d.livery))
-            continue; // no engine: trailers are driven behind a tractor below (Semis)
+        if (sandbox::trailerLivery(d.livery) || s.trailer)
+            continue; // no engine: trailers are driven behind a tractor below (Semis; the airport's power cart behind its tug)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
         // (A box truck, a mover, a parcel van or a refuse loader is a truck whatever its paint: vvslov's heavy trucks
         // and vans are heavyPack. A Collection one-off over 3.5 t, the motorhome or the step van, is judged as one too.)
@@ -922,6 +922,65 @@ int main()
 
 
     // --- Semis (V2): a tractor and its trailer on the fifth wheel ---
+    std::printf("\nThe airport's tug and power cart\n");
+    {
+        // The baggage tug pulls the power cart by its drawbar; the cart's front axle turns on its turntable after the
+        // drawbar, so on full lock it follows the tug round without dragging its tyres sideways.
+        int tug = -1, cart = -1;
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            if (sandbox::carCatalogue()[mi].slug == "kessel-towline-25")
+                tug = int(mi);
+            if (sandbox::carCatalogue()[mi].slug == "kessel-groundswell-90")
+                cart = int(mi);
+        }
+        if (tug >= 0 && cart >= 0 && models[size_t(cart)].modelled && models[size_t(tug)].modelled) {
+            const sandbox::CarModelData& tm = models[size_t(tug)];
+            const sandbox::CarModelData& cm = models[size_t(cart)];
+            check(tm.drawbar && cm.drawbar && cm.physics.trailer && cm.physics.dolly && cm.seats.size() <= 2,
+                  "the tug pulls at its pin, the cart rides on its drawbar with its own turning front axle", 1);
+            Rig r(tm, cm, false);
+            r.park(60);
+            auto hold = [&](float kmh, float steer) {
+                DriverInput in;
+                in.steer = steer;
+                in.throttle = r.kmh() < kmh ? 1.0f : (r.kmh() < kmh + 2.0f ? 0.2f : 0.0f);
+                in.brake = r.kmh() > kmh + 4.0f ? 0.3f : 0.0f;
+                r.step(in);
+            };
+            float gap = 0.0f;
+            for (int i = 0; i < 60 * 10; ++i) {
+                hold(12.0f, 0.0f);
+                gap = std::max(gap, r.hitchGap());
+            }
+            const float straightArt = std::abs(glm::degrees(r.hitch->articulation()));
+            check(r.kmh() > 9.0f, "the tug gets the cart rolling (km/h)", r.kmh());
+            check(straightArt < 3.0f && std::abs(r.trailer->steerAngleSmoothed()) < 0.1f, "straight on, the cart runs in line (degrees)", straightArt);
+            float art = 0.0f, steer = 0.0f, roll = 0.0f, lag = 0.0f;
+            for (int i = 0; i < 60 * 14; ++i) {
+                hold(8.0f, 1.0f);
+                gap = std::max(gap, r.hitchGap());
+                art = std::max(art, std::abs(glm::degrees(r.hitch->articulation())));
+                steer = std::max(steer, std::abs(r.trailer->steerAngleSmoothed()));
+                const glm::vec3 up = r.trailer->state().rotation * glm::vec3(0, 1, 0);
+                roll = std::max(roll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+                if (i > 60 * 6)
+                    lag = std::max(lag, std::abs(glm::length(r.trailer->state().velocity) - glm::length(r.tractor->state().velocity)) * 3.6f);
+                if (std::getenv("REDLINE_TRACE") && i % 30 == 0)
+                    std::printf("    cart t=%d %.1f km/h art %.1f steer %.2f roll %.1f gap %.3f\n", i, double(r.kmh()),
+                                double(glm::degrees(r.hitch->articulation())), double(r.trailer->steerAngleSmoothed()), double(roll), double(r.hitchGap()));
+            }
+            // (The cart is one body with its drawbar: the angle at the pin is the drawbar's and the turntable's together,
+            // about 75 degrees behind a tug on full lock, its front wheels on their own 45.)
+            check(art > 10.0f && art < 85.0f, "on full lock the cart swings in behind the tug (degrees at the pin)", art);
+            check(steer > 0.2f, "its front axle turns after the drawbar (share of its lock)", steer);
+            check(roll < 5.0f, "and it stays upright (degrees)", roll);
+            check(gap < 0.08f, "the drawbar holds at the pin (worst gap, m; its eye rides 5 cm under the pin)", gap);
+            check(r.kmh() > 5.0f && lag < 6.0f, "and it rolls round with the tug, not dragged (worst speed gap, km/h)", lag);
+        } else {
+            check(false, "the tug and the power cart are in the catalogue and modelled", 0);
+        }
+    }
+
     std::printf("\nSemis\n");
     {
         // As the game has them (their own tyres fitted, the handling file applied).
@@ -1230,8 +1289,8 @@ int main()
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
             const std::string name = d.make + " " + d.model;
-            // (A trailer has no engine of its own: the Semis section tows them.)
-            if (!d.piecePack || sandbox::trailerLivery(d.livery) || (only && name.find(only) == std::string::npos))
+            // (A trailer has no engine of its own: the Semis section tows them, the tug its power cart.)
+            if (!d.piecePack || sandbox::trailerLivery(d.livery) || d.physics.trailer || (only && name.find(only) == std::string::npos))
                 continue;
             const VehicleSettings& s = models[mi].physics;
             for (const Obstacle& ob : obstacles) {

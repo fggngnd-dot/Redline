@@ -144,7 +144,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
   Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
   (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
-  baggage carts and the towed ground power unit come later as towed vehicles of their own.
+  baggage carts come later as towed vehicles of their own.
+- **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
+  trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
+  eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
+  the axle is being pulled (`Vehicle::tow`). Spawning or driving either one (the dev menu's VEHICLES tab, "Put me in
+  it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
+  and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
+  upright and the drawbar stays on the pin.
   `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
   speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
   The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang

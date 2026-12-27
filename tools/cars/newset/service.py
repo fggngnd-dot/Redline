@@ -260,6 +260,8 @@ REAR_TYRE = {"sweeper": {"radius": 0.383, "width": 0.25, "rim_radius": 0.2286},
 # Axles where the model's wheels are, when the file's figures are off (m, front and back, after tug_alone):
 # the tug's file puts both 4 cm behind its wheels.
 AXLE_AT = {"bagtug": (0.801, -0.72)}
+# The power cart's file gives a 2.54 m track; its wheels stand 1.27 m apart (0.635 either side).
+TRACK = {"gpu": 1.27}
 
 # The bump the tyres clear where the file's (half its travel) is more: the prisoner van's cell floor sits lower over
 # its back wheels.
@@ -307,6 +309,11 @@ def prepare(spec, key="", slug=None):
         r["moving"][name].pop("motion", None)
     if key in LOCK:
         r["steer_lock"] = min(float(r["steer_lock"]), LOCK[key])
+    for k, v in TRACK.items():  # (a file's track twice its wheels' spread)
+        if key == k:
+            r["track_front"] = r["track_rear"] = v
+    if r.get("drive") == "none":  # a towed cart: nobody rides it (its "seats" are where one stands to work it)
+        r["seats"] = {}
     if key in BUMP_AIRPORT:  # (the travel heavy.py writes is the least of the bump and the file's figure)
         r["suspension_travel"] = max(float(r.get("suspension_travel", 0.0)), BUMP_AIRPORT[key] + BODY_LIFT.get(key, 0.0))
     if "axles" in r:
