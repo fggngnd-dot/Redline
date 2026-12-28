@@ -1721,6 +1721,98 @@ int main()
         }
     }
 
+    std::printf("A car stuck between a stopped car and a crew's pickup parked in the lane:\n");
+    stateSum(sim, "A car stuck between a stopped car and a crew's pickup");
+    freshScene(sim);
+    {
+        // (PR 389's CI: a car held up in front of a landscaping crew's parked pickup backed off to go round with
+        // nothing checking its speed, hit the pickup at 27 km/h from 15 m and wrecked it, and the crew packed up.)
+        int pickupModel = -1;
+        for (size_t i = 0; i < carCatalogue().size() && pickupModel < 0; ++i)
+            if (carCatalogue()[i].model == "G-1500" && carCatalogue()[i].livery == Livery::None)
+                pickupModel = int(i);
+        const glm::vec3 me = sim.player().feet();
+        TrafficSystem& traffic = sim.traffic();
+        // The pickup first (parked at its job), then the car in its lane ahead of it, then a car stopped for good
+        // in front of that. (Each placed along the same road: it starts near its beginning.)
+        uint32_t carId = 0, stoppedId = 0, truckId = 0;
+        glm::vec2 f{0.0f, 1.0f};
+        auto realCar = [&](uint32_t id) {
+            run(sim, 30.0f, [&] {
+                const TrafficAgent* t = traffic.findAgent(id);
+                return !t || t->car != nullptr;
+            });
+            const TrafficAgent* t = traffic.findAgent(id);
+            return t && t->car;
+        };
+        // (Up the block, clear of the corner: a crew parks along the kerb, not in the junction's mouth.)
+        TrafficAgent* tr = nullptr;
+        if (pickupModel >= 0)
+            if (const TrafficAgent* probe = traffic.spawnService(w, pickupModel, 0, glm::vec2(me.x, me.z), glm::vec2(me.x + 400.0f, me.z), 0)) {
+                const glm::vec2 at = glm::vec2(probe->position.x, probe->position.z) + glm::vec2(std::sin(probe->yaw), std::cos(probe->yaw)) * 24.0f;
+                traffic.removeAgent(probe->id);
+                tr = traffic.spawnService(w, pickupModel, 0, at, at + (glm::vec2(me.x + 400.0f, me.z) - glm::vec2(me.x, me.z)), 0x7E0050u);
+            }
+        if (tr) {
+            tr->orders.active = false;
+            tr->hold = true; // (at its job: the crew's out on the lawn)
+            truckId = tr->id;
+            f = glm::vec2(std::sin(tr->yaw), std::cos(tr->yaw));
+            const glm::vec2 t{tr->position.x, tr->position.z}, right{-f.y, f.x};
+            sim.dropPlayerAt(t.x + right.x * 6.5f + f.x * 8.0f, t.y + right.y * 6.5f + f.y * 8.0f, 0.0f);
+            if (realCar(truckId))
+                if (TrafficAgent* cc = traffic.spawnService(w, 0, 0, t + f * 11.0f, t + f * 400.0f, 0)) {
+                    cc->hold = true;
+                    carId = cc->id;
+                    if (realCar(carId))
+                        if (TrafficAgent* st = traffic.spawnService(w, 0, 0, t + f * 20.0f, t + f * 400.0f, 0)) {
+                            st->orders.active = false;
+                            st->hold = true;
+                            stoppedId = st->id;
+                            if (TrafficAgent* c2 = traffic.findAgent(carId))
+                                c2->hold = false;
+                        }
+                }
+        }
+        check(carId && stoppedId && truckId, "a stopped car ahead, the crew's pickup parked behind", carId && stoppedId && truckId);
+        if (carId && stoppedId && truckId) {
+            glm::vec2 truckAt{0.0f};
+            float gap = 1e9f, truckMoved = 0.0f;
+            bool backedOff = false;
+            run(sim, 150.0f, [&] {
+                const TrafficAgent* cc = traffic.findAgent(carId);
+                const TrafficAgent* tr = traffic.findAgent(truckId);
+                if (!cc || !tr || !cc->car || !tr->car)
+                    return false;
+                const glm::vec3 c3 = cc->car->current.position, t3 = tr->car->current.position;
+                const glm::vec2 cp{c3.x, c3.z}, tp{t3.x, t3.z};
+                if (truckAt == glm::vec2(0.0f)) {
+                    truckAt = tp;
+                    std::printf("    at the start: the car at %.1f %.1f, the pickup at %.1f %.1f (%.1f m apart, along %.1f)\n", double(cp.x),
+                                double(cp.y), double(tp.x), double(tp.y), double(glm::length(cp - tp)), double(glm::dot(cp - tp, f)));
+                }
+                truckMoved = std::max(truckMoved, glm::length(tp - truckAt));
+                const float along = glm::dot(cp - tp, f), across = std::abs(glm::dot(cp - tp, glm::vec2(f.y, -f.x)));
+                if (across < cc->halfWidth + tr->halfWidth + 0.3f)
+                    gap = std::min(gap, along - cc->halfLength - tr->halfLength);
+                backedOff |= cc->workingFree;
+                return false;
+            });
+            const TrafficAgent* tr = traffic.findAgent(truckId);
+            std::printf("    %s; closest it came to the pickup %.2f m; the pickup moved %.2f m\n",
+                        backedOff ? "it backed off" : "it never backed off", double(gap), double(truckMoved));
+            check(tr && tr->car && truckMoved < 0.2f, "the parked pickup is never touched (m it moved)", truckMoved);
+            check(gap > 2.0f, "the car keeps well clear of it, backing off or waiting (closest m)", gap);
+            traffic.removeAgent(carId);
+            traffic.removeAgent(stoppedId);
+            traffic.removeAgent(truckId);
+        } else {
+            for (uint32_t id : {carId, stoppedId, truckId})
+                if (id)
+                    traffic.removeAgent(id);
+        }
+    }
+
     std::printf("A landscaping crew does a yard:\n");
     stateSum(sim, "A landscaping crew does a yard");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
