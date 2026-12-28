@@ -97,7 +97,7 @@ MeshData DestructionView::chunkMesh(const Structure& s, const std::vector<int>& 
 }
 
 void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity,
-                           StructMat mat)
+                           StructMat mat, const glm::vec3& dust)
 {
     if (m_puffs.size() >= kMaxPuffs) {
         // The oldest goes (it's the faintest).
@@ -114,6 +114,8 @@ void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float
     p.life = life;
     p.opacity = opacity;
     p.colour = int(mat);
+    p.dust = dust;
+    p.turn = float(m_seed % 628u) * 0.01f;
     m_puffs.push_back(p);
 }
 
@@ -132,7 +134,7 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             break;
         case DestructionEvent::Kind::Smash:
             for (int i = 0; i < 2; ++i)
-                puff(e.position + jitter(0.3f), jitter(1.5f), 0.8f, 0.9f, 5.0f, 0.5f, e.mat);
+                puff(e.position + jitter(0.3f), jitter(1.5f), 0.8f, 0.9f, 5.0f, 0.5f, e.mat, e.dust);
             break;
         case DestructionEvent::Kind::Land: {
             const int n = std::clamp(int(e.size / 600.0f), 1, 6);
@@ -530,6 +532,13 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
             a *= std::max(0.15f, d / (p.size * 0.8f));
         if (a < 0.01f)
             continue;
+        // As soft, torn puffs of the smoke's own kind, in the colour of what it came from (drawn as
+        // lit balls, a facade's dust was bright white cotton with hard edges by the wall).
+        const glm::vec3 colour = p.dust.x >= 0.0f ? p.dust : materialInfo(StructMat(p.colour)).dust;
+        if (const redline::Mesh* card = fx::smokePuffCardTinted(colour)) {
+            fx::pushSmokePuff(card, p.position, p.size * 0.9f, std::min(1.0f, a * 1.3f), p.turn, 0.0f, viewPos, out);
+            continue;
+        }
         out.push_back({m_dust[size_t(p.colour)].get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(a, 1, 0, 288)});
     }
 }

@@ -808,6 +808,7 @@ struct Options {
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
+    float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
     long brakeAt = -1;
     long handbrakeAt = -1;
@@ -1276,6 +1277,8 @@ Options parseOptions(int argc, char** argv)
             // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));
             o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
+        } else if (!std::strcmp(argv[i], "--dive") && i + 1 < argc) {
+            o.dive = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -7339,6 +7342,10 @@ int run(int argc, char** argv, bool timeTravel)
             d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             if (d.steer == 0.0f)
                 d.steer = opt.steer;
+            // A submarine: Ctrl dives, Space rises.
+            in.boatDive = float(window.isKeyDown(redline::Key::LeftControl)) - float(window.isKeyDown(redline::Key::Space));
+            if (in.boatDive == 0.0f)
+                in.boatDive = opt.dive;
         }
         if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
@@ -12560,8 +12567,21 @@ int run(int argc, char** argv, bool timeTravel)
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
             for (const auto& [at, file] : opt.screenshots)
-                if (at == frame)
+                if (at == frame) {
+                    // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):
+                    // a shot due before they're all in waits a frame, and the shots after it with it.
+                    static int probeWaits = 0;
+                    if (!renderer.probeReadyFor(view.position) && probeWaits < 8) {
+                        ++probeWaits;
+                        for (auto& later : opt.screenshots)
+                            if (later.first >= frame)
+                                ++later.first;
+                        if (opt.frames >= 0)
+                            ++opt.frames;
+                        break;
+                    }
                     renderer.screenshotPath = file;
+                }
             drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
@@ -12659,10 +12679,14 @@ int run(int argc, char** argv, bool timeTravel)
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
-                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f,
+                                                      sandbox::fx::kEffectScreens,
+                                                      -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
+            sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
-                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
-                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
+                            effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),
+                            double(sandbox::fx::effectDetail()));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
@@ -12969,6 +12993,7 @@ int run(int argc, char** argv, bool timeTravel)
             w.effectPuffs = effectBudget.puffs;
             w.effectDropped = effectBudget.dropped;
             w.effectScreens = effectBudget.kept;
+            w.effectDetail = sandbox::fx::effectDetail();
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;
