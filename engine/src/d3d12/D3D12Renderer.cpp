@@ -3582,6 +3582,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const size_t probeBegin = m_batches.size();
     std::vector<int> probeFaces;
     planProbeFaces(camPos, probeFaces);
+    {
+        // The probe is off from a cut until its last face is in (a couple a frame): the constants went up
+        // above, before the faces were planned, so this frame's answer goes in now.
+        const float probeOn = m_probe.valid ? 1.0f : 0.0f;
+        std::memcpy(frame.constantsPtr + offsetof(FrameConstants, probeOn), &probeOn, sizeof probeOn);
+    }
     static const bool probeClusterCulling = std::getenv("REDLINE_NO_PROBE_CLUSTERS") == nullptr; // to compare
     if (wireframe)
         probeFaces.clear();

@@ -4354,6 +4354,16 @@ float4 CompositeScene(FullscreenOut i)
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
+    // How fast the mirrored direction turns from pixel to pixel (a curved hull, a normal map's ripples; see the
+    // OpenGL lit shader): read sharper than that, polished bare metal broke the sky and city up into hard
+    // blotches. Worked out outside the branch below so the derivatives are good.
+    float reflFootprintLod;
+    {
+        float3 relF = relFromDepth(i.uv, max(depth, 1e-7));
+        float3 RF = reflect(normalize(relF), normalize(surf.xyz + float3(0.0, 1e-5, 0.0)));
+        float3 tx = ddx(RF), ty = ddy(RF);
+        reflFootprintLod = log2(max(sqrt(max(dot(tx, tx), dot(ty, ty))) * 64.0, 1.0));
+    }
     float weight = abs(surf.w) > 1.5 ? 0.0 : abs(surf.w);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
@@ -4362,7 +4372,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
         float3 refl = indoorFloor ? color / max(1.0 - weight, 0.25) // a miss: the floor as it was
-                                  : (gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R)); // where the screen has nothing
+                                  : (gProbeOn > 0.5 ? probeLookup(R, max(2.0, min(reflFootprintLod, 4.5))) : skyReflection(R)); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -4393,6 +4403,7 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                fade *= saturate(4.5 - reflFootprintLod); // too rippled for a one-pixel look: the blurred probe alone
                 // Indoors a polished floor is no mirror: what stands far off blurs out of it
                 // (and a long ray over thin things, a wall of letters, catches only bits of them).
                 if (indoorFloor)

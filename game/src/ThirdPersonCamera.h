@@ -37,6 +37,9 @@ public:
     // 0..1: looking through a rifle scope (a narrow view from the shooter's eye).
     float scope = 0.0f;
     float scopeFov = 8.0f;
+    // 0..1: looking from his own eyes (a seat with no room behind him: a tandem cockpit, a jump seat), at `eye`.
+    float eyeView = 0.0f;
+    glm::vec3 eye{0.0f};
 
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,
@@ -49,6 +52,7 @@ public:
     void carry(const glm::mat4& move, float turn);
 
     glm::vec3 position() const { return m_position; }
+    float boom() const { return m_currentDistance; } // how far behind the focus it got (walls pull it in)
     glm::vec3 forward() const;
     float yawRadians() const;
     glm::mat4 view() const;

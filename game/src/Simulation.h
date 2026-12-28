@@ -89,6 +89,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    float boatDive = 0.0f;               // a submarine's dive control (+1 down .. -1 up)
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
@@ -976,6 +977,8 @@ private:
     std::string m_boatPrompt;
     std::unique_ptr<aircraft::AircraftSystem> m_aircraft;
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
+    glm::vec3 m_cabinStand{0.0f}; // where he stopped in the cabin (its frame): held there, not slid off a banked floor
+    bool m_cabinStandHeld = false;
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;

@@ -15,6 +15,14 @@ lifted-pickup | The G-1500 Ridgeback desert runner: long-travel lift, 35-inch mu
 boat-center-console | The Halcyon Gannet 21 Dual at the helm off Navel Pier | --boat 5 --hour 12.5 | at=40
 boat-stormcrow | The Halcyon Stormcrow 41 go-fast catamaran off Navel Pier | --boat 12 --hour 12.5 | at=40
 boat-marina | Navel Pier's marina: the Sciabola 38 and the Stormcrow 41 tied up | --camera 1626 3 -785 180 -6 --camera-fov 45 --hour 12.5 | at=40
+boat-promenade | Navel Pier's north promenade: day boats, the Solenne 40 sailing yacht and the Fulgore 118 motor yacht | --camera 1600 8 -650 0 -8 --camera-fov 70 --hour 12.5 | at=40
+boat-yacht | The Marisol Fulgore 118 motor yacht at Navel Pier | --camera 1690 12 -660 -42 -10 --camera-fov 55 --hour 12.5 | at=40
+boat-yacht-saloon | Inside the Fulgore 118: its saloon, walked through | --camera 1641 2.6 -699.3 90 -4 --camera-fov 75 --hour 12.5 | at=40
+boat-tug | Teo at the helm of the Skagen Bulwark harbour tug | --boat 10 --hour 12.5 | at=40
+boat-airboat | The Bayou Craft Glade Runner 17 airboat | --boat 22 --hour 12.5 | at=40
+boat-hovercraft | The Skagen Skirl H6 hovercraft off Elm Street Beach | --boat 23 --hour 12.5 | at=40
+boat-submarine | The Abyssal Nautilid 3 submarine by the Deep Lake Divers dock | --boat 24 --hour 12.5 | at=40
+boat-sailboat | Teo at the wheel of the Marisol Solenne 40 sailing yacht | --boat 19 --hour 12.5 | at=40
 bike-ride | Riding a Lake Cycle share bike through Shy Town | --bike 0 --throttle 0.5 --bike-cam 170 2.6 -90 1.2 --hour 12.5 | at=180
 scooter-ride | On a Verde Gen 4 rental e-scooter, stood on the deck | --bike 8 --throttle 0.6 --bike-cam 170 2.4 -90 1.1 --hour 12.5 | at=200
 scooter-corral | A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail | --camera 1062.6 2.6 -535.8 185 -26 --hour 12.5 | at=140
@@ -25,6 +33,7 @@ period-crestway | vvslov's 1955 Garland Crestway, one of the time travel game's 
 metro-cab | The Checkered Metro Cab, one of the city's new taxis in traffic | --new-set --show-only 97 --show-paint 0 --car-age 0 --car-dirt 0 --hour 15.5 --notraffic --nopeople --no-lens --camera 967.16 0.95 -540.63 -132 -4 | at=6
 kensei | The Kazehara Kensei, one of vvslov's first 24 everyday cars | --new-set --show-only 105 --show-paint 0 --car-age 0 --car-dirt 0 --hour 15.5 --notraffic --nopeople --no-lens --camera 967.16 0.95 -540.63 -132 -4 | at=6
 true-to-life-reina | The Corliss La Reina 57, one of vvslov's 20 true-to-life cars built to real dimensions | --new-set --show-only 142 --show-paint 0 --car-age 0 --car-dirt 0 --hour 15.5 --notraffic --nopeople --no-lens --camera 967.16 0.95 -540.63 -132 -4 | at=6
+true-to-life-ronin-final | The Kazehara Ronin GTR-6 Final, one of vvslov's second 20 true-to-life cars | --new-set --show-slug kazehara-ronin-gtr-6-final --show-paint 0 --car-age 0 --car-dirt 0 --hour 15.5 --notraffic --nopeople --no-lens --camera 967.6 1.0 -541.2 -132 -4 | at=6
 luxury-grand-avenue | The Corliss Grand Avenue, the stretch limousine of vvslov's 20-car luxury pack | --new-set --show-slug corliss-grand-avenue --show-paint 0 --car-age 0 --car-dirt 0 --hour 15.5 --notraffic --nopeople --no-lens --camera 971.0 1.5 -544.8 -132 -6 | at=6
 moto-superbike | vvslov's Montresca Peregrine V4 R superbike pulling away, its rider low over the tank | --player-at 850 -615.2 90 --bike 27 --throttle 0.45 --bike-cam 120 2.9 -70 1.1 --hour 12.5 | at=150
 moto-police | A Hartmann Alpen T police bike with its red and blue lights going | --player-at 850 -615.2 90 --bike 20 --bike-siren --bike-cam 100 3.2 -55 1.3 --hour 12.5 | at=100

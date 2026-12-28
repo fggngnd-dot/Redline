@@ -37,6 +37,8 @@ the same data; a feature normally lands in both.
   Car paint, bare metal and car glass take the probe only: the screen-space march found the street and the
   car itself in blocky patches that slid over a curved body. The probe is read as blurred as the surface curves
   from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
+  One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
+  with sky light standing in until they're in.
 - **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
