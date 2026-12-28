@@ -264,6 +264,11 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             rig.poseToWorld(pose, feet, turn, world);
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
+            // Empty hands hang loose, fingers gently curled (as the crowd's do), not spread as they are sculpted.
+            namespace A = redline::anim;
+            const A::DetailRig& dr = skin.detailRig ? *skin.detailRig : A::defaultDetailRig();
+            hands.left = A::gripPose(A::Grip::Relaxed, A::Side::Left, dr);
+            hands.right = A::gripPose(A::Grip::Relaxed, A::Side::Right, dr);
         }
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
