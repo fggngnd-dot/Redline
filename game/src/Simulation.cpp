@@ -2657,9 +2657,11 @@ void Simulation::step(const SimInput& rawInput)
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
-    if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
+    if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming() && !m_seatAircraft) {
         // Fell through the world before its collision loaded: back to the nearest dry land. (Where
         // the ground is dug out, an expressway trench or a basement, only well below its floor.)
+        // (Not seated in an aircraft: where it goes, he goes. Nose first into the lake, the cockpit went under its
+        // bed a moment before the wreck stopped, and this had him out of the seat and safe ashore.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
         if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
