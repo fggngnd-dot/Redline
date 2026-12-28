@@ -39,18 +39,23 @@ STEEL = (0.56, 0.56, 0.54)     # steel worn bright
 # (m) and on a crawler's shoes; grease at the pins; scuffed steps; the game's road grime on the paint (workDirt,
 # 0..1) and age (0 kept, 1 lightly faded and chipped) live in NewSetCars.cpp's table of the same machines.
 BASE = dict(dust=0.5, top=1.2, rgb=MUD, top_dust=0.25, steel=(), band=0.09, shoes=False, grease=0.7, scuff=0.45,
-            paint_top=1.1, tools=())
+            paint_top=1.1, tools=(), faces={})
+# faces: the face of a tool that pushes the earth, scraped over its lower third like the bucket's underside: either
+# (the way its face looks, the way the earth slides over it, where its paint starts) in the rest pose (a dozer's
+# blade: forwards, up the blade, above the bolted-on edge), or "inside" (a bucket's inside: faces turned towards its middle; the earth slides in from the lip).
 WEAR = {
     # Building machines: site mud and dust, worn cutting edges.
     "grizzard-gx33": dict(steel=("bucket",), band=0.11, shoes=True, tools=("bucket",), top=1.3),
-    "grizzard-ox": dict(steel=("blade", "ripper_beam"), band=0.10, shoes=True, tools=("blade",), top=1.3),
-    "grizzard-l90": dict(steel=("bucket",), band=0.10, tools=("bucket",), top=1.4),
+    "grizzard-ox": dict(steel=("blade", "ripper_beam"), band=0.10, shoes=True, tools=("blade",), top=1.3,
+                        faces={"blade": ((0, 0, 1), (0, 1, 0), 0.32)}),
+    "grizzard-l90": dict(steel=("bucket",), band=0.10, tools=("bucket",), top=1.4, faces={"bucket": "inside"}),
     "grizzard-colossus": dict(top=1.8, dust=0.6, rgb=DUST),
     "grizzard-r12": dict(top=1.0, rgb=DUST),
     "grizzard-f50": dict(steel=("fork_L", "fork_R"), band=0.05, top=0.8, dust=0.35, rgb=DUST),
     "grizzard-g14": dict(steel=("blade", "ripper"), band=0.08, tools=("blade",), rgb=DUST),
     "grizzard-at60": dict(dust=0.35, top=1.0, rgb=DUST),
-    "grizzard-b3": dict(steel=("dig_bucket", "loader_bucket"), band=0.09, tools=("dig_bucket", "loader_bucket")),
+    "grizzard-b3": dict(steel=("dig_bucket", "loader_bucket"), band=0.09, tools=("dig_bucket", "loader_bucket"),
+                        faces={"dig_bucket": "inside", "loader_bucket": "inside"}),
     "grizzard-highlegs": dict(dust=0.3, top=1.0, rgb=DUST, grease=0.8),
     # The farm and the forest: field soil on the tyres and low down.
     "hartland-40": dict(dust=0.5, top=1.0, rgb=FIELD),
@@ -144,7 +149,7 @@ def normals(oc):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
-def subdivide(m, longest, rounds=5, below=None):
+def subdivide(m, longest, rounds=5, below=None, also=None):
     """Splits every edge longer than `longest` at its middle (the same split seen from both its triangles, so no
     cracks), until none is: a big smooth panel of a tool (a bucket's shell is a few hundred triangles) has too few
     corners to carry worn streaks in its colours."""
@@ -157,7 +162,11 @@ def subdivide(m, longest, rounds=5, below=None):
         cut = np.stack([L(a, b), L(b, c), L(c, a)], 1) > longest
         if below is not None:   # (only where the wear goes: the lower part of a tool)
             y = P[:, 1] * scale[1] + m["lo"][1]
-            cut &= np.stack([(y[a] + y[b]) / 2, (y[b] + y[c]) / 2, (y[c] + y[a]) / 2], 1) < below
+            low_ = np.stack([(y[a] + y[b]) / 2, (y[b] + y[c]) / 2, (y[c] + y[a]) / 2], 1) < below
+            if also is not None:   # (and wherever else the wear goes: near a bucket's lip, inside it)
+                W = P * scale + m["lo"]
+                low_ |= np.stack([also((W[a] + W[b]) / 2), also((W[b] + W[c]) / 2), also((W[c] + W[a]) / 2)], 1)
+            cut &= low_
         if not cut.any():
             break
         e0 = np.stack([a, b, c], 1)
@@ -340,6 +349,45 @@ def tyre_frames(near, parts):
 
 # --- the wear ---
 
+def work_face(spec, P, tips):
+    """A tool's working face: which of its points are on it, how far each is from the cutting edge (the lines between
+    its low tool tips, else the height), how far its lower third reaches, and the way the earth slides over it."""
+    lip = None
+    if len(tips) >= 2:
+        tl = np.array(tips)
+        low = tl[:, 1] < tl[:, 1].min() + 0.25
+        half = len(tips) // 2
+        segs = [(tips[i], tips[i + half]) for i in range(half) if low[i] and low[i + half]]
+        lip = segs or None
+    if spec == "inside" and lip is not None:
+        mid = P.mean(0)
+        on = lambda Q, N: ((mid - Q) * N).sum(1) > 0.0   # noqa: E731
+        lipc = np.mean([(a + b) / 2 for a, b in lip], 0)
+        fl = mid - lipc
+        fl /= max(np.linalg.norm(fl), 1e-9)
+        flow = lambda Q: np.broadcast_to(fl, Q.shape)   # noqa: E731
+    else:
+        d_, f_ = (np.array(v, float) for v in (spec[:2] if spec != "inside" else ((0, 1, 0), (0, 1, 0))))
+        on = lambda Q, N: N @ d_ > 0.3   # noqa: E731
+        flow = lambda Q: np.broadcast_to(f_ / np.linalg.norm(f_), Q.shape)   # noqa: E731
+        lip = None
+
+    def dist(Q):
+        if lip is None:
+            return Q[:, 1].copy()
+        out = np.full(len(Q), 99.0)
+        for a, b in lip:
+            ab = b - a
+            t = np.clip(((Q - a) @ ab) / max(ab @ ab, 1e-9), 0, 1)
+            out = np.minimum(out, np.linalg.norm(Q - (a + t[:, None] * ab), axis=1))
+        return out
+    reach = None
+    if lip is not None:
+        reach = dist(P).max() / 3
+    start = spec[2] if spec != "inside" and len(spec) > 2 else None
+    return dict(on=on, dist=dist, flow=flow, lip=lip, reach=reach, start=start)
+
+
 EARTH = {MUD: (0.40, 0.30, 0.20), DUST: (0.44, 0.35, 0.25), FIELD: (0.34, 0.25, 0.16), GREY: (0.48, 0.47, 0.45),
          SALT: (0.55, 0.53, 0.50)}
 PALE = {MUD: (0.64, 0.57, 0.46), DUST: (0.68, 0.62, 0.52), FIELD: (0.60, 0.52, 0.40), GREY: (0.62, 0.61, 0.59),
@@ -351,10 +399,19 @@ def wear_mesh(name, m, row, ctx):
     if piece.startswith("wheel_") or "glass" in piece:   # the hidden physics wheels (their own frame), the glass
         return m
     parts = ctx["parts"]
+    face = row["faces"].get(piece)
+    if face is not None:
+        P0 = m["Q"] * (m["ex"] / 65535) + m["lo"]
+        face = work_face(face, P0, parts["tips"].get(piece, []))
     if piece in row["tools"]:
         y = m["Q"][:, 1] * (m["ex"][1] / 65535) + m["lo"][1]
         third = y.min() + (y.max() - y.min()) / 3 + 0.05
-        m = subdivide(m, 0.05 if ":" not in name else 0.15, below=third)
+        also = None
+        if face is not None and face["lip"] is not None:
+            also = lambda W: face["dist"](W) < face["reach"] + 0.05   # noqa: E731
+        elif face is not None:   # (a blade: its paint starts above the steel edge, so its third reaches higher)
+            third = y.min() + (y.max() - y.min()) / 2 + 0.05
+        m = subdivide(m, 0.05 if ":" not in name else 0.15, below=third, also=also)
     P = m["Q"] * (m["ex"] / 65535) + m["lo"]
     N = normals(m["oct"])
     C, M, U, T = m["C"], m["M"], m["U"], m["T"]
@@ -422,6 +479,33 @@ def wear_mesh(name, m, row, ctx):
         streak = value_noise(P * np.array([1.0, 0.1, 0.1]), 22.0) * 0.6 + value_noise(P, 14.0) * 0.4
         chips = streak * 0.75 + third * 0.55 + edge * 0.35
         vt = (chips > 0.82) & (third > 0) & painted
+        if face is not None:
+            # The face that pushes the earth: chipped and scratched over its lower third the same way, the streaks
+            # running the way the earth slides over it, measured from where its paint starts (above the steel edge).
+            on = face["on"](P, N) & painted
+            if on.any():
+                d = face["dist"](P)
+                # (where its paint takes over from the steel edge: the first 5 cm band of the face that's mostly paint)
+                onall = face["on"](P, N)
+                bands = np.floor((d - d[onall].min()) / 0.05).astype(int)
+                nb = bands[onall].max() + 1
+                tot = np.bincount(bands[onall], minlength=nb)
+                pai = np.bincount(bands[on], minlength=nb)
+                first = np.flatnonzero((pai > 0.5 * tot) & (tot > 0))
+                d0 = d[onall].min() + 0.05 * (first[0] if len(first) else 0)
+                if face["start"] is not None:   # (given: the top of the bolted-on edge, with the blade's plate behind it)
+                    d0 = face["start"]
+                reach = face["reach"] if face["lip"] is not None else (d[on].max() - d0) / 3
+                ft = np.clip(1 - (d - d0) / max(reach, 0.05), 0, 1)
+                if os.environ.get("WEAR_DEBUG"):
+                    print(name, "face d0 %.2f reach %.2f on %d" % (d0, reach, on.sum()), np.histogram(d[on], 10))
+                f = face["flow"](P)
+                Ps = P - 0.92 * (P * f).sum(1, keepdims=True) * f   # (long along the flow)
+                fs = value_noise(Ps, 22.0) * 0.6 + value_noise(Ps, 14.0) * 0.4
+                fs = np.argsort(np.argsort(fs)) / max(len(fs) - 1, 1)   # (evened out: as much bare as painted)
+                fc = fs * 0.7 + ft ** 0.7 * 0.7 + edge * 0.3
+                vt |= on & (fc > 0.82) & (ft > 0)
+                third = np.where(on, np.maximum(third, ft), third)
         chip_tri = vt[T].sum(1) >= 2
         # The rest of its paint: earth in its corners and along the bottom (a fixed coat in the machine's colour,
         # so the earth can tint it, which the machine's paint colour would otherwise do).
