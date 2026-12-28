@@ -4601,7 +4601,10 @@ int run(int argc, char** argv, bool timeTravel)
             auto vehicleName = [&cat](int m) { return cat[size_t(m)].make + " " + cat[size_t(m)].model; };
             auto spawnVehicle = [&, vehicleName](int model) {
                 devCarModel = model;
-                if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
+                if (const int cart = sandbox::drawbarPartner(model); cart >= 0) { // the airport's tug comes with its cart, and the cart with its tug
+                    const bool isCart = sandbox::carCatalogue()[size_t(model)].physics.trailer;
+                    sim.spawnRig(isCart ? cart : model, isCart ? model : cart, uint32_t(std::rand()), playerAhead(10.0f), sim.player().yaw() + 1.5708f);
+                } else if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
                     sim.spawnRig(model, semiTrailerModel(devTrailerPick), uint32_t(std::rand()), playerAhead(14.0f), sim.player().yaw() + 1.5708f);
                 else
                     sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
@@ -4630,7 +4633,12 @@ int run(int argc, char** argv, bool timeTravel)
             dev.addButton("VEHICLES", "Put me in it, on the road", "The last vehicle picked or spawned below, at the wheel in the nearest lane.", [&] {
                 float yaw = 0.0f;
                 const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
-                sim.spawnPlayerInCar(devCarModel % int(sim.carModels().size()), at, yaw);
+                const int model = devCarModel % int(sim.carModels().size());
+                if (const int partner = sandbox::drawbarPartner(model); partner >= 0) { // at the tug's wheel, the cart behind
+                    const bool isCart = sandbox::carCatalogue()[size_t(model)].physics.trailer;
+                    sim.spawnPlayerInRig(isCart ? partner : model, isCart ? model : partner, at, yaw);
+                } else
+                    sim.spawnPlayerInCar(model, at, yaw);
                 flying = false;
             });
             devClassPick.assign(size_t(sandbox::VehicleClass::Count), 0);
@@ -6183,8 +6191,13 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.drive >= 0) {
         float yaw = 0.0f;
         const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
-        const int model = std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1);
-        if (sim.carModels()[size_t(model)].tractor)
+        int model = std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1);
+        if (const int partner = sandbox::drawbarPartner(model); partner >= 0) { // the airport's tug with its power cart
+            const bool isCart = sandbox::carCatalogue()[size_t(model)].physics.trailer;
+            if (isCart)
+                model = partner;
+            sim.spawnPlayerInRig(model, isCart ? opt.drive : partner, at, yaw);
+        } else if (sim.carModels()[size_t(model)].tractor)
             sim.spawnPlayerInRig(model, semiTrailerModel(opt.semi), at, yaw);
         else
             sim.spawnPlayerInCar(model, at, yaw);

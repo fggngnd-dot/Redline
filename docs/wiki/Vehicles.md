@@ -194,6 +194,53 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
   handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
   name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
+- **Airport set, its cars** (`addAirportSetCars`, catalogue 320-324): the 1996 Garland Homeward and 2023 Hoshida
+  Fernway minivans (sliding back doors), the 1995 Hoshida Thimble and 2022 Pembrey Tuppence hatchbacks in everyday
+  traffic, and the Garland Trailmaster Pathlight, the airport's yellow-and-black follow-me car with its FOLLOW ME
+  roof sign, which never joins town traffic. Its four planes are the aircraft thread's. Packs in
+  `assets/vehicle-lists/airport-set.txt`.
+- **Airport set, its ground machines** (`addAirportSetMachines`, catalogue 325-334, class "Airport ground
+  machines" in the dev menu's VEHICLES tab, never in town traffic): the Kessel Towline 25 baggage tug, Beltline 75
+  belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
+  truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
+  Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
+  baggage carts come later as towed vehicles of their own.
+- **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
+  trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
+  eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
+  the axle is being pulled (`Vehicle::tow`). Spawning or driving either one (the dev menu's VEHICLES tab, "Put me in
+  it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
+  and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
+  upright and the drawbar stays on the pin.
+  `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
+  speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
+  The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
+  only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
+- **"Any kind" set, its cars and buses** (`addAnyKindVehicles`, catalogue 340-345, `assets/vehicle-lists/any-kind.txt`):
+  the 1957 Pip 200 bubble car (a 200 cc scooter single, the whole front its door), the Scuderia Volante 67 (a 1967
+  three-litre grand prix car) and Volante Corse Volante 26 (a 2026 one), the Volante Corse Salt Spear land-speed
+  streamliner (geared for about 750 km/h, 6 degrees of lock), the 1954 Alder Road Duchess open-platform double-decker
+  and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
+  only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
+  handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
+  own threads.
+- **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
+  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
+  2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
+  kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
+  31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
+  drive, tandem rear wheels), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 and 2020
+  Nocturne diesel coaches (tag axle), the 1996 Halloran Second Bell school-bus conversion and the 2023 Nordlund
+  Fjell Polar 6x6 expedition truck on more. The nine small ones are converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`, the six big ones by `anykind.py`, `service.py` (a third
+  axle from the file's `rear2` wheels; steering rods that are part of the body folded away from the tyres) and
+  `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
+  vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
+  and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
+  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
+  inside them and the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -615,7 +662,7 @@ the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` re
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
 2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
    Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
-   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special, Airport, Camper). The dev menu's VEHICLES tab lists
    every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
    that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
    An entry copied from another keeps the other's class, so set it again.

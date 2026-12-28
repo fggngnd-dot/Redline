@@ -19,18 +19,18 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from check import read, sane, parts, rot, touches, REPO  # noqa: E402
+from check import read, sane, parts, rot, touches, REPO, pack_folder  # noqa: E402
 
 # Pieces that ride with the wheels or the steering, so never count against a tyre.
-WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear|arm_tie)")
-DROOP = 0.09  # the files' droop on every axle
+WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|track_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear|arm_tie)")
+DROOP = 0.09  # the files' droop on every axle (unless the .parts gives its own: a "droop" line)
 CLIP_MM = 6.0
 STEER_BUMP = 0.05  # how far up a steered tyre is tried
 
 
 def axles_of(slug):
     out = []
-    for line in open(os.path.join(REPO, "assets", "cars", slug, slug + ".parts")):
+    for line in open(os.path.join(pack_folder(slug), slug + ".parts")):
         w = line.split()
         if w and w[0] == "axle":
             name = w[1]
@@ -40,7 +40,7 @@ def axles_of(slug):
     return out
 
 
-def tyre_sweep(P, ax, bump, rim):
+def tyre_sweep(P, ax, bump, rim, droop=DROOP):
     """Deepest point (mm) of P inside this axle's tyres, and a note."""
     worst, note = 0.0, ""
     R, w = ax["R"], ax["w"]
@@ -55,7 +55,7 @@ def tyre_sweep(P, ax, bump, rim):
         lock = math.radians(ax["lock"])
         # Steered lock to lock at rest and pushed up 5 cm (a wheel at full lock is rarely at full bump too: the
         # handoff's own check, check_wheel_room.py, does the same); at full bump, within a third of the lock.
-        for lift, pts in ((-DROOP, outboard), (0.0, near), (min(bump, STEER_BUMP), near), (bump, near)):
+        for lift, pts in ((-droop, outboard), (0.0, near), (min(bump, STEER_BUMP), near), (bump, near)):
             reach = lock if lift <= STEER_BUMP else lock / 3.0
             for a in (np.linspace(-reach, reach, 9) if lock > 0 and lift >= 0 else [0.0]):
                 q = pts - np.array([cx, R + lift, ax["z"]])
@@ -78,7 +78,7 @@ def tyre_sweep(P, ax, bump, rim):
 def main(argv):
     bad = 0
     for slug in argv:
-        folder = os.path.join(REPO, "assets", "cars", slug)
+        folder = pack_folder(slug)
         near, light = read(os.path.join(folder, slug + ".near.carpack")), read(os.path.join(folder, slug + ".carpack"))
         problems = []
         for which, pack in (("near", near), ("light", light)):
@@ -91,7 +91,9 @@ def main(argv):
         clips = []
         deepest = 0.0
         for ax in axles_of(slug):
-            d, note = tyre_sweep(body, ax, bump, rim)
+            # (a back axle on its own tyre size: its own rim)
+            own = spec["tyre_rear"][2] if ax["name"] != "F" and "tyre_rear" in spec else rim
+            d, note = tyre_sweep(body, ax, bump, own, spec.get("droop", [DROOP])[0])
             deepest = max(deepest, d)
             if d > CLIP_MM:
                 clips.append(note)

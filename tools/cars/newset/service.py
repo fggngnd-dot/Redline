@@ -248,16 +248,39 @@ VARIANTS = {"livetruck": {"chevrolay-excess-3500-live-truck-wgn-ope-9": "channel
 
 # The lock the tyres clear (check_heavy.py: at rest and 5 cm up, lock to lock), where the file's is more: the
 # vans' tyres meet their strut towers past 29 degrees, the cab-over's its cab step past 32.
-LOCK = {"parcelvan": 29.0, "workvan": 29.0, "paxvan": 29.0, "prisonvan": 29.0, "cabover": 32.0,
+LOCK = {"rvbell": 24.0, "bagtug": 28.0, "beltloader": 30.0, "apronbus": 30.0, "medlift": 32.0, "parcelvan": 29.0, "workvan": 29.0, "paxvan": 29.0, "prisonvan": 29.0, "cabover": 32.0,
         "ambulance": 30.0, "kennel": 30.0, "removal": 29.0, "livetruck": 29.0, "schoolbus": 34.0, "melty": 40.0,
         "mailtruck": 39.0}
 
 # A back wheel the file's one tyre size doesn't fit (the sweeper's small steered twin at the tail, measured).
-REAR_TYRE = {"sweeper": {"radius": 0.383, "width": 0.25, "rim_radius": 0.2286}}
+REAR_TYRE = {"sweeper": {"radius": 0.383, "width": 0.25, "rim_radius": 0.2286},
+             # The tug's back wheels are bigger than its front ones (measured on the model: 0.324 m, 7.5" wide, the
+             # rim and its brake out to 0.167 m).
+             "bagtug": {"radius": 0.324, "width": 0.19, "rim_radius": 0.167}}
+# Axles where the model's wheels are, when the file's figures are off (m, front and back, after tug_alone):
+# the tug's file puts both 4 cm behind its wheels.
+AXLE_AT = {"bagtug": (0.801, -0.72)}
+# The power cart's file gives a 2.54 m track; its wheels stand 1.27 m apart (0.635 either side).
+TRACK = {"gpu": 1.27}
 
 # The bump the tyres clear where the file's (half its travel) is more: the prisoner van's cell floor sits lower over
 # its back wheels.
-BUMP = {"prisonvan": 0.07, "sideloader": 0.05, "frontloader": 0.05, "schoolbus": 0.055, "melty": 0.055, "mailtruck": 0.065, "rollback": 0.075}
+# The airport set's machines (12-26): the Kessel machines' files give 3-5 cm of travel (the real ones ride on their tyres),
+# which left them on their stops over a kerb cut or a parking-lot bump; the apron bus and the lift truck rode on
+# theirs too over the lot bump.
+# How far a wheel hangs below rest (m), where the file's own drawing allows less than a truck's 9 cm: the Kessel tug's
+# and belt loader's back axles are bolted to the frame (as on the real machines), with only the tyres' give.
+DROOP = {"bagtug": 0.044, "beltloader": 0.03}
+# A tug handed over with its train behind it: the pieces left off (drawbars, carts, their wheels and loads).
+TRAIN = {"bagtug": ("drawbar_", "cart_")}
+BUMP_AIRPORT = {"bagtug": 0.06, "beltloader": 0.06, "uldloader": 0.06, "apronbus": 0.05, "stairs": 0.05, "medlift": 0.07}
+BUMP = {**BUMP_AIRPORT, "prisonvan": 0.07, "sideloader": 0.05, "frontloader": 0.05, "schoolbus": 0.055, "melty": 0.055, "mailtruck": 0.065, "rollback": 0.075,
+        # The "any kind" set's old buses (12-27): their arches leave 4-5.5 cm of bump (the Duchess's front at full lock).
+        "akdoubledeck": 0.045, "akdecocoach": 0.055,
+        # The RVs (12-27): what their arches leave at full bump (the Fjell's front flares 5 cm over its tyres pushed up, so its
+        # body goes up 4 cm for the 8.5 cm an 18-tonne truck needs over a parking-lot bump; the
+        # Second Bell's front tyre meets its hood's skirt pushed up at full lock: 24 degrees, and its body 2 cm up).
+        "rvbw34": 0.06, "rvbell": 0.05, "rvmer": 0.063, "rvnoct": 0.063, "rvfjell": 0.045}
 
 CAB = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3",
        "window_L": "window0", "window_R": "window1", "hood": "hood", "steering_wheel": "steer", "gear_lever": "gear",
@@ -280,13 +303,30 @@ def prepare(spec, key="", slug=None):
         convert.DROP = drop
         for n in drop:
             r["moving"].pop(n, None)
+    if key in TRAIN:  # (the carts it pulls are towed vehicles of their own: off the driven tug)
+        cut = {n for n in r["moving"] if n.startswith(TRAIN[key])}
+        convert.DROP |= cut
+        for n in cut:
+            r["moving"].pop(n, None)
+        p = r["points"]
+        r["size"] = [round(p["tow_front"][2] - p["tow_rear"][2] + 0.1, 4)] + list(r["size"][1:])
     for name, fill in PATCH.get(key, {}).items():
         r["moving"][name].update(fill)
         r["moving"][name].pop("motion", None)
     if key in LOCK:
         r["steer_lock"] = min(float(r["steer_lock"]), LOCK[key])
+    for k, v in TRACK.items():  # (a file's track twice its wheels' spread)
+        if key == k:
+            r["track_front"] = r["track_rear"] = v
+    if r.get("drive") == "none":  # a towed cart: nobody rides it (its "seats" are where one stands to work it)
+        r["seats"] = {}
+    if key in BUMP_AIRPORT:  # (the travel heavy.py writes is the least of the bump and the file's figure)
+        r["suspension_travel"] = max(float(r.get("suspension_travel", 0.0)), BUMP_AIRPORT[key] + BODY_LIFT.get(key, 0.0))
     if "axles" in r:
         return
+    if key in AXLE_AT:
+        r["front_axle_z"], r["rear_axle_z"] = AXLE_AT[key]
+        r["wheelbase"] = AXLE_AT[key][0] - AXLE_AT[key][1]
     t = r["tyre"]
     rear_t = REAR_TYRE.get(key, t)
     rear_steer = r.get("steer_axle") == "rear"
@@ -303,7 +343,13 @@ def prepare(spec, key="", slug=None):
         dict(rear, name="R", z=r["rear_axle_z"], track=r["track_rear"], twin=twin, twin_spacing=0.32 if twin else 0.0,
              steering_lock_deg=r["steer_lock"] if rear_steer else 0, driven=drive != "front"),
     ]
-    if "axle_rear2" in r["moving"]:
+    if r.get("rear2"):
+        # A third axle measured on its wheels (the RVs: a tandem's back pair, a 6x6's last axle, a coach's tag axle).
+        a2 = r["rear2"]
+        r["axles"].append(dict(r["axles"][1], name="R2", z=a2["z"], track=a2["track"], twin=a2["twin"],
+                               twin_spacing=0.32 if a2["twin"] else 0.0, tyre_radius=a2["radius"], tyre_width=a2["width"],
+                               rim_radius=a2["rim_radius"], wheel_centre_height=a2["radius"], steering_lock_deg=0))
+    elif "axle_rear2" in r["moving"]:
         # A tandem (the refuse trucks, the vac and water trucks): the second back axle's beam gives its place.
         z2 = float(r["moving"]["axle_rear2"]["pivot"][2])
         r["axles"].append(dict(r["axles"][1], name="R2", z=z2, steering_lock_deg=0))
@@ -322,6 +368,9 @@ def driver_for(key):
             return word, ({"table": tab} if tab else {})
         if name in CAB:
             return CAB[name], {}
+        m2 = re.match(r"^(door_(?:front|rear)_[LR])_\d$", name)
+        if m2:  # (a second leaf on the same doorway: the school bus's folding entry doors)
+            return CAB[m2.group(1)], {}
         if name == "door_side":
             # The kerb side's sliding door: the back door on that side.
             return ("door3" if m["pivot"][0] < 0 else "door2"), {}
@@ -329,10 +378,15 @@ def driver_for(key):
             return "wiper", {}
         if name.startswith("propshaft"):
             return "spin:drive", {"degrees": 1.0}
-        if name in ("fan", "pump_fan"):
+        if name in ("fan", "pump_fan") or name.startswith("radiator_fan"):
             return "spin:engine", {"degrees": 1.0}
         if name in ("axle_front", "axle_rear", "axle_rear2"):
             return "wheel:" + name, {}
+        if key.startswith("rv") and not name.startswith(("hatch_", "service_hatch", "garage_door", "engine_door",
+                                                          "radiator_door", "nose_hatch", "door_back")):
+            # The RVs' insides (lockers, drawers, beds, fridge, bath, slide-out rooms, levelling jacks): shut while
+            # nobody can walk in to use them. Only the outside bays open with the trunk switch.
+            return "fixed", {}
         motion = str(m.get("motion", ""))
         if motion.startswith("aims at its "):
             # A ram: barrel and rod aim at each other's pins (the partner: the other half's name).
@@ -372,6 +426,25 @@ TUCK["frontloader"] = [((0.55, 0.455, -1.375), (1.07, 0.905, -0.66), (0.0, 0.0, 
 # the axle when the body goes up (moved down as much first), so the springs still sit on it and the steering arm
 # stays out of the tyre's way at lock.
 TUCK["melty"] = [((0.36, 0.43, 2.09), (0.92, 0.59, 2.50), (0.0, -0.03, 0.0))]
+# The tug's file has a second set of back wheel bolts in its body, a few mm outboard of the wheels' own: they would
+# stay put while the wheels turn and hang, so they go ("cut": each loose part folded to a point).
+TUCK["bagtug"] = [((0.555, 0.15, -0.95), (0.63, 0.45, -0.55), "cut"),
+                  # and its front brake hoses' frame fittings, 2 cm off the tyres' inner walls at lock: 4 cm in.
+                  ((0.25, 0.2, 0.4), (0.52, 1.0, 1.0), 0.04)]
+
+
+# The RVs' steering rods are part of their bodies, so they stand still while the knuckles steer: the Pathway 26's tie
+# rods (behind its front axle, from the knuckle arm in to the centre link) and the Fjell 6x6's track rod (across the
+# whole axle, 22 cm behind it) lie in the tyres' sweep from the first degrees of lock. They go ("cut").
+TUCK["rvpath26"] = [((0.32, 0.26, 2.55), (0.87, 0.43, 2.60), "cut")]
+TUCK["rvfjell"] = [((-0.83, 0.53, 3.17), (0.83, 0.59, 3.23), "cut"),
+                   ((0.66, 0.74, 3.47), (0.74, 0.82, 3.54), "cut"),  # (and its drag link: the ball end on the left arm,
+                   ((0.57, 0.75, 3.49), (0.73, 0.87, 4.37), "cut")]  # the rod forward to the steering box)
+# The Brightwater 34's black water tank hangs over its right inner back tyre, its corner 2 cm below the tyre's top: up
+# 7 cm under the floor, clear of it at full bump.
+TUCK["rvbw34"] = [((-0.82, 0.88, -2.92), (0.82, 1.37, -1.48), (0.0, 0.09, 0.0)),
+                  # and its inner mud shields, 1-2 cm inside the inner tyres' walls: 2.5 cm in
+                  ((0.65, 0.57, -2.03), (0.67, 0.98, -0.98), 0.025)]
 
 
 def tuck(g, boxes, node="body"):
@@ -413,7 +486,10 @@ def tuck(g, boxes, node="body"):
                     for c in np.unique(lab[inside]):
                         sel = lab == c
                         if inside[sel].all():
-                            if isinstance(dx, tuple):  # (a move of its own: x out from the middle, y, z)
+                            if isinstance(dx, str):  # "cut": folded to a point, no area left to draw
+                                # (on the middle line: a point left by the wheel would still be in the tyre's way)
+                                move[sel] = P[sel].mean(axis=0) * np.array([0.0, 1.0, 1.0]) - P[sel]
+                            elif isinstance(dx, tuple):  # (a move of its own: x out from the middle, y, z)
                                 move[sel] = [side * dx[0], dx[1], dx[2]]
                             else:
                                 move[sel, 0] = -side * dx
@@ -428,8 +504,12 @@ def tuck(g, boxes, node="body"):
 # its pieces, seats and lamps go up; the wheels, knuckles and axles stay. The arches clear the tyres by as much more,
 # and the tyres may rise that much further. (City bus: 5 cm at the back, the twin tyres' outer arch lips; loaders:
 # 5 cm at the tandem. Each now rises 9 cm, a real truck's jounce.)
-BODY_LIFT = {"citybus": 0.04, "articbus": 0.04, "sideloader": 0.045, "frontloader": 0.045, "cabover": 0.03, "melty": 0.03}
-_AXLE_SIDE = re.compile(r"^(wheel_|knuckle_|axle_|arm_tie|brake_|tie_rod|drag_link)")
+BODY_LIFT = {"akdoubledeck": 0.02, "akdecocoach": 0.02, "rvbell": 0.02, "rvfjell": 0.04, "rvbw34": 0.025,  # the old buses: 6-7.5 cm of rise each over a parking-lot bump
+             "citybus": 0.04, "articbus": 0.04, "sideloader": 0.045, "frontloader": 0.045, "cabover": 0.03, "melty": 0.03,
+             # The airport machines: the Kessels' small tyres sit in tight arches (9 cm of rise each over a 15 cm
+             # kerb cut), the apron bus's back pair and the stair truck's back twins brush their lips at full bump.
+             "bagtug": 0.03, "beltloader": 0.03, "uldloader": 0.03, "apronbus": 0.02, "stairs": 0.03}
+_AXLE_SIDE = re.compile(r"^(wheel_|knuckle_|axle_|arm_tie|brake_|tie_rod|track_rod|drag_link)")
 
 
 def lift_body(r, gs, dy):
@@ -538,8 +618,49 @@ def finish(r, pieces, full, index):
     return pieces
 
 
+def tug_alone(src, key):
+    """A copy of a tug-and-train's files with the tug at the origin: its files put the root (the tug) 6 m ahead of the
+    train's middle, so with the carts left off the driven body would sit far off its own centre (its mass too)."""
+    import struct
+    import tempfile
+    dz = None
+    out = tempfile.mkdtemp(prefix=key + "-tug-")
+    out = os.path.join(out, key)
+    os.makedirs(out)
+    for name in (key + ".glb", key + "_lods.glb"):
+        b = open(os.path.join(src, name), "rb").read()
+        n = struct.unpack("<I", b[12:16])[0]
+        j = json.loads(b[20:20 + n])
+        for k in j["scenes"][0]["nodes"]:
+            t = j["nodes"][k].setdefault("translation", [0.0, 0.0, 0.0])
+            dz = t[2] if dz is None else dz
+            t[2] -= dz
+        js = json.dumps(j, separators=(",", ":")).encode()
+        js += b" " * (-len(js) % 4)
+        rest = b[20 + n:]
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(b[:8] + struct.pack("<I", 20 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest)
+    spec = json.load(open(os.path.join(src, key + ".json")))
+    r = spec["redline"]
+    at = lambda v: [v[0], v[1], v[2] - dz] + list(v[3:])  # noqa: E731
+    r["points"] = {k: at(v) for k, v in r["points"].items()}
+    r["seats"] = {k: at(v) for k, v in r["seats"].items()}
+    for m in r["moving"].values():
+        if "pivot" in m:
+            m["pivot"] = at(m["pivot"])
+        for rows in ("track", "path"):
+            if rows in m:
+                m[rows] = [at(v) for v in m[rows]]
+    r["front_axle_z"] -= dz
+    r["rear_axle_z"] -= dz
+    json.dump(spec, open(os.path.join(out, key + ".json"), "w"), indent=1)
+    return out
+
+
 def convert_service(src, out_root, slug=None):
     key = os.path.basename(os.path.normpath(src))
+    if key in TRAIN:
+        src = tug_alone(src, key)
     i = convert_heavy(src, out_root, slug, prepare=lambda spec: prepare(spec, key, slug), driver=driver_for(key), finish=finish,
                      rest=rest_for(key))
     spec = json.load(open(os.path.join(src, key + ".json")))
@@ -548,6 +669,8 @@ def convert_service(src, out_root, slug=None):
             f.write("rear_steer 1\n")
         for name in CONTROLS.get(key, []):
             f.write("work %s\n" % name)
+        if key in DROOP:
+            f.write("droop %.4g\n" % DROOP[key])
         if "kneel" in spec["redline"]:
             f.write("kneel %.4g\n" % float(spec["redline"]["kneel"]))
     return i
