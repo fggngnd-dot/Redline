@@ -271,6 +271,41 @@ int main()
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }
+    {
+        // The inside mark on a pack made before convert.py set it (markCarInside): a seat and a dark dash inside the
+        // body get uv.y -1, the tyre's arch and the sill keep their road dirt, and a pack marked already is left alone.
+        const auto vert = [](glm::vec3 p, glm::vec3 n, float material) {
+            redline::Vertex v{};
+            v.position = p;
+            v.normal = n;
+            v.material = material;
+            return v;
+        };
+        redline::MeshData body;
+        for (int k = 0; k <= 44; ++k) // the outline: 1.8 m wide, 4.4 m long
+            for (float x : {-0.9f, 0.9f}) {
+                const float z = -2.2f + 0.1f * float(k);
+                body.vertices.push_back(vert({x, 0.5f, z}, {x > 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f}, 11.0f));
+            }
+        const size_t first = body.vertices.size();
+        body.vertices.push_back(vert({0.35f, 0.45f, 0.0f}, {0, 1, 0}, 0.0f));   // a seat cushion
+        body.vertices.push_back(vert({0.0f, 0.85f, 0.9f}, {0, 0, -1}, 0.0f));   // the dash
+        body.vertices.push_back(vert({0.75f, 0.45f, 1.3f}, {1, 0, 0}, 0.0f));   // the front arch's liner
+        body.vertices.push_back(vert({0.30f, 0.15f, 0.0f}, {0, -1, 0}, 0.0f));  // under the floor
+        std::vector<std::pair<std::string, redline::MeshData>> meshes{{"body", body}};
+        sandbox::CarInsideRule rule;
+        rule.on = true;
+        rule.frontAxleZ = 1.3f;
+        rule.rearAxleZ = -1.3f;
+        rule.frontRadius = rule.rearRadius = 0.33f;
+        rule.frontHalfTrack = rule.rearHalfTrack = 0.78f;
+        const size_t n = sandbox::markCarInside(meshes, rule);
+        const auto& v = meshes[0].second.vertices;
+        const auto inside = [&](size_t k) { return std::abs(v[k].uv.y + 1.0f) < 1e-3f; };
+        check(inside(first) && inside(first + 1) && !inside(first + 2) && !inside(first + 3), "an unmarked pack gets the inside mark on load: seat and dash, not arch or floor", double(n));
+        const size_t again = sandbox::markCarInside(meshes, rule);
+        check(again == 0, "a pack that carries the inside mark is left as it is", double(again));
+    }
     std::printf("%-26s %8s %8s %8s %9s %8s %8s\n", "car", "0-100 s", "top km/h", "100-0 m", "corner g", "drift deg", "ride cm");
     for (size_t mi = 0; mi < models.size(); ++mi) {
         const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
