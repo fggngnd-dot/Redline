@@ -575,7 +575,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
     e.slowestUploadMs = std::max(e.slowestUploadMs, ms);
     if (e.waiting.empty()) {
         e.ready = !e.pieces.empty();
-        char line[200];
+        char line[512];
         std::snprintf(line, sizeof line, "Full-detail car on the card: %s, %d pieces, %.0f MB, over %d frames (%.1f ms in all, slowest frame %.1f ms)",
                       data.nearPack.c_str(), e.uploadPieces, double(e.bytes) / (1024.0 * 1024.0), e.uploadFrames, e.uploadMs,
                       e.slowestUploadMs);
@@ -668,29 +668,58 @@ void OneOffDetail::beginFrame(double now)
         }
     }
     redline::profile::Scope starting("full detail: reads started");
+    // (12-28 on vvslov's PC this step took ~100 ms whenever a car had just gone on the card, with no timer inside
+    // it naming why: each part is timed and a slow one is written to the log.)
+    using SteadyClock = std::chrono::steady_clock;
+    const auto ms = [](SteadyClock::time_point a, SteadyClock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    const auto t0 = SteadyClock::now();
+    double tFind = 0.0, tInsert = 0.0, tQueue = 0.0, tNow = 0.0;
+    int started = 0, looked = 0;
     // Start reading the ones still missing, nearest first, two at a time.
     size_t busy = size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.loading.valid(); }));
+    const auto t1 = SteadyClock::now();
     for (const auto& [dist, model] : near) {
-        if (m_cars.count(model) || m_cars.size() >= kMost)
+        ++looked;
+        const auto a = SteadyClock::now();
+        if (m_cars.count(model) || m_cars.size() >= kMost) {
+            tFind += ms(a, SteadyClock::now());
             continue;
+        }
         const CarModelData* data = m_wanted[model].data;
+        tFind += ms(a, SteadyClock::now());
         if (!waitForLoads && busy >= 2)
             break;
+        const auto b = SteadyClock::now();
         Entry& e = m_cars[model];
         e.used = now;
         m_data[model] = data;
+        const auto c = SteadyClock::now();
+        tInsert += ms(b, c);
         if (waitForLoads) {
             e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius);
             e.failed = e.waiting.empty();
             upload(e, *data, true);
             m_bytes[model] = e.bytes;
+            tNow += ms(c, SteadyClock::now());
         } else {
             redline::profile::Scope queued("full detail: read queued");
             e.loading = startRead(*data);
             ++busy;
+            tQueue += ms(c, SteadyClock::now());
         }
+        ++started;
     }
+    const auto t2 = SteadyClock::now();
     m_wanted.clear();
+    const auto t3 = SteadyClock::now();
+    if (ms(t0, t3) > 20.0) {
+        char line[320];
+        std::snprintf(line, sizeof line,
+                      "Full-detail reads slow to start: %.1f ms (counting %.1f, looking up %.1f, adding %.1f, queueing %.1f, read here %.1f, "
+                      "loop %.1f, clearing %.1f; %d looked at, %d started, %zu held, waitForLoads %d)",
+                      ms(t0, t3), ms(t0, t1), tFind, tInsert, tQueue, tNow, ms(t1, t2), ms(t2, t3), looked, started, m_cars.size(), int(waitForLoads));
+        redline::log::info(line);
+    }
 }
 
 bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
