@@ -20,6 +20,9 @@ using Clock = std::chrono::steady_clock;
 
 // Starts a new frame (call once, at the top of the frame loop).
 void beginFrame();
+// Forgets what has been timed since the last beginFrame without counting it as a frame (the loading before the
+// first game frame: its waits are not that frame's work).
+void discardFrame();
 // Adds `ms` to a section of the current frame (Scope does this for you).
 void add(const char* name, double ms);
 

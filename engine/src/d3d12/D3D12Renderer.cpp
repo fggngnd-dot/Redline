@@ -911,6 +911,20 @@ void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX
 
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
+    // A still mesh made on the main thread (a car's near body, a full-detail cabin, an aircraft's pack) goes the
+    // streamed meshes' way when there's room: into a geometry heap from the staging ring, copied on the copy queue.
+    // The old way made two committed buffers per mesh (one in video memory, one to copy from) and, past 128 MB in a
+    // frame, waited for the GPU: 12-28 on vvslov's PC, a 120-136 ms frame each time a car's full model came in
+    // near the cruise drive, with the card's memory nearly full (each new buffer pushed others out to system RAM).
+    // REDLINE_OLD_MESH_UPLOADS=1 goes back to the old way.
+    static const bool oldUploads = [] {
+        const char* e = std::getenv("REDLINE_OLD_MESH_UPLOADS");
+        return e && *e && *e != '0';
+    }();
+    if (usage == MeshUsage::Static && !oldUploads)
+        if (std::unique_ptr<PreparedUpload> prepared = prepare(data))
+            if (std::unique_ptr<GpuMesh> mesh = finish(std::move(prepared)))
+                return mesh;
     const MeshLayout layout = meshLayout(data, usage);
     const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 

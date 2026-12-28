@@ -136,7 +136,7 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
         m_side = -1.0f;
         m_heldFor = 0;
         m_edgeFor = 0;
-        m_backFor = 75; // a car length back first, so there's room to pull out
+        m_backFor = 240; // back first, so there's room to pull out (see below)
     }
     if (m_turnAround > 0) {
         // A three-point turn inside the road: forward on full left lock until past the far lane (or against
@@ -185,7 +185,24 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
         return in;
     }
     if (m_backFor > 0) {
+        // Back until the car it waits behind is far enough ahead to steer out round it (7 m centre to centre: a
+        // car length and a half), or one behind is close, or 4 s are up. (12-28 on vvslov's PC: a fixed 1.25 s
+        // backed it 1.4 m, and pulling out it caught the car ahead's corner: radiator split, a smoking wreck.)
+        float ahead = 1e9f, behind = 1e9f;
+        const glm::vec2 side = rightOf(fwd);
+        for (const glm::vec2& o : others) {
+            const glm::vec2 q = o - pos;
+            if (std::abs(glm::dot(q, side)) > 2.4f)
+                continue;
+            const float a = glm::dot(q, fwd);
+            if (a > 0.0f)
+                ahead = std::min(ahead, a);
+            else
+                behind = std::min(behind, -a);
+        }
         --m_backFor;
+        if (ahead > 7.0f || behind < 6.0f)
+            m_backFor = 0;
         in.steer = 0.0f;
         in.throttle = 0.0f;
         in.brake = std::abs(speed) < 2.0f ? 0.7f : 0.0f; // held when stopped: backs up

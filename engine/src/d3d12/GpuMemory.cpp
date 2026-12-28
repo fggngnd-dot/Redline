@@ -33,9 +33,10 @@ D3D12_HEAP_PROPERTIES heapOfType(D3D12_HEAP_TYPE type)
 
 constexpr double kMB = 1024.0 * 1024.0;
 
-// Heaps beyond the first stay this many frames empty before they're given
-// back (driving round the same few blocks shouldn't make and free 256 MB).
-constexpr uint32_t kEmptyHeapFrames = 600;
+// An emptied heap (past the first) goes back after this long: long enough that a streamer emptying and refilling one
+// as it drives along keeps it, short enough that a teleport's left-behind heaps don't sit on the card (12-28 on
+// vvslov's PC: 600 frames, 20 s at the sports room's 30 FPS, held 1,280 MB of empty heaps over its peak).
+constexpr std::chrono::seconds kEmptyHeapTime{4};
 
 } // namespace
 
@@ -97,7 +98,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                     if (offset == RangeAllocator::kInvalid)
                         heapIndex = -1; // (largestFree counts the padding: very rare)
                     else {
-                        m_heaps[size_t(heapIndex)].emptyFor = 0;
+                        m_heaps[size_t(heapIndex)].emptySince = {};
                         heap = m_heaps[size_t(heapIndex)].heap.Get();
                     }
                 }
@@ -142,7 +143,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                 slot = m_heaps.insert(m_heaps.end(), Heap{});
             slot->heap = std::move(made);
             slot->ranges.reset(kHeapBytes);
-            slot->emptyFor = 0;
+            slot->emptySince = {};
         }
     }
     // Too big for a heap (or no heap could be made): a resource of its own.
@@ -269,16 +270,19 @@ void GpuMemory::collect(uint64_t graphicsDone, uint64_t copyDone)
             continue;
         }
         if (!h.ranges.empty()) {
-            h.emptyFor = 0;
+            h.emptySince = {};
             continue;
         }
-        if (++h.emptyFor >= kEmptyHeapFrames) {
+        const auto now = std::chrono::steady_clock::now();
+        if (h.emptySince == std::chrono::steady_clock::time_point{})
+            h.emptySince = now;
+        if (now - h.emptySince >= kEmptyHeapTime) {
             ++m_heapsGivenBack;
             if (int(&h - m_heaps.data()) == m_draining)
                 m_draining = -1;
             h.heap.Reset();
             h.ranges.reset(0);
-            h.emptyFor = 0;
+            h.emptySince = {};
         }
     }
 }
@@ -337,7 +341,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBufferElsewhere(uint64_t bytes, int avoi
         offset = m_heaps[size_t(heapIndex)].ranges.allocate(size, kPlacement);
         if (offset == RangeAllocator::kInvalid)
             return nullptr;
-        m_heaps[size_t(heapIndex)].emptyFor = 0;
+        m_heaps[size_t(heapIndex)].emptySince = {};
         heap = m_heaps[size_t(heapIndex)].heap.Get();
     }
     ComPtr<ID3D12Resource> buffer;

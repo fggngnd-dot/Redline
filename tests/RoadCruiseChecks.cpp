@@ -55,9 +55,9 @@ int main()
         if (!car || !car->vehicle)
             break;
         std::vector<glm::vec2> others;
-        for (const auto& a : sim.traffic().agents())
-            if (a->car != car)
-                others.push_back({a->position.x, a->position.z});
+        for (const auto& c : sim.cars().cars()) // (every other car, parked ones too: as --cruise does)
+            if (c.get() != car)
+                others.push_back({c->current.position.x, c->current.position.z});
         const redline::physics::VehicleState& st = car->vehicle->state();
         in.drive = cruise.step(*world, st, others);
         sim.update(in, Simulation::kStep);

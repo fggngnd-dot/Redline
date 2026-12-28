@@ -2354,6 +2354,8 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
         name += " - " + s->name;
         if (const sandbox::District* d = w.districtAt(xz))
             name += std::string(" - ") + d->name;
+    } else if (sandbox::World::airportAt(xz, 0.0f)) {
+        name += " - Kaskaw International Airport"; // (12-28: the PC run's log called it countryside)
     } else if (w.groundHeight(xz) < sandbox::kWaterLevel && !w.roads().dryBelowSea(xz)) {
         name += w.island().inLake(xz) ? " - Lake Kaskaw" : " - open water";
     } else {
@@ -6494,6 +6496,8 @@ int run(int argc, char** argv, bool timeTravel)
     redline::log::info("Click in the window to look around. WASD to move, Shift to sprint, Space to jump, R to ragdoll, "
                        "V for the fly camera, Esc to release the mouse. Hunting: E to skin and trade, hold C for the hunter's eye.");
 
+    // Loading's own timers end here, so the first game frame's hitch line lists that frame's work only.
+    redline::profile::discardFrame();
     double lastTime = window.time();
     double fpsTimer = 0.0;
     int fpsFrames = 0;
@@ -6561,7 +6565,9 @@ int run(int argc, char** argv, bool timeTravel)
         secondUploads.bytes += frameUploads.bytes;
         benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
         benchReport.streaming(streamer.holesNow(), streamer.lastUploadMs());
-        const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
+        // (From the first frame on: the game's first frames are where start-up work lands; frame N here is the one
+        // drawn before this pass of the loop.)
+        const bool liveHitch = frame >= 1 && rawDt > hitchMs * 0.001f;
         const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
         if (liveHitch || benchHitch) {
             // A hitch: say what the frame was spent on (log + live stats +
@@ -6584,7 +6590,8 @@ int run(int argc, char** argv, bool timeTravel)
             if (benchHitch)
                 benchReport.hitch(rawDt * 1000.0f, cause);
             if (liveHitch) {
-                const std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms: " + cause;
+                const std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms" +
+                                         (frame <= 3 ? " (game frame " + std::to_string(frame - 1) + ")" : std::string()) + ": " + cause;
                 redline::log::info(what.c_str());
                 liveStats.mark(now, what);
             }
@@ -7466,10 +7473,12 @@ int run(int argc, char** argv, bool timeTravel)
         if (!flying && driving && opt.cruiseKmh > 0.0f && sim.playerCar()->vehicle) {
             // --cruise: the streets at a set speed (RoadCruise.h), its whereabouts in the log every 5 s.
             static sandbox::RoadCruise cruise(opt.cruiseKmh);
+            // Every other car: traffic, parked ones, wrecks, service vans (12-28 on vvslov's PC: with traffic alone
+            // it pulled out into parked cars).
             std::vector<glm::vec2> others;
-            for (const auto& a : sim.traffic().agents())
-                if (a->car != sim.playerCar())
-                    others.push_back({a->position.x, a->position.z});
+            for (const auto& c : sim.cars().cars())
+                if (c.get() != sim.playerCar())
+                    others.push_back({c->current.position.x, c->current.position.z});
             const redline::physics::VehicleState& vs = sim.playerCar()->vehicle->state();
             in.drive = cruise.step(*world.world, vs, others);
             if (frame % 300 == 0) {
@@ -10618,6 +10627,7 @@ int run(int argc, char** argv, bool timeTravel)
         // they already were until their pack came in. Letting go is cheap and always done. A screenshot run
         // takes them all at once (the same picture whatever the machine's speed).
         {
+            redline::profile::Scope packScope("cars: light packs onto the card");
             const auto uploadsFrom = std::chrono::steady_clock::now();
             const bool all = oneOffDetail.waitForLoads;
             int uploaded = 0;
@@ -10887,7 +10897,10 @@ int run(int argc, char** argv, bool timeTravel)
                 }
             }
         };
-        oneOffDetail.beginFrame(double(sim.time()));
+        {
+            redline::profile::Scope fullScope("cars: full detail onto the card");
+            oneOffDetail.beginFrame(double(sim.time()));
+        }
         {
             // The log says when the full cars held change (how many, and what they take on the card).
             static size_t heldCars = 0, heldMB = 0;
