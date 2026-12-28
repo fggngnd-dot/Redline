@@ -3951,7 +3951,10 @@ LitOut LitPS(LitVSOut i)
             float fall = saturate(1.0 - rr * rr);
             fall *= fall; // (a smooth bell: no slope at its rim)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
+            // (Faded out before the card's round rim: past it the field alone could still give the card some cover
+            // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
+            // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.8, rr);
             cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
             float nx = cq.x, ny = -cq.y;
             float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
