@@ -803,6 +803,7 @@ struct Options {
     bool runtimeBody = false;
     std::string playerPack;     // --player-pack NAME: play as another character pack (e.g. heroine), wearing its whole wardrobe
     int drive = -1;
+    std::string driveName;
     bool engineOn = false; // --engine-on: the car driven with --drive has its engine running and lights on (stills)
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
@@ -1264,7 +1265,12 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--engine-on")) {
             o.engineOn = true;
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
-            o.drive = int(std::strtol(argv[++i], nullptr, 10));
+            // A catalogue number, or a model by its "Make Model" name ("Falke K12").
+            char* end = nullptr;
+            const char* what = argv[++i];
+            o.drive = int(std::strtol(what, &end, 10));
+            if (end == what || *end != '\0')
+                o.driveName = what, o.drive = 0; // (looked up once the catalogue is complete)
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
@@ -6192,6 +6198,8 @@ int run(int argc, char** argv, bool timeTravel)
                                std::to_string(at.y) + " " + std::to_string(at.z) + " yaw " + std::to_string(yaw));
         }
     }
+    if (!opt.driveName.empty())
+        opt.drive = std::max(sandbox::findCarModel(opt.driveName), 0);
     if (opt.drive >= 0) {
         float yaw = 0.0f;
         const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);

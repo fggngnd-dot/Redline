@@ -235,9 +235,17 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Teo at the wheel**: in a car he sits in the driver's seat with his hands on the wheel, turning it with the
   front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
   see him through the glass. His hands close round the rim of that model's own steering wheel at ten to two
-  (`Occupants::gripWheel`, from its `steering` piece) and turn with it a little way before the rim slides under
-  them; on a wheel set far off he leans in to reach it. He is hidden only while ducking. Inside a car the wind
-  leaves his hair and clothes alone.
+  (`Occupants::gripWheel`, from its `steering` or `steering_wheel` piece) and turn with it a little way before the
+  rim slides under them; on a wheel set far off he sits forward, then leans in to reach it, eyes still on the road. He sits into the
+  seat as that car's cabin shapes it (`Occupants::fitSeat`, `vehicles/SeatFit`): the seat's back, cushion, roof
+  lining and pedals are measured from the cabin's own mesh once per model (on a worker thread; the checks read it
+  at once), the back's lean taken from the `.parts` file's `seat_back seat_driver DEGREES` line where it has one.
+  He reclines with the back and rests against it, sits up on the cushion (not in it), keeps his head under the
+  lining (down into the cushion, laid back up to 10 degrees more, the chin down up to 8, as a tall driver sits in
+  a low car), and puts his right foot on the throttle and his left beside the brake. Trucks and old cars with
+  upright seats keep him upright; passengers and traffic's drivers sit the same way. `REDLINE_OLD_SEAT_POSE=1` puts
+  back the old bolt-upright pose; `SEAT_DEBUG=1` prints each cabin's measurements. He is hidden only while ducking.
+  Inside a car the wind leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
   handbrake at once, which locked the back wheels at speed and spun it round.)

@@ -5519,6 +5519,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (backSeat)
         for (float x : {0.38f, -0.38f})
             out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
+    out.seatBackDegrees = d.seatBackDegrees;
     if (d.driverHips.y > 0.0f) {
         out.driverSeat = d.driverHips;
         out.seats = {d.driverHips, d.driverHips * glm::vec3(-1, 1, 1)};

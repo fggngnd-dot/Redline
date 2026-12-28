@@ -47,6 +47,15 @@ public:
     static float gripWheel(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model,
                           const glm::vec3& hips, float steer);
 
+    // Sits a seated pose (driving or riding) into seat `seat` of the model as its cabin shapes it (vehicles/SeatFit.h):
+    // the back reclined with the seat's back and the hips slid back until the body rests against it, the head kept
+    // level (eyes on the road) and under the roof lining, reclining further, sinking into the cushion and bowing the
+    // head as a tall driver does where the roof is low; the driver's feet on the pedals. Upright seats (a truck's, an
+    // old car's bench) keep him upright. `rig`: the body's. Returns how far the head is still into the lining (m).
+    static float fitSeat(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model, int seat);
+    // The model's steering wheel: its pivot, column axis and lock to lock turn (false: none).
+    static bool steeringOf(const CarModelData& model, glm::vec3& pivot, glm::vec3& axis, float& degrees);
+
 private:
     struct Ride {
         std::array<uint32_t, 4> who{}; // seat -> person (0 = empty)

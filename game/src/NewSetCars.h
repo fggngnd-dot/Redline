@@ -20,6 +20,7 @@ struct NewSetSpec {
     std::string drive;
     glm::vec3 paint{-1.0f}; // the colour it was handed over in (sRGB); -1 = none given
     std::map<std::string, glm::vec3> wheels, seats, points;
+    std::map<std::string, float> seatBacks; // "seat_back <seat> <degrees from upright>": how far each seat's back leans
     std::vector<PiecePart> parts;
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):

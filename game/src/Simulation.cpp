@@ -1,3 +1,4 @@
+#include "vehicles/SeatFit.h"
 #include "Simulation.h"
 #include "coast/CoastFeatures.h"
 #include "map/MapPlaces.h"
@@ -379,6 +380,7 @@ Simulation::Simulation(std::shared_ptr<const World> world, float playerHeight, f
     : m_world(std::move(world)), m_rig(playerHeight, playerMass, playerShoulders)
 {
     animatedBoarding = !deterministic; // (tests get in and out at once, unless a check asks)
+    seatFitsWait = deterministic;      // (and read each cabin's seats at once: the same pose every run)
     m_physics = std::make_unique<PhysicsWorld>();
     // Made here, not on the first step: the HUD, the flood view and the sounds read it
     // every frame, and the title montage draws frames before the world has stepped once

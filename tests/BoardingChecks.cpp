@@ -19,6 +19,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "vehicles/Occupants.h"
+#include "vehicles/SeatFit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -118,7 +119,14 @@ Trip trip(Simulation& sim, int model, const char* name)
     for (int i = 0; i < 30; ++i)
         sim.update({}, Simulation::kStep);
     r.doorAfterIn = std::max(car->door[0], car->door[1]);
-    r.seatError = glm::length(sim.player().bones()[phys::Pelvis].position - sim.seatPosition(*car));
+    {
+        // (Where his hips should be: on the seat's hip point, moved as Occupants::fitSeat sits him into that cabin.)
+        const CarModelData& md = sim.carModels()[size_t(car->model)];
+        phys::HumanoidPose sat = Occupants::driving(0.0f, 0.0f);
+        Occupants::fitSeat(sim.player().rig(), sat, md, 0);
+        Occupants::gripWheel(sim.player().rig(), sat, md, md.driverSeat, 0.0f);
+        r.seatError = glm::length(sim.player().bones()[phys::Pelvis].position - (sim.seatPosition(*car) + car->current.rotation * sat.pelvisOffset));
+    }
     // And out again.
     sim.update(press, Simulation::kStep);
     last = sim.player().bones()[phys::Pelvis].position;
@@ -169,29 +177,67 @@ int main()
 
     {
         // Every modelled steering wheel: the driving pose's hands reach its rim (the pose alone never looked at the
-        // wheel, so on most cars the hands sat below the rim or through it; the L90 loader showed it plainest).
+        // wheel, so on most cars the hands sat below the rim or through it; the L90 loader showed it plainest), with
+        // him sat into the seat as its cabin shapes it (Occupants::fitSeat): his head under the roof lining wherever
+        // the cabin has room for a 1.78 m driver at all, and his back to a reclined seat's back.
         const auto& rig = sim.player().rig();
         const auto& cat = carCatalogue();
-        float worst = 0.0f;
-        int wheels = 0;
+        float worst = 0.0f, worstHead = 0.0f, worstGap = 0.0f;
+        int wheels = 0, measured = 0, tooLow = 0, reclined = 0;
         for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
             const CarModelData& md = sim.carModels()[i];
-            if (md.astride.on)
+            if (md.astride.on || md.seats.empty())
                 continue;
+            const SeatFit& fit = seatFitOf(md, 0);
+            float room = 0.0f; // (the most headroom over the hips above his head: from 20 cm behind them to 10 in front)
+            for (float dz : {-0.2f, -0.1f, 0.0f, 0.1f})
+                room = std::max(room, fit.liningAt(dz));
             for (float steer : {-1.0f, 0.0f, 1.0f}) {
                 phys::HumanoidPose pose = Occupants::driving(steer, 0.0f);
+                const float over = Occupants::fitSeat(rig, pose, md, 0);
+                const phys::HumanoidPose seated = pose; // (sat back, before any reach for the rim)
                 const float miss = Occupants::gripWheel(rig, pose, md, md.driverSeat, steer);
                 if (miss > 0.02f)
                     std::printf("    (%s %s: a hand %.3f m short of the rim, steer %.0f)\n", cat[i].make.c_str(), cat[i].model.c_str(), miss, steer);
                 worst = std::max(worst, miss);
+                if (steer != 0.0f || !fit.measured)
+                    continue;
+                ++measured;
+                if (over > 0.01f) {
+                    // A 1.78 m driver's hair is about 0.85 m over his hip joints sat upright, 0.80 reclined 20 degrees. Real
+                    // cars give about 0.95 m from the seat's hip point to the lining (SAE J1100 H61, effective headroom);
+                    // under 0.90 the cabin is too low for him (the cars thread fixes the cabin), and he fits only as far as
+                    // reclining further and bowing his head go.
+                    const bool low = room > 0.0f && room < 0.90f;
+                    tooLow += low ? 1 : 0;
+                    const std::string why = (low ? ", the cabin too low for him" : "") + std::string(": lining ") + std::to_string(int(room * 100.0f)) +
+                                            " cm over the hips";
+                    std::printf("    (%s %s: head %.3f m into the lining%s)\n", cat[i].make.c_str(), cat[i].model.c_str(), over, why.c_str());
+                    if (!low)
+                        worstHead = std::max(worstHead, over);
+                }
+                if (fit.backDegrees >= 15.0f) {
+                    // How far his shoulder blades are off the seat's back, a reclined one, sat back (before he sits forward
+                    // or leans to reach a wheel set far off).
+                    std::array<phys::BoneTransform, phys::BoneCount> w{};
+                    rig.poseToWorld(seated, md.driverSeat - rig.restJoint(phys::Pelvis), glm::quat(1, 0, 0, 0), w);
+                    const glm::vec3 blade = w[phys::Chest].position + w[phys::Chest].rotation * glm::vec3(0.0f, 0.17f, -0.085f) * (rig.height() / 1.78f);
+                    const float gap = (blade.z - md.driverSeat.z) - fit.backAt(blade.y - md.driverSeat.y);
+                    ++reclined;
+                    worstGap = std::max(worstGap, gap);
+                    if (gap > 0.055f)
+                        std::printf("    (%s %s: shoulders %.2f m off the seat back)\n", cat[i].make.c_str(), cat[i].model.c_str(), gap);
+                }
             }
-            for (const PiecePart& p : md.parts)
-                wheels += p.name == "steering" ? 1 : 0;
-            for (const PieceHinge& h : md.hinges)
-                wheels += h.piece == "steering" ? 1 : 0;
+            glm::vec3 pivot, axis;
+            float degrees;
+            wheels += Occupants::steeringOf(md, pivot, axis, degrees) ? 1 : 0;
         }
-        std::printf("  %d modelled steering wheels\n", wheels);
+        std::printf("  %d modelled steering wheels; %d cabins measured, %d too low for a 1.78 m driver, %d reclined seats\n", wheels, measured,
+                    tooLow, reclined);
         check(worst < 0.03f, "hands on the rim of every modelled steering wheel, turned either way (m short, worst)", worst);
+        check(worstHead <= 0.01f, "his head under the lining of every cabin with room for him (m into it, worst)", worstHead);
+        check(reclined == 0 || worstGap < 0.08f, "sat back against a reclined seat's back (shoulders off it, m, worst)", worstGap);
     }
     struct Kind {
         const char* name;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 #include <glm/gtc/quaternion.hpp>
@@ -11,6 +12,7 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "Pedestrians.h"
+#include "vehicles/SeatFit.h"
 
 using namespace redline::physics;
 
@@ -52,14 +54,7 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
         return 0.0f;
     glm::vec3 pivot{0.0f}, axis{0.0f};
     float degrees = 0.0f;
-    bool found = false;
-    for (const PiecePart& p : m.parts)
-        if (p.name == "steering")
-            pivot = p.pivot, axis = p.axis, degrees = p.degrees, found = true;
-    for (const PieceHinge& h : m.hinges)
-        if (h.piece == "steering")
-            pivot = h.pivot, axis = h.axis, degrees = h.degrees, found = true;
-    if (!found || glm::dot(axis, axis) < 1e-6f)
+    if (!steeringOf(m, pivot, axis, degrees))
         return 0.0f;
     // The column, pointing out of the wheel's face toward the driver.
     glm::vec3 a = glm::normalize(axis);
@@ -75,7 +70,8 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
     // The rim's size: a car's about 37 cm across, a big truck's or a bus's wider. A wheel turned past what the hands
     // follow, they let the rim slide under them (a shuffle the pose doesn't do).
     const float radius = m.tractor || m.driverSeat.y > 1.3f ? 0.215f : 0.185f;
-    const float turn = std::clamp(steer * std::max(degrees, 90.0f), -45.0f, 45.0f);
+    const float follow = 45.0f - 20.0f * std::clamp((std::abs(a.y) - 0.6f) / 0.3f, 0.0f, 1.0f); // (less on a flat bus wheel)
+    const float turn = std::clamp(steer * std::max(degrees, 90.0f), -follow, follow);
     const glm::vec3 feet = hips - rig.restJoint(Pelvis);
     const glm::quat facing(1.0f, 0.0f, 0.0f, 0.0f);
     auto reach = [&](HumanoidPose& p) {
@@ -83,8 +79,10 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
         rig.poseToWorld(p, feet, facing, world);
         float worst = 0.0f;
         for (int side = 0; side < 2; ++side) {
-            // Ten to two: 60 degrees either side of the top, turned with the wheel (steer + = right: clockwise to him).
-            const float clock = glm::radians((side == 0 ? -60.0f : 60.0f) + turn);
+            // Ten to two: 60 degrees either side of the top, turned with the wheel (steer + = right: clockwise to him); on a
+            // wheel lying nearly flat (a bus's, a cab-over truck's) its top is its far side: there at quarter to three.
+            const float apart = 60.0f + 30.0f * std::clamp((std::abs(a.y) - 0.6f) / 0.3f, 0.0f, 1.0f);
+            const float clock = glm::radians((side == 0 ? -apart : apart) + turn);
             const glm::vec3 grip = pivot + (up * std::cos(clock) + right * std::sin(clock)) * radius + a * 0.015f;
             // The wrist sits a palm short of the grip, back along the forearm's line from the shoulder.
             const glm::vec3 shoulder = world[size_t(side == 0 ? UpperArmL : UpperArmR)].position;
@@ -100,15 +98,207 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
     // leaving a hand short of the rim.
     HumanoidPose tried = pose;
     float worst = reach(tried);
-    for (int lean = 1; lean <= 3 && worst > 0.005f; ++lean) {
+    const float firstWorst = worst;
+    // First the hips forward a little, the back as reclined as it was (sitting forward in the seat: the head comes
+    // forward, not up into a low roof), then the lean.
+    // (As far forward as the seat fit took him back, and 30 cm past the hip point at most; then up to 20 degrees of lean.)
+    const float slideTo = std::max(0.3f, 0.1f - pose.pelvisOffset.z);
+    for (int k = 1; k <= 18 && worst > 0.005f; ++k) {
         HumanoidPose p = pose;
-        p.local[Spine] = glm::angleAxis(glm::radians(5.0f * float(lean)), glm::vec3(1, 0, 0)) * p.local[Spine];
+        p.pelvisOffset.z += slideTo * 0.1f * float(std::min(k, 10));
+        const float degrees = 2.5f * float(std::max(k - 10, 0));
+        p.local[Spine] = glm::angleAxis(glm::radians(degrees), glm::vec3(1, 0, 0)) * p.local[Spine];
+        p.local[Head] = p.local[Head] * glm::angleAxis(glm::radians(-degrees), glm::vec3(1, 0, 0)); // (his eyes stay on the road)
         const float w = reach(p);
         if (w < worst)
             tried = p, worst = w;
     }
+    if (std::getenv("SEAT_DEBUG")) {
+        static int n = 0;
+        if (n++ % 10 == 0) {
+            std::array<BoneTransform, BoneCount> w{};
+            rig.poseToWorld(tried, feet, facing, w);
+            std::printf("grip: first %.3f worst %.3f, pivot %.2f %.2f %.2f radius %.3f, head %.3f %.3f chest %.3f %.3f (hips %.3f %.3f) offset z %.3f\n", double(firstWorst), double(worst),
+                        double(pivot.x), double(pivot.y), double(pivot.z), double(radius), double(w[Head].position.y), double(w[Head].position.z),
+                        double(w[Chest].position.y), double(w[Chest].position.z), double(hips.y), double(hips.z), double(tried.pelvisOffset.z));
+        }
+    }
     pose = tried;
     return worst;
+}
+
+bool Occupants::steeringOf(const CarModelData& m, glm::vec3& pivot, glm::vec3& axis, float& degrees)
+{
+    bool found = false;
+    // The one-offs' wheel is the "steering" piece; vvslov's handed-over cars name theirs "steering_wheel" and drive
+    // it by the steering (the hands used to miss those, hovering over the rim).
+    for (const PiecePart& p : m.parts)
+        if (p.name == "steering" || p.name == "steering_wheel" || (!found && p.driver == PieceDriver::Steer))
+            pivot = p.pivot, axis = p.axis, degrees = p.degrees, found = true;
+    for (const PieceHinge& h : m.hinges)
+        if (h.piece == "steering")
+            pivot = h.pivot, axis = h.axis, degrees = h.degrees, found = true;
+    return found && glm::dot(axis, axis) > 1e-6f;
+}
+
+float Occupants::fitSeat(const HumanoidRig& rig, HumanoidPose& pose, const CarModelData& m, int seat)
+{
+    static const bool off = std::getenv("REDLINE_OLD_SEAT_POSE") != nullptr; // (as it was: bolt upright)
+    if (off || m.seats.empty())
+        return 0.0f;
+    const SeatFit& fit = seatFitOf(m, seat);
+    const glm::vec3 hips = m.seats[size_t(std::clamp(seat, 0, int(m.seats.size()) - 1))];
+    const glm::vec3 feet = hips - rig.restJoint(Pelvis);
+    const glm::quat facing(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::vec3 X{1, 0, 0};
+    const float scale = rig.height() / 1.78f;
+    std::array<BoneTransform, BoneCount> world{};
+    // Recline: the seated poses lean back 8 degrees (spine back 12, chest forward 4); lay the torso back with the
+    // seat's back, the head turned forward again by as much (level: eyes on the road).
+    auto recline = [&](float degrees) {
+        pose.local[Spine] = glm::angleAxis(glm::radians(-degrees), X) * pose.local[Spine];
+        pose.local[Head] = pose.local[Head] * glm::angleAxis(glm::radians(degrees), X);
+    };
+    recline(fit.backDegrees - 8.0f);
+    // Back against the seat: where the back of the pelvis, the small of the back and the shoulder blades are (the
+    // joints a body's depth in front of them), the hips slid back until the nearest one touches the seat's face (or
+    // forward, off a seat that would be inside him). Only against a measured back: a stand-in's face is a guess.
+    auto touchBack = [&]() {
+        if (!fit.measured)
+            return;
+        rig.poseToWorld(pose, feet, facing, world);
+        struct Point { Bone bone; float along, depth; };
+        static const Point points[] = {{Pelvis, 0.02f, 0.10f}, {Spine, 0.10f, 0.085f}, {Chest, 0.05f, 0.09f}, {Chest, 0.17f, 0.085f}}; // (the foam gives a little);
+        float need = -1e9f;
+        for (const Point& q : points) {
+            const BoneTransform& b = world[size_t(q.bone)];
+            const glm::vec3 up = b.rotation * glm::vec3(0, 1, 0), backward = b.rotation * glm::vec3(0, 0, -1);
+            const glm::vec3 at = b.position + up * (q.along * scale) + backward * (q.depth * scale);
+            const float dy = at.y - hips.y;
+            if (dy < -0.05f || dy > 0.55f)
+                continue;
+            need = std::max(need, fit.backAt(dy) - (at.z - hips.z));
+        }
+        if (need > -1e8f)
+            pose.pelvisOffset.z = std::clamp(pose.pelvisOffset.z + need, -0.4f, 0.15f);
+    };
+    // The shoulders back onto the seat too where only the hips touch it (the chest turned back a few degrees at a time,
+    // the head forward by as much).
+    auto settle = [&]() {
+        touchBack();
+        for (int k = 0; k < 6 && fit.measured; ++k) {
+            rig.poseToWorld(pose, feet, facing, world);
+            const BoneTransform& c = world[size_t(Chest)];
+            const glm::vec3 blade = c.position + c.rotation * glm::vec3(0.0f, 0.17f, -0.085f) * scale;
+            if ((blade.z - hips.z) - fit.backAt(blade.y - hips.y) < 0.015f)
+                break;
+            pose.local[Chest] = glm::angleAxis(glm::radians(-3.0f), X) * pose.local[Chest];
+            pose.local[Head] = pose.local[Head] * glm::angleAxis(glm::radians(3.0f), X);
+            touchBack();
+        }
+    };
+    // On the cushion, not in it: the hip joints a buttock's depth over the cushion's top where the hips are (a seat whose
+    // hip point lies down in the cushion, or in the crease at the back, would sink the thighs into it). Up first, then
+    // back against the seat (a back that leans moves away as he rises).
+    const float buttock = 0.08f * scale;
+    auto lift = [&](float need) {
+        if (need > 0.0f)
+            pose.pelvisOffset.y += std::min(need, 0.12f - pose.pelvisOffset.y);
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        if (fit.measured)
+            lift(fit.seatTopAt(pose.pelvisOffset.z) + buttock - pose.pelvisOffset.y);
+        settle();
+    }
+    // The head under the lining: the top of the head (hair and all) over the hips, against the roof above it.
+    auto overLining = [&]() {
+        if (!fit.measured)
+            return 0.0f;
+        rig.poseToWorld(pose, feet, facing, world);
+        const BoneTransform& h = world[size_t(Head)];
+        const glm::vec3 top = h.position + h.rotation * glm::vec3(0.0f, 0.27f * scale, 0.01f * scale); // (his hair's top)
+        const float lining = fit.liningAt(top.z - hips.z);
+        return lining > 0.0f ? (top.y - hips.y) - (lining - 0.012f) : 0.0f;
+    };
+    float over = overLining();
+    const glm::vec3 restedAt = pose.pelvisOffset;
+    const float overAtFirst = over;
+    // Short of room: down into the cushion, then laid back further (the hips slide forward to keep his back to the
+    // seat), then the head bowed, as a tall driver sits in a low car.
+    if (over > 0.0f) {
+        const float sink = std::min(over, 0.03f);
+        pose.pelvisOffset.y -= sink;
+        over -= sink;
+    }
+    // (Each step kept only if it gives room: under a roof that drops toward the back, laying him back doesn't.)
+    for (int k = 0; k < 4 && over > 0.0f; ++k) { // (up to 10 degrees more: past that he'd be lying, not driving)
+        const HumanoidPose was = pose;
+        recline(2.5f);
+        settle();
+        const float now = overLining();
+        if (now > over - 0.003f) {
+            pose = was;
+            break;
+        }
+        over = now;
+    }
+    for (int k = 0; k < 2 && over > 0.0f; ++k) { // (the chin down up to 8 degrees: still looking at the road)
+        pose.local[Head] = pose.local[Head] * glm::angleAxis(glm::radians(4.0f), X);
+        over = overLining();
+    }
+    // The driver's feet: the right on the throttle's pad, the left beside the brake (on the floor by it), the knees
+    // up and a little out. (The ankle stands a little above and behind the ball of the foot.)
+    auto thighsClear = [&]() {
+        if (!fit.measured)
+            return;
+        // The thighs over the cushion's front: their middles a thigh's half-thickness over it.
+        rig.poseToWorld(pose, feet, facing, world);
+        float need = 0.0f;
+        for (Bone b : {ThighL, ThighR}) {
+            const BoneTransform& t = world[size_t(b)];
+            const glm::vec3 mid = t.position + t.rotation * glm::vec3(0.0f, -0.2f * scale, 0.0f);
+            need = std::max(need, fit.seatTopAt(mid.z - hips.z) + 0.05f * scale - (mid.y - hips.y));
+        }
+        if (need > 0.002f) {
+            lift(need);
+            settle();
+        }
+    };
+    thighsClear();
+    auto pedalFeet = [&]() {
+        if (seat == 0 && fit.pedals) {
+            rig.poseToWorld(pose, feet, facing, world);
+            const glm::vec3 ankle(0.0f, 0.075f * scale, -0.12f * scale);
+            const glm::vec3 right = fit.throttle + ankle;
+            const glm::vec3 left = glm::vec3(fit.brake.x + 0.16f, fit.brake.y - 0.03f, fit.brake.z - 0.06f) + ankle;
+            for (int side = 0; side < 2; ++side) {
+                const glm::vec3 hip = world[size_t(side == 0 ? ThighL : ThighR)].position;
+                const glm::vec3 target = side == 0 ? left : right;
+                const glm::vec3 knee = 0.5f * (hip + target) + glm::vec3(side == 0 ? 0.08f : -0.08f, 0.22f, 0.0f);
+                redline::anim::solveLegIK(rig, pose, feet, facing, side == 0 ? redline::anim::Side::Left : redline::anim::Side::Right, target, knee, 1.0f);
+            }
+        }
+    };
+    pedalFeet();
+    const float before = pose.pelvisOffset.y;
+    thighsClear();
+    if (pose.pelvisOffset.y > before + 0.002f)
+        pedalFeet(); // (from the hips' new height)
+    if (std::getenv("SEAT_DEBUG")) {
+        static std::unordered_map<const CarModelData*, int> said;
+        if ((said[&m] & (1 << int(fit.measured))) == 0) {
+            said[&m] |= 1 << int(fit.measured);
+            rig.poseToWorld(pose, feet, facing, world);
+            const glm::vec3 head = world[size_t(Head)].position - hips;
+            std::printf("seat %d: rested at z %.3f, over %.3f first; measured %d back %.1f deg at z %.3f, cushion %.3f, lining %.2f %.2f %.2f %.2f %.2f %.2f %.2f; pelvis offset %.3f %.3f %.3f, "
+                        "head joint %.3f %.3f, over %.3f, pedals %d, seat top %.3f %.3f %.3f %.3f\n",
+                        seat, double(restedAt.z), double(overAtFirst), int(fit.measured), double(fit.backDegrees), double(fit.backZ), double(fit.cushion), double(fit.lining[0]), double(fit.lining[1]),
+                        double(fit.lining[2]), double(fit.lining[3]), double(fit.lining[4]), double(fit.lining[5]), double(fit.lining[6]),
+                        double(pose.pelvisOffset.x), double(pose.pelvisOffset.y), double(pose.pelvisOffset.z), double(head.y), double(head.z), double(over),
+                        int(fit.pedals), double(fit.seatTop[0]), double(fit.seatTop[1]), double(fit.seatTop[2]), double(fit.seatTop[3]));
+        }
+    }
+    return std::max(over, 0.0f);
 }
 
 HumanoidPose Occupants::riding(uint64_t seed, float look)
@@ -184,7 +374,7 @@ void Occupants::update(CarSystem& cars, PedestrianSystem& people, const std::vec
                 if (!(taken & (1u << s)))
                     continue;
                 const int look = int(mix(seed + uint64_t(s) * 7) % uint64_t(kCivilianLooks));
-                const HumanoidPose pose = s == 0 ? driving(0.0f, 0.0f) : riding(seed + uint64_t(s), 0.0f);
+                HumanoidPose pose = s == 0 ? driving(0.0f, 0.0f) : riding(seed + uint64_t(s), 0.0f);
                 const glm::vec3 hips = c.current.position + c.current.rotation * m.seats[size_t(s)];
                 if (Pedestrian* p = people.spawnSeated(look, c.id, s, hips, c.current.rotation, pose)) {
                     ride.who[size_t(s)] = p->id;
@@ -213,6 +403,7 @@ void Occupants::update(CarSystem& cars, PedestrianSystem& people, const std::vec
             const HumanoidPose pose = s == 0 ? driving(steer, ride.look)
                                              : riding(pseed, 0.5f * ride.look + 0.6f * (unit(pseed ^ 0x51) - 0.5f));
             HumanoidPose held = pose;
+            fitSeat(people.rigOf(*p), held, m, s);
             if (s == 0)
                 gripWheel(people.rigOf(*p), held, m, m.seats[0], steer);
             people.seat(*p, c.current.position + c.current.rotation * m.seats[size_t(s)], c.current.rotation, held);

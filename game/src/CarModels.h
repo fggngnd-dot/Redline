@@ -281,6 +281,9 @@ struct CarDesign {
     glm::vec3 beacon{0.0f};        // its one red roof beacon: the foot of the glass dome (car frame)
     float whitewall = 0.0f;        // the tyres' white sidewall band (m wide)
     glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
+    // How far the front seats' backs lean back from upright (degrees; its .parts file's "seat_back seat_driver D").
+    // 0: not given (vehicles/SeatFit.h measures it from the cabin, or takes one for the kind of vehicle).
+    float seatBackDegrees = 0.0f;
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
@@ -359,6 +362,7 @@ struct CarModelData {
     float crumpleStrength = 1.0f;
     float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    float seatBackDegrees = 0.0f;        // CarDesign::seatBackDegrees (0: not given)
     bool paintedWheels = false;          // its wheels are the car's own colour (drawn with its paint)
     std::vector<glm::vec3> seats;        // car frame: every seat's hips (0 = the driver's, 1 front passenger, then the back)
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)

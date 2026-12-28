@@ -399,6 +399,7 @@ add_library(RedlineGame STATIC
     src/vehicles/VehicleInput.cpp
     src/vehicles/VehicleInput.h
     src/vehicles/Occupants.cpp
+    src/vehicles/SeatFit.cpp
     src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp

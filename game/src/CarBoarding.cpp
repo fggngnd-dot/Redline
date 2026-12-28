@@ -194,6 +194,7 @@ std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, const ph
     static const HumanoidPose kStand{};
     const HumanoidPose handle = atTheHandle(s), duck = duckingIn(s), side = sideSitting(s), pull = pullingShut(s), step = footUp(s);
     HumanoidPose wheel = Occupants::driving(steer, look);
+    Occupants::fitSeat(rig, wheel, m, 0); // back in the seat, head under the roof, feet on the pedals
     Occupants::gripWheel(rig, wheel, m, m.driverSeat, steer); // (as he'll sit once in: no jump at the end)
     std::vector<Beat> beats;
     if (b.phase == CarBoarding::Phase::In) {

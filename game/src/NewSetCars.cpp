@@ -294,6 +294,11 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             while (in >> t.x >> t.y)
                 st.table.push_back(t);
             stretches[name] = std::move(st);
+        } else if (key == "seat_back") {
+            std::string name;
+            float degrees = 0.0f;
+            if (in >> name >> degrees)
+                out.seatBacks[name] = degrees;
         } else if (key == "wheel" || key == "seat" || key == "point") {
             std::string name;
             in >> name;
@@ -678,6 +683,8 @@ bool applyNewSetCar(CarDesign& d)
     const auto drv = s.seats.find("seat_driver");
     if (drv != s.seats.end())
         d.driverHips = drv->second;
+    if (const auto back = s.seatBacks.find("seat_driver"); back != s.seatBacks.end())
+        d.seatBackDegrees = back->second;
     d.hasRearSeat = false;
     for (const auto& [name, at] : s.seats)
         if (name.rfind("seat_rear", 0) == 0) {
