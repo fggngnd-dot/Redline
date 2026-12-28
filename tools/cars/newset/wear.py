@@ -67,7 +67,7 @@ WEAR = {
     "watchfire-firebreak-6x6": dict(dust=0.2, top=0.8, rgb=DUST, grease=0.4, scuff=0.25),
     "watchfire-imperial-1000": dict(dust=0.06, top=0.5, rgb=DUST, grease=0.25, scuff=0.15, top_dust=0.0),
     "boreas-glaze": dict(dust=0.06, top=0.4, rgb=SALT, grease=0.3, scuff=0.2, top_dust=0.0),
-    "grizzard-skidder-t40": dict(dust=0.3, top=0.8, rgb=DUST, scuff=0.4),
+    "kessel-pushline-40": dict(dust=0.3, top=0.8, rgb=DUST, scuff=0.4),
     # Snow and the moon.
     "boreas-longnight": dict(dust=0.35, top=1.2, rgb=SALT, shoes=True, top_dust=0.1),
     "boreas-600": dict(dust=0.3, top=1.0, rgb=SALT, shoes=True, steel=("blade", "tiller"), band=0.08, tools=("blade",),

@@ -1378,7 +1378,7 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         {"Boreas", "Glaze", "boreas-glaze", 2022, 240.0f, 3000.0f, 0, 0.75f, redline::physics::DriveLayout::AllWheel,
          EngineSound::Electric},
         // A 2021 pushback tug: a 7 l six, about 200 kW, its 38 t of ballast low between the axles.
-        {"Grizzard", "Skidder T40", "grizzard-skidder-t40", 2021, 1250.0f, 2100.0f, 6, 0.90f},
+        {"Kessel", "Pushline 40", "kessel-pushline-40", 2021, 1250.0f, 2100.0f, 6, 0.90f},
         // Snow, war and the moon (399-404). A 1956 four-track polar crawler with bunks inside: a 7 l six, about
         // 120 kW; its weight high in its cabin.
         {"Boreas", "Longnight", "boreas-longnight", 1956, 900.0f, 2100.0f, 6, 1.45f},
@@ -1460,7 +1460,7 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
                 {"grizzard-highlegs", {0.29f, 1}}, {"hartland-40", {0.43f, 1}}, {"hartland-900", {0.43f, 1}},
                 {"hartland-harvester", {0.43f, 1}}, {"hartland-traction-8", {0.29f, 0}}, {"grizzard-timberjaw-8", {0.43f, 1}},
                 {"watchfire-firebreak-6x6", {0.14f, 0}}, {"watchfire-imperial-1000", {0.0f, 0}}, {"boreas-glaze", {0.0f, 0}},
-                {"grizzard-skidder-t40", {0.29f, 1}}, {"boreas-longnight", {0.29f, 1}}, {"boreas-600", {0.29f, 1}},
+                {"kessel-pushline-40", {0.29f, 1}}, {"boreas-longnight", {0.29f, 1}}, {"boreas-600", {0.29f, 1}},
                 {"boreas-coach", {0.29f, 1}}, {"boreas-ermine-850", {0.29f, 1}}, {"corvane-m-half", {0.43f, 1}},
                 {"corvane-duckling", {0.43f, 1}}, {"selene-rover", {0.0f, 0}}};
             if (const auto w = kept.find(e.slug); w != kept.end()) {

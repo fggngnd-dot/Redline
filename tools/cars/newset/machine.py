@@ -275,10 +275,13 @@ MACHINES.update({
         "labels": {"arm_lift": "conditioner", "arm_tilt": "snow tank", "arm_swing": "edger brush"},
         "tools": ["conditioner", "snow_tank"],
     },
-    # A 2021 towbarless-class pushback tug: 38 t of ballast, 32 km/h, all four wheels steered (the physics steers the
-    # front pair to the lock that gives the same turn), the cab rising 72 cm.
+    # A 2021 conventional (tow-bar) pushback tug: 38 t of ballast, 32 km/h, all four wheels steered (the physics steers
+    # the front pair to the lock that gives the same turn), the cab rising 72 cm. Handed over as the Grizzard Skidder
+    # T40, given the airport set's make (12-28; its lettering and badge redrawn by rebadge.py). `towbar`: where a tow
+    # bar's eye sits in the front hitch jaw, between its two plates, under the pin (the hitch pins lever lifts it 18 cm).
     "pushback": {
-        "name": "Grizzard Skidder T40", "mass": 38000, "top": 32.0, "lock": 35.0,
+        "name": "Kessel Pushline 40", "mass": 38000, "top": 32.0, "lock": 35.0,
+        "points": {"towbar": (4.14, 0.0, 0.475)},
         "seat": (3.15, 0.66, 0.85), "seat_on": "cab",
         "steer": {"knuckle_F_L": 17.0, "knuckle_F_R": 17.0, "knuckle_R_L": -17.0, "knuckle_R_R": -17.0},
         "levers": {"arm_lift": ("cab", []),
@@ -725,6 +728,8 @@ def convert_machine(src, out_root, slug):
          # (heavy.py wants a steering front axle: a crawler's or a forklift's front pair has a lock of a degree it never uses)
          "axles": [dict(axle, name="F", z=round(front_z, 4), steering_lock_deg=front_lock if not tracked else 1.0),
                    dict(rear_axle, name="R", z=round(rear_z, 4), steering_lock_deg=rear_lock)]}
+    for name, at in m.get("points", {}).items():  # (named points of its own, in the json's frame: a tow bar's eye)
+        r["points"][name] = game_point(at, mid)
     spec["redline"] = r
     spec["name"] = m["name"]
     wsrc = with_wheels(src, key, {"front_track": ft, "rear_track": rt, "front_z": front_z, "rear_z": rear_z,

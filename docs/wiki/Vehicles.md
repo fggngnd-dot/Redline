@@ -291,10 +291,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   - **Airport, fire and the rink** (395-398): the Watchfire Firebreak 6x6 airport crash tender (two water turrets,
     roof and bumper, each turning and aiming on a lever pair; a six-speed automatic to 115 km/h), the 1934 Watchfire
     Imperial 1000 open-cab pumper (its windscreen folds flat, its spotlight swings), the Boreas Glaze electric ice
-    resurfacer (conditioner, snow tank and edger brush) and the Grizzard Skidder T40 pushback tug. The tug's cab
-    rises 72 cm on I / K, and the driver's seat rises with it (`seat_on` follows a sliding piece too). All four of
-    its wheels steer: the physics steers the front pair to the lock that gives the same turn. The turrets don't
-    spray water yet.
+    resurfacer (conditioner, snow tank and edger brush) and the Kessel Pushline 40 pushback tug (handed over as the
+    Grizzard Skidder T40 and given the airport set's make: its deck lettering and cab badge are redrawn in Kessel's by
+    `tools/cars/newset/rebadge.py`). The tug's cab rises 72 cm on I / K, and the driver's seat rises with it
+    (`seat_on` follows a sliding piece too). T / G lifts and drops its front and back hitch pins. Its `.parts` names
+    `point towbar`, where a tow bar's eye sits in the front hitch jaw under the pin (0, 0.475, 4.13 in the car's
+    frame), for the plane hitch to attach to. All four of its wheels steer: the physics steers the front pair to the
+    lock that gives the same turn. It doesn't push a plane yet, and the turrets don't spray water yet.
   - **Snow, war and the moon** (399-404): the 1956 Boreas Longnight polar crawler (four tracked pontoons on two
     axles that steer opposite ways; its searchlight on Q / E), the 2022 Boreas 600 snow groomer on two wide tracks
     (blade lift, turn, tilt and wings, its tiller and side finishers), the 1948 Boreas Coach snow coach (skis in
