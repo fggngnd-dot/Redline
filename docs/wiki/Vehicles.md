@@ -59,6 +59,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
   light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
+  The second batch does the same for the city's working cars and cabs: Checkered Metro Cab, Redfield Marshal,
+  Serene Hybrid Cab, Haven Access Cab, Brawler and Trailmaster Pursuit, Haulmate ambulance, Garrity parcel van,
+  Haulmate Passenger and G-1500 Ridgeback. Its spec keys: `tint` (keeps a glossy dark plastic's colour under a
+  matte code), `front_bench`, `rear_seat` (the patrol cars' moulded prisoner bench), `floor` (a van's floor sits
+  far below its seats), `dash_fill` (closes the heavy vans' gap between dash top and cowl) and `gear`: a two-way
+  radio head with its hand mic and curly cord, a clipboard of job sheets, a parcel scanner in its cradle, each
+  found against the cab's own dash by a ray from the seats. Light roof linings take the suede scan's fine nap.
+  The vans keep their glossy rubber floors (`keep_floor`) and get ribbed rubber mats (`mat_code`, since carpet
+  mats read black in a deep footwell's shade); the heavy vans get a closed step well with a ribbed aluminium
+  threshold plate (`step_well`) and a rounded two-piece column cover (`column_cover`). Before it writes a pack,
+  `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
+  any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
+  cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -172,6 +185,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
   model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
   panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **True-to-life cars, groups 2 and 3** (`addTrueToLifeCars2`, catalogue 280-299, and `addTrueToLifeCars3`,
+  300-319): vvslov's other 40 true-to-life cars, made the same way. Group 2 runs from the 1963 Montresca Pulce to
+  the 2007 Minato Zephyr R mk1 (the Ronin GTR-6 Final, the Baron 3S mk3, the Rampart 454, the Harlan Cayuse Wagon
+  among them); group 3 from the 1934 Redfield Coyle 34 Sedan to the 2021 Kazehara Itachi, with the Ashcombe Croft
+  90 and Hoshida Tableland off-roaders, the Harlan Cottonmouth and Cottonmouth II V10s, the Corliss Halyard Aft
+  and the Kazehara Raijin V10 (a supercar). Many are later or earlier cars of a line already in the game (the
+  Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
+  handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
+  name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -354,7 +376,10 @@ beat, a mirror ball, a bar and low seats. `tools/aircraft/convert_aircraft.py SR
 handed-over model into `assets/vehicles/<slug>/`: `<slug>.near.airpack` (the full model, its dance-floor tiles
 split out, and `collide@0`, the cabin you walk in), `<slug>.airpack` (three lighter copies), `<slug>.air` (how
 each piece moves, the seats and lamps, the cabin's box, the painted skins) and the livery's own colour,
-normal and ORM textures (2048 px, real texture layers, not baked to vertex colours).
+normal and ORM textures (2048 px, real texture layers, not baked to vertex colours). Bare polished metal
+is cleaned up on the way (the handed-over skins paint their polish as hard white specks that read as
+blotches in daylight): specks become soft scuffed metal and the metal gets a small roughness floor. Packs
+already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 
 - **Flight** (`aircraft/FlightModel.cpp`): stability derivatives for a 747 from NASA CR-2144 (the numbers
   JSBSim and FlightGear use): lift, drag and pitching moment with the angle of attack and its rate, the
@@ -506,10 +531,16 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 
 ## Boats
 
-Thirteen boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. Six
-are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft
-Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol Sciabola 38 and Halcyon Stormcrow
-41 (go-fast catamarans). Any boat Teo takes the helm of is his and stays where he leaves it after a
+Twenty-five boats, from a jet ski and a canoe to a tug, an airboat, a hovercraft, a submarine, a sailing yacht and a 37 m motor yacht,
+float on their real hull shapes. Twenty are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon
+Heron 17 (flats skiff), Bayou Craft Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol
+Sciabola 38 and Halcyon Stormcrow 41 (go-fast catamarans), Kessick Breezeway 19 (bowrider), Halcyon
+Cormorant 23 (cuddy cabin), Halcyon Tideway 21 (centre console), Marisol Ondina 23 (runabout), Marisol
+Lanzon 25 (fishing launch), Marisol Libeccio Limousine 33 (yacht tender), Marisol Solenne 40 (sailing
+yacht), Marisol Fulgore 118 (motor yacht), Skagen Bulwark (harbour tug), Skagen Sentry RIB 85 (rescue
+boat), Corvane River Cat 31 (river patrol boat), Bayou Craft Glade Runner 17 (airboat), Skagen Skirl H6
+(hovercraft) and Abyssal Nautilid 3 (submarine: Ctrl dives, Space rises). Their cabins, saloons and decks can be walked while they
+move. Any boat Teo takes the helm of is his and stays where he leaves it after a
 reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
 ## Walking into a vehicle

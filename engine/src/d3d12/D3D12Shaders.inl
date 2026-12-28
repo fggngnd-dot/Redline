@@ -3165,7 +3165,7 @@ LitOut LitPS(LitVSOut i)
         uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
         float wear = (float)((carBits >> 22) & 3u) / 3.0;
         float grime = (float)((carBits >> 13) & 7u) / 7.0;
-        if ((wear > 0.0 || grime > 0.0) && i.uv.y > -0.5) { // uv.y -1: metal inside the cabin or a bay
+        if ((wear > 0.0 || grime > 0.0) && !ownWet && i.uv.y > -0.5) { // uv.y -1: metal inside the cabin or a bay (never on a person: see the tyres below)
             float n = valueNoise3(i.local * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(i.local * 420.0)));
             roughness = lerp(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -3237,7 +3237,9 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (i.mat == MAT_PLAIN && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
+        // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
+        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+        if (i.mat == MAT_PLAIN && cg > 0.0 && !ownWet && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -4147,6 +4149,11 @@ LitOut LitPS(LitVSOut i)
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
     const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
+#ifdef REDLINE_SHADER_SALT
+    // A test knob (REDLINE_SHADER_SALT=N): a different program for the graphics driver, as after a game update, so
+    // a launch can be timed with none of these shaders in the driver's own cache. Adds nothing anyone can see.
+    o.color.a += REDLINE_SHADER_SALT * 1e-30;
+#endif
     return o;
 }
 )HLSL";
@@ -4307,6 +4314,16 @@ float4 CompositeScene(FullscreenOut i)
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
+    // How fast the mirrored direction turns from pixel to pixel (a curved hull, a normal map's ripples; see the
+    // OpenGL lit shader): read sharper than that, polished bare metal broke the sky and city up into hard
+    // blotches. Worked out outside the branch below so the derivatives are good.
+    float reflFootprintLod;
+    {
+        float3 relF = relFromDepth(i.uv, max(depth, 1e-7));
+        float3 RF = reflect(normalize(relF), normalize(surf.xyz + float3(0.0, 1e-5, 0.0)));
+        float3 tx = ddx(RF), ty = ddy(RF);
+        reflFootprintLod = log2(max(sqrt(max(dot(tx, tx), dot(ty, ty))) * 64.0, 1.0));
+    }
     float weight = abs(surf.w) > 1.5 ? 0.0 : abs(surf.w);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
@@ -4315,7 +4332,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
         float3 refl = indoorFloor ? color / max(1.0 - weight, 0.25) // a miss: the floor as it was
-                                  : (gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R)); // where the screen has nothing
+                                  : (gProbeOn > 0.5 ? probeLookup(R, max(2.0, min(reflFootprintLod, 4.5))) : skyReflection(R)); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -4346,6 +4363,7 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                fade *= saturate(4.5 - reflFootprintLod); // too rippled for a one-pixel look: the blurred probe alone
                 // Indoors a polished floor is no mirror: what stands far off blurs out of it
                 // (and a long ray over thin things, a wall of letters, catches only bits of them).
                 if (indoorFloor)

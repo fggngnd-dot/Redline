@@ -3044,7 +3044,7 @@ void main()
         int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
         float wear = float((carBits >> 22) & 3) / 3.0;
         float grime = float((carBits >> 13) & 7) / 7.0;
-        if ((wear > 0.0 || grime > 0.0) && vUV.y > -0.5) {
+        if ((wear > 0.0 || grime > 0.0) && !ownWet && vUV.y > -0.5) { // (not on a person: see the tyres below)
             float n = valueNoise3(vLocalPos * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(vLocalPos * 420.0)));
             roughness = mix(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -3129,7 +3129,9 @@ void main()
     {
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (vMaterial == MAT_PLAIN && cg > 0.0 && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
+        // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
+        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+        if (vMaterial == MAT_PLAIN && cg > 0.0 && !ownWet && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -3672,6 +3674,13 @@ void main()
         ambientPart = ambient;
     }
 
+    // How fast the mirrored direction turns from one pixel to the next (a curved hull, a normal map's
+    // ripples): a reflection read sharper than that breaks up into hard blotches of cloud and city (polished
+    // bare metal on the aircraft). So the probe is read at the level whose texel covers that turn (about
+    // 64 texels a radian at its top level), as a filtered cube map would be. Worked out here, outside any
+    // branch, so the derivatives are good.
+    vec3 reflTurnX = dFdx(reflect(-V, N)), reflTurnY = dFdy(reflect(-V, N));
+    float reflFootprintLod = log2(max(sqrt(max(dot(reflTurnX, reflTurnX), dot(reflTurnY, reflTurnY))) * 64.0, 1.0));
     // Reflections: the scene probe (the streets and buildings around), or just the sky.
     if (!indoors) {
         vec2 brdf = envBRDF(vMaterial == MAT_SKIN ? max(NdotV, 0.24) : NdotV, roughness);
@@ -3693,7 +3702,7 @@ void main()
         if (cabinSurf) envSpec *= 0.45;
 #ifndef PROBE
         if (uProbeOn != 0) {
-            refl = probeLookup(R, cabinSurf ? 4.5 : clamp(roughness * 5.0, 2.0, 4.0));
+            refl = probeLookup(R, cabinSurf ? 4.5 : max(clamp(roughness * 5.0, 2.0, 4.0), min(reflFootprintLod, 4.5)));
         } else
 #endif
         {

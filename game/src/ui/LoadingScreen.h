@@ -11,6 +11,8 @@
 
 #include <redline/Overlay.h>
 
+#include <glm/vec2.hpp>
+
 #include <chrono>
 #include <string>
 
@@ -37,11 +39,19 @@ public:
     // Startup is over: the game's own frames take over (the HUD sets its own overlay image).
     void finish();
     bool active() const { return m_active; }
+    // After finish(), the game's first frames (up to kCoverFrames, until one draws in under 100 ms): cover() puts
+    // this screen over the frame about to be drawn (call it after the HUD, before the renderer draws), covered()
+    // after it's drawn. The first frame after a game update can take seconds while the driver readies new shaders.
+    bool covering() const { return m_coverFrames > 0; }
+    void cover();
+    void covered();
+    static constexpr int kCoverFrames = 3;
     // Seconds since the loading screen first showed.
     double seconds() const;
 
 private:
     void draw();
+    void paint(glm::ivec2 size); // the picture, into the renderer's overlay
 
     redline::Window& m_window;
     redline::Renderer& m_renderer;
@@ -52,7 +62,10 @@ private:
     double m_drawMs = 0.0; // what the last frame took to draw (a slow renderer draws less often)
     std::string m_what;
     float m_progress = 0.0f, m_shown = 0.0f;
-    std::chrono::steady_clock::time_point m_start, m_lastDraw;
+    int m_coverFrames = 0;
+    double m_coverMs = 0.0;
+    double m_slowestDrawMs = 0.0; // the slowest loading frame (the first DLSS frame after an update can take seconds)
+    std::chrono::steady_clock::time_point m_start, m_lastDraw, m_coverStart;
 };
 
 } // namespace sandbox::ui
