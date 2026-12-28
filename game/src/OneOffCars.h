@@ -136,6 +136,8 @@ private:
         bool ready = false, failed = false;
         double used = 0.0; // the last time it was near (drawn or wanted)
         size_t bytes = 0; // on the card so far
+        int uploadFrames = 0, uploadPieces = 0; // for the log line once it's all on
+        double uploadMs = 0.0, slowestUploadMs = 0.0;
     };
     void upload(Entry& e, const CarModelData& data, bool all);
     std::unordered_map<int, Entry> m_cars;

@@ -4,6 +4,7 @@
 
 #include <redline/Textures.h>
 #include <redline/Log.h>
+#include <redline/Profiler.h>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -472,6 +474,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         if (!all && any && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > kUploadMs)
             break;
         any = true;
+        ++e.uploadPieces;
         Ready r = std::move(e.waiting.back());
         e.waiting.pop_back();
         const std::string& name = r.name;
@@ -519,8 +522,18 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
         e.pieces.push_back(std::move(p));
     }
-    if (e.waiting.empty())
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    ++e.uploadFrames;
+    e.uploadMs += ms;
+    e.slowestUploadMs = std::max(e.slowestUploadMs, ms);
+    if (e.waiting.empty()) {
         e.ready = !e.pieces.empty();
+        char line[200];
+        std::snprintf(line, sizeof line, "Full-detail car on the card: %s, %d pieces, %.0f MB, over %d frames (%.1f ms in all, slowest frame %.1f ms)",
+                      data.nearPack.c_str(), e.uploadPieces, double(e.bytes) / (1024.0 * 1024.0), e.uploadFrames, e.uploadMs,
+                      e.slowestUploadMs);
+        redline::log::info(line);
+    }
 }
 
 void OneOffDetail::beginFrame(double now)
@@ -565,19 +578,22 @@ void OneOffDetail::beginFrame(double now)
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         Entry& e = it->second;
         if (e.loading.valid() && e.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            redline::profile::Scope got("full detail: taken from the loader");
             e.waiting = e.loading.get();
             e.failed = e.waiting.empty();
         }
         if (!e.waiting.empty() && !uploaded) {
+            redline::profile::Scope pieces("full detail: pieces onto the card");
             upload(e, *m_data[it->first], false);
             uploaded = true;
             if (e.waiting.empty())
                 m_bytes[it->first] = e.bytes; // its real size from now on
         }
         // Nobody near it for kIdleSeconds: give the memory back (a clock that jumped back counts as away, too).
-        if (!e.loading.valid() && !chosen(it->first) && !e.failed && std::abs(now - e.used) > kIdleSeconds)
+        if (!e.loading.valid() && !chosen(it->first) && !e.failed && std::abs(now - e.used) > kIdleSeconds) {
+            redline::profile::Scope gone("full detail: let go");
             it = m_cars.erase(it);
-        else
+        } else
             ++it;
     }
     // Nearer ones need the room: the held ones not wanted now go, the longest unused first, only as many as it takes.
@@ -596,9 +612,11 @@ void OneOffDetail::beginFrame(double now)
                 missing += m_cars.count(n.second) ? 0 : 1;
             if (m_cars.size() + missing <= kMost && held + budget <= kBudgetBytes)
                 break;
+            redline::profile::Scope gone("full detail: let go");
             m_cars.erase(model);
         }
     }
+    redline::profile::Scope starting("full detail: reads started");
     // Start reading the ones still missing, nearest first, two at a time.
     size_t busy = size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.loading.valid(); }));
     for (const auto& [dist, model] : near) {
