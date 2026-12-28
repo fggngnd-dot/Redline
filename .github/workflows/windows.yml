@@ -134,17 +134,14 @@ jobs:
       # (memory + page file). The runner starts with a ~3 GB page file, 18.9 GB of commit; the Solstice
       # take-over scenes need about 9.6 GB of commit at their peak, beside the rest, and lost the device when
       # an allocation hit the limit (Windows grew its page file only after the failure). A fixed 16 GB page
-      # file on D:, added now (no reboot: NtCreatePagingFile, as Windows itself does at boot).
-      - name: Page file for the software GPU (16 GB on D:)
+      # file on a volume that has none yet, added now (no reboot: NtCreatePagingFile, as Windows does at boot).
+      - name: Page file for the software GPU (16 GB more)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
         shell: pwsh
         run: |
           $want = 16GB
-          $free = (Get-PSDrive D).Free
-          Write-Host ("D: has {0:N1} GB free beside the build" -f ($free / 1GB))
-          if ($free -lt $want + 8GB) { Write-Host "::error::D: has too little room for a 16 GB page file and the scenes' output"; exit 1 }
           $before = (Get-CimInstance Win32_OperatingSystem).TotalVirtualMemorySize * 1KB
-          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file before: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize) }
+          $inUse = @(Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file before: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize); $_.Name.ToLower() })
           Add-Type -TypeDefinition @"
           using System;
           using System.Runtime.InteropServices;
@@ -167,8 +164,17 @@ jobs:
               }
           }
           "@
-          $st = [PageFile]::Create("D:\pagefile.sys", $want, $want)
-          Write-Host ("NtCreatePagingFile: 0x{0:X8}" -f $st)
+          # A volume with no page file yet gets one (some runners keep theirs on C:, some on D:: one a volume, and
+          # asked for a second on the same volume Windows answers 0xC00000F1), D: first; then another name on D:.
+          $tries = @("D:\pagefile.sys", "C:\pagefile.sys", "D:\pagefile2.sys") | Where-Object { $inUse -notcontains $_.ToLower() }
+          foreach ($path in $tries) {
+            $free = (Get-PSDrive $path.Substring(0, 1)).Free
+            Write-Host ("{0} has {1:N1} GB free" -f $path.Substring(0, 2), ($free / 1GB))
+            if ($free -lt $want + 8GB) { continue }
+            $st = [PageFile]::Create($path, $want, $want)
+            Write-Host ("NtCreatePagingFile {0}: 0x{1:X8}" -f $path, $st)
+            if ((Get-CimInstance Win32_OperatingSystem).TotalVirtualMemorySize * 1KB -ge $before + 10GB) { break }
+          }
           $os = Get-CimInstance Win32_OperatingSystem
           Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file now: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize) }
           Write-Host ("Commit limit: {0:N1} GB (was {1:N1} GB), {2:N1} GB free" -f ($os.TotalVirtualMemorySize * 1KB / 1GB), ($before / 1GB), ($os.FreeVirtualMemory * 1KB / 1GB))
