@@ -292,7 +292,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
-  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  they meet the car and the road, with heat shimmer above and a soot column on top. Its flickering orange light on the street is at full strength only at night: by day the sun drowns most of it (about an eighth is left). Sandbox flags:
   `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
