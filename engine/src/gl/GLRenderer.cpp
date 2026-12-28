@@ -483,11 +483,12 @@ void GLRenderer::drawSmoke(const Environment& env, const CameraView& camera, con
         });
         vols.resize(kMaxSmokeVolumes);
     }
-    glm::vec4 A[kMaxSmokeVolumes], B[kMaxSmokeVolumes], C[kMaxSmokeVolumes];
+    glm::vec4 A[kMaxSmokeVolumes], B[kMaxSmokeVolumes], C[kMaxSmokeVolumes], D[kMaxSmokeVolumes];
     for (size_t i = 0; i < vols.size(); ++i) {
         A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));
         B[i] = glm::vec4(vols[i].albedo, std::max(vols[i].density, 0.0f));
         C[i] = glm::vec4(vols[i].heat, std::max(vols[i].stretch, 0.3f), vols[i].seed, vols[i].glow);
+        D[i] = glm::vec4(std::clamp(vols[i].edge, -1.0f, 1.0f), 0.0f, 0.0f, 0.0f);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, m_smokeTarget.fbo);
     glViewport(0, 0, w, h);
@@ -514,6 +515,7 @@ void GLRenderer::drawSmoke(const Environment& env, const CameraView& camera, con
     glUniform4fv(sh.location("uSmokeA"), GLsizei(vols.size()), &A[0].x);
     glUniform4fv(sh.location("uSmokeB"), GLsizei(vols.size()), &B[0].x);
     glUniform4fv(sh.location("uSmokeC"), GLsizei(vols.size()), &C[0].x);
+    glUniform4fv(sh.location("uSmokeD"), GLsizei(vols.size()), &D[0].x);
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
     glViewport(0, 0, viewportSize.x, viewportSize.y);

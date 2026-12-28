@@ -96,6 +96,7 @@ cbuffer FrameConstants : register(b0)
     float4 gSmokeA[16];      // centre (world), radius (m)
     float4 gSmokeB[16];      // albedo (linear), density
     float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
+    float4 gSmokeD[16];      // x edge (-1 soft .. 1 firm)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 

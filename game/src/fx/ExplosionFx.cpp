@@ -288,17 +288,20 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 // Three lobes round one centre, drifting apart as it spreads, so the cloud is a lumpy
                 // mass several billows across rather than one ball.
                 const glm::vec3 mid = c + drift + glm::vec3(0.0f, R * 1.1f + std::min(age * 0.55f, 12.0f), 0.0f);
-                const float size = std::min(R * (1.1f + 1.3f * std::sqrt(k)) + age * 0.18f, 14.0f);
+                // Spreading wider, paler and softer as it ages (by 8 s a broad grey-brown haze, not dark blobs).
+                const float aged = smooth01(age / 9.0f);
+                const float size = std::min(R * (1.1f + 1.3f * std::sqrt(k)) + age * 0.4f, 18.0f);
                 redline::SmokeVolume cloud;
-                cloud.stretch = 0.8f;
-                cloud.albedo = glm::vec3(0.16f, 0.145f, 0.13f);
-                cloud.density = 1.1f * std::pow(1.0f - k, 1.3f) * inNow;
+                cloud.stretch = 0.8f - 0.15f * aged;
+                cloud.albedo = glm::mix(glm::vec3(0.16f, 0.145f, 0.13f), glm::vec3(0.32f, 0.3f, 0.28f), aged);
+                cloud.density = 1.1f * std::pow(1.0f - k, 1.3f) * inNow * (1.0f - 0.55f * aged);
+                cloud.edge = -aged;
                 cloud.seed = float(b.seed % 89u) * 0.71f;
                 const float spin = float(b.seed % 360u) * 0.01745f;
                 for (int lobe = 0; lobe < 3 && cloud.density > 0.01f; ++lobe) {
                     redline::SmokeVolume l = cloud;
                     const float a = spin + 2.094f * float(lobe);
-                    const float spread = size * (0.25f + 0.2f * smooth01(age / 6.0f));
+                    const float spread = size * (0.25f + 0.3f * smooth01(age / 6.0f));
                     l.centre = mid + glm::vec3(std::cos(a) * spread, (lobe == 0 ? 0.35f : -0.1f) * size, std::sin(a) * spread);
                     l.radius = size * (lobe == 0 ? 0.8f : 0.68f);
                     l.seed = cloud.seed + 2.3f * float(lobe);
@@ -310,6 +313,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 skirt.stretch = 0.45f;
                 skirt.albedo = glm::vec3(0.21f, 0.19f, 0.17f);
                 skirt.density = 0.7f * (1.0f - k) * (1.0f - k) * inNow;
+                skirt.edge = -aged;
                 skirt.seed = cloud.seed + 5.1f;
                 if (skirt.density > 0.01f)
                     vols->push_back(skirt);

@@ -177,6 +177,7 @@ struct FrameConstants {
     glm::vec4 smokeA[Renderer::kMaxSmokeVolumes]; // centre, radius
     glm::vec4 smokeB[Renderer::kMaxSmokeVolumes]; // albedo, density
     glm::vec4 smokeC[Renderer::kMaxSmokeVolumes]; // heat, stretch, seed, glow
+    glm::vec4 smokeD[Renderer::kMaxSmokeVolumes]; // edge
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2540,10 +2541,11 @@ void D3D12Renderer::createSmokeTargets()
 
 void D3D12Renderer::prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constants)
 {
-    // constants: smokeInfo, then smokeA, smokeB, smokeC (kMaxSmokeVolumes rows each).
+    // constants: smokeInfo, then smokeA, smokeB, smokeC, smokeD (kMaxSmokeVolumes rows each).
     glm::vec4* A = constants + 1;
     glm::vec4* B = A + kMaxSmokeVolumes;
     glm::vec4* C = B + kMaxSmokeVolumes;
+    glm::vec4* D = C + kMaxSmokeVolumes;
     constants[0] = glm::vec4(0.0f);
     std::vector<SmokeVolume>& vols = smokeVolumes;
     if (!m_smokePso || !m_cloudShape || !m_cloudDetail)
@@ -2563,6 +2565,7 @@ void D3D12Renderer::prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constant
         A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));
         B[i] = glm::vec4(vols[i].albedo, std::max(vols[i].density, 0.0f));
         C[i] = glm::vec4(vols[i].heat, std::max(vols[i].stretch, 0.3f), vols[i].seed, vols[i].glow);
+        D[i] = glm::vec4(std::clamp(vols[i].edge, -1.0f, 1.0f), 0.0f, 0.0f, 0.0f);
     }
     static const float kSteps[4] = {16.0f, 24.0f, 32.0f, 48.0f};
     constants[0] = glm::vec4(float(vols.size()), kSteps[std::clamp(smokeQuality, 0, 3)], float(m_smokeFrame++ % 1024u), 1.0f);

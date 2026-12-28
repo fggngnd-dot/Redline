@@ -377,7 +377,7 @@ private:
     uint32_t m_smokeFrame = 0;
     bool m_smokeDrawn = false;
     void createSmokeTargets();
-    void prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constants); // FrameConstants::smokeInfo on (49 rows)
+    void prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constants); // FrameConstants::smokeInfo on (65 rows)
     void drawSmoke(ID3D12GraphicsCommandList* cl);
 
     // Render targets.

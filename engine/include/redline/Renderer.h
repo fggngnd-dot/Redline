@@ -292,6 +292,7 @@ struct SmokeVolume {
     float stretch = 1.0f;      // height / width
     float seed = 0.0f;         // which part of the noise it shows
     float glow = 0.0f;         // flames under it lighting its belly, 0..1
+    float edge = 0.0f;         // -1 soft, aged smoke (gentle lumps, wide thin rim) .. 0 .. 1 firm and unbroken (a column's body)
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how

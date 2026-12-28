@@ -34,6 +34,7 @@ uniform vec4 uSmokeInfo;          // x: volumes, y: steps, z: frame number, w: s
 uniform vec4 uSmokeA[16];         // centre (world), radius (m)
 uniform vec4 uSmokeB[16];         // albedo (linear), density (extinction per metre at its core)
 uniform vec4 uSmokeC[16];         // heat (0 .. 1.2), stretch (height / width), seed, glow from flames under it
+uniform vec4 uSmokeD[16];         // x: edge (-1 soft, aged smoke .. 0 .. 1 firm and unbroken, a column's body)
 layout(location = 0) out vec4 outLight; // rgb: light toward the camera, a: how much shows through
 layout(location = 1) out vec4 outDepth; // x: where the smoke starts (m), y: where it is mostly opaque
 
@@ -44,6 +45,7 @@ const int kMaxVolumes = 16;
 float smokeVolumeAt(int i, vec3 p, bool fine)
 {
     vec4 A = uSmokeA[i], C = uSmokeC[i];
+    float edge = uSmokeD[i].x, hot = clamp(C.x, 0.0, 1.0);
     vec3 q = (p - A.xyz) / A.w;
     q.y /= max(C.y, 0.3);
     float r2 = dot(q, q);
@@ -53,18 +55,22 @@ float smokeVolumeAt(int i, vec3 p, bool fine)
     // The field rises through the volume (smoke climbs and rolls over) and each
     // volume reads its own part of it (seed), so neighbours don't repeat.
     vec3 w = p + vec3(C.z * 37.0, -uTime * 0.9 - C.z * 11.0, C.z * 23.0);
-    // (lumps grow with the cloud: a big blast cloud rolls in billows metres across, a small puff in fine ones)
-    float tile = clamp(A.w * 2.0, 3.5, 22.0);
+    // (lumps grow with the cloud: a big blast cloud rolls in billows metres across, a small puff in fine ones;
+    // a fireball in larger folds still, of mixed sizes, not even popcorn)
+    float tile = clamp(A.w * 2.0, 3.5, 22.0) * (1.0 + 0.5 * hot);
     vec4 n = textureLod(uCloudShape, w / tile, 0.0);
-    // Round, cauliflower lumps about a metre or two across (Perlin-Worley + two Worley octaves),
-    // stretched in contrast so they tear the ball's outline instead of only shading it.
-    float billow = clamp((n.r * 0.5 + n.g * 0.3 + n.b * 0.2 - 0.42) * 3.0, 0.0, 1.0);
+    // Round, cauliflower lumps (Perlin-Worley + Worley octaves), stretched in contrast so they tear the
+    // ball's outline instead of only shading it. Aged smoke: gentler lumps; a column's body: few holes.
+    float mixed = mix(n.r * 0.5 + n.g * 0.3 + n.b * 0.2, n.r * 0.7 + n.g * 0.3, hot);
+    float soft = max(-edge, 0.0);
+    float billow = clamp((mixed - 0.42 + 0.06 * soft) * (3.0 - 1.6 * soft), 0.0, 1.0);
+    billow = mix(billow, 0.5 + 0.5 * billow, max(edge, 0.0) * 0.7);
     // Eroded from the outside in: at its core the lumps alone, at its rim only their tops survive.
     float d = clamp((billow - (1.0 - shape)) / max(shape, 0.08), 0.0, 1.0) * smoothstep(0.0, 0.25, shape);
     if (fine && d > 0.0) {
         vec4 dn = textureLod(uCloudDetail, w / 2.4 + vec3(0.0, -uTime * 0.08, 0.0), 0.0);
         float detail = dn.r * 0.55 + dn.g * 0.3 + dn.b * 0.15;
-        d = clamp(d - (1.0 - detail) * 0.35 * (1.0 - d), 0.0, 1.0); // torn wisps at its edges, solid inside
+        d = clamp(d - (1.0 - detail) * (0.35 + 0.25 * hot) * (1.0 - d), 0.0, 1.0); // torn wisps at its edges, solid inside
     }
     return d * d * (3.0 - 2.0 * d);
 }
@@ -129,7 +135,12 @@ void main()
     int steps = int(uSmokeInfo.y);
     float dt = (t1 - t0) / float(steps);
     // Interleaved gradient noise, turned every frame: the frames' blending smooths the steps.
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uSmokeInfo.z * 0.618034));
+    // A hashed offset per pixel, turned every frame: the frames' blending smooths the steps (interleaved
+    // gradient noise left a fine diagonal weave in the smoke).
+    uvec2 hp = uvec2(gl_FragCoord.xy);
+    uint hsh = (hp.x * 1973u + hp.y * 9277u + uint(uSmokeInfo.z) * 26699u) | 1u;
+    hsh ^= hsh >> 15; hsh *= 0x2C1B3C6Du; hsh ^= hsh >> 12; hsh *= 0x297A2D39u; hsh ^= hsh >> 15;
+    float jitter = float(hsh & 0xFFFFu) / 65536.0;
     vec3 light = vec3(0.0);
     float T = 1.0;
     float start = 1e6, opaque = 1e6;
@@ -184,7 +195,7 @@ void main()
         if (heat > 0.01) {
             // Hot and cooler folds through the fire (a slower, larger field), so it isn't one flat orange.
             float tn = textureLod(uCloudShape, p / 6.0 + vec3(0.0, -uTime * 0.6, 0.0), 0.0).a;
-            float burnT = heat * (0.4 + 0.9 * clamp(sigma / max(sigma + 0.6, 1e-3), 0.0, 1.0)) * (0.55 + 0.9 * tn);
+            float burnT = heat * (0.4 + 0.9 * clamp(sigma / max(sigma + 0.6, 1e-3), 0.0, 1.0)) * (0.35 + 1.3 * tn); // (cool soot pockets already folded through it)
             col = mix(col * (1.0 - 0.6 * clamp(heat * 2.0, 0.0, 1.0)), smokeFireColour(burnT), smoothstep(0.32, 0.52, burnT));
         }
         col += vec3(1.0, 0.36, 0.08) * 0.12 * glow; // the flames under it light its belly

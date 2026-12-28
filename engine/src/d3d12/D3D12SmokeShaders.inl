@@ -13,6 +13,7 @@ static const int kMaxSmokeVolumes = 16;
 float smokeVolumeAt(int i, float3 p, bool fine)
 {
     float4 A = gSmokeA[i], C = gSmokeC[i];
+    float edge = gSmokeD[i].x, hot = saturate(C.x);
     float3 q = (p - A.xyz) / A.w;
     q.y /= max(C.y, 0.3);
     float r2 = dot(q, q);
@@ -20,14 +21,17 @@ float smokeVolumeAt(int i, float3 p, bool fine)
         return 0.0;
     float shape = 1.0 - r2;
     float3 w = p + float3(C.z * 37.0, -gTime * 0.9 - C.z * 11.0, C.z * 23.0);
-    float tile = clamp(A.w * 2.0, 3.5, 22.0); // (lumps grow with the cloud)
+    float tile = clamp(A.w * 2.0, 3.5, 22.0) * (1.0 + 0.5 * hot); // (lumps grow with the cloud; a fireball's folds larger still)
     float4 n = tCloudShape.SampleLevel(sWrap, w / tile, 0);
-    float billow = saturate((n.r * 0.5 + n.g * 0.3 + n.b * 0.2 - 0.42) * 3.0);
+    float mixed = lerp(n.r * 0.5 + n.g * 0.3 + n.b * 0.2, n.r * 0.7 + n.g * 0.3, hot);
+    float soft = max(-edge, 0.0);
+    float billow = saturate((mixed - 0.42 + 0.06 * soft) * (3.0 - 1.6 * soft));
+    billow = lerp(billow, 0.5 + 0.5 * billow, max(edge, 0.0) * 0.7);
     float d = saturate((billow - (1.0 - shape)) / max(shape, 0.08)) * smoothstep(0.0, 0.25, shape);
     if (fine && d > 0.0) {
         float4 dn = tCloudDetail.SampleLevel(sWrap, w / 2.4 + float3(0.0, -gTime * 0.08, 0.0), 0);
         float detail = dn.r * 0.55 + dn.g * 0.3 + dn.b * 0.15;
-        d = saturate(d - (1.0 - detail) * 0.35 * (1.0 - d));
+        d = saturate(d - (1.0 - detail) * (0.35 + 0.25 * hot) * (1.0 - d));
     }
     return d * d * (3.0 - 2.0 * d);
 }
@@ -102,7 +106,11 @@ SmokeOut SmokePS(FullscreenOut i)
 
     int steps = int(gSmokeInfo.y);
     float dt = (t1 - t0) / float(steps);
-    float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))) + frac(gSmokeInfo.z * 0.618034));
+    // A hashed offset per pixel, turned every frame (interleaved gradient noise left a diagonal weave).
+    uint2 hpx = uint2(i.pos.xy);
+    uint hsh = (hpx.x * 1973u + hpx.y * 9277u + uint(gSmokeInfo.z) * 26699u) | 1u;
+    hsh ^= hsh >> 15; hsh *= 0x2C1B3C6Du; hsh ^= hsh >> 12; hsh *= 0x297A2D39u; hsh ^= hsh >> 15;
+    float jitter = float(hsh & 0xFFFFu) / 65536.0;
     float3 light = 0.0;
     float T = 1.0;
     float start = 1.0e6, opaque = 1.0e6;
@@ -154,7 +162,7 @@ SmokeOut SmokePS(FullscreenOut i)
         if (heat > 0.01) {
             // Hot and cooler folds through the fire (a slower, larger field), so it isn't one flat orange.
             float tn = tCloudShape.SampleLevel(sWrap, p / 6.0 + float3(0.0, -gTime * 0.6, 0.0), 0).a;
-            float burnT = heat * (0.4 + 0.9 * saturate(sigma / max(sigma + 0.6, 1e-3))) * (0.55 + 0.9 * tn);
+            float burnT = heat * (0.4 + 0.9 * saturate(sigma / max(sigma + 0.6, 1e-3))) * (0.35 + 1.3 * tn);
             col = lerp(col * (1.0 - 0.6 * saturate(heat * 2.0)), smokeFireColour(burnT), smoothstep(0.32, 0.52, burnT));
         }
         col += float3(1.0, 0.36, 0.08) * 0.12 * glow;

@@ -202,21 +202,25 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     // left grow a little and thicken, so the column keeps its shape instead of losing puffs at random.
     // A column costs its puffs' area: n x r^2, so n x (1/n^0.25)^2 = n^0.5 of what it was.
     if (g_volumeSink && !indoors) {
-        // As soft volumes, ray-marched (smoke round 8): four segments up the column, widening and
+        // As soft volumes, ray-marched (smoke round 8): five segments up the column, widening and
         // thinning as they climb, leaning downwind; the march tears them from one field of noise, so
         // they read as one rolling column with no cards or outlines of their own.
         const glm::vec3 albedo = c.blast ? glm::vec3(0.16f, 0.145f, 0.13f) : c.black ? glm::vec3(0.05f, 0.046f, 0.043f) : glm::vec3(0.2f, 0.2f, 0.2f);
-        static const float kAt[4] = {0.04f, 0.17f, 0.38f, 0.66f}; // (up the climb: crowded low, where it is thick and close)
-        for (int s = 0; s < 4; ++s) {
+        const glm::vec3 aloft = c.black ? glm::vec3(0.13f, 0.125f, 0.12f) : albedo * 1.2f; // (thinned and greyed high up)
+        static const float kAt[5] = {0.0f, 0.1f, 0.22f, 0.4f, 0.66f}; // (up the climb: crowded low, where it is thick and close)
+        for (int s = 0; s < 5; ++s) {
             const float frac = kAt[s];
             const float y = start + climb * frac;
             redline::SmokeVolume v;
             v.radius = width * (0.5f + 0.9f * frac);
             v.stretch = 2.4f; // (tall, overlapping: one column, not a stack of balls)
-            v.centre = c.base + dir * (drift * y * 0.7f) + across * (std::sin(time * 0.17f + c.seed * 5.0f + y * 0.08f) * 0.1f * y) +
+            // Straight up out of the flames, then bending downwind as it climbs.
+            const float lean = drift * 0.7f * y * y / (y + 6.0f);
+            v.centre = c.base + dir * lean + across * (std::sin(time * 0.17f + c.seed * 5.0f + y * 0.08f) * 0.1f * y) +
                        glm::vec3(0.0f, y + v.radius * 1.4f, 0.0f);
-            v.albedo = albedo;
-            v.density = 2.5f * thick * (1.0f - 0.5f * frac); // (a column's volumes are narrow: thicker soot to hide as much)
+            v.albedo = glm::mix(albedo, aloft, glm::smoothstep(0.0f, 0.66f, frac));
+            v.density = 2.5f * thick * (1.0f - 0.6f * frac); // (a column's volumes are narrow: thicker soot to hide as much)
+            v.edge = 0.8f - 1.6f * frac; // (an unbroken body for the first 10-15 m, wisps tearing off above)
             v.seed = c.seed * 3.1f + float(s) * 1.7f;
             v.glow = s == 0 ? std::clamp(c.glow, 0.0f, 1.0f) : 0.0f;
             if (v.density > 0.01f)
