@@ -123,6 +123,8 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         const float girth = form.trunkGirth;
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * girth * relative;
         s.index = i;
+        if (h + s.height > airportApproachSurface(p.x, p.y))
+            return; // cleared under a runway's approach
         if (isFelled(b.bx, b.bz, i))
             return; // brought down: gone from the woods
         out.push_back(s);
@@ -205,6 +207,8 @@ void coastTrees(const World& w, const BlockPlan& b, glm::vec2 lo, std::vector<Tr
         s.base = {p.x, std::max(h, -0.6f) - (form.conifer ? 0.2f : 0.1f), p.y};
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * form.trunkGirth * relative;
         s.index = 30000 + k;
+        if (s.base.y + s.height > airportApproachSurface(p.x, p.y))
+            continue; // cleared under a runway's approach
         if (isFelled(b.bx, b.bz, s.index))
             continue;
         out.push_back(s);

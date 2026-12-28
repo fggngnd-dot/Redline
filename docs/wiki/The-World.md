@@ -33,6 +33,10 @@ a lane, a door, a mountain.
   and 3 and the South Terminal; a cargo city, four maintenance hangars (doors 128 by 26 m), three
   fire stations, a fuel farm and four landside gates. `World::airport()` gives runways, gates,
   hangars and the taxi graph to the aircraft.
+  Off each end of every runway the approach is kept clear out to 3 km: a fan from 150 m each side of
+  the centre line, widening 15 %, under a surface rising 1 in 50 (`airportApproachSurface` in
+  `Island.h`). The ground is eased down beneath it into low saddles, never cut, and no tree grows
+  through it, so the woods step down to scrub under the approach lights.
 - **Roads**: expressways, tollways and highways that follow the land as it lies, with ramps and
   interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
   **Shift+F5** jumps to the next one.

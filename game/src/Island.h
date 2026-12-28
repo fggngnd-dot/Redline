@@ -57,6 +57,23 @@ inline constexpr AirportRunwayLine kAirportRunways[4] = {
     {1000.0f, 3250.0f, 4800.0f}, // 09R/27L
     {650.0f, 3270.0f, 5200.0f}, // 10/28
 };
+// The runways' approach surfaces: off each end, out to 3 km, a fan from 150 m each side of the centre
+// line widening 15 %, rising 1 in 50 from the pad's 0.6 m. Nothing may stand above it: the ground is
+// eased under it (Island::computeHeight) and no tree grows through it. Above every approach: 1e30.
+inline float airportApproachSurface(float x, float z)
+{
+    float top = 1e30f;
+    for (const AirportRunwayLine& r : kAirportRunways)
+        for (int end = 0; end < 2; ++end) {
+            const float d = end ? x - r.x1 : r.x0 - x;
+            if (d <= 0.0f || d > 3000.0f)
+                continue;
+            const float halfW = 150.0f + 0.15f * d;
+            if (z > r.z - halfW && z < r.z + halfW)
+                top = std::min(top, 0.6f + 0.02f * d);
+        }
+    return top;
+}
 // Whether p lies on the pad (inside any box).
 inline bool onAirportPad(float x, float z)
 {
