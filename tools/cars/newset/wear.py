@@ -43,23 +43,21 @@ BASE = dict(dust=0.5, top=1.2, rgb=MUD, top_dust=0.25, steel=(), band=0.09, shoe
 WEAR = {
     # Building machines: site mud and dust, worn cutting edges.
     "grizzard-gx33": dict(steel=("bucket",), band=0.11, shoes=True, tools=("bucket",), top=1.3),
-    "grizzard-ox": dict(steel=("blade", "ripper", "ripper_shank", "ripper_tooth"), band=0.10, shoes=True,
-                        tools=("blade", "ripper"), top=1.3),
+    "grizzard-ox": dict(steel=("blade", "ripper_beam"), band=0.10, shoes=True, tools=("blade",), top=1.3),
     "grizzard-l90": dict(steel=("bucket",), band=0.10, tools=("bucket",), top=1.4),
-    "grizzard-colossus": dict(top=1.8, dust=0.6, rgb=DUST, tools=("bed",)),
-    "grizzard-r12": dict(steel=("tyre_drum",), band=2.0, top=1.0, rgb=DUST),
-    "grizzard-f50": dict(steel=("forks", "fork_L", "fork_R", "carriage"), band=0.06, top=0.8, dust=0.35, rgb=DUST),
-    "grizzard-g14": dict(steel=("blade", "moldboard", "scarifier"), band=0.08, tools=("blade", "moldboard"), rgb=DUST),
+    "grizzard-colossus": dict(top=1.8, dust=0.6, rgb=DUST),
+    "grizzard-r12": dict(top=1.0, rgb=DUST),
+    "grizzard-f50": dict(steel=("fork_L", "fork_R"), band=0.05, top=0.8, dust=0.35, rgb=DUST),
+    "grizzard-g14": dict(steel=("blade", "ripper"), band=0.08, tools=("blade",), rgb=DUST),
     "grizzard-at60": dict(dust=0.35, top=1.0, rgb=DUST),
-    "grizzard-b3": dict(steel=("bucket", "loader_bucket", "front_bucket"), band=0.09, tools=("bucket", "loader_bucket")),
+    "grizzard-b3": dict(steel=("dig_bucket", "loader_bucket"), band=0.09, tools=("dig_bucket", "loader_bucket")),
     "grizzard-highlegs": dict(dust=0.3, top=1.0, rgb=DUST, grease=0.8),
     # The farm and the forest: field soil on the tyres and low down.
     "hartland-40": dict(dust=0.5, top=1.0, rgb=FIELD),
     "hartland-900": dict(dust=0.5, top=1.1, rgb=FIELD, steel=("drawbar",), band=0.04),
-    "hartland-harvester": dict(dust=0.55, top=1.3, rgb=FIELD, steel=("header", "reel", "cutter"), band=0.06,
-                               top_dust=0.45),
+    "hartland-harvester": dict(dust=0.55, top=1.3, rgb=FIELD, steel=("header",), band=0.06, top_dust=0.45),
     "hartland-traction-8": dict(dust=0.35, top=0.9, rgb=FIELD, grease=0.9),
-    "grizzard-timberjaw-8": dict(dust=0.55, top=1.3, rgb=FIELD, steel=("head", "saw", "feed_rollers"), band=0.08),
+    "grizzard-timberjaw-8": dict(dust=0.55, top=1.3, rgb=FIELD, steel=("saw_bar", "head"), band=0.08),
     # Kept up: a trace of road dust, grease where it belongs.
     "watchfire-firebreak-6x6": dict(dust=0.2, top=0.8, rgb=DUST, grease=0.4, scuff=0.25),
     "watchfire-imperial-1000": dict(dust=0.06, top=0.5, rgb=DUST, grease=0.25, scuff=0.15, top_dust=0.0),
@@ -67,12 +65,14 @@ WEAR = {
     "grizzard-skidder-t40": dict(dust=0.3, top=0.8, rgb=DUST, scuff=0.4),
     # Snow and the moon.
     "boreas-longnight": dict(dust=0.35, top=1.2, rgb=SALT, shoes=True, top_dust=0.1),
-    "boreas-600": dict(dust=0.3, top=1.0, rgb=SALT, shoes=True, steel=("blade", "tiller"), band=0.08, top_dust=0.1),
-    "boreas-coach": dict(dust=0.25, top=0.8, rgb=SALT, steel=("ski_L", "ski_R", "ski"), band=0.04),
+    "boreas-600": dict(dust=0.3, top=1.0, rgb=SALT, shoes=True, steel=("blade", "tiller"), band=0.08, tools=("blade",),
+                       top_dust=0.1),
+    "boreas-coach": dict(dust=0.25, top=0.8, rgb=SALT, steel=("ski_L", "ski_R"), band=0.04),
     "boreas-ermine-850": dict(dust=0.2, top=0.5, rgb=SALT, steel=("ski_L", "ski_R"), band=0.03),
     "corvane-m-half": dict(dust=0.55, top=1.3, rgb=MUD, shoes=True),
     "corvane-duckling": dict(dust=0.45, top=0.9, rgb=MUD, top_dust=0.15),
-    "selene-rover": dict(dust=0.65, top=1.3, rgb=GREY, top_dust=0.5, grease=0.15, scuff=0.2, paint_dust=0.35),
+    "selene-rover": dict(dust=0.65, top=1.3, rgb=GREY, top_dust=0.5, grease=0.15, scuff=0.2, paint_dust=0.35,
+                         steel=("gripper_a", "gripper_b"), band=0.03),
 }
 
 
@@ -144,7 +144,7 @@ def normals(oc):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
-def subdivide(m, longest, rounds=5):
+def subdivide(m, longest, rounds=5, below=None):
     """Splits every edge longer than `longest` at its middle (the same split seen from both its triangles, so no
     cracks), until none is: a big smooth panel of a tool (a bucket's shell is a few hundred triangles) has too few
     corners to carry worn streaks in its colours."""
@@ -155,6 +155,9 @@ def subdivide(m, longest, rounds=5):
         a, b, c = T[:, 0], T[:, 1], T[:, 2]
         L = lambda i, j: np.linalg.norm((P[i] - P[j]) * scale, axis=1)   # noqa: E731
         cut = np.stack([L(a, b), L(b, c), L(c, a)], 1) > longest
+        if below is not None:   # (only where the wear goes: the lower part of a tool)
+            y = P[:, 1] * scale[1] + m["lo"][1]
+            cut &= np.stack([(y[a] + y[b]) / 2, (y[b] + y[c]) / 2, (y[c] + y[a]) / 2], 1) < below
         if not cut.any():
             break
         e0 = np.stack([a, b, c], 1)
@@ -349,7 +352,9 @@ def wear_mesh(name, m, row, ctx):
         return m
     parts = ctx["parts"]
     if piece in row["tools"]:
-        m = subdivide(m, 0.1 if ":" not in name else 0.2)
+        y = m["Q"][:, 1] * (m["ex"][1] / 65535) + m["lo"][1]
+        third = y.min() + (y.max() - y.min()) / 3 + 0.05
+        m = subdivide(m, 0.05 if ":" not in name else 0.15, below=third)
     P = m["Q"] * (m["ex"] / 65535) + m["lo"]
     N = normals(m["oct"])
     C, M, U, T = m["C"], m["M"], m["U"], m["T"]
@@ -394,7 +399,7 @@ def wear_mesh(name, m, row, ctx):
 
     # The paint: the game's road grime (pale brown, broken up like dried splashes) where the mask says, which here
     # follows the dirt (low down, in the corners, settled on top); the sun fades the tops (the machine's age).
-    mask = np.clip(0.5 + 0.5 * cav + 0.6 * low ** 1.5 + 0.3 * up, 0, 1)
+    mask = np.clip(0.62 + 0.45 * cav + 0.5 * low ** 1.5 + 0.3 * up, 0, 1)
     tool = piece in row["tools"]
     if tool:
         mask = np.minimum(mask, 0.6)   # (its dirt is baked, below: the splashes would sit on top of it)
@@ -407,16 +412,21 @@ def wear_mesh(name, m, row, ctx):
     # A digging tool's paint, worn: the piece's paint is drawn in its own colour (a fixed coat, not tinted by the
     # machine's paint colour, so steel and earth can show through it), its lower face scraped to the metal in streaks
     # along the way it digs, earth in its corners.
+    chip_tri = np.zeros(len(T), bool)
     if tool and painted.any() and parts["paint"] is not None:
-        lowest = h.min()
-        face = np.clip(1 - (h - lowest) / 0.8, 0, 1) ** 0.7 * (N[:, 1] < 0.5)
-        streak = value_noise(P * np.array([1.0, 0.08, 0.08]), 11.0) * 0.7 + value_noise(P * np.array([1.0, 0.12, 0.12]), 27.0) * 0.3
-        worn = np.clip((streak * 1.0 + face * 0.6 + edge * 0.5 - 0.62) / 0.2, 0, 1) * np.maximum(face, edge * 0.7)
-        base = parts["paint"]
-        steel = np.array([0.62, 0.61, 0.58]) * (0.75 + 0.35 * streak[:, None])
-        col = base * (1 - worn[:, None]) + steel * worn[:, None]
-        e = np.clip(dust * (0.6 * cav + 0.5 * face * (1 - worn)) * (0.6 + 0.4 * n), 0, 0.55)
-        col = col * (1 - e[:, None]) + earth_rgb * e[:, None]
+        lowest, top = h.min(), h.max()
+        third = np.clip(1 - (h - lowest) / ((top - lowest) / 3), 0, 1)
+        # Chipped and scratched to the metal, with a hard broken edge and full paint right beside it: thicker towards
+        # the lip, picked out along the digging direction, on the edges. Whole triangles (the lower third is split
+        # fine for it), so the edge is sharp.
+        streak = value_noise(P * np.array([1.0, 0.1, 0.1]), 22.0) * 0.6 + value_noise(P, 14.0) * 0.4
+        chips = streak * 0.75 + third * 0.55 + edge * 0.35
+        vt = (chips > 0.82) & (third > 0) & painted
+        chip_tri = vt[T].sum(1) >= 2
+        # The rest of its paint: earth in its corners and along the bottom (a fixed coat in the machine's colour,
+        # so the earth can tint it, which the machine's paint colour would otherwise do).
+        e = np.clip(dust * (0.6 * cav + 0.35 * third) * (0.6 + 0.4 * n), 0, 0.5)
+        col = parts["paint"] * (1 - e[:, None]) + earth_rgb * e[:, None]
         C[painted] = col[painted]
         U[painted, 0] = -1.0
 
@@ -447,8 +457,10 @@ def wear_mesh(name, m, row, ctx):
     # bright and scratched; a crawler's shoes where they meet the ground. Whole triangles, given their own corners,
     # so the edge of the worn band follows the mesh and not a smear.
     steel_tri = np.zeros(len(T), bool)
+    lip = np.full(len(P), 9.0)
     if piece in row["steel"] and len(P):
         lowest = h.min()
+        lip = h - lowest
         near = h < lowest + row["band"]
         tp = parts["tips"].get(piece, [])
         half = len(tp) // 2
@@ -458,26 +470,34 @@ def wear_mesh(name, m, row, ctx):
                 continue
             ab = b0 - a0
             t = np.clip(((P - a0) @ ab) / max(ab @ ab, 1e-9), 0, 1)
-            near |= np.linalg.norm(P - (a0 + t[:, None] * ab), axis=1) < 0.13
+            dl = np.linalg.norm(P - (a0 + t[:, None] * ab), axis=1)
+            near |= dl < 0.13
+            lip = np.minimum(lip, dl)
         steel_tri |= near[T].all(1) & np.isin(M[T], (PAINT, PLAIN, METAL)).all(1)
     if row["shoes"] and piece == "body":
         steel_tri |= (P[T, 1].max(1) < 0.07) & (N[T, 1].mean(1) < -0.4) & (M[T] == METAL).all(1)
-    if steel_tri.any():
-        idx = T[steel_tri].ravel()
+    bare_tri = steel_tri | chip_tri
+    if bare_tri.any():
+        idx = T[bare_tri].ravel()
         base = len(P)
         new = lambda a: np.concatenate([a, a[idx]])   # noqa: E731
         m["Q"], m["oct"] = new(m["Q"]), new(m["oct"])
         Cn, Mn, Un = new(C), new(M), new(U)
         k = np.arange(base, base + len(idx))
         Pk = P[idx]
-        scratch = value_noise(Pk * np.array([1.0, 0.08, 0.08]), 70.0) * 0.6 + value_noise(Pk, 25.0) * 0.4
-        # (a plain coat: polished metal under a bucket mirrors the dark road and reads black, scraped steel is
-        # bright from every side)
-        Cn[k] = np.array([0.66, 0.65, 0.62]) * (0.78 + 0.32 * scratch[:, None])
+        # Fine scratches along the way it digs (across the lip line: the noise runs long that way).
+        scratch = value_noise(Pk * np.array([1.0, 0.05, 0.05]), 160.0) * 0.5 + value_noise(Pk * np.array([1.0, 0.1, 0.1]), 60.0) * 0.5
+        grey = np.array([0.46, 0.455, 0.44]) * (0.82 + 0.3 * scratch[:, None])
+        bright = np.clip(1 - lip[idx] / 0.05, 0, 1)[:, None]          # the lip and the teeth's tips, polished by the work
+        col = grey * (1 - bright) + np.array([0.70, 0.69, 0.66]) * (0.9 + 0.15 * scratch[:, None]) * bright
+        rust = np.clip(cav[idx] * 0.7 + (1 - scratch) * 0.15, 0, 0.6)[:, None] * (1 - bright)
+        col = col * (1 - rust) + np.array([0.34, 0.24, 0.16]) * rust      # rust and earth in the hollows
+        # (a plain coat: polished metal under a bucket mirrors the dark road and reads black)
+        Cn[k] = col
         Mn[k] = PLAIN
         Un[k, 0], Un[k, 1] = 0.0, -0.7
         T = T.copy()
-        T[steel_tri] = k.reshape(-1, 3)
+        T[bare_tri] = k.reshape(-1, 3)
         m["C"], m["M"], m["U"], m["T"] = Cn, Mn, Un, T
     return m
 
