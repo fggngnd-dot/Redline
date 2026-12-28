@@ -55,7 +55,7 @@ WEAR = {
     "grizzard-highlegs": dict(dust=0.3, top=1.0, rgb=DUST, grease=0.8),
     # The farm and the forest: field soil on the tyres and low down.
     "hartland-40": dict(dust=0.5, top=1.0, rgb=FIELD),
-    "hartland-900": dict(dust=0.5, top=1.1, rgb=FIELD, steel=("drawbar", "lower_links", "front_arms"), band=0.05),
+    "hartland-900": dict(dust=0.5, top=1.1, rgb=FIELD, steel=("drawbar",), band=0.04),
     "hartland-harvester": dict(dust=0.55, top=1.3, rgb=FIELD, steel=("header", "reel", "cutter"), band=0.06,
                                top_dust=0.45),
     "hartland-traction-8": dict(dust=0.35, top=0.9, rgb=FIELD, grease=0.9),
@@ -144,6 +144,64 @@ def normals(oc):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
+def subdivide(m, longest, rounds=5):
+    """Splits every edge longer than `longest` at its middle (the same split seen from both its triangles, so no
+    cracks), until none is: a big smooth panel of a tool (a bucket's shell is a few hundred triangles) has too few
+    corners to carry worn streaks in its colours."""
+    for _ in range(rounds):
+        P = m["Q"].astype(np.float64)
+        scale = m["ex"] / 65535
+        T = m["T"]
+        a, b, c = T[:, 0], T[:, 1], T[:, 2]
+        L = lambda i, j: np.linalg.norm((P[i] - P[j]) * scale, axis=1)   # noqa: E731
+        cut = np.stack([L(a, b), L(b, c), L(c, a)], 1) > longest
+        if not cut.any():
+            break
+        e0 = np.stack([a, b, c], 1)
+        e1 = np.stack([b, c, a], 1)
+        lo_, hi_ = np.minimum(e0, e1)[cut], np.maximum(e0, e1)[cut]
+        keys, inv = np.unique(lo_.astype(np.int64) * (1 << 32) + hi_, return_inverse=True)
+        ia, ib = (keys >> 32).astype(np.int64), (keys & 0xffffffff).astype(np.int64)
+        base = len(P)
+        mid = np.full(cut.shape, -1, np.int64)
+        mid[cut] = base + inv
+        Nn = normals(m["oct"])
+        nm = Nn[ia] + Nn[ib]
+        nm /= np.maximum(np.linalg.norm(nm, axis=1, keepdims=True), 1e-9)
+        m["Q"] = np.concatenate([m["Q"], np.round((P[ia] + P[ib]) / 2).astype(m["Q"].dtype)])
+        m["oct"] = np.concatenate([m["oct"], np.stack(_oct16(nm), 1)])
+        m["C"] = np.concatenate([m["C"], (m["C"][ia] + m["C"][ib]) / 2])
+        m["M"] = np.concatenate([m["M"], m["M"][ia]])
+        m["U"] = np.concatenate([m["U"], m["U"][ia]])
+        A, B, Cc = a.astype(np.int64), b.astype(np.int64), c.astype(np.int64)
+        ab, bc, ca = mid[:, 0], mid[:, 1], mid[:, 2]
+        k = cut.sum(1)
+        tris = [np.stack([A, B, Cc], 1)[k == 0]]
+        # one cut: rotate so the cut edge is first
+        for e, (p0, p1, p2, mm) in enumerate(((A, B, Cc, ab), (B, Cc, A, bc), (Cc, A, B, ca))):
+            s1 = (k == 1) & cut[:, e]
+            tris += [np.stack([p0, mm, p2], 1)[s1], np.stack([mm, p1, p2], 1)[s1]]
+        # two cuts: the uncut edge decides the rotation (uncut edge p2-p0 below)
+        for e, (p0, p1, p2, m01, m12) in enumerate(((A, B, Cc, ab, bc), (B, Cc, A, bc, ca), (Cc, A, B, ca, ab))):
+            s2 = (k == 2) & cut[:, e] & cut[:, (e + 1) % 3]
+            tris += [np.stack([m01, p1, m12], 1)[s2], np.stack([p0, m01, m12], 1)[s2], np.stack([p0, m12, p2], 1)[s2]]
+        s3 = k == 3
+        tris += [np.stack([A, ab, ca], 1)[s3], np.stack([ab, B, bc], 1)[s3], np.stack([ca, bc, Cc], 1)[s3],
+                 np.stack([ab, bc, ca], 1)[s3]]
+        m["T"] = np.concatenate(tris).astype(m["T"].dtype)
+    return m
+
+
+def _oct16(N):
+    n = N / np.maximum(np.abs(N).sum(1, keepdims=True), 1e-9)
+    x, y = n[:, 0].copy(), n[:, 1].copy()
+    sg = lambda v: np.where(v >= 0, 1.0, -1.0)  # noqa: E731
+    b = n[:, 2] < 0
+    u = np.where(b, (1 - np.abs(y)) * sg(x), x)
+    v = np.where(b, (1 - np.abs(x)) * sg(y), y)
+    return [np.round((np.clip(q, -1, 1) * 0.5 + 0.5) * 65535).astype(np.uint16) for q in (u, v)]
+
+
 # --- noise ---
 
 def _hash(i):
@@ -173,95 +231,225 @@ def blotch(P):
 # --- the parts ---
 
 def read_parts(path):
-    pivots, tips, width, seat_y, lines = [], {}, 3.0, 1.5, open(path).read().splitlines()
+    out = dict(pivots=[], tips={}, wheels=[], doors=[], width=3.0, seat_y=1.5, paint=None)
+    lines = open(path).read().splitlines()
     for line in lines:
         w = line.split()
         if not w:
             continue
         if w[0] == "size":
-            width = float(w[2])
+            out["width"] = float(w[2])
         elif w[0] == "seat" and len(w) >= 5:
-            seat_y = float(w[3])
-        elif w[0] == "piece" and len(w) >= 7:
-            kind = w[3]
+            out["seat_y"] = float(w[3])
+        elif w[0] == "paint" and len(w) >= 4:
+            out["paint"] = np.array([float(w[1]), float(w[2]), float(w[3])])
+        elif w[0] == "piece" and len(w) >= 10:
+            kind, at, axis = w[3], np.array([float(v) for v in w[4:7]]), np.array([float(v) for v in w[7:10]])
             if kind.startswith(("work:", "aim:", "steer", "crank")) or (kind == "fixed" and "axle" in w[1]):
-                pivots.append((w[1], np.array([float(w[4]), float(w[5]), float(w[6])])))
+                out["pivots"].append((w[1], at))
+            if kind == "spin:wheel" or (kind.startswith("spin:") and w[1].startswith(("tyre", "wheel_", "drum"))):
+                out["wheels"].append((w[1], at, axis / max(np.linalg.norm(axis), 1e-9)))
+            if kind.startswith("door"):
+                out["doors"].append(at)
         elif w[0] == "tip" and len(w) >= 5:
-            tips.setdefault(w[1], []).append(np.array([float(w[2]), float(w[3]), float(w[4])]))
-    return dict(pivots=pivots, tips=tips, width=width, seat_y=seat_y, worn="wear 1" in lines)
+            out["tips"].setdefault(w[1], []).append(np.array([float(w[2]), float(w[3]), float(w[4])]))
+    out["worn"] = "wear 1" in lines
+    return out
+
+
+# --- where dirt gathers ---
+
+class Cavity:
+    """How enclosed each point of the machine is: its triangles are sampled into a grid of small cells, and a point
+    counts the filled cells in the box round it. An open panel fills about one plane of that box; a corner, a groove
+    between tread lugs, a gap in the track links two or three (dirt gathers there); a thin edge less (paint wears
+    off there)."""
+
+    def __init__(self, meshes, cell=0.03, reach=3):
+        pts = []
+        for name, m in meshes:
+            if "glass" in name or name.split(":", 1)[-1].startswith("wheel_"):
+                continue
+            P = m["Q"] * (m["ex"] / 65535) + m["lo"]
+            T = m["T"]
+            if not len(T):
+                continue
+            a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+            area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+            k = np.clip(np.ceil(area / (cell * cell * 0.4)), 1, 3000).astype(np.int64)
+            idx = np.repeat(np.arange(len(T)), k)
+            r = np.random.default_rng(7).random((len(idx), 2))
+            flip = r.sum(1) > 1
+            r[flip] = 1 - r[flip]
+            pts.append(a[idx] + (b[idx] - a[idx]) * r[:, :1] + (c[idx] - a[idx]) * r[:, 1:])
+            pts.append(P)
+        pts = np.concatenate(pts)
+        self.cell, self.reach = cell, reach
+        self.lo = pts.min(0) - cell * (reach + 1)
+        dims = np.ceil((pts.max(0) + cell * (reach + 1) - self.lo) / cell).astype(int) + 1
+        if np.prod(dims) > 60e6:   # (a big machine: coarser cells)
+            self.__init__(meshes, cell * 1.4, reach)
+            return
+        g = np.zeros(dims, np.int32)
+        i = ((pts - self.lo) / cell).astype(int)
+        g[i[:, 0], i[:, 1], i[:, 2]] = 1
+        s = np.pad(g, ((1, 0), (1, 0), (1, 0))).cumsum(0).cumsum(1).cumsum(2)
+        self.sum, self.dims = s, dims
+        self.flat = (2 * reach + 1) ** 2
+
+    def box(self, P, r):
+        i = np.clip(((P - self.lo) / self.cell).astype(int), r, self.dims - r - 1)
+        lo, hi = i - r, i + r + 1
+        s = self.sum
+        n = (s[hi[:, 0], hi[:, 1], hi[:, 2]] - s[lo[:, 0], hi[:, 1], hi[:, 2]] - s[hi[:, 0], lo[:, 1], hi[:, 2]]
+             - s[hi[:, 0], hi[:, 1], lo[:, 2]] + s[lo[:, 0], lo[:, 1], hi[:, 2]] + s[lo[:, 0], hi[:, 1], lo[:, 2]]
+             + s[hi[:, 0], lo[:, 1], lo[:, 2]] - s[lo[:, 0], lo[:, 1], lo[:, 2]])
+        return n / float((2 * r + 1) ** 3)
+
+    def at(self, P, N):
+        """(cavity, edge) 0..1: how much stands in the space in front of the surface (a short look out along its
+        normal: open air on a panel, other faces in a corner, a groove or a gap in the links), and how little
+        surface there is round the point itself (a thin edge, a rail)."""
+        c = self.cell
+        near = self.box(P + N * (2.5 * c), 1)
+        far = self.box(P + N * (5.0 * c), 2)
+        cav = np.clip((0.5 * near + 0.5 * far - 0.15) / 0.4, 0, 1)
+        own = self.box(P, 2)
+        return cav, np.clip((0.28 - own) / 0.08, 0, 1)
+
+
+def tyre_frames(near, parts):
+    """Each tyre (a spin:wheel piece): its centre, axle, outer radius and half width, from its own mesh at rest."""
+    meshes = dict(near)
+    out = []
+    for name, at, axis in parts["wheels"]:
+        m = meshes.get(name)
+        if m is None:
+            continue
+        P = m["Q"] * (m["ex"] / 65535) + m["lo"]
+        d = P - at
+        ax = d @ axis
+        rad = np.linalg.norm(d - ax[:, None] * axis, axis=1)
+        mid = np.median(ax)
+        out.append((at + mid * axis, axis, rad.max(), max(np.abs(ax - mid).max(), 0.05)))
+    return out
 
 
 # --- the wear ---
 
-def wear_mesh(name, m, row, parts):
-    P = m["Q"] * (m["ex"] / 65535) + m["lo"]
-    N = normals(m["oct"])
-    C, M, U, T = m["C"], m["M"], m["U"], m["T"]
+EARTH = {MUD: (0.40, 0.30, 0.20), DUST: (0.44, 0.35, 0.25), FIELD: (0.34, 0.25, 0.16), GREY: (0.48, 0.47, 0.45),
+         SALT: (0.55, 0.53, 0.50)}
+PALE = {MUD: (0.64, 0.57, 0.46), DUST: (0.68, 0.62, 0.52), FIELD: (0.60, 0.52, 0.40), GREY: (0.62, 0.61, 0.59),
+        SALT: (0.80, 0.80, 0.78)}
+
+
+def wear_mesh(name, m, row, ctx):
     piece = name.split(":", 1)[-1]
     if piece.startswith("wheel_") or "glass" in piece:   # the hidden physics wheels (their own frame), the glass
         return m
+    parts = ctx["parts"]
+    if piece in row["tools"]:
+        m = subdivide(m, 0.1 if ":" not in name else 0.2)
+    P = m["Q"] * (m["ex"] / 65535) + m["lo"]
+    N = normals(m["oct"])
+    C, M, U, T = m["C"], m["M"], m["U"], m["T"]
     h = P[:, 1]
-    n = blotch(P)
-    fine = value_noise(P, 55.0)
+    n = value_noise(P, 2.3) * 0.6 + value_noise(P, 9.0) * 0.4
+    fine = value_noise(P, 40.0)
     up = np.clip(N[:, 1], 0, 1) ** 2
+    cav, edge = ctx["cavity"].at(P, N)
     bare = (M == PLAIN) | (M == METAL)
     painted = M == PAINT
+    dust = row["dust"]
+    earth_rgb, pale_rgb = np.array(EARTH[row["rgb"]]), np.array(PALE[row["rgb"]])
 
-    # Dust and mud low down on what isn't painted, a little settled on what faces up.
-    low = np.clip((row["top"] - h) / row["top"], 0, 1) ** 1.4
-    soft = value_noise(P, 2.3) * 0.65 + value_noise(P, 9.0) * 0.35   # (no fine speckle on the dark tracks)
-    a = row["dust"] * (low * (0.7 + 0.3 * soft) + row["top_dust"] * up * n * (h < parts["seat_y"] - 0.2))
-    a = np.clip(a * 0.8, 0, 0.6) * bare
-    rgb = np.array(row["rgb"]) * (0.92 + 0.16 * fine[:, None])
-    C[:] = C * (1 - a[:, None]) + rgb * a[:, None]
-    # The game cakes a dirty car's black rubber and plastic, and dusts its metal, wherever they are (on a car: the
-    # tyres and the trim along the bottom). A machine's tyres reach past a car's roof and its cab is framed in black:
-    # above the dirt line its bare parts are kept out of that (uv.y -0.7: the car shaders weather only uv.y > -0.5,
-    # and treat only -1 and -2 as the cabin), along a ragged edge.
-    above = bare & (U[:, 1] == 0.0) & (low < 0.1 + 0.2 * soft)
-    U[above, 1] = -0.7
-    # A film of the same dirt on the paint, low down and over the tools that dig (the vertex colour, which the
-    # machine's paint colour tints: it reads as that paint, dulled): the rover's is grey dust all over.
-    pl = np.clip((row["paint_top"] - h) / row["paint_top"], 0, 1) ** 1.2
-    if piece in row["tools"]:
-        pl = np.maximum(pl, 0.85)
-    pa = row.get("paint_dust", 0.0) * (pl * 0.8 + 0.2 * up * (row["top_dust"] > 0)) * (0.35 + 0.65 * n) * painted
-    pa = np.clip(pa, 0, 0.55)
-    film = np.array(row["rgb"]) * 1.35 + 0.08
-    C[:] = C * (1 - pa[:, None]) + film * pa[:, None]
+    # Low down, fading softly up the machine; the dirt itself gathers in what's enclosed.
+    low = np.clip((row["top"] - h) / row["top"], 0, 1) ** 1.2
+    earth = dust * (cav * (0.35 + 0.65 * low) + 0.5 * low ** 2) * (0.85 + 0.15 * n)
+    pale = dust * (0.4 * low + row["top_dust"] * up * (h < parts["seat_y"] - 0.2) + 0.12) * (0.8 + 0.2 * n)
+    # Tyres, all the way round (they turn): mud packed between the lugs, a film on their faces, up the sidewall
+    # from the tread and thinning towards the rim.
+    for at, axis, R, half in ctx["tyres"]:
+        d = P - at
+        ax = d @ axis
+        rad = np.linalg.norm(d - ax[:, None] * axis, axis=1)
+        inside = (rad < R + 0.02) & (np.abs(ax) < half + 0.03)
+        if not inside.any():
+            continue
+        depth = R - rad
+        tread = np.clip(1 - (np.abs(ax) - (half - 0.06)) / 0.08, 0, 1)
+        groove = np.clip((depth - 0.012) / 0.03, 0, 1) * np.clip(1 - (depth - 0.09) / 0.05, 0, 1) * tread
+        side = np.clip(1 - depth / (0.45 * R), 0, 1) * (1 - tread)
+        te = dust * (0.85 * groove + 0.6 * side ** 1.5 + 0.5 * cav) * (0.8 + 0.2 * n)
+        tp = dust * (0.35 + 0.2 * side) * (0.85 + 0.15 * fine)
+        earth = np.where(inside, te, earth)
+        pale = np.where(inside, tp, pale)
+    pa = np.clip(pale, 0, 0.42) * bare
+    ea = np.clip(earth, 0, 0.8) * bare
+    C[:] = C * (1 - pa[:, None]) + pale_rgb * pa[:, None]
+    C[:] = C * (1 - ea[:, None]) + earth_rgb * (0.9 + 0.2 * fine[:, None]) * ea[:, None]
+    # The game's own grime on rubber and bare metal is grey and goes everywhere: the machine's is baked, so keep its
+    # bare parts out of it (uv.y -0.7: the car shaders weather only uv.y > -0.5, and treat only -1 and -2 as cabin).
+    U[bare & (U[:, 1] == 0.0), 1] = -0.7
 
-    # The game's road grime on the paint: low down, and all over the tools that dig.
-    mask = np.clip((row["paint_top"] + 0.3 - h) / 0.7, 0, 1)
-    if piece in row["tools"]:
-        mask = np.maximum(mask, 0.85)
+    # The paint: the game's road grime (pale brown, broken up like dried splashes) where the mask says, which here
+    # follows the dirt (low down, in the corners, settled on top); the sun fades the tops (the machine's age).
+    mask = np.clip(0.5 + 0.5 * cav + 0.6 * low ** 1.5 + 0.3 * up, 0, 1)
+    tool = piece in row["tools"]
+    if tool:
+        mask = np.minimum(mask, 0.6)   # (its dirt is baked, below: the splashes would sit on top of it)
     sel = painted & (U[:, 1] > -0.5) & (U[:, 1] < 0.999)
     U[sel, 1] = np.maximum(U[sel, 1], mask[sel])
+    if row.get("paint_dust"):   # (the rover: grey dust in the paint's own colour, not the game's brown road grime)
+        a = row["paint_dust"] * (low * 0.7 + 0.3 * up + 0.3 * cav) * (0.5 + 0.5 * n) * painted
+        C[:] = C * (1 - a[:, None]) + np.array(GREY) * 1.6 * a[:, None]
 
-    # Grease round the pins the gear turns on.
-    if row["grease"] > 0:
+    # A digging tool's paint, worn: the piece's paint is drawn in its own colour (a fixed coat, not tinted by the
+    # machine's paint colour, so steel and earth can show through it), its lower face scraped to the metal in streaks
+    # along the way it digs, earth in its corners.
+    if tool and painted.any() and parts["paint"] is not None:
+        lowest = h.min()
+        face = np.clip(1 - (h - lowest) / 0.8, 0, 1) ** 0.7 * (N[:, 1] < 0.5)
+        streak = value_noise(P * np.array([1.0, 0.08, 0.08]), 11.0) * 0.7 + value_noise(P * np.array([1.0, 0.12, 0.12]), 27.0) * 0.3
+        worn = np.clip((streak * 1.0 + face * 0.6 + edge * 0.5 - 0.62) / 0.2, 0, 1) * np.maximum(face, edge * 0.7)
+        base = parts["paint"]
+        steel = np.array([0.62, 0.61, 0.58]) * (0.75 + 0.35 * streak[:, None])
+        col = base * (1 - worn[:, None]) + steel * worn[:, None]
+        e = np.clip(dust * (0.6 * cav + 0.5 * face * (1 - worn)) * (0.6 + 0.4 * n), 0, 0.55)
+        col = col * (1 - e[:, None]) + earth_rgb * e[:, None]
+        C[painted] = col[painted]
+        U[painted, 0] = -1.0
+
+    # Grease round the pins the gear turns on: dark and glossy.
+    if row["grease"] > 0 and parts["pivots"]:
         g = np.zeros(len(P))
         for _, at in parts["pivots"]:
-            d = np.linalg.norm(P - at, axis=1)
-            g = np.maximum(g, np.clip(1 - d / 0.14, 0, 1))
-        g = row["grease"] * g * (0.55 + 0.45 * n) * (M != LAMP) * (M != EMIT)
-        C[:] = C * (1 - 0.8 * g[:, None]) + np.array([0.05, 0.045, 0.035]) * 0.8 * g[:, None]
-        met = (M == METAL) & (g > 0.2)
-        U[met, 0] = np.minimum(U[met, 0], 0.18)
+            g = np.maximum(g, np.clip(1 - np.linalg.norm(P - at, axis=1) / 0.2, 0, 1))
+        g = np.clip(row["grease"] * g ** 0.7 * (0.7 + 0.3 * n), 0, 0.9) * (M != LAMP) * (M != EMIT)
+        C[:] = C * (1 - g[:, None]) + np.array([0.045, 0.04, 0.03]) * g[:, None]
+        met = (M == METAL) & (g > 0.25)
+        U[met, 0] = np.minimum(np.where(U[met, 0] > 0, U[met, 0], 0.25), 0.16)
 
-    # Steps and walkways at the sides, low down: worn paler.
+    # Worn where boots and hands go: steps and walkways at the sides, the grab rails and step by the cab door.
     side = np.abs(P[:, 0]) > parts["width"] / 2 - 0.45
-    s = row["scuff"] * (N[:, 1] > 0.8) * side * (h > 0.2) * (h < parts["seat_y"] - 0.1) * (0.4 + 0.6 * fine)
+    s = (N[:, 1] > 0.8) * side * (h > 0.2) * (h < parts["seat_y"] - 0.1)
+    for at in parts["doors"]:
+        near = np.linalg.norm((P - at)[:, [0, 2]], axis=1) < 1.0
+        s = np.maximum(s, near * (h > 0.25) * (h < at[1] + 0.8) * np.maximum(edge, (N[:, 1] > 0.8)))
+    s = row["scuff"] * s * (0.5 + 0.5 * fine) * bare
     lum = C @ np.array([0.299, 0.587, 0.114])
-    pale = np.clip(lum[:, None] * 0.75 + 0.22, 0, 1) * np.array([1.0, 0.99, 0.96])
-    C[:] = C * (1 - 0.45 * s[:, None]) + pale * 0.45 * s[:, None]
+    worn_rgb = np.clip(lum[:, None] * 0.6 + 0.3, 0, 1) * np.array([1.0, 0.98, 0.94])
+    C[:] = C * (1 - 0.6 * s[:, None]) + worn_rgb * 0.6 * s[:, None]
+    met = (M == METAL) & (s > 0.2)
+    U[met, 0] = np.minimum(np.where(U[met, 0] > 0, U[met, 0], 0.3), 0.22)
 
-    # Bare steel: the lowest band of the pieces that dig, and a crawler's shoes where they meet the ground. Whole
-    # triangles, given their own corners, so the edge of the worn band follows the mesh and not a smear.
+    # Bare steel: the lowest band of each piece that digs and its cutting edge (the lines between its low tool tips),
+    # bright and scratched; a crawler's shoes where they meet the ground. Whole triangles, given their own corners,
+    # so the edge of the worn band follows the mesh and not a smear.
     steel_tri = np.zeros(len(T), bool)
     if piece in row["steel"] and len(P):
-        lowest = P[:, 1].min()
-        near = P[:, 1] < lowest + row["band"]
-        # and along its cutting edge: the lines between its low tool tips (the .parts' `tip` lines, left and right)
+        lowest = h.min()
+        near = h < lowest + row["band"]
         tp = parts["tips"].get(piece, [])
         half = len(tp) // 2
         for i in range(half):
@@ -270,7 +458,7 @@ def wear_mesh(name, m, row, parts):
                 continue
             ab = b0 - a0
             t = np.clip(((P - a0) @ ab) / max(ab @ ab, 1e-9), 0, 1)
-            near |= np.linalg.norm(P - (a0 + t[:, None] * ab), axis=1) < 0.12
+            near |= np.linalg.norm(P - (a0 + t[:, None] * ab), axis=1) < 0.13
         steel_tri |= near[T].all(1) & np.isin(M[T], (PAINT, PLAIN, METAL)).all(1)
     if row["shoes"] and piece == "body":
         steel_tri |= (P[T, 1].max(1) < 0.07) & (N[T, 1].mean(1) < -0.4) & (M[T] == METAL).all(1)
@@ -281,10 +469,13 @@ def wear_mesh(name, m, row, parts):
         m["Q"], m["oct"] = new(m["Q"]), new(m["oct"])
         Cn, Mn, Un = new(C), new(M), new(U)
         k = np.arange(base, base + len(idx))
-        nk = blotch(P[idx])
-        Cn[k] = np.array(STEEL) * (0.82 + 0.3 * nk[:, None])
-        Mn[k] = METAL
-        Un[k, 0], Un[k, 1] = 0.28 + 0.15 * nk, 0.0
+        Pk = P[idx]
+        scratch = value_noise(Pk * np.array([1.0, 0.08, 0.08]), 70.0) * 0.6 + value_noise(Pk, 25.0) * 0.4
+        # (a plain coat: polished metal under a bucket mirrors the dark road and reads black, scraped steel is
+        # bright from every side)
+        Cn[k] = np.array([0.66, 0.65, 0.62]) * (0.78 + 0.32 * scratch[:, None])
+        Mn[k] = PLAIN
+        Un[k, 0], Un[k, 1] = 0.0, -0.7
         T = T.copy()
         T[steel_tri] = k.reshape(-1, 3)
         m["C"], m["M"], m["U"], m["T"] = Cn, Mn, Un, T
@@ -302,13 +493,14 @@ def wear_dir(d):
         print("%s: already worn" % slug)
         return True
     row = dict(BASE, **WEAR[slug])
-    for f in (slug + ".carpack", slug + ".near.carpack"):
-        path = os.path.join(d, f)
-        meshes = read_pack(path)
-        write_pack(path, [(name, wear_mesh(name, m, row, parts)) for name, m in meshes])
+    near_path, light_path = os.path.join(d, slug + ".near.carpack"), os.path.join(d, slug + ".carpack")
+    near, light = read_pack(near_path), read_pack(light_path)
+    ctx = dict(parts=parts, cavity=Cavity(near), tyres=tyre_frames(near, parts))
+    for path, meshes in ((near_path, near), (light_path, light)):
+        write_pack(path, [(name, wear_mesh(name, m, row, ctx)) for name, m in meshes])
     with open(parts_path, "a") as f:
         f.write("wear 1\n")
-    print("%s: worn" % slug)
+    print("%s: worn (%d tyres)" % (slug, len(ctx["tyres"])))
     return True
 
 
