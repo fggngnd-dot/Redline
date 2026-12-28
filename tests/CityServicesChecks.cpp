@@ -1602,7 +1602,24 @@ int main()
                 return !bb || bb->car != nullptr;
             });
             if (TrafficAgent* bb = traffic.findAgent(busId)) {
-                stopped = traffic.spawnService(w, 0, 0, b + f * 20.0f, b + f * 400.0f, 0);
+                // 20 m on along the bus's own lane (not along its heading: a road that bends or meets a junction
+                // within 20 m would put the car on another street, and the bus would turn off before reaching it).
+                glm::vec2 spot = b + f * 20.0f, ahead = f;
+                for (size_t k = 1; k < bb->path.size() && k < bb->pathS.size(); ++k)
+                    if (bb->pathS[k] >= bb->s + 20.0f) {
+                        const float t = std::clamp((bb->s + 20.0f - bb->pathS[k - 1]) / std::max(bb->pathS[k] - bb->pathS[k - 1], 1e-3f), 0.0f, 1.0f);
+                        spot = glm::mix(bb->path[k - 1], bb->path[k], t);
+                        ahead = glm::normalize(bb->path[k] - bb->path[k - 1]);
+                        break;
+                    }
+                // (Headed for a spot just past it: a far destination makes spawnService start it at the junction nearest
+                // that, on the next road over.)
+                stopped = traffic.spawnService(w, 0, 0, spot, spot + ahead * 2.0f, 0);
+                if (stopped && glm::length(glm::vec2(stopped->position.x, stopped->position.z) - spot) > 3.0f)
+                    std::printf("    the car started at %.1f %.1f, not at %.1f %.1f on the bus's lane\n", double(stopped->position.x),
+                                double(stopped->position.z), double(spot.x), double(spot.y));
+                if (stopped)
+                    f = glm::vec2(std::sin(stopped->yaw), std::cos(stopped->yaw)); // (measured along the stopped car's lane)
                 bb->hold = false;
             }
         }
