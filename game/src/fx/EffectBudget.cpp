@@ -28,13 +28,6 @@ float effectKeep(float pick, float dist)
     return std::clamp((keep - pick) * 6.0f + 0.5f, 0.0f, 1.0f);
 }
 
-bool isSmokePuff(const redline::MeshInstance& in)
-{
-    // A soft smoke puff (fx/SmokeColumn: smoke flipbook flags, params.y < 0); not fire (its x is not an opacity).
-    const int flags = int(in.params.w + 0.5f);
-    return (flags & 32) && (flags & 256) && (flags & 32768) && !(flags & 512) && in.params.y < 0.0f;
-}
-
 bool isEffect(const redline::MeshInstance& in)
 {
     const int flags = int(in.params.w);
@@ -119,58 +112,7 @@ EffectBudgetStats budgetEffects(std::vector<redline::MeshInstance>& instances, c
         costs.push_back({cover, in.params.x, dist});
     }
     EffectBudgetStats st;
-    {
-        // Smoke puffs first: over budget, a cloud is thinned out evenly (every so many of its puffs left
-        // out) and the ones left are made thicker to make up for them, so it stays a cloud. Leaving out
-        // the faintest whole, a blast's cloud 20 m off (four to five screens of puffs on the PC) lost 170
-        // of its 180 puffs and was gone by 2 s, though nothing else was near.
-        float total = 0.0f, puffCover = 0.0f;
-        for (size_t k = 0; k < costs.size(); ++k) {
-            total += costs[k].cover;
-            if (isSmokePuff(instances[where[k]]))
-                puffCover += costs[k].cover;
-        }
-        if (total > screens && puffCover > 0.0f) {
-            const float keep = std::clamp(1.0f - (total - screens * 0.92f) / puffCover, 0.3f, 1.0f);
-            if (keep < 0.999f) {
-                std::vector<size_t> keptWhere;
-                std::vector<EffectCost> keptCosts;
-                std::vector<char> gone(instances.size(), 0);
-                for (size_t k = 0; k < costs.size(); ++k) {
-                    redline::MeshInstance& in = instances[where[k]];
-                    if (isSmokePuff(in)) {
-                        // (Evenly through each cloud: its puffs come one after another, so a fixed scatter by
-                        // order keeps every part of it.)
-                        const float pick = std::fmod(float(k) * 0.618034f + 0.31f, 1.0f);
-                        if (pick >= keep) {
-                            gone[where[k]] = 1;
-                            ++st.thinned;
-                            continue;
-                        }
-                        in.params.x = std::min(in.params.x / std::max(keep, 0.45f), 1.3f);
-                    }
-                    keptWhere.push_back(where[k]);
-                    keptCosts.push_back(costs[k]);
-                }
-                size_t w = 0;
-                std::vector<size_t> remap(instances.size(), 0);
-                for (size_t i = 0; i < instances.size(); ++i)
-                    if (!gone[i]) {
-                        remap[i] = w;
-                        instances[w++] = instances[i];
-                    }
-                instances.resize(w);
-                for (size_t& i : keptWhere)
-                    i = remap[i];
-                where.swap(keptWhere);
-                costs.swap(keptCosts);
-            }
-        }
-    }
-    const size_t thinned = st.thinned;
     const std::vector<char> drop = chooseDrops(costs, screens, st);
-    st.thinned = thinned;
-    st.puffs += thinned;
     if (st.dropped == 0)
         return st;
     std::vector<char> gone(instances.size(), 0);

@@ -183,13 +183,11 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     const bool indoors = roof < 1e29f;
     // A blast's column can be several metres across: past ~4.5 m its puffs only covered more of the
     // screen (under a roof, a black blob). Out in the open a blast's cloud spreads wider as it rises.
-    const float width = std::min(c.width, c.blast && !indoors ? 8.0f : 4.5f);
+    const float width = std::min(c.width, c.blast && !indoors ? 6.5f : 4.5f);
     // How high it climbs before it has spread and thinned away, and where it starts: above the
     // flames, narrow (they must still read through it). Under a roof it climbs to the roof and
     // rolls along it, a little way past where it meets it.
-    // (~18 m for a car: then it has thinned away. A blast's cloud is a squat mass that hangs low over the
-    // street, not a column climbing out of it.)
-    const float climb = width * (c.blast ? 0.32f : 0.75f) * float(c.segments);
+    const float climb = width * 0.75f * float(c.segments); // (~18 m for a car: then it has thinned away)
     const float start = width * 0.4f;
     const float headroom = std::max(roof - c.base.y, 1.0f);
     const float climbHere = indoors ? headroom * 1.35f : climb;
@@ -215,11 +213,8 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     const float grow = std::sqrt(farOff) * std::pow(fewer / farOff, 0.25f);
     const float thicken = std::min(1.6f, std::sqrt(fewer / farOff));
     for (int k = 0; k < puffs; ++k) {
-        // Every puff on one clock, their births spread evenly over it by the golden ratio (for any count the
-        // budget leaves): with each on its own clock and random start, a few puffs could all be old at once
-        // and the column (a blast's whole cloud) thinned to nothing for seconds, or bunch into lumps up top.
-        const float life = 11.0f; // (rising ~3 m/s off the fire, slowing as it spreads)
-        const float a = std::fmod(time / life + float(k) * 0.618034f + 0.12f * hash(k, 2) + c.seed + 100.0f, 1.0f); // 0 born .. 1 gone
+        const float life = 9.0f + 5.0f * hash(k, 1); // (rising ~3 m/s off the fire, slowing as it spreads)
+        const float a = std::fmod(time / life + hash(k, 2) + 100.0f, 1.0f); // 0 born .. 1 gone
         const float big = 0.8f + 0.4f * hash(k, 3);
         float r = width * (0.5f + 0.75f * a) * big * grow;                 // its radius (wide from its foot: the column is joined up there)
         float y = start + climbHere * std::pow(a, 1.1f) * (0.85f + 0.3f * hash(k, 4)); // (about 1.5 m/s: it fills the air just over the flames)

@@ -306,19 +306,16 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             }
         }
         // Smoke: the blast's cloud rising off the fireball, spreading, thinning and drifting off for
-        // ~40 s (fx/SmokeColumn; a 10 kg charge's cloud hangs over the street for half a minute or more: at
-        // 20 s it was nearly gone by 8 s on the PC), its foot lifting away from the ground as the fire under it dies.
+        // ~20 s (fx/SmokeColumn), its foot lifting away from the ground as the fire under it dies.
         // Lighter soot than a car fire's: lit by the sun and sky it reads grey-brown with its folds.
         if (t > 0.5f && smokeColumnReady()) {
             const float age = t - 0.5f;
-            const float k = std::min(1.0f, age / 40.0f);
+            const float k = std::min(1.0f, age / 22.0f);
             SmokeColumn col;
-            // (It lifts only slowly and stays squat: rising 1 m/s to 30 m up, it had climbed out of the street
-            // by 8 s and from the pavement looked gone.)
-            col.base = c + glm::vec3(0.0f, R * 0.6f + std::min(age * 0.55f, 12.0f), 0.0f) +
+            col.base = c + glm::vec3(0.0f, R * 0.9f + std::min(age * (0.8f + 0.04f * age), 22.0f), 0.0f) +
                        glm::vec3(0.94f, 0.0f, 0.34f) * (age * 0.45f); // (drifting off downwind)
-            col.width = R * (1.0f + 1.4f * std::sqrt(k));
-            col.thickness = 1.35f * std::pow(1.0f - k, 1.25f) * smooth01((age - 0.4f) / 1.4f); // (in as the fireball cools into it)
+            col.width = R * (0.8f + 1.3f * k);
+            col.thickness = 1.35f * std::pow(1.0f - k, 1.6f) * smooth01((age - 0.4f) / 1.4f); // (in as the fireball cools into it)
             col.glow = std::max(0.0f, 1.0f - age / 1.5f);
             col.blast = true;
             col.segments = 5; // (a squat, dense cloud rather than a tall thin column)

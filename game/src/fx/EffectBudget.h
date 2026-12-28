@@ -40,7 +40,6 @@ float effectKeep(float pick, float dist);
 struct EffectBudgetStats {
     size_t puffs = 0;         // see-through effect instances this frame
     size_t dropped = 0;       // ...left out to stay in budget
-    size_t thinned = 0;       // ...smoke puffs left out evenly through their cloud, the rest thickened to match
     float coverage = 0.0f;    // screens of coverage before
     float kept = 0.0f;        // ...and after
 };
