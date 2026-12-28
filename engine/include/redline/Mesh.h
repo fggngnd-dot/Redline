@@ -299,7 +299,19 @@ public:
 class PreparedUpload {
 public:
     virtual ~PreparedUpload() = default;
+    std::vector<struct LayerDensity> layerDensity; // texture use (below), worked out on the worker too
+    bool hasLayerDensity = false;
 };
+
+// How finely a mesh's surfaces use a texture set: texture coordinates per metre of surface (an area-weighted
+// high end over its triangles; world surfaces in metres give 1). With the set's tiling and size it says how close
+// the camera must come before the set's top mip shows (redline/TextureUse.h).
+struct LayerDensity {
+    uint16_t layer = 0;
+    float uvPerMetre = 1.0f;
+    glm::vec3 min{0.0f}, max{0.0f}; // where on the mesh it is: the box round its triangles (vertex + origin)
+};
+std::vector<LayerDensity> layerDensities(const MeshData& data);
 
 // Static meshes are uploaded once. Dynamic ones (skinned characters) get new
 // vertex positions every frame.
@@ -409,6 +421,8 @@ public:
     size_t gpuBytes() const { return m_gpuBytes; }
     // The clusters, if it was built with any (empty = always drawn whole).
     const ClusterSet& clusters() const { return m_clusters; }
+    // The texture sets it uses and how finely (layerDensities).
+    const std::vector<LayerDensity>& layerDensity() const { return m_layerDensity; }
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
@@ -420,6 +434,7 @@ private:
     bool m_skinned = false;
     size_t m_gpuBytes = 0;
     ClusterSet m_clusters;
+    std::vector<LayerDensity> m_layerDensity;
 };
 
 } // namespace redline

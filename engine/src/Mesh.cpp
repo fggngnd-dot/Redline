@@ -157,7 +157,83 @@ std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
     if (data.indices.empty())
         return nullptr;
     std::shared_lock lock(uploaderLock());
-    return g_uploader ? g_uploader->prepare(data) : nullptr;
+    std::unique_ptr<PreparedUpload> p = g_uploader ? g_uploader->prepare(data) : nullptr;
+    if (p) {
+        p->layerDensity = layerDensities(data);
+        p->hasLayerDensity = true;
+    }
+    return p;
+}
+
+std::vector<LayerDensity> layerDensities(const MeshData& data)
+{
+    // Per layer: the area-weighted mean and the largest texture-coordinates-per-metre of its triangles. The high
+    // end counts (the finest part decides when the top mip shows), held to 4x the mean so a sliver can't claim
+    // the whole mesh. Materials whose texture is laid in world (or the model's own) metres rather than by uv
+    // count 1: the ground's three sets, rock, a car cabin's trim (uv carries codes there).
+    struct Acc { double area = 0, weighted = 0; float max = 0; glm::vec3 lo{1e30f}, hi{-1e30f}; };
+    std::vector<std::pair<int, Acc>> acc;
+    const glm::vec3* tri = nullptr;
+    auto add = [&](int layer, double area, float d) {
+        if (layer < 0 || layer > 65535)
+            return;
+        Acc* a = nullptr;
+        for (auto& [l, x] : acc)
+            if (l == layer)
+                a = &x;
+        if (!a) {
+            acc.push_back({layer, Acc{}});
+            a = &acc.back().second;
+        }
+        a->area += area;
+        a->weighted += area * d;
+        a->max = std::max(a->max, d);
+        for (int k = 0; k < 3; ++k) {
+            a->lo = glm::min(a->lo, tri[k]);
+            a->hi = glm::max(a->hi, tri[k]);
+        }
+    };
+    const auto& v = data.vertices;
+    for (size_t i = 0; i + 2 < data.indices.size(); i += 3) {
+        const Vertex& a = v[data.indices[i]];
+        if (a.layer < -0.5f)
+            continue;
+        const Vertex& b = v[data.indices[i + 1]];
+        const Vertex& c = v[data.indices[i + 2]];
+        const float area = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
+        if (area < 1e-6f)
+            continue;
+        const int layer = int(a.layer + 0.5f);
+        const int mat = int(a.material + 0.5f);
+        const glm::vec3 corners[3] = {a.position + data.origin, b.position + data.origin, c.position + data.origin};
+        tri = corners;
+        if (mat == int(Material::Terrain)) {
+            const int pair = int(a.uv.x + 0.5f);
+            add(layer, area, 1.0f);
+            add(pair % 256, area, 1.0f);
+            add(pair / 256, area, 1.0f);
+            continue;
+        }
+        if (mat == int(Material::Rock) || (mat == int(Material::Plain) && std::abs(a.uv.y + 1.0f) < 2e-3f)) {
+            add(layer, area, 1.0f);
+            continue;
+        }
+        const glm::vec2 e1 = b.uv - a.uv, e2 = c.uv - a.uv;
+        const float uvArea = 0.5f * std::abs(e1.x * e2.y - e1.y * e2.x);
+        const float d = std::sqrt(uvArea / area);
+        if (!(d > 0.0f) || d > 1e4f)
+            continue;
+        add(layer, area, d);
+        if (mat == int(Material::Skin))
+            add(layer + 1, area, d); // its detail layer
+    }
+    std::vector<LayerDensity> out;
+    out.reserve(acc.size());
+    for (const auto& [l, a] : acc) {
+        const float mean = float(a.weighted / std::max(a.area, 1e-12));
+        out.push_back({uint16_t(l), std::min(a.max, mean * 4.0f), a.lo, a.hi});
+    }
+    return out;
 }
 
 void flushMeshUploads()
@@ -220,6 +296,7 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
 {
     m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
     addLive(this, data.indices.size(), m_gpuBytes);
+    m_layerDensity = layerDensities(data);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -238,6 +315,10 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
     addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
+    if (prepared && prepared->hasLayerDensity)
+        m_layerDensity = std::move(prepared->layerDensity);
+    else
+        m_layerDensity = layerDensities(data);
     if (data.indices.empty())
         return;
     if (prepared)
