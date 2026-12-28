@@ -244,6 +244,9 @@ struct CarDesign {
     // How hard the crumple zones are to fold (CarModelData::crumpleStrength); 0 = by body style. A very light car
     // (a kei car, a hot rod) folds as far as a normal one only with softer zones: it brings less energy into the wall.
     float crumple = 0.0f;
+    // Where the hood ends at the back (car frame z), for the crash structure's crumple zone; 0 = at the body's
+    // windscreen. A tractor's driver sits out back over the rear axle: its whole hood, from the dash on, folds.
+    float hoodRear = 0.0f;
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;

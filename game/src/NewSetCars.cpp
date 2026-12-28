@@ -1468,6 +1468,11 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
                 d.workAge = w->second.second;
             }
         }
+        if (std::string(e.slug) == "hartland-40")
+            // The little row-crop tractor: engine and hood from the dash (in front of the steering column) to the
+            // grille, its driver out back over the rear axle. With the body's own windscreen line its crumple
+            // zone was the last 30 cm, and a wall at 56 km/h only broke its front axle.
+            d.hoodRear = -0.35f;
         if (std::string(e.slug) == "boreas-ermine-850") {
             // The snowmobile: ridden astride like a quad, among them; its skis and track want snow
             // (VehicleSettings::snowRunner): on bare ground it steers poorly and is held to 35 km/h.

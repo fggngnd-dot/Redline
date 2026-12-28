@@ -5526,7 +5526,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
             sh.sections.push_back({st.z, st.halfWidth, st.bottom, st.belt, st.top, st.cabin, st.roofHalf});
         sh.frontAxleZ = b.frontAxleZ();
         sh.rearAxleZ = b.rearAxleZ();
-        sh.hoodRearZ = b.zOf(dress.tWB() + 0.03f);
+        sh.hoodRearZ = d.hoodRear != 0.0f ? d.hoodRear : b.zOf(dress.tWB() + 0.03f);
         sh.trunkLid = dress.trunkLid();
         sh.tailgate = !sh.trunkLid;
         sh.bed = d.bed;
