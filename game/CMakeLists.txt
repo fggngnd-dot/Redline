@@ -129,6 +129,8 @@ add_library(RedlineGame STATIC
     src/IslandShape.cpp
     src/coast/CoastFeatures.cpp
     src/coast/CoastHouses.cpp
+    src/coast/GladesFeatures.cpp
+    src/airport/Airport.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/ClassicTowers.cpp
@@ -361,6 +363,7 @@ add_library(RedlineGame STATIC
     src/water/BoatPackView.cpp
     src/water/BoatPackView.h
     src/water/Boats.cpp
+    src/water/BoatWalk.cpp
     src/water/Boats.h
     src/water/BoatAudio.cpp
     src/water/BoatAudio.h

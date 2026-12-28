@@ -73,7 +73,7 @@ Set these in `CMakePresets.json` or with `-D` when configuring:
 | `REDLINE_DOWNLOAD_ASSETS` | `ON` | Download the CC0 textures and models listed in `assets/assets.txt` |
 | `REDLINE_D3D12` | `ON` | Build the Direct3D 12 renderer (Windows only) |
 | `REDLINE_DXC` | `ON` | Download DXC and compile D3D12 shaders as Shader Model 6 |
-| `REDLINE_DOWNLOAD_VEHICLES` | `ON` | Download vvslov's vehicles listed in `assets/vehicles.txt` from the private Redline-Vehicles (needs `gh auth login`) |
+| `REDLINE_DOWNLOAD_VEHICLES` | `ON` | Download vvslov's vehicles listed in `assets/vehicles.txt` and `assets/vehicle-lists/*.txt` from the private Redline-Vehicles (needs `gh auth login`) |
 | `REDLINE_VEHICLE_PACKS_DIR` | empty | Use a local folder of vehicle packs (`<slug>/`) instead of downloading them |
 | `REDLINE_DLSS` | `ON` | Download NVIDIA Streamline and offer DLSS on RTX cards (never committed: NVIDIA's licence) |
 
