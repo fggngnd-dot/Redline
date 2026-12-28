@@ -16,6 +16,12 @@
 
 #include "redline/DiskCache.h"
 #include "GLShaders.inl"
+#ifndef GL_MAX_ARRAY_TEXTURE_LAYERS
+#define GL_MAX_ARRAY_TEXTURE_LAYERS 0x88FF
+#endif
+#ifndef GL_MAX_FRAGMENT_UNIFORM_COMPONENTS
+#define GL_MAX_FRAGMENT_UNIFORM_COMPONENTS 0x8B49
+#endif
 #include "GLCloudShaders.inl"
 
 namespace redline {
@@ -486,6 +492,15 @@ void GLRenderer::setTextures(const TextureSetData& tex)
     const GLenum formats[3] = {GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_COMPRESSED_RG_RGTC2, GL_COMPRESSED_RGB_S3TC_DXT1_EXT};
     const std::vector<uint8_t>* sources[3] = {&tex.albedo, &tex.normal, &tex.arm};
     const uint32_t blockBytes[3] = {8, 16, 8};
+    // (Up to TextureLibrary::kMaxLayers = 512 sets: GL 4.5 allows 2048 array layers, and the lit shader's uLayers
+    // table of 512 vec4s needs 2048 fragment uniform components. Say so plainly on a driver that has less.)
+    GLint maxLayers = 0, maxFragmentUniforms = 0;
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxLayers);
+    glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, &maxFragmentUniforms);
+    if (maxLayers < GLint(tex.layerCount) || maxFragmentUniforms < 4 * 512 + 1024)
+        log::warn("This OpenGL driver allows " + std::to_string(maxLayers) + " texture array layers and " + std::to_string(maxFragmentUniforms) +
+                  " fragment uniform components; Redline wants " + std::to_string(tex.layerCount) + " layers and at least " +
+                  std::to_string(4 * 512 + 1024) + " components: surfaces may draw wrong");
     glGenTextures(3, m_surfaceTextures);
     for (int i = 0; i < 3; ++i) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);

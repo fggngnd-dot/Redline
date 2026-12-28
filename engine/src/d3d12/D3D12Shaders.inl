@@ -92,7 +92,7 @@ cbuffer FrameConstants : register(b0)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
-    TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
+    TextureLayerParams gLayers[512]; // TextureLibrary::kMaxLayers
 };
 
 // The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
@@ -2144,7 +2144,7 @@ LitOut LitPS(LitVSOut i)
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
+    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 512;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     // A car cabin's trim scan, laid on in the car's own frame from three sides (see the OpenGL lit shader).
     bool carTrim = i.mat == MAT_PLAIN && abs(i.uv.y + 1.0) < 2e-3 && i.uv.x > 0.5 && i.uv.x < 11.5 &&
@@ -2683,7 +2683,7 @@ LitOut LitPS(LitVSOut i)
         float lush = saturate(i.rawColor.g);
         float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
-        int rockL = layerPair % 256, sandL = layerPair / 256;
+        int rockL = layerPair % 1024, sandL = layerPair / 1024; // (kTerrainSandStride)
         float2 guv = P.xz;
         float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);

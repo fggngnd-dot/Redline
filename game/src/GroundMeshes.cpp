@@ -128,7 +128,7 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     v.color = {sand, lush, forestFloor};
     v.material = float(Material::Terrain);
     const int rockLayer = paved ? sf.concrete : sf.rock;
-    v.uv = {float(std::max(rockLayer, 0) + 256 * std::max(sf.sand, 0)), std::clamp(rock, 0.0f, 1.0f)};
+    v.uv = {redline::terrainLayerPair(rockLayer, sf.sand), std::clamp(rock, 0.0f, 1.0f)};
     v.layer = float(base);
     return v;
 }
@@ -979,7 +979,7 @@ redline::MeshData buildHorizonTerrain(const World& w)
         const float rock = std::clamp(smooth(0.45f, 0.9f, steep) + isl.mountainAmount(p) * smooth(280.0f, 470.0f, hh) * 0.7f, 0.0f, 1.0f);
         v.color = {sand, std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41), 0.0f, 1.0f), floorShade};
         v.material = float(Material::Terrain);
-        v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), rock};
+        v.uv = {redline::terrainLayerPair(sf.rock, sf.sand), rock};
         v.layer = float(sf.grass);
         id = mb.vertex(v);
         return id;
