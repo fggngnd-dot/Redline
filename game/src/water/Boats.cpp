@@ -268,27 +268,32 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.rodeWeight = 9.0f;
         }
         {
-            // Kaskaw Marine Unit RIB: the sheriff's 25 ft rigid inflatable, twin 150s.
-            // Deep V and big tubes: the boat that goes out when nobody else will.
+            // Skagen Sentry RIB 85 (vvslov's any-kind set, 12-26; in the Marine Unit RIB's place): an inshore rescue boat,
+            // inflatable tubes on a deep-V hull, two 115 hp outboards, four saddle seats and a self-righting bag. Numbers
+            // after the Atlantic 85 its sheet follows (8.44 m, 2.85 m beam, 0.53 m draught, 1.8 t, 35 knots).
             BoatDesign& d = v[size_t(BoatModel::MarineUnitRib)];
-            d.name = "Marine Unit RIB";
-            d.maker = "Crook County Sheriff";
-            d.style = "police RIB";
-            d.hull = hullOf(7.5f, 2.8f, 2.2f, 24.0f, 50.0f, 1.25f, 0.3f, 0.75f, 0.4f, 0.5f, 0.9f);
-            d.mass = 2500.0f;
-            d.centreOfMass = {0.0f, 0.75f, -1.4f};
-            d.power = 300000.0f;
-            d.staticThrust = 12500.0f;
-            d.reverseShare = 0.35f;
-            d.propeller = {0.0f, -0.12f, -4.25f};
-            d.appendageDrag = 0.016f;
-            d.rollDamping = 0.45f;
-            d.windageFront = 3.0f, d.windageSide = 6.5f;
-            d.helmSeat = {0.0f, 1.2f, -0.2f};
-            d.deckY = 0.55f;
-            d.topSpeed = 22.0f;
-            d.hullColour = {0.25f, 0.27f, 0.3f};
-            d.stripeColour = {0.05f, 0.2f, 0.6f};
+            d.name = "Sentry RIB 85";
+            d.maker = "Skagen";
+            d.style = "rescue RIB";
+            d.pack = "skagen-sentry-rib";
+            d.hull = hullOf(8.427f, 2.9f, 1.914f, 24.0f, 50.0f, 1.0f, 0.3f, 0.6f, 0.4f, 0.5f, 0.9f);
+            d.mass = 2200.0f;
+            d.centreOfMass = {0.0f, 0.55f, -0.6f};
+            d.power = 172000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 6500.0f;
+            d.propeller = {0.0f, 0.098f, -4.253f}; // the two outboards' propellers
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.147f;
+            d.appendageDrag = 0.02f;
+            d.windageFront = 5.623f, d.windageSide = 14.006f, d.windageHeight = 1.385f, d.windageForward = 0.421f;
+            d.helmSeat = {0.0f, 1.5f, -0.062f};
+            d.deckY = 1.05f;
+            d.maxRpm = 6000.0f;
+            d.topSpeed = 17.0f;
+            d.hullColour = {0.92f, 0.45f, 0.08f};
+            d.stripeColour = {0.1f, 0.1f, 0.12f};
             d.bottomColour = {0.12f, 0.12f, 0.13f};
         }
         {
@@ -393,37 +398,37 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.bottomColour = {0.06f, 0.06f, 0.06f};
         }
         {
-            // Ore Dog: a 65 ft harbour tug, 2000 hp, 120 tonnes. Slow, and nothing on the
-            // lake pushes it about; it pushes them.
+            // Skagen Bulwark (vvslov's any-kind set, 12-26; in the Ore Dog's place): a 2016 harbour tug, two diesels on two
+            // azimuth thrusters aft (they turn the whole push, no rudder), a double-drum towing winch at the bow, a wheelhouse
+            // with windows all round, mess, galley and cabins below. Numbers after the Damen ASD Tug 2312 its sheet follows
+            // (22.8 m, 12 m beam, 3,804 kW, 70 t bollard pull, 12.4 knots).
             BoatDesign& d = v[size_t(BoatModel::OreDog)];
-            d.name = "Ore Dog";
-            d.maker = "Calumet Towing";
+            d.name = "Bulwark";
+            d.maker = "Skagen";
             d.style = "harbour tug";
-            d.hull = hullOf(20.0f, 7.6f, 6.6f, 25.0f, 45.0f, 3.4f, 1.0f, 1.6f, 0.4f, 0.8f, 0.75f);
-            d.mass = 120000.0f;
-            d.centreOfMass = {0.0f, 2.2f, -1.0f};
-            d.inboard = true;
-            d.power = 1500000.0f;
-            d.propEfficiency = 0.5f;
-            d.staticThrust = 260000.0f;
-            d.propeller = {0.0f, 0.8f, -7.0f};
-            d.rudder = {0.0f, 0.9f, -8.6f};
-            d.propDisc = 4.0f;
-            d.finArea = 3.0f;
-            d.appendageDrag = 0.5f;
-            d.maxSteer = 0.6f;
+            d.pack = "skagen-bulwark";
+            d.hull = hullOf(24.187f, 11.613f, 10.452f, 16.0f, 38.0f, 4.4f, 0.6f, 1.2f, 0.4f, 0.85f, 0.95f);
+            d.mass = 410000.0f;
+            d.centreOfMass = {0.0f, 2.4f, -2.5f};
+            d.power = 3800000.0f;
+            d.propEfficiency = 0.6f; // propellers in nozzles
+            d.staticThrust = 686000.0f;
+            d.propeller = {0.0f, 0.53f, -9.06f}; // between the two thrusters (2.2 m propellers in nozzles)
+            d.inboard = true;  // the diesels are in the engine room
+            d.azimuth = true;  // and the thrusters under the stern turn the push
+            d.maxSteer = 1.1f;
             d.lockAtSpeed = 1.0f;
-            d.steerRate = 0.25f;
+            d.steerRate = 0.6f; // the thrusters slew round at ~35 degrees a second
             d.throttleRate = 0.4f;
             d.spoolTime = 2.0f;
-            d.windageFront = 40.0f, d.windageSide = 110.0f, d.windageHeight = 6.0f, d.windageForward = 1.0f;
-            d.helmSeat = {0.0f, 7.0f, 2.0f};
-            d.deckY = 3.0f;
+            d.reverseShare = 0.9f; // a thruster turned round pushes astern near as hard
+            d.finArea = 1.685f;
+            d.appendageDrag = 0.225f;
+            d.windageFront = 65.033f, d.windageSide = 116.098f, d.windageHeight = 4.0f, d.windageForward = 1.209f;
+            d.helmSeat = {0.0f, 8.6f, 0.479f};
+            d.deckY = 8.0f;
             d.maxRpm = 1800.0f;
-            d.topSpeed = 6.0f;
-            d.hullColour = {0.08f, 0.08f, 0.09f};
-            d.stripeColour = {0.75f, 0.1f, 0.06f};
-            d.bottomColour = {0.55f, 0.08f, 0.07f};
+            d.topSpeed = 6.4f;
         }
         {
             // Fireboat Cornelius Brannigan: Shy Town's 92 ft fireboat, twin 1350 hp, 180
@@ -496,6 +501,355 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.stripeColour = {0.55f, 0.56f, 0.6f};
             d.bottomColour = {0.06f, 0.06f, 0.07f};
         }
+        {
+            // Kessick Breezeway 19 (vvslov's boats 02, 12-26): a 1988 bowrider, a 220 hp sterndrive, bow lounges and a walk-
+            // through screen. Numbers after the Sea Ray SPX 190 its sheet follows (5.97 m, 2.54 m beam, 1,600 kg dry, 200-250
+            // hp).
+            BoatDesign& d = v[size_t(BoatModel::Breezeway19)];
+            d.name = "Breezeway 19";
+            d.maker = "Kessick";
+            d.style = "bowrider";
+            d.pack = "kessick-breezeway-19";
+            d.hull = hullOf(6.288f, 2.352f, 1.976f, 19.0f, 45.0f, 1.15f, 0.25f, 0.65f, 0.42f, 0.5f, 0.94f);
+            d.mass = 1950.0f;
+            d.centreOfMass = {0.0f, 0.55f, -0.6f};
+            d.power = 164000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 6200.0f;
+            d.propeller = {0.0f, -0.23f, -3.371f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.089f;
+            d.appendageDrag = 0.012f;
+            d.windageFront = 1.806f, d.windageSide = 4.139f, d.windageHeight = 0.548f, d.windageForward = 0.314f;
+            d.helmSeat = {-0.55f, 0.915f, -0.106f};
+            d.deckY = 0.415f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 19.0f;
+        }
+        {
+            // Halcyon Cormorant 23 (vvslov's boats 02, 12-26): a 1999 cuddy with a V-berth, galley and head under the
+            // foredeck, a 250 hp sterndrive. Numbers after the Stingray 225CR its sheet follows (6.98 m, 2.54 m beam, 1,605
+            // kg, 20 degree bottom).
+            BoatDesign& d = v[size_t(BoatModel::Cormorant23)];
+            d.name = "Cormorant 23";
+            d.maker = "Halcyon";
+            d.style = "cuddy cabin";
+            d.pack = "halcyon-cormorant-23";
+            d.hull = hullOf(7.66f, 2.564f, 2.154f, 20.0f, 48.0f, 1.35f, 0.3f, 0.7f, 0.42f, 0.5f, 0.94f);
+            d.mass = 2150.0f;
+            d.centreOfMass = {0.0f, 0.6f, -0.7f};
+            d.power = 186000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 7200.0f;
+            d.propeller = {0.0f, -0.209f, -3.968f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.118f;
+            d.appendageDrag = 0.016f;
+            d.windageFront = 2.689f, d.windageSide = 6.885f, d.windageHeight = 0.749f, d.windageForward = 0.383f;
+            d.helmSeat = {-0.52f, 1.06f, -1.08f};
+            d.deckY = 0.51f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 20.0f;
+        }
+        {
+            // Halcyon Tideway 21 (vvslov's boats 01, 12-26): a 2024 bowrider for ten, a 250 hp sterndrive, ski tower and sun
+            // bed. Numbers after the Sea Ray SPX 210 its sheet follows (6.6 m, 2.59 m beam, 1,685 kg without the engine, 19
+            // degree bottom, about 65 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Tideway21)];
+            d.name = "Tideway 21";
+            d.maker = "Halcyon";
+            d.style = "bowrider";
+            d.pack = "halcyon-tideway-21";
+            d.hull = hullOf(6.656f, 2.592f, 2.177f, 19.0f, 46.0f, 1.15f, 0.25f, 0.65f, 0.42f, 0.5f, 0.94f);
+            d.mass = 2250.0f;
+            d.centreOfMass = {0.0f, 0.55f, -0.6f};
+            d.power = 186000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 7200.0f;
+            d.propeller = {0.0f, -0.221f, -3.413f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.104f;
+            d.appendageDrag = 0.014f;
+            d.windageFront = 2.063f, d.windageSide = 4.541f, d.windageHeight = 0.569f, d.windageForward = 0.333f;
+            d.helmSeat = {-0.6f, 0.949f, -0.308f};
+            d.deckY = 0.449f;
+            d.maxRpm = 5000.0f;
+            d.topSpeed = 18.0f;
+        }
+        {
+            // Marisol Ondina 23 (vvslov's boats 01, 12-26): a varnished mahogany lake runabout, a V8 inboard under the engine
+            // hatch amidships. Numbers after the Boesch 710 Costa Brava de Luxe its sheet follows (7.1 m, 2.4 m beam, 65 cm
+            // draft, 1,750 kg, 74 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Ondina23)];
+            d.name = "Ondina 23";
+            d.maker = "Marisol";
+            d.style = "mahogany lake runabout";
+            d.pack = "marisol-ondina-23";
+            d.keel = 0.22f; // the inboard's skeg and shaft strut under the bottom
+            d.hull = hullOf(7.628f, 2.396f, 1.965f, 18.0f, 44.0f, 1.05f, 0.15f, 0.45f, 0.42f, 0.5f, 0.9f);
+            d.mass = 2050.0f;
+            d.centreOfMass = {0.0f, 0.4f, -0.4f};
+            d.power = 261000.0f;
+            d.propEfficiency = 0.66f;
+            d.staticThrust = 8000.0f;
+            d.propeller = {0.0f, 0.072f, -2.724f};
+            d.inboard = true;
+            d.rudder = {0.0f, 0.122f, -3.224f};
+            d.propDisc = 0.115f;
+            d.maxSteer = 0.55f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.11f;
+            d.appendageDrag = 0.015f;
+            d.windageFront = 1.897f, d.windageSide = 5.176f, d.windageHeight = 0.566f, d.windageForward = 0.381f;
+            d.helmSeat = {-0.44f, 0.682f, 0.736f};
+            d.deckY = 0.322f;
+            d.maxRpm = 4800.0f;
+            d.topSpeed = 18.5f;
+        }
+        {
+            // Marisol Lanzon 25 (vvslov's boats 02, 12-26): a narrow open fishing launch with a high bow and a 90 hp tiller
+            // outboard, a line hauler on the rail. Numbers after the Panga Marine W-25 its sheet follows (7.6 m, 1.84 m beam,
+            // 450 kg dry, 60-115 hp).
+            BoatDesign& d = v[size_t(BoatModel::Lanzon25)];
+            d.name = "Lanzon 25";
+            d.maker = "Marisol";
+            d.style = "fishing launch";
+            d.pack = "marisol-lanzon-25";
+            d.hull = hullOf(7.772f, 1.85f, 1.443f, 16.0f, 46.0f, 1.0f, 0.35f, 0.9f, 0.4f, 0.4f, 0.8f);
+            d.mass = 850.0f;
+            d.centreOfMass = {0.0f, 0.35f, -0.8f};
+            d.power = 67000.0f;
+            d.propEfficiency = 0.64f;
+            d.staticThrust = 4300.0f;
+            d.propeller = {0.0f, 0.1f, -3.486f};
+            d.maxSteer = 0.49f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.086f;
+            d.appendageDrag = 0.012f;
+            d.windageFront = 3.885f, d.windageSide = 13.99f, d.windageHeight = 1.5f, d.windageForward = 0.389f;
+            d.helmSeat = {0.0f, 0.83f, -2.513f};
+            d.deckY = 0.36f;
+            d.maxRpm = 5500.0f;
+            d.topSpeed = 11.5f; // a loaded panga on 90 hp: about 25 mph
+        }
+        {
+            // Marisol Libeccio Limousine 33 (vvslov's boats 02, 12-26): a superyacht's limousine tender, a closed saloon for
+            // twelve aft of the helm, two diesels on water jets. Numbers after the Compass 10 m limousine tender its sheet
+            // follows (10 m, 3 m beam, 55 cm draft, 5,200 kg dry, two 256 hp, 30 knots).
+            BoatDesign& d = v[size_t(BoatModel::Libeccio33)];
+            d.name = "Libeccio Limousine 33";
+            d.maker = "Marisol";
+            d.style = "limousine tender";
+            d.pack = "marisol-libeccio-limousine-33";
+            d.hull = hullOf(10.765f, 3.02f, 2.597f, 18.0f, 44.0f, 1.55f, 0.3f, 0.7f, 0.5f, 0.5f, 0.95f);
+            d.mass = 6100.0f;
+            d.centreOfMass = {0.0f, 0.8f, -0.6f};
+            d.power = 382000.0f;
+            d.propEfficiency = 0.55f;
+            d.staticThrust = 16000.0f;
+            d.propeller = {0.0f, 0.1f, -4.982f};
+            d.maxSteer = 0.45f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.195f;
+            d.appendageDrag = 0.026f;
+            d.windageFront = 4.583f, d.windageSide = 14.003f, d.windageHeight = 1.084f, d.windageForward = 0.538f;
+            d.helmSeat = {-0.44f, 1.14f, 1.369f};
+            d.deckY = 0.58f;
+            d.maxRpm = 4000.0f;
+            d.topSpeed = 15.5f;
+        }
+        {
+            // Marisol Solenne 40 (vvslov's any-kind set, 12-26): an ocean cruising sloop, navy hull, teak decks, two cabins, a
+            // 55 hp diesel on a shaft. Under power only for now (sailing is a later milestone). Numbers after the Hallberg-
+            // Rassy 40 its sheet follows (12.4 m, 3.82 m beam, 1.99 m draught, 10 t with a 4.1 t lead keel). The fin keel
+            // hangs 1.3 m under the canoe body: the physics floats the body and the keel's lead sits in its centre of mass.
+            BoatDesign& d = v[size_t(BoatModel::Solenne40)];
+            d.name = "Solenne 40";
+            d.maker = "Marisol";
+            d.style = "sailing yacht";
+            d.pack = "marisol-solenne-40";
+            d.hull = hullOf(12.629f, 3.882f, 2.795f, 24.0f, 40.0f, 1.6f, 0.3f, 0.7f, 0.3f, 0.6f, 0.72f);
+            d.keel = 1.28f;
+            d.mass = 10200.0f;
+            d.centreOfMass = {0.0f, 0.1f, -0.2f};
+            d.power = 41000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 4200.0f;
+            d.propeller = {0.0f, -0.45f, -4.6f};
+            d.inboard = true;
+            d.rudder = {0.0f, -1.13f, -6.414f};
+            d.propDisc = 0.301f;
+            d.maxSteer = 0.6f;
+            d.lockAtSpeed = 1.0f;
+            d.finArea = 1.094f;
+            d.appendageDrag = 0.189f;
+            d.windageFront = 8.152f, d.windageSide = 22.732f, d.windageHeight = 1.5f, d.windageForward = 0.631f;
+            d.helmSeat = {0.0f, 1.575f, -5.059f};
+            d.deckY = 1.125f;
+            d.maxRpm = 3000.0f;
+            d.topSpeed = 3.5f; // about 7 knots under power, under her hull speed
+        }
+        {
+            // Marisol Fulgore 118 (vvslov's boats 01, 12-26): a 37 m wave-piercing motor yacht, three gas turbines on water
+            // jets, a glass deck saloon, a tender garage. Numbers after the 118 WallyPower its sheet follows (36 m, 95 t, 22
+            // degree bottom, about 110 km/h).
+            BoatDesign& d = v[size_t(BoatModel::Fulgore118)];
+            d.name = "Fulgore 118";
+            d.maker = "Marisol";
+            d.style = "gas turbine motor yacht";
+            d.pack = "marisol-fulgore-118";
+            d.hull = hullOf(36.866f, 7.442f, 6.4f, 22.0f, 50.0f, 3.4f, 0.5f, 1.2f, 0.5f, 0.5f, 0.95f);
+            d.mass = 100000.0f;
+            d.centreOfMass = {0.0f, 2.0f, -1.5f};
+            d.power = 12500000.0f;
+            d.propEfficiency = 0.62f;
+            d.staticThrust = 500000.0f;
+            d.propeller = {0.0f, 0.1f, -18.033f};
+            d.inboard = true;
+            d.rudder = {0.0f, 0.15f, -18.533f};
+            d.propDisc = 1.108f;
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.6f;
+            d.finArea = 1.646f;
+            d.appendageDrag = 0.219f;
+            d.windageFront = 35.08f, d.windageSide = 148.953f, d.windageHeight = 3.367f, d.windageForward = 1.843f;
+            d.helmSeat = {-0.62f, 3.825f, 3.516f};
+            d.deckY = 3.205f;
+            d.maxRpm = 13000.0f;
+            d.topSpeed = 30.0f;
+        }
+        {
+            // Corvane River Cat 31 (vvslov's any-kind set, 12-26): a 1967 river patrol boat, glass-fibre hull, two diesels on
+            // water jets, a gun ring forward and a canopy over the helm. Numbers after the Patrol Boat, River its sheet
+            // follows (31 ft, 11 ft beam, 2 ft draught, 8.9 t, two 216 hp, 25-30 knots).
+            BoatDesign& d = v[size_t(BoatModel::RiverCat31)];
+            d.name = "River Cat 31";
+            d.maker = "Corvane";
+            d.style = "river patrol boat";
+            d.pack = "corvane-river-cat-31";
+            d.hull = hullOf(9.903f, 3.47f, 2.984f, 12.0f, 38.0f, 1.2f, 0.25f, 0.6f, 0.45f, 0.5f, 0.95f);
+            d.mass = 7800.0f;
+            d.centreOfMass = {0.0f, 0.6f, -0.5f};
+            d.power = 320000.0f;
+            d.propEfficiency = 0.55f;
+            d.staticThrust = 18000.0f;
+            d.propeller = {0.0f, 0.05f, -4.6f}; // the jets' intakes under the transom (jet physics: the water and jet ski PR)
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.finArea = 0.206f;
+            d.appendageDrag = 0.027f;
+            d.windageFront = 7.287f, d.windageSide = 17.825f, d.windageHeight = 1.5f, d.windageForward = 0.495f;
+            d.helmSeat = {-0.58f, 1.28f, -0.318f};
+            d.deckY = 0.83f;
+            d.maxRpm = 2800.0f;
+            d.topSpeed = 13.5f;
+        }
+        {
+            // Bayou Craft Glade Runner 17 (vvslov's any-kind set, 12-26): a swamp airboat, a flat aluminium hull on a slide-
+            // plastic bottom, a 525 hp V8 belted to an 80 in air propeller in a cage, two air rudders on a stick. No keel, no
+            // brakes, no reverse: it slides on water, mud and grass. Numbers after a wildlife agency's patrol airboat spec (17
+            // ft, 7 ft 6 in beam).
+            BoatDesign& d = v[size_t(BoatModel::GladeRunner17)];
+            d.name = "Glade Runner 17";
+            d.maker = "Bayou Craft";
+            d.style = "swamp airboat";
+            d.pack = "bayou-craft-glade-runner-17";
+            d.hull = hullOf(5.983f, 2.324f, 2.231f, 2.0f, 12.0f, 0.8f, 0.1f, 0.3f, 0.55f, 0.5f, 0.95f);
+            d.mass = 1100.0f;
+            d.centreOfMass = {0.0f, 0.75f, -0.6f};
+            d.power = 391000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 3800.0f;
+            d.propeller = {0.0f, 1.49f, -2.399f};
+            d.airProp = true; // the propeller and the rudders work in the air (BoatDesign::airProp)
+            d.rudder = {0.0f, 1.49f, -2.75f}; // the two air rudders behind the cage, 28 x 48 in each
+            d.propDisc = 3.24f;               // the 80 in propeller's disc, m²
+            d.reverseShare = 0.0f;            // no reverse
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 1.0f;
+            d.finArea = 1.73f; // the air rudders (m²): steering by the wash, no fin in the water
+            d.appendageDrag = 0.011f;
+            d.windageFront = 4.287f, d.windageSide = 9.459f, d.windageHeight = 1.317f, d.windageForward = 0.299f;
+            d.helmSeat = {0.315f, 1.365f, -0.945f};
+            d.deckY = 0.915f;
+            d.maxRpm = 5200.0f;
+            d.topSpeed = 20.0f;
+        }
+        {
+            // Skagen Skirl H6 (vvslov's any-kind set, 12-26): a passenger hovercraft, an aluminium raft on a bag-and-finger
+            // skirt, a cabin for 16 behind a two-seat cockpit, one diesel turning both the lift fan and a ducted variable-
+            // pitch propeller, three air rudders in the duct. No keel: on her cushion she slides over water, mud, sand and
+            // grass alike. Numbers after the Griffon 2000TD its sheet follows (11.7 m, 5.9 m, 350 hp, 35 knots).
+            BoatDesign& d = v[size_t(BoatModel::SkirlH6)];
+            d.name = "Skirl H6";
+            d.maker = "Skagen";
+            d.style = "passenger hovercraft";
+            d.pack = "skagen-skirl-h6";
+            d.hull = hullOf(12.642f, 5.942f, 5.82f, 0.0f, 2.0f, 1.0f, 0.1f, 0.3f, 0.7f, 0.95f, 1.0f);
+            d.mass = 5800.0f;
+            d.centreOfMass = {0.0f, 1.2f, -0.3f};
+            d.power = 261000.0f;
+            d.propEfficiency = 0.37f; // what's left for the propeller once the lift fan has its share
+            d.staticThrust = 7000.0f;
+            d.propeller = {0.0f, 2.44f, -4.0f};
+            d.airProp = true;                 // a ducted air propeller and air rudders (BoatDesign::airProp)
+            d.rudder = {0.0f, 2.44f, -4.7f};  // the three linked rudders behind the duct
+            d.propDisc = 3.14f;               // the 2 m duct
+            d.reverseShare = 0.5f;            // the pitch reverses
+            d.hover = true;                   // rides a cushion (BoatDesign::hover)
+            d.cushionArea = 52.0f;
+            d.hoverGap = 0.25f;
+            d.liftFlow = 15.0f;
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 1.0f;
+            d.finArea = 1.8f;
+            d.appendageDrag = 0.0f;
+            d.windageFront = 21.0f, d.windageSide = 40.0f, d.windageHeight = 2.0f, d.windageForward = -0.5f;
+            d.helmSeat = {-0.56f, 1.42f, 3.05f};
+            d.deckY = 0.97f;
+            d.maxRpm = 2300.0f;
+            d.topSpeed = 18.0f;
+        }
+        {
+            // Abyssal Nautilid 3 (vvslov's any-kind set, 12-26): a three-seat tourist submarine, a clear acrylic sphere on
+            // a frame between two ballast pontoons, the pilot raised behind two guests, five electric thrusters (two main
+            // aft, two vertical, one lateral). Numbers after the Triton three-seaters its sheet follows (3 knots, LiFePO4
+            // batteries, main and variable ballast).
+            BoatDesign& d = v[size_t(BoatModel::Nautilid3)];
+            d.name = "Nautilid 3";
+            d.maker = "Abyssal";
+            d.style = "submarine";
+            d.pack = "abyssal-nautilid-3";
+            d.hull = hullOf(3.84f, 1.12f, 1.05f, 0.0f, 0.0f, 2.766f, 0.0f, 0.0f, 0.6f, 0.9f, 0.9f); // (the sphere and the pontoons as one shell of their volume)
+            d.mass = 7600.0f;
+            d.centreOfMass = {0.0f, 0.35f, 0.0f}; // batteries, frame and drop weight low: she hangs like a pendulum under her tanks
+            d.power = 12000.0f; // the two main thrusters (the batteries feed five)
+            d.propEfficiency = 0.5f;
+            d.staticThrust = 3600.0f;
+            d.propeller = {0.0f, 1.57f, -1.65f}; // the two main thrusters aft
+            d.inboard = true;                    // electric, sealed: the sea doesn't drown them
+            d.rudder = {0.0f, 1.57f, -1.8f};
+            d.propDisc = 0.2f;
+            d.reverseShare = 0.8f;
+            d.submarine = true;
+            d.ballastMass = 3230.0f; // she hangs about neutral with the tanks full (the checks measure what she displaces)
+            d.ballastAt = {0.0f, 0.5f, 0.0f};
+            d.verticalThrust = 800.0f;
+            d.sideThrust = 500.0f;
+            d.sideThrustAt = {0.0f, 1.57f, -1.45f};
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 1.0f;
+            d.finArea = 0.05f;
+            d.appendageDrag = 0.05f;
+            d.windageFront = 2.0f, d.windageSide = 2.5f, d.windageHeight = 0.4f, d.windageForward = 0.0f;
+            d.helmSeat = {0.0f, 1.35f, 0.552f};
+            d.deckY = 0.9f;
+            d.maxRpm = 1500.0f;
+            d.topSpeed = 1.5f;
+        }
         // What each is built of and what keeps it up once holed (water milestone 4). US rules have
         // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
         // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
@@ -520,6 +874,18 @@ const std::vector<BoatDesign>& boatCatalogue()
         damage(BoatModel::WaterTaxi, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
         damage(BoatModel::OreDog, HullMaterial::Steel, 0.0f, false, 0.025f);
         damage(BoatModel::Brannigan, HullMaterial::Steel, 0.0f, false, 0.05f);
+        damage(BoatModel::Breezeway19, HullMaterial::Fibreglass, 1.4f, false, 0.0012f);
+        damage(BoatModel::Cormorant23, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Tideway21, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Ondina23, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Lanzon25, HullMaterial::Fibreglass, 0.5f, false, 0.0012f);
+        damage(BoatModel::Libeccio33, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
+        damage(BoatModel::Solenne40, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::Fulgore118, HullMaterial::Aluminium, 0.0f, false, 0.05f);
+        damage(BoatModel::RiverCat31, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
+        damage(BoatModel::GladeRunner17, HullMaterial::Aluminium, 0.3f, false, 0.0f);
+        damage(BoatModel::SkirlH6, HullMaterial::Aluminium, 1.2f, true, 0.0024f); // the raft's sealed buoyancy tanks
+        damage(BoatModel::Nautilid3, HullMaterial::Steel, 0.0f, true, 0.0f);
         return v;
     }();
     return list;
@@ -584,8 +950,10 @@ const std::vector<BoatGrip>& BoatSystem::grips(int model)
 
 void BoatSystem::clear()
 {
-    for (auto& b : m_boats)
+    for (auto& b : m_boats) {
+        dropWalk(*b);
         m_physics.removeAndDestroy(b->body);
+    }
     m_boats.clear();
 }
 
@@ -607,6 +975,11 @@ Boat* BoatSystem::spawn(int model, const glm::vec3& position, float yaw)
     s.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
     s.mMassPropertiesOverride = m_mass[size_t(model)];
     s.mUserData = uint64_t(d.mass * 1000.0f);
+    if (!m_groups) {
+        m_groups = new JPH::GroupFilterTable(2);
+        m_groups->DisableCollision(0, 1);
+    }
+    s.mCollisionGroup = JPH::CollisionGroup(m_groups, JPH::CollisionGroup::GroupID(b->id), 0);
     b->body = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
     b->previous = b->current = {position, rot};
     b->home = position;
@@ -677,6 +1050,7 @@ void BoatSystem::remove(Boat* boat)
 {
     for (size_t i = 0; i < m_boats.size(); ++i)
         if (m_boats[i].get() == boat) {
+            dropWalk(*boat);
             m_physics.removeAndDestroy(boat->body);
             m_boats.erase(m_boats.begin() + long(i));
             return;
@@ -895,7 +1269,7 @@ struct Loads {
 };
 
 Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullPose& pose, WaterSampler& sea, glm::vec2 wind,
-                float h, bool record)
+                float h, bool record, const std::function<float(glm::vec2)>& ground)
 {
     const glm::mat3 R = glm::mat3_cast(pose.rotation);
     const HydroForces water = hullForces(hull, pose, sea, d.tuning, b.hydro, h);
@@ -903,19 +1277,80 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
         b.last = water;
     else
         b.last.slam = std::max(b.last.slam, water.slam);
-    Loads out{water.force, water.torque};
+    // On her cushion a hovercraft's skirt only brushes the water: its fingers give way to a wave instead of
+    // ploughing in as a hull would, so the water's push on the raft is softened while the fan is up.
+    const float give = d.hover ? 1.0f - 0.7f * b.cushion : 1.0f;
+    Loads out{water.force * give, water.torque * give};
     auto push = [&](const glm::vec3& f, const glm::vec3& at) {
         out.force += f;
         out.torque += glm::cross(at - pose.centreOfMass, f);
     };
 
+    // --- A hovercraft's cushion (BoatDesign::hover). The lift fan (on the main diesel, it runs whenever the engine
+    //     does: the propeller's pitch, not the revs, sets the push) holds the air under the skirt at up to 1.4 times
+    //     the pressure that carries her weight. The cushion leaks out under the skirt's hem, the more the higher it
+    //     rides, so it carries her a few cm clear (where the pressure matches her weight): a stiff, damped spring at
+    //     nine points over the footprint, over water or over ground. What it costs: the hump of the wave the cushion
+    //     pushes ahead on water (Newman and Poole: R = p² B / rho g x a factor that peaks near Froude 0.56), the
+    //     momentum of the air the fan swallows, and the skirt's fingers dragging where they touch. ---
+    if (d.hover && d.cushionArea > 0.0f) {
+        if (record) {
+            const float want = (b.driven || b.helmLeft) && !b.engineDrowned ? 1.0f : 0.0f;
+            b.cushion += (want - b.cushion) * std::min(h * float(BoatSystem::kSubsteps) / 2.5f, 1.0f); // ~2.5 s to fill the skirt
+        }
+        const float weight = d.mass * kGravity;
+        const float carry = weight / d.cushionArea; // Pa
+        const float pmax = 1.4f * carry * b.cushion;
+        const glm::vec3 up = R * glm::vec3(0, 1, 0);
+        const float L = d.hull.length * 0.88f, B = overallBeam(d.hull) * 0.88f;
+        const float share = d.cushionArea / 9.0f;
+        const float k = pmax * share / d.hoverGap;                        // each point's stiffness, N/m
+        const float c = 2.0f * 0.6f * std::sqrt(std::max(k, 0.0f) * d.mass / 9.0f); // damped to ~0.6 of critical
+        float overWater = 0.0f, gapSum = 0.0f;
+        for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j) {
+                const glm::vec3 at = pose.position + R * glm::vec3(float(j) * 0.4f * B, 0.0f, float(i) * 0.4f * L);
+                const glm::vec2 xz(at.x, at.z);
+                const float wet = sea.height(xz);
+                const float dry = ground ? ground(xz) : -1e9f;
+                const float surface = std::max(wet, dry);
+                overWater += wet >= dry ? 1.0f / 9.0f : 0.0f;
+                const float gap = at.y - surface;
+                gapSum += gap / 9.0f;
+                const glm::vec3 v = pose.velocity + glm::cross(pose.angularVelocity, at - pose.centreOfMass);
+                if (gap < d.hoverGap && pmax > 0.0f) {
+                    const float p = pmax * std::clamp(1.0f - gap / d.hoverGap, 0.0f, 1.0f);
+                    push(up * (p * share) - glm::vec3(0.0f, c * v.y, 0.0f), at);
+                }
+                // The fingers where they touch (within 8 cm): water barely holds them, ground scrubs.
+                const float touch = std::clamp(1.0f - gap / 0.08f, 0.0f, 1.0f);
+                glm::vec3 slide(v.x, 0.0f, v.z);
+                const float sv = glm::length(slide);
+                if (touch > 0.0f && sv > 1e-3f) {
+                    const float mu = wet >= dry ? 0.03f : 0.15f;
+                    push(-slide / (sv + 0.5f) * (mu * weight / 9.0f * touch * b.cushion), at);
+                }
+            }
+        glm::vec3 run(pose.velocity.x, 0.0f, pose.velocity.z);
+        const float speed = glm::length(run);
+        if (speed > 1e-3f && b.cushion > 0.0f) {
+            const float fr = speed / std::sqrt(kGravity * L);
+            const float hump = fr < 0.56f ? (fr / 0.56f) * (fr / 0.56f) : (0.56f / fr) * (0.56f / fr);
+            const float wave = 2.0f * (pmax / 1.4f) * (pmax / 1.4f) * B / (kWaterDensity * kGravity) * hump * overWater;
+            const float momentum = kAirDensity * d.liftFlow * b.cushion * speed;
+            push(-run / speed * (wave + momentum), pose.centreOfMass);
+        }
+        if (record)
+            b.hoverGap = gapSum;
+    }
+
     // --- The propeller: pushes only while it bites water ---
     const glm::vec3 prop = pose.position + R * d.propeller;
     const float propDepth = sea.height({prop.x, prop.z}) - prop.y;
-    const float bite = std::clamp((propDepth + 0.05f) / 0.3f, 0.0f, 1.0f);
+    const float bite = d.airProp ? 1.0f : std::clamp((propDepth + 0.05f) / 0.3f, 0.0f, 1.0f); // (an air prop always bites)
     const glm::vec3 flow = sea.velocity({prop.x, prop.z});
     const glm::vec3 vProp = pose.velocity + glm::cross(pose.angularVelocity, prop - pose.centreOfMass) - flow;
-    const float swing = d.inboard ? 0.0f : b.steer; // an inboard's shaft points straight ahead
+    const float swing = (d.inboard && !d.azimuth) || d.airProp ? 0.0f : b.steer; // an inboard's shaft (an airboat's stand) points straight ahead
     const glm::vec3 thrustDir = R * glm::vec3(std::sin(swing), 0.0f, std::cos(swing));
     const float advance = glm::dot(vProp, thrustDir);
     float thrust = 0.0f;
@@ -932,12 +1367,57 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
         b.rpm = 700.0f + (d.maxRpm - 700.0f) * std::min(std::abs(b.engine) * (1.0f + 0.3f * (1.0f - bite)), 1.0f);
     }
 
+    // --- A submarine (BoatDesign::submarine). Diving vents the main tanks (in about 20 s they are full and she hangs
+    //     neutral); the vertical thrusters fly her up and down and, let go, hold her depth (an autopilot, as the real
+    //     ones have). Rising to within a couple of metres of the top blows the tanks with air and she pops up to float
+    //     on them. Nobody at the controls: she blows and surfaces (the drop-weight rule). The lateral thruster at the
+    //     stern turns her. ---
+    if (d.submarine) {
+        const glm::vec3 top = pose.position + R * glm::vec3(0.0f, d.hull.depth, 0.0f);
+        const float depth = std::max(sea.height({top.x, top.z}) - top.y, 0.0f);
+        const bool manned = b.driven || b.helmLeft;
+        if (record) {
+            const float dt = h * float(BoatSystem::kSubsteps);
+            if (manned && b.controls.dive > 0.1f)
+                b.mainBallast = std::min(b.mainBallast + dt / 20.0f, 1.0f); // vents open, sea in through the grates
+            else if (!manned || (b.controls.dive < -0.1f && depth < 2.0f))
+                b.mainBallast = std::max(b.mainBallast - dt / 10.0f, 0.0f); // air from the bottles
+            b.depth = depth;
+        }
+        push(glm::vec3(0.0f, -d.ballastMass * b.mainBallast * kGravity, 0.0f), pose.position + R * d.ballastAt);
+        float lift = 0.0f;
+        if (manned && std::abs(b.controls.dive) > 0.1f)
+            lift = -b.controls.dive * d.verticalThrust;
+        else if (manned && b.mainBallast > 0.99f)
+            lift = std::clamp(-pose.velocity.y * d.mass * 3.0f, -d.verticalThrust, d.verticalThrust);
+        push(R * glm::vec3(0.0f, lift, 0.0f), pose.centreOfMass);
+        push(R * glm::vec3(d.sideThrust * std::clamp(b.steer / std::max(d.maxSteer, 0.01f), -1.0f, 1.0f), 0.0f, 0.0f),
+             pose.position + R * d.sideThrustAt);
+    }
+
+    // --- An airboat's rudders: wings in the propeller's wash, in air. At rest they still turn her (the
+    //     wash is all the flow they need); without throttle she hardly steers at all, as the real ones. ---
+    if (d.airProp) {
+        const glm::vec3 at = pose.position + R * d.rudder;
+        glm::vec3 vAir = pose.velocity + glm::cross(pose.angularVelocity, at - pose.centreOfMass) - glm::vec3(wind.x, 0.0f, wind.y);
+        const glm::vec3 ahead = R * glm::vec3(0, 0, 1);
+        const float u = std::max(glm::dot(vAir, ahead), 0.0f);
+        const float wash = std::sqrt(u * u + 2.0f * std::max(thrust, 0.0f) / (kAirDensity * std::max(d.propDisc, 0.1f)));
+        vAir += ahead * (wash - u);
+        const glm::vec3 side = R * glm::vec3(std::cos(b.steer), 0.0f, -std::sin(b.steer));
+        const float vn = glm::dot(vAir, side);
+        const float va = std::abs(glm::dot(vAir, R * glm::vec3(std::sin(b.steer), 0.0f, std::cos(b.steer))));
+        const float alpha = std::clamp(vn, -0.3f * va, 0.3f * va);
+        const float f = 0.5f * kAirDensity * d.finArea * (glm::two_pi<float>() * va * alpha + 1.2f * std::abs(vn) * vn);
+        push(-side * f, at);
+    } else
     // --- The lower unit (or an inboard's rudder in the prop wash): a small wing that grips
     //     sideways and steers, and its drag ---
     {
-        const glm::vec3 finAt = d.inboard ? pose.position + R * d.rudder : prop;
-        glm::vec3 vFin = d.inboard ? pose.velocity + glm::cross(pose.angularVelocity, finAt - pose.centreOfMass) - flow : vProp;
-        if (d.inboard && thrust > 0.0f) {
+        const bool rudder = d.inboard && !d.azimuth; // (an azimuth thruster's own strut is its fin)
+        const glm::vec3 finAt = rudder ? pose.position + R * d.rudder : prop;
+        glm::vec3 vFin = rudder ? pose.velocity + glm::cross(pose.angularVelocity, finAt - pose.centreOfMass) - flow : vProp;
+        if (rudder && thrust > 0.0f) {
             // In the slipstream of a working prop (actuator disc: v² + 2T / rho A), so the rudder bites at a standstill.
             const glm::vec3 ahead = R * glm::vec3(0, 0, 1);
             const float u = std::max(glm::dot(vFin, ahead), 0.0f);
@@ -1125,7 +1605,7 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
                           0.5f * overallBeam(d.hull) + margin);
         }
         for (int k = 0; k < kSubsteps; ++k) {
-            Loads l = boatLoads(b, d, hull, pose, patch, wind, h, k == 0);
+            Loads l = boatLoads(b, d, hull, pose, patch, wind, h, k == 0, ground);
             if (b.flood > 0.0f) {
                 const glm::vec3 f = pose.rotation * floodLocal;
                 l.force += f;
@@ -1253,6 +1733,7 @@ void BoatSystem::afterPhysics(float dt)
         b.angularVelocity = toGlm(bi.GetAngularVelocity(b.body));
         const float kick = b.last.slam / (design(b).mass * 9.81f);
         b.slamShake = std::max(b.slamShake * std::exp(-dt * 6.0f), kick);
+        placeWalk(b);
     }
 }
 
@@ -1514,7 +1995,7 @@ void BoatSystem::flooding(Boat& b, const BoatDesign& d, const HullModel& hull, S
             }
         }
     }
-    b.sunk = highestOver < -0.4f;
+    b.sunk = highestOver < -0.4f && !(d.submarine && b.holes.empty() && b.flood <= 0.0f); // (a sound submarine is meant to be under)
     const float upright = (rot * glm::vec3(0, 1, 0)).y;
     if (b.holes.empty() && b.flood <= 0.0f && (d.sealed || weir <= 0.0f)) {
         b.inflow = 0.0f;
@@ -1620,7 +2101,9 @@ void BoatSystem::flooding(Boat& b, const BoatDesign& d, const HullModel& hull, S
     if (!b.engineDrowned && (d.power > 0.0f)) {
         const glm::vec3 engineAt = d.inboard ? d.centreOfMass + glm::vec3(0.0f, 0.15f, 0.0f) : d.propeller + glm::vec3(0.0f, 0.95f, -0.2f);
         const glm::vec3 e = world(engineAt);
-        if (e.y < level - 0.05f || e.y < sea.height({e.x, e.z}) - 0.1f)
+        // (An inboard sits in its engine room, below the waterline on a ship: only the water inside drowns it.
+        //  An outboard's powerhead drowns when the sea is over it.)
+        if (e.y < level - 0.05f || (!d.inboard && e.y < sea.height({e.x, e.z}) - 0.1f))
             b.engineDrowned = true;
     }
 }
@@ -1646,7 +2129,7 @@ Boat* BoatSystem::nearest(const glm::vec3& point, float reach)
 Boat* BoatSystem::find(JPH::BodyID body)
 {
     for (auto& b : m_boats)
-        if (b->body == body)
+        if (b->body == body || (!b->walk.IsInvalid() && b->walk == body))
             return b.get();
     return nullptr;
 }

@@ -356,19 +356,40 @@ glm::mat4 Renderer::probeProjection()
     return glm::perspective(glm::radians(90.0f), 1.0f, 0.3f, 16000.0f);
 }
 
+bool Renderer::probeReadyFor(const glm::vec3& camera) const
+{
+    if (!sceneProbe || !reflectionsEnabled)
+        return true;
+    const glm::vec3 moved = camera - m_probe.center;
+    const int n = std::clamp(probeFacesAfterCut, 1, 6);
+    if ((!m_probe.valid && m_probe.filling == 0) || glm::dot(moved, moved) > 40.0f * 40.0f)
+        return n >= 6;
+    return m_probe.filling <= n;
+}
+
 void Renderer::planProbeFaces(const glm::vec3& camera, std::vector<int>& faces)
 {
     faces.clear();
     if (!sceneProbe || !reflectionsEnabled) {
         m_probe.valid = false;
+        m_probe.filling = 0;
         return;
     }
     const glm::vec3 moved = camera - m_probe.center;
-    if (!m_probe.valid || glm::dot(moved, moved) > 40.0f * 40.0f) {
-        for (int f = 0; f < 6; ++f)
-            faces.push_back(f);
-        m_probe.valid = true;
+    if ((!m_probe.valid && m_probe.filling == 0) || glm::dot(moved, moved) > 40.0f * 40.0f) {
+        // A cut: all six again, a few a frame, the probe off till they're in (its old faces show somewhere else).
+        m_probe.valid = false;
+        m_probe.filling = 6;
         m_probe.next = 0;
+    }
+    if (m_probe.filling > 0) {
+        const int n = std::clamp(probeFacesAfterCut, 1, 6);
+        for (int k = 0; k < n && m_probe.filling > 0; ++k) {
+            faces.push_back(m_probe.next);
+            m_probe.next = (m_probe.next + 1) % 6;
+            --m_probe.filling;
+        }
+        m_probe.valid = m_probe.filling == 0;
     } else {
         const int n = std::clamp(probeFacesPerFrame, 1, 6);
         for (int k = 0; k < n; ++k) {

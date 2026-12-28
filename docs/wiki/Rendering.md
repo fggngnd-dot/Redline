@@ -33,7 +33,10 @@ the same data; a feature normally lands in both.
 - **Neon** (`Neon.h`): real bent glass tubes lit by gas or phosphor, with flicker and dead letters,
   streaking on wet roads.
 - **Reflections**: a scene probe (a cube map of the street round the camera) plus screen-space
-  reflections on Direct3D 12; wet streets with puddles.
+  reflections on Direct3D 12; wet streets with puddles. The probe is read as blurred as the surface curves
+  from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
+  One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
+  with sky light standing in until they're in.
 - **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,

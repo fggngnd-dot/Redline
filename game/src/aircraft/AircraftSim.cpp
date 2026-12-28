@@ -2,6 +2,7 @@
 // sitting down, taking the captain's seat and flying it. (Members of Simulation, kept here with the aircraft code.)
 
 #include "Simulation.h"
+#include "water/Boats.h"
 
 #include <redline/Log.h>
 
@@ -378,6 +379,14 @@ void Simulation::stepAircraftBefore(const SimInput& input)
                 skip.push_back(a->body);
                 inside = a.get();
             }
+        // The same inside a boat drawn from a handed-over model: its walk mesh holds him (BoatWalk.cpp).
+        const water::Boat* insideBoat = nullptr;
+        m_boats->prepareWalks(me);
+        for (const auto& b : m_boats->boats())
+            if (b.get() != m_playerBoat && m_boats->walkInside(*b, me + glm::vec3(0.0f, 0.9f, 0.0f), 0.6f)) {
+                skip.push_back(b->body);
+                insideBoat = b.get();
+            }
         if (skip != m_player->ignoredBodies())
             m_player->ignoreBodies(std::move(skip));
         // Down an airliner's aisle (0.5-0.6 m between the seat backs) a person turns their shoulders in: his
@@ -387,7 +396,9 @@ void Simulation::stepAircraftBefore(const SimInput& input)
         // wall standing still in the air.
         const JPH::BodyID inner = m_player->innerBody();
         if (!inner.IsInvalid()) {
-            const JPH::CollisionGroup want = inside ? m_aircraft->riderGroup(*inside) : JPH::CollisionGroup();
+            const JPH::CollisionGroup want = inside       ? m_aircraft->riderGroup(*inside)
+                                             : insideBoat ? m_boats->riderGroup(*insideBoat)
+                                                          : JPH::CollisionGroup();
             const JPH::CollisionGroup now = m_physics->bodies().GetCollisionGroup(inner);
             if (now.GetGroupID() != want.GetGroupID() || now.GetGroupFilter() != want.GetGroupFilter())
                 m_physics->bodies().SetCollisionGroup(inner, want);
