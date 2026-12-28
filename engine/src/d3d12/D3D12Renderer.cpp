@@ -2515,6 +2515,8 @@ void D3D12Renderer::writeCloudViews()
     if (m_smokeLight.resource) { // (slot 6 is an array slot in the post source: a one-layer array view)
         writeSrv(T_COMPOSITE, 14, m_smokeLight.resource.Get(), kHdrFormat);
         writeSrv(T_COMPOSITE, 6, m_smokeDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT, 1);
+        writeSrv(T_PARTICLES, 14, m_smokeLight.resource.Get(), kHdrFormat);
+        writeSrv(T_PARTICLES, 6, m_smokeDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT, 1);
     }
 }
 
@@ -2901,6 +2903,7 @@ void D3D12Renderer::writeSizeDependentViews()
         writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
     if (m_particles.resource)
         writeSrv(T_PARTICLES, 0, m_particles.resource.Get(), kHdrFormat);
+    writeSrv(T_PARTICLES, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT); // (the smoke volumes laid over the layer)
     writeTaaTables();
     writeProbeViews();
     writeCloudViews();
@@ -3680,6 +3683,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), lensPacked};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         prepareSmoke(camPos, &fc.smokeInfo);
+        // Under DLSS the smoke volumes go over the particle layer, after DLSS (w 2: ParticleOverPS lays them,
+        // the composite doesn't): laid under it, the puffs and steam in that layer showed in front of a cloud the
+        // camera stood inside, as bright white blotches (PC 12-28).
+        if (particleLayer && fc.smokeInfo.x > 0.5f)
+            fc.smokeInfo.w = 2.0f;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
@@ -4495,8 +4503,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // Smoke, flames, rain and snow over DLSS's picture (drawn at the render size, stretched).
         // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
         // scene): read it that much over, so rain and snowflakes hold still.
-        if (particlesDrawn) {
-            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), 0.0f, 0.0f};
+        // The smoke volumes go over them here too (see prepareSmoke's caller): z = the layer was drawn this frame.
+        const bool smokeOver = particleLayer && m_smokeDrawn;
+        if (particlesDrawn || smokeOver) {
+            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), particlesDrawn ? 1.0f : 0.0f, 0.0f};
+            if (smokeOver) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                transition(cl, m_smokeLight, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                transition(cl, m_smokeDepth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
             drawFullscreen(cl, m_particleOverPso.Get(), m_composite, T_PARTICLES, 0, shift);
         }
         transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

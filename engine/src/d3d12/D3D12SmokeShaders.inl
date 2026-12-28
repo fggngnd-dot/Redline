@@ -183,9 +183,11 @@ SmokeOut SmokePS(FullscreenOut i)
 
 // The composite: this frame's smoke (t14 light, t6 start / opaque, its own slots
 // of table T_COMPOSITE) over the picture, a nearer surface showing in front.
-float4 applySmoke(float4 c, float2 uv, float dist)
+// What the smoke adds (rgb) and how much of what's behind still shows (a), at uv for a surface dist away
+// (0 = the sky). Also read by ParticleOverPS under DLSS, which lays the smoke over the particle layer.
+float4 smokeOver(float2 uv, float dist)
 {
-    // (the composite's t14: the smoke's light)
+    // (t14: the smoke's light)
     uint sw, shh;
     tCloudHistory.GetDimensions(sw, shh);
     float2 sh = 1.0 / float2(sw, shh);
@@ -197,7 +199,13 @@ float4 applySmoke(float4 c, float2 uv, float dist)
     }
     float2 fs = tArm.SampleLevel(sPoint, float3(uv, 0.0), 0).xy; // (the composite's t6: start / opaque)
     float f = dist <= 0.0 ? 1.0 : saturate((dist - fs.x) / max(fs.y - fs.x, 0.3));
-    c.rgb = c.rgb * lerp(1.0, sl.a, f) + sl.rgb * f;
+    return float4(sl.rgb * f, lerp(1.0, sl.a, f));
+}
+
+float4 applySmoke(float4 c, float2 uv, float dist)
+{
+    float4 s = smokeOver(uv, dist);
+    c.rgb = c.rgb * s.a + s.rgb;
     return c;
 }
 )HLSL";

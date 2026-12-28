@@ -116,7 +116,7 @@ the same data; a feature normally lands in both.
   the volumetric clouds' own 3D noise, so each one's outline and inside are torn billows that roll
   upward and merge with their neighbours. They are lit by the sun through the smoke itself, by the
   sky from above and by their own heat (a fireball burns orange and yellow in its dense folds), and
-  the composite lays them over the picture with nearer surfaces in front, as for the clouds. The
+  the composite lays them over the picture with nearer surfaces in front, as for the clouds (under DLSS they go on after DLSS, over the smoke and flame cards' own layer, so a card behind a cloud stays hidden in it). The
   march takes 16, 24 or 32 steps with Settings → Graphics → *Clouds*; `--no-smoke-volumes` or Dev
   menu → STRESS TESTS → *Smoke volumes* goes back to the puff cards. A card that cannot run the pass
   goes back to the cards by itself.

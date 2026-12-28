@@ -4516,7 +4516,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
     if (sceneDepth <= 0.0)
         c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
-    if (gSmokeInfo.x > 0.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl)
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w < 1.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; under DLSS ParticleOverPS lays them)
         c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
@@ -4717,12 +4717,21 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float2 uv = i.uv + gDrawParams.xy;
+    float4 c = gDrawParams.z > 0.5 ? tSrc0.SampleLevel(sLinear, uv, 0) : float4(0.0, 0.0, 0.0, 0.0); // (z: the layer was drawn)
     // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
     // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
     if (any(isnan(c)))
-        return float4(0.0, 0.0, 0.0, 0.0);
-    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+        c = float4(0.0, 0.0, 0.0, 0.0);
+    c = float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w > 1.5) {
+        // The smoke volumes over the layer (and through the blend below, over DLSS's picture): what is
+        // behind shows by s.a, the layer's own light too. (t1 = depth, t6 / t14 = the smoke's, render size)
+        float depth = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float4 s = smokeOver(uv, depth > 0.0 ? length(relFromDepth(uv, depth)) : 0.0);
+        c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
+    }
+    return c;
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
