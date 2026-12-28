@@ -1,4 +1,5 @@
 #include "CarModels.h"
+#include "vehicles/WalkIn.h"
 #include "OneOffCars.h"
 #include "NewSetCars.h"
 #include "MeshPack.h"
@@ -1457,7 +1458,7 @@ std::vector<CarDesign> makeCatalogue()
     addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
-    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379 (360-374 so far)
+    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
     bigEngines(luxury);
     return list;
 }
@@ -4660,8 +4661,35 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+int towPartner(int model)
+{
+    const auto& list = carCatalogue();
+    if (model < 0 || size_t(model) >= list.size() || list[size_t(model)].hitch == 0)
+        return -1;
+    // (A half-ton pickup with the tow package: rated for about 6 t, the heaviest of them laden.)
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].slug == "fraud-f-1500" && !list[i].hidden)
+            return int(i);
+    return -1;
+}
+
+glm::vec3 towPoint(const CarModelData& tower, const CarModelData& trailer)
+{
+    if (tower.physics.trailer && tower.rearPin.z != 0.0f)
+        return tower.rearPin; // (a cart pulling the next by the pin at its tail)
+    if (trailer.hitch == 0 || tower.coupling.z != 0.0f)
+        return tower.coupling;
+    if (trailer.hitch == 2) {
+        const float rearAxle = tower.physics.axleCenter - 0.5f * tower.physics.wheelbase;
+        return {0.0f, trailer.coupling.y, rearAxle + 0.12f};
+    }
+    return {0.0f, trailer.coupling.y, tower.center.z - tower.halfExtents.z - 0.16f};
+}
+
 int drawbarPartner(int model)
 {
+    if (const int pickup = towPartner(model); pickup >= 0)
+        return pickup; // (a caravan comes with its pickup: the same as the tug's cart)
     const auto& list = carCatalogue();
     if (model < 0 || size_t(model) >= list.size() || !list[size_t(model)].drawbar)
         return -1;
@@ -5202,6 +5230,11 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 }
                 // A trike: its one front wheel stands for the physics pair.
                 out.singleFront = spec.frontTrack < 0.1f;
+                // A vehicle you walk about inside: its plan, and its lockers, drawers and doors inside handed over.
+                if (std::shared_ptr<WalkInPlan> walk = readWalkInPlan(d.slug)) {
+                    applyWalkInPlan(*walk, out.parts);
+                    out.walk = walk;
+                }
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)
@@ -5517,7 +5550,15 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (d.drawbar) {
         out.drawbar = true;
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+        if (d.rearPinZ != 0.0f)
+            out.rearPin = {0.0f, d.rearPinHeight, d.rearPinZ};
+        out.train = d.train;
     }
+    if (d.hitch) {
+        out.hitch = d.hitch;
+        out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+    }
+    out.singleAxle = d.singleAxle;
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;

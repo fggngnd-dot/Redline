@@ -236,6 +236,33 @@ BUS = {
 }
 JOBS.update({"citybus": dict(BUS), "articbus": dict(BUS)})
 
+# The Pop-Top 10 folding camper (rvs-models-5, built set up in camp): one job control, `camp`, 0 packed for the road,
+# 1 set up. Setting up (the file's notes, the real one's order): the crank winds the roof up on its three lifts (the
+# first half), then the two bunks slide out (the second). The canvas folds down into the box under the roof and the end
+# tents go in with their bunks, so packed nothing of it shows (each tent piece follows a track: in with its bunk, then
+# down into the box).
+_CAMP_ROOF = seq((0, 1), (0.5, 0), (1, 0))   # (share of the lift's travel down: down when packed)
+_CAMP_BUNK = seq((0, 1), (0.5, 1), (1, 0))   # (share of the bunk's slide in)
+_TENT_DOWN = 0.95                            # how far the canvas folds down into the box (m: about its height)
+
+
+def _tent(z=0.0):
+    """A tent piece's track, shut (set up) to packed in equal steps: in with its bunk by z, then down into the box."""
+    return {"table": seq((0, 1), (1, 0)), "track": [[0, 0, 0, 0], [0, 0, z, 0], [0, -_TENT_DOWN, z, 0]]}
+
+
+JOBS["rvpop"] = {
+    "lift_1": ("work:camp", _CAMP_ROOF), "lift_2": ("work:camp", _CAMP_ROOF), "lift_3": ("work:camp", _CAMP_ROOF),
+    "lift_crank": ("work:camp", {"table": _CAMP_ROOF, "degrees": 360.0 * 24}),  # (about 24 turns of the crank)
+    # (the roof and its vent ride on the top lift: on the control too, so they're cut out of the far bodies with it)
+    "roof": ("work:camp", {"slide": 0.0, "table": _CAMP_ROOF}), "roof_vent": ("work:camp", {"degrees": 0.0, "table": _CAMP_ROOF}),
+    "bed_front": ("work:camp", _CAMP_BUNK), "bed_rear": ("work:camp", _CAMP_BUNK),
+    "tent_front": ("work:camp", _tent(-1.56)), "tent_poles_F": ("work:camp", _tent(-1.56)),
+    "tent_rear": ("work:camp", _tent(1.24)), "tent_poles_R": ("work:camp", _tent(1.24)),
+    "tent_sides": ("work:camp", _tent()), "tent_door": ("work:camp", _tent()), "tent_cord": ("work:camp", _tent()),
+    "tent_lantern": ("work:camp", _tent()), "tent_cups": ("work:camp", _tent()),
+}
+
 # Job controls a vehicle has with no piece of its own to move (the game acts on them: a bus's kneel).
 CONTROLS = {"citybus": ["kneel"], "articbus": ["kneel"]}
 
@@ -315,6 +342,16 @@ def prepare(spec, key="", slug=None):
         r["moving"][name].pop("motion", None)
     if key in LOCK:
         r["steer_lock"] = min(float(r["steer_lock"]), LOCK[key])
+    if key == "rvpop":
+        # The roof's three lifts nest, each riding 0.42 m down on the one under it, the roof on the top one (the
+        # model's own parents): a plain slide each, not the van door's carriage-and-door track anykind makes of them.
+        for name, down in (("lift_1", 0.42), ("lift_2", 0.42), ("lift_3", 0.42)):
+            m = r["moving"][name]
+            m.pop("path", None)
+            m.pop("parent", None)
+            m["track"] = [[0.0, -down * k / 24.0, 0.0, 0.0] for k in range(25)]
+        r["moving"]["roof"].pop("path", None)
+        r["moving"]["roof"]["parent"] = "lift_3"
     for k, v in TRACK.items():  # (a file's track twice its wheels' spread)
         if key == k:
             r["track_front"] = r["track_rear"] = v
@@ -356,7 +393,7 @@ def prepare(spec, key="", slug=None):
 
 
 def driver_for(key):
-    jobs = JOBS.get(key, {})
+    jobs = dict(JOBS.get(key, {}), **TRAIN_PIECES.get(key, {}))
 
     def driver(name, m, r, poses):
         if name.startswith(("knuckle_", "wheel_")):
@@ -657,10 +694,118 @@ def tug_alone(src, key):
     return out
 
 
+# A cart cut off a tug-and-train's files as a towed vehicle of its own: cart -> (the train's key, which cart). Its
+# front axle rides on its drawbar (the files' fifth-wheel steering): in the game the cart is one body with its
+# drawbar, swinging about the pin ahead, and its front axle castors after the drawbar (VehicleSettings::dolly), so the
+# drawbar stays fixed to the body (turned with the wheels, its eye would leave the pin).
+CART = {"bagcart": ("bagtug", 1)}
+TRAIN_PIECES = {"bagcart": {"drawbar": ("fixed", {})}}
+
+
+def cart_alone(src, key):
+    """A cart's own files from its train's (CART): its drawbar, body, wheels, pin and load, the cart's middle at the
+    origin, renamed as a vehicle's (body, wheel_FL...), the rest of the train left out. The cart's body (on the
+    drawbar in the files) and its front wheels move up beside the drawbar, the drawbar staying where it was."""
+    import struct
+    import tempfile
+    train, n = CART[key]
+    tsrc = os.path.join(os.path.dirname(os.path.normpath(src)), train)
+    out = os.path.join(tempfile.mkdtemp(prefix=key + "-"), key)
+    os.makedirs(out)
+    pre = "cart_%d" % n
+    rename = {pre: "body", pre + "_luggage": "luggage", pre + "_pin": "pin", "drawbar_%d" % n: "drawbar"}
+    for w in ("FL", "FR", "RL", "RR"):
+        rename["%s_wheel_%s" % (pre, w)] = "wheel_" + w
+    spec = json.load(open(os.path.join(tsrc, train + ".json")))
+    r = spec["redline"]
+    mv = r["moving"]
+    # The cart's middle (between its axles), in the files' frame; its axles and pins.
+    front, rear = mv[pre + "_wheel_FL"]["pivot"][2], mv[pre + "_wheel_RL"]["pivot"][2]
+    dz = 0.5 * (front + rear)
+    for name in (train + ".glb", train + "_lods.glb"):
+        b = open(os.path.join(tsrc, name), "rb").read()
+        m = struct.unpack("<I", b[12:16])[0]
+        j = json.loads(b[20:20 + m])
+        N = j["nodes"]
+        par = {c: i for i, nd in enumerate(N) for c in nd.get("children", [])}
+        base = lambda nm: nm.split("_LOD")[0]  # noqa: E731
+        suffix = lambda nm: nm[len(base(nm)):]  # noqa: E731
+        keep = {i for i, nd in enumerate(N) if base(nd.get("name", "")) in rename}
+        roots = []
+        for k in j["scenes"][0]["nodes"]:
+            root = N[k]
+            bar = [c for c in root.get("children", []) if base(N[c].get("name", "")) == "drawbar_%d" % n]
+            if not bar:
+                continue
+            bar = bar[0]
+            bt = N[bar].get("translation", [0.0, 0.0, 0.0])
+            moved = [c for c in N[bar].get("children", []) if c in keep]
+            for c in moved:  # (up beside the drawbar: the drawbar has no turn at rest, so a plain sum of offsets)
+                ct = N[c].get("translation", [0.0, 0.0, 0.0])
+                N[c]["translation"] = [bt[0] + ct[0], bt[1] + ct[1], bt[2] + ct[2]]
+            N[bar]["children"] = [c for c in N[bar].get("children", []) if c not in moved]
+            root["children"] = [bar] + moved
+            t = root.setdefault("translation", [0.0, 0.0, 0.0])
+            t[2] -= dz
+            root["name"] = key + suffix(root.get("name", ""))
+            roots.append(k)
+        j["scenes"][0]["nodes"] = roots
+        for i in keep:  # (the next drawbar hangs off the cart's body: the rest of the train stays behind)
+            N[i]["children"] = [c for c in N[i].get("children", []) if c in keep]
+        live = set(roots)
+        stack = list(roots)
+        while stack:
+            i = stack.pop()
+            for c in N[i].get("children", []):
+                live.add(c)
+                stack.append(c)
+        for i, nd in enumerate(N):
+            if i not in live:  # (out of the scene, and off the names: the tug's own are wheel_FL and so on)
+                nd.pop("mesh", None)
+                nd["children"] = []
+                nd["name"] = "off_" + nd.get("name", "")
+            elif base(nd.get("name", "")) in rename:
+                nd["name"] = rename[base(nd["name"])] + suffix(nd["name"])
+        js = json.dumps(j, separators=(",", ":")).encode()
+        js += b" " * (-len(js) % 4)
+        rest = b[20 + m:]
+        with open(os.path.join(out, name.replace(train, key)), "wb") as f:
+            f.write(b[:8] + struct.pack("<I", 20 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest)
+    at = lambda v: [v[0], v[1], v[2] - dz] + list(v[3:])  # noqa: E731
+    pin = at(mv[pre + "_pin"]["pivot"])
+    eye = at(mv["drawbar_%d" % n]["pivot"])
+    fa, ra = front - dz, rear - dz
+    moving = {
+        "drawbar": {"pivot": [0.0, eye[1], fa], "motion": "fixed to the body"},
+        "luggage": {"pivot": at(mv[pre + "_luggage"]["pivot"]), "motion": "fixed to the body"},
+        "pin": {"pivot": pin, "motion": "fixed to the body"},
+    }
+    track = 2.0 * abs(mv[pre + "_wheel_FL"]["pivot"][0])
+    rad = mv[pre + "_wheel_FL"]["pivot"][1]
+    spec["name"] = "Kessel Towline 25 baggage cart"
+    spec["redline"] = {
+        "steer_lock": 45, "suspension_travel": 0.03, "mass_kg": 900, "drive": "none", "driver_side": "none",
+        "max_speed_kmh": 25, "badges": {}, "size": [round(eye[2] - (pin[2] - 0.05), 4), 1.73, 2.13],
+        "wheelbase": round(fa - ra, 4), "front_axle_z": round(fa, 4), "rear_axle_z": round(ra, 4),
+        "track_front": round(track, 4), "track_rear": round(track, 4),
+        "tyre": {"radius": round(rad, 4), "width": 0.14, "rim_radius": round(rad * 0.55, 4), "rear_twin": False},
+        "points": {"tow_front": eye, "tow_rear": pin}, "seats": {}, "moving": moving,
+    }
+    import glb
+    P = np.concatenate([q[0] for _, _, prims in glb.Glb(os.path.join(out, key + ".glb")).nodes() for q in prims])
+    r2 = spec["redline"]
+    r2["size"] = [round(float(P[:, 2].max() - P[:, 2].min()), 4), round(float(2.0 * np.abs(P[:, 0]).max()), 4),
+                  round(float(P[:, 1].max()), 4)]
+    json.dump(spec, open(os.path.join(out, key + ".json"), "w"), indent=1)
+    return out
+
+
 def convert_service(src, out_root, slug=None):
     key = os.path.basename(os.path.normpath(src))
     if key in TRAIN:
         src = tug_alone(src, key)
+    if key in CART:
+        src = cart_alone(src, key)
     i = convert_heavy(src, out_root, slug, prepare=lambda spec: prepare(spec, key, slug), driver=driver_for(key), finish=finish,
                      rest=rest_for(key))
     spec = json.load(open(os.path.join(src, key + ".json")))

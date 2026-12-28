@@ -3,6 +3,7 @@
 #include "map/MapPlaces.h"
 #include "vehicles/CarFences.h"
 #include "weather/SnowCover.h"
+#include "vehicles/WalkIn.h"
 
 #include "CarPacks.h"
 #include "PeriodTraffic.h"
@@ -397,6 +398,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     }
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_carFences = std::make_unique<CarFences>(*m_physics);
+    m_walkIn = std::make_unique<WalkIn>(*m_physics);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_life = std::make_unique<life::LifeSystem>(*m_world);
@@ -522,6 +524,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 Simulation::~Simulation()
 {
     carpacks::detach(&m_carModels);
+    m_walkIn.reset(); // (its cabins go with the physics world)
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
     m_deckBoatId = m_climbBoatId = 0;
@@ -582,6 +585,9 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_peds->clear();
     m_wildlife->clear();
     m_traffic->clear();
+    m_walkIn->clear();
+    m_walkCar = 0;
+    m_walkSpot = -1;
     m_cars->clear();
     m_disturbances.clear();
     m_weaponShown = false;
@@ -675,6 +681,9 @@ void Simulation::resetAfterStressTest()
     m_peds->clear();
     m_wildlife->clear();
     m_traffic->clear();
+    m_walkIn->clear();
+    m_walkCar = 0;
+    m_walkSpot = -1;
     m_cars->clear();
     m_disturbances.clear();
     m_weaponShown = false;
@@ -1461,6 +1470,8 @@ void Simulation::getInOrOut(bool instant)
     }
     if (aircraftGetInOrOut())
         return;
+    if (walkInGetInOrOut())
+        return;
     if (m_playerBike) {
         getOffBike();
         return;
@@ -2001,7 +2012,7 @@ void Simulation::lookAround(const SimInput& input)
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
-    if (!m_playerCar) {
+    if (!m_playerCar && !walkInCar()) { // (riding about inside a vehicle he's no one to stop for: its driver neither)
         TrafficObstacle me;
         const glm::vec3 f = m_player->feet();
         me.position = {f.x, f.z};
@@ -2471,6 +2482,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
+    { RL_SIM_SCOPE("sim: walk-in before"); stepWalkInBefore(input); } // (after the aircraft's: both set his ignore list)
     {
         // Collect what the switches did (sounds, the menu's notes): the player's car and the one they left.
         auto collect = [&](Car& c) {
@@ -2604,6 +2616,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     { RL_SIM_SCOPE("sim: aircraft after"); stepAircraftAfter(); } // (before the player's: it carries him)
+    { RL_SIM_SCOPE("sim: walk-in after"); stepWalkInAfter(); }
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
     // Standing still in a flying aircraft's cabin: the floor banks and pitches with it, and a real one's people
     // feel the pull square to the floor (a turn flown properly), so they don't slide. Ours feels the world's

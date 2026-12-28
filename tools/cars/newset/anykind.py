@@ -62,7 +62,29 @@ PIECE_NAMES.update({
     "noct": dict(_CAB, entry_door="door_front_R", wheel_tag_L="wheel_R2L", wheel_tag_R="wheel_R2R"),
     "bell": dict(_CAB, entry_door_F="door_front_R", entry_door_R="door_front_R_2", rear_door="door_back"),
     "fjell": dict(_CAB, entry_door="door_rear_L", wheel_rear2_L="wheel_R2L", wheel_rear2_R="wheel_R2R"),
+    # The towed ones: a tandem's front pair is the game's front axle, its back pair the back one; a single axle's
+    # wheels are the back pair (and a copy of them the front: SINGLE_AXLE below).
+    "sky26": {"entry_door": "door_front_R"},
+    "ridge": {"entry_door": "door_front_R"},
+    "pay": {"entry_door": "door_front_R"},
+    "dew": {"door_L": "door_front_L", "door_R": "door_front_R", "wheel_L": "wheel_RL", "wheel_R": "wheel_RR"},
+    "pop": {"door_lower": "door_front_R"},
 })
+
+# The trailers (towed: no engine, no driver, no steering). Their coupler, from the model (glTF frame, +Z nose): a ball
+# coupler's socket over the ball's middle (the dark cup under the latch: its top less the ball's 30 mm), a fifth
+# wheel's kingpin at the foot of its pin box (where the hitch's plate meets it, under the pin lock). `hitch`: 1 a ball
+# at the tow vehicle's back, 2 a fifth wheel in a pickup's bed (CarDesign::hitch).
+TRAILER = {
+    "sky26": dict(kingpin=(0.0, 0.50, 4.44), hitch=1),
+    "dew": dict(kingpin=(0.0, 0.47, 2.07), hitch=1),
+    "ridge": dict(kingpin=(0.0, 1.16, 5.04), hitch=2),
+    "pay": dict(kingpin=(0.0, 0.60, 5.74), hitch=1),
+    "pop": dict(kingpin=(0.0, 0.43, 3.04), hitch=1),
+}
+# A trailer on one axle: the game's physics stands on two pairs, so the one axle is copied as the front pair and the
+# two pairs set this far either side of it (m); the game draws the one (CarDesign::singleAxle).
+SINGLE_AXLE = 0.15
 
 # The game's names (make and model; the handling file and the .parts header go by these).
 NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Volante Corse Volante 26",
@@ -71,7 +93,8 @@ NAME = {"bubble": "Pip 200", "cigar67": "Scuderia Volante 67", "volante26": "Vol
         "hako": "Minato Hako Camper", "band": "Harlan Bandera Camper", "bw74": "Halloran Brightwater 74",
         "cre31": "Halloran Cresthaven 31", "house": "Redfield House Car", "path26": "Redfield Pathway 26",
         "bw34": "Halloran Brightwater 34", "mer": "Ostrander Meridienne 45", "noct": "Ostrander Nocturne",
-        "bell": "Halloran Second Bell", "fjell": "Nordlund Fjell Polar 6x6"}
+        "bell": "Halloran Second Bell", "fjell": "Nordlund Fjell Polar 6x6", "sky26": "Larkmoor Skylight 26",
+        "dew": "Larkmoor Dewdrop", "ridge": "Halloran Summit Ridge 40", "pay": "Halloran Payload 28", "pop": "Halloran Pop-Top 10"}
 
 # From the research sheets: drive, engine (x across, height, z from the nose end in the package frame: metres along +X),
 # mass (kg), top speed (km/h), what's twin at the back.
@@ -107,7 +130,37 @@ SHEET = {
     "noct": dict(drive="rear", mass=23000, top=120, twin=True),
     "bell": dict(drive="rear", mass=11000, top=100, twin=True),
     "fjell": dict(drive="all", mass=18000, top=100),                     # (single tyres all round, all six driven)
+    # The trailers, ready for a trip (dry weight from the sheets plus water, gas and gear; the toy hauler with a quad).
+    "sky26": dict(drive="none", mass=1900, top=120),    # (3,450 lb dry)
+    "dew": dict(drive="none", mass=520, top=120),
+    "ridge": dict(drive="none", mass=5900, top=120),
+    "pay": dict(drive="none", mass=4300, top=120),      # (12,500 lb rated)
+    "pop": dict(drive="none", mass=780, top=120),       # (1,350 lb dry)
 }
+
+
+def with_front_pair(path):
+    """A single-axle trailer's .glb: its back wheels' nodes copied as wheel_FL/FR (the same meshes, the same place)."""
+    raw = open(path, "rb").read()
+    n = struct.unpack_from("<I", raw, 12)[0]
+    j = json.loads(raw[20:20 + n])
+    rest = raw[20 + n:]
+    if any(nd.get("name", "").startswith("wheel_FL") for nd in j["nodes"]):
+        return
+    parents = {c: k for k, nd in enumerate(j["nodes"]) for c in nd.get("children", [])}
+    roots = j["scenes"][j.get("scene", 0)]["nodes"]
+    for k, nd in list(enumerate(j["nodes"])):
+        name = nd.get("name", "")
+        if name.startswith(("wheel_RL", "wheel_RR")):
+            copy = json.loads(json.dumps(nd))
+            copy["name"] = "wheel_F" + name[len("wheel_R"):]
+            copy.pop("children", None)
+            j["nodes"].append(copy)
+            (j["nodes"][parents[k]].setdefault("children", []) if k in parents else roots).append(len(j["nodes"]) - 1)
+    js = json.dumps(j, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    with open(path, "wb") as f:
+        f.write(raw[:8] + struct.pack("<I", 20 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest)
 
 
 def renamed_glb(src, dst, dz, names=None):
@@ -225,6 +278,12 @@ def main(src, out_root, as_key=None):
     os.makedirs(out, exist_ok=True)
     renamed_glb(os.path.join(src, model), os.path.join(out, name + ".glb"), -mid, names)
     renamed_glb(os.path.join(src, key + "_lods.glb"), os.path.join(out, name + "_lods.glb"), -mid, names)
+    trailer = TRAILER.get(key)
+    single = False
+    if trailer and not any(nd.get("name") == "wheel_FL" for nd in Glb(os.path.join(out, name + ".glb")).j["nodes"]):
+        single = True
+        for f in (name + ".glb", name + "_lods.glb"):
+            with_front_pair(os.path.join(out, f))
     moved = Glb(os.path.join(out, name + ".glb"))
     cf, rf, wf, rimf, _ = tyre_of(moved, "wheel_FL")
     cr, rr, wr, rimr, span = tyre_of(moved, "wheel_RL")
@@ -236,7 +295,8 @@ def main(src, out_root, as_key=None):
     knuckle = spec["pieces"].get("knuckle_L", {})
     lock = max(abs(v) for v in knuckle["limits"]) if isinstance(knuckle.get("limits"), list) else 34.0
     g = lambda p: [round(float(p[0]), 4), round(float(p[1]), 4), round(float(p[2]) - mid, 4)]  # noqa: E731
-    engine = sheet.get("engine") or spec["redline"]["points"]["engine"]  # (the RV files give it, in the glTF frame)
+    # (the RV files give it, in the glTF frame; a trailer has none: its middle, for the game's sums)
+    engine = sheet.get("engine") or spec["redline"]["points"].get("engine") or (0.0, 0.5, mid)
     pts = {"engine": [engine[0], engine[1], round(engine[2] - mid, 4)],
            "tow_front": [0.0, 0.30, round(float(hi[2]) - mid - 0.10, 4)], "tow_rear": [0.0, 0.30, round(float(lo[2]) - mid + 0.10, 4)]}
     rear2 = None
@@ -245,8 +305,8 @@ def main(src, out_root, as_key=None):
         # (twin when its tyre span is well over a single front tyre's, as the dual back wheels' are)
         rear2 = {"z": round(float(c2[2]), 4), "track": round(2 * float(c2[0]), 3), "twin": bool(w2 > 1.6 * wf),
                  "radius": round(r2, 4), "width": round(wf if w2 > 1.6 * wf else w2, 4), "rim_radius": round(rim2, 4)}
-    tips = exhaust_tips(moved, float(cr[2]))
-    pts.update(tips)
+    if key not in TRAILER:  # (a trailer has no exhaust: what looks like tips at its tail are lamps)
+        pts.update(exhaust_tips(moved, float(cr[2])))
     seats = {}
     points = dict(spec.get("points", {}))
     if not points and "redline" in spec:
@@ -275,6 +335,18 @@ def main(src, out_root, as_key=None):
          "seats": seats, "moving": moving_of(spec["pieces"], names, mid), "points": pts, "badges": {}}
     if rear2:
         r["rear2"] = rear2  # (service.py: the third axle, heavy.py's R2)
+    if trailer:
+        kp = trailer["kingpin"]
+        r["points"]["kingpin"] = [kp[0], kp[1], round(kp[2] - mid, 4)]
+        r["towed"] = True
+        r["hitch"] = trailer["hitch"]
+        r["steer_lock"] = 0.0
+        r["seats"] = {}
+        if single:
+            z = float(cr[2])
+            r["front_axle_z"], r["rear_axle_z"] = round(z + SINGLE_AXLE, 4), round(z - SINGLE_AXLE, 4)
+            r["wheelbase"] = round(2 * SINGLE_AXLE, 4)
+            r["single_axle"] = True
     spec["frame"] = ("pieces: the package's frame, +X nose, +Y left, +Z up. redline: glTF metres, +Z nose, +X left, +Y up, "
                      "origin on the ground at half the overall length")
     spec["redline"] = r

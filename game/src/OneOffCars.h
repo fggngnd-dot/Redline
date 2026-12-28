@@ -62,6 +62,8 @@ struct OneOffPose {
     float engineTurn = 0.0f;             // degrees the engine has turned (a fan), wrapped
     float driveTurn = 0.0f;              // degrees the prop shafts have turned, wrapped
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
+    // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
+    const std::vector<float>* use = nullptr;
 };
 
 // Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]

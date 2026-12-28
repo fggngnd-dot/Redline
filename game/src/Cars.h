@@ -143,6 +143,7 @@ struct Car {
 
     // Semis: the coupling to the trailer behind (a tractor) or the tractor in front (a trailer).
     std::shared_ptr<Hitch> hitch;
+    std::shared_ptr<Hitch> towing; // a cart in a train: the cart it pulls (`hitch` is the one ahead of it)
     std::unique_ptr<redline::physics::TankSlosh> slosh; // a tanker's part-filled load
     bool isTrailer() const { return hitch && hitch->trailer == id; }
     // Heavy trucks and trailers (CarModelData::workNames): each job control's place (0..1; a fifth wheel's rock
@@ -160,6 +161,9 @@ struct Car {
     glm::vec3 pourAt{0.0f}, pourVelocity{0.0f};
     std::array<glm::vec3, 3> pourPath{};
     float lastFill = -1.0f;
+    // A walk-in vehicle's pieces that open by hand (vehicles/WalkIn.h, its plan's uses): how far each is open
+    // (0..1) and where it's going.
+    std::vector<float> use, useTarget;
 };
 
 // What a truck tipped or poured on the road: a heap of stone (a cone at its angle of repose, solid: cars climb it
@@ -317,6 +321,7 @@ private:
     uint64_t m_stepCount = 0;
     // A tractor backing under a trailer: the pairs whose bodies let each other through for now (car ids).
     std::vector<std::pair<uint32_t, uint32_t>> m_passing;
+    std::vector<std::pair<uint32_t, uint32_t>> m_letGo; // just uncoupled, still lined up: not coupled again until they part
     float m_highestPlate = 0.0f; // the highest fifth wheel of any tractor: standing trailers' kingpins wait just above it
 };
 
