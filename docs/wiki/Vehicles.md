@@ -251,6 +251,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the pieces that follow them, its rams (they aim at their partner pin), its tool tips and its steering. On the
   wheeled ones the tyres are moving pieces (`wheels_hidden 1`), carried by four hidden physics wheels at the first
   and last axle.
+  - **Wear and dirt** (vvslov 12-28): every machine looks used, not abandoned, with vvslov's colours and markings
+    kept. `tools/cars/newset/wear.py` bakes it into the packs (`wear 1` in the `.parts`). Brown earth and pale dust
+    gather in corners, track links and along the lower edges, and tyres carry mud between the lugs and up the
+    sidewall. Grease sits round the pins, and steps and handles are scuffed. Buckets, blades, forks and track shoes
+    are scraped to mid-grey steel, bright only at the lip and teeth tips. The paint is chipped off over the lower
+    third of the faces that push the earth, such as a dozer blade's front and a bucket's inside and underside. The
+    game keeps the baked paint grime (`CarModelData::bakedGrime`) and gives each machine its own dirt and age
+    (`CarDesign::workDirt`, `workAge`). Looked-after machines stay clean: the ice resurfacer, the 1934 fire engine
+    and the steam traction engine. Snow machines get pale salt dust, and the moon rover gets grey dust.
   - **Driving**: the tracked machines steer by driving one track faster than the other (`VehicleSettings::tracked`).
     The wheeled ones are geared to their own governed top speed, which runs from 11 km/h (roller) to 70 km/h
     (crane). Their brakes are scaled to their weight.
