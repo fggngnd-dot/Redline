@@ -3674,6 +3674,13 @@ void main()
         ambientPart = ambient;
     }
 
+    // How fast the mirrored direction turns from one pixel to the next (a curved hull, a normal map's
+    // ripples): a reflection read sharper than that breaks up into hard blotches of cloud and city (polished
+    // bare metal on the aircraft). So the probe is read at the level whose texel covers that turn (about
+    // 64 texels a radian at its top level), as a filtered cube map would be. Worked out here, outside any
+    // branch, so the derivatives are good.
+    vec3 reflTurnX = dFdx(reflect(-V, N)), reflTurnY = dFdy(reflect(-V, N));
+    float reflFootprintLod = log2(max(sqrt(max(dot(reflTurnX, reflTurnX), dot(reflTurnY, reflTurnY))) * 64.0, 1.0));
     // Reflections: the scene probe (the streets and buildings around), or just the sky.
     if (!indoors) {
         vec2 brdf = envBRDF(vMaterial == MAT_SKIN ? max(NdotV, 0.24) : NdotV, roughness);
@@ -3695,7 +3702,7 @@ void main()
         if (cabinSurf) envSpec *= 0.45;
 #ifndef PROBE
         if (uProbeOn != 0) {
-            refl = probeLookup(R, cabinSurf ? 4.5 : clamp(roughness * 5.0, 2.0, 4.0));
+            refl = probeLookup(R, cabinSurf ? 4.5 : max(clamp(roughness * 5.0, 2.0, 4.0), min(reflFootprintLod, 4.5)));
         } else
 #endif
         {
