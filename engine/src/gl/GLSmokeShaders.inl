@@ -68,9 +68,9 @@ float smokeVolumeAt(int i, vec3 p, bool fine)
     // Eroded from the outside in: at its core the lumps alone, at its rim only their tops survive.
     float d = clamp((billow - (1.0 - shape)) / max(shape, 0.08), 0.0, 1.0) * smoothstep(0.0, 0.25, shape);
     if (fine && d > 0.0) {
-        vec4 dn = textureLod(uCloudDetail, w / 2.4 + vec3(0.0, -uTime * 0.08, 0.0), 0.0);
+        vec4 dn = textureLod(uCloudDetail, w / (2.4 * (1.0 + 0.8 * hot)) + vec3(0.0, -uTime * 0.08, 0.0), 0.0);
         float detail = dn.r * 0.55 + dn.g * 0.3 + dn.b * 0.15;
-        d = clamp(d - (1.0 - detail) * (0.35 + 0.25 * hot) * (1.0 - d), 0.0, 1.0); // torn wisps at its edges, solid inside
+        d = clamp(d - (1.0 - detail) * 0.35 * (1.0 - d), 0.0, 1.0); // torn wisps at its edges, solid inside
     }
     return d * d * (3.0 - 2.0 * d);
 }

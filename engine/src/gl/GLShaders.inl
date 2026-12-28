@@ -4603,11 +4603,14 @@ void main()
     if (uSmokePass > 0.5) {
         // Smoke volumes over everything, except what stands in front of where the smoke starts (as the
         // clouds above): a surface inside the smoke gets the share of it that lies in front of it.
-        // (a small tent filter over the half-size light hides the march's dither, as for the clouds)
+        // (a 3 x 3 tent over the half-size light hides the march's per-pixel jitter)
         vec2 sh = 1.0 / vec2(textureSize(uSmokeLight, 0));
-        vec4 sl = texture(uSmokeLight, vUv) * 0.4
-                + (texture(uSmokeLight, vUv + vec2(0.7, 0.7) * sh) + texture(uSmokeLight, vUv + vec2(-0.7, 0.7) * sh)
-                 + texture(uSmokeLight, vUv + vec2(0.7, -0.7) * sh) + texture(uSmokeLight, vUv + vec2(-0.7, -0.7) * sh)) * 0.15;
+        vec4 sl = texture(uSmokeLight, vUv) * 0.25;
+        for (int k = 0; k < 4; ++k) {
+            vec2 e = vec2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
+            vec2 dgn = vec2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0);
+            sl += texture(uSmokeLight, vUv + e * sh) * 0.125 + texture(uSmokeLight, vUv + dgn * sh) * 0.0625;
+        }
         vec2 fs = texture(uSmokeDepth, vUv).xy;
         float dist = texture(uSurface, vUv).w;
         float f = dist <= 0.0 ? 1.0 : clamp((dist - fs.x) / max(fs.y - fs.x, 0.3), 0.0, 1.0);

@@ -29,9 +29,9 @@ float smokeVolumeAt(int i, float3 p, bool fine)
     billow = lerp(billow, 0.5 + 0.5 * billow, max(edge, 0.0) * 0.7);
     float d = saturate((billow - (1.0 - shape)) / max(shape, 0.08)) * smoothstep(0.0, 0.25, shape);
     if (fine && d > 0.0) {
-        float4 dn = tCloudDetail.SampleLevel(sWrap, w / 2.4 + float3(0.0, -gTime * 0.08, 0.0), 0);
+        float4 dn = tCloudDetail.SampleLevel(sWrap, w / (2.4 * (1.0 + 0.8 * hot)) + float3(0.0, -gTime * 0.08, 0.0), 0);
         float detail = dn.r * 0.55 + dn.g * 0.3 + dn.b * 0.15;
-        d = saturate(d - (1.0 - detail) * (0.35 + 0.25 * hot) * (1.0 - d));
+        d = saturate(d - (1.0 - detail) * 0.35 * (1.0 - d));
     }
     return d * d * (3.0 - 2.0 * d);
 }
@@ -182,13 +182,16 @@ SmokeOut SmokePS(FullscreenOut i)
 // of table T_COMPOSITE) over the picture, a nearer surface showing in front.
 float4 applySmoke(float4 c, float2 uv, float dist)
 {
-    // (the composite's t14: the smoke's light, through a small tent filter that hides the march's dither)
+    // (the composite's t14: the smoke's light)
     uint sw, shh;
     tCloudHistory.GetDimensions(sw, shh);
     float2 sh = 1.0 / float2(sw, shh);
-    float4 sl = tCloudHistory.SampleLevel(sLinear, uv, 0) * 0.4
-              + (tCloudHistory.SampleLevel(sLinear, uv + float2(0.7, 0.7) * sh, 0) + tCloudHistory.SampleLevel(sLinear, uv + float2(-0.7, 0.7) * sh, 0)
-               + tCloudHistory.SampleLevel(sLinear, uv + float2(0.7, -0.7) * sh, 0) + tCloudHistory.SampleLevel(sLinear, uv + float2(-0.7, -0.7) * sh, 0)) * 0.15;
+    float4 sl = tCloudHistory.SampleLevel(sLinear, uv, 0) * 0.25; // (a 3 x 3 tent: hides the march's per-pixel jitter)
+    [unroll] for (int k = 0; k < 4; ++k) {
+        float2 e = float2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
+        float2 dgn = float2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0);
+        sl += tCloudHistory.SampleLevel(sLinear, uv + e * sh, 0) * 0.125 + tCloudHistory.SampleLevel(sLinear, uv + dgn * sh, 0) * 0.0625;
+    }
     float2 fs = tArm.SampleLevel(sPoint, float3(uv, 0.0), 0).xy; // (the composite's t6: start / opaque)
     float f = dist <= 0.0 ? 1.0 : saturate((dist - fs.x) / max(fs.y - fs.x, 0.3));
     c.rgb = c.rgb * lerp(1.0, sl.a, f) + sl.rgb * f;
