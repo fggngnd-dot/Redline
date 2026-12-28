@@ -117,7 +117,15 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         const SpeciesLook form = speciesLook(s.species, Season::Summer);
         // Conifers keep the heights they always had (relative to a 14 m tree),
         // stretched to their species; broadleaves vary round their species' height.
-        const float relative = needles ? tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f) / 14.0f : look.range(0.7f, 1.15f);
+        float relative = needles ? tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f) / 14.0f : look.range(0.7f, 1.15f);
+        // At the edge of a runway approach's clearing the woods step down and thin out, unevenly.
+        const float cleared = wild::approachClearing(w, p);
+        if (cleared > 0.0f) {
+            Random edge(hashOf(b.seed, 49, i));
+            if (edge.chance(cleared * 0.8f))
+                return;
+            relative *= 1.0f - 0.55f * cleared * edge.range(0.6f, 1.0f);
+        }
         s.height = form.height * relative;
         s.scale = relative;
         const float girth = form.trunkGirth;
