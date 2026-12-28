@@ -486,12 +486,27 @@ static MeshData cutBay(const std::vector<std::pair<std::string, MeshData>>& pack
         const Vertex& a = body->vertices[body->indices[t]];
         const Vertex& b = body->vertices[body->indices[t + 1]];
         const Vertex& c = body->vertices[body->indices[t + 2]];
+        // Only the machinery: no painted sheet (the shell, the inner fenders and the bay's own painted walls are
+        // drawn by the bent body already; cut out rigid they poked through it as a nest of jagged shards round
+        // the engine once a cook-off had bulged the shell: car damage PC checks 8 and 9), no glass, and no big
+        // panel-sized triangles whatever their material.
+        const int mat = int(a.material + 0.5f);
+        if (mat == int(redline::Material::Paint) || mat == int(redline::Material::CarGlass))
+            continue;
+        const float edge = std::max({glm::length(b.position - a.position), glm::length(c.position - b.position), glm::length(a.position - c.position)});
+        if (edge > 0.35f)
+            continue;
         const glm::vec3 m = (a.position + b.position + c.position) / 3.0f + body->origin;
-        const float inset = 0.03f; // not the fender tops and shut lines round the hood's edge
-        if (m.x < lo.x + inset || m.x > hi.x - inset || m.z < lo.y + inset || m.z > hi.y - inset)
+        const float inset = 0.05f; // not the fender tops and shut lines round the hood's edge
+        bool inside = true;
+        for (const Vertex* v : {&a, &b, &c}) { // every corner, not just the middle: no triangle half out of the bay
+            const glm::vec3 q = v->position + body->origin;
+            inside = inside && q.x > lo.x + inset && q.x < hi.x - inset && q.z > lo.y + inset && q.z < hi.y - inset;
+        }
+        if (!inside)
             continue;
         const float top = hoodAbove(m.x, m.z);
-        if (top > 1e8f || m.y > top - 0.012f || m.y < hoodLow - 1.0f)
+        if (top > 1e8f || m.y > top - 0.012f || m.y < hoodLow - 0.7f)
             continue;
         for (size_t k = 0; k < 3; ++k) {
             const uint32_t o = body->indices[t + k];
