@@ -2494,7 +2494,9 @@ int run(int argc, char** argv, bool timeTravel)
     // (textures, the island, the people, the cars, the streets around Teo),
     // and a window that shows nothing reads as a game that won't start.
     // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
-    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    // REDLINE_LOADING_SCREEN=1: a test run (--frames) shows the loading screen as a player sees it, the cover
+    // over the first frames included (to time a first launch the way it plays).
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun || std::getenv("REDLINE_LOADING_SCREEN") != nullptr);
     loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
@@ -12589,8 +12591,21 @@ int run(int argc, char** argv, bool timeTravel)
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
             for (const auto& [at, file] : opt.screenshots)
-                if (at == frame)
+                if (at == frame) {
+                    // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):
+                    // a shot due before they're all in waits a frame, and the shots after it with it.
+                    static int probeWaits = 0;
+                    if (!renderer.probeReadyFor(view.position) && probeWaits < 8) {
+                        ++probeWaits;
+                        for (auto& later : opt.screenshots)
+                            if (later.first >= frame)
+                                ++later.first;
+                        if (opt.frames >= 0)
+                            ++opt.frames;
+                        break;
+                    }
                     renderer.screenshotPath = file;
+                }
             drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
@@ -12719,7 +12734,9 @@ int run(int argc, char** argv, bool timeTravel)
                     shadowBase = renderer.localShadowContrast; // (the settings changed it)
                 renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
             }
+            loading.cover(); // the first frames: still the loading screen on top (LoadingScreen.h)
             renderer.render(drawList, instances, view, frameEnv, size);
+            loading.covered();
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();
                 std::printf("[redline] Render: %.0fk tris in %zu meshes, %zu culled, %zu occluded (%.0fk tris), clusters %zu of %zu drawn "
