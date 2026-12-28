@@ -3039,8 +3039,10 @@ void main()
             mirror *= 1.0 - 0.8 * craze;
             metal *= 1.0 - 0.6 * craze;
             flake *= 1.0 - 0.6 * craze;
-            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
-            albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            // A thin rim of cracked, lifted paint round the bare steel. (A wide dark band, scorched-looking, read as
+            // grey camouflage blotches over a crumpled white hood with no fire anywhere: PC check 8.)
+            float soot = smoothstep(edge - 0.06, edge - 0.01, sn) - bare;
+            albedo = mix(albedo, albedo * 0.62 + 0.01, soot * 0.7);
             roughness = mix(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
