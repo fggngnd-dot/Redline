@@ -345,8 +345,11 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         // Short of speed: climb less (the thrust can't do both).
         vs = std::min(vs, climbMax * smooth(-12.0f, 2.0f, a.state.airspeed - std::max(wantSpeed, minSpeed) + 6.0f) + 1.0f);
         float pitch = climbPitch(a, vs, dt);
-        if (gentle) // (the floor within a few degrees of level for whoever walks about)
-            pitch = std::clamp(pitch, -0.05f, 0.12f);
+        // (The floor within a few degrees of level for whoever walks about: but never below the attitude that
+        // holds the height. Slow and heavy, a big jet's wing needs 6-8 deg; held under that it sank through
+        // every tour, down into the lake.)
+        if (gentle)
+            pitch = std::clamp(pitch, -0.05f, std::max(0.12f, a.state.alpha + 0.05f));
         pitchTo(a, pitch, 6.0f, in);
         speedTo(a, std::max(wantSpeed, minSpeed + gustAdd), dt, in);
         // The ball in the middle: the rudder turns the nose into the sideslip (+ beta, the air from the right:

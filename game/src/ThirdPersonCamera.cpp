@@ -91,6 +91,10 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
         m_position = glm::mix(m_position, eye, sc);
         m_fov = glm::mix(m_fov, scopeFov, sc * sc);
     }
+    // From his eyes: just ahead of his face along the look (so the near plane leaves his head behind it).
+    const float ev = std::clamp(eyeView, 0.0f, 1.0f);
+    if (ev > 0.0f)
+        m_position = glm::mix(m_position, eye + f * 0.16f, ev);
 }
 
 glm::mat4 ThirdPersonCamera::view() const

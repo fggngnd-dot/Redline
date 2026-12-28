@@ -19,6 +19,7 @@ namespace {
 using Pack = std::vector<std::pair<std::string, redline::MeshData>>;
 
 constexpr double kForget = 60.0;        // s a model stays in memory after it was last drawn
+constexpr double kForgetNear = 20.0;    // s its full model stays after it was last wanted
 constexpr double kUploadBudget = 0.003; // s of mesh uploads a frame
 constexpr float kDeg = 3.14159265f / 180.0f;
 constexpr float kTwoPi = 6.2831853f;
@@ -157,6 +158,17 @@ BoatPackView::Slot* BoatPackView::slot(const std::string& slug, bool wantNear)
 
 void BoatPackView::update(float seconds) { update(seconds, kUploadBudget); }
 
+bool BoatPackView::fullWanted(const std::string& slug, float dist, bool aboard)
+{
+    if (!aboard && dist >= kPreload)
+        return false;
+    const float d = aboard ? -1.0f : dist;
+    auto [it, fresh] = m_wantFull.emplace(slug, d);
+    if (!fresh)
+        it->second = std::min(it->second, d);
+    return aboard || m_allowFull.count(slug) > 0;
+}
+
 void BoatPackView::update(float seconds, double budget)
 {
     // What the last update let go of: the frame since has been drawn without it, so it can go now. Never freed in
@@ -164,6 +176,17 @@ void BoatPackView::update(float seconds, double budget)
     // is read by the renderer later in the frame: the 12-26 showroom crash).
     m_retired.clear();
     m_clock += double(seconds);
+    if (seconds > 0.0f) {
+        // Which full models may be in for the next frame: the nearest kMaxFull of those wanted this one.
+        std::vector<std::pair<float, std::string>> byDist;
+        for (const auto& [slug, d] : m_wantFull)
+            byDist.emplace_back(d, slug);
+        std::sort(byDist.begin(), byDist.end());
+        m_allowFull.clear();
+        for (size_t i = 0; i < byDist.size() && (int(i) < kMaxFull || byDist[i].first < 0.0f); ++i)
+            m_allowFull.insert(byDist[i].second);
+        m_wantFull.clear();
+    }
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         Slot& s = *it->second;
         using namespace std::chrono_literals;
@@ -184,7 +207,9 @@ void BoatPackView::update(float seconds, double budget)
                 changed = true;
             }
         }
-        if (s.nearReady && m_clock - s.nearUsed > kForget) {
+        // Out of the nearest kMaxFull for 2 s, or not looked at for kForgetNear: the full model goes (through
+        // m_retired, as it may have been drawn this frame).
+        if (s.nearReady && (m_clock - s.nearUsed > kForgetNear || (seconds > 0.0f && !m_allowFull.count(s.slug) && m_clock - s.nearUsed > 2.0))) {
             for (auto m = s.meshes.begin(); m != s.meshes.end();) {
                 if (m->first.size() > 2 && m->first.compare(m->first.size() - 2, 2, "@0") == 0) {
                     m_retired.push_back(std::move(m->second)); // (drawn this frame, maybe: freed at the next update)
@@ -271,7 +296,7 @@ void BoatPackView::put(std::vector<redline::MeshInstance>& out, Slot& s, const B
         return xf[i];
     };
     // The pack frame in the hull frame (BoatPacks.h): the model's keel on the hull's, centred along its length.
-    const Xf toHull{{1, 0, 0, 0}, info.packToHull()};
+    const Xf toHull{{1, 0, 0, 0}, info.packToHull(d.keel)};
     auto place = [&](const redline::Mesh* m, const Xf& x, bool glass, const redline::Mesh* shadow) {
         if (!m)
             return;
@@ -301,7 +326,7 @@ bool BoatPackView::draw(std::vector<redline::MeshInstance>& out, const Boat& b, 
 {
     if (d.pack.empty())
         return false;
-    Slot* s = slot(d.pack, aboard || dist < kPreload);
+    Slot* s = slot(d.pack, fullWanted(d.pack, dist, aboard));
     if (!s || !s->lightReady)
         return false;
     const BoatPackInfo* info = boatPackInfo(d.pack);
@@ -322,7 +347,7 @@ bool BoatPackView::drawStill(std::vector<redline::MeshInstance>& out, const Boat
 {
     if (d.pack.empty())
         return false;
-    Slot* s = slot(d.pack, dist < kPreload);
+    Slot* s = slot(d.pack, fullWanted(d.pack, dist, false));
     if (!s || !s->lightReady)
         return false;
     const BoatPackInfo* info = boatPackInfo(d.pack);

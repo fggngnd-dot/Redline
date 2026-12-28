@@ -149,11 +149,17 @@ struct TrafficAgent {
     bool lightsOn = false;  // emergency lights flashing (drawn by the game)
     bool stopArm = false;   // a school bus stopped with its stop arm out: traffic waits behind it, nobody goes round
     float overtake = 0.0f;  // seconds left going round something in the lane (on the wrong side)
+    // What it last stopped for (logged when a bus is held up): 0 nothing, 1 a light or stop line, 2 the car `waitOn`, 3 a person, 4 the player, 5 a threat.
+    int waitWhy = 0;
+    uint32_t waitOn = 0;
     float lastReplan = 0.0f;
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
     float noseIn = 0.0f;    // seconds a chasing car has pushed against something without moving
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
+    bool workingFree = false; // backing off a car that won't move, to go round it once clear
+    float stuckTime = 0.0f;   // seconds standing still in traffic (not parked, not at its destination)
+    int backOffs = 0;         // tries at backing off and going round since it last really got going (two, then it waits)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
@@ -192,6 +198,9 @@ public:
     TrafficAgent* findAgent(uint32_t id);
     const TrafficAgent* findAgent(uint32_t id) const { return const_cast<TrafficSystem*>(this)->findAgent(id); }
     void removeAgent(uint32_t id);
+    // Held up behind `a`'s blocker for good: the line in front ends in a car going nowhere, or loops back
+    // (cars waiting on each other). Not a queue at a light, or for someone in the road.
+    bool deadlocked(const TrafficAgent& a, const char** why = nullptr) const;
     // New orders take effect at once (the turn at the next junction is picked again).
     // planned: follow the quickest route even when close (otherwise only beyond 250 m;
     // nearer, it just turns toward the destination at each junction).

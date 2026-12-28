@@ -363,7 +363,10 @@ beat, a mirror ball, a bar and low seats. `tools/aircraft/convert_aircraft.py SR
 handed-over model into `assets/vehicles/<slug>/`: `<slug>.near.airpack` (the full model, its dance-floor tiles
 split out, and `collide@0`, the cabin you walk in), `<slug>.airpack` (three lighter copies), `<slug>.air` (how
 each piece moves, the seats and lamps, the cabin's box, the painted skins) and the livery's own colour,
-normal and ORM textures (2048 px, real texture layers, not baked to vertex colours).
+normal and ORM textures (2048 px, real texture layers, not baked to vertex colours). Bare polished metal
+is cleaned up on the way (the handed-over skins paint their polish as hard white specks that read as
+blotches in daylight): specks become soft scuffed metal and the metal gets a small roughness floor. Packs
+already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 
 - **Flight** (`aircraft/FlightModel.cpp`): stability derivatives for a 747 from NASA CR-2144 (the numbers
   JSBSim and FlightGear use): lift, drag and pitching moment with the angle of attack and its rate, the
@@ -383,7 +386,9 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
   island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
-  wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
+  wings near level and the turns gentle, and holds its height. Standing still in a flying cabin, Teo keeps his
+  place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
+  first class seat where there is one. Up close in a cabin the camera goes to his eyes. Take-offs and landings on the tour come with Kaskaw International's
   runways.
 - **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
   aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
@@ -513,10 +518,16 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 
 ## Boats
 
-Thirteen boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. Six
-are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft
-Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol Sciabola 38 and Halcyon Stormcrow
-41 (go-fast catamarans). Any boat Teo takes the helm of is his and stays where he leaves it after a
+Twenty-five boats, from a jet ski and a canoe to a tug, an airboat, a hovercraft, a submarine, a sailing yacht and a 37 m motor yacht,
+float on their real hull shapes. Twenty are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon
+Heron 17 (flats skiff), Bayou Craft Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol
+Sciabola 38 and Halcyon Stormcrow 41 (go-fast catamarans), Kessick Breezeway 19 (bowrider), Halcyon
+Cormorant 23 (cuddy cabin), Halcyon Tideway 21 (centre console), Marisol Ondina 23 (runabout), Marisol
+Lanzon 25 (fishing launch), Marisol Libeccio Limousine 33 (yacht tender), Marisol Solenne 40 (sailing
+yacht), Marisol Fulgore 118 (motor yacht), Skagen Bulwark (harbour tug), Skagen Sentry RIB 85 (rescue
+boat), Corvane River Cat 31 (river patrol boat), Bayou Craft Glade Runner 17 (airboat), Skagen Skirl H6
+(hovercraft) and Abyssal Nautilid 3 (submarine: Ctrl dives, Space rises). Their cabins, saloons and decks can be walked while they
+move. Any boat Teo takes the helm of is his and stays where he leaves it after a
 reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
 ## Walking into a vehicle
