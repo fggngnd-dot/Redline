@@ -16,6 +16,7 @@ namespace redline {
 namespace {
 constexpr double kRecentSeconds = 10.0;
 constexpr float kOffScreenReach = 6.0f; // metres: off-screen meshes this close still count (the camera can turn)
+constexpr float kLeadSeconds = 1.5f;    // look ahead this far along the camera's speed (a load + its fade-in)
 
 float distanceTo(const Bounds& b, const glm::vec3& p)
 {
@@ -50,6 +51,13 @@ void TextureUseMeter::note(const std::vector<const Mesh*>& meshes, const std::ve
     if (!ready() || viewport.y <= 0)
         return;
     const double dt = m_last < 0.0 ? 0.0 : std::min(now - m_last, 0.5);
+    if (dt > 0.0) {
+        const float v = glm::length(camera.position - m_lastPos) / float(now - m_last);
+        // (a teleport isn't speed: anything over ~250 km/h is taken as a jump)
+        m_speed = v > 70.0f ? m_speed : m_speed + (v - m_speed) * std::min(1.0f, float(dt) * 4.0f);
+    }
+    m_lastPos = camera.position;
+    const float lead = m_speed * kLeadSeconds;
     m_last = now;
     m_now_t = now;
     std::fill(m_now.begin(), m_now.end(), 99.0f);
@@ -60,7 +68,7 @@ void TextureUseMeter::note(const std::vector<const Mesh*>& meshes, const std::ve
     auto look = [&](const Mesh* mesh, const Bounds& whole, const MeshInstance* in) {
         if (!mesh || !whole.valid() || mesh->layerDensity().empty())
             return;
-        if (distanceTo(whole, camera.position) > kOffScreenReach && !frustum.intersects(whole))
+        if (distanceTo(whole, camera.position) > kOffScreenReach + lead && !frustum.intersects(whole))
             return;
         for (const LayerDensity& ld : mesh->layerDensity()) {
             if (ld.layer >= m_uvScale.size())
@@ -75,7 +83,7 @@ void TextureUseMeter::note(const std::vector<const Mesh*>& meshes, const std::ve
                     b.include(in->rotation * glm::vec3((k & 1) ? ld.max.x : ld.min.x, (k & 2) ? ld.max.y : ld.min.y,
                                                        (k & 4) ? ld.max.z : ld.min.z) + in->position);
             }
-            const float d = distanceTo(b, camera.position);
+            const float d = std::max(distanceTo(b, camera.position) - lead, 0.0f);
             if (d > kOffScreenReach && !frustum.intersects(b))
                 continue;
             // texels per pixel = size * uvScale * density / (focal / d); mip = log2 of that + bias. The eye is never

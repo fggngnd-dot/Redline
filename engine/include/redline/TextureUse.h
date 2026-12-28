@@ -37,6 +37,9 @@ public:
         double recentMB = 0.0; // top mips only for the sets of the last 10 s, the rest from mip 1
     };
     Summary summary() const;
+    // The finest mip each set wanted in the last noted frame (99 = not drawn near), looking ahead along the camera's
+    // speed (a set the camera will be next to in ~1.5 s already counts): for Renderer::wantTextureMips.
+    const std::vector<float>& wanted() const { return m_now; }
     // "N of M sets want their top mip now (K in 10 s, J in the run): X MB instead of Y"
     std::string line() const;
     // Every set seen, finest mip it wanted and for how long its top mip did, finest first.
@@ -53,6 +56,8 @@ private:
     std::vector<double> m_topSeconds;
     std::vector<uint8_t> m_seen;
     double m_last = -1.0, m_now_t = 0.0;
+    glm::vec3 m_lastPos{0.0f};
+    float m_speed = 0.0f; // the camera's, m/s (smoothed)
 };
 
 } // namespace redline

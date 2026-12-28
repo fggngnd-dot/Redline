@@ -116,6 +116,9 @@ public:
     void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;
     bool hasOwnTextureCache(const std::string& cacheId) const override;
+    void wantTextureMips(const std::vector<float>& finestMip, double headroomMB) override;
+    double streamedTextureMB() const override;
+    double shrinkStreamedTextures(double wantMB) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint64_t frameNumber() const { return m_frameNumber; } // counts drawn frames
@@ -415,6 +418,51 @@ private:
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
     std::vector<TextureLayerParams> m_layerParams;
     void writeSurfaceTextureViews();
+    // Texture streaming (D3D12TextureStreaming.cpp): with tiled resources (tier 2+), the three arrays are reserved
+    // resources. Every set's mips from 1 down stay mapped; a set's top mip (3/4 of its memory) is mapped from a
+    // pool of tile heaps while TextureUseMeter says its surfaces come close enough, read from the texture cache
+    // on a worker thread and copied in on the upload list. Its clamp (FrameConstants::layerMinLod) fades 1 -> 0
+    // once it lands and 0 -> 1 before it goes, so it sharpens and softens instead of popping.
+    // REDLINE_NO_TEXTURE_STREAMING=1: every mip resident, as before.
+    struct TopMipJob;
+    struct TopMip {
+        enum class State : uint8_t { Fixed, Out, Reading, In, Leaving, Failed };
+        State state = State::Fixed; // Fixed: always on the card (not in the cache, or streaming off)
+        float clamp = 0.0f;         // the finest mip the shaders may read now
+        double wantedAt = -1e9;     // when its surfaces last wanted the top mip
+        int slot = -1;              // pool slot holding its top mip
+        int settled = 0;            // frames at clamp 1 while leaving
+        struct Part { uint64_t offset = 0; uint32_t stored = 0, raw = 0, codec = 0; } part[3]; // its top mip in the file
+        std::string path;
+    };
+    std::vector<TopMip> m_topMips;
+    bool m_texStreamingSupported = false; // tiled resources tier 2+ and not switched off
+    bool m_texStreaming = false;          // this set of textures streams
+    uint32_t m_texSize = 0, m_texMips = 0;
+    UINT m_mip0Tiles[3] = {};             // tiles of one layer's top mip, per array
+    uint64_t m_mip0Bytes[3] = {};         // its bytes in the copy layout, per array
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT m_mip0Footprint[3] = {};
+    std::vector<ComPtr<ID3D12Heap>> m_residentTileHeaps; // the mips that stay
+    std::vector<ComPtr<ID3D12Heap>> m_topMipHeaps;       // the pool: kTopMipSlotsPerHeap slots each (null: given back)
+    std::vector<double> m_topMipHeapEmptySince;          // when each last had nothing in it (-1 = in use)
+    std::vector<std::pair<uint64_t, ComPtr<ID3D12Heap>>> m_retiredTopMipHeaps; // kept until the GPU passes the fence value
+    std::vector<int> m_freeTopMipSlots;
+    int m_topMipSlotCap = 64;                            // slots at most (lowered when the card runs short)
+    uint64_t m_residentTileBytes = 0;
+    std::vector<float> m_wantMip;
+    double m_texHeadroomMB = 0.0;
+    double m_texClock = 0.0;
+    uint64_t m_topMipLoads = 0, m_topMipDrops = 0;
+    std::vector<std::shared_ptr<TopMipJob>> m_topMipJobs;
+    struct TopMipWorker;
+    std::unique_ptr<TopMipWorker> m_topMipWorker;
+    // setTextures' part: make the reserved arrays and map what stays (false: streaming can't be used here).
+    bool createStreamedTextures(uint32_t size, uint32_t mips, uint32_t layers, const std::vector<uint8_t>& streamable);
+    void stopTextureStreaming();
+    void updateTextureStreaming(); // once a frame, before recording
+    bool mapTopMip(uint32_t layer, int slot);
+    void unmapTopMip(uint32_t layer);
+    int takeTopMipSlot();
     // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.
     void createOverlayPipeline();
     void chooseShaderCompiler();
