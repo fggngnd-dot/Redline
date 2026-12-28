@@ -100,7 +100,7 @@ the same data; a feature normally lands in both.
   resolve's contact shadows, bounce light and (Direct3D 12) screen-space reflections only shade that
   share (so window frames, ledges and a tower's mirrored glass behind dense smoke don't show through
   it). Under DLSS the smoke's own layer leaves the ambient target alone, so the ambient occlusion
-  doesn't cut dark shapes of the buildings behind it into the street. Where the sky is behind smoke, the colour target's alpha (cleared to 1) is the sky's share, and the Direct3D 12 composite lays the smoke over the sky and its clouds instead of drawing the sky alone; the sun-shaft haze behind a puff is hidden by it too. `--debug-view 2` shows a smoke puff flat: red outdoors, green indoors, blue its soft fade into what stands behind it. Every screenshot logs what
+  doesn't cut dark shapes of the buildings behind it into the street. Where the sky is behind smoke, the colour target's alpha (cleared to 1) is the sky's share, and the Direct3D 12 composite lays the smoke over the sky and its clouds instead of drawing the sky alone; the sun-shaft haze behind a puff is hidden by it too. `--debug-view 2` shows a smoke puff's lighting terms: red how much it faces the sun, green the lumps of its noise field, blue how much it faces up (all green indoors). Every screenshot logs what
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.

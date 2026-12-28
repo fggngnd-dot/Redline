@@ -3976,10 +3976,11 @@ LitOut LitPS(LitVSOut i)
                 color = lerp(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, saturate(shape * 1.7) * soft);
             }
-            // Debug view 2 on a puff: red = lit as outdoors, green = indoors, blue = its fade into what stands
-            // behind it (full = none), flat, so a shape inside a puff can be told apart from its lighting.
+            // Debug view 2 on a puff: its lighting terms, red = how much it faces the sun, green = the lumps of its
+            // field, blue = how much it faces up (all green indoors), so a shape in its light can be traced to one.
+            // (The flat colours of the first try showed its fade and indoor test were clean, PC 12-28.)
             if (gUpscale.y > 1.5 && gUpscale.y < 2.5)
-                color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, soft * 0.8) / max(gExposure, 1e-4);
+                color = (indoors ? float3(0.0, 0.5, 0.0) : float3(lit, lump, upFace)) * 0.25 / max(gExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
