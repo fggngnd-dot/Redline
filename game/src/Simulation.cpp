@@ -780,6 +780,8 @@ Car* Simulation::spawnRig(int tractorModel, int trailerModel, uint32_t paint, co
     return m_cars->spawnRig(tractorModel, trailerModel, paint, at, yaw);
 }
 
+bool Simulation::collisionWarm(const glm::vec3& pos, float radius) { return m_collision->warm(pos, radius); }
+
 Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
 {
     m_collision->preload(position, 60.0f);

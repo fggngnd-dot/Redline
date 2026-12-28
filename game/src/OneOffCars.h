@@ -93,6 +93,12 @@ public:
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
+    // Main-thread time a frame for putting a car's read pieces on the card (at least one piece a frame).
+    static constexpr double kUploadMs = 2.0;
+    // A held car nobody has been near this long goes even with room to spare; before that it goes only when
+    // nearer ones need the room, the longest unused first (12-28 on vvslov's PC: dropped 20 s after it went by,
+    // or the moment room was short, the same parked model's full set was read again 7 times in one drive).
+    static constexpr double kIdleSeconds = 120.0;
     // What the held cars take on the card just now (vertices and indices).
     size_t heldBytes() const;
     bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
@@ -113,13 +119,22 @@ private:
         float degrees = 0.0f;
         glm::vec3 slide{0.0f}; // a sliding door: its full travel (left side; x mirrored on the right)
     };
+    // A piece read and made ready off the main thread: grime and lamp sides laid on, packed into upload memory
+    // (redline::prepareMeshUpload; null where the renderer can't, then it's packed on the main thread).
+    struct Ready {
+        std::string name;
+        redline::MeshData mesh;
+        std::unique_ptr<redline::PreparedUpload> prepared;
+    };
+    using ReadyPack = std::vector<Ready>;
+    static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius);
     struct Entry {
-        std::future<Pack> loading;
-        Pack waiting; // read, not all on the card yet: a piece or two a frame, so no hitch
+        std::future<ReadyPack> loading;
+        ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
         std::vector<Piece> pieces;
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
         bool ready = false, failed = false;
-        double used = 0.0;
+        double used = 0.0; // the last time it was near (drawn or wanted)
         size_t bytes = 0; // on the card so far
     };
     void upload(Entry& e, const CarModelData& data, bool all);

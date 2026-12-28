@@ -440,18 +440,45 @@ OneOffDetail::~OneOffDetail()
             e.loading.wait();
 }
 
+OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius)
+{
+    // (On a loading thread: the grime and lamp sides, and the packing into upload memory, were the main thread's.)
+    ReadyPack out;
+    for (auto& [name, m] : readOneOffPack(path)) {
+        Ready r;
+        r.name = std::move(name);
+        r.mesh = std::move(m);
+        const bool wheel = r.name == "wheel_front" || r.name == "wheel_rear" || r.name == "brake_front" || r.name == "brake_rear";
+        if (!wheel && !startsWith(r.name, "glass")) {
+            addGrime(r.mesh, shape, wheelRadius);
+            markLampSides(r.mesh);
+        }
+        if (!r.mesh.indices.empty())
+            r.prepared = redline::prepareMeshUpload(r.mesh);
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
 void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
 {
     static const char* const kDoors[4] = {"door_front_left", "door_front_right", "door_rear_left", "door_rear_right"};
-    size_t vertices = 0;
     redline::MeshKind kind("cars: full detail (cabins, bays, doors)");
-    while (!e.waiting.empty() && (all || vertices < 150000u)) {
-        auto [name, m] = std::move(e.waiting.back());
+    const auto start = std::chrono::steady_clock::now();
+    bool any = false;
+    while (!e.waiting.empty()) {
+        // (One piece at least, then until kUploadMs is spent: a car's 35 pieces, 56 MB, came onto the card in one
+        // 100 ms frame on vvslov's PC.)
+        if (!all && any && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > kUploadMs)
+            break;
+        any = true;
+        Ready r = std::move(e.waiting.back());
         e.waiting.pop_back();
-        vertices += m.vertices.size();
+        const std::string& name = r.name;
+        redline::MeshData& m = r.mesh;
         e.bytes += m.vertices.size() * sizeof(redline::Vertex) + m.indices.size() * sizeof(uint32_t);
         if (name == "wheel_front" || name == "wheel_rear" || name == "brake_front" || name == "brake_rear") {
-            (startsWith(name, "wheel") ? e.wheel : e.brake)[name.back() == 'r' ? 1 : 0] = std::make_unique<redline::Mesh>(m);
+            (startsWith(name, "wheel") ? e.wheel : e.brake)[name.back() == 'r' ? 1 : 0] = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
             continue;
         }
         Piece p;
@@ -462,11 +489,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             for (size_t k = 0; k < data.parts.size(); ++k)
                 if (data.parts[k].name == part)
                     p.part = int(k);
-            if (!p.glass) {
-                addGrime(m, data.shape, data.physics.wheelRadius);
-                markLampSides(m);
-            }
-            p.mesh = std::make_unique<redline::Mesh>(m);
+            p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
             e.pieces.push_back(std::move(p));
             continue;
         }
@@ -493,11 +516,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             }
         if (!found)
             p.door = -1;
-        if (!p.glass) {
-            addGrime(m, data.shape, data.physics.wheelRadius);
-            markLampSides(m);
-        }
-        p.mesh = std::make_unique<redline::Mesh>(m);
+        p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
         e.pieces.push_back(std::move(p));
     }
     if (e.waiting.empty())
@@ -555,12 +574,30 @@ void OneOffDetail::beginFrame(double now)
             if (e.waiting.empty())
                 m_bytes[it->first] = e.bytes; // its real size from now on
         }
-        // Nobody near it for 20 seconds, or nearer ones need the room: give the memory back (a clock that
-        // jumped back counts as away, too).
-        if (!e.loading.valid() && !chosen(it->first) && (full || (!e.failed && std::abs(now - e.used) > 20.0)))
+        // Nobody near it for kIdleSeconds: give the memory back (a clock that jumped back counts as away, too).
+        if (!e.loading.valid() && !chosen(it->first) && !e.failed && std::abs(now - e.used) > kIdleSeconds)
             it = m_cars.erase(it);
         else
             ++it;
+    }
+    // Nearer ones need the room: the held ones not wanted now go, the longest unused first, only as many as it takes.
+    if (full) {
+        std::vector<std::pair<double, int>> idle;
+        for (const auto& [model, e] : m_cars)
+            if (!e.loading.valid() && !chosen(model))
+                idle.push_back({e.failed ? -1e30 : e.used, model});
+        std::sort(idle.begin(), idle.end());
+        for (const auto& [used, model] : idle) {
+            size_t held = 0, missing = 0;
+            for (const auto& [m, e] : m_cars)
+                if (!chosen(m))
+                    held += e.bytes;
+            for (const auto& n : near)
+                missing += m_cars.count(n.second) ? 0 : 1;
+            if (m_cars.size() + missing <= kMost && held + budget <= kBudgetBytes)
+                break;
+            m_cars.erase(model);
+        }
     }
     // Start reading the ones still missing, nearest first, two at a time.
     size_t busy = size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.loading.valid(); }));
@@ -574,12 +611,15 @@ void OneOffDetail::beginFrame(double now)
         e.used = now;
         m_data[model] = data;
         if (waitForLoads) {
-            e.waiting = readOneOffPack(data->nearPack);
+            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius);
             e.failed = e.waiting.empty();
             upload(e, *data, true);
             m_bytes[model] = e.bytes;
         } else {
-            e.loading = std::async(std::launch::async, readOneOffPack, data->nearPack);
+            // (Copies of what it needs: the model's data can change on the main thread meanwhile.)
+            e.loading = std::async(std::launch::async, [path = data->nearPack, shape = data->shape, r = data->physics.wheelRadius] {
+                return readAndPrepare(path, shape, r);
+            });
             ++busy;
         }
     }
