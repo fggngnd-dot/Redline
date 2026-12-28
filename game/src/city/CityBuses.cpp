@@ -129,10 +129,10 @@ void CityServices::stepTransit(const World& w, Crew& c, TrafficSystem& traffic, 
         // machine and on no other).
         if (!a->arrived && !stuck && a->speed < 0.5f && c.phaseTime > 60.0f && std::fmod(c.phaseTime, 60.0f) < dt) {
             std::printf("[city] transit bus %u held up %.0f s, %.0f m from stop %zu: at %.1f %.1f yaw %.2f, %s%s, mode %d, path %zu s %.1f, "
-                        "blocked %.0f s, lost %.0f s, overtake %.1f, back-up %.1f\n",
+                        "blocked %.0f s, lost %.0f s, overtake %.1f, back-up %.1f, waits on %d (car %x)\n",
                         c.id, double(c.phaseTime), double(toStop), c.busAt, double(a->position.x), double(a->position.z), double(a->yaw),
                         a->car ? "a car" : "a ghost", a->hold ? ", held" : "", int(a->mode), a->path.size(), double(a->s),
-                        double(a->blockedTime), double(a->lostTime), double(a->overtake), double(a->backUp));
+                        double(a->blockedTime), double(a->lostTime), double(a->overtake), double(a->backUp), a->waitWhy, a->waitOn);
             const glm::vec2 fwd(std::sin(a->yaw), std::cos(a->yaw));
             for (const auto& o : traffic.agents()) {
                 if (o.get() == a)
@@ -140,9 +140,10 @@ void CityServices::stepTransit(const World& w, Crew& c, TrafficSystem& traffic, 
                 const glm::vec2 d = flat(o->position) - flat(a->position);
                 const float ahead = glm::dot(d, fwd), side = glm::dot(d, glm::vec2(fwd.y, -fwd.x));
                 if (ahead > -2.0f && ahead < 25.0f && std::abs(side) < 4.0f)
-                    std::printf("[city]   in front: agent %u model %d, %.1f m ahead %.1f aside, speed %.1f, mode %d%s%s%s, unit %u\n", o->id,
-                                o->model, double(ahead), double(side), double(o->speed), int(o->mode), o->hold ? ", held" : "",
-                                o->car ? ", a car" : ", a ghost", o->arrived ? ", arrived" : "", o->unit);
+                    std::printf("[city]   in front: agent %u (car %x) model %d, %.1f m ahead %.1f aside, yaw %.2f, speed %.1f, mode %d%s%s%s, unit %u, "
+                                "overtake %.1f, waits on %d (car %x)\n", o->id, o->car ? o->car->id : (0x80000000u | o->id), o->model, double(ahead), double(side), double(o->yaw),
+                                double(o->speed), int(o->mode), o->hold ? ", held" : "", o->car ? ", a car" : ", a ghost",
+                                o->arrived ? ", arrived" : "", o->unit, double(o->overtake), o->waitWhy, o->waitOn);
             }
         }
         if (!a->arrived && !stuck) {
