@@ -89,6 +89,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    float boatDive = 0.0f;               // a submarine's dive control (+1 down .. -1 up)
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers

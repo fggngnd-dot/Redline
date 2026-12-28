@@ -364,6 +364,7 @@ add_library(RedlineGame STATIC
     src/water/BoatPackView.cpp
     src/water/BoatPackView.h
     src/water/Boats.cpp
+    src/water/BoatWalk.cpp
     src/water/Boats.h
     src/water/BoatAudio.cpp
     src/water/BoatAudio.h

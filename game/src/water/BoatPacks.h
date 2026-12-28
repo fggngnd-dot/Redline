@@ -54,9 +54,9 @@ struct BoatPackInfo {
         return it == points.end() ? nullptr : &it->second;
     }
     // The pack frame's origin in the hull frame: the model's keel on the hull's keel, centred along its length.
-    glm::vec3 packToHull() const { return {0.0f, -wetLo.y, -0.5f * (hullLo.z + hullHi.z)}; }
-    // The model's draft as built (its waterline above its keel, m).
-    float draft() const { return -wetLo.y; }
+    glm::vec3 packToHull(float keel = 0.0f) const { return {0.0f, -wetLo.y - keel, -0.5f * (hullLo.z + hullHi.z)}; }
+    // The model's draft as built (its waterline above its keel, m); with a fin keel `keel` deep, above the canoe body.
+    float draft(float keel = 0.0f) const { return -wetLo.y - keel; }
 };
 
 // The pack's .boat file, read once (null when the pack isn't there).

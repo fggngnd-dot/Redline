@@ -130,6 +130,56 @@ jobs:
           Pop-Location
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
+      # WARP keeps the frames' GPU memory in system memory, so a scene's peak counts against the commit limit
+      # (memory + page file). The runner starts with a ~3 GB page file, 18.9 GB of commit; the Solstice
+      # take-over scenes need about 9.6 GB of commit at their peak, beside the rest, and lost the device when
+      # an allocation hit the limit (Windows grew its page file only after the failure). A fixed 16 GB page
+      # file on a volume that has none yet, added now (no reboot: NtCreatePagingFile, as Windows does at boot).
+      - name: Page file for the software GPU (16 GB more)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
+        shell: pwsh
+        run: |
+          $want = 16GB
+          $before = (Get-CimInstance Win32_OperatingSystem).TotalVirtualMemorySize * 1KB
+          $inUse = @(Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file before: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize); $_.Name.ToLower() })
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class PageFile {
+              [StructLayout(LayoutKind.Sequential)]
+              public struct UnicodeString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+              [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool enable, bool thread, out bool was);
+              [DllImport("ntdll.dll")] static extern int NtCreatePagingFile(ref UnicodeString name, ref long min, ref long max, uint priority);
+              public static int Create(string path, long min, long max) {
+                  bool was;
+                  int st = RtlAdjustPrivilege(15, true, false, out was); // SeCreatePagefilePrivilege
+                  if (st != 0) return st;
+                  string nt = @"\??\" + path;
+                  UnicodeString name = new UnicodeString();
+                  name.Buffer = Marshal.StringToHGlobalUni(nt);
+                  name.Length = (ushort)(nt.Length * 2);
+                  name.MaximumLength = (ushort)(nt.Length * 2 + 2);
+                  try { return NtCreatePagingFile(ref name, ref min, ref max, 0); }
+                  finally { Marshal.FreeHGlobal(name.Buffer); }
+              }
+          }
+          "@
+          # A volume with no page file yet gets one (some runners keep theirs on C:, some on D:: one a volume, and
+          # asked for a second on the same volume Windows answers 0xC00000F1), D: first; then another name on D:.
+          $tries = @("D:\pagefile.sys", "C:\pagefile.sys", "D:\pagefile2.sys") | Where-Object { $inUse -notcontains $_.ToLower() }
+          foreach ($path in $tries) {
+            $free = (Get-PSDrive $path.Substring(0, 1)).Free
+            Write-Host ("{0} has {1:N1} GB free" -f $path.Substring(0, 2), ($free / 1GB))
+            if ($free -lt $want + 8GB) { continue }
+            $st = [PageFile]::Create($path, $want, $want)
+            Write-Host ("NtCreatePagingFile {0}: 0x{1:X8}" -f $path, $st)
+            if ((Get-CimInstance Win32_OperatingSystem).TotalVirtualMemorySize * 1KB -ge $before + 10GB) { break }
+          }
+          $os = Get-CimInstance Win32_OperatingSystem
+          Get-CimInstance Win32_PageFileUsage | ForEach-Object { Write-Host ("Page file now: {0} ({1} MB)" -f $_.Name, $_.AllocatedBaseSize) }
+          Write-Host ("Commit limit: {0:N1} GB (was {1:N1} GB), {2:N1} GB free" -f ($os.TotalVirtualMemorySize * 1KB / 1GB), ($before / 1GB), ($os.FreeVirtualMemory * 1KB / 1GB))
+          if ($os.TotalVirtualMemorySize * 1KB -lt $before + 10GB) { Write-Host "::error::the 16 GB page file didn't take: the commit limit is still $([math]::Round($os.TotalVirtualMemorySize * 1KB / 1GB, 1)) GB"; exit 1 }
+
       - name: Direct3D 12 frames (WARP software renderer)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
         shell: pwsh
@@ -210,6 +260,11 @@ jobs:
             $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null; $env:REDLINE_FX_POISON = $null
             if ($r.env) { foreach ($k in $r.env.Keys) { Set-Item "env:$k" $r.env[$k] } }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
+            # (Where the runner's memory is before the scene: the take-over scenes lost the software GPU at 12-14 GB
+            # by their second frame while other city scenes peaked at 8-11; this says whether something else holds it.)
+            $os = Get-CimInstance Win32_OperatingSystem
+            Write-Host ("Runner memory: {0:N1} of {1:N1} GB free, commit {2:N1} of {3:N1} GB free" -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB), ($os.FreeVirtualMemory / 1MB), ($os.TotalVirtualMemorySize / 1MB))
+            Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object { Write-Host ("  {0,-24} {1,7:N0} MB working set, {2,7:N0} MB private" -f $_.ProcessName, ($_.WorkingSet64 / 1MB), ($_.PrivateMemorySize64 / 1MB)) }
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
             # 40 min a scene (thunderstorm-country took 20-25+ min on a busy WARP runner, past the old 25)
