@@ -580,9 +580,12 @@ int main()
                   "his boat is back where he left it, still his", double(owned));
             check(back && back->anchored && !back->moored, "at anchor, the way he left it");
             check(back == myBoat, "it's the marina's own boat, moved (no second copy in its slip)");
+            // (Counted round the marina: boats tied up at the coast piers can be the same model.)
             size_t inWater = 0;
             for (const auto& b : sim.boats().boats())
-                inWater += b->model == boatModel ? 1 : 0;
+                inWater += b->model == boatModel && glm::length(glm::vec2(b->current.position.x - boatHome.x, b->current.position.z - boatHome.z)) < 150.0f
+                               ? 1
+                               : 0;
             check(inWater == 1, "one of that boat in the water", double(inWater));
             check(water::boatModelByKey(water::boatModelKey(boatModel)) == boatModel, "its model key reads back",
                   double(boatModel));

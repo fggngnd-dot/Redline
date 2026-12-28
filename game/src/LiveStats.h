@@ -56,6 +56,7 @@ struct LiveWorldStats {
     size_t effectPuffs = 0;
     size_t effectDropped = 0;
     float effectScreens = 0.0f;
+    float effectDetail = 1.0f; // share of smoke puffs and flame cards drawn (fewer when over budget)
 };
 
 class LiveStats {
