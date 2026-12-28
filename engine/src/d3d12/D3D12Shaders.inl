@@ -5032,13 +5032,16 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
     float3 dir = P / dist;
     float3 V = -dir;
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
+    // Up close (sat in a car) the reach shrinks to creases-and-gaps size: half a metre was a whole cabin, and a
+    // light one came out covered in soft dark speckle (see the OpenGL copy).
+    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5) * lerp(0.3, 1.0, smoothstep(0.6, 4.0, viewDist));
     float3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));
     float4 c0 = mul(gViewProj, float4(P, 1.0)), c1 = mul(gViewProj, float4(P + side * radius, 1.0));
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
     if (radiusPx < 1.0) return 1.0;
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(i.pos.xy);
+    // Interleaved gradient noise shifted every frame, so TAA settles it smooth (see the OpenGL copy).
+    float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034);
     float spin = noise * 3.14159265;
     float visibility = 0.0;
     [unroll] for (int s = 0; s < 2; ++s) {
@@ -5355,7 +5358,9 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     if (viewDist > 140.0) return 1.0;
     float3 P = relFromDepth(i.uv, depth);
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5);
+    // Sat in a car a metre reached every wall of the cabin: six rays then shaded a light dash and visors in soft
+    // dark speckle (the Arc, 12-27). Up close the reach shrinks to a hand's span.
+    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5) * lerp(0.25, 1.0, smoothstep(0.6, 4.0, viewDist));
     // Lift off the surface by more as depth precision falls with distance.
     float3 origin = P + N * (0.02 + viewDist * 0.0015);
     float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));

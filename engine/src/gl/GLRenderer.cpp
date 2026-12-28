@@ -1436,6 +1436,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_ssaoShader->set("uViewProj", viewProj);
         m_ssaoShader->set("uInvViewProj", glm::inverse(viewProj));
         m_ssaoShader->set("uCameraPos", camera.position);
+        m_ssaoShader->set("uTime", env.time);
         drawFullscreen();
         glBindFramebuffer(GL_FRAMEBUFFER, m_aoBlur.fbo);
         m_ssaoBlurShader->bind();
