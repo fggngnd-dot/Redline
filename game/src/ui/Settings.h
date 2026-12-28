@@ -26,6 +26,7 @@ struct GameSettings {
     int preset = 3;               // 0 low .. 3 ultra, 4 custom
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
+    int vehicleMemoryMB = 1024;   // video memory for vehicles' near models (cars' near bodies, packs, boats, aircraft)
     int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
     int clouds = 1;               // 0 low, 1 medium, 2 high: volumetric cloud quality (march steps 48 / 72 / 110, extra scraps on high)
     bool ambientOcclusion = true;

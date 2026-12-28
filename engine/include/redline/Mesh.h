@@ -405,6 +405,8 @@ public:
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
     bool skinned() const { return m_skinned; }
+    // About what it takes on the card (vertices, indices, clusters; the memory breakdown's count).
+    size_t gpuBytes() const { return m_gpuBytes; }
     // The clusters, if it was built with any (empty = always drawn whole).
     const ClusterSet& clusters() const { return m_clusters; }
 
@@ -416,6 +418,7 @@ private:
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
     bool m_skinned = false;
+    size_t m_gpuBytes = 0;
     ClusterSet m_clusters;
 };
 

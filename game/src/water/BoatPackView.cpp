@@ -1,5 +1,7 @@
 #include "water/BoatPackView.h"
 
+#include "VehicleMemory.h"
+
 #include "water/Boats.h"
 
 #include <redline/Mesh.h>
@@ -147,6 +149,8 @@ BoatPackView::Slot* BoatPackView::slot(const std::string& slug, bool wantNear)
         s->slug = slug;
     }
     s->lastUsed = m_clock;
+    if (m_memory)
+        m_memory->use(m_memoryGroup, std::hash<std::string>{}(slug));
     if (!s->lightReady && !s->light.valid() && !s->uploading(false))
         s->light = std::async(std::launch::async, [slug] { return readBoatPack(slug, false); });
     if (wantNear) {
@@ -222,17 +226,39 @@ void BoatPackView::update(float seconds, double budget)
             s.nearReady = false;
             changed = true;
         }
-        if (changed)
+        if (changed) {
             if (const BoatPackInfo* info = boatPackInfo(s.slug))
                 s.index(*info);
+            if (m_memory) {
+                size_t bytes = 0;
+                for (const auto& [name, mesh] : s.meshes)
+                    bytes += mesh ? mesh->gpuBytes() : 0;
+                m_memory->hold(m_memoryGroup, std::hash<std::string>{}(s.slug), bytes);
+            }
+        }
         if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty()) {
             for (auto& [name, mesh] : s.meshes)
                 m_retired.push_back(std::move(mesh));
+            if (m_memory)
+                m_memory->release(m_memoryGroup, std::hash<std::string>{}(s.slug));
             it = m_slots.erase(it);
         }
         else
             ++it;
     }
+}
+
+void BoatPackView::useMemory(VehicleMemory* memory)
+{
+    m_memory = memory;
+    if (!memory)
+        return;
+    // Asked to go: forgotten at the next update (through m_retired, as ever), as if not drawn for kForget.
+    m_memoryGroup = memory->addGroup("boats", [this](uint64_t key) {
+        for (auto& [slug, s] : m_slots)
+            if (std::hash<std::string>{}(slug) == key)
+                s->lastUsed = s->nearUsed = m_clock - 1e9;
+    });
 }
 
 void BoatPackView::prefetch(const std::string& slug)

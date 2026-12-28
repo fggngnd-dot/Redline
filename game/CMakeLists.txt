@@ -270,6 +270,7 @@ add_library(RedlineGame STATIC
     src/Rain.h
     src/Bench.cpp
     src/LiveStats.cpp
+    src/VehicleMemory.cpp
     src/Occluders.cpp
     src/Bench.h
     src/PowerLines.cpp

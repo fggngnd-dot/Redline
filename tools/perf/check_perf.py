@@ -36,6 +36,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_BASELINE = os.path.join(HERE, "baseline.json")
+DEFAULT_MEMORY_BUDGET = os.path.join(HERE, "memory_budget.json")
 
 # Work counters: (key, warn above, fail above) as ratios of the baseline.
 COUNTERS = [
@@ -147,10 +148,36 @@ def summary_table(name, rows):
     return "\n".join(out) + "\n"
 
 
+def software_gpu(report):
+    gpu = str(report.get("gpu", ""))
+    return report.get("renderer") == "OpenGL" or any(w in gpu for w in ("WARP", "Basic Render", "llvmpipe", "softpipe"))
+
+
+def check_memory(report, budget):
+    """Absolute memory budgets (tools/perf/memory_budget.json), with or without a baseline.
+    Returns rows (metric, budget, now, share, verdict) and the worst verdict."""
+    rows, worst = [], "ok"
+    for key, rule in budget.get("limits", {}).items():
+        if key not in report:
+            continue
+        if rule.get("real_gpu_only") and software_gpu(report):
+            continue
+        now = float(report[key])
+        if now <= 0:
+            continue
+        warn, fail = float(rule.get("warn", rule["fail"])), float(rule["fail"])
+        v = "FAIL" if now > fail else "warn" if now > warn else "ok"
+        if v == "FAIL" or (v == "warn" and worst == "ok"):
+            worst = v
+        rows.append((key, f"{fail:,.0f} MB", f"{now:,.0f} MB", f"{now / fail * 100:.0f}%", v))
+    return rows, worst
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("reports", nargs="+", help="benchmark JSON files (<report>.json)")
     ap.add_argument("--baseline", default=DEFAULT_BASELINE)
+    ap.add_argument("--memory-budget", default=DEFAULT_MEMORY_BUDGET)
     ap.add_argument("--update", action="store_true", help="store these reports as the baseline for their scenes")
     ap.add_argument("--warn-only", action="store_true", help="never fail")
     ap.add_argument("--fail-on-cpu", action="store_true", help="CPU time regressions fail too (quiet machines only)")
@@ -165,7 +192,8 @@ def main():
     if args.update:
         for rep in reports:
             keep = {k: rep[k] for k in rep if k not in ("frame_ms_avg", "frame_ms_median", "frame_ms_p99", "frame_ms_max",
-                                                        "fps_1pct_low", "fps_0p1pct_low", "gpu_ms_avg", "vram_mb")}
+                                                        "fps_1pct_low", "fps_0p1pct_low", "gpu_ms_avg", "vram_mb",
+                                                        "vram_system_mb", "vram_total_mb", "mesh_mb")}
             scenes[scene_key(rep)] = keep
             print(f"Baseline for {scene_key(rep)} updated")
         baseline["about"] = ("Work counters and CPU section times per benchmark scene, from CI. "
@@ -177,8 +205,20 @@ def main():
 
     summary = ["## Frame-time regression check", ""]
     failed = False
+    memory = load(args.memory_budget) if os.path.exists(args.memory_budget) else {}
     for path, rep in zip(args.reports, reports):
         key = scene_key(rep)
+        # The memory budget first: it holds with or without a baseline.
+        mrows, mworst = check_memory(rep, memory)
+        for m, b, c, ch, v in mrows:
+            print(f"  memory {m:25} budget {b:>10} now {c:>10} ({ch})  {v}")
+            if v == "FAIL":
+                print(f"::error title=Over the memory budget ({key})::{m}: {c}, budget {b} (tools/perf/memory_budget.json)")
+            elif v == "warn":
+                print(f"::warning title=Near the memory budget ({key})::{m}: {c}, budget {b}")
+        failed |= mworst == "FAIL"
+        if mrows:
+            summary.append(summary_table(f"{key}: memory budget", mrows))
         base = scenes.get(key)
         if base is None:
             print(f"::warning::No baseline for scene '{key}' yet: add it with check_perf.py --update {path}")
@@ -199,8 +239,9 @@ def main():
         with open(out, "a", encoding="utf-8") as f:
             f.write("\n".join(summary) + "\n")
     if failed and not args.warn_only:
-        print("A benchmark scene got heavier than its baseline. If that is intended (new content), "
-              "update tools/perf/baseline.json with check_perf.py --update and say so in the PR.")
+        print("A benchmark scene got heavier than its baseline or went over its memory budget. If that is intended "
+              "(new content), update tools/perf/baseline.json with check_perf.py --update and say so in the PR; a memory "
+              "budget (tools/perf/memory_budget.json) is raised only on purpose, never to make a run pass.")
         return 1
     return 0
 

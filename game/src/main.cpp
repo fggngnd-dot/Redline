@@ -80,6 +80,7 @@
 #include "OneOffCars.h"
 #include "Cars.h"
 #include "CarPacks.h"
+#include "VehicleMemory.h"
 #include "ChaseCamera.h"
 #include "camera/CameraHandoff.h"
 #include "hud/DeathScreen.h"
@@ -298,6 +299,7 @@
 #include <filesystem>
 #include <cctype>
 #include <cstring>
+#include <functional>
 #include <exception>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -2302,6 +2304,10 @@ constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
+// A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
+// 200 km/h head-on that's still half a second), a few milliseconds of uploads a frame (CarMeshes, VehicleMemory).
+constexpr float kCarNearReach = kCarDetailDistance + 60.0f;
+constexpr float kCarNearMsPerFrame = 3.0f;
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
@@ -3210,8 +3216,15 @@ int run(int argc, char** argv, bool timeTravel)
         bikeMeshes.push_back(std::move(set));
     }
     sandbox::bikes::BikePackView bikePacks; // vvslov's handed-over motorbikes, read as they come near
+    // Vehicles' share of the card (VehicleMemory.h): cars' near bodies and light packs, boats, aircraft. Before the
+    // views that count in it, so it outlives them.
+    sandbox::VehicleMemory vehicleMemory;
+    vehicleMemory.setBudgetMB(double(settings.vehicleMemoryMB));
+    vehicleMemory.useBudget(&vram);
     sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
+    aircraftView.useMemory(&vehicleMemory);
     sandbox::water::BoatPackView boatPackView;    // vvslov's handed-over boats (water/BoatPacks.h)
+    boatPackView.useMemory(&vehicleMemory);
     std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
@@ -3225,21 +3238,24 @@ int run(int argc, char** argv, bool timeTravel)
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
-        std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
-        std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
-        std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
-        std::unique_ptr<redline::Mesh> wheelRear, wheelRearFar, caliperRear; // one-off cars: back wheels of their own
-        std::unique_ptr<redline::Mesh> wheelShadow, wheelRearShadow; // a plain drum the size of the far wheel: its shadow
+        // body and glass: the near model, on the card only while a car of it is within reach (VehicleMemory below);
+        // the rest stays while the model is in (shared between models with the very same part: most wheels).
+        std::shared_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
+        std::shared_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
+        std::shared_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
+        std::shared_ptr<redline::Mesh> wheelRear, wheelRearFar, caliperRear; // one-off cars: back wheels of their own
+        std::shared_ptr<redline::Mesh> wheelShadow, wheelRearShadow; // a plain drum the size of the far wheel: its shadow
         // Heavy trucks: their work pieces cut out of the light bodies (CarModelData::lightPieces), posed at any distance.
-        struct LightPiece { int part = -1, level = 1; std::unique_ptr<redline::Mesh> mesh; };
+        struct LightPiece { int part = -1, level = 1; std::shared_ptr<redline::Mesh> mesh; };
         std::vector<LightPiece> lightPieces;
+        bool in() const { return bodyFar != nullptr; } // the model is in (a supercar's light copy may still be on its way)
     };
     std::vector<CarMeshes> carMeshes;
     constexpr float kCarUploadMsPerFrame = 4.0f; // time a frame may spend putting newly read car models on the GPU (one at least)
     // (A supercar's meshes come and go with its light copy, CarPacks.h: an empty set until it's in.)
     // A wheel's shadow is a drum of its size (64 triangles): its spokes, treads and lettering never
     // show in one, and most of it falls under the body anyway. The far wheel alone is ~1,400.
-    auto wheelShadowOf = [](const redline::MeshData& w) -> std::unique_ptr<redline::Mesh> {
+    auto wheelShadowOf = [](const redline::MeshData& w) -> std::shared_ptr<redline::Mesh> {
         if (w.vertices.empty())
             return nullptr;
         redline::Bounds b;
@@ -3253,49 +3269,105 @@ int run(int argc, char** argv, bool timeTravel)
         // The drum stands on y; the wheel's axle runs along x.
         mb.transformFrom(0, glm::mat3(glm::rotate(glm::mat4(1.0f), -1.5707963f, glm::vec3(0.0f, 0.0f, 1.0f))),
                          0.5f * (b.min + b.max));
-        return std::make_unique<redline::Mesh>(mb.data());
+        return std::make_shared<redline::Mesh>(mb.data());
     };
-    auto makeCarMeshes = [&wheelShadowOf](const sandbox::CarModelData& m) {
+    // One mesh on the card for a part that several models share exactly (the same wheel on most of a maker's
+    // cars, the same glass on a body's trims): 12-28 cloud run, 976 MB of wheels, tyres and glass were 220 MB
+    // of different ones. Found by what the part is made of; held while any model uses it.
+    std::unordered_map<uint64_t, std::weak_ptr<redline::Mesh>> sharedCarParts;
+    auto sharedPart = [&sharedCarParts](const redline::MeshData& d, uint64_t salt,
+                                        const std::function<std::shared_ptr<redline::Mesh>()>& make) -> std::shared_ptr<redline::Mesh> {
+        if (d.indices.empty() && d.vertices.empty())
+            return nullptr;
+        uint64_t h = 0x9E3779B97F4A7C15ull ^ salt ^ (uint64_t(d.vertices.size()) << 32) ^ uint64_t(d.indices.size());
+        auto mix = [&h](const void* data, size_t bytes) {
+            const unsigned char* c = static_cast<const unsigned char*>(data);
+            size_t i = 0;
+            for (; i + 8 <= bytes; i += 8) {
+                uint64_t w;
+                std::memcpy(&w, c + i, 8);
+                h = (h ^ w) * 0x100000001B3ull;
+                h ^= h >> 29;
+            }
+            for (; i < bytes; ++i)
+                h = (h ^ c[i]) * 0x100000001B3ull;
+        };
+        mix(d.vertices.data(), d.vertices.size() * sizeof(redline::Vertex));
+        mix(d.indices.data(), d.indices.size() * sizeof(uint32_t));
+        mix(d.skin.data(), d.skin.size() * sizeof(redline::SkinVertex));
+        std::weak_ptr<redline::Mesh>& slot = sharedCarParts[h];
+        if (std::shared_ptr<redline::Mesh> m = slot.lock())
+            return m;
+        std::shared_ptr<redline::Mesh> m = make();
+        slot = m;
+        return m;
+    };
+    auto makeCarMeshes = [&wheelShadowOf, &sharedPart](const sandbox::CarModelData& m) {
         CarMeshes cm;
         if (m.body.empty())
             return cm;
         // The memory breakdown tells models kept on the card for good from light packs read in on demand.
         const bool lazy = m.lazyPack;
-        {
-            redline::MeshKind kind(lazy ? "cars (packs): near bodies" : "cars (kept): near bodies");
-            cm.body = std::make_unique<redline::Mesh>(m.body);
-        }
+        auto part = [&](const redline::MeshData& d) {
+            return sharedPart(d, 0, [&d] { return std::make_shared<redline::Mesh>(d); });
+        };
         {
             redline::MeshKind kind(lazy ? "cars (packs): far bodies" : "cars (kept): far bodies");
-            cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+            cm.bodyFar = part(m.bodyFar);
             if (!m.bodyMid.empty())
-                cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
+                cm.bodyMid = part(m.bodyMid);
         }
-        redline::MeshKind kind(lazy ? "cars (packs): wheels, glass, lights" : "cars (kept): wheels, glass, lights");
-        cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
-        cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
-        cm.wheelShadow = wheelShadowOf(m.wheelFar);
-        cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+        redline::MeshKind kind(lazy ? "cars (packs): wheels, lights" : "cars (kept): wheels, lights");
+        cm.wheel = part(m.wheel);
+        cm.wheelFar = part(m.wheelFar);
+        cm.wheelShadow = sharedPart(m.wheelFar, 1, [&] { return wheelShadowOf(m.wheelFar); });
+        cm.caliper = part(m.caliper);
         if (!m.wheelRear.empty()) {
-            cm.wheelRear = std::make_unique<redline::Mesh>(m.wheelRear);
-            cm.wheelRearFar = std::make_unique<redline::Mesh>(m.wheelRearFar);
-            cm.wheelRearShadow = wheelShadowOf(m.wheelRearFar);
-            cm.caliperRear = std::make_unique<redline::Mesh>(m.caliperRear);
+            cm.wheelRear = part(m.wheelRear);
+            cm.wheelRearFar = part(m.wheelRearFar);
+            cm.wheelRearShadow = sharedPart(m.wheelRearFar, 1, [&] { return wheelShadowOf(m.wheelRearFar); });
+            cm.caliperRear = part(m.caliperRear);
         }
         if (!m.wheelRim.indices.empty()) {
-            cm.wheelRim = std::make_unique<redline::Mesh>(m.wheelRim);
-            cm.wheelRimFar = std::make_unique<redline::Mesh>(m.wheelRimFar);
+            cm.wheelRim = part(m.wheelRim);
+            cm.wheelRimFar = part(m.wheelRimFar);
         }
         if (!m.tyreFlat.indices.empty()) {
-            cm.tyreFlat = std::make_unique<redline::Mesh>(m.tyreFlat);
-            cm.tyreFlatFar = std::make_unique<redline::Mesh>(m.tyreFlatFar);
+            cm.tyreFlat = part(m.tyreFlat);
+            cm.tyreFlatFar = part(m.tyreFlatFar);
         }
-        if (!m.glass.indices.empty())
-            cm.glass = std::make_unique<redline::Mesh>(m.glass);
         for (const auto& lp : m.lightPieces)
             if (lp.part >= 0 && !lp.mesh.indices.empty())
-                cm.lightPieces.push_back({lp.part, lp.level, std::make_unique<redline::Mesh>(lp.mesh)});
+                cm.lightPieces.push_back({lp.part, lp.level, std::make_shared<redline::Mesh>(lp.mesh)});
         return cm;
+    };
+    // The near model (body and glass: ~5-11 MB a model on the card, 1.2 GB for every model at once) is put on the
+    // card when a car of the model comes within kCarNearReach, from the copy kept in RAM, and let go once nothing
+    // has needed it for a while and vehicles are over their share of the card (VehicleMemory). Until it is in, the
+    // far or mid body draws (past kCarDetailDistance it does anyway), so a car never has a hole.
+    std::vector<int> carNearDrops; // models whose near model goes at the next safe point (before the cars are drawn)
+    std::vector<std::pair<float, int>> carNearWanted; // (distance, model): near models to put on the card next frame
+    const int carNearGroup = vehicleMemory.addGroup("car near bodies", [&carNearDrops](uint64_t model) { carNearDrops.push_back(int(model)); });
+    const int carPackGroup = vehicleMemory.addGroup("car light packs", [](uint64_t model) { sandbox::carpacks::letGoSoon(int(model)); });
+    auto carNearBytes = [](const CarMeshes& cm) {
+        return (cm.body ? cm.body->gpuBytes() : 0) + (cm.glass ? cm.glass->gpuBytes() : 0);
+    };
+    auto makeCarNear = [&](int model) {
+        CarMeshes& cm = carMeshes[size_t(model)];
+        const sandbox::CarModelData& m = sim.carModels()[size_t(model)];
+        if (cm.body || m.body.empty())
+            return;
+        redline::MeshKind kind(m.lazyPack ? "cars (packs): near bodies" : "cars (kept): near bodies");
+        cm.body = std::make_shared<redline::Mesh>(m.body);
+        if (!m.glass.indices.empty())
+            cm.glass = sharedPart(m.glass, 0, [&m] { return std::make_shared<redline::Mesh>(m.glass); });
+        vehicleMemory.hold(carNearGroup, uint64_t(model), carNearBytes(cm));
+    };
+    auto dropCarNear = [&](int model) {
+        CarMeshes& cm = carMeshes[size_t(model)];
+        cm.body.reset();
+        cm.glass.reset();
+        vehicleMemory.release(carNearGroup, uint64_t(model));
     };
     std::vector<int> carMeshVersions;
     loading.stage("The cars", 0.7f);
@@ -3332,10 +3404,12 @@ int run(int argc, char** argv, bool timeTravel)
                               double(keptBytes[i].first) / (1024.0 * 1024.0));
                 top += part;
             }
-            char msg[260];
-            std::snprintf(msg, sizeof msg, "Cars on the card: %d models kept for good, %.0f MB; %d light packs read on demand (%.0f MB now). "
-                          "Biggest kept: ",
-                          keptModels, double(keptTotal) / (1024.0 * 1024.0), packModels, double(packTotal) / (1024.0 * 1024.0));
+            char msg[360];
+            std::snprintf(msg, sizeof msg, "Cars on the card: far bodies and wheels of %d models kept for good, %.0f MB (identical parts "
+                          "shared: %zu meshes); %d light packs read on demand (%.0f MB now); near bodies come and go within %.0f MB "
+                          "for vehicles. Biggest kept: ",
+                          keptModels, double(keptTotal) / (1024.0 * 1024.0), sharedCarParts.size(), packModels,
+                          double(packTotal) / (1024.0 * 1024.0), vehicleMemory.budgetMB());
             redline::log::info(msg + top);
         }
         // On the card now: the RAM copies of the parts nothing else reads go.
@@ -10491,6 +10565,28 @@ int run(int argc, char** argv, bool timeTravel)
             if (const redline::Mesh* bank = carSnow.bank(model))
                 instances.push_back({bank, m, glm::vec3(at.x, pos.y - 0.02f, at.z)});
         };
+        // Vehicles' share of the card: what nothing has needed for a while goes, the longest unused first (a frame
+        // start is a safe point: nothing drawn yet holds the meshes that go).
+        vehicleMemory.frame(window.time());
+        vehicleMemory.trim();
+        for (int m : carNearDrops)
+            dropCarNear(m);
+        carNearDrops.clear();
+        // Near models the last frame asked for: the nearest first, a few milliseconds' worth (one at least).
+        if (!carNearWanted.empty()) {
+            std::sort(carNearWanted.begin(), carNearWanted.end());
+            const auto from = std::chrono::steady_clock::now();
+            int made = 0;
+            for (const auto& [d, model] : carNearWanted) {
+                if (carMeshes[size_t(model)].body || !carMeshes[size_t(model)].in())
+                    continue;
+                if (made > 0 && std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - from).count() > kCarNearMsPerFrame)
+                    break; // the rest next frame (they are still far enough not to show it)
+                makeCarNear(model);
+                ++made;
+            }
+            carNearWanted.clear();
+        }
         // A supercar's light copy came in or was let go (CarPacks.h): its GPU meshes follow.
         if (oneOffDetail.waitForLoads)
             sandbox::carpacks::finishLoads();
@@ -10508,10 +10604,24 @@ int run(int argc, char** argv, bool timeTravel)
                     if (upload && !all && uploaded > 0 &&
                         std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - uploadsFrom).count() > kCarUploadMsPerFrame)
                         continue; // next frame
+                    dropCarNear(int(m)); // (made again from the new copy when a car of it comes near)
                     carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
                     carMeshVersions[m] = sim.carModels()[m].packVersion;
                     sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
                     uploaded += upload ? 1 : 0;
+                    if (sim.carModels()[m].lazyPack) {
+                        // A light pack is a set of its own in the vehicles' share: let go oldest first when over it.
+                        if (carMeshes[m].in()) {
+                            size_t bytes = 0;
+                            const CarMeshes& c = carMeshes[m];
+                            for (const auto* p : {&c.bodyFar, &c.bodyMid, &c.wheel, &c.wheelFar, &c.caliper, &c.wheelRim, &c.wheelRimFar,
+                                                  &c.tyreFlat, &c.tyreFlatFar, &c.wheelRear, &c.wheelRearFar, &c.caliperRear})
+                                bytes += *p ? (*p)->gpuBytes() : 0;
+                            vehicleMemory.hold(carPackGroup, uint64_t(m), bytes);
+                        } else {
+                            vehicleMemory.release(carPackGroup, uint64_t(m));
+                        }
+                    }
                 }
         }
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
@@ -10533,8 +10643,21 @@ int run(int argc, char** argv, bool timeTravel)
             // (Steel wheels are sprayed the car's own colour.)
             const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
             const CarMeshes& cm = carMeshes[size_t(model)];
-            if (!cm.body)
+            if (!cm.in())
                 return; // a supercar whose light copy is still being read (CarPacks.h)
+            if (mdl.lazyPack)
+                vehicleMemory.use(carPackGroup, uint64_t(model));
+            if (dist < kCarNearReach) {
+                // Its near model: on the card before the car is close enough to show it (or this frame, in a
+                // screenshot run: the same picture whatever the machine's speed).
+                vehicleMemory.use(carNearGroup, uint64_t(model));
+                if (!cm.body) {
+                    if (oneOffDetail.waitForLoads)
+                        makeCarNear(model);
+                    else
+                        carNearWanted.push_back({dist, model});
+                }
+            }
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!cm.lightPieces.empty() && !heavyPiecesDrawn) {
                 // A heavy truck's work pieces (landing legs, cargo doors, a dump body...), at the level its body is
@@ -10551,8 +10674,8 @@ int run(int argc, char** argv, bool timeTravel)
             }
             heavyPiecesDrawn = false;
             if (!bodyDrawn) {
-                const redline::Mesh* bodyMesh = (near ? cm.body : cm.bodyFar).get();
-                if (near && cm.bodyMid && dist > kCarMidDistance)
+                const redline::Mesh* bodyMesh = (near && cm.body ? cm.body : cm.bodyFar).get();
+                if (near && cm.bodyMid && (dist > kCarMidDistance || !cm.body))
                     bodyMesh = cm.bodyMid.get();
                 instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
                 if (near && !bodyOverride) {
@@ -10893,7 +11016,9 @@ int run(int argc, char** argv, bool timeTravel)
                 const float pieceDist = cmd.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, cmd.halfExtents.z - 2.5f))
                                                   : glm::length(pos - viewPos);
                 bodyDrawn = oneOffDetail.draw(c->model, sim.carModels()[size_t(c->model)], pieceDist, pos, glm::mat3_cast(rot), params, pose,
-                                              carMeshes[size_t(c->model)].body.get(), instances);
+                                              (carMeshes[size_t(c->model)].body ? carMeshes[size_t(c->model)].body
+                                                                                 : carMeshes[size_t(c->model)].bodyFar).get(),
+                                              instances);
                 heavyPiecesDrawn = bodyDrawn;
                 if (bodyDrawn) {
                     drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
@@ -13018,7 +13143,7 @@ int run(int argc, char** argv, bool timeTravel)
                 if (now >= nextBreakdown || totalMB > reportedMB + 200.0f) {
                     nextBreakdown = now + 30.0;
                     reportedMB = totalMB;
-                    redline::log::info(sandbox::videoMemoryBreakdown(rs));
+                    redline::log::info(sandbox::videoMemoryBreakdown(rs) + ". Vehicles: " + vehicleMemory.summary());
                 }
             }
         }
@@ -13148,7 +13273,8 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::crash::test(opt.crashTest);
     }
 
-    redline::log::info("At exit. " + sandbox::videoMemoryBreakdown(renderer.stats(), 30));
+    redline::log::info("At exit. " + sandbox::videoMemoryBreakdown(renderer.stats(), 30) + ". Vehicles: " + vehicleMemory.summary() +
+                       ", " + std::to_string(vehicleMemory.dropped()) + " sets let go");
     places->shutdown(sim);
     benchReport.finish(apiName, renderer.deviceName());
     const redline::StreamerStats st = streamer.stats();

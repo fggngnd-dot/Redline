@@ -74,6 +74,24 @@ face draws only the clusters of a mesh inside its own 90-degree view, and skips 
 its pixels. `REDLINE_PROBE_MIN_PIXELS=N` changes that size, and `REDLINE_NO_PROBE_CLUSTERS=1` draws
 meshes whole, to compare. `--no-probe` turns the probe off, leaving reflections of the sky only.
 
+## Vehicles' share of video memory
+
+Every vehicle model is in the game at once (300 car models on 28 December, plus boats and aircraft), but only
+the few near the camera need their detailed meshes on the card:
+
+- **Near bodies on demand.** A car model's near body (and its glass) only shows within 32 m, so it goes on the
+  card when a car of that model comes within 92 m (from the copy kept in RAM, a few milliseconds of uploads a
+  frame) and the far or mid body draws until then. Before this, every model's near body stayed on the card for
+  good: 1.2 GB in the cloud run.
+- **Shared parts.** A wheel, tyre, caliper or pane of glass that several models have exactly alike is one mesh
+  on the card (976 MB of wheels, tyres and glass were 220 MB of different ones).
+- **One budget, oldest first** (`game/src/VehicleMemory.h`). Cars' near bodies and light packs, boats and
+  aircraft all count in one share of the card, 1024 MB by default (`graphics.vehicle_memory_mb` in
+  `settings.ini`). When it is over, the sets nothing has used for longest go first; anything used in the last
+  3 s stays (it is on screen or about to be), and anything unused for 2 minutes goes anyway. On Direct3D 12 it
+  is also a category of the card's own budget, so a full card lowers the vehicles' share before the world's
+  detail drops.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
@@ -89,6 +107,7 @@ set `REDLINE_NO_CACHE=1`.
 | Title bar | FPS, chunks loaded, video memory, triangles |
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`); `effect_detail` is the share of smoke puffs and flame cards drawn (it drops below 1 when effects run over budget, far fires first, so the budget seldom has to leave anything out). `--no-live-stats` turns it off |
+| `Video memory:` lines in `bin\logs\redline.log` | At 10 s, every 30 s, whenever the total climbs 200 MB, and at exit: what the card holds and what Windows moved out to system RAM, then meshes by kind (cars' near and far bodies, wheels, full-detail cars, boats, aircraft, motorcycles, world chunks by level, and anything else by the loading stage or frame section that made it), textures, render targets, ray tracing, and the rest (DLSS, the driver, free space in the geometry heaps). The same numbers are live-stats columns `vram_meshes_mb`, `vram_textures_mb`, `vram_targets_mb`, `vram_raytracing_mb` and `vram_mesh_kinds`. The `Cars on the card:` line at loading says how much the cars keep for good and which models are biggest |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload` |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |

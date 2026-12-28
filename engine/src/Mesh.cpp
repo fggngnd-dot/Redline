@@ -66,7 +66,7 @@ void addLive(const Mesh* m, size_t indices, size_t bytes)
     freedMeshes().erase(m);
 }
 // What the card holds for a mesh: packed vertices (plus the skin's weights and bones), indices, clusters.
-size_t gpuBytes(const MeshData& data)
+size_t gpuBytesOf(const MeshData& data)
 {
     const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
     return data.vertices.size() * (sizeof(GpuVertex) + (skinned ? 24 : 0)) + data.indices.size() * sizeof(uint32_t) +
@@ -218,7 +218,8 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size(), data.indices.empty() ? 0 : gpuBytes(data));
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -233,7 +234,8 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size(), data.indices.empty() ? 0 : gpuBytes(data));
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (data.indices.empty())
