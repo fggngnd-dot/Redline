@@ -92,6 +92,10 @@ cbuffer FrameConstants : register(b0)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
+    float4 gSmokeInfo;       // smoke volumes (round 8): x volumes, y steps, z frame number, w sun light march on
+    float4 gSmokeA[16];      // centre (world), radius (m)
+    float4 gSmokeB[16];      // albedo (linear), density
+    float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -4511,6 +4515,8 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
     if (sceneDepth <= 0.0)
         c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
+    if (gSmokeInfo.x > 0.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl)
+        c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
 

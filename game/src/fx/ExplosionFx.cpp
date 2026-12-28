@@ -250,11 +250,77 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             }
         }
 
+        if (std::vector<redline::SmokeVolume>* vols = smokeVolumeSink()) {
+            // As ray-marched volumes (smoke round 8): the fireball one burning mass (a stem under it as it
+            // rises into a mushroom), then the blast's grey-brown cloud hanging over the street with a skirt
+            // of dust at its foot, spreading and thinning for about 40 s.
+            const float grow = smooth01(t / 0.3f);
+            const float late = std::max(0.0f, t - 0.45f);
+            const float rise = t < 0.45f ? 0.9f * t : 0.4f + late * 1.6f + late * late * 0.25f;
+            const float heatNow = 1.2f * std::exp(-t / 0.9f) - 0.06f;
+            if (t < 3.4f) {
+                const float fade = t < 1.6f ? 1.0f : 1.0f - smooth01((t - 1.6f) / 1.8f); // (the cloud takes over)
+                redline::SmokeVolume ball;
+                ball.centre = c + glm::vec3(0.0f, R * 0.35f + rise, 0.0f);
+                ball.radius = R * (0.45f + 0.6f * grow) * (1.0f + 0.35f * late);
+                ball.stretch = 0.9f;
+                ball.albedo = glm::mix(glm::vec3(0.16f, 0.145f, 0.13f), glm::vec3(0.06f, 0.05f, 0.045f), std::clamp(heatNow * 1.5f, 0.0f, 1.0f)); // (soot while it burns, the cloud's grey-brown as it cools)
+                ball.density = 2.2f * fade;
+                ball.heat = std::clamp(heatNow, 0.0f, 1.25f);
+                ball.seed = float(b.seed % 97u) * 0.53f;
+                vols->push_back(ball);
+                if (late > 0.0f) {
+                    redline::SmokeVolume stem = ball;
+                    stem.centre = c + glm::vec3(0.0f, R * 0.3f + rise * 0.45f, 0.0f);
+                    stem.radius = R * 0.45f;
+                    stem.stretch = 1.6f;
+                    stem.heat *= 0.6f;
+                    stem.density = 1.6f * fade;
+                    stem.seed += 3.3f;
+                    vols->push_back(stem);
+                }
+            }
+            if (t > 0.5f) {
+                const float age = t - 0.5f;
+                const float k = std::min(1.0f, age / 40.0f);
+                const glm::vec3 drift = glm::vec3(0.94f, 0.0f, 0.34f) * (age * 0.45f);
+                const float inNow = smooth01((age - 0.3f) / 1.2f); // (in as the fireball cools into it)
+                // Three lobes round one centre, drifting apart as it spreads, so the cloud is a lumpy
+                // mass several billows across rather than one ball.
+                const glm::vec3 mid = c + drift + glm::vec3(0.0f, R * 1.1f + std::min(age * 0.55f, 12.0f), 0.0f);
+                const float size = std::min(R * (1.1f + 1.3f * std::sqrt(k)) + age * 0.18f, 14.0f);
+                redline::SmokeVolume cloud;
+                cloud.stretch = 0.8f;
+                cloud.albedo = glm::vec3(0.16f, 0.145f, 0.13f);
+                cloud.density = 1.1f * std::pow(1.0f - k, 1.3f) * inNow;
+                cloud.seed = float(b.seed % 89u) * 0.71f;
+                const float spin = float(b.seed % 360u) * 0.01745f;
+                for (int lobe = 0; lobe < 3 && cloud.density > 0.01f; ++lobe) {
+                    redline::SmokeVolume l = cloud;
+                    const float a = spin + 2.094f * float(lobe);
+                    const float spread = size * (0.25f + 0.2f * smooth01(age / 6.0f));
+                    l.centre = mid + glm::vec3(std::cos(a) * spread, (lobe == 0 ? 0.35f : -0.1f) * size, std::sin(a) * spread);
+                    l.radius = size * (lobe == 0 ? 0.8f : 0.68f);
+                    l.seed = cloud.seed + 2.3f * float(lobe);
+                    vols->push_back(l);
+                }
+                redline::SmokeVolume skirt;
+                skirt.centre = c + drift * 0.6f + glm::vec3(0.0f, R * 0.35f, 0.0f);
+                skirt.radius = std::min(R * 1.3f * (1.0f + 0.6f * std::sqrt(k)), 12.0f);
+                skirt.stretch = 0.45f;
+                skirt.albedo = glm::vec3(0.21f, 0.19f, 0.17f);
+                skirt.density = 0.7f * (1.0f - k) * (1.0f - k) * inNow;
+                skirt.seed = cloud.seed + 5.1f;
+                if (skirt.density > 0.01f)
+                    vols->push_back(skirt);
+            }
+            // (sparks, debris and the light still draw below)
+        }
         // The fireball's puffs: the smoke puff card burnt by the shader (z = 4 + heat), so the fire, the
         // soot folding through it and the cloud it leaves are one torn mass cut from one field.
         const redline::Mesh* fireCard = smokePuffCard(2);
         // The flash: a white-hot core for a few frames.
-        if (t < 0.12f && fireCard) {
+        if (t < 0.12f && fireCard && !smokeVolumeSink()) {
             const float k = 1.0f - t / 0.12f;
             pushSmokePuff(fireCard, c + glm::vec3(0.0f, R * 0.25f, 0.0f), R * (0.4f + 0.3f * t / 0.12f), 1.0f, float(b.seed % 7u), 4.0f + 1.0f + 0.25f * k, viewPos, out);
         } else if (t < 0.18f && !fireCard) {
@@ -278,7 +344,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
         // reads as one torn mass with a ragged outline; the inner ones burn hottest (orange-yellow, white
         // only at the core for the first few frames), the outer ones cooler, so dark soot folds round and
         // through the fire, and as it cools the whole of it turns to the grey-brown cloud left behind.
-        if (t < 3.4f && fireCard) {
+        if (t < 3.4f && fireCard && !smokeVolumeSink()) {
             const float grow = smooth01(t / 0.3f);
             const float late = std::max(0.0f, t - 0.45f);
             const float rise = t < 0.45f ? 0.9f * t : 0.4f + late * 2.2f + late * late * 0.45f;
@@ -327,7 +393,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
         // Smoke: the blast's cloud rising off the fireball, spreading, thinning and drifting off for
         // ~20 s (fx/SmokeColumn), its foot lifting away from the ground as the fire under it dies.
         // Lighter soot than a car fire's: lit by the sun and sky it reads grey-brown with its folds.
-        if (t > 0.5f && smokeColumnReady()) {
+        if (t > 0.5f && smokeColumnReady() && !smokeVolumeSink()) {
             const float age = t - 0.5f;
             const float k = std::min(1.0f, age / 22.0f);
             SmokeColumn col;
@@ -342,7 +408,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             if (col.thickness > 0.01f)
                 drawSmokeColumn(col, viewPos, glm::vec3(0.0f), time, out);
         }
-        if (t > 0.5f && !smokeColumnReady()) {
+        if (t > 0.5f && !smokeColumnReady() && !smokeVolumeSink()) {
             const int puffs = 12;
             const float last = std::min(t - 0.5f, kLife - 1.0f);
             for (int i = 0; i < puffs; ++i) {

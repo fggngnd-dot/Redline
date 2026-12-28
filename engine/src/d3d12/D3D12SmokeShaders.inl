@@ -1,0 +1,191 @@
+// Smoke volumes (smoke round 8): blast clouds and fire columns ray-marched as
+// real volumes, the Direct3D 12 pass. Joined to the post-processing source
+// after kClouds (it reads the clouds' 3D noise, t12 / t13 of table T_CLOUDS,
+// through sWrap). The march MUST match kSmokeFragment (gl/GLSmokeShaders.inl):
+// change them together. See that file for the whole story.
+
+namespace redline::d3d12shaders {
+
+constexpr const char* kSmoke = R"HLSL(
+static const int kMaxSmokeVolumes = 16;
+
+// One volume's density at p (0 outside): its soft ball, torn by the noise.
+float smokeVolumeAt(int i, float3 p, bool fine)
+{
+    float4 A = gSmokeA[i], C = gSmokeC[i];
+    float3 q = (p - A.xyz) / A.w;
+    q.y /= max(C.y, 0.3);
+    float r2 = dot(q, q);
+    if (r2 >= 1.0)
+        return 0.0;
+    float shape = 1.0 - r2;
+    float3 w = p + float3(C.z * 37.0, -gTime * 0.9 - C.z * 11.0, C.z * 23.0);
+    float tile = clamp(A.w * 2.0, 3.5, 22.0); // (lumps grow with the cloud)
+    float4 n = tCloudShape.SampleLevel(sWrap, w / tile, 0);
+    float billow = saturate((n.r * 0.5 + n.g * 0.3 + n.b * 0.2 - 0.42) * 3.0);
+    float d = saturate((billow - (1.0 - shape)) / max(shape, 0.08)) * smoothstep(0.0, 0.25, shape);
+    if (fine && d > 0.0) {
+        float4 dn = tCloudDetail.SampleLevel(sWrap, w / 2.4 + float3(0.0, -gTime * 0.08, 0.0), 0);
+        float detail = dn.r * 0.55 + dn.g * 0.3 + dn.b * 0.15;
+        d = saturate(d - (1.0 - detail) * 0.35 * (1.0 - d));
+    }
+    return d * d * (3.0 - 2.0 * d);
+}
+
+float3 smokeFireColour(float T)
+{
+    float3 c = T < 0.5 ? lerp(float3(0.3, 0.035, 0.006), float3(0.95, 0.24, 0.03), smoothstep(0.3, 0.5, T))
+                       : (T < 0.8 ? lerp(float3(0.95, 0.24, 0.03), float3(1.0, 0.52, 0.1), (T - 0.5) / 0.3)
+                                  : lerp(float3(1.0, 0.52, 0.1), float3(1.0, 0.88, 0.66), smoothstep(1.0, 1.4, T)));
+    return c * (0.55 + 1.6 * smoothstep(0.6, 1.2, T));
+}
+
+struct SmokeOut
+{
+    float4 light : SV_Target0; // rgb light toward the camera, a how much shows through
+    float4 depth : SV_Target1; // x where the smoke starts (m), y where it is mostly opaque
+};
+
+// Half size, table T_CLOUDS (t1 the depth).
+SmokeOut SmokePS(FullscreenOut i)
+{
+    SmokeOut o;
+    // The farthest of the four full-size pixels this one covers.
+    int2 hp = int2(i.pos.xy);
+    int2 full = int2(gScreenSize);
+    float sceneDist = 0.0;
+    bool sky = false;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        int2 fp = min(hp * 2 + int2(k & 1, k >> 1), full - 1);
+        float dd = tSrc1.Load(int3(fp, 0)).r;
+        if (dd <= 0.0) sky = true;
+        else sceneDist = max(sceneDist, length(relFromDepth((float2(fp) + 0.5) * gInvScreenSize, dd)));
+    }
+    if (sky) sceneDist = 1.0e6;
+    float3 dir = normalize(relFromDepth(i.uv, 1.0));
+    float3 cam = gCameraPos;
+
+    int count = min(int(gSmokeInfo.x), kMaxSmokeVolumes);
+    float t0 = 1.0e9, t1 = 0.0;
+    int hits[kMaxSmokeVolumes];
+    int nHit = 0;
+    for (int v = 0; v < kMaxSmokeVolumes; ++v) {
+        if (v >= count)
+            break;
+        float4 A = gSmokeA[v];
+        float rb = A.w * max(1.0, gSmokeC[v].y);
+        float3 oc = cam - A.xyz;
+        float b = dot(oc, dir), c = dot(oc, oc) - rb * rb;
+        float h = b * b - c;
+        if (h <= 0.0)
+            continue;
+        h = sqrt(h);
+        float a0 = max(-b - h, 0.0), a1 = min(-b + h, sceneDist);
+        if (a1 <= a0)
+            continue;
+        t0 = min(t0, a0);
+        t1 = max(t1, a1);
+        hits[nHit++] = v;
+    }
+    if (nHit == 0) {
+        o.light = float4(0.0, 0.0, 0.0, 1.0);
+        o.depth = float4(60000.0, 60000.0, 0.0, 0.0);
+        return o;
+    }
+
+    float3 L = normalize(gSunDir);
+    float sunUp = smoothstep(-0.08, 0.1, L.y);
+    float3 sun = gSunColor * gSunIntensity * 0.0796 * sunUp;
+    float3 skyLight = (gSkyZenith * 0.6 + gSkyHorizon * 0.4) * gAmbientIntensity * 0.8;
+    float mu = dot(dir, L);
+    float phase = 0.8 + 1.6 * pow(saturate(mu * 0.5 + 0.5), 8.0);
+
+    int steps = int(gSmokeInfo.y);
+    float dt = (t1 - t0) / float(steps);
+    float jitter = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))) + frac(gSmokeInfo.z * 0.618034));
+    float3 light = 0.0;
+    float T = 1.0;
+    float start = 1.0e6, opaque = 1.0e6;
+    [loop] for (int s = 0; s < 96; ++s) {
+        if (s >= steps || T < 0.02)
+            break;
+        float t = t0 + (float(s) + jitter) * dt;
+        float3 p = cam + dir * t;
+        float sigma = 0.0, heat = 0.0, glow = 0.0;
+        float3 albedo = 0.0;
+        float lowest = 1.0;
+        [loop] for (int k = 0; k < kMaxSmokeVolumes; ++k) {
+            if (k >= nHit)
+                break;
+            int vi = hits[k];
+            float d = smokeVolumeAt(vi, p, true);
+            if (d <= 0.0)
+                continue;
+            float e = d * gSmokeB[vi].w * 5.0;
+            sigma += e;
+            albedo += gSmokeB[vi].rgb * e;
+            float3 q = (p - gSmokeA[vi].xyz) / gSmokeA[vi].w;
+            heat += gSmokeC[vi].x * e * saturate(1.2 - length(q)) * (0.25 + 1.1 * d);
+            glow += gSmokeC[vi].w * e * smoothstep(0.2, 0.9, -q.y / max(gSmokeC[vi].y, 0.3));
+            lowest = min(lowest, q.y / max(gSmokeC[vi].y, 0.3) * 0.5 + 0.5);
+        }
+        if (sigma <= 1e-4)
+            continue;
+        albedo /= sigma;
+        heat /= sigma;
+        glow /= sigma;
+        start = min(start, t);
+        float sunT = 1.0;
+        if (gSmokeInfo.w > 0.5 && sunUp > 0.0) {
+            float od = 0.0;
+            const float3 kAt = float3(0.4, 1.4, 3.4), kLen = float3(0.8, 1.2, 2.8);
+            [unroll] for (int j = 0; j < 3; ++j) {
+                float3 lp = p + L * kAt[j];
+                [loop] for (int k2 = 0; k2 < kMaxSmokeVolumes; ++k2) {
+                    if (k2 >= nHit)
+                        break;
+                    od += smokeVolumeAt(hits[k2], lp, false) * gSmokeB[hits[k2]].w * 5.0 * kLen[j];
+                }
+            }
+            sunT = max(exp(-od), 0.3 * exp(-od * 0.25)); // (light scattered on through thick smoke: its lit side stays bright)
+        }
+        float skyShare = lerp(0.3, 1.0, saturate(lowest)) * (0.35 + 0.65 * exp(-sigma * 0.35));
+        float3 col = albedo * (sun * sunT * phase + skyLight * skyShare);
+        if (heat > 0.01) {
+            // Hot and cooler folds through the fire (a slower, larger field), so it isn't one flat orange.
+            float tn = tCloudShape.SampleLevel(sWrap, p / 6.0 + float3(0.0, -gTime * 0.6, 0.0), 0).a;
+            float burnT = heat * (0.4 + 0.9 * saturate(sigma / max(sigma + 0.6, 1e-3))) * (0.55 + 0.9 * tn);
+            col = lerp(col * (1.0 - 0.6 * saturate(heat * 2.0)), smokeFireColour(burnT), smoothstep(0.32, 0.52, burnT));
+        }
+        col += float3(1.0, 0.36, 0.08) * 0.12 * glow;
+        float stepT = exp(-sigma * dt);
+        light += T * col * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.5)
+            opaque = min(opaque, t);
+    }
+    o.light = float4(light, T);
+    start = min(start, t1);
+    o.depth = float4(min(start, 60000.0), min(max(min(opaque, t1), start + 0.5), 60000.0), 0.0, 0.0);
+    return o;
+}
+
+// The composite: this frame's smoke (t14 light, t6 start / opaque, its own slots
+// of table T_COMPOSITE) over the picture, a nearer surface showing in front.
+float4 applySmoke(float4 c, float2 uv, float dist)
+{
+    // (the composite's t14: the smoke's light, through a small tent filter that hides the march's dither)
+    uint sw, shh;
+    tCloudHistory.GetDimensions(sw, shh);
+    float2 sh = 1.0 / float2(sw, shh);
+    float4 sl = tCloudHistory.SampleLevel(sLinear, uv, 0) * 0.4
+              + (tCloudHistory.SampleLevel(sLinear, uv + float2(0.7, 0.7) * sh, 0) + tCloudHistory.SampleLevel(sLinear, uv + float2(-0.7, 0.7) * sh, 0)
+               + tCloudHistory.SampleLevel(sLinear, uv + float2(0.7, -0.7) * sh, 0) + tCloudHistory.SampleLevel(sLinear, uv + float2(-0.7, -0.7) * sh, 0)) * 0.15;
+    float2 fs = tArm.SampleLevel(sPoint, float3(uv, 0.0), 0).xy; // (the composite's t6: start / opaque)
+    float f = dist <= 0.0 ? 1.0 : saturate((dist - fs.x) / max(fs.y - fs.x, 0.3));
+    c.rgb = c.rgb * lerp(1.0, sl.a, f) + sl.rgb * f;
+    return c;
+}
+)HLSL";
+
+} // namespace redline::d3d12shaders

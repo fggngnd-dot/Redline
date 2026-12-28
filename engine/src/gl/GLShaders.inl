@@ -4376,6 +4376,9 @@ uniform float uBounce; // screen-space bounce light strength (0 = off)
 // The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
 uniform sampler2D uCloudLight;
 uniform sampler2D uCloudDepth;
+uniform sampler2D uSmokeLight; // smoke volumes (GLSmokeShaders.inl), half size: rgb light, a what shows through
+uniform sampler2D uSmokeDepth; // x where the smoke starts along the ray, y where it is mostly opaque (m)
+uniform float uSmokePass;      // 1 = the smoke pass ran this frame
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -4596,6 +4599,19 @@ void main()
             c *= T;
         }
         c += cl.rgb * f;
+    }
+    if (uSmokePass > 0.5) {
+        // Smoke volumes over everything, except what stands in front of where the smoke starts (as the
+        // clouds above): a surface inside the smoke gets the share of it that lies in front of it.
+        // (a small tent filter over the half-size light hides the march's dither, as for the clouds)
+        vec2 sh = 1.0 / vec2(textureSize(uSmokeLight, 0));
+        vec4 sl = texture(uSmokeLight, vUv) * 0.4
+                + (texture(uSmokeLight, vUv + vec2(0.7, 0.7) * sh) + texture(uSmokeLight, vUv + vec2(-0.7, 0.7) * sh)
+                 + texture(uSmokeLight, vUv + vec2(0.7, -0.7) * sh) + texture(uSmokeLight, vUv + vec2(-0.7, -0.7) * sh)) * 0.15;
+        vec2 fs = texture(uSmokeDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fs.x) / max(fs.y - fs.x, 0.3), 0.0, 1.0);
+        c = c * mix(1.0, sl.a, f) + sl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

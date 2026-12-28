@@ -142,6 +142,13 @@ void pushSmokePuff(const redline::Mesh* card, const glm::vec3& centre, float r, 
     out.push_back({card, m, centre + front - glm::vec3(0.0f, r, 0.0f), glm::vec4(opacity, -(1.0f + turn), z, 32.0f + 256.0f + kFireFlag)});
 }
 
+namespace {
+std::vector<redline::SmokeVolume>* g_volumeSink = nullptr;
+}
+
+void setSmokeVolumeSink(std::vector<redline::SmokeVolume>* sink) { g_volumeSink = sink; }
+std::vector<redline::SmokeVolume>* smokeVolumeSink() { return g_volumeSink; }
+
 bool smokeColumnReady()
 {
     ensureMeshes();
@@ -194,6 +201,29 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
     // Fewer puffs far off and when the frame's effects are over budget (fx::effectDetail): the ones
     // left grow a little and thicken, so the column keeps its shape instead of losing puffs at random.
     // A column costs its puffs' area: n x r^2, so n x (1/n^0.25)^2 = n^0.5 of what it was.
+    if (g_volumeSink && !indoors) {
+        // As soft volumes, ray-marched (smoke round 8): four segments up the column, widening and
+        // thinning as they climb, leaning downwind; the march tears them from one field of noise, so
+        // they read as one rolling column with no cards or outlines of their own.
+        const glm::vec3 albedo = c.blast ? glm::vec3(0.16f, 0.145f, 0.13f) : c.black ? glm::vec3(0.05f, 0.046f, 0.043f) : glm::vec3(0.2f, 0.2f, 0.2f);
+        static const float kAt[4] = {0.04f, 0.17f, 0.38f, 0.66f}; // (up the climb: crowded low, where it is thick and close)
+        for (int s = 0; s < 4; ++s) {
+            const float frac = kAt[s];
+            const float y = start + climb * frac;
+            redline::SmokeVolume v;
+            v.radius = width * (0.5f + 0.9f * frac);
+            v.stretch = 2.4f; // (tall, overlapping: one column, not a stack of balls)
+            v.centre = c.base + dir * (drift * y * 0.7f) + across * (std::sin(time * 0.17f + c.seed * 5.0f + y * 0.08f) * 0.1f * y) +
+                       glm::vec3(0.0f, y + v.radius * 1.4f, 0.0f);
+            v.albedo = albedo;
+            v.density = 2.5f * thick * (1.0f - 0.5f * frac); // (a column's volumes are narrow: thicker soot to hide as much)
+            v.seed = c.seed * 3.1f + float(s) * 1.7f;
+            v.glow = s == 0 ? std::clamp(c.glow, 0.0f, 1.0f) : 0.0f;
+            if (v.density > 0.01f)
+                g_volumeSink->push_back(v);
+        }
+        return;
+    }
     const float dist = glm::length(viewPos - (c.base + glm::vec3(0.0f, std::min(climbHere, 20.0f) * 0.4f, 0.0f)));
     const float distLod = std::clamp(26.0f / std::max(dist, 1.0f), 0.12f, 1.0f);
     // (A blast's cloud keeps at least half its puffs: when other effects near the camera pinned the

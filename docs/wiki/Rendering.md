@@ -109,6 +109,17 @@ the same data; a feature normally lands in both.
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
+- **Smoke volumes**: a blast's fireball, its grey-brown cloud and dust skirt, the dust thrown off
+  breaking buildings and outdoor fire columns are not cards: the game hands them to the renderer as
+  soft balls (`Renderer::smokeVolumes`, `fx::setSmokeVolumeSink`), and a half-size pass
+  (`GLSmokeShaders.inl`, `D3D12SmokeShaders.inl`, kept the same) ray-marches the 16 nearest through
+  the volumetric clouds' own 3D noise, so each one's outline and inside are torn billows that roll
+  upward and merge with their neighbours. They are lit by the sun through the smoke itself, by the
+  sky from above and by their own heat (a fireball burns orange and yellow in its dense folds), and
+  the composite lays them over the picture with nearer surfaces in front, as for the clouds. The
+  march takes 16, 24 or 32 steps with Settings → Graphics → *Clouds*; `--no-smoke-volumes` or Dev
+  menu → STRESS TESTS → *Smoke volumes* goes back to the puff cards. A card that cannot run the pass
+  goes back to the cards by itself.
 - **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
   grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 

@@ -138,6 +138,7 @@ set `REDLINE_NO_CACHE=1`.
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
 | Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
+| Smoke volumes off (`--no-smoke-volumes`, or Dev menu → STRESS TESTS → *Smoke volumes*) | Blasts, building dust and fire columns go back to camera-facing puff cards instead of the half-size ray-marched smoke pass, to see what it costs. Its steps follow the *Clouds* setting (16 / 24 / 32) and it marches at most the 16 nearest volumes |
 
 ## Performance checks in CI
 
