@@ -3847,7 +3847,13 @@ LitOut LitPS(LitVSOut i)
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
 #else
-    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric;
+    // Car paint, bare metal and car glass take the probe here, as on OpenGL, never the composite's screen-space
+    // ray march: on a curved body that march (big steps, a thick hit test) found the street and the car itself in
+    // blocky, smeared patches that slid over the panels as the camera moved: the wavy liquid-chrome look and the
+    // green specks on the PC (car damage PC checks 3 and 4; the bodies' own normals were smooth). Wet ground,
+    // water, polished floors and shop windows keep their screen-space reflections.
+    bool curvedGloss = i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_CARGLASS;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric && !curvedGloss;
     bool probeOn = gProbeOn > 0.5;
 #endif
     // Inside a car the street probe is mostly hidden: blurrier and weaker there (see the OpenGL lit shader).
@@ -4141,6 +4147,19 @@ LitOut LitPS(LitVSOut i)
         uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
         color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
     }
+    // Debug views 4-6: 4 the mesh's own normals (as drawn, before any shader detail), 5 the normals the light uses
+    // (after flake, bump and crease detail), 6 material colours: blue paint, yellow bare metal, red lamp, cyan car
+    // glass, grey plain, magenta anything else; darker = a darker base colour.
+    if (gUpscale.y > 3.5 && gUpscale.y < 4.5 && !pane)
+        color = (normalize(i.nrm.xyz) * 0.5 + 0.5) * 0.8 / max(gExposure, 1e-4);
+    if (gUpscale.y > 4.5 && gUpscale.y < 5.5 && !pane)
+        color = (N * 0.5 + 0.5) * 0.8 / max(gExposure, 1e-4);
+    if (gUpscale.y > 5.5 && gUpscale.y < 6.5 && !pane) {
+        float3 mc = i.mat == MAT_PAINT ? float3(0.1, 0.3, 0.9) : i.mat == MAT_METAL ? float3(0.95, 0.8, 0.1) :
+                    i.mat == MAT_LAMP ? float3(0.9, 0.1, 0.1) : i.mat == MAT_CARGLASS ? float3(0.1, 0.9, 0.9) :
+                    i.mat == MAT_PLAIN ? float3(0.6, 0.6, 0.6) : float3(0.9, 0.2, 0.9);
+        color = mc * (0.25 + 0.75 * sqrt(saturate(dot(albedo, float3(0.3333, 0.3333, 0.3333))))) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -4316,6 +4335,10 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // The flat debug views (1, 2, 4-6) stay flat: no ambient occlusion, contact shadow, bounce light or reflection
+    // laid over them here (the reflection added over them made the car damage PC check's normals view look wavy).
+    if (gUpscale.y > 0.5 && gUpscale.y < 6.5 && !(gUpscale.y > 2.5 && gUpscale.y < 3.5))
+        return float4(color, 1.0);
     // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
     if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
         return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
@@ -4434,7 +4457,7 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
 float4 CompositePS(FullscreenOut i) : SV_Target
 {
     float4 c = CompositeScene(i);
-    if (gVolume.x > 0.0 || gVolume.y > 0.0) {
+    if ((gVolume.x > 0.0 || gVolume.y > 0.0) && !(gUpscale.y > 0.5 && gUpscale.y < 6.5 && !(gUpscale.y > 2.5 && gUpscale.y < 3.5))) {
         float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
         float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
         float dist = depth > 0.0 ? length(rel) : gVolume.z;

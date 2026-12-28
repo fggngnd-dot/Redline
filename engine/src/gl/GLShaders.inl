@@ -4053,6 +4053,17 @@ void main()
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
         color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
+    // Debug views 4-6 (see D3D12Shaders.inl): mesh normals, lighting normals, material colours.
+    if (uDebugView == 4 && !pane)
+        color = (normalize(vNormal) * 0.5 + 0.5) * 0.8 / max(uExposure, 1e-4);
+    if (uDebugView == 5 && !pane)
+        color = (N * 0.5 + 0.5) * 0.8 / max(uExposure, 1e-4);
+    if (uDebugView == 6 && !pane) {
+        vec3 mc = vMaterial == MAT_PAINT ? vec3(0.1, 0.3, 0.9) : vMaterial == MAT_METAL ? vec3(0.95, 0.8, 0.1) :
+                  vMaterial == MAT_LAMP ? vec3(0.9, 0.1, 0.1) : vMaterial == MAT_CARGLASS ? vec3(0.1, 0.9, 0.9) :
+                  vMaterial == MAT_PLAIN ? vec3(0.6) : vec3(0.9, 0.2, 0.9);
+        color = mc * (0.25 + 0.75 * sqrt(clamp(dot(albedo, vec3(0.3333)), 0.0, 1.0))) / max(uExposure, 1e-4);
+    }
     // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
     // pixel into a box.
     if (any(isnan(color)) || any(isinf(color)))

@@ -33,7 +33,10 @@ the same data; a feature normally lands in both.
 - **Neon** (`Neon.h`): real bent glass tubes lit by gas or phosphor, with flicker and dead letters,
   streaking on wet roads.
 - **Reflections**: a scene probe (a cube map of the street round the camera) plus screen-space
-  reflections on Direct3D 12; wet streets with puddles.
+  reflections on Direct3D 12 for flat gloss (wet streets with puddles, water, polished floors, shop windows).
+  Car paint, bare metal and car glass take the probe only: the screen-space march found the street and the
+  car itself in blocky patches that slid over a curved body. The probe is read as blurred as the surface curves
+  from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
 - **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
@@ -74,7 +77,10 @@ the same data; a feature normally lands in both.
   boxes appear (`tools/ci/check_no_boxes.py`).
   Debug views: `--debug-view 2` (dev menu DEBUG > Indoors / outdoors view) paints surfaces flat red
   where they are lit as outdoors and green where a room's light takes over, with blue for the lamps
-  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12).
+  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12);
+  `--debug-view 4` the meshes' own normals, `5` the normals the light uses (after flake and bump detail),
+  `6` material colours (blue paint, yellow bare metal, grey plain, red lamp, cyan car glass, magenta the
+  rest). The flat views get nothing laid over them afterwards (no reflection, shadow or bounce light).
   Indoors there are no sun contact shadows.
   To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
   default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`

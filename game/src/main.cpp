@@ -516,6 +516,8 @@ bool writeRadioDemo(const std::string& path)
 //   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
 //   --debug-view N             2: red = lit as outdoors, green = indoors, blue = lamps in the light grid's cluster
 //                              (Direct3D 12); 3: the ambient occlusion alone (Direct3D 12)
+//                              4: the meshes' own normals, 5: the normals the light uses, 6: material colours
+//                              (blue paint, yellow bare metal, grey plain, red lamp, cyan car glass)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
 //   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
@@ -832,7 +834,7 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
-    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone
+    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone, 4-6 normals and materials
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
@@ -1333,7 +1335,7 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--pbr-range")) {
             o.pbrRange = true;
         } else if (!std::strcmp(argv[i], "--debug-view") && i + 1 < argc) {
-            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
+            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 6);
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
