@@ -3259,10 +3259,19 @@ int run(int argc, char** argv, bool timeTravel)
         CarMeshes cm;
         if (m.body.empty())
             return cm;
-        cm.body = std::make_unique<redline::Mesh>(m.body);
-        cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
-        if (!m.bodyMid.empty())
-            cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
+        // The memory breakdown tells models kept on the card for good from light packs read in on demand.
+        const bool lazy = m.lazyPack;
+        {
+            redline::MeshKind kind(lazy ? "cars (packs): near bodies" : "cars (kept): near bodies");
+            cm.body = std::make_unique<redline::Mesh>(m.body);
+        }
+        {
+            redline::MeshKind kind(lazy ? "cars (packs): far bodies" : "cars (kept): far bodies");
+            cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+            if (!m.bodyMid.empty())
+                cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
+        }
+        redline::MeshKind kind(lazy ? "cars (packs): wheels, glass, lights" : "cars (kept): wheels, glass, lights");
         cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
         cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
         cm.wheelShadow = wheelShadowOf(m.wheelFar);
@@ -3293,10 +3302,41 @@ int run(int argc, char** argv, bool timeTravel)
     {
         const auto t0 = std::chrono::steady_clock::now();
         size_t triangles = 0;
+        // What each model puts on the card now, for the memory log: kept for good (everyday bodies built here,
+        // patrol cars) or a light pack read on demand (empty until a car of it is about).
+        std::vector<std::pair<size_t, int>> keptBytes;
+        size_t keptTotal = 0, packTotal = 0;
+        int keptModels = 0, packModels = 0;
         for (const sandbox::CarModelData& m : sim.carModels()) {
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
+            const size_t before = redline::liveMeshBytes();
             carMeshes.push_back(makeCarMeshes(m));
             carMeshVersions.push_back(m.packVersion);
+            const size_t bytes = redline::liveMeshBytes() - before;
+            if (m.lazyPack) {
+                packTotal += bytes;
+                ++packModels;
+            } else if (bytes > 0) {
+                keptTotal += bytes;
+                ++keptModels;
+                keptBytes.push_back({bytes, int(carMeshes.size()) - 1});
+            }
+        }
+        {
+            std::sort(keptBytes.rbegin(), keptBytes.rend());
+            std::string top;
+            for (size_t i = 0; i < keptBytes.size() && i < 12; ++i) {
+                const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(keptBytes[i].second)];
+                char part[160];
+                std::snprintf(part, sizeof part, "%s%s %s %.1f MB", i ? ", " : "", d.make.c_str(), d.model.c_str(),
+                              double(keptBytes[i].first) / (1024.0 * 1024.0));
+                top += part;
+            }
+            char msg[260];
+            std::snprintf(msg, sizeof msg, "Cars on the card: %d models kept for good, %.0f MB; %d light packs read on demand (%.0f MB now). "
+                          "Biggest kept: ",
+                          keptModels, double(keptTotal) / (1024.0 * 1024.0), packModels, double(packTotal) / (1024.0 * 1024.0));
+            redline::log::info(msg + top);
         }
         // On the card now: the RAM copies of the parts nothing else reads go.
         const size_t freed = sim.dropUploadedCarMeshes();
@@ -12968,6 +13008,19 @@ int run(int argc, char** argv, bool timeTravel)
             w.uploadMegabytes = float(double(secondUploads.bytes) / (1024.0 * 1024.0));
             secondUploads = {};
             liveStats.write(now, renderer.stats(), w);
+            // The video memory breakdown in the log: at 10 s, then every 30 s, and whenever the total
+            // (on the card + moved out to system RAM) climbs 200 MB past its last report.
+            {
+                static double nextBreakdown = 10.0;
+                static float reportedMB = 0.0f;
+                const redline::RenderStats& rs = renderer.stats();
+                const float totalMB = rs.gpuMemoryMB + rs.gpuSystemMemoryMB;
+                if (now >= nextBreakdown || totalMB > reportedMB + 200.0f) {
+                    nextBreakdown = now + 30.0;
+                    reportedMB = totalMB;
+                    redline::log::info(sandbox::videoMemoryBreakdown(rs));
+                }
+            }
         }
         // Frame rate limit (settings).
         if (settings.frameCap > 0 && opt.frames < 0 && opt.benchPath.empty()) {
@@ -13095,6 +13148,7 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::crash::test(opt.crashTest);
     }
 
+    redline::log::info("At exit. " + sandbox::videoMemoryBreakdown(renderer.stats(), 30));
     places->shutdown(sim);
     benchReport.finish(apiName, renderer.deviceName());
     const redline::StreamerStats st = streamer.stats();

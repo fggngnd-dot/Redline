@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 #include <memory>
 #include <vector>
+#include <string>
 
 namespace redline {
 
@@ -341,6 +342,31 @@ struct UploadCounters {
     uint64_t bytes = 0;
 };
 UploadCounters takeUploadCounters();
+
+// What kind of thing a new mesh is, for the video memory breakdown (meshBytesByKind): set for a scope with
+// MeshKind ("cars: near bodies"); without one a mesh counts under the frame section it was made in (the
+// profiler's open Scope) or, before the first frame, the default kind (the loading screen's stage). Names
+// must outlive the meshes (string literals, or internKind()).
+class MeshKind {
+public:
+    explicit MeshKind(const char* kind);
+    ~MeshKind();
+    MeshKind(const MeshKind&) = delete;
+    MeshKind& operator=(const MeshKind&) = delete;
+
+private:
+    const char* m_previous;
+};
+void setDefaultMeshKind(const char* kind);
+const char* internKind(const std::string& kind); // a name that lives as long as the program
+struct MeshKindBytes {
+    const char* kind;
+    size_t bytes;  // about what the graphics card holds for them (packed vertices, indices, clusters)
+    size_t meshes;
+};
+// Every live mesh's bytes summed by kind, biggest first.
+std::vector<MeshKindBytes> meshBytesByKind();
+size_t liveMeshBytes();
 
 // True while `mesh` is a Mesh that exists (any thread). The renderer skips a
 // draw of a mesh that has been destroyed (a pointer kept past its mesh's life)

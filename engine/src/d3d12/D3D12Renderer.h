@@ -422,8 +422,13 @@ private:
     struct Blas {
         ComPtr<ID3D12Resource> buffer;
         uint64_t lastUsed = 0; // frame number; unused ones are freed after a while
+        uint64_t bytes = 0;
     };
     std::unordered_map<const D3D12Mesh*, Blas> m_blas;
+    uint64_t m_blasBytes = 0; // what the bottom levels take (the memory breakdown)
+    // Every render target and its size, for the memory breakdown (a texture counts while it still holds the
+    // resource it was made with).
+    std::unordered_map<const Texture*, std::pair<const ID3D12Resource*, uint64_t>> m_targetSizes;
     uint64_t m_rtFrame = 0;
     struct RtFrame {
         ComPtr<ID3D12Resource> instances; // upload heap, mapped

@@ -2149,6 +2149,11 @@ void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32
     const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
     check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, t.state, &clear, IID_PPV_ARGS(&t.resource)),
           "Creating a render target");
+    {
+        UINT64 bytes = 0; // (about what the allocation takes: rows padded as for a copy)
+        m_device->GetCopyableFootprints(&d, 0, UINT(arraySize), 0, nullptr, nullptr, nullptr, &bytes);
+        m_targetSizes[&t] = std::make_pair(static_cast<const ID3D12Resource*>(t.resource.Get()), uint64_t(bytes));
+    }
     // On an 8 GB card under pressure, Windows should page streamed
     // geometry out before a render target (which every frame touches).
     ComPtr<ID3D12Device1> device1;
@@ -4572,6 +4577,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
         m_stats.copyWaits = m_copyWaits;
     }
+    {
+        uint64_t targets = 0;
+        for (const auto& [tex, held] : m_targetSizes)
+            if (tex->resource.Get() == held.first)
+                targets += held.second;
+        m_stats.targetMB = float(double(targets) / (1024.0 * 1024.0));
+        m_stats.textureMB = float(double(m_textureBytes) / (1024.0 * 1024.0));
+        m_stats.rayTracingMB = float(double(m_blasBytes) / (1024.0 * 1024.0));
+    }
     m_stats.recordMs = m_recordMs;
     m_stats.commandLists = m_lastListCount;
     m_stats.parallelRecording = m_parallelRecording && parallelWorkers() > 0;
@@ -4878,6 +4892,7 @@ void D3D12Renderer::forgetBlas(const D3D12Mesh* mesh)
     const auto it = m_blas.find(mesh);
     if (it == m_blas.end())
         return;
+    m_blasBytes -= std::min(m_blasBytes, it->second.bytes);
     retire(std::move(it->second.buffer));
     m_blas.erase(it);
 }
@@ -4993,6 +5008,8 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
             uav.UAV.pResource = b.buffer.Get();
             built.push_back(uav);
             m_frames[m_frameIndex].staging.push_back(std::move(scratch)); // freed once this frame is done
+            b.bytes = info.ResultDataMaxSizeInBytes;
+            m_blasBytes += b.bytes;
             it = m_blas.emplace(gm, std::move(b)).first;
             ++newBuilds;
         }
@@ -5010,6 +5027,7 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
     // Free bottom levels nothing near has used for a while (the city streams past).
     for (auto it = m_blas.begin(); it != m_blas.end();) {
         if (m_rtFrame - it->second.lastUsed > 600) {
+            m_blasBytes -= std::min(m_blasBytes, it->second.bytes);
             retire(std::move(it->second.buffer));
             it = m_blas.erase(it);
         } else {

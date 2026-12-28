@@ -287,6 +287,7 @@ struct AircraftView::Slot {
     bool upload(double budget)
     {
         const auto start = std::chrono::steady_clock::now();
+        redline::MeshKind kind("aircraft");
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty() && e.first != "collide@0") {

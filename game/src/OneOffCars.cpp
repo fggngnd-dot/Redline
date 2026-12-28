@@ -444,6 +444,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
 {
     static const char* const kDoors[4] = {"door_front_left", "door_front_right", "door_rear_left", "door_rear_right"};
     size_t vertices = 0;
+    redline::MeshKind kind("cars: full detail (cabins, bays, doors)");
     while (!e.waiting.empty() && (all || vertices < 150000u)) {
         auto [name, m] = std::move(e.waiting.back());
         e.waiting.pop_back();

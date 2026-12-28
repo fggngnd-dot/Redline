@@ -105,6 +105,7 @@ struct BoatPackView::Slot {
     bool upload(double budget)
     {
         const auto start = std::chrono::steady_clock::now();
+        redline::MeshKind kind("boats");
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty())
