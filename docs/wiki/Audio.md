@@ -27,8 +27,9 @@ hardware drum machines count as real.
   (a Mercedes 190E on a dyno), V6 (a Honda 3.2 V6 driven hard and coasting), flat six (a Porsche), inline
   six (a Toyota straight six's idle, revs from the Honda V6 until a recording of a straight six driving is
   found), V8 (a Chrysler idle, and a hot-rod Studebaker V8 EQ'd to it for everything off idle), V10 (an
-  Audi R8), V12 (an Aston Martin DB9; also used for the W16 and flat twelves), big-rig diesel (a Mack) and
-  electric. `tools/sounds/build_sounds.py` reads each recording's revs by following its firing line, plays
+  Audi R8), V12 (an Aston Martin DB9; also used for the W16 and flat twelves), big-rig diesel (a Mack),
+  electric, and steam (real steam traction engines at a rally; the Hartland Traction 8, whose horn is a chime
+  whistle). `tools/sounds/build_sounds.py` reads each recording's revs by following its firing line, plays
   sweeps back as steady notes, and EQs every layer toward the engine's own idle so the tone holds from
   idle to the red line and back down. The grains play on from one another instead of starting at random,
   so they don't beat. Big engines get weight on top of the

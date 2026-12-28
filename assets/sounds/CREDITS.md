@@ -150,6 +150,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/steam | [STE-009.wav](https://freesound.org/people/jwm-art/sounds/123996/) | jwm-art | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| engines/steam | [Passing Steam Traction Engine 2.wav](https://freesound.org/people/mike_stranks/sounds/407391/) | mike_stranks | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/steam | [Passing Steam Traction Engine 1.wav](https://freesound.org/people/mike_stranks/sounds/407392/) | mike_stranks | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/whistle_hold, cars/whistle_start | [STE-010c.wav](https://freesound.org/people/jwm-art/sounds/123997/) | jwm-art | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162515/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

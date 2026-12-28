@@ -114,7 +114,7 @@ inline bool heavyLivery(Livery l)
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12 };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12, Steam };
 
 // A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
 // the way it turns and how far it opens. Left-hand side; the right is its mirror image.
@@ -219,6 +219,7 @@ struct CarDesign {
     // Driving
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
+    bool whistle = false; // its horn is a steam whistle (cars/whistle_*: the traction engine)
     // Its engine's recordings by name (assets/sounds/engines/<name>: a quad's single, a trike's V-twin, the bikes'
     // own tables), in place of `sound`'s. Empty: `sound`'s.
     std::string engineTable;

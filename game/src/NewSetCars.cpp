@@ -1367,8 +1367,8 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         {"Grizzard", "Timberjaw 8", "grizzard-timberjaw-8", 2024, 1250.0f, 2000.0f, 6, 1.35f},
         // A 1922 steam traction engine: two-cylinder compound, about 30 kW on the drawbar at 200 rpm, geared down to
         // the back wheels; its weight high in the boiler.
-        // (No recording of a steam engine yet: it goes by the slow four's.)
-        {"Hartland", "Traction 8", "hartland-traction-8", 1922, 1400.0f, 260.0f, 2, 1.40f, redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
+        // Real steam traction engines chuffing (engines/steam), and a chime whistle for its horn.
+        {"Hartland", "Traction 8", "hartland-traction-8", 1922, 1400.0f, 260.0f, 2, 1.40f, redline::physics::DriveLayout::RearWheel, EngineSound::Steam},
         // Airport, fire and the rink (395-398). A 2023 6x6 airport crash tender: a 16 l V8, about 520 kW.
         {"Watchfire", "Firebreak 6x6", "watchfire-firebreak-6x6", 2023, 3300.0f, 2100.0f, 8, 1.45f},
         // A 1934 open-cab pumper: a 12-cylinder of about 180 kW; its weight high in its tank and hose bed.
@@ -1415,6 +1415,7 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         d.paints.clear();
         d.metallicShare = 0.0f;
         d.sound = e.sound;
+        d.whistle = e.sound == EngineSound::Steam;
         d.cylinders = e.cylinders;
         d.physics.drive = e.drive;
         d.physics.engineTorque = e.torque;
