@@ -49,8 +49,8 @@ public:
 
     // Sits a seated pose (driving or riding) into seat `seat` of the model as its cabin shapes it (vehicles/SeatFit.h):
     // the hips back in the crease and the shoulders on the backrest, the head kept level (eyes on the road) and under the
-    // roof lining, sinking into the cushion and lying back further (to 45 degrees) and bowing the head as low cars are
-    // driven where the roof is low; the driver's feet on the pedals. Upright seats (a truck's, an
+    // roof lining (sinking into the cushion, sliding the hips forward on it a little, the chin down: never laid back
+    // past the seat's own angle); the driver's feet on the pedals. Upright seats (a truck's, an
     // old car's bench) keep him upright. `rig`: the body's. Returns how far the head is still into the lining (m).
     // What the last fitSeat on this thread did: how far the torso lies back from upright, the seat back's own angle,
     // his shoulder blades' distance off it (- = into the foam: the seat wants laying back to match him), and how far
@@ -59,6 +59,7 @@ public:
         bool measured = false;
         float torsoDegrees = 0.0f, backDegrees = 0.0f, bladeGap = 0.0f, over = 0.0f;
         float hipsBack = 0.0f; // (how far behind the model's hip point his hips sit, m)
+        float slouch = 0.0f;   // (how far forward of the seat's crease he slid for headroom, m)
     };
     static thread_local SeatFitReport lastSeatFit;
     static float fitSeat(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model, int seat);

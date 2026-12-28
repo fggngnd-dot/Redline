@@ -236,15 +236,18 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
   see him through the glass. His hands close round the rim of that model's own steering wheel at ten to two
   (`Occupants::gripWheel`, from its `steering` or `steering_wheel` piece) and turn with it a little way before the
-  rim slides under them (sooner where his arm can't follow it); his back stays on the seat, so a wheel set further off
-  than his straight arms reach is a car whose seat wants moving forward (the boarding checks list them). He sits into the
+  rim slides under them (sooner where his arm can't follow it). Where the rim is further off than his arms reach with
+  his back on the seat, he leans in from the hips, his shoulders coming off the backrest up to about 15 cm with the
+  elbows a little bent, never pushing his head into the roof; a wheel still out of reach after that is a car whose
+  seat wants moving forward (the boarding checks list them). He sits into the
   seat as that car's cabin shapes it (`Occupants::fitSeat`, `vehicles/SeatFit`): the seat's back, cushion, roof
   lining and pedals are measured from the cabin's own mesh once per model (on a worker thread; the checks read it
   at once), the back's lean taken from the `.parts` file's `seat_back seat_driver DEGREES` line where it has one.
   His hips go into the crease where cushion and back meet, sitting up on the cushion (not in it), and his shoulders
-  onto the backrest; he keeps his head under the lining (down into the cushion, then in a low car lying back up to
-  45 degrees from upright, as such cars are driven, the head turned forward to keep his eyes on the road, then the
-  chin down up to 8), and puts his right foot on the throttle and his left beside the brake. Trucks, vans, buses
+  onto the backrest, lying at the seat's own angle and never further back. He keeps his head under the lining as far
+  as he can (down into the cushion up to 3 cm, a slouch forward on the cushion up to 5 cm, then the chin down up to
+  12 degrees); a seat where his head still meets the roof is one to sink into the floor (the boarding checks list
+  them, with how far). His right sole rests along the throttle, toes up, and his left foot on the floor by the brake. Trucks, vans, buses
   and old cars with upright seats keep him upright (five degrees past their back at most); passengers and traffic's drivers sit the same way. `REDLINE_OLD_SEAT_POSE=1` puts
   back the old bolt-upright pose; `SEAT_DEBUG=1` prints each cabin's measurements; for pictures,
   `REDLINE_CUTAWAY="x0 y0 z0 x1 y1 z1"` leaves out everything but people inside that world box (OpenGL only), to

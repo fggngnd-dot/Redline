@@ -226,8 +226,8 @@ int main()
                     worstHead = std::max(worstHead, over);
                 if (over > 0.01f || far || report.bladeGap < -0.03f) {
                     char line[320];
-                    std::snprintf(line, sizeof line, "    (%s %s: lining %d cm over the hips; seat back %.0f deg, he lies at %.0f; hips %.0f cm behind the hip point; head %.0f cm into the lining; hands %.0f cm short)\n",
-                                  cat[i].make.c_str(), cat[i].model.c_str(), int(room * 100.0f), double(report.backDegrees), double(report.torsoDegrees), double(report.hipsBack * 100.0f),
+                    std::snprintf(line, sizeof line, "    (%s %s: lining %d cm over the hips; seat back %.0f deg, he lies at %.0f; hips %.0f cm behind the hip point, %.0f forward of the crease; head %.0f cm into the lining; hands %.0f cm short)\n",
+                                  cat[i].make.c_str(), cat[i].model.c_str(), int(room * 100.0f), double(report.backDegrees), double(report.torsoDegrees), double(report.hipsBack * 100.0f), double(report.slouch * 100.0f),
                                   double(std::max(over, 0.0f) * 100.0f), double(miss * 100.0f));
                     seatsToRedraw += line;
                 }
@@ -243,9 +243,10 @@ int main()
                 rig.poseToWorld(pose, md.driverSeat - rig.restJoint(phys::Pelvis), glm::quat(1, 0, 0, 0), w);
                 const glm::vec3 back = w[phys::Pelvis].position + w[phys::Pelvis].rotation * glm::vec3(0.0f, 0.02f, -0.10f) * (rig.height() / 1.78f);
                 const float hipsGap = (back.z - md.driverSeat.z) - fit.backAt(std::max(back.y - md.driverSeat.y, 0.0f));
-                if (hipsGap > 0.03f)
+                const float outOfCrease = hipsGap - report.slouch; // (a slouch for headroom slides them forward on purpose)
+                if (outOfCrease > 0.03f)
                     std::printf("    (%s %s: hips %.2f m out of the seat's crease)\n", cat[i].make.c_str(), cat[i].model.c_str(), hipsGap);
-                worstHips = std::max(worstHips, hipsGap);
+                worstHips = std::max(worstHips, outOfCrease);
             }
             glm::vec3 pivot, axis;
             float degrees;
