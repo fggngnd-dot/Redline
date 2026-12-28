@@ -579,7 +579,17 @@ public:
     // street and the buildings instead of only the sky. Direct3D 12 still
     // prefers its screen-space reflections and uses the probe where they miss.
     bool sceneProbe = true;
-    int probeFacesPerFrame = 1;          // all six after a cut or a long jump
+    int probeFacesPerFrame = 1;          // redrawn while the camera stays near
+    // After a cut or a long jump (and the first frame): the six faces redrawn this many a frame, the probe off
+    // (the sky's light in its place) until all six are in. All six in one frame was the first frame's biggest
+    // cost: ~4.4 M more triangles, and on Windows' software GPU a memory peak past the runner's 16 GB.
+    int probeFacesAfterCut = 2;
+    // Every face of the scene probe drawn since the last cut (or reflections off): a picture taken now shows
+    // the reflections it will keep.
+    bool probeReady() const { return !sceneProbe || !reflectionsEnabled || m_probe.valid; }
+    // Whether a frame drawn now from `camera` will have every face in (a cut or a 40 m jump starts them over):
+    // test pictures wait for it, so a shot just after a teleport isn't missing its reflections.
+    bool probeReadyFor(const glm::vec3& camera) const;
     // Optional, filled every frame (render() empties them): a simpler copy of
     // the static world (e.g. each chunk's mid LOD in place of its detailed
     // one) for passes that can't tell the difference: the scene probe (128
@@ -951,6 +961,7 @@ protected:
         bool valid = false;  // every face drawn since the last cut
         glm::vec3 center{0.0f};
         int next = 0;        // the face to redraw next
+        int filling = 0;     // faces still to draw after a cut before it's valid
     } m_probe;
 
     RenderStats m_stats;

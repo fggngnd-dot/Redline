@@ -829,6 +829,7 @@ struct Options {
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
+    float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
     long brakeAt = -1;
     long handbrakeAt = -1;
@@ -1315,6 +1316,8 @@ Options parseOptions(int argc, char** argv)
             // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));
             o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
+        } else if (!std::strcmp(argv[i], "--dive") && i + 1 < argc) {
+            o.dive = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -4867,12 +4870,13 @@ int run(int argc, char** argv, bool timeTravel)
                                       }
                                   });
                     dev.addButton("VEHICLES", "Pilot flies you round Kaskaw",
-                                  "In the air 600 m up, sat in the cabin while the crew's pilot flies a tour over every town and the city. "
+                                  "In the air 600 m up, in a first class seat while the crew's pilot flies a tour over every town and the city. "
                                   "Get up and walk about; take the captain's seat to fly yourself, Y hands back.",
                                   [&, inTheAir] {
                                       if (sandbox::aircraft::Aircraft* a = inTheAir()) {
                                           sim.askPilot(*a);
-                                          sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
+                                          const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
+                                          sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                                           flying = false;
                                           frontEnd.dev().notify("Touring Kaskaw in the " + sim.aircraft().design(*a).name);
                                       }
@@ -6201,7 +6205,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.standPlayerInAircraft(*a, opt.aircraftStand, 0.0f);
             if (opt.aircraftPilot) {
                 if (sim.playerAircraft() == a) // (--aircraft-fly sat him at the controls: the lounge instead)
-                    sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
+                    sim.seatPlayerInAircraft(*a, sim.aircraft().info(*a) && sim.aircraft().info(*a)->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                 a->piloted = false;
                 sim.askPilot(*a);
             }
@@ -7510,6 +7514,10 @@ int run(int argc, char** argv, bool timeTravel)
             d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             if (d.steer == 0.0f)
                 d.steer = opt.steer;
+            // A submarine: Ctrl dives, Space rises.
+            in.boatDive = float(window.isKeyDown(redline::Key::LeftControl)) - float(window.isKeyDown(redline::Key::Space));
+            if (in.boatDive == 0.0f)
+                in.boatDive = opt.dive;
         }
         if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
@@ -8515,7 +8523,7 @@ int run(int argc, char** argv, bool timeTravel)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
-                            sim.seatPlayerInAircraft(*a, info && info->point("seat_lounge") ? "seat_lounge" : "seat_first");
+                            sim.seatPlayerInAircraft(*a, info && info->point("seat_first") ? std::string("seat_first") : sim.aircraft().passengerSeat(*a));
                         } else {
                             sim.putPlayerInCockpit(*a);
                         }
@@ -9585,6 +9593,22 @@ int run(int argc, char** argv, bool timeTravel)
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
+                // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
+                static bool cabinEye = false;
+                float eyeWanted = 0.0f;
+                if (sim.cabinAircraft() && !sim.seatAircraft()) {
+                    cabinEye = follow.boom() < (cabinEye ? 1.0f : 0.7f);
+                    if (cabinEye) {
+                        eyeWanted = 1.0f;
+                        follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    }
+                } else {
+                    cabinEye = false;
+                }
+                follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
+                if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
+                    follow.eyeView = 0.0f;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -12742,7 +12766,10 @@ int run(int argc, char** argv, bool timeTravel)
                     frameEnv.exposureKey = opt.indoorKey;
                 }
                 renderer.autoExposureStrength = cameraIndoors ? 0.15f : 0.65f; // ...and a dark floor doesn't wash the furniture out
-                if (vehicleShowroom.contains(viewPos)) { // indoors: no rain or snow falling in the vehicle showroom
+                // Indoors: no rain or snow falling in the vehicle showroom, or in an aircraft's cabin round the camera
+                // (the box of drops goes with the camera, through the hull).
+                const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+                if (vehicleShowroom.contains(viewPos) || (aboardNow && sim.aircraft().insideCabin(*aboardNow, viewPos, 0.3f))) {
                     frameEnv.rain = 0.0f;
                     frameEnv.snow = glm::vec4(0.0f);
                 }
@@ -12778,12 +12805,26 @@ int run(int argc, char** argv, bool timeTravel)
             }
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
-            for (const auto& [at, file] : opt.screenshots) {
-                if (at == frame)
+            if (!opt.furnish.empty() || !opt.furnishFile.empty())
+                for (const auto& [at, file] : opt.screenshots)
+                    if (at >= frame && at < frame + 10)
+                        renderer.resetExposure = true; // a picture of the furniture: at its settled exposure
+            for (const auto& [at, file] : opt.screenshots)
+                if (at == frame) {
+                    // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):
+                    // a shot due before they're all in waits a frame, and the shots after it with it.
+                    static int probeWaits = 0;
+                    if (!renderer.probeReadyFor(view.position) && probeWaits < 8) {
+                        ++probeWaits;
+                        for (auto& later : opt.screenshots)
+                            if (later.first >= frame)
+                                ++later.first;
+                        if (opt.frames >= 0)
+                            ++opt.frames;
+                        break;
+                    }
                     renderer.screenshotPath = file;
-                if ((!opt.furnish.empty() || !opt.furnishFile.empty()) && at >= frame && at < frame + 10)
-                    renderer.resetExposure = true; // a picture of the furniture: at its settled exposure
-            }
+                }
             drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
@@ -12881,10 +12922,14 @@ int run(int argc, char** argv, bool timeTravel)
             }
             // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
-                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
+                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f,
+                                                      sandbox::fx::kEffectScreens,
+                                                      -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
+            sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
-                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept)\n", effectBudget.puffs,
-                            effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept));
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
+                            effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),
+                            double(sandbox::fx::effectDetail()));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
@@ -13191,6 +13236,7 @@ int run(int argc, char** argv, bool timeTravel)
             w.effectPuffs = effectBudget.puffs;
             w.effectDropped = effectBudget.dropped;
             w.effectScreens = effectBudget.kept;
+            w.effectDetail = sandbox::fx::effectDetail();
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;
