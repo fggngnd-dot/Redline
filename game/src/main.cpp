@@ -81,6 +81,7 @@
 #include "Cars.h"
 #include "CarPacks.h"
 #include "VehicleMemory.h"
+#include "RoadCruise.h"
 #include "ChaseCamera.h"
 #include "camera/CameraHandoff.h"
 #include "hud/DeathScreen.h"
@@ -493,6 +494,8 @@ bool writeRadioDemo(const std::string& path)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --engine-on                ... with its engine running and its lights on (stills)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
+//   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
+//                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
 //   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
@@ -810,6 +813,7 @@ struct Options {
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
+    float cruiseKmh = 0.0f; // --cruise KMH: the car drives itself along the streets at this speed (RoadCruise.h)
     float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
     long brakeAt = -1;
@@ -1283,6 +1287,8 @@ Options parseOptions(int argc, char** argv)
             o.dive = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cruise") && i + 1 < argc) {
+            o.cruiseKmh = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
             o.steer = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--brake-at") && i + 1 < argc) {
@@ -7457,7 +7463,23 @@ int run(int argc, char** argv, bool timeTravel)
             if (in.boatDive == 0.0f)
                 in.boatDive = opt.dive;
         }
-        if (!flying && driving) {
+        if (!flying && driving && opt.cruiseKmh > 0.0f && sim.playerCar()->vehicle) {
+            // --cruise: the streets at a set speed (RoadCruise.h), its whereabouts in the log every 5 s.
+            static sandbox::RoadCruise cruise(opt.cruiseKmh);
+            std::vector<glm::vec2> others;
+            for (const auto& a : sim.traffic().agents())
+                if (a->car != sim.playerCar())
+                    others.push_back({a->position.x, a->position.z});
+            const redline::physics::VehicleState& vs = sim.playerCar()->vehicle->state();
+            in.drive = cruise.step(*world.world, vs, others);
+            if (frame % 300 == 0) {
+                char line[200];
+                std::snprintf(line, sizeof line, "Cruise: %.0f km/h at %.0f %.0f, %d junctions passed (%s)", double(vs.forwardSpeed * 3.6f),
+                              double(vs.position.x), double(vs.position.z), cruise.junctions(),
+                              placeName(*world.world, vs.position).c_str());
+                redline::log::info(line);
+            }
+        } else if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
             d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : opt.throttle;
             d.brake = window.isKeyDown(redline::Key::S) ? 1.0f : 0.0f;
@@ -10574,6 +10596,7 @@ int run(int argc, char** argv, bool timeTravel)
         carNearDrops.clear();
         // Near models the last frame asked for: the nearest first, a few milliseconds' worth (one at least).
         if (!carNearWanted.empty()) {
+            redline::profile::Scope nearScope("cars: near bodies onto the card"); // (named in the hitch report)
             std::sort(carNearWanted.begin(), carNearWanted.end());
             const auto from = std::chrono::steady_clock::now();
             int made = 0;

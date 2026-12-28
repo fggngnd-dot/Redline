@@ -341,6 +341,10 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
 
+# The --cruise test driver (game/src/RoadCruise.h): keeps to the streets at speed, turns, doesn't wreck the car.
+add_executable(RedlineRoadCruiseChecks RoadCruiseChecks.cpp)
+target_link_libraries(RedlineRoadCruiseChecks PRIVATE RedlineGame)
+
 # The vehicles' share of video memory (game/src/VehicleMemory.h): oldest unused first, nothing in use, the card's
 # own budget lowering it.
 add_executable(RedlineVehicleMemoryChecks VehicleMemoryChecks.cpp)

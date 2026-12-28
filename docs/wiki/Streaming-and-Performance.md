@@ -91,6 +91,24 @@ the few near the camera need their detailed meshes on the card:
   3 s stays (it is on screen or about to be), and anything unused for 2 minutes goes anyway. On Direct3D 12 it
   is also a category of the card's own budget, so a full card lowers the vehicles' share before the world's
   detail drops.
+- **Bent cars let go.** A crashed car keeps its own bent copies of its body and glass (one in video memory,
+  more in RAM for the bends). Once it has been more than 32 m away for 8 s, the bent near body and glass go;
+  the far body still shows the damage, and the near copies are bent again from the saved damage if you
+  come back.
+- **Geometry heaps given back** (Direct3D 12). Meshes live in 256 MB blocks of video memory. After loading,
+  a block can sit almost empty yet stay held by a few meshes. Every quarter second the game looks for a block
+  at most a quarter full; when the others have room, its meshes move across on the copy queue (24 MB a round,
+  never stalling a frame), and the empty block goes back to the driver. The log says `Geometry heaps:
+  emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off.
+
+## Test drives
+
+`--drive 0 --cruise 90` puts you in a car that drives itself through the city at 90 km/h: right-hand lane,
+straight on at most junctions and a turn every four (right, then left), slowing for its turns and stopping for
+cars in its way, passing (or turning round in) a jammed junction. It logs `Cruise: ... km/h at x z, N
+junctions passed` every 5 s. Use it to measure a fast drive the same way on any machine (video memory,
+streaming, pop-in). `RedlineRoadCruiseChecks` drives it 90 s downtown at noon and checks it keeps to the
+streets without a wreck.
 
 ## Caches
 

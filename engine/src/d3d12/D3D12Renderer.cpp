@@ -697,8 +697,30 @@ D3D12Mesh::~D3D12Mesh()
     m_owner.retire(std::move(m_motion));
     m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
-    if (copyValue != 0)
+    if (copyValue != 0) {
+        m_owner.forgetStreamed(this);
         m_owner.retireGeometry(block, copyValue);
+    }
+}
+
+void D3D12Mesh::moveTo(ComPtr<ID3D12Resource> to, const d3d12::GeometryBlock& toBlock, uint64_t moveValue)
+{
+    const D3D12_GPU_VIRTUAL_ADDRESS from = m_buffer->GetGPUVirtualAddress(), at = to->GetGPUVirtualAddress();
+    auto follow = [&](D3D12_GPU_VIRTUAL_ADDRESS& a) {
+        if (a != 0)
+            a = at + (a - from);
+    };
+    follow(vbv.BufferLocation);
+    follow(ibv.BufferLocation);
+    if (skinView.SizeInBytes)
+        follow(skinView.BufferLocation);
+    follow(clusterAddress);
+    m_owner.forgetBlas(this); // (built from the old buffer: built again when needed)
+    m_owner.retire(std::move(m_buffer)); // frames in flight may still draw it
+    m_owner.retireGeometry(block, moveValue); // and the copy queue read it until moveValue
+    m_buffer = std::move(to);
+    block = toBlock;
+    copyValue = moveValue;
 }
 
 bool D3D12Mesh::resident() const
@@ -1031,6 +1053,8 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     }
     mesh->block = p->block;
     mesh->copyValue = value;
+    if (p->block.heap >= 0)
+        m_streamed.insert(mesh.get());
     m_memory->retireStaging(std::move(p->staging), value);
     p->memory.reset(); // the mesh owns the pieces now
     if (m_copyListBytes > kMaxCopyListBytes)
@@ -1091,6 +1115,96 @@ void D3D12Renderer::createComputeQueue()
     m_computeQueue->SetName(L"Redline async compute");
     m_computeList->SetName(L"Redline async compute");
     m_computeList->Close();
+}
+
+void D3D12Renderer::forgetStreamed(D3D12Mesh* mesh)
+{
+    m_streamed.erase(mesh);
+    const auto it = m_moves.find(mesh);
+    if (it == m_moves.end())
+        return;
+    // Gone while its move was under way: the new place is given back too (once the copy into it is done).
+    retire(std::move(it->second.buffer));
+    retireGeometry(it->second.block, it->second.copyValue);
+    m_moves.erase(it);
+}
+
+// The geometry heaps (256 MB each) are made as the city streams in, and an empty one is given back, but a heap that
+// keeps a few meshes stays: 12-28 on vvslov's PC, the showroom (off the map) held 1,536 MB of heaps for 8 MB of
+// meshes left from the city, the biggest single waste on the card. So once in a while the emptiest heap past the
+// first that is under a quarter full is emptied on purpose: its meshes are copied into the others on the copy
+// queue (a few MB a frame, beside the streamer's uploads), each switches to its new place once its copy is done,
+// and the empty heap goes like any other. Nothing is drawn differently: the same data at another address.
+// REDLINE_NO_COMPACTION=1 turns it off.
+void D3D12Renderer::compactGeometry()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("REDLINE_NO_COMPACTION");
+        return e && *e && *e != '0';
+    }();
+    if (!m_memory || !m_copyQueue || off)
+        return;
+    // Moves whose copies are done: the meshes switch over (before this frame records anything).
+    if (!m_moves.empty()) {
+        const uint64_t done = copyCompleted();
+        for (auto it = m_moves.begin(); it != m_moves.end();) {
+            if (it->second.copyValue <= done) {
+                it->first->moveTo(std::move(it->second.buffer), it->second.block, it->second.copyValue);
+                ++m_movedMeshes;
+                it = m_moves.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    if (++m_compactFrame % 15 != 0 || !m_moves.empty())
+        return;
+    int drain = m_memory->draining();
+    if (drain < 0) {
+        drain = m_memory->heapToDrain(0.25);
+        if (drain < 0)
+            return;
+        m_memory->setDraining(drain); // no new meshes go into it meanwhile
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "Geometry heaps: emptying heap %d to give it back", drain);
+        log::info(msg);
+    }
+    // A few MB of its meshes a round (copied beside the streamer's uploads); only ones already on the card.
+    constexpr uint64_t kBytesPerRound = 24ull << 20;
+    uint64_t moved = 0;
+    bool left = false;
+    const uint64_t done = copyCompleted();
+    for (D3D12Mesh* mesh : m_streamed) {
+        if (mesh->block.heap != drain)
+            continue;
+        if (moved >= kBytesPerRound || mesh->copyValue > done || m_moves.count(mesh)) {
+            left = true;
+            continue;
+        }
+        GeometryMove mv;
+        mv.buffer = m_memory->createBufferElsewhere(mesh->block.bytes, drain, mv.block);
+        if (!mv.buffer) { // the others are full after all: stop emptying this one
+            m_memory->setDraining(-1);
+            return;
+        }
+        openCopyList();
+        m_copyList->CopyBufferRegion(mv.buffer.Get(), 0, mesh->buffer(), 0, mesh->block.bytes);
+        m_copyListBytes += mesh->block.bytes;
+        mv.copyValue = m_copySignaled + 1; // what flushPrepared() signals
+        moved += mesh->block.bytes;
+        m_movedBytes += mesh->block.bytes;
+        m_moves.emplace(mesh, std::move(mv));
+    }
+    if (moved > 0)
+        flushPrepared();
+    // Once nothing is left in it, it is given back when its last ranges are collected (GpuMemory::collect ends the
+    // draining then). A heap that won't empty in a minute (a range held somewhere else) is left as it is.
+    if (moved > 0 || left)
+        m_drainIdle = 0;
+    else if (++m_drainIdle > 240) {
+        m_memory->setDraining(-1);
+        m_drainIdle = 0;
+    }
 }
 
 void D3D12Renderer::retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue)
@@ -3184,6 +3298,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    compactGeometry(); // (before anything is recorded: a moved mesh is drawn from its new place this frame)
     const DebugViewPause debugPause(*this);
     if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
         setOverlayPictures(1, 1, {255, 255, 255, 255});
