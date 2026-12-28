@@ -3895,6 +3895,10 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    // A wreck with its hood sprung or gone shows the car's own engine bay when its full model is held.
+    damageView.ownBay = [&](int model, float dist) -> const redline::Mesh* {
+        return model >= 0 && size_t(model) < sim.carModels().size() ? oneOffDetail.bay(model, sim.carModels()[size_t(model)], dist) : nullptr;
+    };
     // (Torn-off wheels are drawn with their model's wheel mesh, looked up every frame: a supercar's
     // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
     // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)

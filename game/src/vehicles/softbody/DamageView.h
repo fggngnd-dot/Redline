@@ -16,6 +16,7 @@
 #include <redline/Renderer.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <future>
@@ -51,6 +52,9 @@ public:
     // false (and draws nothing) if the car hasn't crashed: draw it as usual.
     bool drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                   const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // A car's own engine bay for a wreck whose hood has sprung or torn off (main: OneOffDetail::bay), null when it
+    // isn't at hand: the generic stand-in is drawn then.
+    std::function<const redline::Mesh*(int model, float dist)> ownBay;
     // Pieces in the road and fuel on the ground.
     void drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
                     const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out);
@@ -169,7 +173,9 @@ private:
     };
     std::vector<RestMeshes> m_rest;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
-    std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
+    std::unique_ptr<redline::Mesh> m_engine, m_radiator, m_steam, m_smoke, m_puddle;
+    std::vector<int8_t> m_ownCooling; // per model: -1 not known yet, 1 its light body has a radiator of its own
+    bool hasOwnCooling(int model);
     std::unique_ptr<redline::Mesh> m_shardMesh[size_t(ShardKind::Count)]; // glass and bits on the road (one unit-sized mesh a kind)
     float m_lastBendMs = 0.0f;
     std::atomic<size_t> m_lastBendRedone{0};
