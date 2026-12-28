@@ -185,6 +185,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
   model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
   panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **True-to-life cars, groups 2 and 3** (`addTrueToLifeCars2`, catalogue 280-299, and `addTrueToLifeCars3`,
+  300-319): vvslov's other 40 true-to-life cars, made the same way. Group 2 runs from the 1963 Montresca Pulce to
+  the 2007 Minato Zephyr R mk1 (the Ronin GTR-6 Final, the Baron 3S mk3, the Rampart 454, the Harlan Cayuse Wagon
+  among them); group 3 from the 1934 Redfield Coyle 34 Sedan to the 2021 Kazehara Itachi, with the Ashcombe Croft
+  90 and Hoshida Tableland off-roaders, the Harlan Cottonmouth and Cottonmouth II V10s, the Corliss Halyard Aft
+  and the Kazehara Raijin V10 (a supercar). Many are later or earlier cars of a line already in the game (the
+  Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
+  handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
+  name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
