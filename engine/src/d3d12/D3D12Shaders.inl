@@ -3780,6 +3780,11 @@ LitOut LitPS(LitVSOut i)
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1): a moderate share of the cabin's daylight bounce as a broad sheen
+        // (see the OpenGL lit shader).
+        if (i.mat == MAT_METAL && abs(i.uv.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, float3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, gSunIntensity) * gAmbientIntensity * ao3; // (a third of the lift, metal grey, upward faces: see GL)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (see the GL shader).
             float3 up, side;
