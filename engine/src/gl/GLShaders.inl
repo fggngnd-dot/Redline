@@ -3874,6 +3874,9 @@ void main()
                 color = mix(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, clamp(shape * 1.7, 0.0, 1.0) * soft); // (fire is never see-through)
             }
+            // Debug view 2 on a puff (see D3D12Shaders.inl): red outdoors, green indoors, blue its soft fade.
+            if (uDebugView == 2)
+                color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, soft * 0.8) / max(uExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the

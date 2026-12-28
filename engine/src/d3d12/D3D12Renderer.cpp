@@ -4043,7 +4043,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
+        // (alpha 1: where no solid surface is drawn, the sky, the composite reads in alpha how much of
+        // the sky still shows past the smoke and glass drawn over it; at 0 smoke over the sky vanished)
+        const float clearColour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        cl->ClearRenderTargetView(m_sceneColor.rtv, clearColour, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_motion.rtv, black, 0, nullptr);

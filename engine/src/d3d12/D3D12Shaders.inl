@@ -3976,6 +3976,10 @@ LitOut LitPS(LitVSOut i)
                 color = lerp(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, saturate(shape * 1.7) * soft);
             }
+            // Debug view 2 on a puff: red = lit as outdoors, green = indoors, blue = its fade into what stands
+            // behind it (full = none), flat, so a shape inside a puff can be told apart from its lighting.
+            if (gUpscale.y > 1.5 && gUpscale.y < 2.5)
+                color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, soft * 0.8) / max(gExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
@@ -4425,16 +4429,23 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
 float4 CompositePS(FullscreenOut i) : SV_Target
 {
     float4 c = CompositeScene(i);
+    const float4 seeThrough = tSrc0.Load(int3(i.pos.xy, 0)); // (alpha: how much of what is behind the smoke and glass shows)
+    const float sceneDepth = tSrc1.Load(int3(i.pos.xy, 0)).r;
     if (gVolume.x > 0.0 || gVolume.y > 0.0) {
-        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
-        float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
-        float dist = depth > 0.0 ? length(rel) : gVolume.z;
-        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy);
+        float3 rel = relFromDepth(i.uv, sceneDepth > 0.0 ? sceneDepth : 1.0);
+        float dist = sceneDepth > 0.0 ? length(rel) : gVolume.z;
+        // (the haze behind a puff is hidden by it: added in full, its sunlit shafts and their shadows showed
+        // through the smoke with DLSS off, PC one-puff test 12-28)
+        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy) * (sceneDepth > 0.0 ? saturate(seeThrough.a) : 1.0);
     }
     if (gCloudPass.x > 0.5) {
-        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
-        c = applyClouds(c, i.uv, depth > 0.0 ? length(relFromDepth(i.uv, depth)) : 0.0);
+        c = applyClouds(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     }
+    // The sky: what was drawn over it (smoke, flames, glass; premultiplied, the sky's share in alpha) goes over
+    // the sky and its clouds here. (CompositeScene's sky alone threw it away: with DLSS off the gaps
+    // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
+    if (sceneDepth <= 0.0)
+        c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
     return c;
 }
 
