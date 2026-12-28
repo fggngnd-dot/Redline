@@ -241,6 +241,11 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             out.rearSteer = true;
         else if (key == "tracked")
             out.tracked = true;
+        else if (key == "wear") {
+            int on = 0;
+            in >> on;
+            out.worn = on != 0;
+        }
         else if (key == "wheels_hidden")
             out.wheelsHidden = true;
         else if (key == "top_speed")
@@ -1443,6 +1448,25 @@ void addAnyKindMachines(std::vector<CarDesign>& list)
         d.physics.centerOfMassHeight = e.comHeight;
         if (d.paints.empty())
             d.paints = {{0.93f, 0.72f, 0.10f}};
+        // Used, not abandoned (vvslov 12-28): the pack carries its dust, worn steel and grease (wear.py); the paint's
+        // road grime and sun are the game's, kept under the mud wash (dirt 4 of 7 and over films the whole machine). Site machines muddy, farm and forest a little less, the kept ones (the ice
+        // resurfacer, the 1934 engine, the crash tender) clean, and the moon rover's dust is the pack's own grey.
+        {
+            static const std::map<std::string, std::pair<float, int>> kept = {
+                {"grizzard-gx33", {0.43f, 1}}, {"grizzard-ox", {0.43f, 1}}, {"grizzard-l90", {0.43f, 1}},
+                {"grizzard-colossus", {0.43f, 1}}, {"grizzard-r12", {0.29f, 1}}, {"grizzard-f50", {0.29f, 1}},
+                {"grizzard-g14", {0.43f, 1}}, {"grizzard-at60", {0.29f, 1}}, {"grizzard-b3", {0.43f, 1}},
+                {"grizzard-highlegs", {0.29f, 1}}, {"hartland-40", {0.43f, 1}}, {"hartland-900", {0.43f, 1}},
+                {"hartland-harvester", {0.43f, 1}}, {"hartland-traction-8", {0.29f, 0}}, {"grizzard-timberjaw-8", {0.43f, 1}},
+                {"watchfire-firebreak-6x6", {0.14f, 0}}, {"watchfire-imperial-1000", {0.0f, 0}}, {"boreas-glaze", {0.0f, 0}},
+                {"grizzard-skidder-t40", {0.29f, 1}}, {"boreas-longnight", {0.29f, 1}}, {"boreas-600", {0.29f, 1}},
+                {"boreas-coach", {0.29f, 1}}, {"boreas-ermine-850", {0.29f, 1}}, {"corvane-m-half", {0.43f, 1}},
+                {"corvane-duckling", {0.43f, 1}}, {"selene-rover", {0.0f, 0}}};
+            if (const auto w = kept.find(e.slug); w != kept.end()) {
+                d.workDirt = w->second.first;
+                d.workAge = w->second.second;
+            }
+        }
         if (std::string(e.slug) == "boreas-ermine-850") {
             // The snowmobile: ridden astride like a quad, among them; its skis and track want snow
             // (VehicleSettings::snowRunner): on bare ground it steers poorly and is held to 35 km/h.

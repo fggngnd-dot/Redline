@@ -592,6 +592,11 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         // smooth (age 1's pitting reads as white specks on big bright metal).
         if (m_models[size_t(model)].heavy)
             car->age = 0;
+        // A working machine: its own wear (a little spread, so two diggers side by side differ).
+        if (d.workDirt >= 0.0f) {
+            car->dirt = std::clamp(d.workDirt * (0.92f + 0.16f * u), 0.0f, 1.0f);
+            car->age = std::max(d.workAge, 0);
+        }
         // The Collection's cars are kept: washed, waxed, not a speck of rust.
         if (d.oneOff) {
             car->age = 0;

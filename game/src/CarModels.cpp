@@ -5198,6 +5198,13 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 // A Blender-built or handed-over body (assets/cars/<slug>/): its light pack, where the full one is read from, its
 // pieces, beacons and seats. buildCarModel and buildTrailerModel both use it.
+// A handed-over pack with wear and dirt baked in (`wear 1` in its .parts, tools/cars/newset/wear.py).
+static bool packWorn(const CarDesign& d)
+{
+    NewSetSpec spec;
+    return d.piecePack && readNewSetSpec(d.slug, spec) && spec.worn;
+}
+
 static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
 {
     if (lazy ? lazyOneOffModel(d, out) : loadOneOffModel(d, out)) {
@@ -5214,6 +5221,7 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 if (d.astride)
                     out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
+                out.bakedGrime = spec.worn;
                 for (size_t k = 0; k < out.parts.size(); ++k)
                     if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
                         out.seatPiece = int(k);
@@ -5626,7 +5634,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.lightBar = d.beacon;
     }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, out.shape, d.wheelRadius);
+        addGrime(*m, out.shape, d.wheelRadius, out.bakedGrime || packWorn(d));
         markLampSides(*m);
     }
     return out;
@@ -5641,13 +5649,13 @@ bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& 
     if (trailerLivery(d.livery))
         return true; // (a trailer's body takes no road grime: buildTrailerModel)
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, shape, d.wheelRadius);
+        addGrime(*m, shape, d.wheelRadius, packWorn(d));
         markLampSides(*m);
     }
     return true;
 }
 
-void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
+void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius, bool keepBaked)
 {
     // Where road grime collects on the paint (the shader scales it by how dirty the car is):
     // thick along the sills and the bottom of the doors and bumpers, sprayed up behind each
@@ -5666,7 +5674,8 @@ void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
         }
         const float lum = std::max(v.color.r, std::max(v.color.g, v.color.b));
         const float crease = glm::clamp((0.5f - lum) / 0.35f, 0.0f, 1.0f);
-        v.uv.y = glm::clamp(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, 0.0f, 1.0f);
+        const float baked = keepBaked && v.uv.y > 0.0f ? v.uv.y : 0.0f; // a worn machine's own mask (the tools, low down)
+        v.uv.y = glm::clamp(std::max(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, baked), 0.0f, 1.0f);
     }
 }
 

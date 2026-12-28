@@ -25,6 +25,7 @@ struct NewSetSpec {
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
+    bool worn = false;                 // `wear 1`: wear and dirt baked in (tools/cars/newset/wear.py): keep its paint's grime mask
     bool tracked = false;              // a crawler: on tracks (VehicleSettings::tracked), its wheels not drawn
     bool wheelsHidden = false;         // `wheels_hidden`: its own wheels are pieces (a loader's on its front frame)
     float topSpeed = 0.0f;             // km/h, a machine's own (its tracks' governed speed); 0 = not given

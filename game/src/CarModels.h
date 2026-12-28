@@ -269,6 +269,10 @@ struct CarDesign {
     bool wheelsHidden = false;
     std::string seatOn;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
+    // A working machine's own road grime and age (vvslov 12-28: light wear and dirt): -1 = the city's usual mix.
+    // dirt 0 washed .. 1 filthy (Car::dirt), age 0 kept .. 3 (Car::age).
+    float workDirt = -1.0f;
+    int workAge = -1;
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
     // tops out near 100-120 km/h and would roll in a turn a car takes flat).
@@ -412,6 +416,7 @@ struct CarModelData {
     int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     bool wheelsHidden = false; // CarDesign::wheelsHidden: no wheels drawn
+    bool bakedGrime = false; // the pack carries its own grime mask (a worn machine, wear.py): addGrime keeps it where higher
     int seatPiece = -1;      // CarDesign::seatOn: the part (parts[]) the driver turns with, -1 = the body
     bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Shift+I/K, Shift+Q/E, Shift+T/G)
     // A machine's tool corners (parts[first], a point at rest): a lever stops when one would go into the ground,
@@ -463,7 +468,7 @@ std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.
 // Where road grime collects on a body's paint (uv.y of its Paint vertices; see the car shaders).
-void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius);
+void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius, bool keepBaked = false);
 bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.

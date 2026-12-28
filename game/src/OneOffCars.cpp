@@ -484,7 +484,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
                 if (data.parts[k].name == part)
                     p.part = int(k);
             if (!p.glass) {
-                addGrime(m, data.shape, data.physics.wheelRadius);
+                addGrime(m, data.shape, data.physics.wheelRadius, data.bakedGrime);
                 markLampSides(m);
             }
             p.mesh = std::make_unique<redline::Mesh>(m);
@@ -515,7 +515,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         if (!found)
             p.door = -1;
         if (!p.glass) {
-            addGrime(m, data.shape, data.physics.wheelRadius);
+            addGrime(m, data.shape, data.physics.wheelRadius, data.bakedGrime);
             markLampSides(m);
         }
         p.mesh = std::make_unique<redline::Mesh>(m);
