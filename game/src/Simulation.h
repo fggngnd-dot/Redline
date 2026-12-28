@@ -89,6 +89,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    float boatDive = 0.0f;               // a submarine's dive control (+1 down .. -1 up)
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
@@ -626,6 +627,7 @@ public:
     void finishBoatLoad();  // after the player is placed
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
     const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
+    const std::vector<water::Boat*>& harbourBoats() const { return m_harbour; }
     // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
     // or the marina's own if one of that model is tied up there. Null on a map without the pier.
     water::Boat* boatOffPier(int model);
@@ -949,6 +951,7 @@ private:
     void stepDeck();
     void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
+    std::vector<water::Boat*> m_harbour; // tied up at the coast piers (placeHarbours)
     struct PendingBoat {
         uint32_t uid = 0;
         int model = -1;
@@ -1030,6 +1033,8 @@ private:
     void stepExcavatorBodies();
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();
+    // Working boats tied up at the coast's piers (island towns' harbours, the fishing pier).
+    void placeHarbours();
     bool getOffBoat();
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;

@@ -932,6 +932,36 @@ void addTrueToLifeCars(std::vector<CarDesign>& list)
     addBlock(list, entries, 133);
 }
 
+void addTrueToLifeCars2(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's true-to-life cars, group 2 (made-up makes and names, each following one real car closely), catalogue
+    // numbers 280-299.
+    static const HandedOver entries[] = {
+        {"Kazehara", "Ronin GTR-6 Final", "kazehara-ronin-gtr-6-final", 2002, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Kazehara", "Tengu VI", "kazehara-tengu-vi", 1999, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::AllWheel, false, true, false, VehicleClass::Sports},
+        {"Hartwin", "Baron 3S mk3", "hartwin-baron-3s-mk3", 2005, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Hartwin", "Kanzler Kompakt 16V", "hartwin-kanzler-kompakt-16v", 1990, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::RearWheel, false, true, false, VehicleClass::Sports},
+        {"Hartwin", "Baron 2.0 Turbo", "hartwin-baron-2-0-turbo", 1973, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Minato", "Zephyr VT-R", "minato-zephyr-vt-r", 1997, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Sports},
+        {"Minato", "Zephyr mk1", "minato-zephyr-mk1", 1990, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Minato", "Zephyr R mk1", "minato-zephyr-r-mk1", 2007, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sports},
+        {"Hartwin", "Baron S5", "hartwin-baron-s5", 1995, BodyStyle::Sedan, EngineSound::Inline6, 6, DriveLayout::RearWheel, false, true, false, VehicleClass::Sports},
+        {"Nordlund", "Boreal Turbo Estate", "nordlund-boreal-turbo-estate", 1994, BodyStyle::Hatchback, EngineSound::Inline6, 5, DriveLayout::AllWheel, false, true, false, VehicleClass::Sedan},
+        {"Nordlund", "Timmer", "nordlund-timmer", 1991, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::RearWheel, false, true, false, VehicleClass::Sedan},
+        {"Lindau", "G1 Sport", "lindau-g1-sport", 1983, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Compact},
+        {"Redfield", "Mustero 87", "redfield-mustero-87", 1987, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Bastille 77", "corliss-bastille-77", 1977, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Harlan", "Stickleback", "harlan-stickleback", 1971, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Rampart 454", "corliss-rampart-454", 1970, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Armorique", "Maree", "armorique-maree", 1970, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Classic},
+        {"Montresca", "Pulce", "montresca-pulce", 1963, BodyStyle::Hatchback, EngineSound::Inline4, 2, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Montresca", "Volpe 1600 Leggera", "montresca-volpe-1600-leggera", 1966, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Harlan", "Cayuse Wagon", "harlan-cayuse-wagon", 1984, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::AllWheel, true, true, false, VehicleClass::OffRoad},
+    };
+    addBlock(list, entries, 280);
+}
+
 void addLuxuryCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;
