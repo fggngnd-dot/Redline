@@ -4,6 +4,7 @@
 #include "redline/Window.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1092,6 +1093,18 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.set("uLightViewProj", lightViewProj);
         sh.set("uCameraPos", camera.position);
         sh.set("uSpriteCamera", camera.position);
+        {
+            // A cutaway box for pictures (REDLINE_CUTAWAY="x0 y0 z0 x1 y1 z1", world metres): what's inside it, people
+            // apart, isn't drawn (a cabin seen in section). Debug only.
+            static const std::array<float, 7> cut = [] {
+                std::array<float, 7> c{};
+                if (const char* e = std::getenv("REDLINE_CUTAWAY"))
+                    c[6] = std::sscanf(e, "%f %f %f %f %f %f", &c[0], &c[1], &c[2], &c[3], &c[4], &c[5]) == 6 ? 1.0f : 0.0f;
+                return c;
+            }();
+            sh.set("uCutMin", glm::vec4(cut[0], cut[1], cut[2], cut[6]));
+            sh.set("uCutMax", glm::vec3(cut[3], cut[4], cut[5]));
+        }
         sh.set("uAmbientIntensity", env.ambientIntensity);
         sh.set("uFogDensity", env.fogDensity);
         sh.set("uFogFalloff", env.fogHeightFalloff);

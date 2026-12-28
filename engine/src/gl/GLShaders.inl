@@ -1149,6 +1149,8 @@ flat in int vMaterial;
 flat in int vLayer;
 
 uniform vec3 uCameraPos;
+uniform vec4 uCutMin; // (a cutaway for pictures, REDLINE_CUTAWAY: w 1 = on)
+uniform vec3 uCutMax;
 uniform float uAmbientIntensity;
 uniform float uFogDensity;
 uniform float uFogFalloff;
@@ -1931,6 +1933,8 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    // A cutaway (pictures only): everything but people inside the box is left out, to see a cabin in section.
+    if (uCutMin.w > 0.5 && vNoSnow < 0.5 && all(greaterThan(P, uCutMin.xyz)) && all(lessThan(P, uCutMax))) discard;
     // A window with a real room behind it (interiors/: room code + 8): close up
     // the glass steps aside and you see the room itself; further off the
     // shader's room stands in for it.

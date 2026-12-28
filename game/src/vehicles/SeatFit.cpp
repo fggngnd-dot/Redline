@@ -85,7 +85,7 @@ SeatFit measureSeat(const std::vector<const redline::MeshData*>& meshes, const g
             const glm::vec3 a = m->vertices[m->indices[i]].position + m->origin, b = m->vertices[m->indices[i + 1]].position + m->origin,
                             c = m->vertices[m->indices[i + 2]].position + m->origin;
             const glm::vec3 mid = (a + b + c) / 3.0f - hips;
-            if (std::abs(mid.x) < 0.42f && mid.z > -0.9f && mid.z < 0.6f && mid.y > -0.45f && mid.y < 1.3f)
+            if (std::abs(mid.x) < 0.42f && mid.z > -0.9f && mid.z < 0.6f && mid.y > -0.45f && mid.y < 2.1f)
                 tris.push_back({a, b - a, c - a});
         }
     if (tris.empty())
@@ -137,18 +137,18 @@ SeatFit measureSeat(const std::vector<const redline::MeshData*>& meshes, const g
     // (a headrest's top, then its bottom): an open top there.
     for (int k = 0; k < 7; ++k) {
         const float dz = -0.3f + 0.1f * float(k);
-        const float from = 1.25f;
+        const float from = 2.1f; // (over a bus's or a van's roof too: from inside one the ray found a parcel shelf)
         const glm::vec3 o = hips + glm::vec3(0.0f, from, dz);
-        const float t1 = cast(tris, o, {0, -1, 0}, 1.0f);
+        const float t1 = cast(tris, o, {0, -1, 0}, from);
         float lining = 0.0f;
         if (t1 > 0.0f) {
             const float t2 = cast(tris, o - glm::vec3(0.0f, t1 + 0.004f, 0.0f), {0, -1, 0}, 0.14f);
             if (t2 > 0.0f)
                 lining = from - (t1 + 0.004f + t2);
-            else if (from - t1 > 0.3f)
+            else if (from - t1 > 0.4f && from - t1 < 1.3f)
                 lining = from - t1; // (a single sheet: the glass of a sunroof, a canvas top)
         }
-        fit.lining[size_t(k)] = lining > 0.3f ? lining : 0.0f;
+        fit.lining[size_t(k)] = lining > 0.4f ? lining : 0.0f; // (lower than any roof: a hood frame or a visor over him)
     }
     fit.measured = back;
     return fit;

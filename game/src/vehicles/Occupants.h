@@ -48,10 +48,19 @@ public:
                           const glm::vec3& hips, float steer);
 
     // Sits a seated pose (driving or riding) into seat `seat` of the model as its cabin shapes it (vehicles/SeatFit.h):
-    // the back reclined with the seat's back and the hips slid back until the body rests against it, the head kept
-    // level (eyes on the road) and under the roof lining, reclining further, sinking into the cushion and bowing the
-    // head as a tall driver does where the roof is low; the driver's feet on the pedals. Upright seats (a truck's, an
+    // the hips back in the crease and the shoulders on the backrest, the head kept level (eyes on the road) and under the
+    // roof lining, sinking into the cushion and lying back further (to 45 degrees) and bowing the head as low cars are
+    // driven where the roof is low; the driver's feet on the pedals. Upright seats (a truck's, an
     // old car's bench) keep him upright. `rig`: the body's. Returns how far the head is still into the lining (m).
+    // What the last fitSeat on this thread did: how far the torso lies back from upright, the seat back's own angle,
+    // his shoulder blades' distance off it (- = into the foam: the seat wants laying back to match him), and how far
+    // his head is still into the lining (the cabin wants that much more room: a lower seat).
+    struct SeatFitReport {
+        bool measured = false;
+        float torsoDegrees = 0.0f, backDegrees = 0.0f, bladeGap = 0.0f, over = 0.0f;
+        float hipsBack = 0.0f; // (how far behind the model's hip point his hips sit, m)
+    };
+    static thread_local SeatFitReport lastSeatFit;
     static float fitSeat(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model, int seat);
     // The model's steering wheel: its pivot, column axis and lock to lock turn (false: none).
     static bool steeringOf(const CarModelData& model, glm::vec3& pivot, glm::vec3& axis, float& degrees);

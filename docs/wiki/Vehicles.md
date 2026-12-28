@@ -236,15 +236,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   front wheels and looking into the turn (the same pose as traffic's drivers, `vehicles/Occupants`), and you
   see him through the glass. His hands close round the rim of that model's own steering wheel at ten to two
   (`Occupants::gripWheel`, from its `steering` or `steering_wheel` piece) and turn with it a little way before the
-  rim slides under them; on a wheel set far off he sits forward, then leans in to reach it, eyes still on the road. He sits into the
+  rim slides under them (sooner where his arm can't follow it); his back stays on the seat, so a wheel set further off
+  than his straight arms reach is a car whose seat wants moving forward (the boarding checks list them). He sits into the
   seat as that car's cabin shapes it (`Occupants::fitSeat`, `vehicles/SeatFit`): the seat's back, cushion, roof
   lining and pedals are measured from the cabin's own mesh once per model (on a worker thread; the checks read it
   at once), the back's lean taken from the `.parts` file's `seat_back seat_driver DEGREES` line where it has one.
-  He reclines with the back and rests against it, sits up on the cushion (not in it), keeps his head under the
-  lining (down into the cushion, laid back up to 10 degrees more, the chin down up to 8, as a tall driver sits in
-  a low car), and puts his right foot on the throttle and his left beside the brake. Trucks and old cars with
-  upright seats keep him upright; passengers and traffic's drivers sit the same way. `REDLINE_OLD_SEAT_POSE=1` puts
-  back the old bolt-upright pose; `SEAT_DEBUG=1` prints each cabin's measurements. He is hidden only while ducking.
+  His hips go into the crease where cushion and back meet, sitting up on the cushion (not in it), and his shoulders
+  onto the backrest; he keeps his head under the lining (down into the cushion, then in a low car lying back up to
+  45 degrees from upright, as such cars are driven, the head turned forward to keep his eyes on the road, then the
+  chin down up to 8), and puts his right foot on the throttle and his left beside the brake. Trucks, vans, buses
+  and old cars with upright seats keep him upright (five degrees past their back at most); passengers and traffic's drivers sit the same way. `REDLINE_OLD_SEAT_POSE=1` puts
+  back the old bolt-upright pose; `SEAT_DEBUG=1` prints each cabin's measurements; for pictures,
+  `REDLINE_CUTAWAY="x0 y0 z0 x1 y1 z1"` leaves out everything but people inside that world box (OpenGL only), to
+  see a cabin in section. He is hidden only while ducking.
   Inside a car the wind leaves his hair and clothes alone.
 - **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
   brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
