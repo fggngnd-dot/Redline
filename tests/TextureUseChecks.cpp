@@ -64,7 +64,7 @@ int main()
     }
     {
         MeshData m;
-        square(m, {0, 0, 0}, 4.0f, 4.0f, 10, Material::Terrain, {float(20 + 256 * 30), 0.0f}); // rock 20, sand 30
+        square(m, {0, 0, 0}, 4.0f, 0.0f, 10, Material::Terrain, {float(20 + 256 * 30), 0.0f}); // rock 20, sand 30
         const auto d = layerDensities(m);
         check(find(d, 10) && find(d, 20) && find(d, 30) && d.size() == 3, "the ground counts its three sets");
     }
