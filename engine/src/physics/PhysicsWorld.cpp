@@ -439,6 +439,26 @@ RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, cons
     return out;
 }
 
+RayHit PhysicsWorld::castRayIgnoring(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore) const
+{
+    RayHit out;
+    const JPH::RRayCast ray{toJolt(from), toJolt(to - from)};
+    JPH::RayCastResult result;
+    const QueryBroadFilter broad(false);
+    const QueryLayerFilter layers(false);
+    const IgnoreBodies bodies(ignore);
+    if (!m_system->GetNarrowPhaseQuery().CastRay(ray, result, broad, layers, bodies))
+        return out;
+    out.hit = true;
+    out.fraction = result.mFraction;
+    out.point = from + (to - from) * result.mFraction;
+    out.body = result.mBodyID;
+    JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded())
+        out.normal = toGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction)));
+    return out;
+}
+
 float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly) const
 {
     JPH::SphereShape sphere(radius);

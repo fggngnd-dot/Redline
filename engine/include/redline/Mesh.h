@@ -24,7 +24,8 @@ enum class Material : uint32_t {
     Hair = 10,    // hair: dark, with a sheen running along the strands
     Paint = 11,   // car paint under a clear coat. uv.x = metallic flake (0 solid .. 1 metallic, -1 - flake = a fixed colour the instance doesn't tint; or
                   // per instance). Multiplied by the instance's paint colour (MeshInstance::params)
-                  // unless uv.x is 2: a two-tone's second colour, the same on every one
+                  // unless uv.x is 2: a two-tone's second colour, the same on every one. uv.y = where road
+                  // grime collects (0..1), -1 a skin's inner face, 2..3 crash damage (how much has scraped off)
     Metal = 12,   // bare metal: chrome, alloy wheels, brake discs. uv.x = roughness (0 = 0.25)
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
     Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator,
