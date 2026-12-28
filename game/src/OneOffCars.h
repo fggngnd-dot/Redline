@@ -16,9 +16,13 @@
 #include <redline/Renderer.h>
 
 #include <array>
+#include <condition_variable>
+#include <deque>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -140,6 +144,21 @@ private:
         double uploadMs = 0.0, slowestUploadMs = 0.0;
     };
     void upload(Entry& e, const CarModelData& data, bool all);
+    // The reads run on one loader thread of its own, fed from a queue: starting one is a push. (12-28 on vvslov's
+    // PC: std::async took 95-130 ms of the main thread to start each car's read, every time a car came near.)
+    struct Job {
+        std::string path;
+        CarShape shape;
+        float wheelRadius = 0.0f;
+        std::promise<ReadyPack> done;
+    };
+    std::future<ReadyPack> startRead(const CarModelData& data);
+    void stopLoader();
+    std::deque<Job> m_jobs;
+    std::mutex m_jobLock;
+    std::condition_variable m_jobWake;
+    std::thread m_loader;
+    bool m_stopLoader = false;
     std::unordered_map<int, Entry> m_cars;
     struct Wanted {
         const CarModelData* data = nullptr;

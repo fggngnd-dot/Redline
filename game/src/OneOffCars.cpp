@@ -437,9 +437,56 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
 
 OneOffDetail::~OneOffDetail()
 {
+    stopLoader(); // (reads not started yet are dropped: their futures say so)
     for (auto& [model, e] : m_cars)
         if (e.loading.valid())
             e.loading.wait();
+}
+
+std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData& data)
+{
+    Job job;
+    job.path = data.nearPack;
+    job.shape = data.shape; // (copies: the model's data can change on the main thread meanwhile)
+    job.wheelRadius = data.physics.wheelRadius;
+    std::future<ReadyPack> f = job.done.get_future();
+    {
+        std::lock_guard lock(m_jobLock);
+        m_jobs.push_back(std::move(job));
+    }
+    if (!m_loader.joinable())
+        m_loader = std::thread([this] {
+            for (;;) {
+                Job j;
+                {
+                    std::unique_lock lock(m_jobLock);
+                    m_jobWake.wait(lock, [this] { return m_stopLoader || !m_jobs.empty(); });
+                    if (m_stopLoader)
+                        return;
+                    j = std::move(m_jobs.front());
+                    m_jobs.pop_front();
+                }
+                try {
+                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius));
+                } catch (...) {
+                    j.done.set_exception(std::current_exception());
+                }
+            }
+        });
+    m_jobWake.notify_one();
+    return f;
+}
+
+void OneOffDetail::stopLoader()
+{
+    {
+        std::lock_guard lock(m_jobLock);
+        m_stopLoader = true;
+        m_jobs.clear(); // (their promises go: the futures hold a broken promise, ready at once)
+    }
+    m_jobWake.notify_all();
+    if (m_loader.joinable())
+        m_loader.join();
 }
 
 OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius)
@@ -579,7 +626,11 @@ void OneOffDetail::beginFrame(double now)
         Entry& e = it->second;
         if (e.loading.valid() && e.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             redline::profile::Scope got("full detail: taken from the loader");
-            e.waiting = e.loading.get();
+            try {
+                e.waiting = e.loading.get();
+            } catch (...) {
+                e.waiting.clear(); // (only when the loader stopped: counts as a failed read)
+            }
             e.failed = e.waiting.empty();
         }
         if (!e.waiting.empty() && !uploaded) {
@@ -634,10 +685,8 @@ void OneOffDetail::beginFrame(double now)
             upload(e, *data, true);
             m_bytes[model] = e.bytes;
         } else {
-            // (Copies of what it needs: the model's data can change on the main thread meanwhile.)
-            e.loading = std::async(std::launch::async, [path = data->nearPack, shape = data->shape, r = data->physics.wheelRadius] {
-                return readAndPrepare(path, shape, r);
-            });
+            redline::profile::Scope queued("full detail: read queued");
+            e.loading = startRead(*data);
             ++busy;
         }
     }
