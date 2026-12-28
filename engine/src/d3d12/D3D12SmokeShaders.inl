@@ -101,6 +101,9 @@ SmokeOut SmokePS(FullscreenOut i)
     float sunUp = smoothstep(-0.08, 0.1, L.y);
     float3 sun = gSunColor * gSunIntensity * 0.0796 * sunUp;
     float3 skyLight = (gSkyZenith * 0.6 + gSkyHorizon * 0.4) * gAmbientIntensity * 0.8;
+    // (Mostly grey: blue sky light alone tinted the inside of a thick cloud navy, PC 12-28; the light
+    // scattered round and round inside smoke, which the sun march above can't follow, keeps a floor.)
+    skyLight = lerp(skyLight, dot(skyLight, float3(0.2126, 0.7152, 0.0722)).xxx, 0.6);
     float mu = dot(dir, L);
     float phase = 0.8 + 1.6 * pow(saturate(mu * 0.5 + 0.5), 8.0);
 
@@ -155,9 +158,9 @@ SmokeOut SmokePS(FullscreenOut i)
                     od += smokeVolumeAt(hits[k2], lp, false) * gSmokeB[hits[k2]].w * 5.0 * kLen[j];
                 }
             }
-            sunT = max(exp(-od), 0.3 * exp(-od * 0.25)); // (light scattered on through thick smoke: its lit side stays bright)
+            sunT = max(max(exp(-od), 0.3 * exp(-od * 0.25)), 0.35 * exp(-od * 0.03)); // (light scattered on through thick smoke: its lit side stays bright)
         }
-        float skyShare = lerp(0.3, 1.0, saturate(lowest)) * (0.35 + 0.65 * exp(-sigma * 0.35));
+        float skyShare = lerp(0.3, 1.0, saturate(lowest)) * (0.55 + 0.45 * exp(-sigma * 0.35));
         float3 col = albedo * (sun * sunT * phase + skyLight * skyShare);
         if (heat > 0.01) {
             // Hot and cooler folds through the fire (a slower, larger field), so it isn't one flat orange.

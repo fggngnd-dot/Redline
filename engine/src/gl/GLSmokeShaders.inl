@@ -129,6 +129,9 @@ void main()
     // isotropic phase (1 / 4 pi) a little stronger looking toward it, the sky as a surface's hemisphere light.
     vec3 sun = uSunColor * uSunIntensity * 0.0796 * sunUp;
     vec3 sky = (uSkyZenith * 0.6 + uSkyHorizon * 0.4) * uAmbientIntensity * 0.8;
+    // (Mostly grey: blue sky light alone tinted the inside of a thick cloud navy, PC 12-28; the light
+    // scattered round and round inside smoke, which the sun march below can't follow, keeps a floor.)
+    sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.6);
     float mu = dot(dir, L);
     float phase = 0.8 + 1.6 * pow(clamp(mu * 0.5 + 0.5, 0.0, 1.0), 8.0); // (brighter looking toward the sun: silver edges)
 
@@ -186,10 +189,10 @@ void main()
                     od += smokeVolumeAt(hits[k], lp, false) * uSmokeB[hits[k]].w * 5.0 * kLen[j];
                 }
             }
-            sunT = max(exp(-od), 0.3 * exp(-od * 0.25)); // (light scattered on through thick smoke: its lit side stays bright)
+            sunT = max(max(exp(-od), 0.3 * exp(-od * 0.25)), 0.35 * exp(-od * 0.03)); // (light scattered on through thick smoke: its lit side stays bright)
         }
         // The sky from above: its tops lit, its belly in its own shade.
-        float skyShare = mix(0.3, 1.0, clamp(lowest, 0.0, 1.0)) * (0.35 + 0.65 * exp(-sigma * 0.35)); // (deep inside, less sky gets in)
+        float skyShare = mix(0.3, 1.0, clamp(lowest, 0.0, 1.0)) * (0.55 + 0.45 * exp(-sigma * 0.35)); // (deep inside, less sky gets in)
         vec3 col = albedo * (sun * sunT * phase + sky * skyShare);
         // Burning from inside (a fireball): hot where it is dense, folded by the same lumps.
         if (heat > 0.01) {
