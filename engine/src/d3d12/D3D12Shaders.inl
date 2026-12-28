@@ -4319,7 +4319,9 @@ float4 CompositeScene(FullscreenOut i)
         float3 tx = ddx(RF), ty = ddy(RF);
         reflFootprintLod = log2(max(sqrt(max(dot(tx, tx), dot(ty, ty))) * 64.0, 1.0));
     }
-    float weight = abs(surf.w) > 1.5 ? 0.0 : abs(surf.w);
+    // (Only on the share of the surface that still shows, as above: smoke drawn over a tower's glass let the
+    // tower's reflection through sharp, PC one-puff test 12-28.)
+    float weight = (abs(surf.w) > 1.5 ? 0.0 : abs(surf.w)) * saturate(tSrc0.Load(px).a);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
         float dist = length(rel);

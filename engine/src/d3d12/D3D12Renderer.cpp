@@ -1713,6 +1713,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         // cover what is behind them.
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        // The ambient target is left alone here: the layer's light isn't in the scene colour, so a puff's
+        // sky light written there was taken back out of the street behind it by the ambient occlusion
+        // (dark shapes of the roof edges behind a puff under DLSS, PC one-puff test 12-28).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
             m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
