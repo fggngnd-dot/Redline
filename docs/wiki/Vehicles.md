@@ -316,6 +316,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
   while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
   `--crash-demo N close` puts the camera a few metres from the barrier hit.
+- **Engine bays**: when a hit car's hood is no longer shut, the bay under it is the car's own. Within
+  20 m, while its full model is held (`OneOffDetail::bay`), the body triangles under the hood are cut
+  out of it once and drawn moving with the engine as the nose is pushed in. Further off, or for a car
+  without a full model, a shaded stand-in is drawn (engine, battery, air box), with a finned radiator
+  and fan only when the car's own body has no cooling stack. The front bumper piece takes only its outer
+  skin (within 9 cm of the car's outline), so the radiator, condenser and fans stay with the car when it
+  comes off.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
