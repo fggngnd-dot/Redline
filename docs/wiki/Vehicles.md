@@ -59,6 +59,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
   light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
+  The second batch does the same for the city's working cars and cabs: Checkered Metro Cab, Redfield Marshal,
+  Serene Hybrid Cab, Haven Access Cab, Brawler and Trailmaster Pursuit, Haulmate ambulance, Garrity parcel van,
+  Haulmate Passenger and G-1500 Ridgeback. Its spec keys: `tint` (keeps a glossy dark plastic's colour under a
+  matte code), `front_bench`, `rear_seat` (the patrol cars' moulded prisoner bench), `floor` (a van's floor sits
+  far below its seats), `dash_fill` (closes the heavy vans' gap between dash top and cowl) and `gear`: a two-way
+  radio head with its hand mic and curly cord, a clipboard of job sheets, a parcel scanner in its cradle, each
+  found against the cab's own dash by a ray from the seats. Light roof linings take the suede scan's fine nap.
+  The vans keep their glossy rubber floors (`keep_floor`) and get ribbed rubber mats (`mat_code`, since carpet
+  mats read black in a deep footwell's shade); the heavy vans get a closed step well with a ribbed aluminium
+  threshold plate (`step_well`) and a rounded two-piece column cover (`column_cover`). Before it writes a pack,
+  `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
+  any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
+  cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
