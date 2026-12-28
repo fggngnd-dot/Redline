@@ -99,13 +99,19 @@ the few near the camera need their detailed meshes on the card:
   a block can sit almost empty yet stay held by a few meshes. Every quarter second the game looks for a block
   at most a quarter full; when the others have room, its meshes move across on the copy queue (24 MB a round,
   never stalling a frame), and the empty block goes back to the driver. The log says `Geometry heaps:
-  emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off.
+  emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off. A block left empty (after a
+  teleport, say) goes back after 4 seconds.
+- **Car and aircraft models share those blocks** (Direct3D 12). A model put on the card during play (a car's
+  near body or full-detail cabin, an aircraft's pack) goes into the same blocks as the streamed city, copied on
+  the copy queue. It used to get two buffers of its own and, past 128 MB in a frame, a wait for the GPU: a
+  120-136 ms frame each time a car's full model came in. `REDLINE_OLD_MESH_UPLOADS=1` goes back to that.
 
 ## Test drives
 
 `--drive 0 --cruise 90` puts you in a car that drives itself through the city at 90 km/h: right-hand lane,
 straight on at most junctions and a turn every four (right, then left), slowing for its turns and stopping for
-cars in its way, passing (or turning round in) a jammed junction. It logs `Cruise: ... km/h at x z, N
+cars in its way (parked ones too), passing (or turning round in) a jammed junction; before it pulls out round
+a stopped car it backs up until that car is 7 m ahead. It logs `Cruise: ... km/h at x z, N
 junctions passed` every 5 s. Use it to measure a fast drive the same way on any machine (video memory,
 streaming, pop-in). `RedlineRoadCruiseChecks` drives it 90 s downtown at noon and checks it keeps to the
 streets without a wreck.
@@ -127,7 +133,7 @@ set `REDLINE_NO_CACHE=1`.
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`); `effect_detail` is the share of smoke puffs and flame cards drawn (it drops below 1 when effects run over budget, far fires first, so the budget seldom has to leave anything out). `--no-live-stats` turns it off |
 | `Video memory:` lines in `bin\logs\redline.log` | At 10 s, every 30 s, whenever the total climbs 200 MB, and at exit: what the card holds and what Windows moved out to system RAM, then meshes by kind (cars' near and far bodies, wheels, full-detail cars, boats, aircraft, motorcycles, world chunks by level, and anything else by the loading stage or frame section that made it), textures, render targets, ray tracing, and the rest (DLSS, the driver, free space in the geometry heaps). The same numbers are live-stats columns `vram_meshes_mb`, `vram_textures_mb`, `vram_targets_mb`, `vram_raytracing_mb` and `vram_mesh_kinds`. The `Cars on the card:` line at loading says how much the cars keep for good and which models are biggest |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
-| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload` |
+| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload`. The first game frames count too (marked `game frame 0`, `1`, `2`). Test runs (`--frames`) leave it off unless `REDLINE_HITCH_MS` is set |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
 | Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
