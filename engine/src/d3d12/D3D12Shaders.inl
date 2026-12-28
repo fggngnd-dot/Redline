@@ -3921,7 +3921,7 @@ LitOut LitPS(LitVSOut i)
                     float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
                     far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
                 }
-                soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = (far > 0.0 ? smoothstep(0.0, 1.3, far - here) : 1.0) * smoothstep(0.3, 1.2, here);
             }
             float turn = -drawParams.y - 1.0;
             // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
@@ -3951,8 +3951,15 @@ LitOut LitPS(LitVSOut i)
             float fall = saturate(1.0 - rr * rr);
             fall *= fall; // (a smooth bell: no slope at its rim)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
-            cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
+            // Nothing left at the card's own edge: high in the field the lumps alone kept it dense out past the
+            // round falloff into the card's corners, and up close a big puff showed its straight edges as flat
+            // sheets inside the cloud (the PC's 1.44 s blast frame).
+            dens -= 1.4 * smoothstep(0.72, 1.0, rr); // (late: cut from further in, the puffs shrank and the cloud thinned to a veil)
+            // A thin, old puff (a column's top, a cloud thinning out) is softer through: the same cut on a
+            // faint, wide puff read as lumpy, blocky shapes.
+            float thinPuff = 1.0 - saturate(max(drawParams.x, 0.0) * 1.4);
+            float shape = smoothstep(-0.2 * thinPuff, 0.95 + 0.9 * thinPuff, dens);
+            cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.45);
             float nx = cq.x, ny = -cq.y;
             float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
             float3 Ls = L;
@@ -4067,7 +4074,9 @@ LitOut LitPS(LitVSOut i)
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
-            float3 q3 = P * 5.5 + float3(gTime * 0.6, -gTime * 1.0, gTime * 0.4);
+            // (Finer and faster, 18 cm eddies racing up through it at 5 a second, the frames' temporal blending smeared
+            // them into hard vertical streaks: radiator steam on vvslov's PC looked like stretched square sprites.)
+            float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
@@ -4300,8 +4309,11 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         const float tag = tSrc2.Load(px).w; // (see LitPS: beyond +-1.5 a person)
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5);
-        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tag < -1.5);
+        // Only on the share of the surface that still shows: smoke, fire and glass drawn over it multiplied
+        // the colour's alpha down (its edges came through a dense cloud as dark lines otherwise).
+        const float open = saturate(tSrc0.Load(px).a);
+        color = lerp(color, applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5), open);
+        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6 && open > 0.01) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tag < -1.5) * open;
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)

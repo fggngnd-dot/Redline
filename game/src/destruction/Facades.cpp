@@ -634,9 +634,10 @@ bool FacadeDamage::wound(const Lot& lot, const FacadeBay& b, float pressure, boo
             break;
         }
     if (!near)
-        // (Its dust the colour of the wall, paler and greyer, as ground-up brick or stone is.)
+        // (Its dust the colour of the wall, greyer, as ground-up brick or stone is; no paler: in daylight
+        // the wall's own tint read near white beside it.)
         m_events.push_back({FacadeEvent::Kind::BlownOut, dustAt, 2.0f * w.halfWidth * (w.y1 - w.y0),
-                            glm::mix(w.wallTint, glm::vec3(0.62f, 0.6f, 0.57f), 0.4f)});
+                            glm::mix(w.wallTint * 0.7f, glm::vec3(0.42f, 0.4f, 0.37f), 0.45f)});
     // Nothing should rest on the old wall for the moment the collision takes to catch up.
     const glm::vec3 a = w.centre - w.right * w.halfWidth + glm::vec3(0, w.y0 - w.centre.y, 0) - w.normal * 0.5f;
     const glm::vec3 c = w.centre + w.right * w.halfWidth + glm::vec3(0, w.y1 - w.centre.y, 0) + w.normal * 0.3f;

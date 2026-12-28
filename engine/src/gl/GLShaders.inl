@@ -3792,7 +3792,8 @@ void main()
             // share it and merge into one torn mass instead of reading as separate balls. Lit from the
             // sun's side by the same field (its tops, where it rises towards the light) and only a little
             // by the puff's own roundness; its underside orange over the flames (z).
-            // Its own fade into what stands behind it, over a puff's depth rather than 0.7 m, and against
+            // Its own fade into what stands behind it, over 1.3 m (over 3 m, a wreck inside a fireball and the
+            // leaves, ledges and window frames close behind thick smoke showed through it), and against
             // the farthest of five points round the pixel: faded per pixel, a puff drifting up a wall
             // traced every window recess and frame through dense smoke as sharp dark lines.
             {
@@ -3803,7 +3804,7 @@ void main()
                     float b2 = texelFetch(uSoftDepth, clamp(sp + o, ivec2(0), sz), 0).w;
                     far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
                 }
-                soft = (far > 0.0 ? clamp((far - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = (far > 0.0 ? smoothstep(0.0, 1.3, far - here) : 1.0) * smoothstep(0.3, 1.2, here);
             }
             float turn = -vDrawParams.y - 1.0;
             // A blast's fireball (fx/ExplosionFx: z = 4 + its heat, 0 cold soot .. 1 orange-yellow ..
@@ -3843,8 +3844,15 @@ void main()
             float fall = clamp(1.0 - rr * rr, 0.0, 1.0);
             fall *= fall; // (a smooth bell: no slope at its rim, so no edge to see)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
-            cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.3, 0.0, 1.0);
+            // Nothing left at the card's own edge: high in the field the lumps alone kept it dense out past the
+            // round falloff into the card's corners, and up close a big puff showed its straight edges as flat
+            // sheets inside the cloud (the PC's 1.44 s blast frame).
+            dens -= 1.4 * smoothstep(0.72, 1.0, rr); // (late: cut from further in, the puffs shrank and the cloud thinned to a veil)
+            // A thin, old puff (a column's top, a cloud thinning out) is softer through: the same cut on a
+            // faint, wide puff read as lumpy, blocky shapes.
+            float thinPuff = 1.0 - clamp(max(vDrawParams.x, 0.0) * 1.4, 0.0, 1.0);
+            float shape = smoothstep(-0.2 * thinPuff, 0.95 + 0.9 * thinPuff, dens);
+            cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.45, 0.0, 1.0);
             float nx = cq.x, ny = -cq.y;
             vec3 Nw = normalize(Rh * nx * 0.45 + vec3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
             vec3 Ls = normalize(uSunDir);
@@ -3978,7 +3986,9 @@ void main()
             // as one curling plume rather than a string of beads.
             // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
             // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
-            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            // (Finer and faster, 18 cm eddies racing up through it at 5 a second, the frames' temporal blending smeared
+            // them into hard vertical streaks: radiator steam on vvslov's PC looked like stretched square sprites.)
+            vec3 q3 = P * 3.2 + vec3(uTime * 0.22, -uTime * 0.4, uTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
@@ -4488,8 +4498,11 @@ void main()
             vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
             vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
             vec3 P = uCameraPos + dir * sd.w;
-            c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
-            if (dot(sd.xyz, sd.xyz) > 1e-6) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
+            // Only on the share of the surface that still shows: smoke, fire and glass drawn over it multiplied
+            // the colour's alpha down (its edges came through a dense cloud as dark lines otherwise).
+            float open = clamp(texture(uScene, vUv).a, 0.0, 1.0);
+            c = mix(c, applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w), open);
+            if (dot(sd.xyz, sd.xyz) > 1e-6 && open > 0.01) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw) * open;
         }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {

@@ -1696,7 +1696,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = D3D12_BLEND_OP_ADD;
         b.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; // alpha: how much of the solid scene still shows (see CompositeScene)
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];

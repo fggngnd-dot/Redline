@@ -12634,8 +12634,8 @@ int run(int argc, char** argv, bool timeTravel)
                                                       -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
             sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
-                std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
-                            effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),
+                std::printf("[redline] Effects: %zu see-through, %zu dropped, %zu thinned, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
+                            effectBudget.puffs, effectBudget.dropped, effectBudget.thinned, double(effectBudget.coverage), double(effectBudget.kept),
                             double(sandbox::fx::effectDetail()));
             {
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it

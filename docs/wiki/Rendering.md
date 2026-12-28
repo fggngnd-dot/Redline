@@ -90,10 +90,17 @@ the same data; a feature normally lands in both.
   same puffs burnt from inside (params.z = 4 + heat): the shader cuts a temperature from the same
   field, so hot orange and yellow fold through dark soot in one ragged mass, white only at the core
   for the first few frames, and as it cools it becomes the blast's grey-brown cloud, which rises,
-  spreads and drifts off for about 20 s. Burning pieces thrown by a
+  spreads and drifts off for about 40 s, thinning from the edges as it goes. A puff's card fades out
+  well inside its square, so no corner or straight edge of a card shows even in the fireball. Smoke
+  fades out within about 1.3 m of a wall or car behind it (soft particles). Burning pieces thrown by a
   blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
+  a cloud of smoke puffs is first thinned evenly (an even spread of its puffs left out, the rest
+  made denser to keep the cloud's weight; the Effects log line counts them as "thinned"), then
   `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
-  (far ones first) instead of the budget leaving things out at random. Every screenshot logs what
+  (far ones first) instead of the budget leaving things out at random. See-through effects multiply
+  the colour target's alpha down to what still shows of the solid scene behind them, and the
+  resolve's contact shadows and bounce light only shade that share (so window frames and ledges
+  behind dense smoke don't show through it as dark lines). Every screenshot logs what
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
