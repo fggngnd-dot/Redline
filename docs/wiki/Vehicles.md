@@ -354,7 +354,10 @@ beat, a mirror ball, a bar and low seats. `tools/aircraft/convert_aircraft.py SR
 handed-over model into `assets/vehicles/<slug>/`: `<slug>.near.airpack` (the full model, its dance-floor tiles
 split out, and `collide@0`, the cabin you walk in), `<slug>.airpack` (three lighter copies), `<slug>.air` (how
 each piece moves, the seats and lamps, the cabin's box, the painted skins) and the livery's own colour,
-normal and ORM textures (2048 px, real texture layers, not baked to vertex colours).
+normal and ORM textures (2048 px, real texture layers, not baked to vertex colours). Bare polished metal
+is cleaned up on the way (the handed-over skins paint their polish as hard white specks that read as
+blotches in daylight): specks become soft scuffed metal and the metal gets a small roughness floor. Packs
+already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 
 - **Flight** (`aircraft/FlightModel.cpp`): stability derivatives for a 747 from NASA CR-2144 (the numbers
   JSBSim and FlightGear use): lift, drag and pitching moment with the angle of attack and its rate, the
