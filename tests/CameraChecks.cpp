@@ -3,6 +3,8 @@
 // line, cameras riding on fast cars, keeping out of walls, and the mission
 // script's `shot` steps.
 
+#include "StreetProps.h"
+#include "World.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -377,6 +379,42 @@ int main()
         story::parseMission("mission b\ntitle \"B\"\nkind story\ncast teo \"Teo\"\nshot single on nobody\nshot wide 2000mm on teo\npass\n", "b.mission",
                             bad, errors);
         check(errors.size() == 2, "unknown names and silly lenses are errors", double(errors.size()));
+    }
+
+    // vvslov's 12-26 Solstice video, 2:10: the shoulder camera ended up inside a parking meter's head (the kerbside
+    // dressing has no collision, so cars drive past it, and the camera's sweeps went through it too).
+    {
+        std::printf("The camera stays out of parking meters and newspaper boxes:\n");
+        const sandbox::WorldSettings settings;
+        const sandbox::World world(settings);
+        const int mid = settings.chunksPerSide * settings.blocksPerChunk / 2;
+        int tried = 0, kept = 0;
+        for (int bz = mid - 3; bz <= mid + 3 && tried < 12; ++bz)
+            for (int bx = mid - 3; bx <= mid + 3 && tried < 12; ++bx) {
+                std::vector<sandbox::StreetProp> props;
+                sandbox::streetPropsForBlock(world, bx, bz, props);
+                for (const sandbox::StreetProp& p : props) {
+                    if (p.kind != sandbox::StreetPropKind::ParkingMeter && p.kind != sandbox::StreetPropKind::Newsboxes)
+                        continue;
+                    // Teo 2.5 m off it at a news box's height, the camera wanting to be 1 m past its middle.
+                    const glm::vec3 head = p.position + glm::vec3(2.5f, 1.0f, 0.0f), behind = p.position + glm::vec3(-1.0f, 1.0f, 0.0f);
+                    const float f = sandbox::streetDressingSweep(world, head, behind, 0.22f);
+                    const glm::vec3 cam = head + (behind - head) * f;
+                    ++tried;
+                    if (f < 1.0f && cam.x > p.position.x + 0.28f) // (its sphere's 0.22 m off the thinnest side, 0.075 m)
+                        ++kept;
+                    else
+                        std::printf("    kind %d at %.2f %.2f %.2f yaw %.2f: f %.3f cam x %.2f\n", int(p.kind), p.position.x, p.position.y,
+                                    p.position.z, p.yaw, f, cam.x);
+                    if (tried >= 12)
+                        break;
+                }
+            }
+        check(tried > 0 && kept == tried, "a camera swept at a meter or a news box stops in front of it (" + std::to_string(tried) + " tried)",
+              double(kept));
+        // And nothing in the way: the whole sweep.
+        check(sandbox::streetDressingSweep(world, {0.5f, 300.0f, 0.5f}, {3.0f, 300.0f, 0.5f}, 0.22f) == 1.0f,
+              "high in the air nothing stops it", 1.0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll camera checks passed\n", g_failures);

@@ -302,6 +302,7 @@ int VehicleShowroom::open(Simulation& sim)
 {
     if (m_open)
         return int(m_layout.slots.size());
+    redline::profile::Scope scope("showroom open");
     m_layout = layoutShowroom();
     const glm::vec3 size = m_layout.size;
     // Where: the spot in Lake Kaskaw furthest from any shore, within 9 km of the middle of the map (far out
@@ -474,6 +475,7 @@ void VehicleShowroom::update(Simulation& sim, const glm::vec3& focus)
 {
     if (!m_open)
         return;
+    redline::profile::Scope scope("showroom update");
     // Places whose vehicle has gone (wrecked and cleared away): free again.
     for (size_t i = 0; i < m_ids.size(); ++i) {
         if (!m_ids[i] || m_layout.slots[i].boat)

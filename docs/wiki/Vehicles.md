@@ -59,6 +59,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
   light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
+  The second batch does the same for the city's working cars and cabs: Checkered Metro Cab, Redfield Marshal,
+  Serene Hybrid Cab, Haven Access Cab, Brawler and Trailmaster Pursuit, Haulmate ambulance, Garrity parcel van,
+  Haulmate Passenger and G-1500 Ridgeback. Its spec keys: `tint` (keeps a glossy dark plastic's colour under a
+  matte code), `front_bench`, `rear_seat` (the patrol cars' moulded prisoner bench), `floor` (a van's floor sits
+  far below its seats), `dash_fill` (closes the heavy vans' gap between dash top and cowl) and `gear`: a two-way
+  radio head with its hand mic and curly cord, a clipboard of job sheets, a parcel scanner in its cradle, each
+  found against the cab's own dash by a ray from the seats. Light roof linings take the suede scan's fine nap.
+  The vans keep their glossy rubber floors (`keep_floor`) and get ribbed rubber mats (`mat_code`, since carpet
+  mats read black in a deep footwell's shade); the heavy vans get a closed step well with a ribbed aluminium
+  threshold plate (`step_well`) and a rounded two-piece column cover (`column_cover`). Before it writes a pack,
+  `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
+  any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
+  cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -172,6 +185,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
   model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
   panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **True-to-life cars, groups 2 and 3** (`addTrueToLifeCars2`, catalogue 280-299, and `addTrueToLifeCars3`,
+  300-319): vvslov's other 40 true-to-life cars, made the same way. Group 2 runs from the 1963 Montresca Pulce to
+  the 2007 Minato Zephyr R mk1 (the Ronin GTR-6 Final, the Baron 3S mk3, the Rampart 454, the Harlan Cayuse Wagon
+  among them); group 3 from the 1934 Redfield Coyle 34 Sedan to the 2021 Kazehara Itachi, with the Ashcombe Croft
+  90 and Hoshida Tableland off-roaders, the Harlan Cottonmouth and Cottonmouth II V10s, the Corliss Halyard Aft
+  and the Kazehara Raijin V10 (a supercar). Many are later or earlier cars of a line already in the game (the
+  Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
+  handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
+  name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -278,14 +300,30 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
   gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
-  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
-  bumper is no longer a flat strip.
+  nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
+  (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
+  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
+  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
+  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
+  its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as
+  liquid chrome. A dent bends only the skin near it: the light body's long triangles (some 2-3 m on
+  handed-over cars) are split to 25 cm when the pieces are cut, and a long beam marks a fold only at
+  the end that actually moved. `RedlineCrashChecks` hits a front corner and checks that nothing 2.5 m
+  or more from it changes, in shape or in shading (across each triangle, as the shaders blend it). A
+  panel that flies off has a back and closed edges, and comes away buckled and scraped, scorched if
+  the car cooked off. A car's own cook-off throws its doors, lids and bumpers but only bulges the
+  shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
+  while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
+  `--crash-demo N close` puts the camera a few metres from the barrier hit.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
-  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
-  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
-  minutes.
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). A
+  car or truck going up throws only its own pieces (panels in its paint, wheels, glass, lamp and trim bits).
+  Other blasts (charges, tanks) throw thin torn sheets of steel (`fx/ExplosionFx`), which land on the
+  ground under them however high they went off and lie there for 4 minutes. Spilled fuel spreads in uneven
+  lobes.
 - **Car fires** (`services/Services.cpp`, drawn in `services/ServiceView.cpp`): a fire starts in the engine
   bay and spreads in order to the grille, front arches, windscreen, side windows, roof and back
   (`carFireSpots`). Each spot chars the paint round it (brown blisters, then soot, ash and rust), crazes
@@ -312,6 +350,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
+Getting off looks for room at each side and behind; the bike itself doesn't count (a kick scooter's stem
+reaches past the rider's hips), only walls, props and other vehicles.
 
 ## Motorbikes
 
@@ -621,7 +661,8 @@ VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
 
 Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
-snow tracks, puffs or drag.
+snow tracks, puffs or drag. The minimap shows the place you'll go back to when you leave, marked
+*S*, since the hall itself is off the map.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
