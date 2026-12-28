@@ -380,8 +380,11 @@ int main()
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
         // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
-        // cab back 20 cm and leave the engine untouched under it.)
-        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
+        // cab back 20 cm and leave the engine untouched under it. A medium truck's long nose, 1.1 m from bumper to
+        // block on the G-550 Bluewater, takes up to 25 cm on its bumper, grille and radiator: then the radiator has to
+        // be the thing that's hurt.)
+        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f));
+        check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
@@ -927,6 +930,15 @@ int main()
         for (const CarDesign& d : cat)
             game.push_back(buildCarModel(d, true));
         carpacks::attach(&game);
+        // Each read-on-demand model is let go once its crash is drawn: all ~270 at once take more memory than a
+        // CI runner (or a 16 GB PC) has.
+        auto letGoNow = [&game](int m) {
+            if (m < 0)
+                return;
+            carpacks::letGoSoon(m);
+            carpacks::update(std::vector<bool>(game.size(), false), 0.01f);
+        };
+        int lastRead = -1;
         {
             Site site(game);
             DamageView view(game, site.cars->crashes());
@@ -967,6 +979,7 @@ int main()
                 if (!ok)
                     wrong += "\n    " + name + ": drew " + std::to_string(drawn) + " of its own " + std::to_string(own) + " triangles";
                 site.cars->clear();
+                letGoNow(int(m));
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
         }
@@ -979,6 +992,9 @@ int main()
             double cutMs = 0.0;
             std::string worst;
             for (size_t m = 0; m < cat.size(); ++m) {
+                letGoNow(lastRead);
+                carpacks::loadNow(int(m)); // (read on demand, as the crash loop above did; let go at the next model)
+                lastRead = int(m);
                 const CarStructure& st = site.cars->crashes().structure(int(m));
                 const redline::MeshData& body = game[m].body;
                 if (st.parts.empty() || body.indices.empty())
