@@ -751,6 +751,7 @@ struct Options {
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
     std::optional<glm::vec2> smokeTest; // --smoke-test X Z: fixed smoke volumes there (a cloud, a fireball, a column)
+    std::optional<glm::vec2> puffTest; // --puff-test X Z: a fixed row of smoke puffs there (GL vs D3D12 comparison)
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -1257,6 +1258,9 @@ Options parseOptions(int argc, char** argv)
             o.knockProps = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--smoke-test") && i + 2 < argc) {
             o.smokeTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
+        } else if (!std::strcmp(argv[i], "--puff-test") && i + 2 < argc) {
+            o.puffTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
             i += 2;
         } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
             o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
@@ -11557,6 +11561,18 @@ int run(int argc, char** argv, bool timeTravel)
             fireball.heat = 1.0f;
             fireball.seed = 11.0f;
             renderer.smokeVolumes.push_back(fireball);
+        }
+        if (opt.puffTest) {
+            // One row of still puffs across the view at the spot, each kind once (left to right along +z):
+            // dense black, thin brown, a fireball's, wall dust; one big brown puff above them.
+            const glm::vec3 c(opt.puffTest->x, 2.5f, opt.puffTest->y);
+            const float t = 0.0f; // (no turn)
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(0), c + glm::vec3(0, 0, -5.4f), 1.5f, 0.9f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, -1.8f), 1.5f, 0.35f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, 1.8f), 1.5f, 1.0f, t, 4.9f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCardTinted(glm::vec3(0.62f, 0.5f, 0.45f)), c + glm::vec3(0, 0, 5.4f), 1.5f, 0.9f, t, 0.0f,
+                                       viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 4.5f, 0), 3.5f, 0.8f, t, 0.0f, viewPos, instances);
         }
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
