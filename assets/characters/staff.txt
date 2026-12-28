@@ -1,0 +1,3 @@
+# People at work, sculpted like the street's people and dressed for it by tools/characters/sculpt/dealer.py; never sent out
+# to walk the streets. pack | female | older | role (the look it dresses: dealer = the casino dealer, ResponderLook::DealerMale)
+dealer_m 0 0 dealer

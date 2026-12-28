@@ -1169,6 +1169,30 @@ const std::vector<StreetPerson>& streetPeople()
     return people;
 }
 
+const std::vector<StaffPerson>& staffPeople()
+{
+    static const std::vector<StaffPerson> people = [] {
+        std::vector<StaffPerson> out;
+        std::string text;
+        if (!readText("characters/staff.txt", text))
+            return out;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream ls(line);
+            StaffPerson p;
+            int female = 0, older = 0;
+            if (line.empty() || line[0] == '#' || !(ls >> p.pack >> female >> older >> p.role))
+                continue;
+            p.female = female != 0;
+            p.older = older != 0;
+            out.push_back(p);
+        }
+        return out;
+    }();
+    return people;
+}
+
 bool isStreetPack(const std::string& name)
 {
     for (const StreetPerson& p : streetPeople())
@@ -1182,6 +1206,8 @@ const std::vector<const char*>& characterPackNames()
     static const std::vector<const char*> names = [] {
         std::vector<const char*> n{"teo", "teo2", "heroine", "street", "mara"};
         for (const StreetPerson& p : streetPeople())
+            n.push_back(p.pack.c_str());
+        for (const StaffPerson& p : staffPeople())
             n.push_back(p.pack.c_str());
         return n;
     }();

@@ -60,6 +60,17 @@ bool onFoot(Pedestrian::State s)
     return s != S::Ragdoll && s != S::Down && s != S::GettingUp && s != S::Carried;
 }
 
+} // namespace
+
+int staffLookFor(const std::string& role, bool female)
+{
+    if (role == "dealer" && !female)
+        return responderLook(ResponderLook::DealerMale);
+    return -1;
+}
+
+namespace {
+
 // The uniforms of the emergency services (after the everyday looks).
 void addResponderLooks(std::vector<PedLook>& out)
 {
@@ -159,6 +170,8 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
         {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
         {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
+        // A casino dealer (without the staff pack): a white shirt under a black waistcoat, black trousers and shoes.
+        {"asian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.94f, 0.94f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.035f, 0.035f, 0.04f), black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -403,6 +416,29 @@ const std::vector<PedLook>& pedLooks()
         addResponderLooks(out);
         // Those with a sculpt of their own (crowd.txt) come as they were made: face, build, hair and clothes.
         int rig = int(sizeof(kRigHeights) / sizeof(kRigHeights[0]));
+        const int firstStaffRig = rig + int(streetPeople().size()); // (their skeletons come after the street's)
+        for (const StaffPerson& s : staffPeople()) {
+            const int own = firstStaffRig + int(&s - staffPeople().data());
+            const int at = staffLookFor(s.role, s.female);
+            const CharacterPack* pack = characterPack(s.pack);
+            if (at < 0 || at >= int(out.size()) || !pack || pack->bodyFile.empty())
+                continue;
+            PedLook& l = out[size_t(at)];
+            l.before = l.look;
+            l.beforeRig = l.rig;
+            l.female = s.female;
+            l.older = s.older;
+            l.rig = own;
+            l.look = CharacterLook{};
+            l.look.pack = s.pack;
+            l.look.female = s.female;
+            l.look.groom = true;
+            l.look.wearsJacket = true; // (the waistcoat; nothing here is drawn: lookStyle() reads it)
+            l.style = 'o';
+            l.look.shirt = srgb(0.94f, 0.94f, 0.92f);
+            l.look.jacket = l.look.pants = srgb(0.035f, 0.035f, 0.04f);
+            l.top = "shirt", l.over = "waistcoat", l.legs = "trousers";
+        }
         for (const StreetPerson& s : streetPeople()) {
             const int own = rig++; // PedestrianSystem builds one skeleton for each, in this order
             const CharacterPack* pack = characterPack(s.pack);
@@ -595,6 +631,10 @@ PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
     for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
         m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
     for (const StreetPerson& s : streetPeople()) {
+        const CharacterBuild b = characterBuild(s.pack);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
+    }
+    for (const StaffPerson& s : staffPeople()) { // (after the street's: pedLooks() counts them in this order)
         const CharacterBuild b = characterBuild(s.pack);
         m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
     }

@@ -73,7 +73,10 @@
   Redline-Characters and are fetched when the game is configured (`cmake/CharacterPacks.cmake`); without them the older
   crowd is drawn. `assets/characters/crowd.txt` says which everyday look each one replaces (with their sex, age and how
   they dress), and each gets a skeleton of their own size from the `build` line of their `.char` (height, weight,
-  shoulder width). Other `.char` lines: `walk lady` (the captured "graceful lady" walk), `lids` (how far the upper lids
+  shoulder width). `assets/characters/staff.txt` lists people at work made the same way who never walk the streets
+  (pack, sex, age, role): the casino dealer `dealer_m` is one of the street's people dressed for the tables by
+  `tools/characters/sculpt/dealer.py` (shirt dyed white and tucked in, sleeves re-tied to the arms so they don't balloon
+  when the arms come down, trousers and shoes black, a waistcoat cut from his own shirt, a bow tie, cuffs, a belt) and wears the `DealerMale` uniform look; without the pack that look is an older body in the same colours. Other `.char` lines: `walk lady` (the captured "graceful lady" walk), `lids` (how far the upper lids
   rest down), `content` (mouth corners lifted at rest), `loose_hands` (empty fingers curl a little more), `skin_lines 0`
   (no fold lines round the mouth as they talk), `clear_hem on` (jacket kept outside the shirt and jeans, trouser backs
   outside the heels: `findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`), and clear glasses lenses drawn as glass

@@ -220,7 +220,7 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
         } else {
             // Standing about as they do on the street while they wait: each their own captured idle, a few seconds apart.
-            // REDLINE_LINEUP_MOTION=walk|run|sit|fall|cower poses them mid-move instead (close-up checks for clipping).
+            // REDLINE_LINEUP_MOTION=walk|run|sit|fall|cower|deal poses them mid-move instead (close-up checks for clipping).
             static const std::string motion = std::getenv("REDLINE_LINEUP_MOTION") ? std::getenv("REDLINE_LINEUP_MOTION") : "";
             LocomotionState idle;
             idle.time = hairClock + 3.7f * float(i);
@@ -240,10 +240,26 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
                 else
                     pose = seatedPose();
             }
+            if (motion == "deal") {
+                // A dealer at the table: leaning in a little, upper arms down by the sides, forearms out over the felt at its
+                // height. Each arm bone is turned from where it lies in the rest pose to where it points here.
+                pose.local[Spine] = glm::angleAxis(0.07f, glm::vec3(1, 0, 0)) * pose.local[Spine];
+                for (int s = 0; s < 2; ++s) {
+                    const int ua = s ? UpperArmR : UpperArmL, fa = s ? ForeArmR : ForeArmL;
+                    const float side = rig.restJoint(ua).x > 0.0f ? 1.0f : -1.0f;
+                    const glm::vec3 restUpper = glm::normalize(rig.restJoint(fa) - rig.restJoint(ua));
+                    const glm::quat upper(restUpper, glm::normalize(glm::vec3(0.14f * side, -1.0f, 0.22f)));
+                    const glm::vec3 out = glm::normalize(glm::vec3(-0.12f * side, -0.08f, 1.0f));
+                    const glm::quat fore = glm::angleAxis(1.2f * side, out) * glm::quat(restUpper, out);   // palms turned down to the felt
+                    pose.local[ua] = upper;
+                    pose.local[fa] = glm::inverse(upper) * fore;
+                }
+            }
             // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
             pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
             const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
-            pose.local[Pelvis] = glm::angleAxis(-std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];
+            static const float turnBy = std::getenv("REDLINE_LINEUP_TURN") ? glm::radians(float(std::atof(std::getenv("REDLINE_LINEUP_TURN")))) : 0.0f;
+            pose.local[Pelvis] = glm::angleAxis(turnBy - std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];   // (REDLINE_LINEUP_TURN=deg: each turned that far, to see them from the side)
             std::array<BoneTransform, BoneCount> world;
             rig.poseToWorld(pose, feet, turn, world);
             for (int b = 0; b < BoneCount; ++b)

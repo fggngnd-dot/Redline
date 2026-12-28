@@ -146,6 +146,13 @@ struct StreetPerson {
     glm::vec3 topColour{0.8f}, overColour{0.1f}, legsColour{0.2f, 0.2f, 0.3f};
 };
 const std::vector<StreetPerson>& streetPeople();
+// People at work, sculpted like the street's people but never sent out to walk (characters/staff.txt: "pack female older
+// role"): a casino's dealers. Their look is the uniform named by role (pedestrianLookFor in Pedestrians.h).
+struct StaffPerson {
+    std::string pack, role;
+    bool female = false, older = false;
+};
+const std::vector<StaffPerson>& staffPeople();
 bool isStreetPack(const std::string& name);
 // How big the person in a pack is ("build" in the .char: height in metres, weight in kg, shoulder width against the
 // reference rig's). Reads the file itself, so it works before the packs are registered.

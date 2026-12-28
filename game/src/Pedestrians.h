@@ -111,9 +111,14 @@ enum class ResponderLook {
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
     // Funeral clothes (living city L12, life/Changes.h): dark suits, black dresses and coats.
     MournerOldMan, MournerOldWoman, MournerMan, MournerWoman, MournerMan2, MournerOldWoman2, MournerMan3, MournerWoman2,
+    // Casino staff: a dealer in a white shirt, black waistcoat, bow tie and black trousers. Where its pack is there
+    // (characters/staff.txt, role "dealer"), the dealer is that sculpted person, dressed for the tables.
+    DealerMale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
+// The look a staff pack (characters/staff.txt) dresses: its role ("dealer") and sex; -1 for none.
+int staffLookFor(const std::string& role, bool female);
 
 // One kind of person: their body and clothes (the look is drawn by the game;
 // the simulation only needs their height for the skeleton).
