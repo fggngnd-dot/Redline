@@ -527,6 +527,19 @@ bool TrafficSystem::deadlocked(const TrafficAgent& a, const char** why) const
                     if (!everyday || line[k]->unit == 0)
                         lowest = std::min(lowest, line[k]->id);
                 r = "a loop";
+                if (std::getenv("REDLINE_JAM_LOG") && (lowest == a.id || a.stuckTime > (a.unit ? 40.0f : 120.0f)))
+                    for (size_t k = i; k < line.size(); ++k) {
+                        const TrafficAgent& m = *line[k];
+                        float lat = 0.0f;
+                        project(m, glm::vec2(m.position.x, m.position.z), m.s - 6.0f, m.s + 6.0f, lat);
+                        glm::vec2 tan{0.0f, 1.0f};
+                        pointAt(m, m.s, &tan);
+                        std::printf("[jam]   %u (car %x) at %.1f %.1f yaw %.2f (lane %.2f), off its lane %.1f, swerve %.1f, overtake %.1f, "
+                                    "speed %.1f, mode %d, %s, unit %u, stuck %.0f s, waits on %d (car %x)\n",
+                                    m.id, carIdOf(m), double(m.position.x), double(m.position.z), double(m.yaw), double(yawOf(tan)),
+                                    double(lat), double(m.swerve), double(m.overtake), double(m.speed), int(m.mode),
+                                    m.car ? "a car" : "a ghost", m.unit, double(m.stuckTime), m.waitWhy, m.waitOn);
+                    }
                 return lowest == a.id || a.stuckTime > (a.unit ? 40.0f : 120.0f);
             }
         if (b->speed > 0.5f)
@@ -596,12 +609,17 @@ float TrafficSystem::project(const TrafficAgent& a, glm::vec2 q, float s0, float
     const auto& ps = a.pathS;
     auto consider = [&](glm::vec2 x0, glm::vec2 x1, float sx0) {
         const glm::vec2 e = x1 - x0;
-        const float len2 = glm::dot(e, e);
+        const float len2 = glm::dot(e, e), len = std::sqrt(len2);
         float t = len2 > 1e-6f ? glm::dot(q - x0, e) / len2 : 0.0f;
-        t = std::clamp(t, 0.0f, 1.0f);
-        const float sHere = sx0 + t * std::sqrt(len2);
-        if (sHere < s0 - 0.01f || sHere > s1 + 0.01f)
+        // Only the part of this piece inside [s0, s1]. (Clamping to the whole piece and then dropping a
+        // nearest point outside the window instead snapped a car behind onto the start of the NEXT
+        // piece: s ahead, lateral 0. The car in front then waited on the one behind it, for good.)
+        const float tMin = len > 1e-3f ? std::max(0.0f, (s0 - sx0) / len) : 0.0f;
+        const float tMax = len > 1e-3f ? std::min(1.0f, (s1 - sx0) / len) : 1.0f;
+        if (tMin > tMax + 1e-4f)
             return;
+        t = std::clamp(t, tMin, tMax);
+        const float sHere = sx0 + t * len;
         const glm::vec2 c = x0 + e * t;
         const float d = glm::length(q - c);
         if (d < best) {
@@ -1359,9 +1377,13 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         const bool still = std::abs(speed) < 0.5f && !a.hold && !a.arrived && a.mode == TrafficAgent::Mode::Driving &&
                            !a.orders.chase && a.backUp <= 0.0f; // (going round something and not moving: still stuck)
         a.stuckTime = still ? a.stuckTime + dt : 0.0f;
+        if (speed > 4.0f)
+            a.backOffs = 0; // (on its way again)
         const char* why = "";
         // (A bus or an ambulance sooner: everyday traffic sorts most knots out by itself in a minute.)
-        if (a.car && a.stuckTime > (a.unit ? 20.0f : 60.0f) && a.waitWhy == 2 && !oncomingNear() && deadlocked(a, &why)) {
+        if (a.car && a.stuckTime > (a.unit ? 20.0f : 60.0f) && a.waitWhy == 2 && a.backOffs < 2 && !oncomingNear() &&
+            deadlocked(a, &why)) {
+            ++a.backOffs;
             a.backUp = 3.5f;
             a.workingFree = true;
             a.stuckTime = 0.0f;

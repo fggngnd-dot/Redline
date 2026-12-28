@@ -159,6 +159,7 @@ struct TrafficAgent {
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
     bool workingFree = false; // backing off a car that won't move, to go round it once clear
     float stuckTime = 0.0f;   // seconds standing still in traffic (not parked, not at its destination)
+    int backOffs = 0;         // tries at backing off and going round since it last really got going (two, then it waits)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
