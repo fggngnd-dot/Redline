@@ -410,6 +410,10 @@ int main()
     {
         const glm::vec3 me = sim.player().feet();
         const int footage = events(CityEvent::Kind::Footage);
+        // (No arrest while it plays out: with the traffic no longer jammed the first car got there inside the
+        // two minutes the helicopter takes to come over, cuffed him standing in the street, and the chase was over
+        // before the camera could find him.)
+        sim.services().arrests = false;
         sim.services().wanted().crime(3, me, sim.time(), {}, true);
         city.scheduledRuns = true;
         const float took = run(sim, 120.0f, [&] { return city.newsChopper().phase == NewsChopper::Phase::Orbit; });
@@ -437,6 +441,7 @@ int main()
         check(events(CityEvent::Kind::Footage) > footage, "the police watching its live pictures", events(CityEvent::Kind::Footage) - footage);
         check(events(CityEvent::Kind::OnTheNews) >= 2, "you're told you're on TV", events(CityEvent::Kind::OnTheNews));
         sim.services().wanted().clear();
+        sim.services().arrests = true;
         bool gone = false;
         run(sim, 150.0f, [&] {
             gone = city.newsChopper().phase == NewsChopper::Phase::Outbound || city.newsChopper().phase == NewsChopper::Phase::Away;
