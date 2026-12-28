@@ -35,7 +35,10 @@ public:
     ~ExplosionFx();
 
     // A blast at `centre` (radius and strength as Simulation::Explosion), the ground under it at `groundY`.
-    void add(const glm::vec3& centre, float radius, float strength, float groundY, float time);
+    // `vehicle`: a car or truck going up. Its own torn panels, wheels, glass and trim fly from the car damage
+    // (softbody/CrashSystem), so no stand-in pieces are thrown here (they read as plain black boxes round every
+    // wreck: vvslov's 12-26 dev room blasts).
+    void add(const glm::vec3& centre, float radius, float strength, float groundY, float time, bool vehicle = false);
     // Ages everything (game time).
     void step(float time);
     void draw(const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const;
