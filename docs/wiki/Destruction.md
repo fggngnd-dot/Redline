@@ -14,7 +14,8 @@
 - **Blasts** (`Blast.h`): peak overpressure from the charge's TNT-equivalent mass by Hopkinson-Cranz
   scaling, breaking windows across the city (`GlassSystem.h`: every pane on every building, falling as
   shards), leaving scorch, spalling and fragment pocks (`BlastMarks.h`) and **craters** sized from field
-  data (`Craters.h`).
+  data (`Craters.h`). Scorch is a ragged, near-black patch breaking into soft streaks, each mark turned so
+  they point away from the blast.
 - **Fire** room by room (`BuildingFire.h`, a zone model tuned to full-scale fire tests) and up framed
   towers floor by floor (`TowerFire.h`), with the fire department coming.
 - **Bridges and the El** (`Spans.h`): deck spans and El bents that come down and lie across the street.
@@ -33,5 +34,5 @@
 Goal: whole skyscrapers coming down dynamically, everything breakable, at 60 fps.
 
 Checks: `RedlineDestructionChecks`, `RedlineTowerChecks`. Flags: `--blast-at`, `--charge`,
-`--blast-spot`, `--crash-demo` and more on [[Command-Line Flags|Command-Line-Flags]]; dev menu
+`--blast-spot`, `--crash-demo`, `--cook-off-at` (the car nearest the camera goes up) and more on [[Command-Line Flags|Command-Line-Flags]]; dev menu
 WORLD has buttons to bring buildings down.
