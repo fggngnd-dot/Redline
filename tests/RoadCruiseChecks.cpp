@@ -87,7 +87,7 @@ int main()
             }
         if (i % int(10.0f / Simulation::kStep) == 0 || (std::getenv("CRUISE_TRACE") && i % 15 == 0))
             std::printf("  t=%3.0f s  %5.1f km/h  at %7.1f %7.1f  junctions %d  damage %.2f  steer %.2f thr %.2f brk %.2f hd %d,%d\n", double(i) * Simulation::kStep,
-                        double(st.forwardSpeed * 3.6f), double(p.x), double(p.z), cruise.junctions(), double(sim.playerCar()->damage), double(in.drive.steer), double(in.drive.throttle), double(in.drive.brake), cruise.heading().x, cruise.heading().y);
+                        double(st.forwardSpeed * 3.6f), double(p.x), double(p.z), cruise.junctions(), double(sim.playerCar() ? sim.playerCar()->damage : -1.0f), double(in.drive.steer), double(in.drive.throttle), double(in.drive.brake), cruise.heading().x, cruise.heading().y);
     }
     const Car* car = sim.playerCar();
     check(car != nullptr, "still at the wheel after 90 s");

@@ -246,6 +246,21 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
             }
         }
     }
+    // And whatever is right in front of the car's own nose, wherever the path bends (pulling out round a stopped
+    // car, a corner): never closer than nose to tail, and only a creep while steering out past one.
+    {
+        const glm::vec2 side = rightOf(fwd);
+        float nearest = 1e9f;
+        for (const glm::vec2& o : others) {
+            const glm::vec2 q = o - pos;
+            const float a = glm::dot(q, fwd);
+            if (a > 0.0f && std::abs(glm::dot(q, side)) < 2.1f)
+                nearest = std::min(nearest, a);
+        }
+        want_v = std::min(want_v, std::sqrt(2.0f * 5.0f * std::max(0.0f, nearest - 5.2f)));
+        if (m_side < 0.0f && nearest < 7.0f)
+            want_v = std::min(want_v, 1.2f);
+    }
     const float err = want_v - speed;
     in.throttle = err > 0.0f ? std::clamp(err * 0.35f, 0.0f, 1.0f) : 0.0f;
     in.brake = err < -1.0f ? std::clamp(-err * 0.25f, 0.0f, 1.0f) : 0.0f;
