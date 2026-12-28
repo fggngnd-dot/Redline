@@ -1,12 +1,16 @@
 // Writes every vehicle in the game as JSON, for the wiki's vehicle catalogue (tools/wiki/build_wiki.py).
 // The list is the vehicle showroom's (showroom/VehicleShowroom.h layoutShowroom()): every vehicle the
-// game has, row by row by class, so the wiki shows what the game itself has and can't fall behind it.
+// game has, row by row by class, so the wiki shows what the game itself has and can't fall behind it; then
+// what the showroom doesn't hold: every aircraft (aircraft/Aircraft.h aircraftCatalogue()), a row per kind,
+// and the machines Teo can work (the building sites' excavator).
 // The Linux CI job runs it on main after the build and hands the file to the Wiki workflow.
 //
 //   RedlineVehicleList vehicles.json
 //
 // Only names and facts: no slugs, file names or paths (the wiki is public).
 #include "CarModels.h"
+#include "aircraft/Aircraft.h"
+#include "aircraft/FlightModel.h"
 #include "bikes/Bikes.h"
 #include "showroom/VehicleShowroom.h"
 #include "water/Boats.h"
@@ -120,6 +124,36 @@ int main(int argc, char** argv)
         }
         std::fprintf(f, "\n ]}");
     }
+    // Aircraft: a row per kind, in the catalogue's order.
+    {
+        const auto& air = aircraft::aircraftCatalogue();
+        const std::pair<aircraft::AircraftKind, const char*> kinds[] = {
+            {aircraft::AircraftKind::Airliner, "Airliners"},     {aircraft::AircraftKind::Jet, "Jets"},
+            {aircraft::AircraftKind::LightPlane, "Light planes"}, {aircraft::AircraftKind::Warbird, "Warbirds"},
+            {aircraft::AircraftKind::Helicopter, "Helicopters"}, {aircraft::AircraftKind::Airship, "Airships"},
+        };
+        for (const auto& [kind, rowName] : kinds) {
+            std::string items;
+            for (const aircraft::AircraftDesign& d : air) {
+                if (d.kind != kind)
+                    continue;
+                char buf[256];
+                std::snprintf(buf, sizeof buf, ", \"kind\": \"aircraft\", \"span\": %.1f, \"mass\": %.0f, \"year\": %d",
+                              d.flight ? d.flight->span : 0.0f, d.flight ? d.flight->mass : 0.0f, d.year);
+                items += std::string(items.empty() ? "" : ",\n") + "  {\"name\": " + quoted(d.name) + ", \"detail\": " +
+                         quoted(rowName) + ", \"make\": " + quoted(d.maker) + ", \"model\": " + quoted(d.model) +
+                         ", \"slug\": " + quoted(d.slug) + buf + "}";
+                ++total;
+            }
+            if (!items.empty())
+                std::fprintf(f, ",\n {\"class\": %s, \"vehicles\": [\n%s\n ]}", quoted(rowName).c_str(), items.c_str());
+        }
+    }
+    // Machines Teo can climb into and work, which aren't vehicles of the showroom (ExcavatorRide.cpp).
+    std::fprintf(f, ",\n {\"class\": \"Machines\", \"vehicles\": [\n  {\"name\": \"Cattypillar 320\", \"detail\": "
+                    "\"Tracked excavator on the building sites: climb into the cab and work the boom, stick and bucket\", "
+                    "\"kind\": \"machine\", \"make\": \"Cattypillar\", \"model\": \"320\", \"slug\": \"excavator\"}\n ]}");
+    ++total;
     // The secret ones (the time car): never shown, named only so the wiki doesn't call them "coming next".
     std::string hidden, hiddenSlugs;
     for (const CarDesign& d : cars)

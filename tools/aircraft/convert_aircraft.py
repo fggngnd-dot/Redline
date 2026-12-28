@@ -13,6 +13,7 @@ the game's aircraft packs:
                                      the drawn paint, shrunk to 2048 pixels (the game's texture size).
 
     python3 tools/aircraft/convert_aircraft.py /tmp/air/sol solstice --slug kestren-solstice --out DIR
+    python3 tools/aircraft/convert_aircraft.py --polish DIR/<slug>   (re-polish an aircraft converted before)
 
 The packs are the cars' RLCARPK3 layout (tools/cars/newset/convert.py write_pack), read by readOneOffPack. The files
 stand nose +Z, up +Y, the aircraft's left +X (the .json's Blender frame is nose +X, left +Y, up +Z), origin on the
@@ -56,15 +57,40 @@ class Lit:
         self.g = g
         self.cache = {}
 
+    def mean(self, texture, srgb=False):
+        """The average of a texture's RGB (0-1; linear, from an sRGB colour texture)."""
+        key = ("tex", texture, srgb)
+        if key not in self.cache:
+            from PIL import Image
+            v = self.g.j["bufferViews"][self.g.j["images"][self.g.j["textures"][texture]["source"]]["bufferView"]]
+            data = self.g.bin[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+            a = np.asarray(Image.open(io.BytesIO(data)).convert("RGB").resize((64, 64)), np.float64) / 255.0
+            if srgb:
+                a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+            self.cache[key] = a.reshape(-1, 3).mean(0)
+        return self.cache[key]
+
     def __call__(self, i):
         if i in self.cache:
             return self.cache[i]
         m = self.g.j["materials"][i] if i >= 0 else {"name": ""}
         name = m.get("name", "")
         pbr = m.get("pbrMetallicRoughness", {})
-        info = {"name": name, "color": list(pbr.get("baseColorFactor", [0.8, 0.8, 0.8, 1])),
+        info = {"name": name, "color": list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1])),
                 "metal": pbr.get("metallicFactor", 1.0), "rough": pbr.get("roughnessFactor", 1.0),
                 "emit": m.get("emissiveFactor", [0, 0, 0]), "alpha": m.get("alphaMode", "OPAQUE")}
+        # A textured material (the Leeward's cabin: fabric, panels, carpet) leaves its factors at glTF's 1.0 and
+        # keeps its look in the textures: metallic 1 would draw every seat as chrome. The game draws these in one
+        # colour, so they take the textures' averages (the factors multiply them, as glTF says).
+        if "baseColorTexture" in pbr:
+            c = self.mean(pbr["baseColorTexture"]["index"], srgb=True)
+            info["color"] = [info["color"][k] * c[k] for k in range(3)] + [1]
+        elif "baseColorFactor" not in pbr:
+            info["color"] = [0.8, 0.8, 0.8, 1]
+        if "metallicRoughnessTexture" in pbr:
+            mr = self.mean(pbr["metallicRoughnessTexture"]["index"])
+            info["metal"] *= mr[2]
+            info["rough"] *= mr[1]
         if name in SKINS:
             r = (SKIN_BASE + SKINS.index(name), (1.0, 1.0, 1.0), None)
         elif "KHR_materials_transmission" in m.get("extensions", {}) and name not in car.SEE_THROUGH:
@@ -78,6 +104,10 @@ class Lit:
             mat, col, u = car.look(info)
             if mat == car.LAMP:  # a car's ignition-lit display: an aircraft's is lit while anyone's aboard
                 mat = car.EMIT
+            if mat == car.PAINT and u is not None and u >= 0.0:
+                # A material named plain "paint" is a car's body colour, tinted per car (white when untinted):
+                # an aircraft's is its own fixed colour (the Cranefly's orange tank and intakes).
+                col, u = tuple(car.srgb(info["color"][:3])), -1.0 - u
             r = (mat, col, u)
         self.cache[i] = r
         return r
@@ -191,9 +221,135 @@ def collision(prims_body, box, passages=()):
     return a
 
 
+def _fill_from(values, weight, blur=6):
+    """Each pixel's weighted mean of the values round it, filled in from coarser and coarser levels (push-pull)
+    where nothing with weight lies near: values HxWxC float, weight HxW 0..1."""
+    from PIL import Image, ImageFilter
+
+    def down(a):
+        h, w = a.shape[:2]
+        a = a[: h - h % 2, : w - w % 2]
+        return 0.25 * (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2])
+
+    def box(a, r, axis):
+        pad = [(0, 0)] * a.ndim
+        pad[axis] = (r + 1, r)
+        cs = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+        n = a.shape[axis]
+        hi = np.take(cs, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+        lo = np.take(cs, np.arange(0, n), axis=axis)
+        return ((hi - lo) / (2 * r + 1)).astype(np.float32)
+
+    def blurred(a):
+        r = max(1, int(round(blur * 0.58)))  # three box passes: close to a Gaussian of that radius
+        for _ in range(3):
+            a = box(box(a, r, 0), r, 1)
+        return a
+
+    vw = np.concatenate([values * weight[..., None], weight[..., None]], axis=2).astype(np.float32)
+    levels = [vw]
+    while min(levels[-1].shape[:2]) > 1:  # (down to one texel: a region with no weight anywhere near still gets the mean)
+        levels.append(down(levels[-1]))
+    filled = None
+    for lv in reversed(levels):
+        lv = blurred(lv) if lv is levels[0] else lv
+        if filled is not None:
+            up = np.repeat(np.repeat(filled, 2, axis=0), 2, axis=1)
+            h, w = lv.shape[:2]
+            up = np.pad(up, ((0, max(0, h - up.shape[0])), (0, max(0, w - up.shape[1])), (0, 0)), mode="edge")[:h, :w]
+            for _ in range(2):  # (smoothed: a plain repeat leaves the coarse levels' squares in a big fill)
+                up = box(box(up, 1, 0), 1, 1)
+            wgt = np.clip(lv[..., -1:] * 4.0, 0.0, 1.0) * (lv[..., -1:] > 1e-3)
+            mean = np.where(lv[..., -1:] > 1e-3, lv[..., :-1] / np.maximum(lv[..., -1:], 1e-3), 0.0)  # (summed-area round-off: no tiny weights)
+            lv = np.concatenate([mean * wgt + up[..., :-1] * (1.0 - wgt), np.ones_like(wgt)], axis=2)
+        else:
+            mean = np.where(lv[..., -1:] > 1e-3, lv[..., :-1] / np.maximum(lv[..., -1:], 1e-3), 0.0)  # (summed-area round-off: no tiny weights)
+            lv = np.concatenate([mean, np.ones_like(lv[..., -1:])], axis=2)
+        filled = lv
+    return filled[..., :-1]
+
+
+def polish_skin(color, orm):
+    """Bare polished metal, as it should read in the game (PIL RGB images in, the same out).
+
+    The handed-over skins paint "polish variation" as hard specks a few pixels across: white flecks
+    in the colour, and in the ORM map dielectric (metal 0), half-rough dots scattered over metal that
+    is otherwise roughness 0, a perfect mirror. In the game the mirror showed the sky's deep blue and
+    every speck a hard white blotch (the Hoarfrost and the bare-metal helicopters read as reflected
+    clouds broken into pieces). Polished aluminium is never a perfect mirror (roughness ~0.1-0.25)
+    and its wear is soft: scuffs and swirls, not holes in the metal. So: specks inside a metal panel
+    become metal again, a little rougher where they were, in the panel's own colour; the metal's
+    roughness gets a floor and is smoothed. Painted areas and large markings (bigger than the specks)
+    are left alone.
+    """
+    from PIL import Image, ImageFilter
+    o = np.asarray(orm, dtype=np.float32).copy()
+    size = orm.size
+    metal = Image.fromarray(((o[..., 2] > 127) * 255).astype(np.uint8))
+    # A speck: dielectric, half rough (the painted areas round it are smoother), with metal all round:
+    # the metal's share over ~30 pixels (worked out at an eighth of the size: cheap), so a speck of any
+    # size inside a bare panel counts and a painted panel or marking never does.
+    share = np.asarray(metal.resize((max(1, size[0] // 8), max(1, size[1] // 8)), Image.BILINEAR)
+                       .filter(ImageFilter.GaussianBlur(4)).resize(size, Image.BILINEAR), dtype=np.float32) / 255.0
+    # ...and over ~100 pixels: a wing's skin has long bands so thick with specks that metal is the smaller part
+    # close by (the Hoarfrost's wing kept its white patches), but the panel round the band is still metal.
+    wide = np.asarray(metal.resize((max(1, size[0] // 16), max(1, size[1] // 16)), Image.BILINEAR)
+                      .filter(ImageFilter.GaussianBlur(6)).resize(size, Image.BILINEAR), dtype=np.float32) / 255.0
+    near = np.asarray(metal.filter(ImageFilter.GaussianBlur(5)), dtype=np.float32) / 255.0
+    mixed = near * (1.0 - near) * 4.0  # 1 where metal and specks are interleaved, 0 inside a plain painted area
+    c = np.asarray(color, dtype=np.float32)
+    lum = c.mean(axis=2)
+    # The metal's own brightness round each pixel (metal pixels only), to tell a light speck from a marking.
+    isMetal = (o[..., 2] > 127).astype(np.float32)
+    metalLum = _fill_from(lum[..., None], isMetal, blur=8)[..., 0]
+    # A speck is light (as light as the metal round it or lighter: markings, numbers and painted bands are
+    # darker or coloured) and has a fair share of metal round it; the share's bar is low near the edge of
+    # a panel, where the strip along a wing's length showed the specks were missed.
+    # (Their roughness is their tell, 0.35-0.6: the skins' paint is smoother and their dark markings rougher.)
+    core = (o[..., 2] < 128) & (o[..., 1] >= 88) & (o[..., 1] <= 150) & (lum > metalLum - 10.0) & \
+        ((share > 0.25) | ((wide > 0.3) & ((mixed > 0.35) | (share > 0.05))))
+    # (grown by two pixels: the compressed edge round each speck goes with it)
+    speck = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5)), dtype=np.float32) / 255.0
+    speck *= (share > 0.2) | (wide > 0.25)
+    soft = np.asarray(Image.fromarray((speck * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3)), dtype=np.float32) / 255.0
+    inMetal = np.maximum(o[..., 2] / 255.0, speck)
+    # The colour: the specks take the colour of the bare metal round them (never of a marking beside them),
+    # filled in from as far as it takes, so a large speck gets no dark hole in the middle.
+    around = _fill_from(c, isMetal * (1.0 - speck), blur=6)
+    edge = np.asarray(Image.fromarray((speck * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32) / 255.0
+    edge = np.maximum(edge, speck * 0.0)[..., None]  # (a soft rim: no hard bites out of a painted band beside it)
+    c = c * (1.0 - edge) + np.clip(around, 0, 255) * edge
+    # White flecks painted on the metal where the ORM map has none: brighter than the bare metal round them
+    # (metal only: a dark marking beside it would make the metal next to it look like a fleck).
+    local = _fill_from(c, isMetal, blur=6)
+    excess = (c - local).mean(axis=2)
+    fleck = np.clip((excess - 12.0) / 16.0, 0.0, 1.0) * (o[..., 2] > 127)
+    c = c * (1.0 - fleck[..., None]) + local * fleck[..., None]
+    # Roughness on the metal: a floor of 0.12, a soft scuff where a speck was, smoothed over a few pixels.
+    rough = o[..., 1]
+    rough = np.where(speck > 0.5, 0.0, rough)  # (the speck's own half-rough value goes)
+    rough = np.maximum(rough, 0.12 * 255.0) + soft * 0.10 * 255.0
+    smooth = np.asarray(Image.fromarray(np.clip(rough, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
+    o[..., 1] = np.where(inMetal > 0.5, smooth, o[..., 1])
+    o[..., 2] = np.where(speck > 0.5, 255.0, o[..., 2])
+    return (Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)), Image.fromarray(np.clip(o, 0, 255).astype(np.uint8)))
+
+
+def polish_dir(out_dir):
+    """Polishes the skins of an aircraft already converted (its skin_<x>_color.jpg and _orm.jpg, in place)."""
+    from PIL import Image
+    for k in "abcdefgh":
+        cp, op = os.path.join(out_dir, f"skin_{k}_color.jpg"), os.path.join(out_dir, f"skin_{k}_orm.jpg")
+        if os.path.exists(cp) and os.path.exists(op):
+            c, o = polish_skin(Image.open(cp).convert("RGB"), Image.open(op).convert("RGB"))
+            c.save(cp, quality=92)
+            o.save(op, quality=92)
+
+
 def write_textures(g, out_dir):
     from PIL import Image
     have = {}
+    images = {}
     for img in g.j.get("images", []):
         name = img.get("name", "")
         m = re.match(r"^(skin_[a-z])_(color|normal|orm)$", name)
@@ -205,13 +361,19 @@ def write_textures(g, out_dir):
         im = im.convert("RGB")
         if im.size[0] > TEX_SIZE:
             im = im.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
-        if m.group(2) == "normal":
+        images[(m.group(1), m.group(2))] = im
+    for (skin, kind) in list(images):
+        if kind == "color" and (skin, "orm") in images:
+            images[(skin, "color")], images[(skin, "orm")] = polish_skin(images[(skin, "color")], images[(skin, "orm")])
+    for (skin, kind), im in images.items():
+        name = f"{skin}_{kind}"
+        if kind == "normal":
             path = f"{name}.png"
             im.save(os.path.join(out_dir, path))
         else:
             path = f"{name}.jpg"
             im.save(os.path.join(out_dir, path), quality=92)
-        have.setdefault(m.group(1), {})[m.group(2)] = path
+        have.setdefault(skin, {})[kind] = path
     return have
 
 
@@ -242,6 +404,16 @@ def convert(src, key, slug, out_root, spec):
                 if mat == car.GLASS:  # drawn see-through, after everything else (the cars' and bikes' "_glass")
                     meshes.setdefault(f"{name}_glass", Mesh()).add(P, N, U, T, mat, col, u)
                     continue
+                if lod == 0 and mat == car.METAL and spec.get("matte_inside") and spec.get("cabin"):
+                    # Bare metal inside a closed hull (a freighter's deck plates, rollers, rails): the game
+                    # lights metal with the sky's reflection, which a windowless deck never sees: what's inside
+                    # the cabin is drawn as the dull grey alloy looks under the deck lights.
+                    hx, y0, y1, z0, z1 = spec["cabin"]
+                    c = P[T].mean(1)
+                    ins = (np.abs(c[:, 0]) < hx) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > z0) & (c[:, 2] < z1)
+                    if ins.any():
+                        m.add(P, N, U, T[ins], car.PLAIN, tuple(np.asarray(col) * 0.72), 0.0)
+                        T = T[~ins]
                 m.add(P, N, U, T, mat, col, u)
         return [(f"{n}@{lod}", compact(mm.arrays())) for n, mm in sorted(meshes.items()) if mm.arrays() is not None]
 
@@ -273,7 +445,8 @@ def convert(src, key, slug, out_root, spec):
         lines.append("ground %.3f %.3f %.3f %.3f %.3f" % (gr.get("nose_up_deg", 0.0), gr["wheel_radius"], *mw))
     for name, p in sorted(info["pieces"].items()):
         piv = blender_to_game(p["pivot"])
-        ax = blender_to_game(p.get("axis", [0, 0, 1]))
+        axis = p.get("axis", [0, 0, 1])
+        ax = blender_to_game(axis if isinstance(axis, list) and len(axis) == 3 else [0, 0, 1])  # ("slide": no axis)
         lim = p.get("limits")
         parent = p.get("parent", "body")
         if lim == "spin":
@@ -290,6 +463,8 @@ def convert(src, key, slug, out_root, spec):
             kind = "fixed 0 0"
         lines.append("piece %s %s %.5f %.5f %.5f %.5f %.5f %.5f %s" % (name, parent, *piv, *ax, kind))
     for name, v in sorted(info.get("points", {}).items()):
+        if name in spec.get("views", ()):  # a picture's standpoint the files name as a seat: no seat there
+            name = "view_" + name[len("seat_"):]
         lines.append("point %s %.4f %.4f %.4f" % (name, *blender_to_game(v)))
     for s, files in sorted(skins.items()):
         lines.append("skin %d %s %s %s" % (SKINS.index(s), files.get("color", "-"), files.get("normal", "-"),
@@ -303,6 +478,37 @@ def convert(src, key, slug, out_root, spec):
 # Per aircraft: the game's name and the cabin's walkable inside (half width, floor-to-ceiling range, length range;
 # game frame) for the ones you walk through, and passages opened in the walking collision.
 SPECS = {
+    "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
+    "whinchat": {"name": "Vvslov Aircraft Whinchat"},
+    "goldcrest": {"name": "Vvslov Aircraft Goldcrest"},
+    "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
+    "cumulus": {"name": "Kestren Aerospace Cumulus"},
+    # The single-aisle airliner: walked through from the flight deck to the rear galley, nose door L1 to L2.
+    "leeward": {"name": "Kestren Aerospace Leeward", "cabin": [1.8, -1.3, 1.9, -14.2, 17.8],
+                # The aisle: 0.48 m between the seats' armrests (a 737's), short of the walking capsule's 0.56: the
+                # armrests' aisle edges are opened out for it (Teo brushes them as people do), and so is the
+                # fold-down jump seat left across the aisle at the front (z 12.2-12.7).
+                "passages": [(-0.31, 0.31, -0.86, 0.16, -12.3, 12.8)]},
+    # The twin turboprop (its make Kestren: the files say "Vvslov", vvslov 12-25 asked for a real maker's name):
+    # four abreast, boarded by the rear door L2, walked to the front baggage room and the flight deck.
+    "brambling": {"name": "Kestren Aerospace Brambling", "cabin": [1.4, -1.3, 1.5, -7.2, 10.0],
+                  # (And the low doorway from the cabin to the baggage room ahead, 1.68 m under its lintel: the
+                  # lintel and the exit sign under it go, as a person ducks through.)
+                  "passages": [(-0.31, 0.31, -0.86, 0.16, -5.0, 6.0), (-0.285, 0.285, 0.5, 1.0, 5.3, 5.85)]},
+    # The regional jet: four abreast, walked from the flight deck to the rear galley (doors L1, L2).
+    "flurry": {"name": "Kestren Aerospace Flurry", "cabin": [1.5, -1.3, 1.6, -9.8, 15.2],
+               # (Its aisle, as the Leeward's: the armrests' aisle edges opened out for the walking capsule.)
+               "passages": [(-0.31, 0.31, -0.86, 0.16, -9.0, 12.0)]},
+    # The wide-body freighter: walked from the flight deck through the crew area and the crash wall's door
+    # (z 19.55) onto the main deck, down the lane the load leaves along the left side to the pallets aft.
+    "cloudbreak": {"name": "Kestren Aerospace Cloudbreak", "cabin": [2.45, -1.3, 1.9, -16.5, 25.0],
+                   # The cockpit and crash wall doorways (0.6 m between the jambs) are opened out for the
+                   # walking capsule.
+                   "passages": [(-0.33, 0.33, -0.86, 1.0, 23.25, 23.55), (-0.33, 0.33, -0.86, 1.0, 19.4, 19.75)],
+                   "matte_inside": True,
+                   # Where the files' pictures were taken from (named as seats; a freighter's deck and holds have none).
+                   "views": ["seat_cargo_deck_front", "seat_cargo_deck_middle", "seat_cargo_deck_rear", "seat_front_hold",
+                             "seat_rear_hold", "seat_washroom"]},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],
                  # The flight deck's doorway (z 27.3): 0.72 m between its jambs but only 1.3 m under its lintel
                  # (y 3.98, the upper deck's floor at 2.5): the lintel goes and the jambs' inner edges with it.
@@ -311,6 +517,9 @@ SPECS = {
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--polish":
+        polish_dir(sys.argv[2])  # re-polish the skins of an aircraft converted before (see polish_skin)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("key")

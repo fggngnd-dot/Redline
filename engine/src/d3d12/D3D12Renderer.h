@@ -48,6 +48,7 @@ public:
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    void updatePacked(const GpuVertex* vertices, size_t count) override;
     // Streamed meshes: false until the copy queue has copied its data in.
     bool resident() const override;
     void trackMotion() override;
@@ -140,7 +141,7 @@ private:
 public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
 private:
-    static constexpr uint32_t kCascades = 4;
+    static constexpr uint32_t kCascades = kShadowCascades; // the close one + four slices
     // Command lists recorded beside the main one each frame: the pre-pass list
     // (dynamic-mesh copies), one per shadow cascade, and the reflection probe's.
     // The cascades and the probe are recorded on worker threads while the main
@@ -370,6 +371,8 @@ private:
     Texture m_ambient;      // the sky / bounce light part of the scene colour (ambient occlusion takes some back out)
     Texture m_ao, m_aoBlur; // ambient occlusion, raw and smoothed
     Texture m_depth;        // reversed-Z
+    Texture m_depthCopy;    // m_depth as the solid pass left it, read by the see-through pass (soft fire)
+    Texture m_sceneColorCopy; // the scene colour likewise (the heat shimmer over a fire)
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing
     std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)

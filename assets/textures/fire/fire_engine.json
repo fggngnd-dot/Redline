@@ -1,0 +1,10 @@
+{
+ "name": "engine",
+ "frames": 32,
+ "cols": 8,
+ "rows": 4,
+ "motion_range": 0.08,
+ "peak": 3.546612024307251,
+ "loop_start": 60,
+ "crop": 0.9
+}

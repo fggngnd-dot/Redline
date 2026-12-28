@@ -234,12 +234,13 @@ int main()
             if (!m.oneOff)
                 continue;
             ++oneOffs;
-            size_t full = 0, pieces = 0, hinged = 0;
+            size_t full = 0, pieces = 0, hinged = 0, gpuBytes = 0;
             redline::Bounds b;
             bool doors = false, wheels = false;
             for (const auto& [piece, mesh] : sandbox::readOneOffPack(m.nearPack)) {
                 const bool wheel = piece.rfind("wheel_", 0) == 0 || piece.rfind("brake_", 0) == 0;
                 full += mesh.indices.size() / 3 * (wheel ? 2 : 1);
+                gpuBytes += (mesh.vertices.size() * 40 + mesh.indices.size() * 4) * (wheel ? 2 : 1);
                 ++pieces;
                 wheels |= piece == "wheel_rear";
                 doors |= piece.rfind("door_", 0) == 0;
@@ -250,7 +251,11 @@ int main()
             hinged = m.hinges.size();
             std::printf("  %-44s %4zuk tris in %zu pieces, light body %zuk, far %zu; %.2f m long\n", name.c_str(), full / 1000, pieces,
                         m.body.indices.size() / 3000, m.bodyFar.indices.size() / 3, double(b.max.z - b.min.z));
-            check(full > 450000 && full < 950000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
+            // Up close only (the near pack loads within a few metres or with someone in it). A cabin at the detail
+            // raise's level (vvslov 12-25: sculpted seats, stitched trim, sill plates, a real dash) takes the near car
+            // to ~1.7M triangles; the near pack must still fit 80 MB on the GPU (40 bytes a vertex, 12 a triangle).
+            check(full > 450000 && full < 1900000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
+            check(gpuBytes < 80u * 1000u * 1000u, (name + ": the near car fits 80 MB on the GPU (MB)").c_str(), double(gpuBytes) / 1e6);
             check(m.body.indices.size() / 3 < 66000 && m.bodyFar.indices.size() / 3 < 13000, (name + ": a light body and a far one").c_str(),
                   double(m.body.indices.size() / 3));
             // At least the design's length; a plow, a pair of propellers or a wheelie bar may stick out past it.
@@ -351,6 +356,11 @@ int main()
             } else if (minicar) {
                 check(zeroTo100 < 0.0f || (zeroTo100 > 8.0f && zeroTo100 < 45.0f), name + ": 0-100 km/h in a minicar's time (if it gets there)", zeroTo100);
                 check(top > 85.0f && top < 180.0f, name + ": believable top speed for a minicar", top);
+            } else if (vintage && d.cylinders > 0 && d.cylinders <= 2) {
+                // A two-cylinder city car of the 1950s-60s (the Pulce follows the Fiat 500 D: 18 hp, 95 km/h flat out)
+                // never reaches 100: held to its own class, 0-80 within 50 s and a top of 75-130.
+                check(zeroTo80 > 8.0f && zeroTo80 < 50.0f, name + ": 0-80 km/h in a believable time (a two-cylinder city car)", zeroTo80);
+                check(top > 75.0f && top < 130.0f, name + ": believable top speed (a two-cylinder city car)", top);
             } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
                 check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);

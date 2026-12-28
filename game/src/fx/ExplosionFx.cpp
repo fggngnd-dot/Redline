@@ -1,4 +1,7 @@
 #include "fx/ExplosionFx.h"
+
+#include "fx/EffectBudget.h"
+#include "fx/SmokeColumn.h"
 #include "Surfaces.h"
 
 #include <algorithm>
@@ -63,6 +66,11 @@ ExplosionFx::ExplosionFx()
         MeshBuilder mb; // a spark streak, along +z, 1 m long
         mb.ellipsoid({0.0f, 0.0f, 0.5f}, {0.025f, 0.025f, 0.5f}, {1.0f, 0.78f, 0.42f}, Material::Emissive, 6, 4);
         m_spark = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // an ember streak, along +z, 1 m long: deep orange, thinner
+        mb.ellipsoid({0.0f, 0.0f, 0.5f}, {0.018f, 0.018f, 0.5f}, {1.0f, 0.42f, 0.1f}, Material::Emissive, 6, 4);
+        m_ember = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb; // a torn piece of car: charred plate
@@ -213,7 +221,9 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 LocalLight l;
                 l.position = c + glm::vec3(0.0f, 1.5f, 0.0f);
                 const float flash = t < 0.25f ? (1.0f - t / 0.25f) : 0.0f;
-                const float glow = 1.0f - smooth01(t / 2.4f);
+                // (The glow dies with the fireball's heat: held for 2.4 s it lit the haze round the blast's
+                // cloud orange long after the fire had gone.)
+                const float glow = std::pow(std::clamp(1.2f * std::exp(-t / 0.9f) - 0.06f, 0.0f, 1.0f), 1.5f);
                 l.radius = 18.0f + b.radius * 4.0f + 25.0f * flash;
                 l.color = glm::vec3(1.0f, 0.72f, 0.42f) * (260.0f * flash * flash) + glm::vec3(1.0f, 0.45f, 0.12f) * (60.0f * glow);
                 lights->push_back(l);
@@ -221,8 +231,14 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
             }
         }
 
-        // The flash: a white-hot core for a couple of frames.
-        if (t < 0.18f) {
+        // The fireball's puffs: the smoke puff card burnt by the shader (z = 4 + heat), so the fire, the
+        // soot folding through it and the cloud it leaves are one torn mass cut from one field.
+        const redline::Mesh* fireCard = smokePuffCard(2);
+        // The flash: a white-hot core for a few frames.
+        if (t < 0.12f && fireCard) {
+            const float k = 1.0f - t / 0.12f;
+            pushSmokePuff(fireCard, c + glm::vec3(0.0f, R * 0.25f, 0.0f), R * (0.4f + 0.3f * t / 0.12f), 1.0f, float(b.seed % 7u), 4.0f + 1.0f + 0.25f * k, viewPos, out);
+        } else if (t < 0.18f && !fireCard) {
             const float k = 1.0f - t / 0.18f;
             out.push_back({m_puff.get(), glm::mat3(R * (0.45f + 0.4f * t / 0.18f)), c, fireParams(1.0f, 1.0f, 6.0f * k + 3.0f)});
         }
@@ -238,38 +254,76 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                                head - dir * len});
             }
         }
-        // The fireball: rolling puffs that swell, then rise into a mushroom, going red then black.
-        if (t < 2.2f) {
+        // The fireball: one rolling mass of fire and soot that swells in a fifth of a second, then rises
+        // into a mushroom as it burns out. Its puffs overlap deeply and share the shader's field, so it
+        // reads as one torn mass with a ragged outline; the inner ones burn hottest (orange-yellow, white
+        // only at the core for the first few frames), the outer ones cooler, so dark soot folds round and
+        // through the fire, and as it cools the whole of it turns to the grey-brown cloud left behind.
+        if (t < 3.4f && fireCard) {
+            const float grow = smooth01(t / 0.3f);
+            const float late = std::max(0.0f, t - 0.45f);
+            const float rise = t < 0.45f ? 0.9f * t : 0.4f + late * 2.2f + late * late * 0.45f;
+            const float heatNow = 1.2f * std::exp(-t / 0.9f) - 0.06f; // (1.2 white-hot .. ~0.5 at 0.8 s .. soot by 2.5 s)
+            const float opacity = t < 1.6f ? 1.0f : 1.0f - smooth01((t - 1.6f) / 1.8f); // (the blast's cloud takes over)
+            const int puffs = 10 + int(10.0f * effectDetail()); // (fewer, when the frame's effects are over budget)
+            const float grown = std::sqrt(20.0f / float(puffs)); // (the ones left cover what the others did)
+            for (int i = 0; i < puffs; ++i) {
+                const uint32_t s = b.seed + uint32_t(i) * 101u;
+                const float a = 6.2831853f * hash01(s);
+                const float el = std::asin(std::clamp(hash01(s + 1u) * 1.6f - 0.6f, -1.0f, 1.0f)); // (more of it up than down)
+                const float u = std::cbrt(hash01(s + 2u));                                         // how far out (0 core .. 1 rim)
+                const glm::vec3 dir(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el));
+                glm::vec3 o = dir * (R * (0.1f + 0.7f * u) * (0.35f + 0.65f * grow));
+                // Rolling: each puff turns slowly round the mass's middle, outward over the top.
+                const float roll = t * (0.9f + 0.6f * hash01(s + 5u));
+                o += glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (std::sin(roll) * 0.18f * R * u) + glm::vec3(0.0f, std::cos(roll) * 0.12f * R * u, 0.0f);
+                // The cap spreads as it climbs (the mushroom), the stem pinches in.
+                o.x *= 1.0f + 0.5f * late;
+                o.z *= 1.0f + 0.5f * late;
+                const glm::vec3 at = c + o + glm::vec3(0.0f, R * 0.3f + rise * (0.8f + 0.4f * hash01(s + 3u)), 0.0f);
+                const float size = R * (0.36f + 0.24f * hash01(s + 4u)) * (0.35f + 0.65f * grow) * (1.0f + 0.45f * late) * grown;
+                const float heat = std::clamp(heatNow * (1.08f - 0.6f * u), 0.0f, 1.25f);
+                const float turn = 6.2831853f * hash01(s + 6u) + t * (hash01(s + 7u) - 0.5f);
+                pushSmokePuff(fireCard, at, size, opacity, turn, 4.0f + heat, viewPos, out);
+            }
+        } else if (t < 2.2f && !fireCard) {
+            // (Textures off: the old fire balls.)
             const float grow = smooth01(t / 0.35f);
             const float late = std::max(0.0f, t - 0.6f);
             const float rise = t < 0.5f ? 0.6f * t : 0.3f + late * 2.4f + late * late * 0.9f;
             const float heatBase = std::clamp(0.95f - t / 0.9f, 0.0f, 1.0f);
             const float opacity = t < 1.1f ? 0.95f : std::max(0.0f, 0.95f - (t - 1.1f) / 1.0f);
-            const float bright = 1.4f + 4.0f * std::max(0.0f, 1.0f - t / 1.0f);
-            const int puffs = 11;
-            for (int i = 0; i < puffs; ++i) {
+            for (int i = 0; i < 8; ++i) {
                 const uint32_t s = b.seed + uint32_t(i) * 101u;
                 const float a = 6.2831853f * hash01(s);
                 const float r = 0.55f * R * std::sqrt(hash01(s + 1u));
-                glm::vec3 o(std::cos(a) * r, (hash01(s + 2u) - 0.25f) * R * 0.6f, std::sin(a) * r);
-                // The cap spreads as it climbs (the mushroom), the stem pinches in.
-                const float spread = 1.0f + 0.55f * late;
-                o.x *= spread;
-                o.z *= spread;
+                glm::vec3 o(std::cos(a) * r * (1.0f + 0.55f * late), (hash01(s + 2u) - 0.25f) * R * 0.6f, std::sin(a) * r * (1.0f + 0.55f * late));
                 const glm::vec3 at = c + o + glm::vec3(0.0f, R * 0.35f + rise * (0.8f + 0.4f * hash01(s + 3u)), 0.0f);
                 const float size = R * (0.42f + 0.28f * hash01(s + 4u)) * (0.35f + 0.65f * grow) * (1.0f + 0.4f * late);
                 const float heat = std::clamp(heatBase * (1.1f - 0.5f * r / std::max(R, 0.1f)), 0.0f, 1.0f);
                 if (opacity > 0.01f)
-                    out.push_back({m_puff.get(), yawMat(a + t * 0.8f) * glm::mat3(size), at, fireParams(opacity, heat, bright)});
-                // The black cap rolls up over the fire as it dies.
-                const float soot = smooth01((t - 0.45f) / 0.7f);
-                if (soot > 0.01f)
-                    out.push_back({m_smoke.get(), glm::mat3(size * 1.15f), at + glm::vec3(0.0f, size * 0.25f, 0.0f),
-                                   glm::vec4(0.85f * soot, 2.0f, 0.0f, kSmokeFlags)});
+                    out.push_back({m_puff.get(), yawMat(a + t * 0.8f) * glm::mat3(size), at, fireParams(opacity, heat, 2.0f)});
             }
         }
-        // Smoke: a black column rising and drifting off, thinning out.
-        if (t > 0.5f) {
+        // Smoke: the blast's cloud rising off the fireball, spreading, thinning and drifting off for
+        // ~20 s (fx/SmokeColumn), its foot lifting away from the ground as the fire under it dies.
+        // Lighter soot than a car fire's: lit by the sun and sky it reads grey-brown with its folds.
+        if (t > 0.5f && smokeColumnReady()) {
+            const float age = t - 0.5f;
+            const float k = std::min(1.0f, age / 22.0f);
+            SmokeColumn col;
+            col.base = c + glm::vec3(0.0f, R * 0.9f + std::min(age * (0.8f + 0.04f * age), 22.0f), 0.0f) +
+                       glm::vec3(0.94f, 0.0f, 0.34f) * (age * 0.45f); // (drifting off downwind)
+            col.width = R * (0.8f + 1.3f * k);
+            col.thickness = 1.35f * std::pow(1.0f - k, 1.6f) * smooth01((age - 0.4f) / 1.4f); // (in as the fireball cools into it)
+            col.glow = std::max(0.0f, 1.0f - age / 1.5f);
+            col.blast = true;
+            col.segments = 5; // (a squat, dense cloud rather than a tall thin column)
+            col.seed = float(b.seed % 97u) * 0.37f;
+            if (col.thickness > 0.01f)
+                drawSmokeColumn(col, viewPos, glm::vec3(0.0f), time, out);
+        }
+        if (t > 0.5f && !smokeColumnReady()) {
             const int puffs = 12;
             const float last = std::min(t - 0.5f, kLife - 1.0f);
             for (int i = 0; i < puffs; ++i) {
@@ -297,6 +351,10 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 const float r = R * 0.8f * hash01(s + 1u);
                 const float h = (0.7f + 0.6f * hash01(s + 2u)) * k * (0.85f + 0.15f * std::sin(time * 11.0f + float(i)));
                 const glm::vec3 at(b.centre.x + std::cos(a) * r, b.groundY + h * 0.7f, b.centre.z + std::sin(a) * r);
+                if (drawFireCard(i % 2 ? FireSim::Small : FireSim::Licks, glm::vec3(at.x, b.groundY, at.z), 0.5f + h * 0.5f,
+                                 float(b.seed % 61u) + float(i) * 9.1f, i % 2 == 1, glm::vec3(0.0f), 0.9f * std::min(1.0f, k * 2.0f), 2.2f,
+                                 viewPos, time, out))
+                    continue;
                 out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.6f * k + 0.1f, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, 0.6f * k + 0.1f)),
                                at, fireParams(0.9f, 0.7f, 6.0f)});
             }
@@ -311,20 +369,41 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 continue;
             const float burn = 1.0f - smooth01((t - 2.0f) / 4.0f);
             if (burn > 0.02f) {
-                const float flick = 0.8f + 0.2f * std::sin(time * 13.0f + float(i) * 2.0f);
-                const float fs = d.size * 1.6f * burn + 0.08f;
-                out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.35f * fs, 0, 0), glm::vec3(0, 0.6f * flick * fs, 0), glm::vec3(0, 0, 0.35f * fs)),
-                               p + glm::vec3(0.0f, d.size * 0.4f, 0.0f), fireParams(0.95f, 0.8f, 7.0f)});
+                // Burning: a streak of embers along its flight, short and thin (a glowing ball round
+                // the piece read as a white egg floating in the air); where it has landed, a small
+                // flame from the baked fire licking up off it.
+                const glm::vec3 was = debrisAt(b, d, std::max(0.0f, t - 0.06f));
+                const glm::vec3 step = p - was;
+                const float moved = glm::length(step);
+                const float flick = 0.75f + 0.25f * std::sin(time * 13.0f + float(i) * 2.0f);
+                if (moved > 0.02f) {
+                    const glm::vec3 along = step / moved;
+                    const float len = std::min(1.6f, moved * 4.0f) * burn;
+                    const float k = (0.5f + 0.5f * d.size) * flick * burn;
+                    for (int e = 0; e < 3; ++e) { // the piece's own streak and two embers shed off it
+                        const float off = float(e) * 0.22f;
+                        const glm::vec3 jit(hash01(b.seed + uint32_t(i) * 61u + uint32_t(e)) - 0.5f, 0.3f * float(e),
+                                            hash01(b.seed + uint32_t(i) * 67u + uint32_t(e)) - 0.5f);
+                        const float ke = k * (e == 0 ? 1.0f : 0.45f);
+                        out.push_back({m_ember.get(), alongZ(along) * glm::mat3(glm::vec3(ke, 0, 0), glm::vec3(0, ke, 0), glm::vec3(0, 0, len * (1.0f - 0.3f * float(e)))),
+                                       p - along * (len + off) + jit * (0.25f * float(e))});
+                    }
+                } else if (!drawFireCard(FireSim::Small, p, (0.35f + 0.5f * d.size) * burn * flick, float(b.seed % 53u) + float(i) * 7.7f, i % 2 == 1,
+                                         glm::vec3(0.0f), 0.9f, 2.0f, viewPos, time, out)) {
+                    const float fs = d.size * 0.6f * burn;
+                    out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.3f * fs, 0, 0), glm::vec3(0, 0.6f * flick * fs, 0), glm::vec3(0, 0, 0.3f * fs)),
+                                   p + glm::vec3(0.0f, d.size * 0.3f, 0.0f), fireParams(0.8f, 0.55f, 3.0f)});
+                }
             }
             // The trail: where it was a moment ago, in thinning smoke.
-            for (int k = 1; k <= 4; ++k) {
-                const float back = float(k) * 0.12f;
+            for (int k = 1; k <= 3; ++k) { // (three: each counts in the effect budget)
+                const float back = float(k) * 0.14f;
                 if (t - back < 0.05f)
                     break;
                 const glm::vec3 q = debrisAt(b, d, t - back);
                 if (glm::length(q - p) < 0.05f)
                     break; // landed: no trail
-                const float op = 0.55f * (1.0f - float(k) / 5.0f) * burn;
+                const float op = 0.55f * (1.0f - float(k) / 4.0f) * burn;
                 out.push_back({m_smoke.get(), glm::mat3(0.25f + 0.12f * float(k)), q + glm::vec3(0.0f, 0.15f * float(k), 0.0f),
                                glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }

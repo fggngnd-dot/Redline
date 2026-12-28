@@ -271,7 +271,7 @@ MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "
 
 
 # vvslov's true-to-life cars (handover.py puts them in as t1<key>: some of their keys are taken by earlier cars).
-TRUE_TO_LIFE = ("t1",)
+TRUE_TO_LIFE = ("t1", "t2")
 
 
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
@@ -294,6 +294,15 @@ def roof_of(P, given):
 # proud along their normals, as the files' own render has them (flush, the paint under their edge broke through
 # in a ragged line at grazing angles).
 LIVERY = {"sovrano": ("blue_plastic",)}
+# Colours changed from the files' (linear, as the files give them), where a colour picked for the handover's paint
+# clashes with every other: the La Reina 64's seat inserts are hot magenta to go with its magenta paint, and on a
+# blue or green car in the showroom they read as pink seats (vvslov, 12-25). An oxblood that goes with any paint.
+RECOLOUR = {"reina": {"leather2": (0.16, 0.012, 0.014)}}
+# Thin plates made thicker (metres across, from their middle plane), where at a few metres they come out under a
+# pixel and what they hold looks like it floats: the Pixel 660's wing stands on two 8 mm plates (vvslov, 12-25: the
+# wing floats above the boot); 24 mm, about the handover pictures' look. (piece, axis, centre, half-width found,
+# box (lo, hi) the plates sit in, new half-width)
+THICKEN = {"pixel": [("trunk", 0, c, 0.0045, ((c - 0.01, 0.83, -1.48), (c + 0.01, 0.985, -1.32)), 0.012) for c in (-0.3, 0.3)]}
 
 
 def groups_of(spec):
@@ -424,12 +433,52 @@ def follow_nose(g, prims, material, top, proud):
 _FACED = {}
 
 
+KEEP_SMALL = ("lamp", "led", "lens", "neon", "ui_", "badge", "glass", "mirror", "ink", "white_ink", "needle", "screen",
+              "plate", "reflector", "chrome")
+
+
+def shards_out(nodes, names, most=2, size=0.025):
+    """nodes without the lone shards a thinned file leaves: thin.py collapses the small fittings (clips, bolts,
+    trim) inside the cabin and under the car, and some come out as one or two triangles standing on their own,
+    a centimetre across, scattered over the seats and panels they were fixed to. A seat strewn with a few thousand
+    black flecks reads as black noise over it (the Branchia's tan seats in the showroom, 12-25: 2,400 lone 'clip'
+    triangles and 1,400 of black plastic). A shell of at most `most` triangles under `size` across goes, unless
+    it is one of the small things made that way on purpose: a lamp, a lens, a dash light, a badge, glass."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    out, gone = [], 0
+    for n, w, prims in nodes:
+        new = []
+        for P, N, T, m in prims:
+            if len(T) and not (m >= 0 and names[m].startswith(KEEP_SMALL)):
+                _, inv = np.unique(np.round(P, 5), axis=0, return_inverse=True)
+                t = inv.reshape(-1)[T]; k = int(t.max()) + 1
+                e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]]])
+                nc, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(k, k)), directed=False)
+                tl = lab[t[:, 0]]
+                q = P[T]
+                lo = np.full((nc, 3), np.inf); hi = np.full((nc, 3), -np.inf)
+                np.minimum.at(lo, tl, q.min(1)); np.maximum.at(hi, tl, q.max(1))
+                count = np.bincount(tl, minlength=nc)
+                shard = (count <= most) & ((hi - lo).max(1) < size)
+                drop = shard[tl]
+                if drop.any():
+                    T = T[~drop]; gone += int(drop.sum())
+            new.append((P, N, T, m))
+        out.append((n, w, new))
+    if gone:
+        print("  left out %d lone shards (thinned fittings)" % gone, flush=True)
+    return out
+
+
 def faced(g, only):
     """g.nodes() with every inside-out shell turned to face whoever sees it (facing.py: sight lines from all round
     the car and from its seats), and every sheet seen from both sides doubled there. The game draws a triangle's
     front only, so a headliner seen from behind is a hole over the driver's head. (The swinging panels are doubled
     all over after this, in collect.) REDLINE_NO_FACING=1 skips it."""
     nodes = [(n, w, prims) for n, w, prims in g.nodes() if not only or n.endswith(only)]
+    if (g.path, only) not in _FACED:
+        nodes = shards_out(nodes, [g.material(i)["name"] for i in range(len(g.j["materials"]))])
     if os.environ.get("REDLINE_NO_FACING") == "1":
         return nodes
     if (g.path, only) not in _FACED:
@@ -463,6 +512,23 @@ def dropped(g, i, strip=""):
     return False
 
 
+def thicken(nodes, plates, groups, g, index, strip):
+    """nodes with thin plates made thicker: see THICKEN."""
+    out = []
+    for n, w, prims in nodes:
+        new = []
+        for P, N, T, m in prims:
+            for piece, axis, c, half, (lo, hi), want in plates:
+                if owner(g, index[n], groups, strip) != piece:
+                    continue
+                inside = np.all((P >= np.array(lo)) & (P <= np.array(hi)), axis=1) & (np.abs(P[:, axis] - c) <= half + 1e-4)
+                if inside.any():
+                    P = P.copy(); P[inside, axis] = c + (P[inside, axis] - c) * (want / half)
+            new.append((P, N, T, m))
+        out.append((n, w, new))
+    return out
+
+
 def collect(g, groups, strip="", only=None):
     """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
     looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
@@ -475,9 +541,15 @@ def collect(g, groups, strip="", only=None):
         if n in LIVERY.get(key, ()):
             mt = g.material(i)
             looks[i] = (PAINT, tuple(srgb(mt["color"][:3])), -1.0 - float(np.clip((mt["metal"] or 0.0) / 0.75, 0, 1)))
+    for i, n in enumerate(names):
+        if n in RECOLOUR.get(key, {}):
+            looks[i] = (looks[i][0], tuple(srgb(RECOLOUR[key][n])), looks[i][2])
     out = {}
     index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
-    for name, w, prims in faced(g, only):
+    nodes = faced(g, only)
+    if key in THICKEN:
+        nodes = thicken(nodes, THICKEN[key], groups, g, index, strip)
+    for name, w, prims in nodes:
         if DROP and dropped(g, index[name], strip):
             continue
         piece = owner(g, index[name], groups, strip)
@@ -771,6 +843,12 @@ STEER_CLEAR.update({k: (0.006, 0.06) for k in ("t1f2", "t1fal", "t1hexen", "t1re
 # The luxury pack's older and softer cars: their liners sit 5 cm over the tyres, and a parking-lot bump needs 7.
 STEER_CLEAR.update({k: (0.006, 0.07) for k in ("lxsovereign1", "lxgrandeight", "lxmerrow", "lximperatrice", "lxsovereign5",
                                                 "lxmerrivale", "lxshirane")})
+# vvslov's true-to-life group 2 (12-25): every car whose tyre brushed its arch by 2-6 mm somewhere in its travel, and
+# the Baron 2.0 Turbo (a 1973 car with tight arches: 3 cm of bump left it on its stops over a parking-lot bump).
+STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "t2barons5", "t2kanzler", "t2roninf", "t2tengu",
+                                                "t2g1sport", "t2zephmk1", "t2zephr1", "t2zephvtr", "t2pulce", "t2leggera",
+                                                "t2muster")})
+STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 
@@ -870,6 +948,41 @@ def two_sided(a):
             np.concatenate([U, Ub]), np.concatenate([T, T[:, ::-1] + len(P)]))
 
 
+
+def mark_inside(meshes, sill=0.30, margin=0.05, ref=None):
+    """uv.y -1 on the surfaces inside the car (cabin, bay, door cards, lid undersides): the shaders cake road
+    mud on dark plain plastic unless it is marked so, which put brown blotches over handed-over
+    cars' seats, dash, door cards and bay walls. Inside = above the sill line, inside the body's
+    outline (its width at that length, less a margin) and away from the wheel arches, which keep
+    their mud with the tyres and lower trim."""
+    body = [a for nm, a in meshes if nm == "body"]
+    if ref is None and not body:
+        return meshes
+    B = ref if ref is not None else body[0][0]
+    z0, z1 = float(B[:, 2].min()), float(B[:, 2].max())
+    bins = np.linspace(z0, z1, 41)
+    ext = np.array([np.abs(B[(B[:, 2] >= bins[i]) & (B[:, 2] <= bins[i + 1]), 0]).max(initial=0.0) for i in range(40)])
+    out = []
+    for nm, a in meshes:
+        if nm.startswith(("wheel_", "brake_", "glass_")):
+            out.append((nm, a)); continue
+        P, N, C, M, U, T = a
+        k = np.clip(np.searchsorted(bins, P[:, 2]) - 1, 0, 39)
+        inside = (P[:, 1] > sill) & (np.abs(P[:, 0]) < ext[k] - margin) & (P[:, 2] > z0 + 0.15) & (P[:, 2] < z1 - 0.15)
+        for (ax, ay, az, rad, _w) in ARCHES:
+            near = ((P[:, 1] - ay) ** 2 + (P[:, 2] - az) ** 2 < (rad + 0.12) ** 2) & (np.abs(P[:, 0]) > abs(ax) - 0.3)
+            inside &= ~near
+        # plain and metal inside; paint where it faces in (a lid's underside, a door's inner skin): the satin
+        # inner coat, which the shaders' grime and rust masks leave alone too
+        side = np.sign(P[:, 0]) * N[:, 0]
+        within = (np.abs(P[:, 0]) < ext[k] + .02) & (P[:, 2] > z0 - .02) & (P[:, 2] < z1 + .02)
+        inner = within & ((M == PAINT) | (M == PLAIN) | (M == METAL)) & (((N[:, 1] < -.4) & (P[:, 1] > .6)) | ((side < -.5) & (P[:, 1] > sill)))
+        sel = ((inside & ((M == PLAIN) | (M == METAL))) | inner) & (U[:, 1] > -1.5)   # (-2: a cabin clear coat, kept)
+        if sel.any():
+            U = U.copy(); U[sel, 1] = -1.0
+        out.append((nm, (P, N, C, M, U, T)))
+    return out
+
 def convert(src, out_root, slug=None):
     key = os.path.basename(os.path.normpath(src))
     spec = json.load(open(os.path.join(src, key + ".json")))
@@ -923,6 +1036,7 @@ def convert(src, out_root, slug=None):
     meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
     meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
     meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    meshes = mark_inside(meshes)
     write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
     near_tris = sum(a[5].shape[0] for _, a in meshes)
 
@@ -956,6 +1070,7 @@ def convert(src, out_root, slug=None):
         k = lod[1].get("knuckle_" + c)
         if k and k[0].P:
             light.append((name, k[0].shifted(centre[c]).arrays()))
+    light = mark_inside(light)
     write_pack(os.path.join(out, slug + ".carpack"), light)
 
     # The supercars' files (second batch) name a few things differently: tyre_front, suspension_bump (the bump

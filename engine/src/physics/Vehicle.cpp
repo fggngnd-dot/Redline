@@ -1392,6 +1392,12 @@ void Vehicle::drive(const DriverInput& in, float dt)
     }
     if (forward > 0.0f && m_direction < 0.0f && speed > -0.8f)
         m_direction = 1.0f;
+    // Engine off (not started yet, stalled, switched off): no drive forwards or backwards. The brake
+    // key that would back up holds the car on its brakes instead.
+    if (in.noPower && forward != 0.0f) {
+        brake = std::max(brake, std::abs(forward) * (forward < 0.0f ? 1.0f : 0.0f));
+        forward = 0.0f;
+    }
     // The automatic shifts up by road speed, not by an engine flaring on a slipping clutch (a heavy
     // truck pulling away slips its clutch a long way; shifting on that lugs it and jerks the rig).
     {

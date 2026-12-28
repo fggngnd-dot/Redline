@@ -37,7 +37,11 @@ float seatHipY(const CarDesign& d)
 {
     if (d.livery == Livery::SemiTractor)
         return 1.75f;
-    return std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    const float low = std::min(d.clearance + 0.38f, d.roofHeight - 0.84f);
+    // Vans, pickups and medium-duty cabs (the rollback, the dump truck, the mixer...): the floor is up
+    // over the frame and the driver sits high, his head well over the window sill. (From the floor he
+    // sat with his head below it, out of sight behind the door: vvslov's 12-26 playtest.)
+    return std::max(low, std::min(d.beltFront - 0.45f, d.roofHeight - 1.0f));
 }
 // Under this roof height there is no head room for a back row (a two-seat supercar).
 constexpr float kBackSeatRoof = 1.25f;
@@ -1111,6 +1115,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 8600.0f;   // a sleeper tractor with fuel and a driver (about 19,000 lb)
         d.physics.drive = DriveLayout::RearWheel;
         d.physics.engineTorque = 2500.0f; // 1,850 lb-ft, a 15 litre diesel
+        d.physics.governedSpeed = 108.0f / 3.6f; // a fleet governor (67 mph), like the new set's heavy trucks
         d.physics.idleRpm = 600.0f;
         d.physics.redlineRpm = 2100.0f;
         d.physics.shiftUpRpm = 1750.0f;
@@ -1447,6 +1452,7 @@ std::vector<CarDesign> makeCatalogue()
     addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): numbers 170-179
     const size_t luxury = list.size();
     addLuxuryCars(list);          // vvslov's luxury pack (NewSetCars.h): numbers 220-239
+    addTrueToLifeCars2(list);     // vvslov's true-to-life cars, group 2 (NewSetCars.h): numbers 280-299
     bigEngines(luxury);
     return list;
 }
@@ -5364,7 +5370,18 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     uint32_t seed = 2166136261u;
     for (char ch : carSlug(d)) // (the id, not the shown name: a rename keeps its look)
         seed = (seed ^ uint32_t(uint8_t(ch))) * 16777619u;
-    {
+    // A lazy model (a supercar, heavy truck or lazy light pack: CarPacks.h) draws only its pack, whose light copy comes
+    // in when one is about to appear; the everyday body below would be thrown away unseen (see loadPiecePackModel's
+    // caller). So its near body, cabin and wheels are never built: only what the frame needs (the far grid's physics
+    // hull and crash shape, the exhaust tips, the kit's hull points and light bar).
+    // (Only where its pack is here: without one, the everyday body is what is drawn.)
+    const bool lazyModel = (d.oneOff || d.piecePack) && (d.exotic || d.heavyPack || d.lazyLight) && lazyPacks &&
+                           redline::fileExists(oneOffPackPath(d.slug, false));
+    if (lazyModel) {
+        redline::MeshBuilder scratch;
+        addExhausts(scratch, d, b, &out.exhausts);
+        addEmergencyKit(scratch, d, out, false);
+    } else {
         BodyDresser fine(d, b);
         fine.setFine(true);
         const BodyGrid g = b.build(std::max(120, int(d.length / 0.02f)), nearSeg, fine.gapStations());
@@ -5455,11 +5472,13 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         sh.roofBackZ = b.zOf(dress.tRB());
         sh.backlightZ = b.zOf(dress.tBB());
     }
-    out.wheel = buildWheel(d, false);
-    out.wheelFar = buildWheel(d, true);
-    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
-    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
-    out.caliper = buildCaliper(d);
+    if (!lazyModel) {
+        out.wheel = buildWheel(d, false);
+        out.wheelFar = buildWheel(d, true);
+        splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+        splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+        out.caliper = buildCaliper(d);
+    }
 
     // Physics: the design's engine and handling, with wheels where the body puts them.
     redline::physics::VehicleSettings& ps = out.physics;

@@ -1147,7 +1147,7 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
     stepTowerFires(dt);
     for (const FacadeEvent& e : m_facades->takeEvents())
         m_events.push_back({e.kind == FacadeEvent::Kind::BlownOut ? DestructionEvent::Kind::Smash : DestructionEvent::Kind::Land, e.position,
-                            e.kind == FacadeEvent::Kind::BlownOut ? 400.0f * e.size : e.size, StructMat::Concrete});
+                            e.kind == FacadeEvent::Kind::BlownOut ? 400.0f * e.size : e.size, StructMat::Concrete, e.dust});
     m_windClock += dt;
     if (m_windHit.size() > 256)
         for (auto it = m_windHit.begin(); it != m_windHit.end();)

@@ -586,6 +586,16 @@ bool evaluate(const FrameInputs& in, std::string& error)
     o.useAutoExposure = in.exposure.resource ? sl::Boolean::eFalse : sl::Boolean::eTrue;
     // Presets left at default: NVIDIA's current recommended model per mode
     // (transformer K/M/L as of 310.x), updated by the driver over the air.
+    // REDLINE_DLSS_PRESET=J, K, L or M picks one for every mode, to compare on a
+    // real card (L: sharper and steadier than K, but slower).
+    if (const char* p = std::getenv("REDLINE_DLSS_PRESET"); p && *p) {
+        const char c = char(*p & ~0x20);
+        if (c >= 'J' && c <= 'M') {
+            const auto preset = sl::DLSSPreset(uint32_t(sl::DLSSPreset::ePresetJ) + uint32_t(c - 'J'));
+            o.dlaaPreset = o.qualityPreset = o.balancedPreset = o.performancePreset = o.ultraPerformancePreset =
+                o.ultraQualityPreset = preset;
+        }
+    }
     sl::Result r = a.setOptions(viewport, o);
     if (r != sl::Result::eOk)
         return failed("DLSS options", r, error);

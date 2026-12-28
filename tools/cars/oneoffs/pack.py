@@ -54,10 +54,10 @@ def read(path):
 def merge(name, parts): o = Part(name); [o.ext(p) for p in parts]; return o
 
 
-def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
+def face_out(M, seats, rays=60000, seed=1, double_reach=.06, looks=()):
     """The game draws only the front of a triangle, Blender's renders draw both: a shell built inside out (a strip, a
     bracket, a seat back) shows from here and is see-through in the game. Sight lines go in from all round, from under
-    the car and from the seats; where a shell (welded surface of one chunk) is seen from behind it is given a back of its
+    the car, from the seats and from over the open bay (looks); where a shell (welded surface of one chunk) is seen from behind it is given a back of its
     own, in place. Glass is left alone. {name: triangles added}"""
     from mathutils.bvhtree import BVHTree
     from scipy.sparse import coo_matrix
@@ -67,7 +67,7 @@ def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
     Vs = [M[k].ch[j][0] for k, j in keys]; Ts = [M[k].ch[j][5] for k, j in keys]; st = np.cumsum([0] + [len(v) for v in Vs])
     V = np.concatenate(Vs).astype(float); F = np.concatenate([t + o for t, o in zip(Ts, st)]); n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     tree = BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True); r = np.random.default_rng(seed); lo, hi = V.min(0), V.max(0); size = float((hi - lo).max())
-    fr = np.zeros(len(F), int); bk = np.zeros(len(F), int); eyes = [np.asarray(q, float) + (0, .65, .05) for q in seats]
+    fr = np.zeros(len(F), int); bk = np.zeros(len(F), int); eyes = [np.asarray(q, float) + (0, .65, .05) for q in seats] + [np.asarray(q, float) for q in looks]   # looks: someone at the open bay
     for k in range(rays):
         if eyes and k % 3 == 0: e = eyes[k % len(eyes)] + r.uniform(-.08, .08, 3); d = r.normal(size=3)
         else:
@@ -122,7 +122,27 @@ def bake(parts, samples=32, dist=.30, others=()):
     for o in [ob] + oc: o.select_set(o is ob)
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.bake(type="AO", target="VERTEX_COLORS"); v = np.zeros(len(P) * 4, np.float32); me.color_attributes["AO"].data.foreach_get("color", v); v = v.reshape(-1, 4)[:, 0].copy()
     for o in [ob] + oc: q = o.data; bpy.data.objects.remove(o, do_unlink=True); bpy.data.meshes.remove(q)
+    v = smooth_ao(v, T, P=P, N=N)
     return {k: v[off[i]:off[i + 1]] for i, k in enumerate(arr)}
+
+
+def smooth_ao(v, T, iters=4, P=None, N=None):
+    """The bake's few rays a point leave each point's AO a little off from its neighbours': on a finely divided seat
+    cover that reads as streaks and blotches. Averaged a few times with the points it shares a triangle with (only
+    within a surface: separate pieces don't share points), so the soft shading stays and the speckle goes."""
+    from scipy.sparse import coo_matrix
+    if P is not None:
+        # unwelded surfaces (a trim skin is cut into triangles of its own) share nothing, so each triangle kept its own
+        # noisy value: big panels came out in blocky camouflage. Points at the same place facing the same way are
+        # smoothed as one.
+        key = np.c_[np.round(P / .0005).astype(np.int64), np.round(unit(N) * 1.5).astype(np.int64)] if N is not None else np.round(P / .0005).astype(np.int64)
+        _, w = np.unique(key, axis=0, return_inverse=True); w = w.ravel(); m = w.max() + 1
+        cnt = np.bincount(w, minlength=m).astype(np.float32); vw = np.bincount(w, v, minlength=m) / np.maximum(cnt, 1)
+        return smooth_ao(vw.astype(np.float32), w[T], iters)[w]
+    n = len(v); e = np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]
+    A = coo_matrix((np.ones(len(e), np.float32), (e[:, 0], e[:, 1])), (n, n)).tocsr(); deg = np.asarray(A.sum(1)).ravel()
+    for _ in range(iters): v = np.where(deg > 0, (v + A @ v / np.maximum(deg, 1)) * .5, v)
+    return v.astype(np.float32)
 
 
 def shade(part, ao, k=.66):

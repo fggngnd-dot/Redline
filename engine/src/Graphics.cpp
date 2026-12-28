@@ -60,7 +60,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             return false;
         if (meshAlive(m))
             return true;
-        noteMeshDrawnAfterFree();
+        noteMeshDrawnAfterFree(m);
         return false;
     };
     for (const Mesh* m : meshes)
@@ -73,7 +73,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     size_t at = firstInstance;
     for (const MeshInstance& i : instances)
-        if (i.mesh && i.mesh->gpu())
+        if (i.mesh && meshAlive(i.mesh) && i.mesh->gpu())
             m_draws[at++].previousBones = i.mesh->skinned() ? i.previousBones : -1;
     matchMotion(firstInstance);
     at = firstInstance;
@@ -356,19 +356,40 @@ glm::mat4 Renderer::probeProjection()
     return glm::perspective(glm::radians(90.0f), 1.0f, 0.3f, 16000.0f);
 }
 
+bool Renderer::probeReadyFor(const glm::vec3& camera) const
+{
+    if (!sceneProbe || !reflectionsEnabled)
+        return true;
+    const glm::vec3 moved = camera - m_probe.center;
+    const int n = std::clamp(probeFacesAfterCut, 1, 6);
+    if ((!m_probe.valid && m_probe.filling == 0) || glm::dot(moved, moved) > 40.0f * 40.0f)
+        return n >= 6;
+    return m_probe.filling <= n;
+}
+
 void Renderer::planProbeFaces(const glm::vec3& camera, std::vector<int>& faces)
 {
     faces.clear();
     if (!sceneProbe || !reflectionsEnabled) {
         m_probe.valid = false;
+        m_probe.filling = 0;
         return;
     }
     const glm::vec3 moved = camera - m_probe.center;
-    if (!m_probe.valid || glm::dot(moved, moved) > 40.0f * 40.0f) {
-        for (int f = 0; f < 6; ++f)
-            faces.push_back(f);
-        m_probe.valid = true;
+    if ((!m_probe.valid && m_probe.filling == 0) || glm::dot(moved, moved) > 40.0f * 40.0f) {
+        // A cut: all six again, a few a frame, the probe off till they're in (its old faces show somewhere else).
+        m_probe.valid = false;
+        m_probe.filling = 6;
         m_probe.next = 0;
+    }
+    if (m_probe.filling > 0) {
+        const int n = std::clamp(probeFacesAfterCut, 1, 6);
+        for (int k = 0; k < n && m_probe.filling > 0; ++k) {
+            faces.push_back(m_probe.next);
+            m_probe.next = (m_probe.next + 1) % 6;
+            --m_probe.filling;
+        }
+        m_probe.valid = m_probe.filling == 0;
     } else {
         const int n = std::clamp(probeFacesPerFrame, 1, 6);
         for (int k = 0; k < n; ++k) {
@@ -806,12 +827,17 @@ Renderer::CascadeFit Renderer::fitCascades(const glm::vec3& camPos, const glm::v
 {
     CascadeFit fit;
     const float shadowFar = std::max(shadowDistance, nearPlane + 10.0f);
-    for (uint32_t i = 0; i < kShadowCascades; ++i) {
-        const float f = float(i + 1) / float(kShadowCascades);
+    // Cascades 1-4: the view to the shadow distance in four slices (mostly even, a fifth logarithmic).
+    constexpr uint32_t kFar = kShadowCascades - 1;
+    for (uint32_t i = 0; i < kFar; ++i) {
+        const float f = float(i + 1) / float(kFar);
         const float logSplit = nearPlane * std::pow(shadowFar / nearPlane, f);
         const float uniSplit = nearPlane + (shadowFar - nearPlane) * f;
-        fit.splits[i] = glm::mix(uniSplit, logSplit, 0.8f);
+        fit.splits[i + 1] = glm::mix(uniSplit, logSplit, 0.8f);
     }
+    // Cascade 0, the close one: the first few metres round the camera (Teo, faces, the inside of a car or a
+    // room) at about a centimetre a pixel instead of the first slice's five. Its slice is cut out of cascade 1's.
+    fit.splits[0] = std::min(kCloseShadowReach, fit.splits[1] * 0.5f);
     const float tanX = 1.0f / projection[0][0], tanY = 1.0f / projection[1][1];
     const float k2 = tanX * tanX + tanY * tanY;
     const glm::vec3 toSun = glm::normalize(sunDirection);
@@ -845,8 +871,8 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
         const DrawEntry& d = m_draws[i];
         if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
             continue;
-        if (d.proxyEverywhere ? d.hasProxy : c == 0 ? d.shadowProxy : d.hasProxy)
-            continue; // the nearest cascade gets the real mesh, the rest its stand-in (or the stand-in everywhere)
+        if (d.proxyEverywhere ? d.hasProxy : c <= 1 ? d.shadowProxy : d.hasProxy)
+            continue; // the close cascade and the first slice get the real mesh, the rest its stand-in (or the stand-in everywhere)
         if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
