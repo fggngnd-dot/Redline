@@ -1,7 +1,7 @@
 # Sound credits
 
-Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones;
-only the police radio voices are text-to-speech). The recordings come from
+Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones,
+no text-to-speech or AI voices; voice lines are real takes only, see `voice/README.md`). The recordings come from
 [Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.

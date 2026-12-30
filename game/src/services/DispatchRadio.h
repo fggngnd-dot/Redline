@@ -34,10 +34,15 @@ public:
     SpeechEngine(const SpeechEngine&) = delete;
     SpeechEngine& operator=(const SpeechEngine&) = delete;
 
-    // Mono samples of `line` in its speaker's voice. False if there's no speech engine at all.
+    // Mono samples of `line`'s real recorded take. False (no samples) if it has none yet.
     bool speak(const RadioLine& line, std::vector<float>& samples, float& sampleRate);
-    // What's speaking: for now "subtitles only (no recorded voices yet)".
+    // What's speaking: "subtitles only (no recorded voices yet)" until a take is heard.
     std::string backend() const;
+    // A line's file name: FNV-1a of its text (trimmed, lower case), 8 hex digits.
+    static std::string lineId(const std::string& text);
+    // "voice/teo/1a2b3c4d": the take's name in the sound bank (speaker = the line's
+    // subtitle name in lower case, "dispatch" for the dispatcher).
+    static std::string takeName(const RadioLine& line);
 
 private:
     struct Impl;

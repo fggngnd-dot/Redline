@@ -235,10 +235,12 @@ void MissionVoice::worker()
         }
         std::vector<float> speech;
         float rate = 22050.0f;
-        if (!m_engine->speak(asRadioLine(line), speech, rate))
-            speech.assign(size_t(rate * 0.2f), 0.0f); // no voice at all: silence (the subtitles still show)
+        const bool recorded = m_engine->speak(asRadioLine(line), speech, rate);
+        if (!recorded)
+            speech.assign(size_t(rate * 0.2f), 0.0f); // no take yet: silence (the subtitles still show)
         Clip clip;
-        clip.rate = rate * voicePitch(line.voice); // played at another rate: the pitch moves with it
+        // A real take is played as recorded (each character's voice is processed when it's made).
+        clip.rate = recorded ? rate : rate * voicePitch(line.voice);
         clip.samples = line.phone ? phoneLine(speech, rate) : std::move(speech);
         std::lock_guard<std::mutex> lock(m_mutex);
         m_made[key(line)] = std::move(clip);
