@@ -46,7 +46,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
   the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
   vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
-  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
+  mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
+  `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
+  seats, dash and door cards; a pack that carries the mark anywhere on its body is left as it is. The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
@@ -223,6 +226,53 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
   handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
   name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
+- **Airport set, its cars** (`addAirportSetCars`, catalogue 320-324): the 1996 Garland Homeward and 2023 Hoshida
+  Fernway minivans (sliding back doors), the 1995 Hoshida Thimble and 2022 Pembrey Tuppence hatchbacks in everyday
+  traffic, and the Garland Trailmaster Pathlight, the airport's yellow-and-black follow-me car with its FOLLOW ME
+  roof sign, which never joins town traffic. Its four planes are the aircraft thread's. Packs in
+  `assets/vehicle-lists/airport-set.txt`.
+- **Airport set, its ground machines** (`addAirportSetMachines`, catalogue 325-334, class "Airport ground
+  machines" in the dev menu's VEHICLES tab, never in town traffic): the Kessel Towline 25 baggage tug, Beltline 75
+  belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
+  truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
+  Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
+  baggage carts come later as towed vehicles of their own.
+- **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
+  trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
+  eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
+  the axle is being pulled (`Vehicle::tow`). Spawning or driving either one (the dev menu's VEHICLES tab, "Put me in
+  it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
+  and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
+  upright and the drawbar stays on the pin.
+  `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
+  speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
+  The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
+  only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
+- **"Any kind" set, its cars and buses** (`addAnyKindVehicles`, catalogue 340-345, `assets/vehicle-lists/any-kind.txt`):
+  the 1957 Pip 200 bubble car (a 200 cc scooter single, the whole front its door), the Scuderia Volante 67 (a 1967
+  three-litre grand prix car) and Volante Corse Volante 26 (a 2026 one), the Volante Corse Salt Spear land-speed
+  streamliner (geared for about 750 km/h, 6 degrees of lock), the 1954 Alder Road Duchess open-platform double-decker
+  and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
+  only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
+  handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
+  own threads.
+- **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
+  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
+  2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
+  kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
+  31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
+  drive, tandem rear wheels), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 and 2020
+  Nocturne diesel coaches (tag axle), the 1996 Halloran Second Bell school-bus conversion and the 2023 Nordlund
+  Fjell Polar 6x6 expedition truck on more. The nine small ones are converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`, the six big ones by `anykind.py`, `service.py` (a third
+  axle from the file's `rear2` wheels; steering rods that are part of the body folded away from the tyres) and
+  `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
+  vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
+  and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
+  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
+  inside them and the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -232,6 +282,20 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   heavy trucks' are (`CarDesign::lazyLight`). Until then such a model carries no meshes at all, not even a
   stand-in body, and neither does a catalogue number held for a later block (slug `reserved`). Code that needs
   one's meshes now calls `carpacks::loadNow`.
+- **Distance versions and glass**: a handed-over car draws its full body under 14 m, its middle body with the
+  clear glass out to 60 m (`kCarMidReach` in `main.cpp`), and its far body past that, whose windows are tinted car
+  glass that reflects the sky. Packs made before 12-26 carried a solid black copy of the windows in the middle body
+  and black paint in the far one; the game drops and retints those as it reads the pack (`clearSolidGlass` in
+  `OneOffCars.cpp`), and the converters (`opaque(..., "drop")` for the middle body) no longer write them.
+- **Doors, hood and trunk**: up close a car's real panels swing on its pack's hinges. Past that, and on a dented
+  or crashed car, they're cut from its lighter body: `vehicles/DoorCuts` matches each triangle of the light,
+  glass and far bodies to the real door, hood or trunk it belongs to in the full pack (handed-over cars by their
+  `.parts`, Collection cars by their named pieces and hinges). `softbody/DamageView` swings exactly those triangles
+  on the same hinges, so a door no longer carries bits of fender, sill or seat, and it doesn't jump at 9 m. With a
+  door open, the full car shows out to 20 m. A wreck's doors still on their hinges open too, and a torn-off door
+  is the real door. `RedlineDoorChecks` fails a panel that gets no triangles, reaches more than 3 cm past its own
+  piece, or turns on a hinge more than 15 cm off it. It also lists the models it can't check (the old drawn police
+  cars and ambulance, and the time car, which use the generic door boxes). Car show: `--doors-open F`, `--show-shot`.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
@@ -341,7 +405,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the end that actually moved. `RedlineCrashChecks` hits a front corner and checks that nothing 2.5 m
   or more from it changes, in shape or in shading (across each triangle, as the shaders blend it). A
   panel that flies off has a back and closed edges, and comes away buckled and scraped, scorched if
-  the car cooked off. A car's own cook-off throws its doors, lids and bumpers but only bulges the
+  the car cooked off. A handed-over car throws its own door (window opening and all), hood and trunk lid,
+  cut where its real panels are (DoorCuts); a model without separate panels throws a cut-out slab. A car's own cook-off throws its doors, lids and bumpers but only bulges the
   shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
   while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
   `--crash-demo N close` puts the camera a few metres from the barrier hit.
@@ -359,7 +424,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
-  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  they meet the car and the road, with heat shimmer above and a soot column on top. Its flickering orange light on the street is at full strength only at night: by day the sun drowns most of it (about an eighth is left). Sandbox flags:
   `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
@@ -702,7 +767,7 @@ the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` re
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
 2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
    Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
-   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special, Airport, Camper). The dev menu's VEHICLES tab lists
    every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
    that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
    An entry copied from another keeps the other's class, so set it again.
