@@ -671,6 +671,7 @@ private:
     uint32_t m_nextShock = 1;
     float m_nextShockScan = 0.0f;
     float m_lastBarkAny = -100.0f;
+    std::vector<std::pair<std::string, float>> m_recentLines; // (say: the same words aren't heard twice in a minute and a half)
     std::array<int, size_t(ShockReaction::Count)> m_shockReactions{};
     std::array<std::array<int, size_t(ShockReaction::Count)>, size_t(Shock::Count)> m_reactionsTo{};
     std::vector<Bark> m_barks;

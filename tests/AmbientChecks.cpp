@@ -695,6 +695,50 @@ int main()
         }
     }
 
+    std::printf("A street gone to hell (bodies, the hurt, burning wrecks), with people about:\n");
+    {
+        // (12-29 playtest: in the street battle bystanders kept saying "Whose car is that?" and stopping to film.)
+        Simulation s8(world);
+        s8.pedestrians().hour = 12.5f;
+        run(s8, 2.0f);
+        const glm::vec3 me = s8.player().feet();
+        for (int k : {0, 0, 1, 1, 2, 5})
+            s8.pedestrians().spawnSceneAt(*world, k, me);
+        run(s8, 2.0f);
+        using R = ShockReaction;
+        const auto calm = [&] { int n = 0; for (Shock k : {Shock::CarFire, Shock::DeadBody, Shock::Injured, Shock::Crash})
+                                    for (R r : {R::Comment, R::Film, R::Approach}) n += s8.pedestrians().shockReactions(k, r); return n; };
+        const auto away = [&] { int n = 0; for (Shock k : {Shock::CarFire, Shock::DeadBody, Shock::Injured, Shock::Crash})
+                                    for (R r : {R::Flee, R::BackAway}) n += s8.pedestrians().shockReactions(k, r); return n; };
+        const int calm0 = calm(), away0 = away();
+        std::vector<std::string> said;
+        for (int sec = 0; sec < 30; ++sec) {
+            for (int k = 0; k < 3; ++k) {
+                const glm::vec3 at = me + glm::vec3(6.0f * float(k) - 6.0f, 0.0f, 9.0f);
+                s8.pedestrians().shock(Shock::CarFire, at + glm::vec3(0.0f, 0.0f, 3.0f), 9000u + uint32_t(k));
+                s8.pedestrians().shock(k == 1 ? Shock::DeadBody : Shock::Injured, at, 9100u + uint32_t(k));
+            }
+            run(s8, 1.0f);
+            for (const auto& b : s8.pedestrians().takeBarks())
+                said.push_back(b.line);
+        }
+        int repeats = 0, casual = 0;
+        for (size_t i = 0; i < said.size(); ++i) {
+            for (size_t j = 0; j < i; ++j)
+                if (said[j] == said[i]) { ++repeats; break; }
+            for (const char* c : {"Whose car is that?", "That's gonna cost him.", "Oh man, you see that?", "Is he drunk?"})
+                casual += said[i] == c;
+        }
+        const int calmN = calm() - calm0, awayN = away() - away0;
+        std::printf("    %d stopped to remark, film or go over; %d got away or stood back; %d lines said, %d repeated, %d casual\n",
+                    calmN, awayN, int(said.size()), repeats, casual);
+        if (!std::getenv("REDLINE_OLD_CROWD_TALK")) {
+            check(awayN > 2 * calmN, "in a street gone to hell, people get away or stand back (more than twice those who stop)", awayN);
+            check(repeats == 0, "nobody says the same words twice in half a minute", repeats);
+            check(casual == 0, "no casual remarks among the bodies and fires", casual);
+        }
+    }
+
     std::printf("A shot fired near the benches and groups:\n");
     {
         Simulation s5(world);

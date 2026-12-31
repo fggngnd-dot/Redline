@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <iterator>
 #include <glm/geometric.hpp>
 
 namespace sandbox {
@@ -82,6 +84,18 @@ void PedestrianSystem::say(Pedestrian& p, const std::string& line, bool force)
     // Not everyone at once, and not the same person over and over.
     if (!force && (m_time - m_lastBarkAny < 2.5f || m_time - p.lastBark < 20.0f))
         return;
+    // Nobody in earshot says just what the last one said (the 12-29 playtest: "Whose car is that?" five times
+    // over a burning street). REDLINE_OLD_CROWD_TALK = the old way.
+    static const bool oldTalk = std::getenv("REDLINE_OLD_CROWD_TALK") != nullptr;
+    if (!force && !oldTalk) {
+        m_recentLines.erase(std::remove_if(m_recentLines.begin(), m_recentLines.end(),
+                                           [&](const auto& l) { return m_time - l.second > 90.0f; }),
+                            m_recentLines.end());
+        for (const auto& l : m_recentLines)
+            if (l.first == line)
+                return;
+        m_recentLines.push_back({line, m_time});
+    }
     p.lastBark = m_time;
     m_lastBarkAny = m_time;
     m_barks.push_back({p.id, line, m_time});
@@ -229,6 +243,24 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
         weight[size_t(R::BackAway)] *= 0.2f + near;
         weight[size_t(R::Faint)] *= near;
     }
+    // A street that's become a disaster (bodies, the hurt, burning wrecks all around): nobody stops to
+    // admire a crash or wonder whose car it is. They get away, or stand well back, and what they say is
+    // frightened. REDLINE_OLD_CROWD_TALK = the old way.
+    static const bool oldTalk = std::getenv("REDLINE_OLD_CROWD_TALK") != nullptr;
+    int carnage = 0;
+    for (const ShockingEvent& o : m_shocks)
+        if ((o.kind == Shock::DeadBody || o.kind == Shock::Injured || o.kind == Shock::CarFire || o.kind == Shock::Crash) &&
+            glm::length(flat(o.position) - flat(p.position)) < 50.0f)
+            carnage += o.kind == Shock::DeadBody ? 2 : 1;
+    const bool scared = p.fear > 0.35f && p.sinceScare < 25.0f;
+    const bool disaster = !oldTalk && info.priority < 7 && (carnage >= 4 || scared);
+    if (disaster) {
+        for (R k : {R::Comment, R::Film, R::Approach})
+            weight[size_t(k)] *= 0.15f;
+        weight[size_t(R::Watch)] *= 0.5f;
+        weight[size_t(R::Flee)] = weight[size_t(R::Flee)] * 2.5f + 0.8f;
+        weight[size_t(R::BackAway)] = weight[size_t(R::BackAway)] * 2.0f + 0.6f;
+    }
     if (again) {
         // Still there: they've done their running, and now they can't look away (or they've somewhere to be).
         weight[size_t(R::Ignore)] = std::max(weight[size_t(R::Ignore)], 2.0f);
@@ -286,6 +318,12 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
     const glm::vec2 at = flat(e.position);
     // The words of their time, where it has any (timetravel/Era.h).
     const auto remark = [&] {
+        static const char* const kFrightened[] = {"Oh my God, oh my God...", "We gotta get out of here!", "Get down! Get down!",
+                                                  "Somebody help them!", "Go, go, go!", "This is insane!", "Where are the cops?!", "Run!"};
+        if (disaster) {
+            say(p, kFrightened[size_t(rng.range(0, int(std::size(kFrightened)) - 1))]);
+            return;
+        }
         if (const std::vector<const char*> own = era::lines(e.kind, today); !own.empty())
             say(p, own[size_t(rng.range(0, int(own.size()) - 1))]);
         else if (const char* line = pickLine(info.lines, 4, rng))

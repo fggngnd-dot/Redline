@@ -14,6 +14,10 @@ acted out by real people, trucks and cars.
 - **They react** (`ShockingEvents.cpp`): a crash, a fight, a siren, a car on the sidewalk, a body. Each
   person picks a reaction by the kind of person they are: a glance, stopping to watch, filming it,
   calling 911, backing away, running. Greet someone with **H**; antagonize them with **Shift+H**.
+  Somewhere that has become a disaster (bodies, the hurt and burning wrecks all around), or for someone
+  already scared, nobody stops to film or remark: they get away or stand well back, and what they say
+  is frightened. Nobody nearby repeats the words they've just heard (not within 90 s).
+  (`REDLINE_OLD_CROWD_TALK=1`: the old way.)
 - **How many** (`PedestrianSystem::maxPeople`, 120 at the busiest): walkers and street scenes share
   one ceiling set by how busy the block is, so a fight that scatters a scene doesn't refill the street
   past it. Of the people lying hurt, the nearest 20 stay (`maxBodies`); the furthest are cleared away.
