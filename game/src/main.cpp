@@ -8252,6 +8252,23 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::log::info("[phone] 911: " + a.banner);
             }
             pl.phoneRaise = phone.raise();
+            {
+                // The phone comes out: whatever weapon he holds is put away first (he never talks into a gun),
+                // and taken out again once the phone is back in his pocket.
+                static sandbox::combat::WeaponId stowedForPhone = sandbox::combat::WeaponId::Fists;
+                sandbox::combat::Combat& cb = sim.combat();
+                const bool phoneOut = phone.up() || phone.raise() > 0.0f;
+                if (phoneOut && cb.current() != sandbox::combat::WeaponId::Fists) {
+                    stowedForPhone = cb.current();
+                    cb.select(sandbox::combat::WeaponId::Fists);
+                } else if (!phoneOut && stowedForPhone != sandbox::combat::WeaponId::Fists) {
+                    if (cb.current() == sandbox::combat::WeaponId::Fists && cb.owned(stowedForPhone))
+                        cb.select(stowedForPhone);
+                    stowedForPhone = sandbox::combat::WeaponId::Fists;
+                }
+                if (cb.current() != sandbox::combat::WeaponId::Fists || cb.switching())
+                    pl.phoneRaise = 0.0f; // (the phone waits until his hand is free)
+            }
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();

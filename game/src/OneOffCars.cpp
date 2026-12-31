@@ -183,6 +183,8 @@ static void oneOffFrame(const CarDesign& d, CarModelData& out)
     out.driverSeat = h;
     out.driverDoor.z = h.z + 0.15f;
     out.seats = {h, {-h.x, h.y, h.z}};
+    if (d.transitBus || d.livery == Livery::SchoolBus)
+        out.seats.pop_back(); // (no seat beside a bus's driver: that's the front door's step)
     if (d.hasRearSeat)
         for (float x : {h.x, -h.x})
             out.seats.push_back({x, h.y + 0.01f, d.rearSeatZ});

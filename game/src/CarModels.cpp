@@ -5218,7 +5218,12 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
             // Everyone who rides: the handed-over car's own seats.
             if (!spec.seats.empty()) {
                 out.seats.clear();
+                // (A bus has no seat beside its driver: its "seat_front" is the step at the front door, where riders
+                // get on, so nobody sits there.)
+                const bool bus = d.transitBus || d.livery == Livery::SchoolBus;
                 for (const char* k : {"seat_driver", "seat_front", "seat_passenger", "seat_rear_L", "seat_rear_R", "seat_rear_C"}) {
+                    if (bus && std::string(k) != "seat_driver" && std::string(k).rfind("seat_rear", 0) != 0)
+                        continue;
                     const auto it = spec.seats.find(k);
                     if (it != spec.seats.end())
                         out.seats.push_back(it->second);

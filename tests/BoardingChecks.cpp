@@ -182,6 +182,19 @@ int main()
         // the cabin has room for a 1.78 m driver at all, and his back to a reclined seat's back.
         const auto& rig = sim.player().rig();
         const auto& cat = carCatalogue();
+        {
+            // Nobody rides on a bus's front door step (the 12-29 playtest: a rider sat where Teo gets on).
+            int buses = 0, onStep = 0;
+            for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
+                if (!cat[i].transitBus && cat[i].livery != Livery::SchoolBus)
+                    continue;
+                ++buses;
+                for (size_t k = 1; k < sim.carModels()[i].seats.size(); ++k)
+                    if (std::abs(sim.carModels()[i].seats[k].z - sim.carModels()[i].driverSeat.z) < 0.6f)
+                        ++onStep;
+            }
+            check(buses > 0 && onStep == 0, "no rider beside a bus driver, on the front door's step (seats there)", double(onStep));
+        }
         float worst = 0.0f, worstHead = 0.0f, worstGap = 0.0f, worstHips = 0.0f;
         int wheels = 0, measured = 0, tooLow = 0, reclined = 0, tooFar = 0;
         std::string seatsToRedraw; // (for the cars thread: what each seat wants so it fits him)
