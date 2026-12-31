@@ -80,9 +80,10 @@ def _tint(t, n0, fn):
         t.ch[i] = (P, N, np.clip(C * fn(P), 0, 1), M, U, T)
 
 
-def midbay(c0, hl, yr, obstacles, bay0, bay1, axle_z, wheel, tips, floor_y, engine_pts, hybrid=False):
+def midbay(c0, hl, yr, obstacles, bay0, bay1, axle_z, wheel, tips, floor_y, engine_pts, hybrid=False, turbo=True, electric=False, lamps=None):
     from scipy.spatial import cKDTree
     c0 = np.asarray(c0, float); kd = cKDTree(obstacles); out = Part("midbay"); placed = [("engine", engine_pts)]
+    boosted = bool(turbo) and not electric   # (the turbo maker below takes the name)
     wx, wy, wr, ww = wheel; fz = c0[2] + hl + .10   # firewall side of the engine
     bz0, bz1 = bay0.copy(), bay1.copy()
 
@@ -96,6 +97,14 @@ def midbay(c0, hl, yr, obstacles, bay0, bay1, axle_z, wheel, tips, floor_y, engi
         if d_.min() < body:
             if DBG: i = np.argmin(d_); print("MID no", tag, "body %.3f at" % d_[i], P[i].round(3))
             return False
+        if lamps is not None and len(lamps):
+            # the car's own light strips down the bay walls stay in view: nothing stands up in front of them
+            S = P[:: max(1, len(P) // 300)]
+            near = (np.abs(S[:, None, 2] - lamps[None, :, 2]) < .04) & (np.sign(S[:, None, 0]) == np.sign(lamps[None, :, 0]))
+            gap = np.abs(lamps[None, :, 0]) - np.abs(S[:, None, 0])
+            if np.any(near & (gap > 0) & (gap < .22) & (S[:, None, 1] > lamps[None, :, 1] + .02)):
+                if DBG: print("MID no", tag, "hides a light strip")
+                return False
         for tg, Q in placed:
             if tg in mates or tg == tag: continue
             dd = cKDTree(Q).query(P)[0]
@@ -239,90 +248,114 @@ def midbay(c0, hl, yr, obstacles, bay0, bay1, axle_z, wheel, tips, floor_y, engi
     first("arb", [arb], ("rail", "gearbox", "arms", "tower"))
 
     # --- turbos, collectors, downpipes, cats, silencer, tail pipes ---
-    ty = gy + .19
-    sil = np.array([0, max(fl(dz_ - .45 + q) for q in np.linspace(-.09, .09, 7)) + .085, dz_ - .45])
-    for s in (-1, 1):
-        def turbo(t, s=s, dy=0, dz=0):
-            tc = np.array([s * .25, ty + dy, dz_ - .02 + dz]); n0 = len(t.ch)
-            _hose(t, [np.array([s * .25, c0[1] - .05, c0[2] - hl + .04]), np.array([s * .25, ty + dy - .07, tc[2] + .06]), tc - Yu * .05], .030, TURB, 4, 14)   # collector up to the turbine
-            torus(t, tc, Xl, .055, .036, TURB, 24, 12); cyl(t, tc - Xl * s * .04, tc + Xl * s * .05, .030, TURB, 16)
-            cc = tc + Xl * s * .09; torus(t, cc, Xl, .050, .030, COMP, 24, 12); cyl(t, cc, cc + Xl * s * .05, .040, COMP, 20); torus(t, cc + Xl * s * .05, Xl, .040, .006, CHR, 20, 6)
-            cyl(t, tc + (0, .06, .03), tc + (0, .10, .03), .016, TURB, 12); _hose(t, [tc + (0, .03, .04), tc + (0, .09, .08), c0 + (s * .18, .14, -hl + .06)], .004, BRAID)   # wastegate actuator, oil feed
-            _hose(t, [tc - Yu * .04 + Zf * .02, tc - Yu * .10 + Zf * .05, c0 + (s * .20, -.12, -hl + .05)], .006, BRAID)   # oil drain
-            _tint(t, n0, lambda P: 1 - .25 * np.clip((P[:, 1] - (ty - .1)) / .2, 0, 1)[:, None] * np.array([[0, .3, .7]]))   # straw-blue heat tint
-        first("turbo", [lambda t, a=a, b=b: turbo(t, s, a, b) for a, b in ((0, 0), (.03, 0), (.03, -.03), (.05, -.04), (-.02, .02))], ("engine", "gearbox", "emotor"))
-        def dpipe(t, s=s):
-            tc = np.array([s * .25, ty, dz_ - .02]); n0 = len(t.ch)
-            P_ = catmull([tc - Zf * .05 + Yu * .00, tc - Zf * .12 - Yu * .06, np.array([s * .22, sil[1] + .03, sil[2] + .16])], 8); tube(t, P_, .032, metal((.45, .40, .36), .55), 14)
-            _tint(t, n0, lambda P: np.c_[np.ones(len(P)) * 1.05, np.ones(len(P)) * .92, 1.0 + .25 * np.clip((P[:, 2] - (sil[2] + .2)) / .25, 0, 1)])
-            o2 = P_[3]; cyl(t, o2, o2 + Yu * .035 + Xl * s * .01, .007, MACH, 6); cyl(t, o2 + Yu * .035, o2 + Yu * .06, .004, CONN2, 8); _harness(t, [o2 + Yu * .06, o2 + Yu * .12 + Xl * s * .05, np.array([s * rx, fl(o2[2]) + .085, o2[2] + .05])], .003)
-            cz_ = P_[-1]; cyl(t, cz_ + Zf * .02, cz_ - Zf * .02, .036, CATS, 16)
-        first("downpipe", [dpipe], ("turbo", "gearbox", "rail"))
-    def silencer(t, zo=0, yo=0, sil0=sil):
-        sil = sil0 + (0, yo, zo); n0 = len(t.ch); box(t, sil, (.30, .07, .07), CATS, None, .045)
-        # its stamped heat shield: a pressed cover with rolled edges, raised beads across it, three bolted tabs
-        sh = sil + Yu * .078; box(t, sh, (.31, .003, .078), SHIELD, None, .003)
-        for e in (-1, 1): cyl(t, sh + (-.31, -.002, e * .078), sh + (.31, -.002, e * .078), .0045, SHIELD, 10)
-        for e in (-1, 1): cyl(t, sh + (e * .31, -.002, -.078), sh + (e * .31, -.002, .078), .0045, SHIELD, 10)
-        for k in range(9):
-            x = -.26 + .065 * k; cyl(t, sh + (x, .002, -.065), sh + (x, .002, .065), .0055, SHIELD, 10, caps=False)
-        for x in (-.24, 0, .24):
-            box(t, sh + (x, -.006, .088), (.016, .0015, .012), SHIELD, None, .002); bolt(t, sh + (x, -.004, .092), Yu, .005, STEEL)
-        for s in (-1, 1): cyl(t, sil + (s * .22, .02, .14), sil + (s * .22, .02, .08), .036, CATS, 16)
-        for x, y, z in tips:
-            a = sil + (x, .0, -.08); b = np.array([x, y, max(z, bz0[2] + .18)]); tube(t, catmull([a, a - Zf * .05, b + Zf * .05, b], 4), .030, metal((.50, .48, .46), .4), 14)
-        _tint(t, n0, lambda P: np.c_[np.ones(len(P)) * .9, np.ones(len(P)) * .86, np.ones(len(P)) * .82])
-    first("silencer", [lambda t, zo=zo, yo=yo: silencer(t, zo, yo) for zo in (0, .03, .06) for yo in (0, .03, -.02)], ("downpipe",), box_=(bz0 - (0, 0, .3), bz1))
+    if not electric:   # (an electric car: no exhaust, no intake)
+        ty = gy + .19
+        sil = np.array([0, max(fl(dz_ - .45 + q) for q in np.linspace(-.09, .09, 7)) + .085, dz_ - .45])
+        for s in (-1, 1):
+            def turbo(t, s=s, dy=0, dz=0):
+                tc = np.array([s * .25, ty + dy, dz_ - .02 + dz]); n0 = len(t.ch)
+                _hose(t, [np.array([s * .25, c0[1] - .05, c0[2] - hl + .04]), np.array([s * .25, ty + dy - .07, tc[2] + .06]), tc - Yu * .05], .030, TURB, 4, 14)   # collector up to the turbine
+                torus(t, tc, Xl, .055, .036, TURB, 24, 12); cyl(t, tc - Xl * s * .04, tc + Xl * s * .05, .030, TURB, 16)
+                cc = tc + Xl * s * .09; torus(t, cc, Xl, .050, .030, COMP, 24, 12); cyl(t, cc, cc + Xl * s * .05, .040, COMP, 20); torus(t, cc + Xl * s * .05, Xl, .040, .006, CHR, 20, 6)
+                cyl(t, tc + (0, .06, .03), tc + (0, .10, .03), .016, TURB, 12); _hose(t, [tc + (0, .03, .04), tc + (0, .09, .08), c0 + (s * .18, .14, -hl + .06)], .004, BRAID)   # wastegate actuator, oil feed
+                _hose(t, [tc - Yu * .04 + Zf * .02, tc - Yu * .10 + Zf * .05, c0 + (s * .20, -.12, -hl + .05)], .006, BRAID)   # oil drain
+                _tint(t, n0, lambda P: 1 - .25 * np.clip((P[:, 1] - (ty - .1)) / .2, 0, 1)[:, None] * np.array([[0, .3, .7]]))   # straw-blue heat tint
+            def collector(t, s=s, dy=0, dz=0):
+                # naturally aspirated (turbo=False): the headers' collector runs straight back to the downpipe, no turbine
+                tc = np.array([s * .25, ty + dy, dz_ - .02 + dz]); n0 = len(t.ch)
+                _hose(t, [np.array([s * .25, c0[1] - .05, c0[2] - hl + .04]), np.array([s * .25, ty + dy - .05, tc[2] + .06]), tc], .030, metal((.45, .40, .36), .55), 4, 14)
+                _tint(t, n0, lambda P: 1 - .25 * np.clip((P[:, 1] - (ty - .1)) / .2, 0, 1)[:, None] * np.array([[0, .3, .7]]))
+            first("turbo", [lambda t, a=a, b=b: (turbo if boosted else collector)(t, s, a, b) for a, b in ((0, 0), (.03, 0), (.03, -.03), (.05, -.04), (-.02, .02))], ("engine", "gearbox", "emotor"))
+            def dpipe(t, s=s):
+                tc = np.array([s * .25, ty, dz_ - .02]); n0 = len(t.ch)
+                P_ = catmull([tc - Zf * .05 + Yu * .00, tc - Zf * .12 - Yu * .06, np.array([s * .22, sil[1] + .03, sil[2] + .16])], 8); tube(t, P_, .032, metal((.45, .40, .36), .55), 14)
+                _tint(t, n0, lambda P: np.c_[np.ones(len(P)) * 1.05, np.ones(len(P)) * .92, 1.0 + .25 * np.clip((P[:, 2] - (sil[2] + .2)) / .25, 0, 1)])
+                o2 = P_[3]; cyl(t, o2, o2 + Yu * .035 + Xl * s * .01, .007, MACH, 6); cyl(t, o2 + Yu * .035, o2 + Yu * .06, .004, CONN2, 8); _harness(t, [o2 + Yu * .06, o2 + Yu * .12 + Xl * s * .05, np.array([s * rx, fl(o2[2]) + .085, o2[2] + .05])], .003)
+                cz_ = P_[-1]; cyl(t, cz_ + Zf * .02, cz_ - Zf * .02, .036, CATS, 16)
+            first("downpipe", [dpipe], ("turbo", "gearbox", "rail"))
+        def silencer(t, zo=0, yo=0, sil0=sil):
+            sil = sil0 + (0, yo, zo); n0 = len(t.ch); box(t, sil, (.30, .07, .07), CATS, None, .045)
+            # its stamped heat shield: a pressed cover with rolled edges, raised beads across it, three bolted tabs
+            sh = sil + Yu * .078; box(t, sh, (.31, .003, .078), SHIELD, None, .003)
+            for e in (-1, 1): cyl(t, sh + (-.31, -.002, e * .078), sh + (.31, -.002, e * .078), .0045, SHIELD, 10)
+            for e in (-1, 1): cyl(t, sh + (e * .31, -.002, -.078), sh + (e * .31, -.002, .078), .0045, SHIELD, 10)
+            for k in range(9):
+                x = -.26 + .065 * k; cyl(t, sh + (x, .002, -.065), sh + (x, .002, .065), .0055, SHIELD, 10, caps=False)
+            for x in (-.24, 0, .24):
+                box(t, sh + (x, -.006, .088), (.016, .0015, .012), SHIELD, None, .002); bolt(t, sh + (x, -.004, .092), Yu, .005, STEEL)
+            for s in (-1, 1): cyl(t, sil + (s * .22, .02, .14), sil + (s * .22, .02, .08), .036, CATS, 16)
+            for x, y, z in tips:
+                a = sil + (x, .0, -.08); b = np.array([x, y, max(z, bz0[2] + .18)]); tube(t, catmull([a, a - Zf * .05, b + Zf * .05, b], 4), .030, metal((.50, .48, .46), .4), 14)
+            _tint(t, n0, lambda P: np.c_[np.ones(len(P)) * .9, np.ones(len(P)) * .86, np.ones(len(P)) * .82])
+        first("silencer", [lambda t, zo=zo, yo=yo: silencer(t, zo, yo) for zo in (0, .03, .06) for yo in (0, .03, -.02)], ("downpipe",), box_=(bz0 - (0, 0, .3), bz1))
 
-    # --- intake: filters in shielded boxes, charge pipes to the intercoolers and on to the throttle ---
-    thr = c0 + np.array([0, .35, hl * .80 + .07])
-    yp = thr + Zf * .03
-    first("ypipe", [lambda t: (cyl(t, yp - Xl * .09, yp + Xl * .09, .036, MACH, 18, bevel=.006), _hose(t, [yp - Zf * .0, yp - Zf * .0 + Zf * .03], .038, SIL, 2, 14))], ("engine",))
-    for s in (-1, 1):
-        ICO = [None]
-        def ic(t, s=s, dz=0):
-            o = ICO[0] = np.array([s * (rx + .07), fl(c0[2]) + .40, c0[2] + .05 + dz])
-            box(t, o, (.035, .11, .19), ALU, None, .006)
-            for k in range(16): box(t, o + (-s * .036, -.095 + .0127 * k, 0), (.002, .0035, .18), metal((.55, .56, .58), .4), None, 0)
-            for zz in (-.19, .19): box(t, o + (0, 0, zz), (.04, .115, .012), MACH, None, .004)   # end tanks
-            for zz in (-.06, .14): _bar(t, o + (0, -.11, zz), np.array([s * rx, fl(o[2] + zz) + .08, o[2] + zz]), .01, .003, STEEL, Xl)   # brackets to the rail
-            [bolt(t, np.array([s * rx, fl(o[2] + zz) + .08, o[2] + zz]) + Yu * .003, Yu, .005, STEEL) for zz in (-.06, .14)]
-        if not first("ic", [lambda t, dz=dz: ic(t, s, dz) for dz in (0, .04, -.04, .08, .10, -.08)], ("rail", "tower")): continue
-        ico = ICO[0]
-        if DBG: print("MID ic", s, np.round(ico, 3), "rx", round(rx, 3), "ty", round(ty, 3), "dz", round(dz_, 3))
-        def charge(t, s=s, lift=0.0, out_=0.0):
-            cc = np.array([s * .25, ty, dz_ - .02]) + Xl * s * .09
-            P1 = catmull([cc + Yu * .045, cc + Yu * .10 + Zf * .03, np.array([s * (rx - .03 + out_), ty + .16 + lift, dz_ + .12]), np.array([s * (rx - .06 + out_), ico[1] + .10 + lift, ico[2] - .26]), ico + (-s * .01, .0, -.21)], 8); tube(t, P1, .028, MACH, 14)
-            P2 = catmull([ico + (0, .0, .21), ico + (-s * .06, .12 + lift, .25), np.array([s * .16, yp[1] + .01 + lift * .5, yp[2] - .03]), yp + Xl * s * .095], 8); tube(t, P2, .030, MACH, 14)
-            for P in (P1, P2):
-                for q in (P[1], P[-2]): cyl(t, q - unit(P[2] - P[0]) * .02, q + unit(P[2] - P[0]) * .02, .033, SIL, 14); torus(t, q, P[2] - P[0], .034, .003, STEEL, 16, 4)
-                # where it passes into the side pod: a bolted bulkhead flange with a silicone boot
-                ax = np.abs(P[:, 0]); k = np.where((ax[:-1] < .44) != (ax[1:] < .44))[0]
-                if len(k):
-                    i = k[0]; d = unit(P[i + 1] - P[i]); q = P[i] + d * 0
-                    torus(t, q, d, .046, .006, metal((.22, .22, .23), .45), 24, 6); _bolts(t, q, d, .046, 6, .0035)
-                    _boot(t, q - d * .03, q + d * .005, .036, .041, 4, SIL)
-        first("charge", [lambda t, a=a, b=b: charge(t, s, a, b) for a in (0, .04, .08, .12, .16) for b in (0, .03, .05)], ("turbo", "ic", "ypipe", "engine"))
-        def filt(t, s=s):
-            cc = np.array([s * .25, ty, dz_ - .02]) + Xl * s * .14; f = np.array([s * (rx - .01), ty - .02, dz_ - .32])
-            tube(t, catmull([cc, cc + Xl * s * .03 - Zf * .06, f + Zf * .08], 6), .036, SIL, 14)
-            lathe(t, [(.0, 0), (.065, 0), (.065, .01), (.052, .14), (.0, .14)], f + Zf * .08, -Zf, tone((.12, .12, .13)), 24)
-            for k in range(10): lathe(t, [(.067 - .0009 * k * 1.3, .015 + k * .012), (.066 - .0009 * k * 1.3, .021 + k * .012)], f + Zf * .08, -Zf, tone((.30, .05, .04)), 24)
-        first("filter", [filt], ("turbo", "rail", "tower", "coil", "charge"))
+        # --- intake: filters in shielded boxes, charge pipes to the intercoolers and on to the throttle ---
+        # (naturally aspirated: the engine carries its own intake, nothing here)
+        thr = c0 + np.array([0, .35, hl * .80 + .07])
+        yp = thr + Zf * .03
+        boosted and first("ypipe", [lambda t: (cyl(t, yp - Xl * .09, yp + Xl * .09, .036, MACH, 18, bevel=.006), _hose(t, [yp - Zf * .0, yp - Zf * .0 + Zf * .03], .038, SIL, 2, 14))], ("engine",))
+        for s in ((-1, 1) if boosted else ()):
+            ICO = [None]
+            def ic(t, s=s, dz=0):
+                o = ICO[0] = np.array([s * (rx + .07), fl(c0[2]) + .40, c0[2] + .05 + dz])
+                box(t, o, (.035, .11, .19), ALU, None, .006)
+                for k in range(16): box(t, o + (-s * .036, -.095 + .0127 * k, 0), (.002, .0035, .18), metal((.55, .56, .58), .4), None, 0)
+                for zz in (-.19, .19): box(t, o + (0, 0, zz), (.04, .115, .012), MACH, None, .004)   # end tanks
+                for zz in (-.06, .14): _bar(t, o + (0, -.11, zz), np.array([s * rx, fl(o[2] + zz) + .08, o[2] + zz]), .01, .003, STEEL, Xl)   # brackets to the rail
+                [bolt(t, np.array([s * rx, fl(o[2] + zz) + .08, o[2] + zz]) + Yu * .003, Yu, .005, STEEL) for zz in (-.06, .14)]
+            if not first("ic", [lambda t, dz=dz: ic(t, s, dz) for dz in (0, .04, -.04, .08, .10, -.08)], ("rail", "tower")): continue
+            ico = ICO[0]
+            if DBG: print("MID ic", s, np.round(ico, 3), "rx", round(rx, 3), "ty", round(ty, 3), "dz", round(dz_, 3))
+            def charge(t, s=s, lift=0.0, out_=0.0):
+                cc = np.array([s * .25, ty, dz_ - .02]) + Xl * s * .09
+                P1 = catmull([cc + Yu * .045, cc + Yu * .10 + Zf * .03, np.array([s * (rx - .03 + out_), ty + .16 + lift, dz_ + .12]), np.array([s * (rx - .06 + out_), ico[1] + .10 + lift, ico[2] - .26]), ico + (-s * .01, .0, -.21)], 8); tube(t, P1, .028, MACH, 14)
+                P2 = catmull([ico + (0, .0, .21), ico + (-s * .06, .12 + lift, .25), np.array([s * .16, yp[1] + .01 + lift * .5, yp[2] - .03]), yp + Xl * s * .095], 8); tube(t, P2, .030, MACH, 14)
+                for P in (P1, P2):
+                    for q in (P[1], P[-2]): cyl(t, q - unit(P[2] - P[0]) * .02, q + unit(P[2] - P[0]) * .02, .033, SIL, 14); torus(t, q, P[2] - P[0], .034, .003, STEEL, 16, 4)
+                    # where it passes into the side pod: a bolted bulkhead flange with a silicone boot
+                    ax = np.abs(P[:, 0]); k = np.where((ax[:-1] < .44) != (ax[1:] < .44))[0]
+                    if len(k):
+                        i = k[0]; d = unit(P[i + 1] - P[i]); q = P[i] + d * 0
+                        torus(t, q, d, .046, .006, metal((.22, .22, .23), .45), 24, 6); _bolts(t, q, d, .046, 6, .0035)
+                        _boot(t, q - d * .03, q + d * .005, .036, .041, 4, SIL)
+            first("charge", [lambda t, a=a, b=b: charge(t, s, a, b) for a in (0, .04, .08, .12, .16) for b in (0, .03, .05)], ("turbo", "ic", "ypipe", "engine"))
+            def filt(t, s=s):
+                cc = np.array([s * .25, ty, dz_ - .02]) + Xl * s * .14; f = np.array([s * (rx - .01), ty - .02, dz_ - .32])
+                tube(t, catmull([cc, cc + Xl * s * .03 - Zf * .06, f + Zf * .08], 6), .036, SIL, 14)
+                lathe(t, [(.0, 0), (.065, 0), (.065, .01), (.052, .14), (.0, .14)], f + Zf * .08, -Zf, tone((.12, .12, .13)), 24)
+                for k in range(10): lathe(t, [(.067 - .0009 * k * 1.3, .015 + k * .012), (.066 - .0009 * k * 1.3, .021 + k * .012)], f + Zf * .08, -Zf, tone((.30, .05, .04)), 24)
+            first("filter", [filt], ("turbo", "rail", "tower", "coil", "charge"))
 
     # --- heat foil: firewall, inner wings, floor under the exhaust, over the turbos ---
     first("foil_fw", [lambda t: _foil(t, (0, (c0[1] + .05), zf0 - .006), (.36, .26, .002), np.stack([-Xl, Yu, -Zf], 1), 1)], ("rail", "engine"))
-    for s in (-1, 1):
-        first("foil_w", [lambda t, s=s, x=x, dzf=dzf: _foil(t, (s * x, fl(dz_) + .25, dz_ - .20 + dzf), (.18, .13, .002), np.stack([Zf * s, Yu, -Xl * s], 1), 2 + s) for x in (.58, .56, .54) for dzf in (0, .06, .12)], ("rail", "tower", "arms", "coil", "filter"))
-        def tshield(t, s=s, a0=10, a1=170, hint=Zf):
-            # a stamped heat shield over the turbine housing: a ribbed half-shell (only the arc that sits on top)
-            tc = np.array([s * .25, ty, dz_ - .02]); o = tc - Xl * .04; prof = [(.082 + .002 * np.sin(k * 1.7), .08 * k / 8) for k in range(9)]
-            q = Part("q"); lathe(q, prof, o, Xl, SHIELD, 20, a0=a0, a1=a1, hint=hint)
-            for k in range(1, 8): lathe(q, [(.084, .01 * k), (.084, .01 * k + .002)], o, Xl, metal((.6, .58, .55), .4), 20, a0=a0, a1=a1, hint=hint)
-            if np.concatenate([ch[0] for ch in q.ch])[:, 1].mean() > tc[1] + .03: t.ch += q.ch
-        first("foil_t", [lambda t, a0=a0, a1=a1, h=h: tshield(t, s, a0, a1, h) for a0, a1 in ((20, 160), (200, 340), (110, 250), (-70, 70)) for h in (Zf, Yu)], ("turbo", "downpipe", "charge"))
-    first("foil_f", [lambda t, z=z, w=w: _foil(t, (0, max(fl(z + q) for q in np.linspace(-.12, .12, 9)) + .012, z), (w, .10, .002), np.stack([Xl, -Zf, Yu], 1), 9)
-                     for z in (dz_ - .25, dz_ - .30, dz_ - .35, dz_ - .40) for w in (.30, .24, .18)], ("rail", "silencer"))
+    if not electric:
+        for s in (-1, 1):
+            first("foil_w", [lambda t, s=s, x=x, dzf=dzf: _foil(t, (s * x, fl(dz_) + .25, dz_ - .20 + dzf), (.18, .13, .002), np.stack([Zf * s, Yu, -Xl * s], 1), 2 + s) for x in (.58, .56, .54) for dzf in (0, .06, .12)], ("rail", "tower", "arms", "coil", "filter"))
+            def tshield(t, s=s, a0=10, a1=170, hint=Zf):
+                # a stamped heat shield over the turbine housing: a ribbed half-shell (only the arc that sits on top)
+                tc = np.array([s * .25, ty, dz_ - .02]); o = tc - Xl * .04; prof = [(.082 + .002 * np.sin(k * 1.7), .08 * k / 8) for k in range(9)]
+                q = Part("q"); lathe(q, prof, o, Xl, SHIELD, 20, a0=a0, a1=a1, hint=hint)
+                for k in range(1, 8): lathe(q, [(.084, .01 * k), (.084, .01 * k + .002)], o, Xl, metal((.6, .58, .55), .4), 20, a0=a0, a1=a1, hint=hint)
+                if np.concatenate([ch[0] for ch in q.ch])[:, 1].mean() > tc[1] + .03: t.ch += q.ch
+            boosted and first("foil_t", [lambda t, a0=a0, a1=a1, h=h: tshield(t, s, a0, a1, h) for a0, a1 in ((20, 160), (200, 340), (110, 250), (-70, 70)) for h in (Zf, Yu)], ("turbo", "downpipe", "charge"))
+        first("foil_f", [lambda t, z=z, w=w: _foil(t, (0, max(fl(z + q) for q in np.linspace(-.12, .12, 9)) + .012, z), (w, .10, .002), np.stack([Xl, -Zf, Yu], 1), 9)
+                         for z in (dz_ - .25, dz_ - .30, dz_ - .35, dz_ - .40) for w in (.30, .24, .18)], ("rail", "silencer"))
+
+    # --- electric: the high-voltage junction box on the firewall, the orange cables to the motor's inverter,
+    #     and the inverter's coolant lines (no fuel, no oil, no exhaust) ---
+    if electric:
+        HV = tone((.92, .40, .05))
+        def hvbox(t, dx=0.0):
+            o = np.array([dx, c0[1] + .16, zf0 - .07]); box(t, o, (.16, .07, .05), ALU, None, .008)
+            [box(t, o + (-.12 + .04 * k, .071, 0), (.012, .001, .04), BRUSH, None, 0) for k in range(7)]   # cooling ribs
+            box(t, o + Zf * .051, (.06, .025, .0005), tone((.95, .80, .05)), None, 0)   # the yellow high-voltage warning label
+            box(t, o + Zf * .0515 + Yu * .005, (.012, .012, .0004), INK, None, 0)
+            for k, x in enumerate((-.06, .06)):
+                q = o + (x, -.071, 0); cyl(t, q, q - Yu * .025, .016, HV, 16)
+                _hose(t, [q - Yu * .025, q - Yu * .08 + Zf * .02, c0 + (x * 1.5, .22, hl * .6)], .011, HV, 4, 14)
+            for y in (.02, -.02):
+                _hose(t, [o + (.16, y, 0), o + (.22, y - .05, -.04), c0 + (.22, .10 + y, .10)], .008, RUBB)
+        first("hvbox", [lambda t, dx=dx: hvbox(t, dx) for dx in (0.0, .05, -.05, .10)], ("engine", "foil_fw", "rail"))
 
     # --- fluids, power, electronics on the firewall side ---
     zt = zf0 - .10
@@ -332,7 +365,7 @@ def midbay(c0, hl, yr, obstacles, bay0, bay1, axle_z, wheel, tips, floor_y, engi
         for h in (.08, .24): torus(t, o + Yu * h, Yu, .066, .005, STEEL, 24, 6); _bar(t, o + Yu * h + Xl * .06, np.array([rx - .01, o[1] + h, zt]), .012, .003, STEEL, Zf)   # strap clamps to the rail tower
         box(t, o + Yu * .18 - Zf * .063, (.03, .02, .0006), LABEL, None, 0)
         for k, y in enumerate((.03, .10)): _hose(t, [o + Yu * y - Xl * .062, o + Yu * y - Xl * .12 - Zf * .04, c0 + (.10, -.20 + .02 * k, hl - .05 - .06 * k)], .007, BRAID)
-    first("oil", [oil], ("rail", "engine"))
+    electric or first("oil", [oil], ("rail", "engine"))
     def cool(t, zt=zt, yo=.40):
         o = np.array([-(rx - .10), fl(zt) + yo, zt]); box(t, o, (.065, .055, .05), tone((.86, .84, .76)), None, .02)
         cyl(t, o + Yu * .055, o + Yu * .075, .022, tone((.95, .75, .05)), 16); box(t, o + Zf * .051, (.05, .0004, .03), LABEL, None, 0)

@@ -38,6 +38,7 @@
 
 #include "D3D12Shaders.inl"
 #include "D3D12CloudShaders.inl"
+#include "D3D12SmokeShaders.inl"
 
 namespace redline {
 
@@ -74,6 +75,7 @@ enum RtvSlot : uint32_t {
     RTV_LOCAL0, RTV_LOCAL1, // local exposure: 1/16 size brightness, blurred across then down
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
     RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
+    RTV_SMOKE_LIGHT, RTV_SMOKE_DEPTH, // smoke volumes (half size, smoke round 8)
     RTV_COUNT
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
@@ -174,6 +176,11 @@ struct FrameConstants {
     glm::vec4 screenFx;        // ScreenEffects fringe, flash, backdrop (TonemapPS; the draw constants are full)
     glm::vec4 cloudStorms[4];  // Environment::cloudStorms: thunderheads (centre, radius, base + strength)
     glm::vec4 cloudAloft;      // Environment::cloudAloft (xy)
+    glm::vec4 smokeInfo;       // smoke volumes: count (0 = no pass), steps, frame number, sun march
+    glm::vec4 smokeA[Renderer::kMaxSmokeVolumes]; // centre, radius
+    glm::vec4 smokeB[Renderer::kMaxSmokeVolumes]; // albedo, density
+    glm::vec4 smokeC[Renderer::kMaxSmokeVolumes]; // heat, stretch, seed, glow
+    glm::vec4 smokeD[Renderer::kMaxSmokeVolumes]; // edge
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
     float layerMinLod[TextureLibrary::kMaxLayers]; // texture streaming: the finest mip each set may read
 };
@@ -498,7 +505,7 @@ const D3D_SHADER_MACRO kProbeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
 // the renderer compile exactly the same list.
 struct ShaderSources {
     std::string scene = std::string(d3d12shaders::kCommon) + d3d12shaders::kScene;
-    std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kClouds + d3d12shaders::kPost;
+    std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kClouds + d3d12shaders::kSmoke + d3d12shaders::kPost;
     std::string overlay = d3d12shaders::kOverlay;
     std::string rayTracing = post + d3d12shaders::kRayTracing;
     std::string cull = std::string(d3d12shaders::kCommon) + d3d12shaders::kCull;
@@ -515,7 +522,7 @@ struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
-        *cloudPS, *cloudShadowPS;
+        *cloudPS, *cloudShadowPS, *smokePS;
 };
 
 SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
@@ -552,6 +559,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     s.cloudPS = &b.add(src.post, "CloudPS", "ps_5_0");
     s.cloudShadowPS = &b.add(src.post, "CloudShadowPS", "ps_5_0");
+    s.smokePS = &b.add(src.post, "SmokePS", "ps_5_0");
     return s;
 }
 
@@ -1768,6 +1776,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& stretchPS = *sh.stretchPS;
     const auto& cloudPS = *sh.cloudPS;
     const auto& cloudShadowPS = *sh.cloudShadowPS;
+    const auto& smokePS = *sh.smokePS;
     const std::string& post = sources.post;
 
     const auto pipelineStart = std::chrono::steady_clock::now();
@@ -1848,7 +1857,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = D3D12_BLEND_OP_ADD;
         b.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; // alpha: how much of the solid scene still shows (see CompositeScene)
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];
@@ -1865,6 +1874,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         // cover what is behind them.
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        // The ambient target is left alone here: the layer's light isn't in the scene colour, so a puff's
+        // sky light written there was taken back out of the street behind it by the ambient occlusion
+        // (dark shapes of the roof edges behind a puff under DLSS, PC one-puff test 12-28).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
             m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
@@ -1939,6 +1952,16 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         if (!cloudShadowPS || FAILED(createPipeline(d, m_cloudShadowPso, "Cloud shadow pipeline"))) {
             m_cloudShadowPso.Reset(); // no cloud shadows: the sun lights everything
             log::warn("Clouds: no cloud shadow pipeline");
+        }
+        // Smoke volumes: the same two targets' formats (light + see-through, start / opaque distance).
+        d.PS = bytecode(smokePS);
+        d.NumRenderTargets = 2;
+        d.RTVFormats[0] = kHdrFormat;
+        d.RTVFormats[1] = DXGI_FORMAT_R16G16_FLOAT;
+        m_smokePso.Reset();
+        if (!smokePS || FAILED(createPipeline(d, m_smokePso, "Smoke volume pipeline"))) {
+            m_smokePso.Reset(); // smoke stays as puff cards
+            log::warn("Smoke: no smoke volume pipeline on this card (puff cards instead)");
         }
     }
     {
@@ -2506,6 +2529,90 @@ void D3D12Renderer::writeCloudViews()
         writeSrv(T_COMPOSITE, 10, m_cloudLight.resource.Get(), kHdrFormat);
         writeSrv(T_COMPOSITE, 11, m_cloudDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT);
     }
+    if (m_smokeLight.resource) { // (slot 6 is an array slot in the post source: a one-layer array view)
+        writeSrv(T_COMPOSITE, 14, m_smokeLight.resource.Get(), kHdrFormat);
+        writeSrv(T_COMPOSITE, 6, m_smokeDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT, 1);
+        writeSrv(T_PARTICLES, 14, m_smokeLight.resource.Get(), kHdrFormat);
+        writeSrv(T_PARTICLES, 6, m_smokeDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT, 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Smoke volumes (smoke round 8): blast clouds and fire columns marched through the
+// clouds' noise at half size (SmokePS), read by the composite. See GLRenderer::drawSmoke.
+
+void D3D12Renderer::createSmokeTargets()
+{
+    const uint32_t w = std::max((m_width + 1) / 2, 1u), h = std::max((m_height + 1) / 2, 1u);
+    const float clearLight[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    const float clearDepth[4] = {60000.0f, 60000.0f, 0.0f, 0.0f};
+    createTexture(m_smokeLight, kHdrFormat, w, h, 1, false, clearLight);
+    m_smokeLight.width = w;
+    m_smokeLight.height = h;
+    m_smokeLight.rtv = rtvHandle(RTV_SMOKE_LIGHT);
+    m_device->CreateRenderTargetView(m_smokeLight.resource.Get(), nullptr, m_smokeLight.rtv);
+    createTexture(m_smokeDepth, DXGI_FORMAT_R16G16_FLOAT, w, h, 1, false, clearDepth);
+    m_smokeDepth.width = w;
+    m_smokeDepth.height = h;
+    m_smokeDepth.rtv = rtvHandle(RTV_SMOKE_DEPTH);
+    m_device->CreateRenderTargetView(m_smokeDepth.resource.Get(), nullptr, m_smokeDepth.rtv);
+}
+
+void D3D12Renderer::prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constants)
+{
+    // constants: smokeInfo, then smokeA, smokeB, smokeC, smokeD (kMaxSmokeVolumes rows each).
+    glm::vec4* A = constants + 1;
+    glm::vec4* B = A + kMaxSmokeVolumes;
+    glm::vec4* C = B + kMaxSmokeVolumes;
+    glm::vec4* D = C + kMaxSmokeVolumes;
+    constants[0] = glm::vec4(0.0f);
+    std::vector<SmokeVolume>& vols = smokeVolumes;
+    if (!m_smokePso || !m_cloudShape || !m_cloudDetail)
+        volumetricSmoke = false; // the game draws its smoke as puff cards again from the next frame
+    m_smokeDrawn = volumetricSmoke && m_smokePso && m_cloudShape && m_cloudDetail && m_smokeLight.resource && !vols.empty();
+    if (!m_smokeDrawn) {
+        vols.clear();
+        return;
+    }
+    if (vols.size() > size_t(kMaxSmokeVolumes)) { // the ones that look biggest
+        // By how big each looks (its distance in its own radii, from its edge): by plain distance a few
+        // small dust puffs at the camera's feet pushed a blast's whole cloud down the street off the list.
+        auto look = [&](const SmokeVolume& v) {
+            const float r = std::max(v.radius * std::max(v.stretch, 1.0f), 0.05f);
+            return (glm::length(v.centre - cameraPos) - r) / r;
+        };
+        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(),
+                          [&](const SmokeVolume& a, const SmokeVolume& b) { return look(a) < look(b); });
+        vols.resize(size_t(kMaxSmokeVolumes));
+    }
+    for (size_t i = 0; i < vols.size(); ++i) {
+        A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));
+        B[i] = glm::vec4(vols[i].albedo, std::max(vols[i].density, 0.0f));
+        C[i] = glm::vec4(vols[i].heat, std::max(vols[i].stretch, 0.3f), vols[i].seed, vols[i].glow);
+        D[i] = glm::vec4(std::clamp(vols[i].edge, -1.0f, 1.0f), 0.0f, 0.0f, 0.0f);
+    }
+    static const float kSteps[4] = {16.0f, 24.0f, 32.0f, 48.0f};
+    constants[0] = glm::vec4(float(vols.size()), kSteps[std::clamp(smokeQuality, 0, 3)], float(m_smokeFrame++ % 1024u), 1.0f);
+    vols.clear();
+}
+
+void D3D12Renderer::drawSmoke(ID3D12GraphicsCommandList* cl)
+{
+    if (!m_smokeDrawn)
+        return;
+    transition(cl, m_smokeLight, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    transition(cl, m_smokeDepth, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = {m_smokeLight.rtv, m_smokeDepth.rtv};
+    cl->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
+    const D3D12_VIEWPORT vp{0.0f, 0.0f, float(m_smokeLight.width), float(m_smokeLight.height), 0.0f, 1.0f};
+    const D3D12_RECT sc{0, 0, LONG(m_smokeLight.width), LONG(m_smokeLight.height)};
+    cl->RSSetViewports(1, &vp);
+    cl->RSSetScissorRects(1, &sc);
+    cl->SetPipelineState(m_smokePso.Get());
+    cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_CLOUDS)); // t1 depth, t12 / t13 the clouds' noise
+    cl->DrawInstanced(3, 1, 0, 0);
+    transition(cl, m_smokeLight, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(cl, m_smokeDepth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants)
@@ -2778,6 +2885,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
         ++m_bloomCount;
     }
     createCloudTargets();
+    createSmokeTargets();
 
     writeSizeDependentViews();
 }
@@ -2817,6 +2925,7 @@ void D3D12Renderer::writeSizeDependentViews()
         writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
     if (m_particles.resource)
         writeSrv(T_PARTICLES, 0, m_particles.resource.Get(), kHdrFormat);
+    writeSrv(T_PARTICLES, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT); // (the smoke volumes laid over the layer)
     writeTaaTables();
     writeProbeViews();
     writeCloudViews();
@@ -4185,6 +4294,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const float lensPacked = lensWater > 0.0f ? lensWater + 2.0f * std::floor(std::clamp(screenEffects.lensStreak, 0.0f, 1.0f) * 63.0f + 0.5f) : 0.0f;
         fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), lensPacked};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
+        prepareSmoke(camPos, &fc.smokeInfo);
+        // Under DLSS the smoke volumes go over the particle layer, after DLSS (w 2: ParticleOverPS lays them,
+        // the composite doesn't): laid under it, the puffs and steam in that layer showed in front of a cloud the
+        // camera stood inside, as bright white blotches (PC 12-28).
+        if (particleLayer && fc.smokeInfo.x > 0.5f)
+            fc.smokeInfo.w = 2.0f;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
@@ -4792,7 +4907,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
+        // (alpha 1: where no solid surface is drawn, the sky, the composite reads in alpha how much of
+        // the sky still shows past the smoke and glass drawn over it; at 0 smoke over the sky vanished)
+        const float clearColour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        cl->ClearRenderTargetView(m_sceneColor.rtv, clearColour, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_motion.rtv, black, 0, nullptr);
@@ -4915,6 +5033,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     drawClouds(cl);
     if (m_cloudsDrawn)
         stamp("clouds");
+    // 3c) Smoke volumes (half size): blasts and fire columns, laid over the clouds by the composite.
+    drawSmoke(cl);
+    if (m_smokeDrawn)
+        stamp("smoke volumes");
     // 4) Sky + reflections.
     Texture& compositeTarget = dlss ? m_dlssColor : m_composite;
     drawFullscreen(cl, m_compositePso.Get(), compositeTarget, T_COMPOSITE);
@@ -4995,8 +5117,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // Smoke, flames, rain and snow over DLSS's picture (drawn at the render size, stretched).
         // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
         // scene): read it that much over, so rain and snowflakes hold still.
-        if (particlesDrawn) {
-            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), 0.0f, 0.0f};
+        // The smoke volumes go over them here too (see prepareSmoke's caller): z = the layer was drawn this frame.
+        const bool smokeOver = particleLayer && m_smokeDrawn;
+        if (particlesDrawn || smokeOver) {
+            const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), particlesDrawn ? 1.0f : 0.0f, 0.0f};
+            if (smokeOver) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                transition(cl, m_smokeLight, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                transition(cl, m_smokeDepth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
             drawFullscreen(cl, m_particleOverPso.Get(), m_composite, T_PARTICLES, 0, shift);
         }
         transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

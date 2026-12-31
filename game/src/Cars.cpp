@@ -1180,7 +1180,7 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
             c->aiDriving = false;
             c->driven = false;
             if (Car* t = byId(c->hitch->tractor))
-                c->vehicle->tow(*t->vehicle, dt);
+                c->vehicle->tow(*t->vehicle, dt); // (a cart on a drawbar turns its front axle as it's pulled)
             else
                 c->vehicle->park();
             if (c->slosh)
@@ -1363,7 +1363,7 @@ Car* CarSystem::nearest(const glm::vec3& point, float reach)
     for (auto& c : m_cars) {
         // Distance to the car's footprint, not its centre (a pickup is 6 m long).
         const CarDesign& d = carCatalogue()[size_t(c->model)];
-        if (trailerLivery(d.livery))
+        if (trailerLivery(d.livery) || d.physics.trailer)
             continue; // nothing to get into
 
         const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);

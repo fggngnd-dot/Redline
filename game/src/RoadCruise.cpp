@@ -116,12 +116,13 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
     glm::vec2 want = target - pos;
     want = glm::length(want) > 1e-3f ? glm::normalize(want) : fwd;
     in.steer = std::clamp(glm::dot(rightOf(fwd), want) * 2.5f, -1.0f, 1.0f);
-    // Speed: the set one; a turn ahead is taken at ~25 km/h (braking from far enough out), a car ahead in the lane
-    // is followed two seconds back.
+    // Speed: the set one; a turn ahead is taken at ~22 km/h (braking from far enough out), a car ahead in the lane
+    // is followed two seconds back. (Planned at 3.5 m/s^2, not 5: 12-31 on Windows CI the car came to a turn from
+    // 78 km/h still too fast, ran wide into the corner and stuck there.)
     float want_v = m_speed;
     if (m_next != m_h) {
         const float toTurn = std::max(0.0f, pitch - along - 6.0f);
-        want_v = std::min(want_v, std::sqrt(7.0f * 7.0f + 2.0f * 5.0f * toTurn)); // braking at ~5 m/s^2
+        want_v = std::min(want_v, std::sqrt(6.0f * 6.0f + 2.0f * 3.5f * toTurn));
     }
     // Cars on the way it will drive (round the turn too, and anything crossing a junction it's coming to): stop
     // short of them, braking at ~5 m/s^2, so a fast run through traffic doesn't end in a wreck.
@@ -132,7 +133,9 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
     m_heldFor = std::abs(speed) < 0.5f ? m_heldFor + 1 : 0;
     if (m_heldFor == 180)
         m_edgeFor = 180;
-    if (m_heldFor >= 360 && m_side > 0.0f) {
+    // Held 6 s: pass on the far side, backing first. Already out there and held again (against something after a
+    // knock, say): back up and try again, rather than push on it for good.
+    if (m_heldFor >= 360) {
         m_side = -1.0f;
         m_heldFor = 0;
         m_edgeFor = 0;

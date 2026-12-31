@@ -279,6 +279,22 @@ struct LocalLight {
     float halo = 1.0f;
 };
 
+// A soft mass of smoke ray-marched as a volume (smoke round 8): a blast's
+// cloud, a segment of a fire's column. A ball of `radius` (stretched upright
+// by `stretch`: height / width) whose outline and inside are torn by 3D noise
+// in world space, so overlapping volumes merge into one mass.
+struct SmokeVolume {
+    glm::vec3 centre{0.0f};
+    float radius = 2.0f;
+    glm::vec3 albedo{0.05f};   // soot colour (linear)
+    float density = 1.0f;      // extinction per metre at its core (about 1 = dense soot)
+    float heat = 0.0f;         // burning inside: 0 soot .. 1 orange .. 1.2 a white-hot core (a fireball)
+    float stretch = 1.0f;      // height / width
+    float seed = 0.0f;         // which part of the noise it shows
+    float glow = 0.0f;         // flames under it lighting its belly, 0..1
+    float edge = 0.0f;         // -1 soft, aged smoke (gentle lumps, wide thin rim) .. 0 .. 1 firm and unbroken (a column's body)
+};
+
 // A district with its power out: a box on the ground (world X/Z) and how
 // dark it is (0 normal .. 1 out; it flickers on the way out and back).
 struct BlackoutArea {
@@ -661,6 +677,15 @@ public:
     std::vector<LocalLight> localLights;
     // Districts with no power (a blacked-out grid): lit windows, signs, glows
     // and room lights of the static world (params.w flag 64) go dark in them.
+    // Smoke volumes this frame (smoke round 8): blast clouds and fire columns,
+    // ray-marched at half size after the scene, cut off by what stands behind
+    // them. The kMaxSmokeVolumes nearest are drawn; render() empties it.
+    // smokeQuality: 0 low (16 steps) .. 3 ultra (48). Off = nothing drawn
+    // (the game then draws its older smoke cards).
+    static constexpr size_t kMaxSmokeVolumes = 16;
+    std::vector<SmokeVolume> smokeVolumes;
+    bool volumetricSmoke = true;
+    int smokeQuality = 1;
     static constexpr size_t kMaxBlackouts = 8;
     std::vector<BlackoutArea> blackouts;
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.

@@ -418,15 +418,16 @@ def cabin(w, S, fine=True):
 # --- engine and running gear ---
 
 def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False, yr=None, gb=None, cover=None):
-    """v8, v12, i6, i8, i4, flat, ev at c (the crank's middle; +Z forward). flathead: an inline side-valve engine
+    """v6, v8, v10, v12, w16, i6, i8, i4, flat, ev at c (the crank's middle; +Z forward). flathead: an inline side-valve engine
     (the 1920s-40s kind): a low finned head with rows of nuts and the plugs on top, no rocker cover."""
     p = Part("engine"); c = np.asarray(c, float); blk = block or metal((.30, .31, .32), .45); n = 24 if fine else 10; tb = lambda pts, r, lk, m=5: tube(p, catmull([c + np.array(q) for q in pts], m), r, lk, 10 if fine else 5)
     if kind == "ev":
         box(p, c, (.20, .12, .14), ALU, None, .02); [box(p, c + (0, .13, -.12 + .03 * i), (.19, .012, .004), ALU) for i in range(9 if fine else 2)]; box(p, c + (0, .20, .02), (.24, .055, .17), metal((.5, .5, .52), .3), None, .015); cyl(p, c + (-.30, -.03, 0), c + (.30, -.03, 0), .095, ALU, n, bevel=.01)
         for s in (-1, 0, 1): tb([(.06 * s, .24, .10), (.07 * s, .33, .16), (.10 * s, .22, .32), (.10 * s, .02, .36)], .012, tone((.90, .38, .04)))
         [box(p, c + (-.34 + .17 * i, .08, .30), (.075, .09, .085), DARK, None, .008) for i in range(5)]; return p
-    cyls = {"v6": 3, "v8": 4, "v12": 6, "i6": 6, "i8": 8, "i4": 4, "flat": 2}[kind]; pt = .108 if kind != "i8" else .098; hl = pt * cyls / 2 + .02; v = kind[0] == "v"
-    modern = bool(yr) and yr >= 1990 and kind in ("v8", "v6") and fine   # coil-on-plug and an intake plenum: no leads, no distributor, no air-cleaner pot
+    # (w16: two narrow-angle banks a side read as one wide V with a short pitch, the 2000s quad-turbo kind)
+    cyls = {"v6": 3, "v8": 4, "v10": 5, "v12": 6, "w16": 8, "i6": 6, "i8": 8, "i4": 4, "flat": 2}[kind]; pt = {"i8": .098, "w16": .085}.get(kind, .108); hl = pt * cyls / 2 + .02; v = kind[0] in "vw"
+    modern = bool(yr) and yr >= 1990 and kind in ("v6", "v8", "v10", "v12", "w16") and fine   # coil-on-plug and an intake plenum: no leads, no distributor, no air-cleaner pot
     if v:
         prism(p, fillet([(-.15, -.12), (.15, -.12), (.22, .12), (.13, .22), (-.13, .22), (-.22, .12)], .02, 4), c - (0, 0, hl), Xl, Yu, 2 * hl, blk, .008); box(p, c + (0, -.17, 0), (.12, .06, hl * .9), STEEL, None, .02)
         for s in (-1, 1):
@@ -436,7 +437,7 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False, yr=N
                 for i in range(cyls):
                     z = -hl + pt * (i + .5) + .02; o = c + (0, 0, z); q = lambda a, b: h - c + B @ np.array([a * s, b, 0]) + (0, 0, z); tb([q(.10, -.04), q(.15, -.06), (s * .30, .00, z * .6), (s * .26, -.12, -hl * .3 + z * .2), (s * .24, -.20, -hl - .02)], .019, k_ex if (k_ex := metal((.55, .53, .50), .35)) else STEEL); w0 = q(.06, .03); cyl(p, c + w0, c + w0 + B[:, 0] * s * .05, .010, RUB, 10); (None if modern else tb([w0 + B[:, 0] * s * .05, w0 + B[:, 0] * s * .09 + (0, .06, 0), (s * .10, .36, -hl * .5 + z * .3), (0, .33, -hl - .03)], .0042, tone((.75, .10, .05))))
         box(p, c + (0, .27, 0), (.13, .05, hl * .82), ALU, None, .012)
-        if kind == "v12":   # six twin-choke carburettors down the valley, each pair of chokes on a polished trumpet
+        if kind == "v12" and not modern:   # six twin-choke carburettors down the valley, each pair of chokes on a polished trumpet
             for k in range(6):
                 zc = -hl + hl * (k + .5) / 3; box(p, c + (0, .335, zc), (.050, .030, .045), ALU, None, .006)
                 for sx in (-.024, .024):
