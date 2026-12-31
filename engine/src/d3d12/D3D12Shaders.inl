@@ -3951,22 +3951,9 @@ LitOut LitPS(LitVSOut i)
             // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): see GLShaders.inl.
             // No outline of its own: a soft falloff torn by one field of rising turbulence in world space,
             // shared by the overlapping puffs so they merge into one column.
-            // Its fade into what stands behind it: over 3 m, against the farthest of five points round
-            // the pixel (per pixel it traced window recesses through dense smoke as sharp dark lines).
-            {
-                uint dw, dh;
-                tSrc3.GetDimensions(dw, dh);
-                int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    int2 o = int2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    int2 q2 = clamp(sp + o, int2(0, 0), sz);
-                    float d2 = tSrc3.Load(int3(q2, 0)).r;
-                    float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
-                }
-                soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
-            }
+            // Its fade into what stands behind it: over 3 m, per pixel (see GLShaders.inl: against points
+            // 12 px round the pixel it drew hard pale stairs round a blown wall's rubble).
+            soft = (behind > 0.0 ? saturate((behind - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
             float turn = -drawParams.y - 1.0;
             // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
             float fireHeat = drawParams.z > 3.5 ? drawParams.z - 4.0 : -1.0;

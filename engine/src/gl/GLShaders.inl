@@ -3829,19 +3829,12 @@ void main()
             // share it and merge into one torn mass instead of reading as separate balls. Lit from the
             // sun's side by the same field (its tops, where it rises towards the light) and only a little
             // by the puff's own roundness; its underside orange over the flames (z).
-            // Its own fade into what stands behind it, over a puff's depth rather than 0.7 m, and against
-            // the farthest of five points round the pixel: faded per pixel, a puff drifting up a wall
-            // traced every window recess and frame through dense smoke as sharp dark lines.
-            {
-                ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    ivec2 o = ivec2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    float b2 = texelFetch(uSoftDepth, clamp(sp + o, ivec2(0), sz), 0).w;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
-                }
-                soft = (far > 0.0 ? clamp((far - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
-            }
+            // Its own fade into what stands behind it, over a puff's depth (3 m) rather than 0.7 m: at 0.7 m a
+            // puff drifting up a wall traced every window recess and frame through dense smoke as sharp dark
+            // lines; over 3 m a 0.3 m recess shifts it a tenth. Per pixel: taken against the farthest (or the
+            // average) of points 12 px round the pixel, it switched in steps a tap's width from every edge,
+            // and a blown wall's dust drew hard pale stairs round the rubble (12-31 PC check).
+            soft = (behind > 0.0 ? clamp((behind - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
             float turn = -vDrawParams.y - 1.0;
             // A blast's fireball (fx/ExplosionFx: z = 4 + its heat, 0 cold soot .. 1 orange-yellow ..
             // 1.2 white-hot): the same puff, burnt from inside by a temperature cut from the same field,
