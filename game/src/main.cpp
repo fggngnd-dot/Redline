@@ -312,6 +312,7 @@
 #include <unordered_set>
 
 namespace {
+std::unique_ptr<redline::Mesh> g_teoCasinoProps; // (REDLINE_TEO_CASINO: his table, chips and cards)
 
 // A sample of the police radio, written to a WAV: a robbery call read out in
 // full, units answering, a pursuit, and background traffic talking over it,
@@ -563,7 +564,8 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //                              (env REDLINE_LINEUP_MOTION=walk|run|sit|drive|fall|cower: the lineup mid-move, for
 //                              clipping close-ups; REDLINE_LINEUP_REST=1: the pose the bodies are modelled in)
-//   --lineup-motion M          the same as REDLINE_LINEUP_MOTION=M; --lineup-turn DEG turns each that far (side views)
+//   --lineup-motion M          the same as REDLINE_LINEUP_MOTION=M; --lineup-turn DEG turns each that far (side views);
+//                              --lineup-spacing M sets the metres between them (casino:move@sec,... wants ~1.9)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --hidden                   no window on the screen: for automatic pictures and timing
 //   --mute                     no sound
@@ -1427,9 +1429,9 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--lineup-grips") && i + 1 < argc) {
             o.lineupGrips = int(std::strtol(argv[++i], nullptr, 10));
-        } else if ((!std::strcmp(argv[i], "--lineup-motion") || !std::strcmp(argv[i], "--lineup-turn")) && i + 1 < argc) {
-            // (the same as REDLINE_LINEUP_MOTION / REDLINE_LINEUP_TURN, for README shots: they take no environment)
-            const char* name = argv[i][9] == 'm' ? "REDLINE_LINEUP_MOTION" : "REDLINE_LINEUP_TURN";
+        } else if ((!std::strcmp(argv[i], "--lineup-motion") || !std::strcmp(argv[i], "--lineup-turn") || !std::strcmp(argv[i], "--lineup-spacing")) && i + 1 < argc) {
+            // (the same as REDLINE_LINEUP_MOTION / _TURN / _SPACING, for README shots: they take no environment)
+            const char* name = argv[i][9] == 'm' ? "REDLINE_LINEUP_MOTION" : argv[i][9] == 't' ? "REDLINE_LINEUP_TURN" : "REDLINE_LINEUP_SPACING";
 #ifdef _WIN32
             _putenv_s(name, argv[++i]);
 #else
@@ -6371,7 +6373,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     glm::vec3 lineupStart{0.0f};
     float lineupYaw = 0.0f;
-    const float lineupSpacing = 0.85f;
+    const float lineupSpacing = std::getenv("REDLINE_LINEUP_SPACING") ? float(std::atof(std::getenv("REDLINE_LINEUP_SPACING"))) : 0.85f; // (metres apart; wider for the casino tables)
     if (!opt.lineup.empty()) {
         // A row of people 5 m ahead of the player, facing back toward the start.
         const float py = sim.player().yaw();
@@ -8278,6 +8280,48 @@ int run(int argc, char** argv, bool timeTravel)
                 if (cb.current() != sandbox::combat::WeaponId::Fists || cb.switching())
                     pl.phoneRaise = 0.0f; // (the phone waits until his hand is free)
             }
+            {
+                // REDLINE_TEO_CASINO=<move>[@seconds]: Teo at a plain table doing one of motion/CasinoMoves' moves (pictures of
+                // them on his own rig; the casino rooms pose him the same way, with their own tables).
+                static const char* casinoMove = std::getenv("REDLINE_TEO_CASINO");
+                if (casinoMove && *casinoMove) {
+                    namespace CM = sandbox::motion;
+                    static std::string name = casinoMove;
+                    static float at = -1.0f, clock = 0.0f;
+                    static glm::vec3 feet{0.0f};
+                    static float yaw = 0.0f;
+                    static bool started = false;
+                    if (!started) {
+                        if (const size_t q = name.find('@'); q != std::string::npos)
+                            at = float(std::atof(name.c_str() + q + 1)), name = name.substr(0, q);
+                        feet = pl.feet();
+                        yaw = pl.yaw();
+                        pl.enterCar();
+                        started = true;
+                    }
+                    clock += dt;
+                    const CM::CasinoMove move = CM::casinoMoveNamed(name.c_str());
+                    if (move != CM::CasinoMove::Count) {
+                        redline::physics::HumanoidPose pose;
+                        if (CM::casinoMoveSeated(move)) {
+                            if (const redline::anim::MotionClip* c = CM::clip("sit_idle"))
+                                c->sample(0.0f, pose);
+                            pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
+                            const glm::vec3 f0 = pose.local[redline::physics::Pelvis] * glm::vec3(0, 0, 1);
+                            pose.local[redline::physics::Pelvis] = glm::angleAxis(-std::atan2(f0.x, f0.z), glm::vec3(0, 1, 0)) * pose.local[redline::physics::Pelvis];
+                        }
+                        const CM::CasinoSpot spot = sandbox::casinoTableSpot(move);
+                        const CM::CasinoFrame fr = CM::casinoMove(move, spot, CM::casinoBody(pose, pl.rig()), at >= 0.0f ? at : clock);
+                        CM::applyCasinoFrame(pose, fr, pl.rig());
+                        const glm::quat face = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+                        pl.holdPose(pose, feet, face);
+                        pl.atTable = true;
+                        pl.tableGrip[0] = fr.grip[0];
+                        pl.tableGrip[1] = fr.grip[1];
+                        g_teoCasinoProps = sandbox::casinoTableProps(move, spot, fr, pose, pl.rig(), feet, face);
+                    }
+                }
+            }
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
@@ -9963,6 +10007,8 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back(mi);
             }
         }
+        if (g_teoCasinoProps)
+            instances.push_back({g_teoCasinoProps.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f)});
         drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
@@ -10014,6 +10060,8 @@ int run(int argc, char** argv, bool timeTravel)
                     g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
                 if (pl.phoneCamera != 0)
                     g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
+                if (pl.atTable)
+                    g = {pl.tableGrip[0], pl.tableGrip[1]};
                 // Equipment: a hand round its handle (both for the two-handed holds).
                 if (pl.gearHold.posed) {
                     using HP = sandbox::gear::HoldPose;

@@ -9,6 +9,7 @@
 #include "combat/Weapons.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
+#include "motion/CasinoMoves.h"
 
 #include <redline/Skinning.h>
 #include <redline/anim/PoseBlend.h>
@@ -83,6 +84,77 @@ int main()
                     worst = std::max(worst, glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(rp.local[size_t(b)].w)))));
             }
         check(worst < 105.0f, "running: elbows bent no more than 105 degrees (worst)", worst);
+    }
+
+    // --- Casino table moves (motion/CasinoMoves): hands get where the move sends them, things land where they go ---
+    {
+        namespace M = sandbox::motion;
+        using CM = M::CasinoMove;
+        int named = 0, finite = 1;
+        float worst = 0.0f, worstSeated = 0.0f;
+        const char* worstName = "";
+        for (int k = 0; k < int(CM::Count); ++k) {
+            const CM m = CM(k);
+            named += M::casinoMoveNamed(M::casinoMoveName(m)) == m ? 1 : 0;
+            M::CasinoSpot spot;
+            if (k >= int(CM::DealerIdle)) // the dealer's side: rack ahead, shoe on the left, a player out to the right
+                spot.edgeZ = 0.24f, spot.chips = {0.0f, 0.0f, 0.36f}, spot.cards = {0.34f, 0.0f, 0.40f}, spot.target = {-0.40f, 0.76f, 0.80f};
+            else if (k <= int(CM::Groan))
+                spot.railY = 0.9f, spot.feltY = 0.74f, spot.edgeZ = 0.3f, spot.target = {0.0f, 0.74f, 1.45f};
+            if (m == CM::SpinWheel)
+                spot.target = {-0.05f, 0.80f, 0.78f};
+            HumanoidPose base;
+            if (M::casinoMoveSeated(m)) // hips down on a stool
+                base.pelvisOffset.y = -0.42f, base.local[ThighL] = base.local[ThighR] = glm::angleAxis(-1.5f, glm::vec3(1, 0, 0)),
+                base.local[ShinL] = base.local[ShinR] = glm::angleAxis(1.5f, glm::vec3(1, 0, 0));
+            const M::CasinoBody body = M::casinoBody(base, rig);
+            for (int i = 0; i <= 12; ++i) {
+                const float t = M::casinoMoveSeconds(m) * float(i) / 12.0f;
+                const M::CasinoFrame f = M::casinoMove(m, spot, body, t, 3u);
+                HumanoidPose pose = base;
+                M::applyCasinoFrame(pose, f, rig);
+                std::array<BoneTransform, BoneCount> w;
+                rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), w);
+                for (int h = 0; h < 2; ++h) {
+                    const int fa = h ? ForeArmR : ForeArmL, ua = h ? UpperArmR : UpperArmL;
+                    const glm::vec3 palm = w[size_t(fa)].position + w[size_t(fa)].rotation * glm::vec3(0.0f, -0.36f * rig.scale(), 0.0f);
+                    finite &= std::isfinite(palm.x) && std::isfinite(palm.y) && std::isfinite(palm.z) ? 1 : 0;
+                    // Only where the arm can get there (the lean leaves the hand short of a too-far spot on purpose).
+                    if (f.handOn[h] < 0.99f || glm::length(f.hand[h] - w[size_t(ua)].position) > 0.6f * rig.scale())
+                        continue;
+                    const float miss = glm::length(palm - f.hand[h]);
+                    float& worse = M::casinoMoveSeated(m) ? worstSeated : worst;
+                    if (miss > worse)
+                        worse = miss, worstName = M::casinoMoveName(m);
+                }
+            }
+        }
+        check(named == int(CM::Count), "casino moves: every one found by its name", named);
+        check(finite == 1, "casino moves: no broken numbers in any pose", finite);
+        std::printf("    worst hand miss in %s\n", worstName);
+        check(worst < 0.02f, "casino moves, standing: hands within 2 cm of where they're sent (m)", worst);
+        check(worstSeated < 0.02f, "casino moves, seated: hands within 2 cm of where they're sent (m)", worstSeated);
+
+        // What they handle ends up where it should.
+        M::CasinoSpot craps;
+        craps.railY = 0.9f, craps.feltY = 0.74f, craps.edgeZ = 0.3f, craps.target = {0.0f, 0.74f, 2.4f};
+        const M::CasinoBody b = M::casinoBody(HumanoidPose{}, rig);
+        const M::CasinoFrame dice = M::casinoMove(CM::ThrowDice, craps, b, 2.4f);
+        const float diceOff = std::max(glm::length(glm::vec2(dice.props.diceAt[0].x, dice.props.diceAt[0].z) - glm::vec2(0.0f, 2.4f)),
+                                       glm::length(glm::vec2(dice.props.diceAt[1].x, dice.props.diceAt[1].z) - glm::vec2(0.0f, 2.4f)));
+        check(dice.props.released > 0.0f && diceOff < 0.4f && std::abs(dice.props.diceAt[0].y - 0.74f) < 0.02f,
+              "thrown dice come to rest on the felt by the far wall (m off)", diceOff);
+        M::CasinoSpot dealer;
+        dealer.edgeZ = 0.24f, dealer.cards = {0.34f, 0.0f, 0.40f}, dealer.target = {-0.9f, 0.76f, 0.95f};
+        const M::CasinoFrame card = M::casinoMove(CM::Deal, dealer, b, 0.9f);
+        const float cardOff = glm::length(glm::vec2(card.props.cardAt.x, card.props.cardAt.z) - glm::vec2(-0.9f, 0.95f));
+        check(card.props.card && cardOff < 0.01f, "a dealt card ends on the player's spot, out of reach too (m off)", cardOff);
+        M::CasinoSpot bet;
+        const M::CasinoFrame placed = M::casinoMove(CM::PlaceBet, bet, b, 1.8f);
+        check(placed.props.chipsSet == 5 && glm::length(placed.props.chipsSetAt - glm::vec3(0.0f, 0.76f, 0.62f)) < 0.01f,
+              "a bet is left on the bet spot", placed.props.chipsSet);
+        const M::CasinoFrame left = M::casinoMove(CM::PlaceBet, bet, b, 0.2f);
+        check(left.props.chipsHeld[1] == 5 && left.hand[1].x < 0.0f, "the bet is held in the right hand (their right is -x)", left.hand[1].x);
     }
 
     // --- Skeleton ---

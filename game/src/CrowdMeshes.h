@@ -6,6 +6,7 @@
 // the player's body): the detailed body for the few nearest, the light one
 // for everyone else.
 
+#include "motion/CasinoMoves.h"
 #include "Pedestrians.h"
 #include "gore/BodyGore.h"
 #include "ClothSim.h"
@@ -22,6 +23,14 @@
 #include <vector>
 
 namespace sandbox {
+
+// A plain casino table for one of motion/CasinoMoves' moves, for pictures (lineups, REDLINE_TEO_CASINO): where its
+// things are for the person, and a mesh of it with the chips, cards, dice and ball the frame says (world space, the
+// person's feet at `feet` facing `face` * +z).
+motion::CasinoSpot casinoTableSpot(motion::CasinoMove m);
+std::unique_ptr<redline::Mesh> casinoTableProps(motion::CasinoMove m, const motion::CasinoSpot& s, const motion::CasinoFrame& f,
+                                                const redline::physics::HumanoidPose& pose, const redline::physics::HumanoidRig& rig,
+                                                const glm::vec3& feet, const glm::quat& face);
 
 class CrowdMeshes {
 public:
@@ -119,6 +128,7 @@ private:
     std::unordered_map<uint32_t, Slot> m_slots;
     std::vector<std::unique_ptr<redline::Mesh>> m_lineup;
     std::vector<glm::vec3> m_lineupAt;
+    std::vector<std::unique_ptr<redline::Mesh>> m_lineupProps; // (REDLINE_LINEUP_MOTION=casino:...: each one's table)
     std::vector<HairState> m_lineupHair;
     std::vector<ClothState> m_lineupCloth;
     float m_lineupClock = -1.0f;

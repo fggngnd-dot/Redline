@@ -207,6 +207,9 @@ public:
     // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
     // his left hand doing selfiePose).
     int phoneCamera = 0;
+    // At a casino table (motion/CasinoMoves): the grips the move wants, which win over the others while it's on.
+    bool atTable = false;
+    redline::anim::Grip tableGrip[2]{redline::anim::Grip::Relaxed, redline::anim::Grip::Relaxed};
     float phoneCameraYaw = 0.0f; // radians, same convention as yaw()
     glm::vec3 phoneCameraAt{0.0f};
     int selfiePose = 0;

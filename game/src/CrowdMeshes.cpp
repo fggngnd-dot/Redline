@@ -8,6 +8,8 @@
 #include "BodyLod.h"
 #include "Cars.h"
 #include "motion/Motion.h"
+#include "motion/CasinoMoves.h"
+#include <redline/MeshBuilder.h>
 
 #include <cstdlib>
 #include <redline/Log.h>
@@ -154,6 +156,142 @@ size_t CrowdMeshes::triangles(bool detailed) const
     return (detailed ? m_looks[0].full : m_looks[0].light).bindPose.indices.size() / 3;
 }
 
+// A lineup's casino table for one move (in the person's own space, facing +z): a blackjack-height table for players
+// and dealers, a craps rail for the dice, the dealer's rack, shoe and wheel off to their sides.
+motion::CasinoSpot casinoTableSpot(motion::CasinoMove m)
+{
+    using M = motion::CasinoMove;
+    motion::CasinoSpot s;
+    switch (m) {
+    case M::RailLean: case M::HoldChips: case M::StackChips: case M::PlaceBet: case M::ThrowDice: case M::Watch: case M::Cheer: case M::Groan:
+        s.feltY = 0.74f;
+        s.railY = 0.90f;
+        s.edgeZ = 0.30f;
+        s.chips = {-0.08f, 0.0f, 0.38f}; // (the chip rail along the inside of the rail, by the right hand)
+        s.bet = {0.05f, 0.0f, 0.78f};
+        s.target = {0.0f, 0.74f, 1.45f}; // the far wall, brought near for the lineup
+        if (m == M::StackChips)
+            s.chips = {-0.10f, 0.0f, 0.52f}, s.railY = 0.0f, s.feltY = 0.76f, s.edgeZ = 0.32f;
+        break;
+    case M::SeatedChips: case M::HoldCards: case M::SignalHit: case M::SignalStand:
+        s.feltY = 0.76f;
+        s.edgeZ = 0.26f;
+        s.chips = {-0.12f, 0.0f, 0.42f};
+        s.cards = {0.0f, 0.0f, 0.52f};
+        s.target = {0.0f, 0.95f, 1.4f}; // the dealer
+        break;
+    default: // the dealer
+        s.feltY = 0.76f;
+        s.edgeZ = 0.24f;
+        s.chips = {0.0f, 0.0f, 0.36f};          // the rack, in front
+        s.cards = {0.34f, 0.0f, 0.40f};         // the shoe, on the left
+        s.target = {-0.40f, 0.76f, 0.80f};      // a player's spot, out to the right
+        if (m == M::SpinWheel)
+            s.target = {-0.05f, 0.80f, 0.78f}, s.wheelRadius = 0.36f; // the wheel's centre, in front
+        break;
+    }
+    return s;
+}
+
+std::unique_ptr<redline::Mesh> casinoTableProps(motion::CasinoMove m, const motion::CasinoSpot& s, const motion::CasinoFrame& f,
+                                                 const HumanoidPose& pose, const HumanoidRig& rig, const glm::vec3& feet,
+                                                 const glm::quat& face)
+{
+    using M = motion::CasinoMove;
+    using redline::Material;
+    redline::MeshBuilder mb;
+    const glm::vec3 felt(0.06f, 0.27f, 0.13f), wood(0.26f, 0.13f, 0.06f), pad(0.12f, 0.05f, 0.04f);
+    const bool craps = s.railY > 0.0f;
+    const float far = craps ? s.target.z + 0.08f : s.edgeZ + 0.75f;
+    const float half = m >= M::DealerIdle ? 0.75f : 0.34f; // (a dealer's side of the table runs past the players' spots)
+    // The table: a slab of felt on a wooden edge, a padded rail round a sunken bed for the dice.
+    mb.box({-half, s.feltY - 0.05f, s.edgeZ + 0.04f}, {half, s.feltY, far}, felt, Material::Plain);
+    mb.box({-half, s.feltY - 0.05f, s.edgeZ}, {half, (craps ? s.railY - 0.04f : s.feltY + 0.012f), s.edgeZ + 0.04f}, wood, Material::Plain, false);
+    if (craps) {
+        mb.box({-0.34f, s.railY - 0.04f, s.edgeZ - 0.02f}, {0.34f, s.railY, s.edgeZ + 0.07f}, pad, Material::Plain);
+        mb.box({-0.34f, s.feltY, far}, {0.34f, s.railY, far + 0.04f}, wood, Material::Plain); // the far wall
+    }
+    mb.box({-0.06f, 0.0f, far - 0.16f}, {0.06f, s.feltY - 0.05f, far - 0.04f}, wood * 0.6f, Material::Plain); // a leg, at the far end (out of the knees' way)
+    if (motion::casinoMoveSeated(m)) { // their stool, under the hips
+        std::array<redline::physics::BoneTransform, redline::physics::BoneCount> w;
+        rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), w);
+        const float seat = std::max(0.3f, w[Pelvis].position.y - 0.11f);
+        mb.cylinder({0.0f, 0.0f, w[Pelvis].position.z - 0.02f}, 0.04f, seat - 0.05f, wood * 0.5f, Material::Plain);
+        mb.cylinder({0.0f, seat - 0.05f, w[Pelvis].position.z - 0.02f}, 0.19f, 0.05f, pad, Material::Plain);
+    }
+    const glm::vec3 chipCols[] = {{0.75f, 0.08f, 0.06f}, {0.08f, 0.35f, 0.12f}, {0.05f, 0.05f, 0.06f}, {0.85f, 0.85f, 0.82f}, {0.10f, 0.18f, 0.55f}};
+    auto stack = [&](glm::vec3 at, int n, int colour) {
+        for (int k = 0; k < n; ++k)
+            mb.cylinder(at + glm::vec3(0.0f, 0.0033f * float(k), 0.0f), 0.0195f, 0.0031f, chipCols[(colour + (k % 3 == 2)) % 5], Material::Plain, 16);
+    };
+    // Their own chips on the felt (or the dealer's rack).
+    if (m == M::StackChips) {
+        stack({s.chips.x + 0.05f, s.feltY, s.chips.z}, 8 - (f.props.chipsHeld[1] ? 1 : 0), 0);
+        stack({s.chips.x - 0.05f, s.feltY, s.chips.z}, 4, 0);
+    } else if (!motion::casinoMoveSeated(m) && (m >= M::DealerIdle)) {
+        for (int c = 0; c < 5; ++c)
+            stack({s.chips.x + 0.09f * float(c - 2), s.feltY, s.chips.z}, 14, c);
+    } else if (m != M::SeatedChips)
+        stack({s.chips.x, craps ? s.railY - 0.03f : s.feltY, s.chips.z}, 6, 1);
+    for (int h = 0; h < 2; ++h)
+        if (f.props.chipsHeld[h])
+            stack(f.props.chipsAt[h], f.props.chipsHeld[h], 0);
+    if (f.props.chipsSet)
+        stack(f.props.chipsSetAt, f.props.chipsSet, 4);
+    if (m == M::PayOut || m == M::Sweep) // the bet that won or lost
+        stack({s.target.x, s.feltY, s.target.z}, 4, 3);
+    // Cards: a card is 6.3 x 8.8 cm.
+    auto card = [&](glm::vec3 at, glm::quat rot, bool up) {
+        const glm::vec3 a = at + rot * glm::vec3(-0.0315f, 0.0f, -0.044f), b = at + rot * glm::vec3(0.0315f, 0.0f, -0.044f);
+        const glm::vec3 c = at + rot * glm::vec3(0.0315f, 0.0f, 0.044f), d = at + rot * glm::vec3(-0.0315f, 0.0f, 0.044f);
+        const glm::vec3 lift = rot * glm::vec3(0.0f, 0.0012f, 0.0f);
+        mb.quad(a + lift, d + lift, c + lift, b + lift, up ? glm::vec3(0.92f, 0.92f, 0.9f) : glm::vec3(0.55f, 0.08f, 0.08f), Material::Plain);
+    };
+    if (f.props.card) {
+        if (m == M::HoldCards) {
+            card(f.props.cardAt + glm::vec3(-0.02f, 0.0f, 0.0f), glm::angleAxis(0.12f, glm::vec3(0, 1, 0)), false);
+            card(f.props.cardAt + glm::vec3(0.02f, 0.004f, 0.0f), f.props.cardRot * glm::angleAxis(-0.1f, glm::vec3(0, 1, 0)), false);
+        } else
+            card(f.props.cardAt, f.props.cardRot, f.props.cardFaceUp);
+    }
+    if (m == M::SignalHit || m == M::SignalStand) {
+        card({s.cards.x - 0.02f, s.feltY + 0.001f, s.cards.z}, glm::angleAxis(0.1f, glm::vec3(0, 1, 0)), true);
+        card({s.cards.x + 0.025f, s.feltY + 0.002f, s.cards.z + 0.01f}, glm::angleAxis(-0.15f, glm::vec3(0, 1, 0)), true);
+    }
+    if (m == M::Deal) // the shoe
+        mb.box({s.cards.x - 0.07f, s.feltY, s.cards.z - 0.09f}, {s.cards.x + 0.07f, s.feltY + 0.09f, s.cards.z + 0.09f}, {0.1f, 0.1f, 0.12f}, Material::Plain);
+    // Dice: 16 mm cubes.
+    for (int d = 0; d < f.props.dice; ++d) {
+        const glm::quat q = f.props.diceRot[d];
+        const glm::vec3 at = f.props.diceAt[d];
+        const float h = 0.008f;
+        const glm::vec3 c[8] = {at + q * glm::vec3(-h, -h, -h), at + q * glm::vec3(h, -h, -h), at + q * glm::vec3(h, h, -h), at + q * glm::vec3(-h, h, -h),
+                                at + q * glm::vec3(-h, -h, h),  at + q * glm::vec3(h, -h, h),  at + q * glm::vec3(h, h, h),  at + q * glm::vec3(-h, h, h)};
+        const glm::vec3 red(0.75f, 0.06f, 0.05f);
+        mb.quad(c[0], c[3], c[2], c[1], red, Material::Plain);
+        mb.quad(c[4], c[5], c[6], c[7], red, Material::Plain);
+        mb.quad(c[0], c[1], c[5], c[4], red, Material::Plain);
+        mb.quad(c[3], c[7], c[6], c[2], red, Material::Plain);
+        mb.quad(c[0], c[4], c[7], c[3], red, Material::Plain);
+        mb.quad(c[1], c[2], c[6], c[5], red, Material::Plain);
+    }
+    if (m == M::SpinWheel) { // the wheel: a wooden bowl, its turning centre and spindle
+        mb.cylinder({s.target.x, s.feltY, s.target.z}, s.wheelRadius + 0.04f, s.target.y - s.feltY + 0.02f, wood, Material::Plain, 40);
+        mb.cylinder({s.target.x, s.target.y + 0.02f, s.target.z}, s.wheelRadius * 0.75f, 0.015f, {0.5f, 0.06f, 0.05f}, Material::Plain, 40);
+        mb.cylinder({s.target.x, s.target.y + 0.035f, s.target.z}, 0.012f, 0.12f, {0.75f, 0.62f, 0.3f}, Material::Plain, 12);
+    }
+    if (f.props.ball)
+        mb.ellipsoid(f.props.ballAt, glm::vec3(0.009f), {0.95f, 0.95f, 0.93f}, Material::Plain, 10, 8);
+    redline::MeshData data = mb.data();
+    data.bounds = {};
+    for (redline::Vertex& v : data.vertices) {
+        v.position = feet + face * v.position;
+        v.normal = face * v.normal;
+        data.bounds.include(v.position);
+    }
+    return std::make_unique<redline::Mesh>(data);
+}
+
 void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<int>& looks, const glm::vec3& start,
                              float yaw, float spacing, std::vector<redline::MeshInstance>& out)
 {
@@ -246,6 +384,47 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
                 else
                     pose = seatedPose();
             }
+            // "casino:<move>[@seconds],<move>...": each in turn does one of motion/CasinoMoves' table moves, at a plain
+            // table with its chips, cards and dice (for the casino sheets).
+            redline::anim::Grip casinoGrip[2] = {redline::anim::Grip::Count, redline::anim::Grip::Count};
+            if (motion.rfind("casino:", 0) == 0) {
+                std::vector<std::string> moves;
+                for (size_t a = 7; a <= motion.size();) {
+                    const size_t b = std::min(motion.find(',', a), motion.size());
+                    moves.push_back(motion.substr(a, b - a));
+                    a = b + 1;
+                }
+                std::string name = moves.empty() ? "" : moves[i % moves.size()];
+                float at = -1.0f;
+                if (const size_t q = name.find('@'); q != std::string::npos) {
+                    at = float(std::atof(name.c_str() + q + 1));
+                    name = name.substr(0, q);
+                }
+                const motion::CasinoMove move = motion::casinoMoveNamed(name.c_str());
+                if (move != motion::CasinoMove::Count) {
+                    if (motion::casinoMoveSeated(move)) {
+                        pose = HumanoidPose{};
+                        if (const redline::anim::MotionClip* c = motion::clip("sit_idle"))
+                            c->sample(0.0f, pose);
+                    }
+                    // Facing +z on their own spot first: the move is worked out that way.
+                    pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
+                    const glm::vec3 f0 = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
+                    pose.local[Pelvis] = glm::angleAxis(-std::atan2(f0.x, f0.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];
+                    const motion::CasinoSpot spot = casinoTableSpot(move);
+                    const motion::CasinoBody body = motion::casinoBody(pose, rig);
+                    const float t = at >= 0.0f ? at : hairClock;
+                    const motion::CasinoFrame fr = motion::casinoMove(move, spot, body, t, uint32_t(i));
+                    motion::applyCasinoFrame(pose, fr, rig);
+                    casinoGrip[0] = fr.grip[0];
+                    casinoGrip[1] = fr.grip[1];
+                    static const float turnDeg = std::getenv("REDLINE_LINEUP_TURN") ? float(std::atof(std::getenv("REDLINE_LINEUP_TURN"))) : 0.0f;
+                    const glm::quat face = turn * glm::angleAxis(glm::radians(turnDeg), glm::vec3(0.0f, 1.0f, 0.0f));
+                    if (m_lineupProps.size() <= i)
+                        m_lineupProps.resize(i + 1);
+                    m_lineupProps[i] = casinoTableProps(move, spot, fr, pose, rig, feet, face);
+                }
+            }
             // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
             pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
             const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
@@ -255,7 +434,12 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             rig.poseToWorld(pose, feet, turn, world);
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
-            if (motion == "run" || motion == "walk") { // (the hands the street gives them on the move: motion/Hands.cpp)
+            if (casinoGrip[0] != redline::anim::Grip::Count) {
+                namespace A = redline::anim;
+                const A::DetailRig& dr = skin.detailRig ? *skin.detailRig : A::defaultDetailRig();
+                hands.left = A::gripPose(casinoGrip[0], A::Side::Left, dr);
+                hands.right = A::gripPose(casinoGrip[1], A::Side::Right, dr);
+            } else if (motion == "run" || motion == "walk") { // (the hands the street gives them on the move: motion/Hands.cpp)
                 namespace A = redline::anim;
                 const A::DetailRig& dr = skin.detailRig ? *skin.detailRig : A::defaultDetailRig();
                 const A::Grip g = motion == "run" ? A::Grip::Run : A::Grip::Relaxed;
@@ -279,6 +463,9 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
         }
         m_lineup[i]->updateVertices(verts, bounds);
     }
+    for (const auto& props : m_lineupProps)
+        if (props)
+            out.push_back({props.get(), glm::mat3(1.0f), glm::vec3(0.0f)});
     for (size_t i = 0; i < m_lineup.size(); ++i) {
         out.push_back({m_lineup[i].get(), glm::mat3(1.0f), m_lineupAt[i]});
         const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);

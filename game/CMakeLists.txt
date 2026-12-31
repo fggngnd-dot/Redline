@@ -63,6 +63,7 @@ add_library(RedlineGame STATIC
     src/fight/FightView.h
     src/motion/Activities.cpp
     src/motion/Hands.cpp
+    src/motion/CasinoMoves.cpp
     src/motion/Emotes.cpp
     src/motion/Activities.h
     src/motion/Hands.h

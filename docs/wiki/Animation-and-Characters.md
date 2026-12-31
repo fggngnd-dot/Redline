@@ -26,6 +26,14 @@
   lying still (only so many ragdolls run at once) becomes a body again when Teo walks into them or a
   car comes onto them, so nobody is passed through (`REDLINE_OLD_STILL_BODIES=1`: the old way).
 - **Hands, climbing aboard, emotes**: grips, getting into boats and vehicles, the emote wheel.
+- **Casino tables** (`motion/CasinoMoves`): 18 moves a table asks for by name. Guests lean on the rail,
+  hold and stack chips, place a bet, throw the dice, watch, cheer and groan; seated players riffle
+  chips, cup their cards, signal hit and stand; dealers deal, pay out, sweep, spin the roulette wheel
+  and clear their hands. Each move says where the hands go (people lean in first for a far spot),
+  which grip each makes, and where the chips, cards, dice and ball are, so the table draws them in
+  hand. The same 14-bone pose drives Teo and the street people. Pictures: a lineup at plain tables
+  (`REDLINE_LINEUP_MOTION=casino:place_bet,throw_dice@1.4,...`, `REDLINE_LINEUP_SPACING=1.9`), or
+  Teo alone (`REDLINE_TEO_CASINO=deal@0.4`).
 - **Fighting poses** (`fight/FightPose`), **gun poses** (`combat/WeaponPose`: arm IK on the weapon),
   **stealth poses**, **wound poses**, **dice and gear poses**, each built on the same layers and IK.
 - **Hair** (`HairSim`): guide bones on springs that swing, catch the wind, soak in the rain and get
