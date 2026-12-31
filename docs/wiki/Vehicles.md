@@ -384,7 +384,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   for a frame or two meanwhile). The bend itself is worked out on a thread of its own too, and its meshes
   go in one a frame within the frame's budget (a car's last shape, or the car as it was before its first
   bend, stands until then). The meshes of thrown panels wait for room in the frame's budget too, so a blast
-  among eight cars no longer costs tens of ms of bending in any one frame. Where the
+  among eight cars no longer costs tens of ms of bending in any one frame. A thrown panel is bowed,
+  twisted and rippled all one way (its painted skin's mean facing), so its skin and its inner frame bend
+  together, and it is backed only a few mm deep (its frame and trim are in its mesh already): before, the
+  frame's dark back came up through a thrown hood's paint in streaks. Where the
   metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
   paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
   its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as

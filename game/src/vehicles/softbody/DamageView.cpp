@@ -1389,10 +1389,12 @@ float panelDepth(PartKind kind)
 {
     switch (kind) {
     case PartKind::BumperFront:
-    case PartKind::BumperRear: return 0.03f; // the cover over its foam and beam
+    // (Thin: a panel's own inner frame and trim are in its mesh already. Backing a skin by 2-4 cm put the dark
+    // back of the frame up through the skin wherever the two lie closer than that: streaks on every thrown hood.)
+    case PartKind::BumperRear: return 0.010f; // the plastic cover
     case PartKind::Hood:
-    case PartKind::Trunk: return 0.02f;      // skin on its inner frame
-    default: return 0.04f;                   // a door: skin, frame, the window channel (7 cm read as a slab)
+    case PartKind::Trunk: return 0.006f;      // the skin (its inner frame is its own layer)
+    default: return 0.012f;                   // a door's skin (its frame and card are their own layers)
     }
 }
 
@@ -1425,6 +1427,17 @@ MeshData debrisShape(MeshData md, const std::vector<SkinWeights>& skin, const st
     // (Bowed and twisted: a door torn off doesn't come away flat. Its long and short ways, from its spread.)
     const float bowBy = 0.12f * span * (0.6f + 0.4f * std::sin(seed));
     const float twistBy = 0.16f * span * (std::cos(seed * 1.7f) > 0.0f ? 1.0f : -1.0f);
+    // One way to push the whole panel: its painted skin's mean facing. Pushed along each corner's own normal, the
+    // skin (facing out) and its inner frame (facing in) bent opposite ways and crossed: streaks on thrown hoods.
+    glm::vec3 facing(0.0f);
+    for (size_t t = 0; t + 2 < md.indices.size(); t += 3) {
+        const Vertex& a = md.vertices[md.indices[t]];
+        if (Material(int(a.material + 0.5f)) == Material::Paint)
+            facing += glm::cross(md.vertices[md.indices[t + 1]].position - a.position, md.vertices[md.indices[t + 2]].position - a.position);
+    }
+    const bool oneWay = glm::dot(facing, facing) > 1e-10f;
+    if (oneWay)
+        facing = glm::normalize(facing);
     for (Vertex& v : md.vertices) {
         const glm::vec3 X = v.position + glm::vec3(seed);
         const Crease c = crease(X);
@@ -1433,7 +1446,7 @@ MeshData debrisShape(MeshData md, const std::vector<SkinWeights>& skin, const st
         const glm::vec3 a = glm::abs(hi - lo);
         const int longAxis = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2);
         const int shortAxis = longAxis == 0 ? (a.y >= a.z ? 1 : 2) : (longAxis == 1 ? (a.x >= a.z ? 0 : 2) : (a.x >= a.y ? 0 : 1));
-        v.position += v.normal * (amp * c.height + bowBy * (glm::dot(rel, rel) - 0.08f) + twistBy * rel[longAxis] * rel[shortAxis]);
+        v.position += (oneWay ? facing : v.normal) * (amp * c.height + bowBy * (glm::dot(rel, rel) - 0.08f) + twistBy * rel[longAxis] * rel[shortAxis]);
         const glm::vec3 slope = c.slope - v.normal * glm::dot(c.slope, v.normal);
         const glm::vec3 nn = v.normal - slope * amp * 0.85f;
         if (glm::dot(nn, nn) > 1e-12f)
