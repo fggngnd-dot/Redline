@@ -491,6 +491,14 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
     m_aircraft = std::make_unique<aircraft::AircraftSystem>(*m_physics);
     m_aircraft->groundHeight = [this](float x, float z) { return m_world->groundHeight({x, z}); };
+    // The wind from the start, so an aircraft placed flying (a take-over, a test run) is given its speed through
+    // the air (the same law as each step sets in stepAircraft).
+    m_aircraft->windAt = [this](const glm::vec3& p) {
+        if (!m_weather)
+            return glm::vec3(0.0f);
+        const float h = std::max(10.0f, p.y - m_world->groundHeight({p.x, p.z}));
+        return m_weather->at(p).wind * std::pow(std::min(h, 600.0f) / 10.0f, 1.0f / 7.0f);
+    };
     placeMarina();
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());

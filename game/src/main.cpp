@@ -871,6 +871,12 @@ struct Options {
     bool aircraftCamSet = false;           //   (its frame, metres; yaw from the nose, + right; degrees)
     bool aircraftPilot = false;        // --aircraft-pilot: the crew's pilot flies it (a tour round Kaskaw)
     float flightThrottle = -1.0f;      // --flight-throttle F: the thrust levers set there at the start
+    struct FlightKeys {
+        long from = 0, to = 0;
+        std::string keys;
+    };
+    std::vector<FlightKeys> flightKeys; // --flight-keys F0 F1 KEYS: those keys held at the controls (W S A D Q E; K pressed at F0)
+    bool flightLog = false;            // --flight-log: a line a second at the controls (heading, bank, height, speed, assist)
     int flightFlaps = -1;              // --flight-flaps N: flap detent at the start
     bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
     std::string bikeModel;
@@ -1817,6 +1823,14 @@ Options parseOptions(int argc, char** argv)
             o.aircraftCamSet = true;
         } else if (!std::strcmp(argv[i], "--aircraft-pilot")) {
             o.aircraftPilot = true;
+        } else if (!std::strcmp(argv[i], "--flight-keys") && i + 3 < argc) {
+            Options::FlightKeys k;
+            k.from = std::atol(argv[++i]);
+            k.to = std::atol(argv[++i]);
+            k.keys = argv[++i];
+            o.flightKeys.push_back(k);
+        } else if (!std::strcmp(argv[i], "--flight-log")) {
+            o.flightLog = true;
         } else if (!std::strcmp(argv[i], "--flight-throttle") && i + 1 < argc) {
             o.flightThrottle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--flight-flaps") && i + 1 < argc) {
@@ -6221,6 +6235,8 @@ int run(int argc, char** argv, bool timeTravel)
         } else if (opt.aircraftFly.y > 0.0f) {
             const glm::vec3 at = opt.aircraftAtSet ? glm::vec3(opt.aircraftAt.x, opt.aircraftFly.x, opt.aircraftAt.y) : me + glm::vec3(0.0f, opt.aircraftFly.x, 0.0f);
             a = sim.aircraft().spawnFlying(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw, opt.aircraftFly.y);
+            if (a && sim.aircraft().windAt)
+                a->velocity += sim.aircraft().windAt(a->position); // (its speed through the air, not over the ground: no sideslip at the start)
             if (a)
                 sim.putPlayerInCockpit(*a);
         } else {
@@ -8511,6 +8527,29 @@ int run(int argc, char** argv, bool timeTravel)
             f.spoilers = window.wasKeyPressed(redline::Key::B);
             f.reverse = window.isKeyDown(redline::Key::R);
             f.assistToggle = window.wasKeyPressed(redline::Key::K); // flight assist on/off (FlightAssist.h)
+            for (const auto& k : opt.flightKeys) // (test runs: scripted keys, for hidden runs on the PC)
+                if (frame >= k.from && frame < k.to)
+                    for (const char c : k.keys) {
+                        const char u = char(std::toupper(static_cast<unsigned char>(c)));
+                        f.pitch += float(u == 'S') - float(u == 'W');
+                        f.roll += float(u == 'D') - float(u == 'A');
+                        f.yaw += float(u == 'E') - float(u == 'Q');
+                        if (u == 'K' && frame == k.from)
+                            f.assistToggle = true;
+                    }
+            f.pitch = std::clamp(f.pitch, -1.0f, 1.0f);
+            f.roll = std::clamp(f.roll, -1.0f, 1.0f);
+            f.yaw = std::clamp(f.yaw, -1.0f, 1.0f);
+            if (opt.flightLog && frame % 60 == 0)
+                if (const sandbox::aircraft::Aircraft* a = sim.playerAircraft()) {
+                    const glm::vec3 fw = a->rotation * glm::vec3(0, 0, 1), left = a->rotation * glm::vec3(1, 0, 0);
+                    std::printf("[flight] frame %ld heading %.1f track %.1f bank %.1f pitch %.1f height %.0f speed %.1f alpha %.1f beta %.1f stalled %d assist %s\n",
+                                frame, glm::degrees(-std::atan2(fw.x, fw.z)), glm::degrees(-std::atan2(a->velocity.x, a->velocity.z)),
+                                glm::degrees(std::asin(std::clamp(left.y, -1.0f, 1.0f))),
+                                glm::degrees(std::asin(std::clamp(fw.y, -1.0f, 1.0f))), a->position.y, a->state.airspeed,
+                                glm::degrees(a->state.alpha), glm::degrees(a->state.beta), int(a->state.stalled), a->assist.on ? "on" : "off");
+                    std::fflush(stdout);
+                }
             in.move = glm::vec2(0.0f);
             in.jump = in.sprint = in.crouch = false;
             in.drive = {};
@@ -9628,6 +9667,18 @@ int run(int argc, char** argv, bool timeTravel)
                         faceCameraBehindPlayer();
                         follow.yaw = glm::degrees(faces) * -1.0f + 180.0f;
                     }
+                }
+                // Sat in a walk-in cabin's seat with no room behind him (a first-class suite's shell, a seat back
+                // close behind): the camera, pulled in to keep out of it, ended up inside his jacket. From his eyes.
+                static bool seatBoxedIn = false;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && sim.aircraft().walkable(*sa) && eyeWanted == 0.0f) {
+                    seatBoxedIn = follow.boom() < (seatBoxedIn ? 1.0f : 0.7f);
+                    if (seatBoxedIn) {
+                        eyeWanted = 1.0f;
+                        follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    }
+                } else if (!sim.seatAircraft()) {
+                    seatBoxedIn = false;
                 }
                 seatEyeView = eyeWanted > 0.0f;
                 // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in

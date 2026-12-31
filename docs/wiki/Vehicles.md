@@ -694,6 +694,14 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   past that), W/S set the climb and the column pulls the extra g a banked turn needs, the rudder keeps the
   ball centred; it never rolls past 67 deg or stalls. Off on the ground, under 1.05 x stall speed, in
   helicopters and the blimp. Check: `REDLINE_AIR_ONLY=turn:SLUG` (all 26 winged aircraft).
+- **Assist off** (K): the keys go straight to the surfaces and the flight model flies it. The tilted lift
+  turns it at g tan(bank)/V, aileron alone yaws the nose out of the roll first (adverse yaw: the Whinchat's
+  and Goldcrest's signs were backwards and are fixed), a bank let go spirals down, a held turn bleeds speed,
+  the wing stalls when slow, and past the stall the roll damping turns round (autorotation) so a light plane
+  stalled with full rudder spins, 1-2 s a turn, and comes out with opposite rudder and the stick forward.
+  Wind blows it sideways. Check: `REDLINE_AIR_ONLY=raw:SLUG` (the Solstice and Goldcrest run in the full
+  suite). Test runs: `--flight-keys F0 F1 KEYS` holds W S A D Q E at the controls (K pressed at F0) and
+  `--flight-log` prints heading, bank, height, speed, angle of attack and sideslip once a second.
 - **Damage** (`aircraft/AircraftDamage.cpp`; the code-drawn Air One, Guard Six and the news helicopter in
   `services/HeliDamage.cpp`): blasts and bullets hurt aircraft, much less than cars and less the bigger they
   are (toughness mass / 3 t, 1..12; a light helicopter takes about a dozen rifle rounds through the cabin,

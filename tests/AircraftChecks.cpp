@@ -2818,6 +2818,276 @@ void seatFitProbe(int model)
 }
 
 // Keyboard flying (full keys or none), through the flight assist the player's keys go through.
+// The same keys with the flight assist off (K): the controls straight onto the airframe, and the turn, the
+// slowing, the stall and the spin all come out of the flight model's own aerodynamics, nothing scripted.
+void rawFlightChecks(int model)
+{
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const FlightSpec& spec = *d.flight;
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    if (spec.rotor.present || spec.envelope.present || spec.mass / spec.wingArea < 8.0f)
+        return;
+    std::printf("%s: flying with the flight assist off\n", d.name.c_str());
+    const float vs = Pilot::stallSpeed(spec, 0, 1500.0f);
+    const float v = std::clamp(spec.cruiseSpeed * 0.8f, 1.6f * vs, 220.0f);
+    const auto start = [&](Field& f, float lever) {
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, v);
+        a->assist.on = false;
+        a->state.throttleLever = lever;
+        a->state.n1.fill(lever);
+        return a;
+    };
+    const auto pathOf = [](const Aircraft& a) { return std::asin(std::clamp(a.velocity.y / std::max(glm::length(a.velocity), 1.0f), -1.0f, 1.0f)); };
+    // A pilot's hand on the yoke that holds a height: the flight path aimed back at it, gently, with what it
+    // has learnt it takes kept (the integral, like trim). Only the elevator: the rest is the test's.
+    struct Level {
+        float y0 = 0.0f, i = 0.0f;
+        float operator()(const Aircraft& a, float dt, float path)
+        {
+            const float q = -(glm::inverse(a.rotation) * a.angularVelocity).x;
+            const float err = std::clamp(-0.004f * (a.position.y - y0), -0.06f, 0.06f) - path;
+            i = std::clamp(i + 0.6f * err * dt, -1.0f, 1.0f);
+            return std::clamp(i + 2.5f * err - 1.5f * q, -1.0f, 1.0f);
+        }
+    };
+    // The lever that holds this speed level (found by flying it).
+    float lever = 0.6f;
+    {
+        Field f;
+        Aircraft* a = start(f, lever);
+        Level lv{a->position.y};
+        f.run(40.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            in.pitch = lv(ac, kDt, pathOf(ac));
+            lever = std::clamp(lever + 0.03f * (v - ac.state.airspeed) * kDt, 0.05f, 1.0f);
+            ac.state.throttleLever = lever;
+        });
+        (void)a;
+    }
+    // 1. Aileron alone: the down-going aileron's extra drag yaws the nose away from the roll at first.
+    {
+        Field f;
+        Aircraft* a = start(f, lever);
+        Level lv{a->position.y};
+        f.run(2.0f, [&](Aircraft& ac, FlightInput& in) { in = {}; in.pitch = lv(ac, kDt, pathOf(ac)); });
+        float worstBeta = 0.0f;
+        const float h0 = headingOf(*a);
+        f.run(1.5f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            in.roll = 1.0f;
+            worstBeta = std::max(worstBeta, ac.state.beta);
+        });
+        float dh = glm::degrees(headingOf(*a) - h0);
+        if (trace)
+            std::printf("    adverse yaw: beta up to %.2f deg, heading %.2f deg, bank %.1f\n", glm::degrees(worstBeta), dh, glm::degrees(bankOf(*a)));
+        check(worstBeta > glm::radians(0.2f), "aileron alone: the nose swings out of the roll at first, a sideslip (adverse yaw, deg)",
+              glm::degrees(worstBeta));
+    }
+    // 2. Rolled to 30 deg and the stick let go: nothing pulls round the turn, the nose drops, it spirals down.
+    {
+        Field f;
+        Aircraft* a = start(f, lever);
+        Level lv{a->position.y};
+        // Trimmed level first: the elevator it takes is kept on the trim, then the stick is left alone.
+        float held = 0.0f;
+        int n = 0;
+        f.run(40.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            in.pitch = lv(ac, kDt, pathOf(ac));
+            if (f.time > 25.0f) {
+                held += in.pitch;
+                ++n;
+            }
+        });
+        held /= float(std::max(n, 1));
+        f.run(4.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            in.pitch = held;
+            in.roll = std::clamp(2.0f * (glm::radians(30.0f) - bankOf(ac)), -1.0f, 1.0f);
+        });
+        const float y0 = a->position.y;
+        const float v0 = a->state.airspeed;
+        const float hd0 = headingOf(*a);
+        f.run(15.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            in.pitch = held;
+            if (trace && std::fmod(f.time, 3.0f) < kDt)
+                std::printf("      let go t %.0f heading %+.1f bank %.1f beta %.2f\n", f.time, glm::degrees(wrap(headingOf(ac) - hd0)), glm::degrees(bankOf(ac)),
+                            glm::degrees(ac.state.beta));
+        });
+        check(wrap(headingOf(*a) - hd0) > glm::radians(10.0f), "and the bank still turns it, the way it leans (deg)", glm::degrees(wrap(headingOf(*a) - hd0)));
+        if (trace)
+            std::printf("    hands off in the bank: height %.0f m, speed %.1f -> %.1f, bank %.1f\n", a->position.y - y0, v0, a->state.airspeed, glm::degrees(bankOf(*a)));
+        check(a->position.y < y0 - 20.0f, "hands off in a bank: no back pressure, it loses height (m in 15 s)", a->position.y - y0);
+    }
+    // 3. Held at 30 deg with back pressure to keep the height, the levers left alone: the lift tilted with the
+    // wing turns it at the coordinated rate, and the extra lift's drag bleeds the speed off.
+    {
+        Field f;
+        Aircraft* a = start(f, lever);
+        Level lv{a->position.y};
+        f.run(3.0f, [&](Aircraft& ac, FlightInput& in) { in = {}; in.pitch = lv(ac, kDt, pathOf(ac)); });
+        const float v0 = a->state.airspeed, y0 = a->position.y;
+        float turned = 0.0f, rate = 0.0f;
+        float lo = y0, hi = y0;
+        float hk = headingOf(*a);
+        int n = 0;
+        f.run(25.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            const float bank = bankOf(ac);
+            in.roll = std::clamp(2.5f * (glm::radians(30.0f) - bank) - 0.6f * (glm::inverse(ac.rotation) * ac.angularVelocity).z, -1.0f, 1.0f);
+            in.pitch = lv(ac, kDt, pathOf(ac));
+            in.yaw = std::clamp(3.0f * ac.state.beta, -1.0f, 1.0f); // feet on the ball
+            float dh = headingOf(ac) - hk;
+            dh -= 6.2831853f * std::round(dh / 6.2831853f);
+            hk = headingOf(ac);
+            if (f.time > 0.0f && bank > glm::radians(25.0f)) {
+                turned += dh;
+                rate += 9.81f * std::tan(bank) / std::max(ac.state.airspeed, 1.0f) * kDt;
+                ++n;
+            }
+            lo = std::min(lo, ac.position.y);
+            hi = std::max(hi, ac.position.y);
+            if (trace && std::fmod(f.time, 2.0f) < kDt)
+                std::printf("      t %.0f bank %.1f beta %.2f pitch-in %.2f alpha %.1f vy %.1f dy %.0f v %.1f\n", f.time, glm::degrees(bank),
+                            glm::degrees(ac.state.beta), in.pitch, glm::degrees(ac.state.alpha), ac.velocity.y, ac.position.y - y0, ac.state.airspeed);
+        });
+        if (trace)
+            std::printf("    held 30 deg: turned %.1f deg vs %.1f coordinated, speed %.1f -> %.1f, height %.0f..%.0f\n", glm::degrees(turned),
+                        glm::degrees(rate), v0, a->state.airspeed, lo - y0, hi - y0);
+        check(turned > 0.75f * rate && turned < 1.3f * rate, "held at 30 deg: the lift turns it at g tan(bank) / V (share of that rate)",
+              rate > 0.0f ? turned / rate : 0.0);
+        check(hi - y0 < 80.0f && y0 - lo < 80.0f, "and the pull keeps its height (m)", std::max(hi - y0, y0 - lo));
+        // The same 25 s flown straight and level, for the speed it would have had.
+        Field g;
+        Aircraft* b = start(g, lever);
+        Level lb{b->position.y};
+        g.run(28.0f, [&](Aircraft& ac, FlightInput& in) { in = {}; in.pitch = lb(ac, kDt, pathOf(ac)); });
+        if (trace)
+            std::printf("    straight: %.1f m/s, turning: %.1f\n", b->state.airspeed, a->state.airspeed);
+        check(a->state.airspeed < b->state.airspeed - 0.01f * b->state.airspeed,
+              "the turn costs speed against the same time flown straight, levers alone (m/s lost)", b->state.airspeed - a->state.airspeed);
+    }
+    // 4. Idle and the nose held up: it slows, stalls, and the nose drops through.
+    {
+        Field f;
+        Aircraft* a = start(f, 0.0f);
+        Level lv{a->position.y};
+        bool stalled = false;
+        float stallAt = 0.0f, lost = 0.0f;
+        float y0 = a->position.y;
+        f.run(90.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            ac.state.throttleLever = 0.0f;
+            if (!stalled) {
+                in.pitch = lv(ac, kDt, pathOf(ac));
+                if (ac.state.stalled) {
+                    stalled = true;
+                    stallAt = f.time;
+                    y0 = ac.position.y;
+                }
+            } else {
+                in.pitch = 1.0f; // and held there
+                lost = std::max(lost, y0 - ac.position.y);
+            }
+        });
+        if (trace)
+            std::printf("    stall at %.1f s, lost %.0f m after\n", stallAt, lost);
+        check(stalled, "idle, the nose held up: it slows until the wing stalls", stallAt);
+        check(lost > 40.0f, "stalled, the stick still back: it drops (m)", lost);
+    }
+    // 5. Stalled with full rudder (the light ones): one wing drops and it spins, autorotating down.
+    if (spec.mass < 9000.0f) {
+        Field f;
+        Aircraft* a = start(f, 0.0f);
+        Level lv{a->position.y};
+        bool stalled = false;
+        float maxYaw = 0.0f, y0 = 0.0f, sink = 0.0f;
+        f.run(60.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            ac.state.throttleLever = 0.0f;
+            if (!stalled) {
+                in.pitch = lv(ac, kDt, pathOf(ac));
+                if (ac.state.stalled) {
+                    stalled = true;
+                    y0 = ac.position.y;
+                }
+                return;
+            }
+            in.pitch = 1.0f;
+            in.yaw = 1.0f;
+            maxYaw = std::max(maxYaw, std::abs(ac.angularVelocity.y));
+            if (trace && std::fmod(f.time, 1.0f) < kDt) {
+                const glm::vec3 w = glm::inverse(ac.rotation) * ac.angularVelocity;
+                std::printf("      spin t %.0f alpha %.1f beta %.1f p %.0f q %.0f r %.0f bank %.0f pitch %.0f v %.1f\n", f.time, glm::degrees(ac.state.alpha),
+                            glm::degrees(ac.state.beta), glm::degrees(w.z), glm::degrees(-w.x), glm::degrees(-w.y), glm::degrees(bankOf(ac)),
+                            glm::degrees(pitchOf(ac)), ac.state.airspeed);
+            }
+            sink = std::min(sink, ac.velocity.y);
+        });
+        if (trace)
+            std::printf("    spin: yaw rate up to %.0f deg/s, sink %.1f m/s, lost %.0f m\n", glm::degrees(maxYaw), sink, y0 - a->position.y);
+        check(glm::degrees(maxYaw) > 90.0f, "stalled with full rudder: it spins (deg/s round)", glm::degrees(maxYaw));
+        check(sink < -15.0f, "and comes down spinning (m/s)", sink);
+        // And the way out (PARE): throttle idle, opposite rudder, the stick forward, then level the wings and
+        // ease out of the dive.
+        Field h;
+        Aircraft* c = start(h, 0.0f);
+        bool st = false;
+        float spunFor = 0.0f, outAt = -1.0f, lowest = c->position.y, calm = 0.0f, spinSign = 1.0f;
+        h.run(70.0f, [&](Aircraft& ac, FlightInput& in) {
+            in = {};
+            ac.state.throttleLever = 0.0f;
+            const glm::vec3 w = glm::inverse(ac.rotation) * ac.angularVelocity;
+            lowest = std::min(lowest, ac.position.y);
+            if (!st) {
+                in.pitch = 1.0f;
+                in.yaw = 1.0f;
+                st = ac.state.stalled && h.time > 5.0f;
+                return;
+            }
+            spunFor += kDt;
+            if (spunFor < 8.0f) { // spinning
+                in.pitch = 1.0f;
+                in.yaw = 1.0f;
+                spinSign = ac.angularVelocity.y > 0.0f ? 1.0f : -1.0f;
+            } else if (outAt < 0.0f) { // breaking it: rudder against the turn until it stops, stick forward until it flies
+                in.yaw = ac.angularVelocity.y * spinSign > glm::radians(15.0f) ? -1.0f : 0.0f; // (it went in on right rudder; off once it stops)
+                in.pitch = ac.state.stalled ? -0.6f : 0.0f;
+                in.roll = ac.state.stalled ? 0.0f : std::clamp(-2.0f * bankOf(ac) - 0.5f * w.z, -1.0f, 1.0f);
+                if (trace && std::fmod(spunFor, 1.0f) < kDt)
+                    std::printf("      out %.0f alpha %.1f beta %.1f p %.0f r %.0f yaw %.0f bank %.0f pitch %.0f v %.1f y %.0f in %.1f %.1f %.1f\n", spunFor,
+                                glm::degrees(ac.state.alpha), glm::degrees(ac.state.beta), glm::degrees(w.z), glm::degrees(-w.y),
+                                glm::degrees(ac.angularVelocity.y), glm::degrees(bankOf(ac)), glm::degrees(pitchOf(ac)), ac.state.airspeed, ac.position.y,
+                                in.pitch, in.roll, in.yaw);
+                calm = !ac.state.stalled && std::abs(ac.angularVelocity.y) < glm::radians(15.0f) ? calm + kDt : 0.0f;
+                if (calm > 1.5f)
+                    outAt = spunFor - 1.5f;
+            } else { // ease out of the dive
+                in.roll = std::clamp(-2.0f * bankOf(ac) - 0.5f * w.z, -1.0f, 1.0f);
+                in.pitch = std::clamp(4.0f * (glm::radians(-5.0f) - pitchOf(ac)) + 1.5f * w.x, -1.0f, 0.5f);
+            }
+        });
+        if (trace)
+            std::printf("    recovery: out %.1f s after the controls, %.0f m lost, now pitch %.0f stalled %d\n", outAt - 8.0f, 1500.0f - lowest,
+                        glm::degrees(pitchOf(*c)), int(c->state.stalled));
+        check(outAt > 0.0f && outAt - 8.0f < 12.0f, "and opposite rudder + the stick forward stops the spin (s)", outAt - 8.0f);
+        check(!c->state.stalled && std::abs(c->angularVelocity.y) < glm::radians(20.0f), "and it flies out of the dive", glm::degrees(pitchOf(*c)));
+    }
+    // 6. A crosswind: the air moves it sideways, pointing one way and going another.
+    {
+        Field f;
+        f.air.windAt = [](const glm::vec3&) { return glm::vec3(15.0f, 0.0f, 0.0f); };
+        Aircraft* a = start(f, lever);
+        Level lv{a->position.y};
+        f.run(20.0f, [&](Aircraft& ac, FlightInput& in) { in = {}; in.pitch = lv(ac, kDt, pathOf(ac)); });
+        const glm::vec3 fwd = a->rotation * glm::vec3(0, 0, 1);
+        const float crab = std::atan2(a->velocity.x, a->velocity.z) - std::atan2(fwd.x, fwd.z);
+        check(std::abs(glm::degrees(crab)) > 0.5f * glm::degrees(std::atan2(15.0f, v)), "a 15 m/s crosswind: it drifts off its heading (deg)",
+              glm::degrees(crab));
+    }
+}
+
 void turnChecks(int model)
 {
     const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
@@ -2940,6 +3210,13 @@ int main()
         const int m = o.size() > 8 ? findAircraft(o.substr(8).c_str()) : model;
         if (m >= 0 && aircraftAvailable(m))
             seatFitProbe(m);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("raw", 0) == 0) { // raw:SLUG
+        const std::string o(only);
+        const int m = o.size() > 4 ? findAircraft(o.substr(4).c_str()) : model;
+        if (m >= 0 && aircraftAvailable(m))
+            rawFlightChecks(m);
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("turn", 0) == 0) {
@@ -3065,6 +3342,11 @@ int main()
         f.run(6.0f, [](Aircraft&, FlightInput& in) { in.brakes = 1.0f; });
         check(a->speed() < 0.1f, "the brakes stop it (m/s)", a->speed());
     }
+
+    // With the flight assist off (K): the airliner and a light single, on their own aerodynamics.
+    rawFlightChecks(model);
+    if (const int g = findAircraft("vvslov-goldcrest"); g >= 0 && aircraftAvailable(g))
+        rawFlightChecks(g);
 
     std::printf("Taxi\n");
     {

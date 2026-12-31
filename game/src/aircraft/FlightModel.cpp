@@ -484,7 +484,7 @@ const FlightSpec& whinchatFlight()
         f.Cnbeta = 0.065f;
         f.Cnp = -0.03f;
         f.Cnr = -0.099f;
-        f.Cnda = -0.053f;
+        f.Cnda = 0.022f; // + is adverse yaw here (the old -0.053 had it yawing into the roll); 0.022 = Napolitano's flight-test 172 figure, Roskam's 0.053 slid it 28 deg
         f.Cndr = -0.0657f;
         f.elevatorMax = 0.45f; // 28 up, 23 down
         f.aileronMax = 0.31f;  // 20 up, 15 down
@@ -562,7 +562,7 @@ const FlightSpec& goldcrestFlight()
         f.Cnbeta = 0.07f;
         f.Cnp = -0.02f;
         f.Cnr = -0.1f;
-        f.Cnda = -0.01f;       // (the spades all but take out the adverse yaw)
+        f.Cnda = 0.003f;       // (the spades all but take out the adverse yaw: + is adverse here, the old -0.01 made it proverse)
         f.Cndr = -0.08f;
         f.elevatorMax = 0.436f; // 25 deg
         f.aileronMax = 0.52f;   // 30 deg
@@ -810,7 +810,17 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
                    spec.inducedK * groundEffect * CL * CL + 0.35f * beta * beta + stallDrag + machDrag;
         const float CY = spec.CYbeta * beta - spec.CYdr * s.rudder;
         const float aileron = (s.aileronL - s.aileronR) * 0.5f; // + roll right
-        float Cl = spec.Clbeta * beta + (spec.Clp * kRoll * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
+        // Past the stall the roll damping turns round: the wing going down meets the air at a still higher angle
+        // and loses lift, the one coming up at a lower one and gains it, so a roll feeds itself (autorotation,
+        // the root of a spin), and the yaw damping goes with the dead airflow. Deep past it, a flat plate
+        // falling, it damps again.
+        // It holds only while the roll is slow next to the airspeed: once the tips swing through the air at about
+        // a fifth of the speed (p b / 2V), the going-down wing is in the dead air for good and the damping is back,
+        // which is what holds a real spin to its steady turn a second or two.
+        const float deep = smooth(0.0f, 0.06f, alpha - aStall) * (1.0f - smooth(0.35f, 0.6f, alpha - aStall)) *
+                           (1.0f - smooth(0.1f, 0.25f, std::abs(p) * bV));
+        const float rollDamp = 1.0f - 1.6f * deep, yawDamp = 1.0f - 0.7f * deep;
+        float Cl = spec.Clbeta * beta + (spec.Clp * kRoll * rollDamp * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
                    spec.Cldr * s.rudder + spec.rollSpoilerCl * (s.spoilerRollR - s.spoilerRollL);
         // A stalled wing loses its roll damping (one wing drops).
         if (s.stalled)
@@ -819,7 +829,7 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
                    0.04f * s.spoilers;
         if (alpha > aStall)
             Cm -= 0.6f * (alpha - aStall); // a swept wing's stall: the tail is still flying, the nose drops
-        const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
+        const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * yawDamp * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
                          (-spec.Cndr) * s.rudder;
         const float L = qbar * S * CL, D = qbar * S * CD;
         s.lift = L;
