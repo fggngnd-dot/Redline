@@ -101,16 +101,16 @@ SPECS = {
     # Garland Haulmate work van (the heavy cab as a tradesman's van): hard-wearing grey cloth, the job sheets on the
     # dash, a two-way radio for the yard.
     "garland-haulmate-work-van": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
-                                      wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+                                      wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), clip_at=(-.10, .07, -.30), clip_paper=(.64, .62, .55), floor=.50, dash_fill=True, dash_top_dy=.08, dash_top_even=True,
         mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
     # Garrity 3500 prisoner transport (same cab): wipe-clean vinyl up front, the radio head and the escort's
     # paperwork; the cell behind stays as vvslov made it.
     "garrity-3500-prisoner-transport": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.26,
-                                            wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+                                            wheel=SOFT, cluster=(1.0, .80, .45), gear=(), floor=.50, dash_fill=True, dash_top_dy=.08, dash_top_even=True,
         mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
     # Chevrolay Excess 3500 removal van (same cab): worn cloth, the inventory sheets on a clipboard.
     "chevrolay-excess-3500-removal-van": dict(seat=(CLOTH, WORN), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
-                                              wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), floor=.50, dash_fill=True,
+                                              wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), clip_at=(.12, -.06, .40), clip_paper=(.70, .69, .65), floor=.50, dash_fill=True, dash_top_dy=.08, dash_top_even=True,
         mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
     # Freightlurker Roadhog 590: the long-haul cab-over. Its tan tuck-and-roll vinyl, cream roof, wood-rim wheel and
     # brown trim all kept; the CB radio head under the dash.
@@ -119,22 +119,22 @@ SPECS = {
     # Elgone Pelicant street sweeper: the two-wheel (right-hand sweep side) cab in its own yellow; heavy.py's dials
     # opened, wipe-clean vinyl seats, the brush controls left as vvslov made them.
     "elgone-pelicant-sweeper": dict(z1=1.90, seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22,
-                                    wheel=SOFT, cluster=(.85, .95, 1.0), dials=True, gear=("clipboard",), floor=1.21,
+                                    wheel=SOFT, cluster=(.85, .95, 1.0), dials=True, gear=(), keep_floor=True, floor=1.21,
                                     mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
     # Pierced Arrogant XT pumper: the fire engine's cab. Black vinyl crew seats, the red stitch kept; the fire radio
     # head under the dash and the run sheet on the officer's side.
     "pierced-arrogant-xt-pumper": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.60, .10, .08), lo=.05, hi=.62, carpet=.22,
-                                       wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio", "clipboard"), body_part="cab", floor=1.06,
+                                       wheel=SOFT, cluster=(1.0, .80, .45), gear=(), body_part="cab", floor=1.06, dash_top_even=True, roof=4.0, headliner_code=False,
                                        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
     # Mister Melty soft-serve step van: the ice-cream van's turquoise and cream cabin kept as it is; wipe-clean vinyl,
     # the order pad on a clipboard.
     "mister-melty-soft-serve-step-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.80, .78, .72), lo=.05, hi=.66, carpet=.22,
-                                             wheel=SOFT, cluster=(.85, .95, 1.0), gear=("clipboard",), keep_gain=.85, wheel_gain=.85, floor=.77,
+                                             wheel=SOFT, cluster=(.85, .95, 1.0), gear=(), keep_floor=True, keep_gain=.85, wheel_gain=.85, floor=.77, roof=4.0, headliner_code=False, footwell_wall=False,
                                              mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
     # Lenco-Motive Barecat armoured car: the crew cab of a cash-in-transit truck. Black ballistic-nylon cloth up
     # front, moulded troop benches in the back, the crew radio under the dash; its switch panels as vvslov made them.
     "lenco-motive-barecat-armoured-car": dict(seat=(CLOTH, CLOTH), rear_seat=MOULDED, band=SOFT, thread=(.20, .20, .21), lo=.05, hi=.62,
-                                              carpet=.20, wheel=SOFT, cluster=(1.0, .80, .45), gear=("radio",), stitches=False,
+                                              carpet=.20, wheel=SOFT, cluster=(1.0, .80, .45), gear=(), stitches=False,
                                               mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
     # Garland Haulmate Passenger (the shuttle van, same cab): blue-grey cloth, a pale roof lining, the dispatch radio
     # and the day's pick-up sheet.
@@ -158,6 +158,27 @@ SPECS = {
     # the wood console and the tan-and-black wheel as vvslov made them.
     "fraud-f-1500-ridgeback": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.80, .48, .16), crease=44, lo=.05, hi=.62,
                                    carpet=.11, wheel=LEATHER, cluster=(.85, .95, 1.0), headliner=(.66, .63, .56)),
+    # batch 4: supercars (vvslov's own cabins kept; the bay's shared stand-in engine is replaced by rebay.py)
+    "falke-one": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.10, .62, .60), crease=44, lo=.05, hi=.62, carpet=.10, wheel=SUEDE,
+                      gear=(), mat=(.045, .045, .048), mat_edge=(.03, .26, .26)),
+    "falke-c86": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.32, wheel=LEATHER,
+                      gear=(), mat=(.11, .11, .125), mat_edge=(.24, .24, .25), footwell_wall=False, dash_low=SOFT, toe_board=True),
+    "falke-h8-spyder": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                            gear=(), mat=(.06, .06, .065), mat_edge=(.30, .40, .03), dash_low=SOFT, toe_board=True),
+    "lancet-r": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
+                     gear=(), mat=(.06, .06, .065), mat_edge=(.36, .38, .03), dash_low=SOFT, toe_board=True),
+    "vargr-v8": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.85, .45, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
+                     gear=(), mat=(.06, .06, .065), mat_edge=(.40, .18, .02), dash_low=SOFT, toe_board=True),
+    "serafino-lama": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.80, .62, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
+                          gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+    "valdoro-umbra-v12": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.45, .68, .12), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
+                              gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+    "redfield-stormhawk-gtx": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                                   gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+    "redfield-stormhawk-05": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                                  gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+    "halcyon-seraph": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                           gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
 }
 
 
@@ -303,6 +324,10 @@ def classify_body(P, N, C, M, U, T, cab, spec):
     # the floor: everything facing up below the seat cushions (a model's floor often sits higher than the seats'
     # nominal floor; coded as moulded plastic, it took the shader's dust and came out in pale clouds)
     floor = rest & (fn[:, 1] > .6) & (cen[:, 1] < cab.hipy - .12)
+    if spec.get("toe_board"):
+        # the toe board under the dash rises toward the pedals: carpeted with the floor (left moulded, the line where the
+        # two met followed the model's coarse triangles in a jagged edge across the footwell)
+        floor |= rest & (fn[:, 1] > .20) & (cen[:, 1] < cab.hipy + .08) & (cen[:, 2] > cab.dash - .10) & (cen[:, 2] < cab.z1)
     code[floor] = CARPET
     head = rest & (fn[:, 1] < -.5) & (cen[:, 1] > cab.roof - .15)
     code[head] = HEAD_OWN
@@ -319,7 +344,17 @@ def classify_body(P, N, C, M, U, T, cab, spec):
     other = rest & ~floor & ~head
     dash = other & (cen[:, 2] > cab.dash)
     code[other] = MOULDED
-    code[dash & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + .30)] = SOFT          # the dash top
+    # the dash top (a van's sits lower against its seats: dash_top_dy; left at .30 the front of it stayed moulded and took
+    # the shader's dust, a pale patch with a stepped edge where the two codes met)
+    code[dash & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + spec.get("dash_top_dy", .30))] = SOFT
+    if "dash_low" in spec:
+        # the dash's lower half, down by the footwells: moulded takes the shader's kick scuffs below knee height, which
+        # tore a supercar's dark under-dash and toe board into jagged pale patches
+        code[dash & (cen[:, 1] < cab.hipy + .25)] = spec["dash_low"]
+    if spec.get("dash_top_even"):
+        # one colour across the dash top: the van's own has a darker patch in the middle with a stair-stepped edge
+        # (vertex colours on coarse triangles) that read as a jagged seam once the hole beyond it was closed
+        spec["_even"] = dash & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + spec.get("dash_top_dy", .30))
     console = other & (np.abs(cen[:, 0]) < .14) & (cen[:, 2] > cab.zr) & (fn[:, 1] > .6) & (cen[:, 1] < cab.hipy + .30)
     code[console] = SOFT                                                          # the armrest, the console's top
     # the coloured bands (the Serene's wood, the Pace's red across the dash and down the console): the make's finish
@@ -387,6 +422,13 @@ def apply(mesh, code, spec, wear=None):
     # (a glossy model colour turned matte reads lighter: the school bus's dark teal benches came out mint. keep_gain
     # takes the kept colour back down to how the original read)
     C2[keep] = np.clip(C[src][keep] * spec.get("keep_gain", 1.0), 0, 1)
+    ev = spec.pop("_even", None)
+    if ev is not None and len(ev) == len(T):
+        fl = np.zeros(len(uk), bool)
+        np.logical_or.at(fl, inv, np.repeat(ev[sel], 3))
+        fl &= ~keep
+        if fl.sum() > 10:
+            C2[fl] = np.percentile(C2[fl], 80, axis=0)    # (the dash proper, not the dark patch)
     C = np.r_[C, C2]
     M = np.r_[M, M[src]]
     if carpet.any():
@@ -677,7 +719,7 @@ def open_cluster(P, T, C, M, cab):
     return P, len(move)
 
 
-def gear(out, P, T, cab, items):
+def gear(out, P, T, cab, items, spec=None):
     """A working vehicle's own kit, where the crew would really keep it: a two-way radio head under the dash's middle
     with its hand mic on a clip, a clipboard of job sheets on the passenger's dash top, a parcel scanner in its cradle.
     Each is found against the cabin's own surfaces (a ray from the seats), so it sits on the van's dash, not in it."""
@@ -723,6 +765,9 @@ def gear(out, P, T, cab, items):
             side = -1.0 if it == "clipboard" else 0.0
             px = side * float(np.abs(np.array(cab.front)[:, 0]).mean())
             zc = cab.zf + .80
+            # (each vehicle's crew leaves it somewhere a little different: clip_at = sideways, forward, turn)
+            cdx, cdz, cyaw = (spec or {}).get("clip_at", (0, 0, 0)) if it == "clipboard" else (0, 0, 0)
+            px += cdx; zc += cdz
             t, n = _ray(P, T, (px, cab.hipy + .75, zc), (0, -1, 0), 1.0)
             if t is None:
                 continue
@@ -732,10 +777,12 @@ def gear(out, P, T, cab, items):
             if fw[2] < 0:
                 fw = -fw
             B = np.c_[np.array((1., 0, 0)), nn, fw]
+            if cyaw:
+                B = B @ np.array([[np.cos(cyaw), 0, np.sin(cyaw)], [0, 1, 0], [-np.sin(cyaw), 0, np.cos(cyaw)]])
             c = np.array([px, top, zc])
             if it == "clipboard":
                 box(out, c + nn * .003, (.115, .0025, .160), trim_look((.40, .28, .16), MOULDED), B, .004)   # hardboard
-                pap = trim_look((.86, .86, .83), SOFT)
+                pap = trim_look(tuple((spec or {}).get("clip_paper", (.86, .86, .83))), SOFT)   # (a handled sheet isn't paper-white)
                 for k in range(3):                                                         # three job sheets, a bit skewed
                     a = (k - 1) * .04
                     Bk = B @ np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
@@ -823,7 +870,9 @@ def dash_fill(out, P, T, C, cab, glass=None):
         if len(ws):
             lo = ws[ws[:, 1] < ws[:, 1].min() + .02]
             z1, y1 = float(lo[:, 2].mean()) - .012, float(ws[:, 1].min()) - .004
-    a = np.array([0, y0 - .006, z0 - .03]); b = np.array([0, y1 - .006, z1])
+    # (its back edge tucks 2.5 cm under the dash top's edge: laid level with it, the two surfaces crossed where the
+    # dash top curves, a stepped light/dark seam right of the wheel)
+    a = np.array([0, y0 - .025, z0 - .03]); b = np.array([0, y1 - .006, z1])
     fw = (b - a) / np.linalg.norm(b - a); up = np.cross(fw, (1, 0, 0)); up *= np.sign(up[1])
     B = np.c_[(1, 0, 0), up, fw]
     box(out, (a + b) / 2, (cab.halfw, .005, np.linalg.norm(b - a) / 2), col, B, 0)
@@ -927,7 +976,8 @@ def dress(m, cab, spec, body_code, parts_txt):
     # the footwells' front wall: a dark panel closing the toe board up to the dash's underside (light from the bay
     # showed through as a thin bright line)
     cp = (U[:, 1] < -.5) if False else None
-    for side in (1, -1):
+    # (a cab whose floor runs flat to the windscreen, like the step van's, has no toe board to close: footwell_wall=False)
+    for side in ((1, -1) if spec.get("footwell_wall", True) else ()):
         sel = (body_code == CARPET)
         cen = P[T].mean(1)
         # (only the floor proper: a van's carpeted engine cover reaches up under the windscreen, and a wall built at
@@ -1005,7 +1055,7 @@ def dress(m, cab, spec, body_code, parts_txt):
             n_marks += 1
     print("dress: screws", n_screws, "switch marks", n_marks)
     if spec.get("gear"):
-        gear(out, P, T, cab, spec["gear"])
+        gear(out, P, T, cab, spec["gear"], spec)
     if spec.get("dash_fill"):
         dash_fill(out, P, T, C, cab, m.get("glass_body"))
     if spec.get("step_well"):
