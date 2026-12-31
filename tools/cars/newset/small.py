@@ -170,7 +170,7 @@ def convert_small(src, key, out_root, slug=None):
     still = lambda p: not p.startswith(("wheel_", "knuckle_"))  # noqa: E731
     body1 = join(*[s for p, (s, gl) in lod[1].items() if still(p)])
     glass1 = join(*[gl for p, (s, gl) in lod[1].items() if still(p)])
-    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]))
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]), "drop")
     far = opaque(join(*[m for p, (s, gl) in lod[3].items() if still(p) for m in (s, gl)]))
     light = [("body", body1.arrays())]
     if glass1.P:

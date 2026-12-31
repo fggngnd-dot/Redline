@@ -117,12 +117,22 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         const SpeciesLook form = speciesLook(s.species, Season::Summer);
         // Conifers keep the heights they always had (relative to a 14 m tree),
         // stretched to their species; broadleaves vary round their species' height.
-        const float relative = needles ? tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f) / 14.0f : look.range(0.7f, 1.15f);
+        float relative = needles ? tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f) / 14.0f : look.range(0.7f, 1.15f);
+        // At the edge of a runway approach's clearing the woods step down and thin out, unevenly.
+        const float cleared = wild::approachClearing(w, p);
+        if (cleared > 0.0f) {
+            Random edge(hashOf(b.seed, 49, i));
+            if (edge.chance(cleared * 0.8f))
+                return;
+            relative *= 1.0f - 0.55f * cleared * edge.range(0.6f, 1.0f);
+        }
         s.height = form.height * relative;
         s.scale = relative;
         const float girth = form.trunkGirth;
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * girth * relative;
         s.index = i;
+        if (h + s.height > airportApproachSurface(p.x, p.y))
+            return; // cleared under a runway's approach
         if (isFelled(b.bx, b.bz, i))
             return; // brought down: gone from the woods
         out.push_back(s);
@@ -205,6 +215,8 @@ void coastTrees(const World& w, const BlockPlan& b, glm::vec2 lo, std::vector<Tr
         s.base = {p.x, std::max(h, -0.6f) - (form.conifer ? 0.2f : 0.1f), p.y};
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * form.trunkGirth * relative;
         s.index = 30000 + k;
+        if (s.base.y + s.height > airportApproachSurface(p.x, p.y))
+            continue; // cleared under a runway's approach
         if (isFelled(b.bx, b.bz, s.index))
             continue;
         out.push_back(s);

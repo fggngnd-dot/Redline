@@ -92,6 +92,11 @@ cbuffer FrameConstants : register(b0)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
+    float4 gSmokeInfo;       // smoke volumes (round 8): x volumes, y steps, z frame number, w sun light march on
+    float4 gSmokeA[16];      // centre (world), radius (m)
+    float4 gSmokeB[16];      // albedo (linear), density
+    float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
+    float4 gSmokeD[16];      // x edge (-1 soft .. 1 firm)
     TextureLayerParams gLayers[512]; // TextureLibrary::kMaxLayers
 };
 
@@ -3782,6 +3787,11 @@ LitOut LitPS(LitVSOut i)
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1): a moderate share of the cabin's daylight bounce as a broad sheen
+        // (see the OpenGL lit shader).
+        if (i.mat == MAT_METAL && abs(i.uv.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, float3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, gSunIntensity) * gAmbientIntensity * ao3; // (a third of the lift, metal grey, upward faces: see GL)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (see the GL shader).
             float3 up, side;
@@ -3987,7 +3997,10 @@ LitOut LitPS(LitVSOut i)
             float fall = saturate(1.0 - rr * rr);
             fall *= fall; // (a smooth bell: no slope at its rim)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
+            // (Faded out before the card's round rim: past it the field alone could still give the card some cover
+            // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
+            // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.8, rr);
             cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
             float nx = cq.x, ny = -cq.y;
             float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -4012,6 +4025,11 @@ LitOut LitPS(LitVSOut i)
                 color = lerp(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, saturate(shape * 1.7) * soft);
             }
+            // Debug view 2 on a puff: its lighting terms, red = how much it faces the sun, green = the lumps of its
+            // field, blue = how much it faces up (all green indoors), so a shape in its light can be traced to one.
+            // (The flat colours of the first try showed its fade and indoor test were clean, PC 12-28.)
+            if (gUpscale.y > 1.5 && gUpscale.y < 2.5)
+                color = (indoors ? float3(0.0, 0.5, 0.0) : float3(lit, lump, upFace)) * 0.25 / max(gExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
@@ -4103,7 +4121,8 @@ LitOut LitPS(LitVSOut i)
         } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             // 3D eddies (see GLShaders.inl: 2D ones left plain round discs seen from above).
-            float3 q3 = P * 5.5 + float3(gTime * 0.6, -gTime * 1.0, gTime * 0.4);
+            // (Finer and faster, the frames' temporal blending smeared the eddies into hard vertical streaks.)
+            float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
@@ -4358,8 +4377,11 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         const float tag = tSrc2.Load(px).w; // (see LitPS: beyond +-1.5 a person)
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5);
-        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tag < -1.5);
+        // Only on the share of the surface that still shows: smoke, fire and glass drawn over it multiplied
+        // the colour's alpha down (its edges came through a dense cloud as dark lines otherwise).
+        const float open = saturate(tSrc0.Load(px).a);
+        color = lerp(color, applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, abs(tag) > 1.5), open);
+        if (dot(tSrc2.Load(px).xyz, tSrc2.Load(px).xyz) > 1e-6 && open > 0.01) color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tag < -1.5) * open;
     }
     float4 surf = tSrc2.Load(px);
     bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
@@ -4373,7 +4395,9 @@ float4 CompositeScene(FullscreenOut i)
         float3 tx = ddx(RF), ty = ddy(RF);
         reflFootprintLod = log2(max(sqrt(max(dot(tx, tx), dot(ty, ty))) * 64.0, 1.0));
     }
-    float weight = abs(surf.w) > 1.5 ? 0.0 : abs(surf.w);
+    // (Only on the share of the surface that still shows, as above: smoke drawn over a tower's glass let the
+    // tower's reflection through sharp, PC one-puff test 12-28.)
+    float weight = (abs(surf.w) > 1.5 ? 0.0 : abs(surf.w)) * saturate(tSrc0.Load(px).a);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
         float dist = length(rel);
@@ -4477,16 +4501,25 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
 float4 CompositePS(FullscreenOut i) : SV_Target
 {
     float4 c = CompositeScene(i);
+    const float4 seeThrough = tSrc0.Load(int3(i.pos.xy, 0)); // (alpha: how much of what is behind the smoke and glass shows)
+    const float sceneDepth = tSrc1.Load(int3(i.pos.xy, 0)).r;
     if ((gVolume.x > 0.0 || gVolume.y > 0.0) && !(gUpscale.y > 0.5 && gUpscale.y < 6.5 && !(gUpscale.y > 2.5 && gUpscale.y < 3.5))) {
-        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
-        float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
-        float dist = depth > 0.0 ? length(rel) : gVolume.z;
-        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy);
+        float3 rel = relFromDepth(i.uv, sceneDepth > 0.0 ? sceneDepth : 1.0);
+        float dist = sceneDepth > 0.0 ? length(rel) : gVolume.z;
+        // (the haze behind a puff is hidden by it: added in full, its sunlit shafts and their shadows showed
+        // through the smoke with DLSS off, PC one-puff test 12-28)
+        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy) * (sceneDepth > 0.0 ? saturate(seeThrough.a) : 1.0);
     }
     if (gCloudPass.x > 0.5) {
-        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
-        c = applyClouds(c, i.uv, depth > 0.0 ? length(relFromDepth(i.uv, depth)) : 0.0);
+        c = applyClouds(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     }
+    // The sky: what was drawn over it (smoke, flames, glass; premultiplied, the sky's share in alpha) goes over
+    // the sky and its clouds here. (CompositeScene's sky alone threw it away: with DLSS off the gaps
+    // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
+    if (sceneDepth <= 0.0)
+        c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w < 1.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; under DLSS ParticleOverPS lays them)
+        c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
 
@@ -4686,12 +4719,21 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float2 uv = i.uv + gDrawParams.xy;
+    float4 c = gDrawParams.z > 0.5 ? tSrc0.SampleLevel(sLinear, uv, 0) : float4(0.0, 0.0, 0.0, 0.0); // (z: the layer was drawn)
     // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
     // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
     if (any(isnan(c)))
-        return float4(0.0, 0.0, 0.0, 0.0);
-    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+        c = float4(0.0, 0.0, 0.0, 0.0);
+    c = float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w > 1.5) {
+        // The smoke volumes over the layer (and through the blend below, over DLSS's picture): what is
+        // behind shows by s.a, the layer's own light too. (t1 = depth, t6 / t14 = the smoke's, render size)
+        float depth = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float4 s = smokeOver(uv, depth > 0.0 ? length(relFromDepth(uv, depth)) : 0.0);
+        c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
+    }
+    return c;
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
@@ -4992,13 +5034,16 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
     float3 dir = P / dist;
     float3 V = -dir;
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
+    // Up close (sat in a car) the reach shrinks to creases-and-gaps size: half a metre was a whole cabin, and a
+    // light one came out covered in soft dark speckle (see the OpenGL copy).
+    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5) * lerp(0.3, 1.0, smoothstep(0.6, 4.0, viewDist));
     float3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));
     float4 c0 = mul(gViewProj, float4(P, 1.0)), c1 = mul(gViewProj, float4(P + side * radius, 1.0));
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
     if (radiusPx < 1.0) return 1.0;
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(i.pos.xy);
+    // Interleaved gradient noise shifted every frame, so TAA settles it smooth (see the OpenGL copy).
+    float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034);
     float spin = noise * 3.14159265;
     float visibility = 0.0;
     [unroll] for (int s = 0; s < 2; ++s) {
@@ -5315,7 +5360,9 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     if (viewDist > 140.0) return 1.0;
     float3 P = relFromDepth(i.uv, depth);
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5);
+    // Sat in a car a metre reached every wall of the cabin: six rays then shaded a light dash and visors in soft
+    // dark speckle (the Arc, 12-27). Up close the reach shrinks to a hand's span.
+    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5) * lerp(0.25, 1.0, smoothstep(0.6, 4.0, viewDist));
     // Lift off the surface by more as depth precision falls with distance.
     float3 origin = P + N * (0.02 + viewDist * 0.0015);
     float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
