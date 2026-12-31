@@ -921,6 +921,15 @@ void Combat::stepOrdnance(float dt)
             }
             o.dud = true;
             o.motor = kRocketBurn;
+            // Still 2.2 kg of steel at up to ~120 m/s: a person it meets takes a heavy blunt blow and is
+            // knocked down (a car is dented), with no blast.
+            const float speed = glm::length(o.velocity);
+            if (speed > 15.0f) {
+                WeaponInfo blow = weaponInfo(WeaponId::Bat);
+                blow.damage = 70.0f * std::min(1.0f, speed / kRocketLaunch);
+                blow.push = 2.2f * speed * 0.5f;
+                applyHit(h, dir, blow, WeaponId::Bat, true);
+            }
         }
         const bool person = h.dummy != SIZE_MAX || h.person != 0;
         if (o.kind == WeaponId::Sticky && !person) {
