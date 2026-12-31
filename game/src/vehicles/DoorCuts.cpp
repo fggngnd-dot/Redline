@@ -1,4 +1,5 @@
 #include "DoorCuts.h"
+#include "../OneOffCars.h"
 
 #include <glm/common.hpp>
 #include <glm/vector_relational.hpp>
@@ -259,7 +260,6 @@ void makeDoorCut(const DoorCutSource& src, const std::vector<std::pair<std::stri
     g_cuts[src.model] = std::move(cut);
 }
 
-std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path); // (OneOffCars.cpp)
 
 void requestDoorCut(int model, const CarModelData& md)
 {
