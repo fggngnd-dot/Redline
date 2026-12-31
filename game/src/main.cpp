@@ -477,6 +477,7 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
+//   --blast-age S              ...its look starts S seconds old (to see its cloud late on without minutes of frames)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -1252,6 +1253,8 @@ Options parseOptions(int argc, char** argv)
                 o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--blast-age") && i + 1 < argc) {
+            sandbox::fx::ExplosionFx::testAge = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 600.0f);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
             o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
         } else if (!std::strcmp(argv[i], "--knock-props") && i + 1 < argc) {
@@ -11529,6 +11532,7 @@ int run(int argc, char** argv, bool timeTravel)
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
+        explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         if (opt.smokeTest) {

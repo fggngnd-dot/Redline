@@ -2557,10 +2557,15 @@ void D3D12Renderer::prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constant
         vols.clear();
         return;
     }
-    if (vols.size() > size_t(kMaxSmokeVolumes)) { // the nearest, counting from each one's edge
-        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(), [&](const SmokeVolume& a, const SmokeVolume& b) {
-            return glm::length(a.centre - cameraPos) - a.radius * a.stretch < glm::length(b.centre - cameraPos) - b.radius * b.stretch;
-        });
+    if (vols.size() > size_t(kMaxSmokeVolumes)) { // the ones that look biggest
+        // By how big each looks (its distance in its own radii, from its edge): by plain distance a few
+        // small dust puffs at the camera's feet pushed a blast's whole cloud down the street off the list.
+        auto look = [&](const SmokeVolume& v) {
+            const float r = std::max(v.radius * std::max(v.stretch, 1.0f), 0.05f);
+            return (glm::length(v.centre - cameraPos) - r) / r;
+        };
+        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(),
+                          [&](const SmokeVolume& a, const SmokeVolume& b) { return look(a) < look(b); });
         vols.resize(size_t(kMaxSmokeVolumes));
     }
     for (size_t i = 0; i < vols.size(); ++i) {

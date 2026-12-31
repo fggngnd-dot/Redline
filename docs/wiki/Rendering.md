@@ -111,10 +111,13 @@ the same data; a feature normally lands in both.
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
-- **Smoke volumes**: a blast's fireball, its grey-brown cloud and dust skirt, the dust thrown off
+- **Smoke volumes**: a blast's fireball, its grey-brown cloud (it hangs over the street for up to two
+  minutes by the blast's size, rising slowly, drifting on the game's wind, flattening and thinning to a
+  pale haze; in a pile-up older clouds go to one broad volume each) and dust skirt, the dust thrown off
   breaking buildings and outdoor fire columns are not cards: the game hands them to the renderer as
   soft balls (`Renderer::smokeVolumes`, `fx::setSmokeVolumeSink`), and a half-size pass
-  (`GLSmokeShaders.inl`, `D3D12SmokeShaders.inl`, kept the same) ray-marches the 16 nearest through
+  (`GLSmokeShaders.inl`, `D3D12SmokeShaders.inl`, kept the same) ray-marches the 16 that look biggest (distance in their own radii, so a
+  few dust puffs at the camera's feet don't push a blast's whole cloud off the list) through
   the volumetric clouds' own 3D noise, so each one's outline and inside are torn billows that roll
   upward and merge with their neighbours. They are lit by the sun through the smoke itself, by the
   sky from above and by their own heat (a fireball burns orange and yellow in its dense folds), and
