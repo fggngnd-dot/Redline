@@ -13,7 +13,9 @@
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <map>
 #include <set>
+#include <tuple>
 
 namespace sandbox::destruction {
 
@@ -524,6 +526,50 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
         it = bodies.count(it->first) ? std::next(it) : m_pieceMeshes.erase(it);
 
     // Dust: fades in fast, out slowly; thinner when you're inside it (so it never blinds).
+    if (std::vector<redline::SmokeVolume>* vols = fx::smokeVolumeSink()) {
+        // As ray-marched volumes (smoke round 8): the puffs gathered into one cloud per 6 m cell (the
+        // renderer marches only the nearest few volumes), each in its material's colour.
+        struct Cell { glm::vec3 sum{0.0f}, colour{0.0f}, lo{1e9f}, hi{-1e9f}; float w = 0.0f, a = 0.0f; };
+        std::map<std::tuple<int, int, int>, Cell> cells;
+        for (const Puff& p : m_puffs) {
+            const float t = p.age / p.life;
+            float a = p.opacity * std::min(1.0f, p.age * 4.0f) * (1.0f - t) * (1.0f - t);
+            const float dv = glm::length(viewPos - p.position);
+            if (dv < p.size * 0.8f)
+                a *= std::max(0.15f, dv / (p.size * 0.8f)); // (thinner round the camera, as the puffs were: it never blinds)
+            if (a < 0.01f || dv > 400.0f)
+                continue;
+            const glm::ivec3 k = glm::ivec3(glm::floor(p.position / 6.0f));
+            Cell& c = cells[{k.x, k.y, k.z}];
+            const float w = a * p.size;
+            c.sum += p.position * w;
+            c.colour += glm::pow(glm::max(p.dust.x >= 0.0f ? p.dust : materialInfo(StructMat(p.colour)).dust, glm::vec3(0.0f)), glm::vec3(2.2f)) * w;
+            c.lo = glm::min(c.lo, p.position - p.size * 0.8f);
+            c.hi = glm::max(c.hi, p.position + p.size * 0.8f);
+            c.w += w;
+            c.a = std::max(c.a, a);
+        }
+        std::vector<redline::SmokeVolume> dust;
+        for (const auto& [key, c] : cells) {
+            redline::SmokeVolume v;
+            const glm::vec3 half = (c.hi - c.lo) * 0.5f;
+            v.centre = c.sum / c.w;
+            v.radius = std::max(std::max(half.x, half.z), 0.5f);
+            v.stretch = std::clamp(half.y / v.radius, 0.4f, 1.6f);
+            v.albedo = c.colour / c.w;
+            v.density = 0.55f * c.a;
+            v.seed = float((std::get<0>(key) * 73 + std::get<1>(key) * 19 + std::get<2>(key) * 151) & 255) * 0.37f;
+            dust.push_back(v);
+        }
+        // The thickest few (blasts and fire columns need room in the renderer's sixteen too).
+        std::sort(dust.begin(), dust.end(), [](const redline::SmokeVolume& a, const redline::SmokeVolume& b) {
+            return a.density * a.radius > b.density * b.radius;
+        });
+        if (dust.size() > 6)
+            dust.resize(6);
+        vols->insert(vols->end(), dust.begin(), dust.end());
+        return;
+    }
     for (const Puff& p : m_puffs) {
         const float t = p.age / p.life;
         float a = p.opacity * std::min(1.0f, p.age * 4.0f) * (1.0f - t) * (1.0f - t);

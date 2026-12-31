@@ -4266,6 +4266,7 @@ uniform sampler2D uSurface; // xyz normal, w distance (0 = sky)
 uniform mat4 uViewProj;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
+uniform float uTime;
 out vec4 fragColor;
 
 vec3 rayDir(vec2 uv)
@@ -4283,7 +4284,10 @@ void main()
     vec3 dir = rayDir(vUv);
     vec3 P = uCameraPos + dir * dist;
     vec3 V = -dir;
-    float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5);
+    // Within a few metres (sat in a car, a room's corner up close) half a metre is a whole cabin: every dash,
+    // door and visor shaded every other one, through so few far-apart steps that a light cabin came out
+    // covered in soft dark speckle (the Arc, 12-27). Up close the reach shrinks to creases-and-gaps size.
+    float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5) * mix(0.3, 1.0, smoothstep(0.6, 4.0, dist));
     // Ground-truth ambient occlusion (GTAO): in a few slices through the
     // view direction, find the highest horizon on each side and integrate
     // the cosine-weighted sky that the normal can still see between them.
@@ -4293,7 +4297,9 @@ void main()
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
     if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(gl_FragCoord.xy);
+    // Interleaved gradient noise, shifted every frame (as the bounce light's rays): neighbours take well spread
+    // slices and TAA settles them smooth. A fixed white-noise pattern stayed put as grain the blur couldn't hide.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 37.31) * 0.618034);
     float spin = noise * 3.14159265;
     const int kSlices = 2, kSteps = 6;
     float visibility = 0.0;
@@ -4392,6 +4398,9 @@ uniform float uBounce; // screen-space bounce light strength (0 = off)
 // The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
 uniform sampler2D uCloudLight;
 uniform sampler2D uCloudDepth;
+uniform sampler2D uSmokeLight; // smoke volumes (GLSmokeShaders.inl), half size: rgb light, a what shows through
+uniform sampler2D uSmokeDepth; // x where the smoke starts along the ray, y where it is mostly opaque (m)
+uniform float uSmokePass;      // 1 = the smoke pass ran this frame
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -4612,6 +4621,22 @@ void main()
             c *= T;
         }
         c += cl.rgb * f;
+    }
+    if (uSmokePass > 0.5) {
+        // Smoke volumes over everything, except what stands in front of where the smoke starts (as the
+        // clouds above): a surface inside the smoke gets the share of it that lies in front of it.
+        // (a 3 x 3 tent over the half-size light hides the march's per-pixel jitter)
+        vec2 sh = 1.0 / vec2(textureSize(uSmokeLight, 0));
+        vec4 sl = texture(uSmokeLight, vUv) * 0.25;
+        for (int k = 0; k < 4; ++k) {
+            vec2 e = vec2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
+            vec2 dgn = vec2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0);
+            sl += texture(uSmokeLight, vUv + e * sh) * 0.125 + texture(uSmokeLight, vUv + dgn * sh) * 0.0625;
+        }
+        vec2 fs = texture(uSmokeDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fs.x) / max(fs.y - fs.x, 0.3), 0.0, 1.0);
+        c = c * mix(1.0, sl.a, f) + sl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

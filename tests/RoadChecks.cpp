@@ -20,6 +20,7 @@
 
 #include "World.h"
 #include "roads/RoadNetwork.h"
+#include "Island.h"
 #include "coast/CoastFeatures.h"
 #include "GroundMeshes.h"
 #include "WorldMeshes.h"
@@ -209,6 +210,31 @@ int main()
     const size_t mains = size_t(std::count_if(net.routes().begin(), net.routes().end(),
                                               [](const Route& r) { return r.spec.kind != RouteKind::Ramp; }));
     check(mains == RoadNetwork::plan().size(), "every route in the plan is built", double(mains));
+
+    // Nothing crosses Kaskaw International at ground level, where planes roll:
+    // Route 1 goes round the fence on the fill, the railroad inside it, Pike
+    // Road ends at Pike's Landing; only the gate roads start at the fence.
+    {
+        int onField = 0;
+        for (const Route& r : net.routes())
+            for (size_t i = 0; i < r.samples.size(); ++i)
+                if (onAirportPad(r.samples[i].p.x, r.samples[i].p.y) && !(i == 0 && r.spec.shortName == "Airport Rd")) {
+                    if (onField++ < 4)
+                        std::printf("    %s on the airfield at (%.0f, %.0f)\n", r.spec.name.c_str(), r.samples[i].p.x,
+                                    r.samples[i].p.y);
+                }
+        for (const RailLine& l : net.rail())
+            for (const RouteSample& s : l.track.samples)
+                if (onAirportPad(s.p.x, s.p.y))
+                    ++onField;
+        check(onField == 0, "no road or railroad crosses the airfield (samples on it)", onField);
+        int gates = 0;
+        for (const Route& r : net.routes())
+            if (r.spec.shortName == "Airport Rd" && !r.samples.empty() &&
+                airportPadDistance(r.samples.front().p.x, r.samples.front().p.y) < 20.0f)
+                ++gates;
+        check(gates == 4, "a road reaches each of the airport's four gates", gates);
+    }
     float total = 0.0f;
     for (const Route& r : net.routes()) {
         if (r.spec.kind == RouteKind::Ramp)
@@ -252,8 +278,10 @@ int main()
         std::printf("  %s (%s, %s): %.1f km, %zu samples, tightest curve %.0f m (min %.0f), steepest %.1f%%, bridges up to %.0f m\n",
                     n, r.spec.shortName.c_str(), toString(r.spec.kind), r.length / 1000.0f, r.samples.size(),
                     tightest > 1e8f ? 0.0f : tightest, r.minRadius, steepest * 100.0f, bridgeTop);
-        // A causeway out to an island is a short road; anything else a long one.
-        check(r.length > (r.spec.isles.empty() ? 1500.0f : 500.0f), std::string(n) + ": long enough (km)", r.length / 1000.0f);
+        // A causeway out to an island is a short road, and so is the spur up
+        // to an airport gate; anything else a long one.
+        const float minLength = r.spec.shortName == "Airport Rd" ? 80.0f : r.spec.isles.empty() ? 1500.0f : 500.0f;
+        check(r.length > minLength, std::string(n) + ": long enough (km)", r.length / 1000.0f);
         check(a.ground > kWaterLevel && b.ground > kWaterLevel, std::string(n) + ": both ends on dry land (m)",
               std::min(a.ground, b.ground));
         check(steepest <= r.maxGrade + 0.001f, std::string(n) + ": within its maximum grade (%)", steepest * 100.0f);

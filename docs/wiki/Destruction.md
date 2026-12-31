@@ -33,6 +33,6 @@
 
 Goal: whole skyscrapers coming down dynamically, everything breakable, at 60 fps.
 
-Checks: `RedlineDestructionChecks`, `RedlineTowerChecks`. Flags: `--blast-at`, `--charge`,
+Checks: `RedlineDestructionChecks`, `RedlineTowerChecks`. Flags: `--blast-at`, `--blast-age S` (the blast's look starts S seconds old, to see its cloud late on), `--charge`,
 `--blast-spot`, `--crash-demo`, `--cook-off-at` (the car nearest the camera goes up) and more on [[Command-Line Flags|Command-Line-Flags]]; dev menu
 WORLD has buttons to bring buildings down.
