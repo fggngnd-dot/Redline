@@ -933,7 +933,11 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
             if (std::unique_ptr<GpuMesh> mesh = finish(std::move(prepared)))
                 return mesh;
     const MeshLayout layout = meshLayout(data, usage);
-    const uint64_t vbBytes = layout.vbBytes, total = layout.total;
+    const uint64_t vbBytes = layout.vbBytes;
+    // A dynamic mesh is drawn from its own video-memory vertices (gpuVertices, below): its buffer holds only the
+    // indices. (It held the vertices too, never read: a second copy of every bent car piece on the card.)
+    const uint64_t skip = usage == MeshUsage::Dynamic && vbBytes > 0 && layout.ibBytes > 0 && !layout.skinned && !layout.gpuClusters ? layout.ibOffset : 0;
+    const uint64_t total = layout.total - skip;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -953,7 +957,10 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
-    writeMesh(data, layout, mapped);
+    if (skip)
+        std::memcpy(mapped, data.indices.data(), size_t(layout.ibBytes));
+    else
+        writeMesh(data, layout, mapped);
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -963,7 +970,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
 
     D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
-    meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    meshViews(layout, buffer->GetGPUVirtualAddress() - skip, vbv, ibv, skinView); // (indices at the buffer's start when skipped)
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
