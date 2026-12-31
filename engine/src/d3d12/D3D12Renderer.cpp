@@ -4636,14 +4636,26 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         const auto submitFrom = std::chrono::steady_clock::now();
         struct SlowSubmitLog {
             std::chrono::steady_clock::time_point from;
-            const RenderStats& stats;
+            RenderStats& stats;
             d3d12::GpuMemory* memory;
+            IDXGIAdapter* adapter;
             ~SlowSubmitLog()
             {
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
                 if (ms < 50.0)
                     return;
                 const d3d12::GpuMemoryStats m = memory ? memory->stats() : d3d12::GpuMemoryStats{};
+                // (Asked now: the frame's own figures are filled in later, and in the first frames not at all yet.)
+                ComPtr<IDXGIAdapter3> adapter3;
+                if (adapter && SUCCEEDED(adapter->QueryInterface(IID_PPV_ARGS(&adapter3)))) {
+                    DXGI_QUERY_VIDEO_MEMORY_INFO local{}, system{};
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local))) {
+                        stats.gpuMemoryMB = float(double(local.CurrentUsage) / (1024.0 * 1024.0));
+                        stats.gpuBudgetMB = float(double(local.Budget) / (1024.0 * 1024.0));
+                    }
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
+                        stats.gpuSystemMemoryMB = float(double(system.CurrentUsage) / (1024.0 * 1024.0));
+                }
                 char line[300];
                 std::snprintf(line, sizeof line,
                               "Slow submit: %.0f ms; video memory %.0f of %.0f MB (system RAM %.0f), geometry heaps %.0f MB (%.0f used), "
@@ -4652,7 +4664,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                               (unsigned long long)m.heapsMade);
                 log::info(line);
             }
-        } slowSubmit{submitFrom, m_stats, m_memory.get()};
+        } slowSubmit{submitFrom, m_stats, m_memory.get(), m_adapter.Get()};
         ID3D12CommandList* lists[kRecordLists + 1];
         UINT listCount = 0;
         lists[listCount++] = preList;
