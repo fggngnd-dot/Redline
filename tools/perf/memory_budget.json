@@ -1,0 +1,7 @@
+{
+  "about": "Memory budgets for the benchmark scenes (tools/perf/check_perf.py): a run over 'fail' fails the check, over 'warn' warns. mesh_mb: every mesh's size on the card, counted by the engine (the same on any renderer, so CI holds it). vram_total_mb: what the card reported, on it plus what Windows moved out to system RAM, only on a real graphics card (9-benchmark.bat on an 8 GB RTX 5060 Ti: ~6 GB in normal city play leaves room for the driver, DLSS and other programs). Raise one only on purpose, saying why in the PR.",
+  "limits": {
+    "mesh_mb": {"warn": 1350, "fail": 1600},
+    "vram_total_mb": {"warn": 5632, "fail": 6144, "real_gpu_only": true}
+  }
+}

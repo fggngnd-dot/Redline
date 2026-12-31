@@ -8,7 +8,7 @@
 //   * Scenes, set up on the blocks around the player: people sitting on the
 //     benches, friends chatting in a circle (taking turns to talk, laughing),
 //     someone on their own against a wall, shopkeepers sweeping in front of
-//     their door, window washers, crossing guards, an argument that can end
+//     their door, window washers, an argument that can end
 //     in a shove, buskers (violin, drums, dancers) with a little crowd, and in
 //     the parks frisbee and catch, people sitting on the grass, working out.
 //   * The hour changes the mix: coffee and dog walks in the morning, lunch at
@@ -677,35 +677,6 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
         if (green) {
             Pedestrian& p = person(at, rng.range(0.0f, 6.28f));
             startActivity(p, Activity::Rake, longTime);
-        } else if (part == 0 && rng.chance(0.25f)) {
-            // A school crossing guard by a corner's crosswalk, STOP paddle in hand. Not on
-            // the corner itself: that's where the signal pole stands (TrafficLights.cpp puts it
-            // 1 m in from both kerbs), and the 12-20 playtest found a guard standing inside it.
-            // So: 0.7 m back from the kerb, 2.4 m along from the corner (beside the
-            // crosswalk's mouth), facing the street the children cross, and only where
-            // no street furniture (lamps, hydrants, boxes, benches) stands within 1 m.
-            const int c = rng.range(0, 3);
-            const glm::vec2 corner = streets::sidewalkCorner(w, bx, bz, c, 0.7f);
-            const glm::vec2 mid(w.origin().x + (float(bx) + 0.5f) * w.pitch(), w.origin().y + (float(bz) + 0.5f) * w.pitch());
-            const bool alongX = rng.chance(0.5f); // which of the corner's two crosswalks
-            const glm::vec2 inward = glm::sign(mid - corner);
-            glm::vec2 spot = corner, street = corner;
-            if (alongX) {
-                spot.x += inward.x * 1.7f;
-                street = {spot.x, spot.y - inward.y * 5.0f};
-            } else {
-                spot.y += inward.y * 1.7f;
-                street = {spot.x - inward.x * 5.0f, spot.y};
-            }
-            streetPropsForBlock(w, bx, bz, props);
-            bool clear = true;
-            for (const StreetProp& sp : props)
-                if (glm::length(flat(sp.position) - spot) < 1.0f)
-                    clear = false;
-            if (!clear)
-                return 0;
-            Pedestrian& p = person(spot, yawToward(street - spot));
-            startActivity(p, Activity::CrossingGuard, longTime);
         } else {
             // Sweeping the sidewalk in front of their door (or fixing something on the wall).
             const bool hammer = !shopDoor && rng.chance(0.25f);

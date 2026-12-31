@@ -41,7 +41,11 @@ struct MeshOrigin {
     const char* made = "";
     const char* freed = "";
     size_t indices = 0;
+    const char* kind = "";
+    size_t bytes = 0;
 };
+thread_local const char* t_kind = nullptr;
+std::atomic<const char*> g_defaultKind{"other"};
 std::unordered_map<const Mesh*, MeshOrigin>& liveMeshes()
 {
     static std::unordered_map<const Mesh*, MeshOrigin> s;
@@ -53,13 +57,69 @@ std::unordered_map<const Mesh*, MeshOrigin>& freedMeshes()
     return s;
 }
 std::atomic<uint64_t> g_drawnAfterFree{0};
-void addLive(const Mesh* m, size_t indices)
+void addLive(const Mesh* m, size_t indices, size_t bytes)
 {
+    const char* made = profile::Scope::openName();
+    const char* kind = t_kind ? t_kind : (made && *made) ? made : g_defaultKind.load();
     std::lock_guard<std::mutex> l(liveLock());
-    liveMeshes()[m] = {profile::Scope::openName(), "", indices};
+    liveMeshes()[m] = {made, "", indices, kind, bytes};
     freedMeshes().erase(m);
 }
+// What the card holds for a mesh: packed vertices (plus the skin's weights and bones), indices, clusters.
+size_t gpuBytesOf(const MeshData& data)
+{
+    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    return data.vertices.size() * (sizeof(GpuVertex) + (skinned ? 24 : 0)) + data.indices.size() * sizeof(uint32_t) +
+           data.clusters.clusters.size() * 80;
+}
 } // namespace
+
+MeshKind::MeshKind(const char* kind) : m_previous(t_kind) { t_kind = kind; }
+MeshKind::~MeshKind() { t_kind = m_previous; }
+
+void setDefaultMeshKind(const char* kind) { g_defaultKind = kind ? kind : "other"; }
+
+const char* internKind(const std::string& kind)
+{
+    static std::mutex m;
+    static std::unordered_set<std::string> names;
+    std::lock_guard<std::mutex> l(m);
+    return names.insert(kind).first->c_str();
+}
+
+std::vector<MeshKindBytes> meshBytesByKind()
+{
+    std::unordered_map<const char*, MeshKindBytes> sums;
+    {
+        std::lock_guard<std::mutex> l(liveLock());
+        for (const auto& [mesh, o] : liveMeshes()) {
+            MeshKindBytes& k = sums.try_emplace(o.kind, MeshKindBytes{o.kind, 0, 0}).first->second;
+            k.bytes += o.bytes;
+            ++k.meshes;
+        }
+    }
+    // Same name from two pointers (a literal in two places): one line.
+    std::unordered_map<std::string, MeshKindBytes> byName;
+    for (const auto& [p, k] : sums) {
+        MeshKindBytes& n = byName.try_emplace(k.kind, MeshKindBytes{k.kind, 0, 0}).first->second;
+        n.bytes += k.bytes;
+        n.meshes += k.meshes;
+    }
+    std::vector<MeshKindBytes> out;
+    for (const auto& [name, k] : byName)
+        out.push_back(k);
+    std::sort(out.begin(), out.end(), [](const MeshKindBytes& a, const MeshKindBytes& b) { return a.bytes > b.bytes; });
+    return out;
+}
+
+size_t liveMeshBytes()
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    size_t n = 0;
+    for (const auto& [mesh, o] : liveMeshes())
+        n += o.bytes;
+    return n;
+}
 
 bool meshAlive(const Mesh* mesh)
 {
@@ -88,8 +148,12 @@ void noteMeshDrawnAfterFree(const Mesh* mesh)
 
 void setMeshUploader(MeshUploader* uploader)
 {
-    std::unique_lock lock(uploaderLock());
-    g_uploader = uploader;
+    {
+        std::unique_lock lock(uploaderLock());
+        g_uploader = uploader;
+    }
+    if (!uploader)
+        releaseFreedMeshes(true);
 }
 
 std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
@@ -158,7 +222,8 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size());
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -173,7 +238,8 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size());
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (data.indices.empty())
@@ -207,8 +273,60 @@ void Mesh::trackMotion()
         m_gpu->trackMotion();
 }
 
+namespace {
+struct HeldMesh {
+    void* memory;
+    uint64_t frame; // the frame count when it was freed
+};
+std::vector<HeldMesh>& heldMeshes()
+{
+    static std::vector<HeldMesh> v;
+    return v;
+}
+uint64_t g_meshFrames = 0;
+} // namespace
+
+void* Mesh::operator new(std::size_t size)
+{
+    return ::operator new(size);
+}
+
+void Mesh::operator delete(void* p) noexcept
+{
+    if (!p)
+        return;
+    std::lock_guard<std::mutex> l(liveLock());
+    heldMeshes().push_back({p, g_meshFrames});
+}
+
+void releaseFreedMeshes(bool all)
+{
+    std::vector<void*> release;
+    {
+        std::lock_guard<std::mutex> l(liveLock());
+        ++g_meshFrames;
+        auto& held = heldMeshes();
+        size_t keep = 0;
+        for (const HeldMesh& h : held) {
+            // Freed during frame N (count N): kept through the end of frame N and N+1.
+            if (all || h.frame + 2 <= g_meshFrames)
+                release.push_back(h.memory);
+            else
+                held[keep++] = h;
+        }
+        held.resize(keep);
+        if (all)
+            freedMeshes().clear();
+    }
+    for (void* p : release)
+        ::operator delete(p);
+}
+
 Mesh::~Mesh()
 {
+    // Whatever still holds a stale pointer reads no geometry (the GPU buffers themselves are retired by the
+    // renderer once the frames in flight are done with them).
+    m_gpu.reset();
     std::lock_guard<std::mutex> l(liveLock());
     auto it = liveMeshes().find(this);
     if (it == liveMeshes().end())

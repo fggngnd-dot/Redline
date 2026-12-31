@@ -59,6 +59,7 @@ struct BikePackView::Slot {
     }
     void take(Pack&& p)
     {
+        redline::MeshKind kind("motorcycles");
         for (auto& e : p)
             if (!e.second.indices.empty())
                 meshes[e.first] = std::make_unique<redline::Mesh>(e.second);
