@@ -2954,9 +2954,32 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         while (rel > kPi) rel -= 2.0f * kPi;
         while (rel < -kPi) rel += 2.0f * kPi;
         const float up = m_time < p.shockUntil ? -0.8f : -0.35f; // (heads right back for something in the sky)
-        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), up, 0.45f);
-        if (std::abs(rel) < 2.0f)
-            motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
+        float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), up, 0.45f);
+        static const bool oldLook = std::getenv("REDLINE_OLD_HEAD_LOOK") != nullptr;
+        if (oldLook) {
+            if (std::abs(rel) < 2.0f)
+                motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
+        } else {
+            // The head swings to a new speaker (or back past the shoulder) at a person's pace, about 4 rad/s
+            // eased, not in one step: a chat's speaker changing used to snap heads 70 degrees in a sixtieth of
+            // a second. Something right behind them is let go of gently, not dropped at a line.
+            const float behind = std::clamp((2.25f - std::abs(rel)) / 0.5f, 0.0f, 1.0f);
+            rel = std::clamp(rel, -2.0f, 2.0f);
+            if (!p.lookTurning) {
+                p.lookTurn = rel;
+                p.lookTilt = pitch;
+                p.lookFade = behind;
+                p.lookTurning = true;
+            }
+            const float step = std::max(dt, 0.0f);
+            const float dTurn = rel - p.lookTurn, dTilt = pitch - p.lookTilt;
+            p.lookTurn += std::clamp(dTurn * std::min(1.0f, step * 9.0f), -4.0f * step, 4.0f * step);
+            p.lookTilt += std::clamp(dTilt * std::min(1.0f, step * 9.0f), -3.0f * step, 3.0f * step);
+            p.lookFade += std::clamp(behind - p.lookFade, -2.5f * step, 2.5f * step);
+            motion::lookAt(pose, p.lookTurn, p.lookTilt, p.lookWeight * p.lookFade * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
+        }
+    } else {
+        p.lookTurning = false;
     }
     {
         // Pointing: the arm goes out, comes down after a few seconds, and goes out again.

@@ -351,6 +351,9 @@ struct Pedestrian {
     glm::vec3 lookPoint{0.0f};   // where their eyes are (a speaker, the player, a commotion)
     float lookWeight = 0.0f;     // 0..1, eased
     float lookWant = 0.0f;       // what lookWeight eases toward
+    float lookTurn = 0.0f, lookTilt = 0.0f; // the head's turn and tilt as drawn: swung toward lookPoint, never jumped
+    float lookFade = 1.0f;       // eased share kept when the thing is round behind them
+    bool lookTurning = false;    // (lookTurn/lookTilt hold a value)
     // A dog on a lead (drawn by AmbientView from these).
     bool dog = false;
     int dogBuild = 0;
