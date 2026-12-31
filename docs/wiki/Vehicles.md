@@ -267,8 +267,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   at once), the back's lean taken from the `.parts` file's `seat_back seat_driver DEGREES` line where it has one.
   His hips go into the crease where cushion and back meet, sitting up on the cushion (not in it), and his shoulders
   onto the backrest, lying at the seat's own angle and never further back. He keeps his head under the lining as far
-  as he can (down into the cushion up to 3 cm, a slouch forward on the cushion up to 5 cm, then the chin down up to
-  12 degrees); a seat where his head still meets the roof is one to sink into the floor (the boarding checks list
+  as he can (down into the cushion up to 4 cm, a slouch forward on the cushion up to 8 cm, his head laid back onto the
+  headrest up to half the seat's angle, then the chin down up to 12 degrees); a seat where his head still meets the roof is one to sink into the floor (the boarding checks list
   them, with how far). His right sole rests along the throttle, toes up, and his left foot on the floor by the brake. Trucks, vans, buses
   and old cars with upright seats keep him upright (five degrees past their back at most); passengers and traffic's drivers sit the same way. `REDLINE_OLD_SEAT_POSE=1` puts
   back the old bolt-upright pose; `SEAT_DEBUG=1` prints each cabin's measurements; for pictures,

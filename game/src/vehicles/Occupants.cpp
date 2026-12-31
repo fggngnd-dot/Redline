@@ -295,18 +295,18 @@ float Occupants::fitSeat(const HumanoidRig& rig, HumanoidPose& pose, const CarMo
     // (a slouch: the back lies at the seat's own angle, never through it into a bulkhead behind), then the chin down.
     // What's left is the seat's to give (lower: the boarding checks list it).
     if (over > 0.0f) {
-        const float sink = std::min(over, 0.03f);
+        const float sink = std::min(over, 0.04f); // (a supercar's foam gives 4 cm under him)
         pose.pelvisOffset.y -= sink;
         over -= sink;
     }
     // (Each step kept only if it gives room.)
     const float crease = pose.pelvisOffset.z;
     float slid = 0.0f;
-    if (over > 0.0f && fit.measured) { // (the best of 1 to 5 cm forward, if any gives room: a slouch, not lying down)
+    if (over > 0.0f && fit.measured) { // (the best of 1 to 8 cm forward, if any gives room: a slouch, not lying down)
         const HumanoidPose start = pose;
         HumanoidPose best = pose;
         float bestOver = over;
-        for (int k = 1; k <= 5; ++k) {
+        for (int k = 1; k <= 8; ++k) {
             pose = start;
             pose.pelvisOffset.z += 0.01f * float(k) * scale;
             shouldersBack(false);
@@ -316,6 +316,18 @@ float Occupants::fitSeat(const HumanoidRig& rig, HumanoidPose& pose, const CarMo
         }
         pose = best;
         over = bestOver;
+    }
+    // Still short: the head laid back with the seat onto its headrest, as a tall driver sits in a low car (the eyes still
+    // on the road over the dash), up to half the seat's own angle, a few degrees at a time, kept only while it gives room.
+    for (int k = 0; k < 6 && over > 0.0f && fit.measured && 3.0f * float(k + 1) <= 0.5f * fit.backDegrees; ++k) {
+        const glm::quat was = pose.local[Head];
+        pose.local[Head] = pose.local[Head] * glm::angleAxis(glm::radians(-3.0f), X);
+        const float now = overLining();
+        if (now >= over - 0.001f) {
+            pose.local[Head] = was;
+            break;
+        }
+        over = now;
     }
     for (int k = 0; k < 3 && over > 0.0f; ++k) { // (the chin down up to 12 degrees: still looking at the road)
         pose.local[Head] = pose.local[Head] * glm::angleAxis(glm::radians(4.0f), X);
