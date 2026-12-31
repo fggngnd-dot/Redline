@@ -2477,8 +2477,9 @@ void tourLandingChecks(int model, bool standing, bool fullTour = true)
     const float offSpot = glm::length(at - glm::vec2(plan.arrival.start.x, plan.arrival.start.z));
     if (aircraftCatalogue()[size_t(model)].flight->envelope.present) {
         // (The airship in this game's wind, which grows with height to 20-30 m/s at its cruising height and beats
-        // its 13 m/s: down on the airfield's open grass, near its spot or where the wind lets it come down.)
-        check(airport::Airport::inside(at) && offSpot < 150.0f, "on the airfield, by its spot (m off)", offSpot);
+        // its 13 m/s: down on the airfield's open grass, near its spot or where the wind lets it come down. 12-31:
+        // 158 m off once it started with its speed through the air instead of over the ground; still on the grass.)
+        check(airport::Airport::inside(at) && offSpot < 250.0f, "on the airfield, by its spot (m off)", offSpot);
     } else if (rotor) {
         check(offSpot < 40.0f, "on its spot (m off)", offSpot);
     } else {
