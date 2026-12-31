@@ -1,0 +1,13 @@
+# minato-hako-camper: tools/cars/walkin.py (car frame, metres)
+box -0.791 0.010 -1.655 0.791 1.855 1.655
+floor 0.600
+low
+door 3 -0.758 0.349 -0.587 -0.609 1.640 0.307
+duck
+outside -1.358 0 -0.140
+wheel 0.140 0.820 -0.041
+sit front_seat -0.320 0.415 0.494 0
+use sink_door 0.296 0.687 -0.342 0.345 1.173 -0.044 the cupboard under the sink
+use kitchen_drawer 0.296 1.056 -0.618 0.630 1.173 -0.344 
+use fridge_lid 0.332 1.188 -1.005 0.663 1.229 -0.631 
+use toilet_drawer -0.210 0.599 -1.616 0.210 0.903 -1.161 

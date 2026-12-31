@@ -482,6 +482,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
         # The file's bump: the least of its axles' (a truck's travel is mostly droop: the axle hangs on its springs).
         "travel": min(min(a["bump"] for a in r["axles"]), r["suspension_travel"]),
         "mass": r.get("mass_kg", 0), "load": r.get("load_mass_kg", 0), "towed": towed, "tandem": tandem,
+        "hitch": r.get("hitch", 0), "single_axle": bool(r.get("single_axle")),
         # (front only when nothing behind is driven: the Pathway 26's front drive, its back tandem rolling free)
         "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) and not front["driven"] or towed else
                  "front" if front["driven"] and not any(a["driven"] for a in r["axles"] if a is not front) else "all",
@@ -505,6 +506,10 @@ def write_heavy_parts(path, i):
          "mass %.5g" % i["mass"], "drive " + i["drive"], "heavy 1"]
     if i["towed"]:
         L.append("towed 1")
+    if i.get("hitch"):
+        L.append("hitch %d" % i["hitch"])  # (a trailer's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed)
+    if i.get("single_axle"):
+        L.append("single_axle 1")  # (one real axle: the physics pairs stand either side of it, drawn as one)
     if i["load"]:
         L.append("load %.5g" % i["load"])
     if i["tandem"]:

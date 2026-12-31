@@ -306,6 +306,37 @@ RECOLOUR = {"reina": {"leather2": (0.16, 0.012, 0.014)}}
 # box (lo, hi) the plates sit in, new half-width)
 THICKEN = {"pixel": [("trunk", 0, c, 0.0045, ((c - 0.01, 0.83, -1.48), (c + 0.01, 0.985, -1.32)), 0.012) for c in (-0.3, 0.3)]}
 
+# A cover laid over a cushion that pokes through it in spots (the Pop-Top 10's bunks: the white mattress top shows
+# through the orange blanket in patches, coordinator 12-27): (node, the material under, the one over it). Over the
+# cushion's top (inside its edges' roll) the cover is lifted to lie just on it.
+SINK = {"rvpop": [("bed_front", "mattress", "cover"), ("bed_rear", "mattress", "cover")]}
+
+
+def sink(nodes, pairs, g):
+    """nodes with a cover lifted clear of the cushion under it: see SINK."""
+    out = []
+    for n, w, prims in nodes:
+        base = n.split("_LOD")[0]
+        for node, under, over in pairs:
+            if base != node:
+                continue
+            cushion = [P for P, N, T, m in prims if m >= 0 and g.material(m)["name"] == under]
+            if not cushion:
+                continue
+            C = np.concatenate(cushion)
+            top = float(C[:, 1].max())
+            lo, hi = C.min(0) + 0.04, C.max(0) - 0.04
+            new = []
+            for P, N, T, m in prims:
+                if m >= 0 and g.material(m)["name"] == over:
+                    P = P.copy()
+                    on = (P[:, 0] > lo[0]) & (P[:, 0] < hi[0]) & (P[:, 2] > lo[2]) & (P[:, 2] < hi[2])
+                    P[on, 1] = np.maximum(P[on, 1], top + 0.006)
+                new.append((P, N, T, m))
+            prims = new
+        out.append((n, w, prims))
+    return out
+
 
 def groups_of(spec):
     """The names that move on their own: the json's moving pieces, the wheels, knuckles and wiper parts."""
@@ -551,6 +582,8 @@ def collect(g, groups, strip="", only=None):
     nodes = faced(g, only)
     if key in THICKEN:
         nodes = thicken(nodes, THICKEN[key], groups, g, index, strip)
+    if key in SINK:
+        nodes = sink(nodes, SINK[key], g)
     for name, w, prims in nodes:
         if DROP and dropped(g, index[name], strip):
             continue
