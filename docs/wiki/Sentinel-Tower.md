@@ -84,8 +84,9 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   blues stage; a theatre; gallery walls of prints; a dark tunnel over the glowing river (raised
   bridge leaves against bands of rippling light, "The River Runs Backward"); a comedy club's stage
   before old brick; a full-size street to pose on (a greystone and two brick three-flats with their
-  stoops, a street lamp, a ballpark's ivy wall and scoreboard); and a playground of soft blocks on
-  the street grid. Floor 103 has a sequin wall of loose gold and silver discs facing the express
+  stoops, a street lamp, a ballpark's ivy wall and scoreboard); and the Skydeck Lounge at the end
+  of the walk (two teal leather sofas across a walnut table, armchairs, brass reading lamps, a
+  bench under three lit prints; it was a children's soft play until Redline dropped children). Floor 103 has a sequin wall of loose gold and silver discs facing the express
   lifts. The museum floor is polished concrete (`Surfaces::polished`) with saw cuts every 4.5 m,
   the exhibits' light and the track lights' pools baked into its vertices, paler down the
   visitors' route and darker along the walls. Visitors stand about taking pictures while you

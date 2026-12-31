@@ -78,7 +78,8 @@ void fromPack(BikeDesign& d)
     // The model's rider point is where the hips go (about 9 cm over the seat's top, as the drawn bikes have it).
     // A scooter's point sits at the front of its long bench, where the knees would hit the legshield: its rider
     // sits a hand's width further back (its height is the model's).
-    if (p->seat != glm::vec3(0.0f))
+    // (a rider point down at the footboard is a slip in the export: the Rondine Postino's sits 9 cm off the ground)
+    if (p->seat != glm::vec3(0.0f) && p->seat.y > 0.4f)
         d.saddle = d.frame == FrameStyle::StepThrough ? glm::vec3(0.0f, p->seat.y, std::min(p->seat.z, d.saddle.z)) : p->seat;
     const BikePackPiece* l = p->piece("brake_lever");
     const BikePackPiece* r = p->piece("clutch_lever");
@@ -112,6 +113,10 @@ constexpr std::pair<BikeModel, BikeModel> kReplaced[] = {
     {BikeModel::BavariaRT, BikeModel::Reise1300X},              // Hartmann Alpen T 1250 -> Hartwin Reise 1300 X
     {BikeModel::DirtsuCRUgh, BikeModel::MX450},                 // Takara MX 450 -> Stelvar MX 450
     {BikeModel::ZerroVolt, BikeModel::ArashiE},                 // Ampere SR Volt -> Kazehara Arashi E
+    // Motorcycles-01 (coordinator 12-26): the starter sport bike and the plated enduro. The police bike and the mini
+    // bike have no fair match in the set and stay drawn.
+    {BikeModel::KaboomiZinja, BikeModel::MerloRC},              // Takara Tora 400 -> Montresca Merlo RC
+    {BikeModel::KtnExcess, BikeModel::Sabaku650},               // Volkmar Enduro 300 -> Minato Sabaku 650
 };
 
 } // namespace
@@ -1012,6 +1017,465 @@ void addRoundOneBikes(std::vector<BikeDesign>& c)
         c.push_back(d);
     }
     for (size_t k = c.size() - 19; k < c.size(); ++k)
+        fromPack(c[k]);
+}
+
+
+namespace {
+
+// The figures every engined bike of Motorcycles-01 sets, in one call (the rest each bike sets itself).
+struct Sport {
+    float mass, wheelbase, rake, trail, comHeight, comForward, bikeCom, frontTravel, rearTravel, steer, lean, frontBrake, rearBrake,
+        grip, drag;
+};
+void sport(BikeDesign& d, const Sport& s)
+{
+    d.mass = s.mass;
+    d.wheelbase = s.wheelbase;
+    d.rakeDegrees = s.rake;
+    d.trail = s.trail;
+    d.comHeight = s.comHeight;
+    d.comForward = s.comForward;
+    d.bikeComHeight = s.bikeCom;
+    d.frontTravel = s.frontTravel;
+    d.rearTravel = s.rearTravel;
+    d.maxSteerDegrees = s.steer;
+    d.maxLeanDegrees = s.lean;
+    d.frontBrakeTorque = s.frontBrake;
+    d.rearBrakeTorque = s.rearBrake;
+    d.tyreGrip = s.grip;
+    d.dragArea = s.drag;
+}
+void engine(BikeDesign& d, EngineLayout layout, int cylinders, float cc, float idle, float redline, float limiter)
+{
+    d.engine = layout;
+    d.cylinders = cylinders;
+    d.displacement = cc;
+    d.idleRpm = idle;
+    d.redlineRpm = redline;
+    d.limiterRpm = limiter;
+}
+
+} // namespace
+
+void addMotorcyclesOne(std::vector<BikeDesign>& c)
+{
+    const size_t first = c.size();
+    // Each studied from a real class (research/vehicles.md in the handoff names it); engine, gearbox, mass and brake
+    // figures are that class's published ones (makers' sheets, motorcyclespecs.co.za, bikez.com, en.wikipedia.org).
+    {
+        // Merlo RC: the hand-built sport bike (class: 1,099 cc 90 degree L-twin, 118 kW at 9,750, 123 Nm at 8,000,
+        // ~190 kg wet, 1,435 mm, 24.5 deg / 98 mm, 120/70 and 180/55-17, 320 mm discs, six speeds, 15/39 on chain).
+        BikeDesign d = moto("Merlo RC", "Montresca", "2008", "sport bike", FrameStyle::Supersport, BikeKind::Motorbike, "montresca-merlo-rc");
+        engine(d, EngineLayout::VTwin, 2, 1099.0f, 1300.0f, 10500.0f, 11000.0f);
+        sport(d, {190.0f, 1.435f, 24.5f, 0.098f, 0.74f, 0.04f, 0.56f, 0.12f, 0.13f, 26.0f, 56.0f, 1150.0f, 280.0f, 1.3f, 0.45f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{1300, 55.0f}, {3000, 80.0f}, {5000, 100.0f}, {7000, 116.0f}, {8000, 123.0f}, {9000, 121.0f},
+                         {9750, 115.0f}, {10500, 103.0f}, {11000, 92.0f}};
+        d.gearRatios = {37.0f / 15.0f, 30.0f / 17.0f, 27.0f / 20.0f, 24.0f / 22.0f, 23.0f / 24.0f, 22.0f / 25.0f};
+        d.primaryRatio = 59.0f / 32.0f;
+        d.finalRatio = 39.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 6500.0f;
+        d.engineBraking = 26.0f;
+        d.shiftTime = 0.08f;
+        d.abs = true;
+        d.pillion = false;
+        d.frameColour = {0.92f, 0.92f, 0.9f};
+        c.push_back(d);
+    }
+    {
+        // Nottola 1200: the muscle cruiser (class: 1,198 cc 90 degree L-twin, 119 kW at 9,500, 127.5 Nm at 8,000,
+        // 239 kg wet, 1,590 mm, 28 deg / 130 mm, 120/70 and 240/45-17, two 320 mm discs, six speeds, 15/43 on chain).
+        BikeDesign d = moto("Nottola 1200", "Montresca", "2011", "muscle cruiser", FrameStyle::Naked, BikeKind::Motorbike,
+                            "montresca-nottola-1200");
+        engine(d, EngineLayout::VTwin, 2, 1198.0f, 1300.0f, 10000.0f, 10500.0f);
+        sport(d, {239.0f, 1.590f, 28.0f, 0.130f, 0.70f, -0.02f, 0.53f, 0.12f, 0.12f, 32.0f, 41.0f, 1100.0f, 320.0f, 1.2f, 0.56f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 240.0f, 0.45f), 0.240f);
+        d.torqueCurve = {{1300, 60.0f}, {3000, 92.0f}, {5000, 110.0f}, {7000, 123.0f}, {8000, 127.5f}, {9000, 124.0f},
+                         {9500, 120.0f}, {10200, 104.0f}, {10800, 88.0f}};
+        d.gearRatios = {37.0f / 15.0f, 30.0f / 17.0f, 28.0f / 20.0f, 26.0f / 22.0f, 24.0f / 23.0f, 23.0f / 24.0f};
+        d.primaryRatio = 1.84f;
+        d.finalRatio = 43.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 6000.0f;
+        d.engineBraking = 28.0f;
+        d.shiftTime = 0.12f;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.speedLimiter = 270.0f / 3.6f;
+        d.frameColour = {0.08f, 0.08f, 0.09f};
+        c.push_back(d);
+    }
+    {
+        // Perno 985: the hub-steered cafe racer (class: 999 cc 90 degree L-twin, 110 kW at 9,750, 112 Nm at 8,000,
+        // ~175 kg wet, 1,395 mm, 17 deg / 94 mm through the hub, 120/75 and 190/50-17, two 320 mm discs).
+        BikeDesign d = moto("Perno 985", "Montresca", "2011", "hub-steered cafe racer", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "montresca-perno-985");
+        engine(d, EngineLayout::VTwin, 2, 999.0f, 1300.0f, 10500.0f, 11000.0f);
+        // (a hub-steered front doesn't dive: the swingarm takes the braking, so it stops flat and hard)
+        sport(d, {175.0f, 1.395f, 17.0f, 0.094f, 0.72f, 0.05f, 0.52f, 0.11f, 0.12f, 24.0f, 55.0f, 1150.0f, 260.0f, 1.3f, 0.45f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.75f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.5f), 0.190f);
+        d.torqueCurve = {{1300, 50.0f}, {3000, 72.0f}, {5000, 92.0f}, {7000, 106.0f}, {8000, 112.0f}, {9000, 110.0f},
+                         {9750, 106.0f}, {10500, 94.0f}, {11000, 82.0f}};
+        d.gearRatios = {37.0f / 15.0f, 30.0f / 17.0f, 27.0f / 20.0f, 24.0f / 22.0f, 23.0f / 24.0f, 22.0f / 25.0f};
+        d.primaryRatio = 59.0f / 32.0f;
+        d.finalRatio = 39.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 6500.0f;
+        d.engineBraking = 24.0f;
+        d.shiftTime = 0.08f;
+        d.quickshifter = true;
+        d.pillion = false;
+        d.frameColour = {0.78f, 0.62f, 0.28f};
+        c.push_back(d);
+    }
+    {
+        // Sentiero 800: the scrambler (class: 803 cc air-cooled 90 degree L-twin, 55 kW at 8,250, 68 Nm at 5,750,
+        // 186 kg wet, 1,445 mm, 24 deg / 112 mm, 110/80-18 and 180/55-17, one 330 mm disc, six speeds, 15/46).
+        BikeDesign d = moto("Sentiero 800", "Montresca", "2015", "scrambler", FrameStyle::Naked, BikeKind::Motorbike,
+                            "montresca-sentiero-800");
+        engine(d, EngineLayout::VTwin, 2, 803.0f, 1200.0f, 9000.0f, 9500.0f);
+        sport(d, {186.0f, 1.445f, 24.0f, 0.112f, 0.75f, 0.0f, 0.55f, 0.15f, 0.15f, 34.0f, 45.0f, 820.0f, 300.0f, 1.1f, 0.62f});
+        front(d, 18.0f, tyre(18.0f, 110.0f, 0.8f), 0.110f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{1200, 40.0f}, {2500, 55.0f}, {4000, 63.0f}, {5750, 68.0f}, {7000, 66.0f}, {8250, 63.0f},
+                         {9000, 55.0f}, {9500, 46.0f}};
+        d.gearRatios = {32.0f / 13.0f, 30.0f / 18.0f, 28.0f / 21.0f, 26.0f / 23.0f, 22.0f / 22.0f, 24.0f / 26.0f};
+        d.primaryRatio = 1.85f;
+        d.finalRatio = 46.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 4500.0f;
+        d.engineBraking = 20.0f;
+        d.shiftTime = 0.18f;
+        d.abs = true;
+        d.frameColour = {0.95f, 0.72f, 0.06f};
+        c.push_back(d);
+    }
+    {
+        // Rondine Postino 125: the delivery scooter (class: 124 cc air-cooled four-stroke single, 7.6 kW at 7,750,
+        // 10 Nm at 6,000, 114 kg, 1,345 mm, 80/90-15 and 100/80-14, a CVT and a centrifugal clutch, ~95 km/h).
+        BikeDesign d = moto("Rondine Postino 125", "Montresca", "2011", "delivery scooter", FrameStyle::StepThrough, BikeKind::Moped,
+                            "montresca-rondine-postino-125");
+        engine(d, EngineLayout::Single, 1, 124.0f, 1600.0f, 8500.0f, 9200.0f);
+        sport(d, {114.0f, 1.345f, 26.0f, 0.080f, 0.74f, -0.14f, 0.40f, 0.08f, 0.08f, 38.0f, 40.0f, 240.0f, 160.0f, 0.95f, 0.70f});
+        front(d, 15.0f, tyre(15.0f, 80.0f, 0.9f), 0.080f);
+        rear(d, 14.0f, tyre(14.0f, 100.0f, 0.8f), 0.100f);
+        d.torqueCurve = {{1600, 5.8f}, {2500, 7.4f}, {3500, 8.7f}, {5000, 9.7f}, {6000, 10.0f}, {7000, 9.7f}, {7750, 9.4f}, {8700, 7.2f},
+                         {9200, 5.8f}};
+        d.cvt = true;
+        d.clutchInRpm = 3200.0f;
+        d.cvtRpm = 7600.0f;
+        d.cvtLow = 22.0f;
+        d.cvtHigh = 7.2f;
+        d.gearRatios = {1.0f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 1.0f;
+        d.driveEfficiency = 0.8f;
+        d.engineBraking = 2.0f;
+        d.topBox = true; // the delivery box
+        d.stand = 1;
+        d.saddle = {0.0f, 0.87f, -0.18f}; // (790 mm bench)
+        d.grips = {0.0f, 1.04f, 0.24f};
+        d.barWidth = 0.66f;
+        d.pegs = {0.12f, 0.22f, 0.05f};
+        d.pillion = false;
+        d.frameColour = {0.86f, 0.12f, 0.10f};
+        c.push_back(d);
+    }
+    // -- Kazehara --
+    {
+        // Arashi 1000R (2009), the first version: the superbike (class: 999 cc inline four, 131 kW at 12,000, 112 Nm at
+        // 8,500, 199 kg wet, 1,407 mm, 23.3 deg / 96.2 mm, 120/70 and 190/50-17, 320/220 mm, six speeds, 16/42).
+        BikeDesign d = moto("Arashi 1000R (2009)", "Kazehara", "2009", "superbike", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "kazehara-arashi-1000r-2009");
+        engine(d, EngineLayout::InlineFour, 4, 999.0f, 1300.0f, 13000.0f, 13400.0f);
+        sport(d, {199.0f, 1.407f, 23.3f, 0.096f, 0.73f, 0.04f, 0.56f, 0.12f, 0.135f, 27.0f, 56.0f, 1150.0f, 260.0f, 1.3f, 0.36f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.5f), 0.190f);
+        d.torqueCurve = {{1300, 42.0f}, {3000, 64.0f}, {5000, 82.0f}, {7000, 100.0f}, {8500, 112.0f}, {10000, 110.0f},
+                         {11000, 108.0f}, {12000, 104.0f}, {13000, 92.0f}, {13500, 78.0f}};
+        d.gearRatios = {2.286f, 1.778f, 1.500f, 1.333f, 1.214f, 1.138f};
+        d.primaryRatio = 1.717f;
+        d.finalRatio = 42.0f / 16.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 8000.0f;
+        d.engineBraking = 20.0f;
+        d.shiftTime = 0.12f;
+        d.speedLimiter = 299.0f / 3.6f;
+        d.frameColour = {0.80f, 0.06f, 0.06f};
+        c.push_back(d);
+    }
+    {
+        // Arashi 1000N: the neo-cafe naked (class: 998 cc inline four, 107 kW at 10,500, 104 Nm at 8,250, 212 kg wet,
+        // 1,455 mm, 24.7 deg / 96.1 mm, 120/70 and 190/55-17, 310/256 mm, six speeds, 15/44 on 525 chain).
+        BikeDesign d = moto("Arashi 1000N", "Kazehara", "2019", "neo cafe naked", FrameStyle::Naked, BikeKind::Motorbike,
+                            "kazehara-arashi-1000n");
+        engine(d, EngineLayout::InlineFour, 4, 998.0f, 1300.0f, 11500.0f, 12000.0f);
+        sport(d, {212.0f, 1.455f, 24.7f, 0.096f, 0.73f, 0.02f, 0.56f, 0.12f, 0.13f, 30.0f, 52.0f, 1000.0f, 280.0f, 1.25f, 0.54f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.55f), 0.190f);
+        d.torqueCurve = {{1300, 45.0f}, {3000, 70.0f}, {5000, 86.0f}, {7000, 98.0f}, {8250, 104.0f}, {9500, 102.0f},
+                         {10500, 97.0f}, {11500, 86.0f}, {12000, 76.0f}};
+        d.gearRatios = {2.286f, 1.778f, 1.500f, 1.333f, 1.214f, 1.138f};
+        d.primaryRatio = 1.717f;
+        d.finalRatio = 44.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 6500.0f;
+        d.engineBraking = 20.0f;
+        d.shiftTime = 0.07f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.frameColour = {0.16f, 0.17f, 0.18f};
+        c.push_back(d);
+    }
+    {
+        // Arashi 600: the affordable naked four (class: 599 cc inline four, 70 kW at 12,000, 63 Nm at 10,500, 199 kg
+        // wet, 1,420 mm, 25.5 deg / 96 mm, 130/70-16 and 180/55-17, two 296 mm discs, six speeds, 15/43 on chain).
+        BikeDesign d = moto("Arashi 600", "Kazehara", "1998", "naked four", FrameStyle::Naked, BikeKind::Motorbike, "kazehara-arashi-600");
+        engine(d, EngineLayout::InlineFour, 4, 599.0f, 1300.0f, 12800.0f, 13300.0f);
+        sport(d, {199.0f, 1.420f, 25.5f, 0.096f, 0.74f, 0.0f, 0.55f, 0.12f, 0.13f, 32.0f, 50.0f, 760.0f, 250.0f, 1.1f, 0.58f});
+        front(d, 16.0f, tyre(16.0f, 130.0f, 0.7f), 0.130f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{1300, 22.0f}, {3000, 36.0f}, {5000, 46.0f}, {7000, 53.0f}, {9000, 58.0f}, {10500, 63.0f},
+                         {12000, 58.0f}, {12800, 52.0f}, {13300, 45.0f}};
+        d.gearRatios = {2.750f, 1.938f, 1.556f, 1.348f, 1.208f, 1.095f};
+        d.primaryRatio = 1.822f;
+        d.finalRatio = 43.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 7500.0f;
+        d.engineBraking = 14.0f;
+        d.shiftTime = 0.2f;
+        d.frameColour = {0.12f, 0.30f, 0.70f};
+        c.push_back(d);
+    }
+    // -- Minato --
+    {
+        // Sabaku 650: the big-single dual-sport (class: 644 cc air-cooled four-valve single, 28 kW at 6,000, 52 Nm at
+        // 5,000, 160 kg wet, 1,455 mm, 27 deg / 102 mm, 3.00-21 and 4.60-18 knobblies, 295 mm of fork travel, five
+        // speeds, 15/45 on chain).
+        BikeDesign d = moto("Sabaku 650", "Minato", "1993", "dual-sport", FrameStyle::Enduro, BikeKind::DirtBike, "minato-sabaku-650");
+        engine(d, EngineLayout::Single, 1, 644.0f, 1300.0f, 6800.0f, 7200.0f);
+        sport(d, {160.0f, 1.455f, 27.0f, 0.102f, 0.82f, 0.0f, 0.60f, 0.295f, 0.28f, 42.0f, 46.0f, 520.0f, 260.0f, 0.95f, 0.66f});
+        front(d, 21.0f, inchTyre(21.0f, 3.0f), 0.076f);
+        rear(d, 18.0f, inchTyre(18.0f, 4.6f), 0.117f);
+        d.knobbly = true;
+        d.torqueCurve = {{1300, 30.0f}, {2500, 42.0f}, {3500, 48.0f}, {5000, 52.0f}, {6000, 47.0f}, {6800, 38.0f}, {7200, 30.0f}};
+        d.gearRatios = {2.500f, 1.722f, 1.272f, 1.000f, 0.818f};
+        d.primaryRatio = 2.379f;
+        d.finalRatio = 45.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 3200.0f;
+        d.engineBraking = 16.0f;
+        d.shiftTime = 0.25f;
+        d.frameColour = {0.90f, 0.90f, 0.88f};
+        c.push_back(d);
+    }
+    // -- Ironwake --
+    {
+        // Halfmile 1200: the street tracker (class: 1,202 cc air-cooled 45 degree pushrod V-twin, 67 kW at 7,000, 100 Nm
+        // at 3,700, 260 kg wet, 1,519 mm, 29.3 deg / 130 mm, 120/70-18 and 180/55-17, five speeds, belt drive).
+        BikeDesign d = moto("Halfmile 1200", "Ironwake", "2009", "street tracker", FrameStyle::Naked, BikeKind::Motorbike,
+                            "ironwake-halfmile-1200");
+        engine(d, EngineLayout::VTwin, 2, 1202.0f, 1000.0f, 7300.0f, 7600.0f);
+        sport(d, {260.0f, 1.519f, 29.3f, 0.130f, 0.74f, 0.0f, 0.55f, 0.11f, 0.10f, 32.0f, 44.0f, 860.0f, 330.0f, 1.1f, 0.62f});
+        front(d, 18.0f, tyre(18.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{1000, 70.0f}, {2000, 88.0f}, {3000, 97.0f}, {3700, 100.0f}, {5000, 98.0f}, {6000, 92.0f},
+                         {7000, 82.0f}, {7600, 70.0f}};
+        d.gearRatios = {2.69f, 1.86f, 1.42f, 1.15f, 1.0f};
+        d.primaryRatio = 57.0f / 34.0f;
+        d.finalRatio = 68.0f / 30.0f;
+        d.driveEfficiency = 0.93f;
+        d.beltDrive = true;
+        d.launchRpm = 2800.0f;
+        d.engineBraking = 30.0f;
+        d.shiftTime = 0.28f;
+        d.frameColour = {0.90f, 0.42f, 0.06f};
+        c.push_back(d);
+    }
+    {
+        // Drifter II: the big-twin bobber (class: 1,746 cc 45 degree pushrod V-twin, 64 kW at 5,020, 145 Nm at 3,000,
+        // 304 kg wet, 1,630 mm, 30 deg / 147 mm, 130/90 and 150/80-16 on wire wheels, six speeds, belt drive).
+        BikeDesign d = moto("Drifter II", "Ironwake", "2018", "bobber", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-drifter-ii");
+        engine(d, EngineLayout::VTwin, 2, 1746.0f, 900.0f, 5500.0f, 5800.0f);
+        sport(d, {304.0f, 1.630f, 30.0f, 0.147f, 0.68f, -0.06f, 0.50f, 0.13f, 0.086f, 36.0f, 31.0f, 760.0f, 380.0f, 1.0f, 0.72f});
+        front(d, 16.0f, tyre(16.0f, 130.0f, 0.9f), 0.130f);
+        rear(d, 16.0f, tyre(16.0f, 150.0f, 0.8f), 0.150f);
+        d.torqueCurve = {{900, 110.0f}, {1500, 128.0f}, {2200, 140.0f}, {3000, 145.0f}, {4000, 138.0f}, {5020, 122.0f},
+                         {5500, 108.0f}, {5800, 96.0f}};
+        d.gearRatios = {3.34f, 2.31f, 1.72f, 1.39f, 1.18f, 1.0f};
+        d.primaryRatio = 34.0f / 22.0f;
+        d.finalRatio = 68.0f / 32.0f;
+        d.driveEfficiency = 0.93f;
+        d.beltDrive = true;
+        d.launchRpm = 1800.0f;
+        d.engineBraking = 36.0f;
+        d.shiftTime = 0.3f;
+        d.abs = true;
+        d.pillion = false;
+        d.frameColour = {0.06f, 0.06f, 0.07f};
+        c.push_back(d);
+    }
+    {
+        // Stub 1200: the peanut-tank bobber (class: 1,202 cc air-cooled 45 degree pushrod V-twin, 49 kW at 6,000,
+        // 96 Nm at 3,500, 252 kg wet, 1,519 mm, 30 deg / 135 mm, 130/90 and 150/80-16, five speeds, belt drive).
+        BikeDesign d = moto("Stub 1200", "Ironwake", "2015", "bobber", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-stub-1200");
+        engine(d, EngineLayout::VTwin, 2, 1202.0f, 1000.0f, 6000.0f, 6300.0f);
+        sport(d, {252.0f, 1.519f, 30.0f, 0.135f, 0.68f, -0.04f, 0.50f, 0.092f, 0.041f, 36.0f, 28.0f, 620.0f, 330.0f, 1.0f, 0.68f});
+        front(d, 16.0f, tyre(16.0f, 130.0f, 0.9f), 0.130f);
+        rear(d, 16.0f, tyre(16.0f, 150.0f, 0.8f), 0.150f);
+        d.torqueCurve = {{1000, 66.0f}, {2000, 86.0f}, {3000, 94.0f}, {3500, 96.0f}, {4500, 92.0f}, {5500, 84.0f},
+                         {6000, 78.0f}, {6300, 70.0f}};
+        d.gearRatios = {2.69f, 1.86f, 1.42f, 1.15f, 1.0f};
+        d.primaryRatio = 57.0f / 34.0f;
+        d.finalRatio = 68.0f / 29.0f;
+        d.driveEfficiency = 0.93f;
+        d.beltDrive = true;
+        d.launchRpm = 2400.0f;
+        d.engineBraking = 28.0f;
+        d.shiftTime = 0.3f;
+        d.pillion = false;
+        d.frameColour = {0.55f, 0.08f, 0.06f};
+        c.push_back(d);
+    }
+    {
+        // Girder 132: the machined-metal chopper (class: 2,163 cc 56 degree V-twin, 98 kW at 5,000, 203 Nm at 3,000,
+        // ~255 kg wet, 1,588 mm, 23.5 deg / 97 mm, 120/70 and 190/55-17, five speeds, chain).
+        BikeDesign d = moto("Girder 132", "Ironwake", "2014", "chopper", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-girder-132");
+        engine(d, EngineLayout::VTwin, 2, 2163.0f, 900.0f, 5800.0f, 6100.0f);
+        sport(d, {255.0f, 1.588f, 23.5f, 0.097f, 0.70f, -0.02f, 0.52f, 0.10f, 0.09f, 32.0f, 38.0f, 1000.0f, 360.0f, 1.15f, 0.62f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.55f), 0.190f);
+        d.torqueCurve = {{900, 140.0f}, {1500, 172.0f}, {2200, 194.0f}, {3000, 203.0f}, {4000, 196.0f}, {5000, 187.0f},
+                         {5600, 165.0f}, {6100, 140.0f}};
+        d.gearRatios = {2.44f, 1.66f, 1.27f, 1.07f, 0.93f};
+        d.primaryRatio = 1.5f;
+        d.finalRatio = 48.0f / 21.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 2200.0f;
+        d.engineBraking = 44.0f;
+        d.shiftTime = 0.25f;
+        d.pillion = false;
+        d.frameColour = {0.32f, 0.31f, 0.30f};
+        c.push_back(d);
+    }
+    {
+        // Stillwater E: the electric street bike (class: 78 kW, 116 Nm, 15.5 kWh, 249 kg, 1,491 mm, 24.5 deg / 108 mm,
+        // 120/70 and 180/55-17, two 300 mm discs, one belt ratio, 0-100 in 3.0 s, 177 km/h limited, regen).
+        BikeDesign d = moto("Stillwater E", "Ironwake", "2020", "electric street bike", FrameStyle::ElectricNaked, BikeKind::Motorbike,
+                            "ironwake-stillwater-e");
+        engine(d, EngineLayout::Electric, 0, 0.0f, 0.0f, 14500.0f, 15000.0f);
+        sport(d, {249.0f, 1.491f, 24.5f, 0.108f, 0.72f, 0.0f, 0.54f, 0.115f, 0.115f, 31.0f, 46.0f, 900.0f, 300.0f, 1.15f, 0.56f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{0, 116.0f}, {6400, 116.0f}, {8000, 93.0f}, {10000, 74.5f}, {12000, 62.0f}, {14500, 51.4f}, {15000, 30.0f}};
+        d.gearRatios = {1.0f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 9.2f; // the bevel then the belt
+        d.driveEfficiency = 0.9f;
+        d.engineBraking = 30.0f; // regen
+        d.abs = true;
+        d.wheelieControl = true;
+        d.beltDrive = true;
+        d.batteryWh = 15500.0f;
+        d.speedLimiter = 177.0f / 3.6f;
+        d.frameColour = {0.06f, 0.06f, 0.07f};
+        c.push_back(d);
+    }
+    {
+        // Barnacle: the rat bike, an old 1,200 cc 45 degree V-twin kept alive fifty years (class: 49 kW at 5,200,
+        // 90 Nm at 3,600, ~300 kg with its junk, 1,540 mm, 30 deg / 135 mm, 130/90 and 150/80-16, four speeds, chain,
+        // a hand shift, drum at the back).
+        BikeDesign d = moto("Barnacle", "Ironwake", "1972", "rat bike", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-barnacle");
+        engine(d, EngineLayout::VTwin, 2, 1207.0f, 800.0f, 5400.0f, 5700.0f);
+        sport(d, {300.0f, 1.540f, 30.0f, 0.135f, 0.70f, -0.05f, 0.52f, 0.12f, 0.08f, 36.0f, 30.0f, 460.0f, 260.0f, 0.95f, 0.80f});
+        front(d, 16.0f, tyre(16.0f, 130.0f, 0.9f), 0.130f);
+        rear(d, 16.0f, tyre(16.0f, 150.0f, 0.8f), 0.150f);
+        d.torqueCurve = {{800, 58.0f}, {1500, 74.0f}, {2500, 86.0f}, {3600, 90.0f}, {4500, 84.0f}, {5200, 74.0f}, {5700, 60.0f}};
+        d.gearRatios = {3.0f, 2.0f, 1.35f, 1.0f};
+        d.primaryRatio = 1.57f;
+        d.finalRatio = 2.3f;
+        d.driveEfficiency = 0.9f;
+        d.launchRpm = 2000.0f;
+        d.engineBraking = 30.0f;
+        d.shiftTime = 0.6f; // the hand shift by the tank
+        d.frameColour = {0.08f, 0.08f, 0.07f};
+        c.push_back(d);
+    }
+    {
+        // Longbow: the hand-built power cruiser (class: 2,032 cc 45 degree V-twin, 91 kW at 5,500, 165 Nm at 3,000,
+        // ~265 kg wet, 1,661 mm, 25.2 deg / 102 mm, 120/70 and 240/45-17 on carbon wheels, six speeds, chain).
+        BikeDesign d = moto("Longbow", "Ironwake", "2023", "power cruiser", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-longbow");
+        engine(d, EngineLayout::VTwin, 2, 2032.0f, 900.0f, 6000.0f, 6300.0f);
+        sport(d, {265.0f, 1.661f, 25.2f, 0.102f, 0.70f, -0.03f, 0.51f, 0.12f, 0.10f, 33.0f, 38.0f, 1050.0f, 360.0f, 1.2f, 0.62f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 240.0f, 0.45f), 0.240f);
+        d.torqueCurve = {{900, 112.0f}, {1500, 138.0f}, {2200, 158.0f}, {3000, 165.0f}, {4000, 162.0f}, {5000, 150.0f},
+                         {5500, 141.0f}, {6000, 125.0f}, {6300, 110.0f}};
+        d.gearRatios = {3.34f, 2.31f, 1.72f, 1.39f, 1.18f, 1.0f};
+        d.primaryRatio = 34.0f / 22.0f;
+        d.finalRatio = 2.2f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 2300.0f;
+        d.engineBraking = 40.0f;
+        d.shiftTime = 0.2f;
+        d.abs = true;
+        d.pillion = false;
+        d.frameColour = {0.10f, 0.10f, 0.11f};
+        c.push_back(d);
+    }
+    // -- Voltra, Orlo --
+    {
+        // Kiir: the electric superbike (class: 107 kW, 200 Nm, 21.5 kWh, 258 kg, 1,465 mm, 24.5 deg / 99 mm, 120/70 and
+        // 180/55-17, 330/240 mm, one ratio, 0-100 in 2.6 s, 240 km/h limited, regen).
+        BikeDesign d = moto("Kiir", "Voltra", "2019", "electric superbike", FrameStyle::ElectricNaked, BikeKind::Motorbike, "voltra-kiir");
+        engine(d, EngineLayout::Electric, 0, 0.0f, 0.0f, 10500.0f, 10800.0f);
+        sport(d, {258.0f, 1.465f, 24.5f, 0.099f, 0.72f, 0.03f, 0.55f, 0.12f, 0.13f, 27.0f, 54.0f, 1150.0f, 300.0f, 1.3f, 0.40f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.torqueCurve = {{0, 200.0f}, {5100, 200.0f}, {6500, 157.0f}, {8000, 128.0f}, {9500, 107.5f}, {10500, 97.0f}, {10800, 60.0f}};
+        d.gearRatios = {1.0f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 5.1f;
+        d.driveEfficiency = 0.92f;
+        d.engineBraking = 38.0f; // regen
+        d.abs = true;
+        d.wheelieControl = true;
+        d.batteryWh = 21500.0f;
+        d.speedLimiter = 240.0f / 3.6f;
+        d.frameColour = {0.92f, 0.92f, 0.94f};
+        c.push_back(d);
+    }
+    {
+        // Tiger Beetle: the turbine superbike (class: a 239 kW turboshaft, ~576 Nm at the output shaft low down, 230 kg
+        // fuelled, 1,727 mm, 27 deg / 100 mm, 120/70 and 240/40-17, about 340 km/h). Its free power turbine needs no
+        // clutch and pulls from a standstill, so it rides on the direct-drive path (one ratio); its "battery" is the
+        // 34 litre tank's worth of shaft energy. Until a recorded turbine is cut, it sounds as the electric motors do.
+        BikeDesign d = moto("Tiger Beetle", "Orlo", "2000", "turbine superbike", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "orlo-tiger-beetle");
+        engine(d, EngineLayout::Electric, 0, 0.0f, 0.0f, 6400.0f, 6700.0f);
+        sport(d, {230.0f, 1.727f, 27.0f, 0.100f, 0.74f, 0.0f, 0.56f, 0.12f, 0.12f, 26.0f, 50.0f, 1150.0f, 300.0f, 1.25f, 0.42f});
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 240.0f, 0.4f), 0.240f);
+        d.torqueCurve = {{0, 520.0f}, {1000, 560.0f}, {2000, 576.0f}, {3000, 540.0f}, {4000, 480.0f}, {5000, 430.0f},
+                         {6000, 380.0f}, {6400, 356.0f}, {6700, 200.0f}};
+        d.gearRatios = {1.0f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 2.4f;
+        d.driveEfficiency = 0.9f;
+        d.engineBraking = 6.0f; // a free turbine barely holds it back
+        d.wheelieControl = true;
+        d.batteryWh = 85000.0f;
+        d.pillion = false;
+        d.frameColour = {0.82f, 0.56f, 0.10f};
+        c.push_back(d);
+    }
+    for (size_t k = first; k < c.size(); ++k)
         fromPack(c[k]);
 }
 

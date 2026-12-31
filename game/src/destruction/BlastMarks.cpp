@@ -105,7 +105,14 @@ void BlastMarks::blast(const glm::vec3& centre, float tntKg, bool highExplosive,
             if (d < fire) {
                 // Soot where the fireball licked: biggest straight in front, fading with distance.
                 m.kind = MarkKind::Scorch;
-                m.size = std::clamp((fire - d * 0.6f) * 1.4f, 0.8f, 9.0f);
+                m.size = std::clamp((fire - d * 0.6f) * 1.4f, 0.8f, 9.0f) * (0.7f + 0.6f * unit(m_seed));
+                {
+                    // Turned so the soot's streaks (+u on its card, see cards()) run away from the blast.
+                    const glm::vec3 helper = std::abs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+                    const glm::vec3 ca = glm::normalize(glm::cross(helper, n)), cb = glm::cross(n, ca);
+                    const glm::vec3 out = h.point - centre;
+                    m.angle = std::atan2(glm::dot(out, cb), glm::dot(out, ca)) + (unit(m_seed) - 0.5f) * 0.5f;
+                }
                 m.tint = glm::vec3(0.9f + 0.1f * unit(m_seed));
                 // Soot lies over kerbs and yard edges (it's soft-edged), so it only needs a roughly flat patch.
                 if ((m.size = fitCard(cast, m.position, n, m.size, m.angle, 0.22f, 0.25f)) > 0.0f)
@@ -304,21 +311,37 @@ struct Canvas {
 
 void paint(Canvas& cv)
 {
-    // Cell 0, scorch: dense matte soot in the middle, thinning out in
-    // streaks that run away from the centre (the fireball's licks).
+    // Cell 0, scorch: near-black matte soot where the fireball sat (toward -u, the blast's side), breaking
+    // up into uneven streaks that run away from it (toward +u: cards are turned so +u points away from the
+    // blast), never a neat circle. (It used to be a soft round brown stain, and a ring of them side by side
+    // round a car blast read as same-shaped circles.)
     for (int y = 4; y < kCell - 4; ++y)
         for (int x = 4; x < kCell - 4; ++x) {
             const float u = (float(x) / kCell - 0.5f) * 2.0f, v = (float(y) / kCell - 0.5f) * 2.0f;
-            const float r = std::sqrt(u * u + v * v);
-            const float ang = std::atan2(v, u);
-            const float rays = fbm(ang * 6.0f + 10.0f, r * 1.5f, 7u);           // streaks outward
-            const float blotch = fbm(float(x) * 0.02f, float(y) * 0.02f, 13u); // patchiness
-            const float edge = 0.55f + 0.45f * rays + (blotch - 0.45f) * 0.5f;
-            float a = 1.0f - std::clamp((r - 0.25f) / std::max(edge - 0.25f, 0.05f), 0.0f, 1.0f);
-            a = a * a * (0.75f + 0.35f * blotch);
-            const float dense = std::clamp(1.0f - r * 1.6f, 0.0f, 1.0f);
-            const glm::vec3 soot = glm::mix(glm::vec3(0.06f, 0.05f, 0.045f), glm::vec3(0.012f, 0.011f, 0.01f), dense);
-            cv.put(x, y, std::min(a * 1.15f, 0.97f), soot, 0.95f);
+            // Warped so the dense patch is never round.
+            const float wx = (fbm(u * 1.3f + 3.1f, v * 1.3f, 41u) - 0.5f) * 0.55f, wy = (fbm(u * 1.3f, v * 1.3f + 7.7f, 43u) - 0.5f) * 0.55f;
+            const float uc = u + 0.28f + wx, vc = v + wy;
+            const float r = std::sqrt(uc * uc + vc * vc);
+            const float ang = std::atan2(vc, uc);
+            const float away = 0.5f + 0.5f * std::cos(ang);
+            // The patch: dense to about 0.25-0.45 out, ragged.
+            const float blotch = fbm(float(x) * 0.02f, float(y) * 0.02f, 13u);
+            const float coreR = 0.18f + 0.3f * blotch;
+            float core = 1.0f - std::clamp((r - coreR * 0.75f) / 0.42f, 0.0f, 1.0f);
+            core = core * core * (3.0f - 2.0f * core);
+            // Streaks: many fine ones of uneven length, soft, fading out along their length, longest away from the blast.
+            const float fine = fbm(ang * 11.0f + 10.0f, r * 0.3f, 7u);
+            const float coarse = fbm(ang * 7.0f + 3.0f, 0.5f, 9u);
+            const float len = coreR + (0.15f + 0.75f * away) * coarse * coarse * 1.6f;
+            const float along = std::clamp((r - coreR * 0.7f) / std::max(len - coreR * 0.7f, 0.02f), 0.0f, 1.0f);
+            const float streak = std::clamp((fine - 0.33f) / 0.25f, 0.0f, 1.0f) * (1.0f - along) * (r > coreR * 0.7f ? 1.0f : 0.0f);
+            // Mottled: soot lies in a grain, heavier in places.
+            const float mottle = 0.65f + 0.5f * fbm(float(x) * 0.07f, float(y) * 0.07f, 17u);
+            float a = std::max(core, streak) * (1.0f + (mottle - 1.0f) * (1.0f - core * 0.8f));
+            const float dense = std::clamp(1.0f - r / (coreR + 0.05f), 0.0f, 1.0f);
+            const float border = std::clamp(float(std::min(std::min(x, y), std::min(kCell - 1 - x, kCell - 1 - y)) - 4) / 28.0f, 0.0f, 1.0f);
+            const float alpha = std::clamp(a + dense * 0.15f, 0.0f, 0.97f) * border; // no streak cut off square at the card's edge
+            cv.put(x, y, alpha, glm::mix(glm::vec3(0.03f), glm::vec3(0.008f), dense), 0.95f);
         }
     // Cell 1, spall: a ragged patch where the face came off, the broken
     // core showing (pale: tinted by the mark), a darker torn rim, sunk in.

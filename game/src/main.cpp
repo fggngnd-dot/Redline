@@ -116,6 +116,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "schools/SchoolsView.h"
 #include "fx/EffectBudget.h"
 #include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
@@ -516,6 +517,8 @@ bool writeRadioDemo(const std::string& path)
 //   --pbr-range                PBR range check debug view (implausible base colours painted red/yellow/blue/magenta)
 //   --debug-view N             2: red = lit as outdoors, green = indoors, blue = lamps in the light grid's cluster
 //                              (Direct3D 12); 3: the ambient occlusion alone (Direct3D 12)
+//                              4: the meshes' own normals, 5: the normals the light uses, 6: material colours
+//                              (blue paint, yellow bare metal, grey plain, red lamp, cyan car glass)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
 //   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
@@ -538,8 +541,9 @@ bool writeRadioDemo(const std::string& path)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
-//   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
-//                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
+//   --crash-demo N [close]     crash test scene by the start: at frame N, cars hit a concrete barrier, each
+//                              other (offset head-on) and one rolls (screenshots of the soft-body damage);
+//                              `close`: the camera stands 4-5 m from where the first car hits the barrier
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
@@ -609,6 +613,7 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --cook-off-at N            the car nearest the camera goes up at frame N (its tank cooking off: a car blast)
 //   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
@@ -831,7 +836,7 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
-    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone
+    int debugView = 0;                 // --debug-view N: 2 indoors/outdoors + light grid, 3 ambient occlusion alone, 4-6 normals and materials
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
@@ -1053,6 +1058,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    long cookOffAt = -1; // --cook-off-at F: at frame F the car nearest the camera goes up (pictures of a car blast)
     int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
     float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
     bool carFireOut = false;
@@ -1067,6 +1073,7 @@ struct Options {
     float gearLook[2] = {0.0f, 0.0f}; // --gear-look YAW PITCH: the follow camera from --gear-at (screenshots)
     bool hasGearLook = false;
     long crashDemo = -1;
+    bool crashClose = false; // --crash-demo N close: the camera a few metres from the barrier hit
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter, 22 park an excavator ahead, 23 park one and climb in (then raises the boom)
     long cityCrewAt = -1;
     long lootDemoAt = -1; // --loot-demo N
@@ -1332,7 +1339,7 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--pbr-range")) {
             o.pbrRange = true;
         } else if (!std::strcmp(argv[i], "--debug-view") && i + 1 < argc) {
-            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
+            o.debugView = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 6);
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
@@ -1486,6 +1493,10 @@ Options parseOptions(int argc, char** argv)
             o.openDoors = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "close")) {
+                o.crashClose = true; // (an option of --crash-demo, not its own flag: MSVC caps an else-if chain)
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--hidden")) {
             o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -1998,6 +2009,8 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--cook-off-at") && i + 1 < argc) {
+            o.cookOffAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
             o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
         } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
@@ -2482,7 +2495,9 @@ int run(int argc, char** argv, bool timeTravel)
     // (textures, the island, the people, the cars, the streets around Teo),
     // and a window that shows nothing reads as a game that won't start.
     // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
-    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    // REDLINE_LOADING_SCREEN=1: a test run (--frames) shows the loading screen as a player sees it, the cover
+    // over the first frames included (to time a first launch the way it plays).
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun || std::getenv("REDLINE_LOADING_SCREEN") != nullptr);
     loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
@@ -2777,6 +2792,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::FloodView floodView;       // flash floods (SD4)
     std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
+    sandbox::schools::SchoolsView schoolsView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -3902,6 +3918,9 @@ int run(int argc, char** argv, bool timeTravel)
     redline::FlyCamera camera;
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
+    follow.dressing = [&world](const glm::vec3& a, const glm::vec3& b, float r) {
+        return world.world ? sandbox::streetDressingSweep(*world.world, a, b, r) : 1.0f;
+    };
     sandbox::ChaseCamera chase;
     // Getting in and out: the view blends between the shoulder and the chase camera (camera/CameraHandoff.h).
     sandbox::cam::CameraHandoff handoff;
@@ -3927,6 +3946,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::CinematicDriving driveCam; // hold N while driving: auto-directed angles on the car
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
+    bool seatEyeView = false; // looking from his eyes in an aircraft's seat (see the camera's eyeView)
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -4195,6 +4215,7 @@ int run(int argc, char** argv, bool timeTravel)
         goreView.clear();
         destructionView.clear();
         fuelView.clear();
+        schoolsView.clear();
         explosionFx.clear();
         nuclearView.clear();
         constructionView.clear();
@@ -4740,6 +4761,9 @@ int run(int argc, char** argv, bool timeTravel)
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
                             streamer.preload(a->position, 600.0f);
+                            // Its whole model, cabin and all, before he's put in it (a moment's wait on the menu):
+                            // taken over at once, he sat for a second or two in the far model's bare white shell.
+                            aircraftView.prefetch(a->model);
                         }
                         return a;
                     };
@@ -5762,6 +5786,7 @@ int run(int argc, char** argv, bool timeTravel)
                 destructionView.clear();
                 stormView.clear();
                 fuelView.clear();
+                schoolsView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
                 constructionView.clear();
@@ -6328,7 +6353,17 @@ int run(int argc, char** argv, bool timeTravel)
         add(6, 2, start.x + 28.0f, other - 0.4f, west, {-55.0f / 3.6f, 0, 0});
         // A rollover: launched sideways off a ramp that isn't there.
         add(1, 9, start.x - 22.0f, lane, east, {14.0f, 5.5f, 0.0f}, {7.5f, 0.0f, 0.0f});
-        if (!opt.hasCamera) {
+        if (opt.crashClose && !opt.hasCamera) {
+            // Close in on the barrier hit, from the kerb side and a little ahead of the car's nose: the dent, the
+            // scraped paint, the steam and the pieces at a few metres (the coordinator's round 3 ask).
+            flying = true;
+            // (The car comes from -x into the barrier's west face; -z is the kerb side, clear of the other lane.)
+            const glm::vec3 hit = barrierAt + glm::vec3(-0.4f, 0.0f, 0.0f);
+            camera.position = hit + glm::vec3(0.9f, 1.4f, -4.3f);
+            const glm::vec3 look = hit + glm::vec3(-1.1f, 0.5f, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(look.x, -look.z)); // (forward = (sin yaw, -cos yaw))
+            camera.pitch = glm::degrees(std::atan2(look.y, glm::length(glm::vec2(look.x, look.z))));
+        } else if (!opt.hasCamera) {
             flying = true;
             camera.position = {start.x + 12.0f, 3.2f, start.z - 13.0f};
             camera.yaw = 75.0f;
@@ -7842,6 +7877,8 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
                 sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
+            if (frame == opt.cookOffAt)
+                redline::log::info(sim.cookOffNearestCar(flying ? camera.position : here, 0.05f) ? "A car is going up" : "No car near enough to blow up");
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
@@ -8317,6 +8354,7 @@ int run(int argc, char** argv, bool timeTravel)
                         a->state.throttleLever = 0.6f;
                         a->state.n1.fill(0.6f);
                         streamer.preload(a->position, 600.0f);
+                        aircraftView.prefetch(a->model); // (as the dev menu does: not in the bare far shell)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
@@ -9388,13 +9426,35 @@ int run(int argc, char** argv, bool timeTravel)
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
                     ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else if (ca)
+                    // A cockpit or cabin you only sit in: the camera keeps inside its box (never out in the skin
+                    // or behind the window frames, looking in).
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().insideRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // A seat with no room behind him (a tandem cockpit, a jump seat against the wall), or any passenger's
+                // seat in a cabin you only sit in (the camera behind him ends up in the seat back or the next seat
+                // along): from his eyes.
+                float eyeWanted = 0.0f;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && !sim.aircraft().walkable(*sa)) {
+                    // (Measured behind the way he sits, not the way the camera happens to look.)
+                    const glm::vec3 seatAhead = sim.aircraft().seatRotation(*sa, sim.aircraftSeat()) * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const float faces = std::atan2(seatAhead.x, seatAhead.z); // (the seat's way: some face aft or across)
+                    const glm::vec3 ahead{std::sin(faces), 0.0f, std::cos(faces)};
+                    if (sim.aircraftPassenger() || sim.aircraft().insideRay(*sa, focus, focus - ahead * 2.0f) * 2.0f < 0.95f)
+                        eyeWanted = 1.0f;
+                    follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    // Just sat down there: look the way he faces (not into the seat back or the wall beside him).
+                    if (eyeWanted > 0.0f && !seatEyeView) {
+                        faceCameraBehindPlayer();
+                        follow.yaw = glm::degrees(faces) * -1.0f + 180.0f;
+                    }
+                }
+                seatEyeView = eyeWanted > 0.0f;
                 // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
                 // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
                 static bool cabinEye = false;
-                float eyeWanted = 0.0f;
-                if (sim.cabinAircraft() && !sim.seatAircraft()) {
+                if (sim.cabinAircraft() && !sim.seatAircraft() && eyeWanted == 0.0f) {
                     cabinEye = follow.boom() < (cabinEye ? 1.0f : 0.7f);
                     if (cabinEye) {
                         eyeWanted = 1.0f;
@@ -9973,6 +10033,8 @@ int run(int argc, char** argv, bool timeTravel)
                     default: g.right = AG::Handle; break;
                     }
                 }
+                if (sim.aircraftPassenger())
+                    g = {redline::anim::Grip::Flat, redline::anim::Grip::Flat}; // palms down on his thighs
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -10780,8 +10842,10 @@ int run(int argc, char** argv, bool timeTravel)
                     burnt = std::max(burnt, 0.45f * std::clamp(f.burning / 50.0f, 0.0f, 1.0f)); // dulled by heat; the patches char (Dent::scorch)
             glm::vec4 params = carParams(c->paint, lights);
             if (burnt > 0.0f) {
-                params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
-                                   burnt > 0.5f ? float(lights) : params.w);
+                // Burnt out: not a black lump but heat-browned steel, ash-grey on top where the paint burned off, the
+                // rust coming through (the paint's wear patterns, bits 22-23, at their worst; vvslov's 12-26 PC run).
+                params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.085f, 0.06f, 0.042f), burnt * 0.94f),
+                                   burnt > 0.5f ? float((lights & ~(3 << 22)) | (3 << 22)) : params.w);
             }
             sandbox::OneOffPose carPose;
             heavyPose = nullptr;
@@ -11119,6 +11183,7 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            schoolsView.draw(sim.world(), viewPos, instances);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         {
@@ -12196,6 +12261,22 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::Car* car = sim.playerCar();
             const glm::vec3 at = flying && !shotCam ? camera.position : car ? car->current.position : sim.player().feet();
             live.player = {at.x, at.z};
+            // In the vehicle showroom (off the map, over the lake) the minimap showed only blank water (vvslov 12-26):
+            // it shows where *Leave the showroom* takes you back to, with the hall marked there.
+            if (vehicleShowroom.isOpen() && vehicleShowroom.contains(at)) {
+                glm::vec3 back = showroomReturn;
+                if (!showroomReturnSet) { // (started in it: Leave goes to the game's start spot)
+                    glm::vec3 target;
+                    world.world->findSpawn(back, target);
+                }
+                live.player = {back.x, back.z};
+                sandbox::map::MapBlip mb;
+                mb.at = live.player;
+                mb.letter = 'S';
+                mb.colour = {0.95f, 0.75f, 0.25f, 1.0f};
+                mb.label = "VEHICLE SHOWROOM (you leave here)";
+                live.blips.push_back(mb);
+            }
             if (car) {
                 const glm::vec3 f = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
                 live.heading = {f.x, f.z};
@@ -12680,7 +12761,9 @@ int run(int argc, char** argv, bool timeTravel)
                     shadowBase = renderer.localShadowContrast; // (the settings changed it)
                 renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
             }
+            loading.cover(); // the first frames: still the loading screen on top (LoadingScreen.h)
             renderer.render(drawList, instances, view, frameEnv, size);
+            loading.covered();
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();
                 std::printf("[redline] Render: %.0fk tris in %zu meshes, %zu culled, %zu occluded (%.0fk tris), clusters %zu of %zu drawn "
@@ -12861,7 +12944,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // hanging in the sky). Nothing under it at all: they fall out of sight.
                 const redline::physics::RayHit ground =
                     sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 300.0f, 0.0f), true);
-                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()));
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()), e.vehicle);
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }

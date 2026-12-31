@@ -1,6 +1,8 @@
 #include "aircraft/Aircraft.h"
 #include "aircraft/Airship.h"
+#include "aircraft/Helicopters.h"
 #include "aircraft/Rotorcraft.h"
+#include "Island.h"
 
 #include <redline/Log.h>
 
@@ -384,6 +386,7 @@ std::vector<AircraftDesign> makeCatalogue()
         };
         c.push_back(std::move(d));
     }
+    addHelicopters(c);
     return c;
 }
 
@@ -536,12 +539,14 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     const AirPackInfo* i = info(a);
     if (!i)
         return design(a).captainSeat;
-    for (const char* best : {"seat_lounge", "seat_first", "seat_cabin_front", "seat_window"})
+    for (const char* best : {"seat_first", "seat_cabin_front", "seat_window", "seat_lounge"}) // (the Solstice's lounge point is mid-air by the DJ desk)
         if (i->point(best))
             return best;
-    for (const auto& [name, p] : i->points)
-        if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat)
-            return name;
+    for (int pass = 0; pass < 2; ++pass) // (a seat facing forward first, then any)
+        for (const auto& [name, p] : i->points)
+            if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat &&
+                (pass == 1 || seatYaw(a, name) == 0.0f))
+                return name;
     if (i->point(design(a).firstOfficerSeat)) // (a gondola with one seat beside the pilot's)
         return design(a).firstOfficerSeat;
     return design(a).captainSeat;
@@ -565,12 +570,98 @@ glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) co
     return a.toWorld(p ? *p : glm::vec3(0.0f));
 }
 
+namespace {
+
+// Seats that don't face the nose, measured on each model: rays from the seat at chest height find its backrest (the
+// near surface whose opposite side is open), and the seat faces away from it. +pi/2 faces left (+x), -pi/2 right.
+struct SeatFacing {
+    const char* slug;
+    const char* seat;
+    float yaw;
+};
+constexpr float kHalfTurn = 3.14159265f;
+constexpr SeatFacing kSeatFacing[] = {
+    {"orlo-cranefly", "seat_observer", kHalfTurn},          {"orlo-cranefly", "seat_rear_operator", kHalfTurn},
+    {"orlo-hawkmoth", "seat_lounge_left", -0.5f * kHalfTurn}, // the divan along the left wall, facing across
+    {"orlo-june-bug", "seat_side_left", 0.5f * kHalfTurn},     // the door seat, facing out of the door
+    {"orlo-june-bug", "seat_troop_left", -0.5f * kHalfTurn},   {"kestren-wryneck", "seat_observer", kHalfTurn},
+    {"orlo-bumblebee", "seat_bench_left", -0.5f * kHalfTurn},  {"orlo-carpenter-bee", "seat_bench_left", -0.5f * kHalfTurn},
+    {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
+};
+
+// How far below each seat's eye point its cushion is (m), measured off the models by casting rays straight down
+// from around where the hips and thighs go (most marks sit an adult's eyes 5-30 cm low, a few high). A seated
+// adult's eyes are 0.78 m over the cushion: 0.68 over the hip joints, which ride 0.10 over the seat. Seats not
+// listed are within 3 cm of that.
+struct SeatCushion {
+    const char* slug;
+    const char* seat;
+    float drop;
+};
+constexpr SeatCushion kSeatCushion[] = {
+    {"kestren-shoebill", "seat_load_bay", 0.55f},  {"orlo-deathwatch", "seat_pilot", 0.89f},
+    {"orlo-deathwatch", "seat_weapons_officer", 0.90f},  {"orlo-ladybird", "seat_copilot", 0.65f},
+    {"orlo-ladybird", "seat_pilot", 0.65f},  {"orlo-ladybird", "seat_rear_left", 0.66f},
+    {"orlo-ladybird", "seat_rear_right", 0.66f},  {"orlo-stonefly", "seat_copilot", 0.68f},
+    {"orlo-stonefly", "seat_pilot", 0.68f},  {"orlo-stonefly", "seat_rear_left", 0.68f},
+    {"orlo-stonefly", "seat_rear_right", 0.68f},  {"orlo-midge", "seat_pilot", 0.61f},
+    {"orlo-goliath-beetle", "seat_gunner", 0.74f},  {"orlo-goliath-beetle", "seat_pilot", 0.73f},
+    {"orlo-katydid", "seat_club_left", 0.63f},  {"orlo-katydid", "seat_club_right", 0.63f},
+    {"orlo-katydid", "seat_copilot", 0.64f},  {"orlo-katydid", "seat_pilot", 0.64f},
+    {"orlo-katydid", "seat_rear_left", 0.63f},  {"orlo-katydid", "seat_rear_right", 0.63f},
+    {"orlo-june-bug", "seat_copilot", 0.56f},  {"orlo-june-bug", "seat_pilot", 0.56f},
+    {"orlo-june-bug", "seat_side_left", 0.51f},  {"orlo-june-bug", "seat_troop_facing_back", 0.51f},
+    {"orlo-june-bug", "seat_troop_left", 0.51f},  {"orlo-luna-moth", "seat_cabin_front_left", 0.60f},
+    {"orlo-luna-moth", "seat_cabin_middle", 0.61f},  {"orlo-luna-moth", "seat_copilot", 0.67f},
+    {"orlo-luna-moth", "seat_pilot", 0.67f},  {"orlo-luna-moth", "seat_rear", 0.60f},
+    {"kestren-wryneck", "seat_observer", 0.72f},  {"kestren-wryneck", "seat_pilot", 0.72f},
+    {"kestren-dipper", "seat_pilot", 0.68f},  {"kestren-dipper", "seat_student", 0.68f},
+    {"kestren-phalarope", "seat_bench_left", 0.58f},  {"kestren-phalarope", "seat_bench_right", 0.58f},
+    {"kestren-phalarope", "seat_pilot", 0.72f},  {"orlo-carpenter-bee", "seat_bench_left", 0.50f},
+    {"orlo-carpenter-bee", "seat_copilot", 0.71f},  {"orlo-carpenter-bee", "seat_pilot", 0.71f},
+    {"orlo-carpenter-bee", "seat_rear", 0.49f},  {"orlo-cranefly", "seat_copilot", 0.98f},
+    {"orlo-cranefly", "seat_observer", 0.75f},  {"orlo-cranefly", "seat_pilot", 0.98f},
+    {"orlo-cranefly", "seat_rear_operator", 0.95f},  {"orlo-hawkmoth", "seat_copilot", 0.64f},
+    {"orlo-hawkmoth", "seat_lounge_facing_back", 0.46f},  {"orlo-hawkmoth", "seat_lounge_left", 0.46f},
+    {"orlo-hawkmoth", "seat_pilot", 0.64f},  {"orlo-hawkmoth", "seat_rear", 0.61f},
+    {"orlo-bumblebee", "seat_bench_left", 0.49f},  {"orlo-bumblebee", "seat_copilot", 0.71f},
+    {"orlo-bumblebee", "seat_pilot", 0.71f},  {"orlo-bumblebee", "seat_rear", 0.49f},
+    {"orlo-titan-beetle", "seat_copilot", 0.71f},  {"orlo-titan-beetle", "seat_engineer", 0.72f},
+    {"orlo-titan-beetle", "seat_pilot", 0.71f},  {"orlo-titan-beetle", "seat_troop", 0.88f},
+};
+
+} // namespace
+
+float AircraftSystem::seatYaw(const Aircraft& a, const std::string& seat) const
+{
+    const std::string& slug = design(a).slug;
+    for (const SeatFacing& f : kSeatFacing)
+        if (slug == f.slug && seat == f.seat)
+            return f.yaw;
+    const auto has = [&](const char* w) { return seat.find(w) != std::string::npos; };
+    if (has("facing_back") || has("_aft") || has("club")) // (club seats face the pair behind them)
+        return kHalfTurn;
+    return 0.0f;
+}
+
+glm::quat AircraftSystem::seatRotation(const Aircraft& a, const std::string& seat) const
+{
+    return a.rotation * glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f));
+}
+
 glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) const
 {
     const AirPackInfo* i = info(a);
     const glm::vec3* p = i ? i->point(seat) : nullptr;
-    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them.
-    return a.toWorld((p ? *p : glm::vec3(0.0f)) + glm::vec3(0.0f, -0.68f, -0.08f));
+    // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces);
+    // where the model's mark isn't at eye height, the hips go 0.10 m over its measured cushion instead.
+    float down = 0.68f;
+    const std::string& slug = design(a).slug;
+    for (const SeatCushion& c : kSeatCushion)
+        if (slug == c.slug && seat == c.seat)
+            down = c.drop - 0.10f;
+    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -down, -0.08f);
+    return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
 // Each aircraft's own collision group: its hull (0), cabin (1), door blocker (2), stairs (3) and whoever rides in
@@ -857,8 +948,8 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         const glm::vec3 side = glm::normalize(glm::cross(n, fwd));
         const float vl = glm::dot(v, fwd), vs = glm::dot(v, side);
         // Rolling and braking (anti-skid holds the best friction); near a stop the brakes hold it still.
-        const float brake = leg.brakes ? a.state.brakes : 0.0f;
-        const float mu = f.rollingMu + brake * f.brakeMu;
+        const float brake = leg.skid ? 1.0f : leg.brakes ? a.state.brakes : 0.0f;
+        const float mu = (leg.skid ? 0.0f : f.rollingMu) + brake * f.brakeMu;
         float Fl = -mu * N * std::tanh(vl / 0.4f);
         if (std::abs(vl) < 0.4f && brake > 0.5f)
             Fl = std::clamp(-vl * share / dt * 0.5f, -f.brakeMu * N, f.brakeMu * N);
@@ -895,7 +986,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         }
         const glm::vec3 F = n * N + fwd * Fl + side * Fs;
         bi.AddForce(a.body, jv(F), JPH::RVec3(jv(contact)));
-        ls.wheelSpeed = vl / leg.radius;
+        ls.wheelSpeed = leg.skid ? 0.0f : vl / leg.radius;
         ls.wheelAngle = std::fmod(ls.wheelAngle + ls.wheelSpeed * dt, 6.2831853f);
     }
     if (any && a.sinceGround > 0.5f)
@@ -906,7 +997,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
 
 void AircraftSystem::beforePhysics(float dt, float time)
 {
-    (void)time;
+    m_time = time;
     JPH::BodyInterface& bi = m_physics.bodies();
     for (auto& ap : m_aircraft) {
         Aircraft& a = *ap;
@@ -1006,6 +1097,27 @@ std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
         a.rotation = glm::normalize(toGlm(q));
         a.velocity = toGlm(bi.GetLinearVelocity(a.body));
         a.angularVelocity = toGlm(bi.GetAngularVelocity(a.body));
+        // A crash: a sudden stop (over 15 m/s gone in one step, ~90 g: no landing does that, the gear's springs
+        // spread even a hard one over a tenth of a second), or into water fast (nothing holds it up there: the
+        // lake would let it fall through to its bed). Torn apart: it flies no more, and nobody aboard lives.
+        if (!a.wrecked && !a.moored && a.lastKnown) {
+            const float stop = glm::length(a.velocity - a.lastVelocity);
+            const float ground = groundHeight ? groundHeight(a.position.x, a.position.z) : -1e9f;
+            const bool water = ground < kWaterLevel && a.position.y < kWaterLevel + 0.5f;
+            const float speed = glm::length(a.velocity);
+            if (stop > 15.0f || (water && std::max(speed, glm::length(a.lastVelocity)) > 30.0f)) {
+                a.wrecked = true;
+                a.wreckedAt = m_time;
+                a.wreckedBy = water ? "into the water" : "into the ground";
+                a.pilot.standDown();
+                char line[160];
+                std::snprintf(line, sizeof(line), "Aircraft %u (%s) crashed %s at %.0f km/h (%.0f m/s gone in a step)", a.id,
+                              design(a).name.c_str(), a.wreckedBy.c_str(), std::max(speed, glm::length(a.lastVelocity)) * 3.6f, stop);
+                redline::log::info(line);
+            }
+        }
+        a.lastVelocity = a.velocity;
+        a.lastKnown = true;
         // Its snow: blown off above a fast taxi (most of it in the first few seconds of a take-off run), settling
         // again (over half an hour or so) while it stands still on the ground.
         {
@@ -1090,6 +1202,22 @@ float AircraftSystem::cabinRay(const Aircraft& a, const glm::vec3& from, const g
     JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> hit;
     ts.CastRay(ray, settings, hit);
     return hit.HadHit() ? std::clamp(hit.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
+}
+
+float AircraftSystem::insideRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const
+{
+    const AircraftDesign& d = design(a);
+    if (!(d.insideHi.z > d.insideLo.z) || !insideHull(a, from, 0.0f))
+        return 1.0f;
+    const glm::vec3 p = a.toLocal(from), q = a.toLocal(to), dir = q - p;
+    float t = 1.0f;
+    for (int k = 0; k < 3; ++k) {
+        if (dir[k] > 1e-6f)
+            t = std::min(t, (d.insideHi[k] - p[k]) / dir[k]);
+        else if (dir[k] < -1e-6f)
+            t = std::min(t, (d.insideLo[k] - p[k]) / dir[k]);
+    }
+    return std::clamp(t, 0.0f, 1.0f);
 }
 
 void AircraftSystem::prepareCabins(const glm::vec3& p)

@@ -144,7 +144,9 @@ bool Simulation::getOffBike()
     for (float side : {1.0f, -1.0f}) {
         const glm::vec3 at = bike.current.position + left * (0.55f * side) - flatFwd * 0.1f;
         const glm::vec3 chest(at.x, hips.y + 0.3f, at.z);
-        if (m_physics->castRay(hips + glm::vec3(0, 0.3f, 0), chest, false).hit)
+        // (Not the bike itself: a kick scooter's body reaches up its stem past the rider's hips, so the look
+        // started inside it and every side read as blocked: vvslov 12-26, "No room to get off here" in the open.)
+        if (m_physics->castRayIgnoring(hips + glm::vec3(0, 0.3f, 0), chest, {bike.body}).hit)
             continue;
         const RayHit hit = m_physics->castRay(chest, chest - glm::vec3(0, 3.0f, 0));
         if (!hit.hit)
@@ -288,7 +290,12 @@ void Simulation::stepScooterRider(Player::BikeRide& ride, bool snap)
     ride.crouch = std::clamp(crouchFor(d.frame) + 0.45f * m_bikeStanding + 0.1f * b.controls.shift, 0.0f, 1.0f);
     const float k = b.kick >= 0.0f ? std::clamp(b.kick, 0.0f, 1.0f) : -1.0f;
     const float dip = k >= 0.0f ? std::sin(kPi * k) : 0.0f; // the standing knee bends through the kick
-    ride.hips = pos + rot * (d.saddle + glm::vec3(0.0f, -0.1f * m_bikeStanding - 0.09f * dip, 0.05f * b.controls.shift - 0.04f * dip));
+    // Stood a forearm's length behind the T-bar, not under it (the hands were at his hips: on the bar's own height and
+    // only 0.15 m ahead of them, his arms folded back like hands on hips). A kick scooter's low bar bends his knees.
+    glm::vec3 stance = d.saddle;
+    stance.z = std::min(stance.z, d.grips.z - 0.32f);
+    stance.y = std::min(stance.y, d.grips.y + 0.03f);
+    ride.hips = pos + rot * (stance + glm::vec3(0.0f, -0.1f * m_bikeStanding - 0.09f * dip, 0.05f * b.controls.shift - 0.04f * dip));
     const float rake = glm::radians(d.rakeDegrees);
     const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 1.0f, -std::tan(rake)));
     const glm::vec3 pivot(0.0f, d.frontRadius, 0.5f * d.wheelbase);
@@ -303,7 +310,7 @@ void Simulation::stepScooterRider(Player::BikeRide& ride, bool snap)
     }
     const float deck = d.deckHeight;
     ride.footL = pos + rot * glm::vec3(0.035f, deck, d.deckFront);
-    glm::vec3 back(-0.045f, deck, d.deckRear);
+    glm::vec3 back(-0.045f, deck, std::min(d.deckRear, stance.z - 0.08f)); // (behind his hips: he stands over the deck)
     if (k >= 0.0f) {
         // Off the deck and out (0-0.2), on the ground sweeping back (0.2-0.6), up and back on (0.6-1).
         const glm::vec3 plant(-0.2f, 0.02f, d.deckFront - 0.02f), end(-0.19f, 0.02f, d.deckRear - 0.45f);

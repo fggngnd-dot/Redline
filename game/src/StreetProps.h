@@ -51,6 +51,12 @@ float streetPropDrawDistance(StreetPropKind kind);
 // A solid box for the physics world, around a placed prop (none for manholes).
 bool streetPropCollider(const StreetProp& prop, glm::vec3& min, glm::vec3& max);
 
+// The kerbside dressing that has no collision (parking meters, newspaper boxes, mailboxes, bike racks: cars
+// drive past them) as boxes for the camera only: how far along from..to a sphere of `radius` gets before
+// touching one, 0..1 (1: none in the way). One the sweep starts inside is passed over (Teo against a meter).
+// vvslov's 12-26 Solstice video, 2:10: the shoulder camera sat inside a parking meter's head.
+float streetDressingSweep(const World& world, const glm::vec3& from, const glm::vec3& to, float radius);
+
 // Loads the models (registering their textures, so call this before the
 // texture library is built). A kind whose files are missing gets a simple
 // stand-in shape, so the game always runs.
