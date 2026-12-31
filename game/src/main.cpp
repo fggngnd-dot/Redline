@@ -477,6 +477,7 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
+//   --blast-age S              ...its look starts S seconds old (to see its cloud late on without minutes of frames)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -750,6 +751,8 @@ struct Options {
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
+    std::optional<glm::vec2> smokeTest; // --smoke-test X Z: fixed smoke volumes there (a cloud, a fireball, a column)
+    std::optional<glm::vec2> puffTest; // --puff-test X Z: a fixed row of smoke puffs there (GL vs D3D12 comparison)
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -936,6 +939,7 @@ struct Options {
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    bool volumetricSmoke = true;  // --no-smoke-volumes: blasts and fire columns as puff cards (the old way)
     float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
@@ -1249,10 +1253,18 @@ Options parseOptions(int argc, char** argv)
                 o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--blast-age") && i + 1 < argc) {
+            sandbox::fx::ExplosionFx::testAge = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 600.0f);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
             o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
         } else if (!std::strcmp(argv[i], "--knock-props") && i + 1 < argc) {
             o.knockProps = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--smoke-test") && i + 2 < argc) {
+            o.smokeTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
+        } else if (!std::strcmp(argv[i], "--puff-test") && i + 2 < argc) {
+            o.puffTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
             o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
             i += 2;
@@ -1467,6 +1479,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--cloud-flight") && i + 1 < argc) {
             o.cloudFlight = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
             o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--no-smoke-volumes")) {
+            o.volumetricSmoke = false;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
@@ -3575,6 +3589,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
+    renderer.volumetricSmoke = opt.volumetricSmoke;
     renderer.debugView = opt.pbrRange ? 1 : opt.debugView;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -4156,6 +4171,7 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
+        renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
         renderer.shadowsEnabled = shadowSetting > 0;
         renderer.shadowDistance = shadowDistanceFor(shadowSetting);
@@ -5886,6 +5902,8 @@ int run(int argc, char** argv, bool timeTravel)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
                           [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Smoke volumes", "Blast clouds and fire columns ray-marched as real smoke (half size, 16 nearest). Off = the old puff cards (to compare frame times).",
+                          [&] { return renderer.volumetricSmoke; }, [&](bool v) { renderer.volumetricSmoke = v; });
             dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
                           [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
@@ -10134,6 +10152,8 @@ int run(int argc, char** argv, bool timeTravel)
         drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
+        renderer.smokeVolumes.clear(); // (whatever a frame that drew no scene left behind)
+        sandbox::fx::setSmokeVolumeSink(renderer.volumetricSmoke ? &renderer.smokeVolumes : nullptr); // (smoke round 8)
         const auto& bones = sim.playerBones();
         // On a quad, the trike or in the open side-by-side there's no glass: the rider is drawn as on a bike.
         const bool ridingInOpen = sim.playerCar() && sandbox::carCatalogue()[size_t(sim.playerCar()->model)].powersport;
@@ -11512,8 +11532,52 @@ int run(int argc, char** argv, bool timeTravel)
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
+        explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
+        if (opt.smokeTest) {
+            // Still smoke volumes across the view at the spot (left to right along +z): a fire's black
+            // column (three segments), a blast's grey-brown cloud, a burning fireball.
+            const glm::vec3 c(opt.smokeTest->x, 0.0f, opt.smokeTest->y);
+            for (int k = 0; k < 3; ++k) {
+                redline::SmokeVolume v;
+                v.centre = c + glm::vec3(0.0f, 3.0f + 4.2f * float(k), -6.0f + 0.6f * float(k));
+                v.radius = 1.6f + 0.7f * float(k);
+                v.stretch = 1.6f;
+                v.albedo = glm::vec3(0.035f, 0.033f, 0.031f);
+                v.density = 1.6f - 0.35f * float(k);
+                v.seed = 1.0f + float(k);
+                v.glow = k == 0 ? 0.6f : 0.0f;
+                renderer.smokeVolumes.push_back(v);
+            }
+            redline::SmokeVolume cloud;
+            cloud.centre = c + glm::vec3(0.0f, 5.0f, 0.5f);
+            cloud.radius = 4.5f;
+            cloud.albedo = glm::vec3(0.16f, 0.14f, 0.12f);
+            cloud.density = 1.0f;
+            cloud.seed = 7.0f;
+            renderer.smokeVolumes.push_back(cloud);
+            redline::SmokeVolume fireball;
+            fireball.centre = c + glm::vec3(0.0f, 2.6f, 6.5f);
+            fireball.radius = 2.6f;
+            fireball.albedo = glm::vec3(0.06f, 0.05f, 0.045f);
+            fireball.density = 2.0f;
+            fireball.heat = 1.0f;
+            fireball.seed = 11.0f;
+            renderer.smokeVolumes.push_back(fireball);
+        }
+        if (opt.puffTest) {
+            // One row of still puffs across the view at the spot, each kind once (left to right along +z):
+            // dense black, thin brown, a fireball's, wall dust; one big brown puff above them.
+            const glm::vec3 c(opt.puffTest->x, 2.5f, opt.puffTest->y);
+            const float t = 0.0f; // (no turn)
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(0), c + glm::vec3(0, 0, -5.4f), 1.5f, 0.9f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, -1.8f), 1.5f, 0.35f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, 1.8f), 1.5f, 1.0f, t, 4.9f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCardTinted(glm::vec3(0.62f, 0.5f, 0.45f)), c + glm::vec3(0, 0, 5.4f), 1.5f, 0.9f, t, 0.0f,
+                                       viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 4.5f, 0), 3.5f, 0.8f, t, 0.0f, viewPos, instances);
+        }
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
                            environment.nightLights > 0.5f, instances);
