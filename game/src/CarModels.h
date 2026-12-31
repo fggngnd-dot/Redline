@@ -48,6 +48,8 @@ enum class VehicleClass {
     Quad,          // quads and side-by-sides
     Aircraft,      // planes and helicopters
     Special,       // the time car, show trucks, anything else
+    Airport,       // the airport's ground machines: tugs, loaders, stairs, catering, fuel, de-icing, apron buses
+    Camper,        // motorhomes, camper vans, pickup campers (and, when they come, the caravans they tow)
     Count
 };
 // Its name in menus ("Sedans & wagons"); "" for None.
@@ -241,6 +243,9 @@ struct CarDesign {
     // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
     // memory at start, for cars that are each only a small share of traffic.
     bool lazyLight = false;
+    // On a drawbar: a cart towed by its drawbar's eye (physics.trailer and physics.dolly; the airport's power cart),
+    // or a tug that pulls one at its pin (not a trailer). fifthWheelZ and couplingHeight are the eye or the pin.
+    bool drawbar = false;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
@@ -379,6 +384,7 @@ struct CarModelData {
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
     bool tractor = false, trailer = false;
+    bool drawbar = false;  // CarDesign::drawbar: coupling is the eye of the cart's drawbar or the tug's pin
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;
@@ -422,6 +428,9 @@ bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
+// A tug and its cart on a drawbar (CarDesign::drawbar): the cart a drawbar tractor pulls when it's spawned or
+// driven, or the tug that pulls a drawbar cart; -1 when the model isn't either.
+int drawbarPartner(int model);
 // What it does for a living: its livery, or a period car's duty.
 Livery serviceOf(const CarDesign& design);
 // The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.

@@ -3682,6 +3682,13 @@ void main()
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1: the engine bay's cam covers, runners, brackets; cabin fittings) has almost no
+        // diffuse colour, so the cabin lift above never reached it and the bay sat darker than the body round it. In
+        // daylight it gets a moderate share of the same neutral bounce as a broad sheen in its own metal colour.
+        if (vMaterial == MAT_METAL && abs(vUV.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, vec3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, uSunIntensity) * uAmbientIntensity * ao3; // (about a third of the cabin lift, in the metal's own
+                       // grey and mostly on its upward faces: an even lift turned trumpets and runners into flat white plastic)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
             // a little from the horizon), so even dark hair in shade shows its strands.
@@ -3873,7 +3880,10 @@ void main()
             float fall = clamp(1.0 - rr * rr, 0.0, 1.0);
             fall *= fall; // (a smooth bell: no slope at its rim, so no edge to see)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
+            // (Faded out before the card's round rim: past it the field alone could still give the card some cover
+            // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
+            // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.8, rr);
             cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.3, 0.0, 1.0);
             float nx = cq.x, ny = -cq.y;
             vec3 Nw = normalize(Rh * nx * 0.45 + vec3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -3904,6 +3914,9 @@ void main()
                 color = mix(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, clamp(shape * 1.7, 0.0, 1.0) * soft); // (fire is never see-through)
             }
+            // Debug view 2 on a puff (see D3D12Shaders.inl): its lighting terms, not flat.
+            if (uDebugView == 2)
+                color = (indoors ? vec3(0.0, 0.5, 0.0) : vec3(lit, lump, upFace)) * 0.25 / max(uExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
@@ -4008,7 +4021,9 @@ void main()
             // as one curling plume rather than a string of beads.
             // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
             // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
-            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            // (Finer and faster, 18 cm eddies racing up through it at 5 a second, the frames' temporal blending smeared
+            // them into hard vertical streaks: radiator steam on vvslov's PC looked like stretched square sprites.)
+            vec3 q3 = P * 3.2 + vec3(uTime * 0.22, -uTime * 0.4, uTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
@@ -4529,8 +4544,11 @@ void main()
             vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
             vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
             vec3 P = uCameraPos + dir * sd.w;
-            c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
-            if (dot(sd.xyz, sd.xyz) > 1e-6) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
+            // Only on the share of the surface that still shows: smoke, fire and glass drawn over it multiplied
+            // the colour's alpha down (its edges came through a dense cloud as dark lines otherwise).
+            float open = clamp(texture(uScene, vUv).a, 0.0, 1.0);
+            c = mix(c, applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w), open);
+            if (dot(sd.xyz, sd.xyz) > 1e-6 && open > 0.01) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw) * open;
         }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {

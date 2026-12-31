@@ -23,6 +23,14 @@
 
 namespace sandbox {
 
+// The video memory breakdown, one log line: what the card holds (and what Windows moved out to system RAM),
+// the meshes by kind (redline::MeshKind: car bodies near and far, full-detail cars, boats, aircraft, world chunks,
+// people...), textures, render targets and ray tracing, and the rest (DLSS, the driver, the swap chain, buffers
+// not counted). `topKinds` mesh kinds are named; the rest are summed as "the rest".
+std::string videoMemoryBreakdown(const redline::RenderStats& rs, size_t topKinds = 14);
+// The mesh kinds alone, short, for the live stats (the biggest few, "kind=MB;...").
+std::string meshKindsShort(size_t topKinds = 6);
+
 // What the game knows about this second, beyond the renderer's stats.
 struct LiveWorldStats {
     size_t chunks = 0;

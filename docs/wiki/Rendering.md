@@ -100,7 +100,12 @@ the same data; a feature normally lands in both.
   spreads and drifts off for about 20 s. Burning pieces thrown by a
   blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
   `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
-  (far ones first) instead of the budget leaving things out at random. Every screenshot logs what
+  (far ones first) instead of the budget leaving things out at random. See-through effects multiply
+  the colour target's alpha down to what still shows of the solid scene behind them, and the
+  resolve's contact shadows, bounce light and (Direct3D 12) screen-space reflections only shade that
+  share (so window frames, ledges and a tower's mirrored glass behind dense smoke don't show through
+  it). Under DLSS the smoke's own layer leaves the ambient target alone, so the ambient occlusion
+  doesn't cut dark shapes of the buildings behind it into the street. Where the sky is behind smoke, the colour target's alpha (cleared to 1) is the sky's share, and the Direct3D 12 composite lays the smoke over the sky and its clouds instead of drawing the sky alone; the sun-shaft haze behind a puff is hidden by it too. A puff's noise field can't give it cover past its round rim (it used to reach out to the straight edges of its card). `--debug-view 2` shows a smoke puff's lighting terms: red how much it faces the sun, green the lumps of its noise field, blue how much it faces up (all green indoors). Every screenshot logs what
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
