@@ -11,6 +11,7 @@
 #include "../game/src/Cars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
 #include "../game/src/vehicles/softbody/DamageView.h"
+#include "../game/src/vehicles/DoorCuts.h"
 #include "../game/src/fx/ExplosionFx.h"
 #include <tuple>
 #include <set>
@@ -1142,6 +1143,80 @@ int main()
                     double(worstDraw));
         check(hurt == 8, "every car in the ring is damaged", hurt);
         check(worstDraw < 60.0f, "no frame spends more than 60 ms drawing the damage (ms)", worstDraw);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A handed-over car throws its own doors, hood and trunk lid, window openings and all (DoorCuts.h), not a
+    // box-shaped slab cut from its body: the piece a thrown panel is shaped from is exactly its real panel's
+    // triangles (the same area: the near body's long triangles are split, never added to or dropped).
+    std::printf("\nA handed-over car's thrown panels are its own:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        Site site(game);
+        DamageView view(game, site.cars->crashes());
+        int cars = 0, panels = 0, own = 0;
+        std::string wrong;
+        for (size_t m = 0; m < cat.size() && cars < 3; ++m) {
+            if (cat[m].hidden || cat[m].slug == "reserved")
+                continue;
+            if (!doorCutWanted(game[m]))
+                continue;
+            carpacks::loadNow(int(m));
+            if (game[m].body.indices.empty())
+                continue;
+            requestDoorCut(int(m), game[m]);
+            std::shared_ptr<const DoorCut> cut;
+            for (int i = 0; i < 6000 && !((cut = doorCut(int(m))) && cut->packVersion == game[m].packVersion); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (!cut || cut->packVersion != game[m].packVersion || cut->panel[0].size() * 3 != game[m].body.indices.size())
+                continue;
+            Car* car = wallCrash(site, int(m), 30.0f);
+            site.cars->finishCrashes();
+            const glm::vec3 at = car->current.position;
+            std::vector<redline::MeshInstance> out;
+            for (int tries = 0; tries < 400; ++tries) {
+                out.clear();
+                const bool drawn = view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true,
+                                                 at + glm::vec3(0, 2, 6), 1.0f + float(tries) * 0.01f, out);
+                view.endFrame();
+                view.finishCuts();
+                if (drawn && tries > 2)
+                    break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            const CarStructure& st = site.cars->crashes().structure(int(m));
+            const redline::MeshData& body = game[m].body;
+            const std::string name = cat[m].make + " " + cat[m].model;
+            for (size_t p = 0; p < st.parts.size(); ++p) {
+                const int kind = int(st.parts[p].kind);
+                if (kind < 0 || kind > 5 || cut->part[size_t(kind)] < 0)
+                    continue;
+                double want = 0.0;
+                for (size_t t = 0; t < cut->panel[0].size(); ++t)
+                    if (cut->panel[0][t] == kind) {
+                        const glm::vec3 a = body.vertices[body.indices[t * 3]].position, b = body.vertices[body.indices[t * 3 + 1]].position,
+                                        c = body.vertices[body.indices[t * 3 + 2]].position;
+                        want += 0.5 * double(glm::length(glm::cross(b - a, c - a)));
+                    }
+                const double got = view.pieceArea(int(m), int(p));
+                ++panels;
+                if (want > 0.0 && std::abs(got - want) <= 0.02 * want)
+                    ++own;
+                else
+                    wrong += "\n    " + name + " panel " + std::to_string(kind) + ": piece " + std::to_string(got) + " m2, its real panel " +
+                             std::to_string(want) + " m2";
+            }
+            std::printf("  %s: %d panels matched so far\n", name.c_str(), own);
+            ++cars;
+            site.cars->clear();
+        }
+        check(cars >= 1, "handed-over cars with real panels to throw", cars);
+        check(panels > 0 && own == panels, "each thrown door, hood and trunk is cut exactly from its real panel" + wrong, double(own));
         redline::setMeshUploader(nullptr);
     }
 
