@@ -52,7 +52,8 @@ come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked 
   seconds, and the rocket leaves a soft smoke trail; smoke and sparks right at the camera fade out
   so they never fill the screen. Like a real one, the rocket's fuze arms about 5 m from the tube:
   a hit closer than that is a dud that bounces off and falls without going off (a person it hits takes
-  a heavy blunt blow and goes down).
+  a heavy blunt blow and goes down). Reloading it, Teo brings the tube down across his waist, reaches over his
+  shoulder to the rocket bag on his back and pushes the next rocket into the muzzle.
 - **Hand-to-hand** (`fight/`): martial-art styles with combos, kicks, knees, elbows, throws, clinches
   and the ground game; blows measured against real impact data decide what they do to the head, the
   liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off. An eye

@@ -1073,6 +1073,14 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     if (combat.current() == WeaponId::Rocket && combat.magazine(WeaponId::Rocket) > 0 && !combat.reloading() &&
         weaponTransform(sim, blend, gunPos, gunRot))
         out.push_back({m_rocketMesh.get(), gunRot, gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle});
+    // Reloading it: the next rocket in the left hand, from the bag on his back to the muzzle (WeaponPose's
+    // launcher reload), lined up with the tube.
+    if (combat.current() == WeaponId::Rocket && combat.reloading() && combat.reloadProgress() > 0.36f &&
+        combat.reloadProgress() < 0.66f && weaponTransform(sim, blend, gunPos, gunRot)) {
+        const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
+        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        out.push_back({m_rocketMesh.get(), gunRot, palm - gunRot * glm::vec3(0.0f, 0.0f, 0.08f)});
+    }
     // Grenades in the air and on the ground, charges stuck to walls and
     // cars, rockets in flight.
     for (const Ordnance& o : combat.ordnance()) {
