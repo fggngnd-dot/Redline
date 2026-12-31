@@ -865,7 +865,9 @@ Aircraft* AircraftSystem::spawnParked(int model, const glm::vec3& ground, float 
 Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, float yaw, float speed)
 {
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-    Aircraft* a = add(model, position, rot, rot * glm::vec3(0.0f, 0.0f, speed));
+    // `speed` is through the air: the wind is added, or it starts with the wind on its side and swings into it.
+    const glm::vec3 wind = windAt ? windAt(position) : glm::vec3(0.0f);
+    Aircraft* a = add(model, position, rot, rot * glm::vec3(0.0f, 0.0f, speed) + wind);
     if (!a)
         return nullptr;
     a->state.onGround = false;

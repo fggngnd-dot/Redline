@@ -6235,8 +6235,6 @@ int run(int argc, char** argv, bool timeTravel)
         } else if (opt.aircraftFly.y > 0.0f) {
             const glm::vec3 at = opt.aircraftAtSet ? glm::vec3(opt.aircraftAt.x, opt.aircraftFly.x, opt.aircraftAt.y) : me + glm::vec3(0.0f, opt.aircraftFly.x, 0.0f);
             a = sim.aircraft().spawnFlying(model, at, opt.aircraftAtSet ? glm::radians(opt.aircraftAt.z) : yaw, opt.aircraftFly.y);
-            if (a && sim.aircraft().windAt)
-                a->velocity += sim.aircraft().windAt(a->position); // (its speed through the air, not over the ground: no sideslip at the start)
             if (a)
                 sim.putPlayerInCockpit(*a);
         } else {

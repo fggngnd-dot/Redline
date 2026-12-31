@@ -3080,6 +3080,19 @@ void rawFlightChecks(int model)
         f.air.windAt = [](const glm::vec3&) { return glm::vec3(15.0f, 0.0f, 0.0f); };
         Aircraft* a = start(f, lever);
         Level lv{a->position.y};
+        // Placed flying, its speed is through the air: no sideslip to swing it round at the start (12-31: the
+        // Solstice's nose swung 10 deg into the wind in the first seconds, before a bank could turn it).
+        {
+            const float h0 = headingOf(*a);
+            float worst = 0.0f;
+            f.run(6.0f, [&](Aircraft& ac, FlightInput& in) {
+                in = {};
+                in.pitch = lv(ac, kDt, pathOf(ac));
+                worst = std::max(worst, std::abs(ac.state.beta));
+            });
+            check(glm::degrees(worst) < 1.0f && std::abs(glm::degrees(wrap(headingOf(*a) - h0))) < 2.0f,
+                  "placed flying in a crosswind: no sideslip, the nose stays put (deg)", glm::degrees(wrap(headingOf(*a) - h0)));
+        }
         f.run(20.0f, [&](Aircraft& ac, FlightInput& in) { in = {}; in.pitch = lv(ac, kDt, pathOf(ac)); });
         const glm::vec3 fwd = a->rotation * glm::vec3(0, 0, 1);
         const float crab = std::atan2(a->velocity.x, a->velocity.z) - std::atan2(fwd.x, fwd.z);
