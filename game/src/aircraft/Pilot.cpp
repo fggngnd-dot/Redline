@@ -529,11 +529,11 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         // (Abeam counts out to about its turn's width: in gentle turns with someone up and about, an airliner's
         // circle is 12 km across, and a stop just off to the side was circled for ever, off the map and into
         // the hills.)
-        // Never two stops at once: each leg flown a while first (the next one can be behind it too).
+        // (The wider reach only once the leg's been flown a while: the next stop can be behind it too.)
         const float wide = a.state.airspeed * a.state.airspeed / (9.81f * std::tan(gentle ? kGentleBank : kMaxBank));
         m_legTime += dt;
-        if (glm::length(to) < 1800.0f ||
-            (glm::length(to) < std::clamp(1.2f * wide, 4000.0f, 9000.0f) && glm::dot(to, v) < 0.0f && m_legTime > 30.0f)) {
+        const float abeamOut = m_legTime > 30.0f ? std::clamp(1.2f * wide, 4000.0f, 9000.0f) : 4000.0f;
+        if (glm::length(to) < 1800.0f || (glm::length(to) < abeamOut && glm::dot(to, v) < 0.0f)) {
             m_legTime = 0.0f;
             m_reached = m_leg;
             ++m_leg;
