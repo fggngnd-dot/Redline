@@ -498,6 +498,7 @@ bool writeRadioDemo(const std::string& path)
 //   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
 //                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
+//   --boost-at N               the dev menu's car boost on, held down from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
 //   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
@@ -822,6 +823,7 @@ struct Options {
     float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
     long brakeAt = -1;
+    long boostAt = -1;                 // --boost-at N: the dev boost on and held from frame N (driving checks)
     long handbrakeAt = -1;
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
@@ -1590,6 +1592,8 @@ Options parseOptions(int argc, char** argv)
             o.facadeKg = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crater-stage") && i + 1 < argc) {
             o.craterStage = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--boost-at") && i + 1 < argc) {
+            o.boostAt = std::strtol(argv[++i], nullptr, 10);
         } else {
             matched = false;
         }
@@ -2323,6 +2327,7 @@ constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
+constexpr float kCarBoostBurst = 1.0f;     // s: a tap of the dev boost key
 // A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
 // 200 km/h head-on that's still half a second), a few milliseconds of uploads a frame (CarMeshes, VehicleMemory).
 constexpr float kCarNearReach = kCarDetailDistance + 60.0f;
@@ -4218,6 +4223,8 @@ int run(int argc, char** argv, bool timeTravel)
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
     bool infiniteAmmo = false;
+    bool devCarBoost = opt.boostAt >= 0; // dev menu VEHICLES: "Boost for cars" (its key: Controls, "Boost")
+    float carBoostBurst = 0.0f;          // s left of a tapped burst
     struct Scheduled {
         float at;
         std::function<void()> run;
@@ -4757,6 +4764,10 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + vehicleName(model));
             };
+            dev.addToggle("VEHICLES", "Boost for cars",
+                          "The Boost key (Left Alt; change it in Settings > Controls, In vehicles) shoves the car you drive forward: "
+                          "a tap gives a burst of about a second, holding it keeps it going. Testing only.",
+                          [&] { return devCarBoost; }, [&](bool v) { devCarBoost = v; carBoostBurst = 0.0f; });
             dev.addHeader("VEHICLES", "SHOWROOM");
             dev.addButton("VEHICLES", "Go to the showroom", "A hall off the map with every vehicle in the game, row by row by class, all drivable.",
                           [&, enterShowroom] { enterShowroom(""); });
@@ -7614,8 +7625,15 @@ int run(int argc, char** argv, bool timeTravel)
                 in.vehicleCommands.insert(in.vehicleCommands.end(), keys.commands.begin(), keys.commands.end());
                 in.duck = keys.duck;
                 in.flashHighBeams = keys.flashHigh;
+                // The dev boost: a tap is a burst, a hold keeps it going (testing; off unless the dev menu turned it on).
+                if (devCarBoost && keys.boostTapped)
+                    carBoostBurst = std::max(carBoostBurst, kCarBoostBurst);
+                const bool scripted = opt.boostAt >= 0 && frame >= opt.boostAt;
+                in.carBoost = devCarBoost && !vehicleMenu.open() && (keys.boostHeld || carBoostBurst > 0.0f || scripted);
+                carBoostBurst = std::max(0.0f, carBoostBurst - dt);
             } else {
                 vehicleKeys.reset();
+                carBoostBurst = 0.0f;
             }
             if (vmOut.drive == sandbox::ui::DriveAction::CameraDistance) {
                 cameraDistancePick = (cameraDistancePick + 1) % 3;

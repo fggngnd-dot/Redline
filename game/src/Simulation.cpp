@@ -2472,6 +2472,16 @@ void Simulation::step(const SimInput& rawInput)
         for (vehicles::Command c : input.vehicleCommands)
             vc.command(c);
         vc.setHighBeamFlash(input.flashHighBeams);
+        if (input.carBoost && m_playerCar->vehicle) {
+            // Testing (dev menu "Boost for cars"): a shove along the car's nose, about 1.2 g on top of its own
+            // engine, easing off towards 110 m/s (~400 km/h). Pushed at the centre of mass, so it doesn't lift the nose.
+            const glm::vec3 nose = m_playerCar->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            const float along = glm::dot(m_playerCar->vehicle->state().velocity, nose);
+            const float ease = std::clamp(1.0f - along / 110.0f, 0.0f, 1.0f);
+            const float mass = m_playerCar->vehicle->settings().mass;
+            m_physics->bodies().AddForce(m_playerCar->vehicle->body(), toJolt(nose * (12.0f * mass * ease)));
+            m_physics->bodies().ActivateBody(m_playerCar->vehicle->body());
+        }
     }
     if (input.leaveRunning && !m_playerCar && m_cars->lastCarId)
         for (const auto& c : m_cars->cars())

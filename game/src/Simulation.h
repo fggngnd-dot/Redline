@@ -106,6 +106,7 @@ struct SimInput : PlayerInput {
     std::vector<vehicles::Command> vehicleCommands;
     bool leaveRunning = false;   // a second press of exit just after getting out: the last car's engine stays on
     bool duck = false;           // held: duck behind the wheel
+    bool carBoost = false;       // testing (dev menu "Boost for cars"): a shove forward on the player's car this step
     bool flashHighBeams = false; // held: flash the high beams
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
