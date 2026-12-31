@@ -1253,6 +1253,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             const glm::vec2 rel = o.position - pos;
             const float along = glm::dot(rel, fwd), lat = glm::dot(rel, right);
             const float ohl = std::max(o.halfLength, o.halfWidth);
+            // A car standing still wholly behind its back bumper isn't in the way: it backs off straight (roomBehind
+            // keeps it clear of that car) and goes round forward, away from it. That car is often the one queued
+            // behind it, waiting on it in turn: counting it, the two waited on each other for good (Windows CI,
+            // PR 320, CityServicesChecks "A bus held up behind a car": car 3209 behind the bus's left flank).
+            if (along + ohl < -a.halfLength && glm::length(o.velocity) < 0.5f)
+                continue;
             if (along > -a.halfLength - ohl - 3.5f && along < a.halfLength + ohl + 0.5f && lat < -0.5f && lat > -(a.halfWidth + o.halfWidth + 1.2f))
                 return false;
         }
