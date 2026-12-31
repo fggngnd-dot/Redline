@@ -87,7 +87,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   W16, an electric drive unit; the Halcyon Turbine keeps vvslov's own turbines) with the bay kit around it (`tools/cars/oneoffs/midbay.py`: turbos or collectors,
   intercoolers, coolant header, harness, transaxle). Modern V engines get open throttle trumpets on a carbon tray
   (naturally aspirated V10s and V12s) or a carbon cover with the maker's badge, polished runners, coil packs and a
-  strut brace in the car's accent; where vvslov painted the stand-in's cam covers (the Umbra's orange, the
+  strut brace in the maker's own finish (`brace_look`: Falke titanium, Lancet carbon, Serafino polished alloy,
+  Valdoro gold, Vargr black flat bar, Minato gunmetal, Halcyon brushed alloy, Sovrano chrome flat bar); where vvslov painted the stand-in's cam covers (the Umbra's orange, the
   Stormhawks' blue) the new ones are painted the same, and his red pushrod coil-overs stay where he put them.
   His own bay pieces around the stand-in (tube frames, boxes, light strips) come back wherever the new engine
   leaves room. Every piece must clear the body and stay under the shut lid (the lid and any engine glass count),
@@ -96,7 +97,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   cushion seam as far as the bulkhead allows (`--recline`), and brings the wheel back level on a longer column
   shroud (`--reach`, up to 18 cm, the `.parts` steering pivot with it); the backrest angle it ends at is written
   as `seat_back SEAT DEG` in the `.parts`. Where a head still meets the roof, `--sink` presses a shallow seat
-  well into the floor pan and the underbody together (never below the car's lowest point), and `--liner-up`
+  well into the floor pan and the underbody together (never below the car's lowest point; `--cushion-keep` lets a cushion press thinner than half), and `--liner-up`
   lifts the roof lining over the front seats toward the roof skin; no roof is raised. Headrest pads and
   harness slots lay back with their seat. Bare metal inside a car (`uv.y` -1) gets a small share of the cabin's
   daylight lift as a sheen in its own grey, mostly on its upward faces.
