@@ -1080,7 +1080,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
             continue;
         const glm::vec3 p = (o.stuck || o.resting) ? o.position : glm::mix(o.previous, o.position, blend);
         if (o.kind == WeaponId::Rocket) {
-            const glm::vec3 v = glm::length(o.velocity) > 0.1f ? o.velocity : glm::vec3(0, 0, 1);
+            const glm::vec3 v = glm::length(o.velocity) > 0.1f ? o.velocity : o.heading;
             out.push_back({m_rocketMesh.get(), basis(glm::normalize(v), glm::vec3(0, 1, 0)), p});
             continue;
         }
