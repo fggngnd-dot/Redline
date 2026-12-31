@@ -467,6 +467,8 @@ void AircraftSystem::clear()
                 bi.DestroyBody(id);
             }
     m_aircraft.clear();
+    m_debris.clear();
+    m_booms.clear();
 }
 
 void AircraftSystem::remove(uint32_t id)
@@ -601,6 +603,7 @@ struct SeatCushion {
     const char* slug;
     const char* seat;
     float drop;
+    float back = 0.0f; // m the hips sit further back than the usual 0.08 behind the mark (to the backrest)
 };
 constexpr SeatCushion kSeatCushion[] = {
     {"kestren-shoebill", "seat_load_bay", 0.55f},  {"orlo-deathwatch", "seat_pilot", 0.89f},
@@ -615,7 +618,7 @@ constexpr SeatCushion kSeatCushion[] = {
     {"orlo-katydid", "seat_rear_left", 0.63f},  {"orlo-katydid", "seat_rear_right", 0.63f},
     {"orlo-june-bug", "seat_copilot", 0.56f},  {"orlo-june-bug", "seat_pilot", 0.56f},
     {"orlo-june-bug", "seat_side_left", 0.51f},  {"orlo-june-bug", "seat_troop_facing_back", 0.51f},
-    {"orlo-june-bug", "seat_troop_left", 0.51f},  {"orlo-luna-moth", "seat_cabin_front_left", 0.60f},
+    {"orlo-luna-moth", "seat_cabin_front_left", 0.60f},
     {"orlo-luna-moth", "seat_cabin_middle", 0.61f},  {"orlo-luna-moth", "seat_copilot", 0.67f},
     {"orlo-luna-moth", "seat_pilot", 0.67f},  {"orlo-luna-moth", "seat_rear", 0.60f},
     {"kestren-wryneck", "seat_observer", 0.72f},  {"kestren-wryneck", "seat_pilot", 0.72f},
@@ -650,6 +653,12 @@ constexpr SeatCushion kSeatCushion[] = {
     {"kestren-overcast", "seat_captain", 0.85f},
     {"kestren-permafrost", "seat_pilot", 0.75f}, // (the rays found its armrest at 0.55)
     {"kestren-downburst", "seat_captain", 0.76f}, // (its ejection seat's side rails stop the rays at 0.49)
+    // (Measured through the near model's triangles, REDLINE_AIR_ONLY=seatfit:SLUG in RedlineAircraftChecks: the
+    // Solstice's first-class mark sits a metre over its cushion and well ahead of the backrest, so Teo floated.)
+    {"kestren-solstice", "seat_first", 1.04f, 0.32f},
+    {"kestren-brambling", "seat_captain", 0.76f, 0.20f},  {"kestren-brambling", "seat_first_officer", 0.76f, 0.20f},
+    {"kestren-brambling", "seat_window", 0.77f, 0.32f},   {"orlo-june-bug", "seat_troop_left", 0.50f, 0.30f},
+    {"kestren-zephyrine", "seat_cabin_aft", 0.69f, 0.12f}, {"kestren-zephyrine", "seat_cabin_front", 0.69f, 0.10f},
 };
 
 } // namespace
@@ -677,12 +686,12 @@ glm::vec3 AircraftSystem::seatHips(const Aircraft& a, const std::string& seat) c
     const glm::vec3* p = i ? i->point(seat) : nullptr;
     // A seated adult's eyes are about 0.68 m over the hips and a little ahead of them (ahead the way the seat faces);
     // where the model's mark isn't at eye height, the hips go 0.10 m over its measured cushion instead.
-    float down = 0.68f;
+    float down = 0.68f, further = 0.0f;
     const std::string& slug = design(a).slug;
     for (const SeatCushion& c : kSeatCushion)
         if (slug == c.slug && seat == c.seat)
-            down = c.drop - 0.10f;
-    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -down, -0.08f);
+            down = c.drop - 0.10f, further = c.back;
+    const glm::vec3 back = glm::angleAxis(seatYaw(a, seat), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, -down, -0.08f - further);
     return a.toWorld((p ? *p : glm::vec3(0.0f)) + back);
 }
 
@@ -1030,6 +1039,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
 void AircraftSystem::beforePhysics(float dt, float time)
 {
     m_time = time;
+    stepDebris(dt);
     JPH::BodyInterface& bi = m_physics.bodies();
     for (auto& ap : m_aircraft) {
         Aircraft& a = *ap;
@@ -1074,8 +1084,18 @@ void AircraftSystem::beforePhysics(float dt, float time)
         const bool crewed = a.piloted || a.pilot.flying();
         const bool parked = (a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !crewed) || (a.moored && !crewed);
         a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !crewed);
+        stepDamageState(a);
         if (a.wrecked) {
             a.state.throttleLever = 0.0f;
+            // Gone up in the air and come down: it hits the ground, and what fuel is left goes up there too.
+            if (!a.impacted && a.lastKnown && glm::length(a.velocity - a.lastVelocity) > 12.0f) {
+                a.impacted = true;
+                const AirPackInfo* in = info(a);
+                const float r = in ? std::clamp(5.0f + 0.25f * in->length(), 8.0f, 26.0f) : 10.0f;
+                m_booms.push_back({a.position, r, 14.0f, m_time});
+            }
+            a.lastVelocity = a.velocity;
+            a.lastKnown = true;
             continue;
         }
         const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
@@ -1139,10 +1159,16 @@ std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
             const bool water = ground < kWaterLevel && a.position.y < kWaterLevel + 0.5f;
             const float speed = glm::length(a.velocity);
             if (stop > 15.0f || (water && std::max(speed, glm::length(a.lastVelocity)) > 30.0f)) {
-                a.wrecked = true;
-                a.wreckedAt = m_time;
-                a.wreckedBy = water ? "into the water" : "into the ground";
-                a.pilot.standDown();
+                // (Into the water it breaks up without the fireball: the lake puts the fuel out.)
+                if (water) {
+                    a.wrecked = true;
+                    a.wreckedAt = m_time;
+                    a.wreckedBy = "into the water";
+                    a.pilot.standDown();
+                } else {
+                    destroy(a, "into the ground");
+                }
+                a.impacted = true;
                 char line[160];
                 std::snprintf(line, sizeof(line), "Aircraft %u (%s) crashed %s at %.0f km/h (%.0f m/s gone in a step)", a.id,
                               design(a).name.c_str(), a.wreckedBy.c_str(), std::max(speed, glm::length(a.lastVelocity)) * 3.6f, stop);

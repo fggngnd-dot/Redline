@@ -322,6 +322,7 @@ add_library(RedlineGame STATIC
     src/MeshPack.cpp
     src/water/BoatDeck.h
     src/aircraft/Aircraft.cpp
+    src/aircraft/AircraftDamage.cpp
     src/aircraft/Aircraft.h
     src/aircraft/AircraftAudio.cpp
     src/aircraft/AircraftAudio.h
@@ -333,6 +334,7 @@ add_library(RedlineGame STATIC
     src/aircraft/FlightModel.cpp
     src/aircraft/FlightModel.h
     src/aircraft/Pilot.cpp
+    src/aircraft/FlightAssist.cpp
     src/aircraft/Rotorcraft.cpp
     src/aircraft/Helicopters.cpp
     src/aircraft/Planes.cpp

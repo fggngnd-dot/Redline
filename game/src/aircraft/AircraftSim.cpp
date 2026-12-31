@@ -622,8 +622,15 @@ void Simulation::stepAircraftBefore(const SimInput& input)
     }
     for (const auto& a : m_aircraft->aircraft())
         a->piloted = a->id == m_pilotAircraft;
-    if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft))
-        a->input = input.flight;
+    if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft)) {
+        if (input.flight.assistToggle) {
+            a->assist.on = !a->assist.on;
+            a->assist.reset();
+            m_messages.push_back(a->assist.on ? "Flight assist on: a bank turns it, let go and it holds its bank and climb (K: raw controls)."
+                                              : "Flight assist off: raw controls (K turns it back on).");
+        }
+        a->input = a->assist.apply(*a, *m_aircraft->design(*a).flight, input.flight, kStep);
+    }
     const glm::vec3 me = m_player->feet();
     m_aircraft->prepareCabins(me);
     // Inside a cabin (or in its doorway) the walking capsule passes through the aircraft's outer hull: the
@@ -673,6 +680,9 @@ void Simulation::stepAircraftBefore(const SimInput& input)
 void Simulation::stepAircraftAfter()
 {
     const auto carries = m_aircraft->afterPhysics(kStep);
+    // An aircraft going up: its fuel (AircraftDamage.cpp), as any blast.
+    for (const aircraft::AircraftSystem::Boom& b : m_aircraft->takeBooms())
+        blastAt(b.at, b.radius, b.strength);
     for (auto& arrived : m_aircraft->takeArrivals()) {
         if (arrived.aircraft == m_seatAircraft || arrived.aircraft == m_cabinAircraft)
             m_messages.push_back("Pilot: \"Welcome to Kaskaw. We've arrived at gate " + arrived.stand +

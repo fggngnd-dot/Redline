@@ -756,7 +756,7 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
     const float rho = airDensity(altitude);
     s.airspeed = V;
     s.mach = V / speedOfSound(altitude);
-    const float thrust = totalThrust(spec, s, V, altitude);
+    const float thrust = totalThrust(spec, s, V, altitude) * s.thrustLeft; // (a propeller torn off: its pull gone)
     glm::vec3 fBody(thrust, 0.0f, 0.0f), mBody(0.0f);
     if (V > 1.0f) {
         const float alpha = std::atan2(wD, std::max(std::abs(u), 1e-3f) * (u < 0.0f ? -1.0f : 1.0f));

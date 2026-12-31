@@ -1782,6 +1782,9 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
         m_fuel->blast(centre, radius, strength);
     if (m_boats)
         m_boats->blast(centre, radius, strength);
+    // (An aircraft's own fuel going up doesn't hurt it again: AircraftSystem::destroy skips a wreck.)
+    if (m_aircraft)
+        m_aircraft->blast(centre, radius, strength);
     if (m_reactor)
         m_reactor->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -4802,6 +4805,7 @@ void Simulation::stepPower(const SimInput& input)
         if (damage > 0.0f) {
             m_grid->bulletHit(g.hitPoint, damage, m_time);
             m_fuel->bulletHit(g.hitPoint, damage);
+            m_aircraft->bulletHit(g.hitPoint, damage);
         }
     }
     m_powerShotsUpTo = newest;

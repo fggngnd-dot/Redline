@@ -7917,7 +7917,7 @@ int run(int argc, char** argv, bool timeTravel)
                 h.impulse = glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * (opt.shovePlayerStrength * 75.0f);
                 sim.player().stagger(h);
             }
-            if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
+            if ((!flying && !sim.playerAircraft() && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
             sim.services().scent().wet = wet; // rain washes a trail out faster
             if (frame == 2 && opt.noPatrols)
@@ -8320,7 +8320,7 @@ int run(int argc, char** argv, bool timeTravel)
             // At an aircraft's controls: W/S push and pull (nose down / up), A/D roll (and the nosewheel
             // tiller while taxiing), Q/E the rudder pedals, Shift/Ctrl thrust up and down (held), Space the
             // brakes, P the parking brake, G the gear, X/Z flaps down/up a detent, B the speed brake (on the
-            // ground: arms the ground spoilers), R held: reverse thrust.
+            // ground: arms the ground spoilers), R held: reverse thrust, K the flight assist on/off.
             sandbox::aircraft::FlightInput& f = in.flight;
             f.pitch = float(window.isKeyDown(redline::Key::S)) - float(window.isKeyDown(redline::Key::W));
             f.roll = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
@@ -8333,6 +8333,7 @@ int run(int argc, char** argv, bool timeTravel)
             f.flaps = int(window.wasKeyPressed(redline::Key::X)) - int(window.wasKeyPressed(redline::Key::Z));
             f.spoilers = window.wasKeyPressed(redline::Key::B);
             f.reverse = window.isKeyDown(redline::Key::R);
+            f.assistToggle = window.wasKeyPressed(redline::Key::K); // flight assist on/off (FlightAssist.h)
             in.move = glm::vec2(0.0f);
             in.jump = in.sprint = in.crouch = false;
             in.drive = {};
@@ -10466,6 +10467,52 @@ int run(int argc, char** argv, bool timeTravel)
                     ll.radius = 5.0f;
                     renderer.localLights.push_back(ll);
                 }
+            }
+        }
+        // Torn-off rotor blades and propellers; wrecks burning (a few minutes, dying down), smoke over them.
+        aircraftView.drawDebris(instances, sim.aircraft(), viewPos);
+        for (const auto& ap : sim.aircraft().aircraft()) {
+            const sandbox::aircraft::Aircraft& a = *ap;
+            if (!a.wrecked || a.wreckedBy == "into the water" || a.wreckedAt < 0.0f)
+                continue;
+            const float age = float(sim.time()) - a.wreckedAt;
+            const float burn = age < 0.0f ? 0.0f : age < 150.0f ? 1.0f : std::max(0.0f, 1.0f - (age - 150.0f) / 90.0f);
+            if (burn <= 0.0f || glm::length(a.position - viewPos) > 2500.0f)
+                continue;
+            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(a);
+            const glm::vec3 lo = info ? info->boundsLo : glm::vec3(-3.0f), hi = info ? info->boundsHi : glm::vec3(3.0f);
+            const float len = hi.z - lo.z, span = hi.x - lo.x;
+            const float seed = float(a.id) * 3.7f;
+            // Fires along the fuselage and out along the wings (where the fuel was), on the ground under the wreck.
+            const int fires = std::clamp(int((len + span) / 6.0f), 3, 14);
+            for (int i = 0; i < fires; ++i) {
+                const float k = float(i);
+                const float u = std::fmod(k * 0.618f + 0.13f, 1.0f);
+                const bool wing = i % 3 == 2;
+                const glm::vec3 local = wing ? glm::vec3((u - 0.5f) * span * 0.8f, 0.0f, 0.5f * (lo.z + hi.z)) : glm::vec3(0.0f, 0.0f, lo.z + u * len);
+                glm::vec3 at = a.toWorld(local);
+                at.y = std::max(sim.world().groundHeight({at.x, at.z}), at.y - 1.5f);
+                const float h = std::clamp(0.12f * (len + span), 2.5f, 9.0f) * burn * (0.7f + 0.3f * std::sin(float(sim.time()) * (2.0f + 0.3f * k) + k));
+                const sandbox::fx::FireSim fs = i % 2 ? sandbox::fx::FireSim::Licks : sandbox::fx::FireSim::Engine;
+                sandbox::fx::drawFireCard(fs, at, h / (2.0f * sandbox::fx::fireSimWidth(fs)), k * 7.3f + seed, i % 2 == 1, glm::vec3(0.0f), 0.95f * burn,
+                                          2.2f, viewPos, float(sim.time()), instances);
+            }
+            if (sandbox::fx::smokeColumnReady()) {
+                sandbox::fx::SmokeColumn col;
+                col.base = a.toWorld(0.5f * (lo + hi)) + glm::vec3(0.0f, 2.0f, 0.0f);
+                col.width = std::clamp(0.15f * (len + span), 2.0f, 10.0f);
+                col.glow = burn;
+                col.thickness = 0.4f + 0.6f * burn;
+                col.segments = std::clamp(int(9.0f + 0.1f * (len + span)), 10, 16);
+                col.seed = seed;
+                sandbox::fx::drawSmokeColumn(col, viewPos, sim.weather().at(col.base).wind, float(sim.time()), instances);
+            }
+            if (burn > 0.2f && glm::length(a.position - viewPos) < 300.0f) {
+                redline::LocalLight ll;
+                ll.position = a.toWorld(0.5f * (lo + hi)) + glm::vec3(0.0f, 2.0f, 0.0f);
+                ll.color = glm::vec3(1.0f, 0.5f, 0.18f) * (6.0f * burn);
+                ll.radius = std::clamp(0.4f * (len + span), 10.0f, 40.0f);
+                renderer.localLights.push_back(ll);
             }
         }
         aircraftView.update(dt);
