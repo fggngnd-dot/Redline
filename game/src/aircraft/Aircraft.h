@@ -56,9 +56,12 @@ struct AircraftDesign {
         float share = 0.25f;    // of the weight it carries at rest
         bool steers = false;    // the nose leg
         bool brakes = true;
+        bool skid = false;      // a helicopter's skid (a point of one): no wheel, it slides on the ground like a
+                                // braked tyre would, always
     };
     std::vector<Leg> legs;
     std::string door = "door_L1";      // the boarding door (front left)
+    std::vector<std::string> doorsWith; // other pieces that open with it (a cockpit's sliding window)
     glm::vec3 doorSill{0.0f};          // where you step in (aircraft frame, on the floor just inside)
     glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
                                        // stand on the ground to climb aboard (the door's own steps)
@@ -127,6 +130,10 @@ struct Aircraft {
     bool moored = false;
     glm::vec3 mast{0.0f};
     float wreckedAt = -1.0f;
+    std::string wreckedBy;         // what brought it down (for the log and the message)
+    bool wreckSeen = false;        // the game has dealt with whoever was aboard
+    glm::vec3 lastVelocity{0.0f};  // the step before (a crash is a sudden stop)
+    bool lastKnown = false;        // (not on its first step: placed already moving)
     float sinceGround = 0.0f;   // seconds airborne
     float touchdownSink = 0.0f; // the last touchdown's sink rate (m/s)
     // The snow lying on it, as a share of the ground's: it settles while it stands parked and blows off once it
@@ -211,6 +218,11 @@ public:
     std::string passengerSeat(const Aircraft& a) const;
     // A seat's eye point (world) by its point name ("seat_captain"), and where its occupant's hips go.
     glm::vec3 seatEye(const Aircraft& a, const std::string& seat) const;
+    // Which way a seat faces, as a turn about the aircraft's up axis from its nose: from the measured table for seats
+    // that face across or aft (Aircraft.cpp), else aft for club seats and any named "facing_back", else forward.
+    float seatYaw(const Aircraft& a, const std::string& seat) const;
+    // The seated body's rotation: the aircraft's, turned to the seat's facing.
+    glm::quat seatRotation(const Aircraft& a, const std::string& seat) const;
     glm::vec3 seatHips(const Aircraft& a, const std::string& seat) const;
     // The nearest aircraft whose door (outside, at the top of the stairs, or inside by it) is within reach.
     // Cabin collision being built (a worker thread) for any aircraft near `p`.
@@ -220,6 +232,9 @@ public:
     // How far along from..to (0..1) a ray gets before it meets this aircraft's cabin walls (1: clear, or no
     // cabin built). Hits their backs too: for a camera inside the cabin.
     float cabinRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const;
+    // The same for a cabin you can't stand up in (the design's inside box): how far along from..to stays inside
+    // it, 0..1 (1 when from is outside it).
+    float insideRay(const Aircraft& a, const glm::vec3& from, const glm::vec3& to) const;
     // Where the airstairs stand (their frame: +X away from the door, +Y up, origin on the sill), and how far
     // they're there (0 gone .. 1 against the door). Their rise: the sill's height over the ground.
     float stairs(const Aircraft& a, glm::vec3& at, glm::quat& q) const;
@@ -234,6 +249,7 @@ private:
     std::vector<Arrival> m_arrivals;
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Aircraft>> m_aircraft;
+    float m_time = 0.0f;
     uint32_t m_nextId = 1;
     struct CabinShape {
         int model = -1;

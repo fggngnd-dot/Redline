@@ -81,7 +81,7 @@ void TreeLibrary::build(Season season)
                 if (l == kTreeLods - 1 || (broad && l == 1))
                     m_far[i] = data;
                 if (!data.indices.empty())
-                    m_meshes[i][size_t(l)] = std::make_shared<redline::Mesh>(data);
+                    m_meshes[i][size_t(l)] = std::shared_ptr<redline::Mesh>(new redline::Mesh(data));
             }
         }
     m_built = true;

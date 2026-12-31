@@ -26,6 +26,11 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 
 # The minimap and the full map: every place on it, land shapes that match the
 # island, GPS routes that stay on the roads, and drawing that stays light.
+# The shut schools and the scrapyards: every school has its site, the main school's bus lane is
+# clear, the scrapyards hold the old school buses, colleges stay open.
+add_executable(RedlineSchoolChecks SchoolChecks.cpp)
+target_link_libraries(RedlineSchoolChecks PRIVATE RedlineGame)
+
 add_executable(RedlineMapChecks MapChecks.cpp)
 target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 # The player's body: cores, habits and withdrawal, injuries healing, sickness,
@@ -340,6 +345,15 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # cache, the detailed reach under pressure, speed-aware prefetch.
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# The --cruise test driver (game/src/RoadCruise.h): keeps to the streets at speed, turns, doesn't wreck the car.
+add_executable(RedlineRoadCruiseChecks RoadCruiseChecks.cpp)
+target_link_libraries(RedlineRoadCruiseChecks PRIVATE RedlineGame)
+
+# The vehicles' share of video memory (game/src/VehicleMemory.h): oldest unused first, nothing in use, the card's
+# own budget lowering it.
+add_executable(RedlineVehicleMemoryChecks VehicleMemoryChecks.cpp)
+target_link_libraries(RedlineVehicleMemoryChecks PRIVATE RedlineGame)
 
 # The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
 add_executable(RedlineParallelChecks ParallelChecks.cpp)

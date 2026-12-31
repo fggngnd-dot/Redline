@@ -2969,7 +2969,9 @@ void main()
         float dirtLevel = float((carBits >> 13) & 7) / 7.0;
         float wear = float((carBits >> 22) & 3) / 3.0;
         vec3 Lp = vLocalPos;
-        float mask = clamp(vUV.y, 0.0, 1.0);
+        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
+        float scrape = vUV.y > 1.5 ? clamp(vUV.y - 2.0, 0.0, 1.0) : 0.0;
+        float mask = vUV.y > 1.5 ? 0.3 : clamp(vUV.y, 0.0, 1.0);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
         if (wear > 0.0 && vUV.y > -0.5) { // not on the satin inner coat (uv.y -1): it never sees the sun or the road
             float up = smoothstep(0.35, 0.95, N.y);
@@ -3021,6 +3023,32 @@ void main()
             metal *= 1.0 - cover;
             mirror *= 1.0 - max(dirt, film * 1.6);
             flake *= 1.0 - cover;
+        }
+        if (scrape > 0.0) {
+            // Crash damage: paint cracked and scraped off in ragged patches (smaller pieces first, growing with
+            // the fold), a rim of scorched, crazed paint round each, and bare steel inside.
+            float sn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 31.0) * 0.33 + valueNoise3(Lp * 120.0) * 0.07; // (the fine octave small: at 0.15 it pocked a crumpled hood with lone bare specks)
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
+            float bare = smoothstep(edge, edge + 0.06, sn); // (a soft edge: 0.025 cut hard-edged patches like camouflage)
+            // The clear coat crazes where the panel folded: its mirror and the flake's glitter go first, so a crumpled
+            // silver or metallic panel reads as bent paint, not liquid chrome (vvslov's 12-26 PC run).
+            float craze = smoothstep(0.0, 0.6, scrape);
+            roughness = mix(roughness, 0.42, craze);
+            mirror *= 1.0 - 0.8 * craze;
+            metal *= 1.0 - 0.6 * craze;
+            flake *= 1.0 - 0.6 * craze;
+            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
+            albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            roughness = mix(roughness, 0.72, soot);
+            mirror *= 1.0 - soot * 0.85;
+            flake *= 1.0 - soot;
+            albedo = mix(albedo, vec3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            // Bare steel ground off by the road: dull grey, scored in streaks along the scrape, never a mirror.
+            float score = valueNoise(vec2(dot(Lp, vec3(0.8, 0.2, 0.55)) * 190.0, Lp.y * 9.0));
+            metal = mix(metal, 0.55, bare);
+            roughness = mix(roughness, 0.5 + 0.18 * score, bare);
+            mirror *= 1.0 - bare;
+            flake *= 1.0 - bare;
         }
         paintFlake = flake;
         textured = false;
@@ -3654,6 +3682,13 @@ void main()
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1: the engine bay's cam covers, runners, brackets; cabin fittings) has almost no
+        // diffuse colour, so the cabin lift above never reached it and the bay sat darker than the body round it. In
+        // daylight it gets a moderate share of the same neutral bounce as a broad sheen in its own metal colour.
+        if (vMaterial == MAT_METAL && abs(vUV.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, vec3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, uSunIntensity) * uAmbientIntensity * ao3; // (about a third of the cabin lift, in the metal's own
+                       // grey and mostly on its upward faces: an even lift turned trumpets and runners into flat white plastic)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
             // a little from the horizon), so even dark hair in shade shows its strands.
@@ -4034,6 +4069,17 @@ void main()
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     if (uDebugView == 2 && !pane) // where each pixel thinks it is: red outdoors, green indoors (see D3D12Shaders.inl)
         color = vec3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, 0.0) / max(uExposure, 1e-4);
+    // Debug views 4-6 (see D3D12Shaders.inl): mesh normals, lighting normals, material colours.
+    if (uDebugView == 4 && !pane)
+        color = (normalize(vNormal) * 0.5 + 0.5) * 0.8 / max(uExposure, 1e-4);
+    if (uDebugView == 5 && !pane)
+        color = (N * 0.5 + 0.5) * 0.8 / max(uExposure, 1e-4);
+    if (uDebugView == 6 && !pane) {
+        vec3 mc = vMaterial == MAT_PAINT ? vec3(0.1, 0.3, 0.9) : vMaterial == MAT_METAL ? vec3(0.95, 0.8, 0.1) :
+                  vMaterial == MAT_LAMP ? vec3(0.9, 0.1, 0.1) : vMaterial == MAT_CARGLASS ? vec3(0.1, 0.9, 0.9) :
+                  vMaterial == MAT_PLAIN ? vec3(0.6) : vec3(0.9, 0.2, 0.9);
+        color = mc * (0.25 + 0.75 * sqrt(clamp(dot(albedo, vec3(0.3333)), 0.0, 1.0))) / max(uExposure, 1e-4);
+    }
     // Never hand on a NaN or an overflow (see D3D12Shaders.inl): bloom's blur spreads one bad
     // pixel into a box.
     if (any(isnan(color)) || any(isinf(color)))

@@ -705,6 +705,9 @@ void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
         const size_t l = size_t(r.layer);
         LayerMeshes fresh;
         bool resident = true;
+        static const char* const kLayerKinds[] = {"world: detailed chunks", "world: mid chunks", "world: far chunks",
+                                                  "world: extra chunk layers"};
+        MeshKind kind(kLayerKinds[std::min<size_t>(l, 3)]);
         for (size_t k = 0; k < r.parts.size(); ++k) {
             if (r.parts[k].empty())
                 continue;

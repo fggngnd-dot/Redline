@@ -900,11 +900,14 @@ void CollectionSystem::update(Simulation& sim, story::StoryState& story, std::ve
             // Waiting at its kerb for whoever finds it.
             glm::vec3 at;
             float yaw = 0.0f;
-            if (!s.wild && collectionHideout(m_world, c, at, yaw) && flatLen(me, at) < kHideoutRange) {
+            const bool garage = c.spot == OneOff::Spot::Garage && collectionSpots(m_world)[i].depth > 0.0f;
+            // (Onto the ground only once the ground's collision is there: spawnCar would wait for it, 0.9 s in the
+            // first frame of vvslov's drive, for a car 120 m off. It comes a frame or a few later instead.)
+            if (!s.wild && collectionHideout(m_world, c, at, yaw) && flatLen(me, at) < kHideoutRange &&
+                (garage || sim.collisionWarm(at, 60.0f))) {
                 // In a garage straight onto its floor (a ray from above would find the roof); elsewhere onto the ground.
-                Car* car = c.spot == OneOff::Spot::Garage && collectionSpots(m_world)[i].depth > 0.0f
-                               ? sim.cars().spawn(model, 0u, at + glm::vec3(0.0f, 0.05f, 0.0f), yaw)
-                               : sim.spawnCar(model, 0u, at, yaw);
+                Car* car = garage ? sim.cars().spawn(model, 0u, at + glm::vec3(0.0f, 0.05f, 0.0f), yaw)
+                                  : sim.spawnCar(model, 0u, at, yaw);
                 if (car) {
                     s.wild = car->id;
                     paintIt(s.wild, c);

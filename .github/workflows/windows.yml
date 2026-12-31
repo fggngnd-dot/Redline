@@ -164,9 +164,10 @@ jobs:
               }
           }
           "@
-          # A volume with no page file yet gets one (some runners keep theirs on C:, some on D:: one a volume, and
-          # asked for a second on the same volume Windows answers 0xC00000F1), D: first; then another name on D:.
-          $tries = @("D:\pagefile.sys", "C:\pagefile.sys", "D:\pagefile2.sys") | Where-Object { $inUse -notcontains $_.ToLower() }
+          # On D: (the runner's fast temporary disk) if at all possible: some runners keep their own page file there,
+          # and a second one by the same name is refused (0xC00000F1), so then another name on D:. C: only last: put
+          # on C:, the take-over scene paged so slowly that it stalled 35 minutes after its take-over and timed out.
+          $tries = @("D:\pagefile.sys", "D:\pagefile2.sys", "C:\pagefile.sys") | Where-Object { $inUse -notcontains $_.ToLower() }
           foreach ($path in $tries) {
             $free = (Get-PSDrive $path.Substring(0, 1)).Free
             Write-Host ("{0} has {1:N1} GB free" -f $path.Substring(0, 2), ($free / 1GB))

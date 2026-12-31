@@ -1,9 +1,12 @@
 #pragma once
+
+#include <cstddef>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
 #include <vector>
+#include <string>
 
 namespace redline {
 
@@ -23,7 +26,8 @@ enum class Material : uint32_t {
     Hair = 10,    // hair: dark, with a sheen running along the strands
     Paint = 11,   // car paint under a clear coat. uv.x = metallic flake (0 solid .. 1 metallic, -1 - flake = a fixed colour the instance doesn't tint; or
                   // per instance). Multiplied by the instance's paint colour (MeshInstance::params)
-                  // unless uv.x is 2: a two-tone's second colour, the same on every one
+                  // unless uv.x is 2: a two-tone's second colour, the same on every one. uv.y = where road
+                  // grime collects (0..1), -1 a skin's inner face, 2..3 crash damage (how much has scraped off)
     Metal = 12,   // bare metal: chrome, alloy wheels, brake discs. uv.x = roughness (0 = 0.25)
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
     Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator,
@@ -342,6 +346,31 @@ struct UploadCounters {
 };
 UploadCounters takeUploadCounters();
 
+// What kind of thing a new mesh is, for the video memory breakdown (meshBytesByKind): set for a scope with
+// MeshKind ("cars: near bodies"); without one a mesh counts under the frame section it was made in (the
+// profiler's open Scope) or, before the first frame, the default kind (the loading screen's stage). Names
+// must outlive the meshes (string literals, or internKind()).
+class MeshKind {
+public:
+    explicit MeshKind(const char* kind);
+    ~MeshKind();
+    MeshKind(const MeshKind&) = delete;
+    MeshKind& operator=(const MeshKind&) = delete;
+
+private:
+    const char* m_previous;
+};
+void setDefaultMeshKind(const char* kind);
+const char* internKind(const std::string& kind); // a name that lives as long as the program
+struct MeshKindBytes {
+    const char* kind;
+    size_t bytes;  // about what the graphics card holds for them (packed vertices, indices, clusters)
+    size_t meshes;
+};
+// Every live mesh's bytes summed by kind, biggest first.
+std::vector<MeshKindBytes> meshBytesByKind();
+size_t liveMeshBytes();
+
 // True while `mesh` is a Mesh that exists (any thread). The renderer skips a
 // draw of a mesh that has been destroyed (a pointer kept past its mesh's life)
 // and logs it, instead of reading freed memory; meshesDrawnAfterFree() counts
@@ -350,6 +379,9 @@ class Mesh;
 bool meshAlive(const Mesh* mesh);
 uint64_t meshesDrawnAfterFree();
 void noteMeshDrawnAfterFree(const Mesh* mesh = nullptr);
+// Window::endFrame calls this: the memory of meshes destroyed two or more frames ago goes back to the system.
+// all = everything held (the renderer is stopping: nothing can be drawn any more).
+void releaseFreedMeshes(bool all = false);
 
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
@@ -370,6 +402,12 @@ public:
     bool tracksMotion() const { return m_tracksMotion; }
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
+    // A destroyed Mesh's memory is held back until two frames have ended (releaseFreedMeshes), wherever it was
+    // destroyed from: a draw list made earlier in the frame may still name it, and the renderer skips it
+    // (meshAlive) instead of finding a new mesh, or another object, at the same address. Make shared ones with
+    // std::shared_ptr<Mesh>(new Mesh(...)), not std::make_shared, which goes round this.
+    static void* operator new(std::size_t size);
+    static void operator delete(void* p) noexcept;
 
     const GpuMesh* gpu() const { return m_gpu.get(); }
     // Its data has reached video memory (always, except just after a streamed upload).
@@ -379,6 +417,8 @@ public:
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
     bool skinned() const { return m_skinned; }
+    // About what it takes on the card (vertices, indices, clusters; the memory breakdown's count).
+    size_t gpuBytes() const { return m_gpuBytes; }
     // The clusters, if it was built with any (empty = always drawn whole).
     const ClusterSet& clusters() const { return m_clusters; }
 
@@ -390,6 +430,7 @@ private:
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
     bool m_skinned = false;
+    size_t m_gpuBytes = 0;
     ClusterSet m_clusters;
 };
 

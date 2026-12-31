@@ -2,6 +2,7 @@
 #include "coast/CoastFeatures.h"
 #include "map/MapPlaces.h"
 #include "vehicles/CarFences.h"
+#include "schools/ShutSchools.h"
 #include "weather/SnowCover.h"
 
 #include "CarPacks.h"
@@ -779,6 +780,8 @@ Car* Simulation::spawnRig(int tractorModel, int trailerModel, uint32_t paint, co
     const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
     return m_cars->spawnRig(tractorModel, trailerModel, paint, at, yaw);
 }
+
+bool Simulation::collisionWarm(const glm::vec3& pos, float radius) { return m_collision->warm(pos, radius); }
 
 Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
 {
@@ -1764,7 +1767,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
-        m_explosions.push_back({centre, radius, strength});
+        m_explosions.push_back({centre, radius, strength, m_blastFromCar});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {
@@ -1816,6 +1819,13 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
             continue;
         const float falloff = 1.0f - dist / (radius * 1.5f);
         const float mass = car->vehicle->settings().mass;
+        if (m_blastFromCar && dist < 1.2f) {
+            // The car's own tank going up: it jumps a little on its springs and settles back on its wheels. (The
+            // full push, off its middle, sent it up 8 m/s turning, and it landed on its roof, a heap that didn't
+            // read as a car: the PC check of round 3.) Its panels and glass fly; the shell stays.
+            bi.AddImpulse(car->vehicle->body(), toJolt(glm::vec3(0.0f, 1.0f, 0.0f) * std::min(2.2f, strength * 0.16f) * mass));
+            continue;
+        }
         bi.AddImpulse(car->vehicle->body(), toJolt(glm::normalize(d + glm::vec3(0.0f, 1.2f, 0.0f)) * strength * 0.6f * falloff * mass),
                       toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
     }
@@ -2263,7 +2273,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
         return best && m_city->sendCoroner(*m_world, *m_traffic, *m_peds, best);
     }
     case city::CrewKind::Mail: return m_city->sendMailCarrier(*m_world, *m_traffic, *m_peds, near);
-    case city::CrewKind::SchoolBus: return m_city->sendSchoolBus(*m_world, *m_traffic, near);
+    case city::CrewKind::SchoolBus: return false; // no school buses run: the schools are shut (schools/ShutSchools.h)
     case city::CrewKind::Landscaper: return m_city->sendLandscapers(*m_world, *m_traffic, *m_peds, near);
     default: break;
     }
@@ -2577,6 +2587,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         { RL_SIM_SCOPE("sim: speaking"); playerSpeaks(input.antagonize); }
+    shutSchoolRemarks();
 
     // Keep solid ground under the player, and ahead of a fast car.
     RL_SIM_SECTION_BEGIN(collisionSection, "sim: collision");
@@ -2650,9 +2661,11 @@ void Simulation::step(const SimInput& rawInput)
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
-    if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
+    if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming() && !m_seatAircraft) {
         // Fell through the world before its collision loaded: back to the nearest dry land. (Where
         // the ground is dug out, an expressway trench or a basement, only well below its floor.)
+        // (Not seated in an aircraft: where it goes, he goes. Nose first into the lake, the cockpit went under its
+        // bed a moment before the wreck stopped, and this had him out of the seat and safe ashore.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
         if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
@@ -3039,6 +3052,25 @@ std::vector<glm::vec3> Simulation::takeServiceShots()
     std::vector<glm::vec3> out;
     out.swap(m_serviceShots);
     return out;
+}
+
+bool Simulation::cookOffNearestCar(const glm::vec3& near, float seconds, float reach)
+{
+    Car* best = nullptr;
+    float bestD = reach;
+    for (const auto& c : m_cars->cars()) {
+        const float d = glm::length(c->current.position - near);
+        if (c.get() != m_playerCar && d < bestD) {
+            bestD = d;
+            best = c.get();
+        }
+    }
+    if (!best)
+        return false;
+    if (const TrafficAgent* a = m_traffic->agentFor(best); a && !a->unit)
+        m_traffic->release(best);
+    m_services->cookOff(*best, seconds);
+    return true;
 }
 
 bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)
@@ -4898,6 +4930,37 @@ void Simulation::showOff(Shock kind, const glm::vec3& at, uint32_t source)
 float Simulation::groundUnder(glm::vec2 p) const
 {
     return m_world->groundHeight(p);
+}
+
+void Simulation::shutSchoolRemarks()
+{
+    // Walking past a shut school, now and then someone going by says something about it (the
+    // city's story, lightly: schools/ShutSchools.h). Not more than once every few minutes.
+    if (m_playerCar || m_time < m_nextSchoolRemark || m_world->schoolSites().empty())
+        return;
+    m_nextSchoolRemark = m_time + 2.0f;
+    const glm::vec3 me = m_player->feet();
+    bool near = false;
+    for (const SchoolSite& s : m_world->schoolSites())
+        if (glm::length(s.centre - glm::vec2(me.x, me.z)) < glm::length(s.half) + 15.0f)
+            near = true;
+    if (!near)
+        return;
+    const Pedestrian* best = nullptr;
+    float bestD = 12.0f;
+    for (const auto& p : m_peds->people())
+        if (p->role == Pedestrian::Role::Civilian && (p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle)) {
+            const float d = glm::length(p->position - me);
+            if (d < bestD) {
+                bestD = d;
+                best = p.get();
+            }
+        }
+    if (!best)
+        return;
+    const auto& lines = schools::passingLines();
+    m_peds->remark(best->id, lines[size_t(hashOf(uint64_t(m_time), best->id) % lines.size())]);
+    m_nextSchoolRemark = m_time + 240.0f;
 }
 
 PedestrianSystem::Exchange Simulation::playerSpeaks(bool antagonize)
