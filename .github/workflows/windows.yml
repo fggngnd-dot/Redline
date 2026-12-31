@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, frames-1, frames-2, frames-3, frames-4]
+        part: [checks, frames-1, frames-2, frames-3, frames-4, frames-5]
     # Build ~15 min; checks ~50 (four at a time) + crash reports ~5; each frames half ~60.
     timeout-minutes: 150
     steps:
@@ -210,14 +210,14 @@ jobs:
             @{ name = "noon-ray-traced-ao"; part = 3; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
             @{ name = "on-foot-noon-pbr-range"; part = 1; args = "--textures 512 --pbr-range --render-scale 0.67" }, # U6: PBR range check debug view (red/yellow/blue/magenta = implausible base colours)
             @{ name = "walk-up-demolished"; part = 2; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
-            @{ name = "walk-up-on-fire"; part = 1; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
+            @{ name = "walk-up-on-fire"; part = 5; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
             @{ name = "cutscene-out"; part = 2; args = "--textures 512 --mission out" }, # a cinematic shot: crane wide on Teo outside the jail, 2.39 bars, grain
             @{ name = "dlss-fx-poison"; part = 1; args = "--textures 512 --dlss quality"; dlss = $true; env = @{ REDLINE_FX_POISON = "1" } }, # a flame past half-float range and a smoke puff glowing +Inf in front of Teo, through the DLSS particle layer: checked below against on-foot-noon for black boxes (a NaN spread by bloom, vvslov's 12-26 playtest)
-            @{ name = "gas-station-fire"; part = 1; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
+            @{ name = "gas-station-fire"; part = 5; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
             @{ name = "kaskaw-point"; part = 2; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
-            @{ name = "unit-0-meltdown"; part = 1; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
+            @{ name = "unit-0-meltdown"; part = 5; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
             @{ name = "car-bomb-corner"; part = 2; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
-            @{ name = "walk-up-rebuild"; part = 1; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
+            @{ name = "walk-up-rebuild"; part = 5; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; part = 2; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; part = 2; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
             @{ name = "cooling-tower-collapse"; part = 2; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
@@ -227,13 +227,13 @@ jobs:
             @{ name = "hud-weapon-grid"; part = 3; args = "--textures 512 --grid-at 3 6" }, # HUD H3: the weapon grid over the blurred world, pointing at the long guns with the stat card out
             @{ name = "teo-gear-wheel"; part = 2; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
             @{ name = "teo-binoculars"; part = 2; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
-            @{ name = "el-span-down"; part = 3; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
-            @{ name = "street-crater"; part = 3; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
-            @{ name = "facade-blast"; part = 1; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
-            @{ name = "tower-fire"; part = 3; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
+            @{ name = "el-span-down"; part = 5; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "street-crater"; part = 5; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
+            @{ name = "facade-blast"; part = 5; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
+            @{ name = "tower-fire"; part = 5; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
             @{ name = "solstice-takeover-by-hand"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 fly" } # 12-26 crash: the dev menu's "Fly it from here" over a street of parked cars, then Y (pilot), out of the seat, Y; no freed mesh may be drawn
             @{ name = "solstice-takeover-pilot"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --month 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 pilot" } # the same with "Pilot flies you round Kaskaw", in January (the lake ice rebuilt its squares under the jump)
-            @{ name = "skyscraper-collapse"; part = 3; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
+            @{ name = "skyscraper-collapse"; part = 5; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
           # This runner's part: each scene names its part, balanced by how long it took on
           # WARP (12-24: frames-1 had ~130 min of scenes and hit the 150-min job cap, frames-2
@@ -245,7 +245,11 @@ jobs:
           # part 4 to themselves (by-hand in part 1 ran it into the 150-min cap).
           # 12-26 night: frames-2 again ran past the cap on a slow runner (133 of 150 min on main), so
           # street-crater and tower-fire went to part 3.
-          $partNo = switch ($env:FRAMES_PART) { "frames-2" { 2 } "frames-3" { 3 } "frames-4" { 4 } default { 1 } }
+          # 12-31: with 512 texture layers every texture set loads and draws (at 256 main left ~600 out), and
+          # each scene takes about twice as long on WARP (neon-wall-night-wet 14 min, was 7): frames-1 and
+          # frames-3 ran past the cap, so part 5 takes the fires, the meltdown, the rebuild and the blasts and
+          # collapses (none of them compared with another scene).
+          $partNo = switch ($env:FRAMES_PART) { "frames-2" { 2 } "frames-3" { 3 } "frames-4" { 4 } "frames-5" { 5 } default { 1 } }
           $runs = @($runs | Where-Object { $(if ($_.part) { $_.part } else { 2 }) -eq $partNo })
           Write-Host "$($env:FRAMES_PART): $($runs.Count) scenes: $(($runs | ForEach-Object { $_.name }) -join ', ')"
           $failed = @()
