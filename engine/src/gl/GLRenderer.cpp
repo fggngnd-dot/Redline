@@ -1291,7 +1291,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     // See-through glass last, farthest first, blended over the scene.
     if (glassBegin < probeBegin) { // (the probe faces' solid draws come after it)
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        // Colour over, and the colour target's alpha (1 from every solid surface) multiplied down to what still
+        // shows through: the resolve's contact shadow and bounce light read the solid surface behind, and must
+        // not mark its edges on top of smoke or fire in front of it (window frames drawn as dark lines through a blast).
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         // Colour and ambient: the surface target keeps what's behind the glass; its sky light is dimmed with its
         // colour (the lit shader writes a pane's ambient as black at the pane's alpha).

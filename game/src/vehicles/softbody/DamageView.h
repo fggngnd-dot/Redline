@@ -112,6 +112,7 @@ private:
         std::vector<bool> shattered;           // per part: its window has gone
         bool seen = false;
         float bentAt = -1e9f;                  // when it was last bent (drawBody's time)
+        float nearAt = -1e9f;                  // when its near body and glass were last drawn
         // What each variant was last bent from: the next bend redoes only the vertices whose nodes or dents changed
         // since (a crash bends the metal where it hit; the rest of the body keeps last time's vertices).
         struct Basis {
@@ -186,6 +187,10 @@ private:
     // every kBendEvery seconds, and a frame spends at most kBendBudgetMs on re-bends.
     static constexpr float kBendEvery = 0.12f;
     static constexpr float kBendBudgetMs = 3.0f;
+    // A wreck only seen from past the near distance for this long lets its bent near body and glass go (each a
+    // copy of the car's near model, ~1 MB on the card and three more in shared memory: 537 of them, 341 MB on
+    // the card, after the PC's blast run on 12-28); they are bent again from scratch if it comes near.
+    static constexpr float kForgetNearAfter = 8.0f;
     float m_bendSpentMs = 0.0f;
     // And at most kDebrisBudgetMs making the meshes of newly thrown panels.
     static constexpr float kDebrisBudgetMs = 4.0f;

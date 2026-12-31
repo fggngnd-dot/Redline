@@ -100,7 +100,9 @@ def parts(slug):
             spec["pieces"][w[1]] = dict(parent=w[2], driver=w[3], pivot=np.array(list(map(float, w[4:7]))),
                                         axis=np.array(list(map(float, w[7:10]))), degrees=float(w[10]), slide=float(w[11]))
         elif w[0] == "path":
-            spec.setdefault("path", {})[w[1]] = np.array(list(map(float, w[2:]))).reshape(-1, 3)
+            v = np.array(list(map(float, w[2:])))
+            # (rows of 4, a way point and its turn, when the count won't split in threes: NewSetCars.cpp reads both)
+            spec.setdefault("path", {})[w[1]] = v.reshape(-1, 4)[:, :3] if len(v) % 3 and not len(v) % 4 else v.reshape(-1, 3)
         elif w[0] == "ease":
             spec.setdefault("ease", {})[w[1]] = float(w[2])
         elif w[0] in ("wheel", "seat", "point"):

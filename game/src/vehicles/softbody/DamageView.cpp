@@ -1081,6 +1081,18 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     }
     if (bent)
         cm.bentAt = time;
+    if (near) {
+        cm.nearAt = time;
+    } else if ((time - cm.nearAt > kForgetNearAfter || time < cm.nearAt) && (cm.shell[0].mesh || cm.shell[1].mesh)) {
+        // Long out of reach of its near body: that and the glass go (not drawn this frame, nor in the last few).
+        for (int v : {0, 1}) {
+            cm.shell[v] = {};
+            for (auto& p : cm.parts)
+                p[size_t(v)] = {};
+            cm.basis[v] = {};
+            cm.shapeVersion[v] = cm.dentVersion[v] = 0;
+        }
+    }
     const glm::mat3 r = glm::mat3_cast(rot);
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     const int body = near ? 0 : 2;
