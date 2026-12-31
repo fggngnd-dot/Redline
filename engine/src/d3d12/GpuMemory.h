@@ -81,7 +81,8 @@ public:
 
     // Any thread. A buffer for `bytes` in the COMMON state, or null if video
     // memory ran out. `block` says where it is, for retire/free.
-    ComPtr<ID3D12Resource> createBuffer(uint64_t bytes, GeometryBlock& block);
+    // newHeap false: only in a heap there is already, else a resource of its own (never another 256 MB heap).
+    ComPtr<ID3D12Resource> createBuffer(uint64_t bytes, GeometryBlock& block, bool newHeap = true);
     // Any thread. Upload memory for `bytes` (256-byte aligned); false if even
     // a resource of its own couldn't be made.
     bool allocateStaging(uint64_t bytes, StagingBlock& out);

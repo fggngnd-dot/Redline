@@ -1039,7 +1039,7 @@ constexpr uint64_t kMaxCopyListBytes = 192ull << 20;
 
 } // namespace
 
-std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
+std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data, bool newHeaps)
 {
     if (!m_memory || !m_copyQueue || data.indices.empty() || !data.skin.empty())
         return nullptr;
@@ -1048,7 +1048,7 @@ std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
     p->indexCount = uint32_t(data.indices.size());
     if (!m_memory->allocateStaging(p->layout.total, p->staging))
         return nullptr; // (the main thread tries the old way)
-    p->buffer = m_memory->createBuffer(p->layout.total, p->block);
+    p->buffer = m_memory->createBuffer(p->layout.total, p->block, newHeaps);
     if (!p->buffer) {
         m_memory->freeStagingNow(p->staging);
         return nullptr;

@@ -66,7 +66,7 @@ GpuMemory::~GpuMemory()
         m_ring->Unmap(0, nullptr);
 }
 
-ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& block)
+ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& block, bool newHeap)
 {
     block = {};
     const uint64_t size = (std::max<uint64_t>(bytes, 1) + kPlacement - 1) & ~(kPlacement - 1);
@@ -116,7 +116,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                 m_heaps[size_t(heapIndex)].ranges.free(offset);
                 break; // fall back to a resource of its own
             }
-            if (attempt == 1)
+            if (attempt == 1 || !newHeap)
                 break;
             // No room: one more heap.
             D3D12_HEAP_DESC hd{};

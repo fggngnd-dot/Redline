@@ -248,6 +248,8 @@ private:
     float m_bendSpentMs = 0.0f;
     float m_now = 0.0f; // game time of the frame being drawn (drawBody's)
     int m_settleStarts = 0; // still meshes started packing this frame
+    size_t m_bendBytes = 0; // bent pieces' bytes sent to the card this frame
+    static constexpr size_t kBendBytesPerFrame = 12u << 20; // (the first piece of a frame always goes)
     // And at most kDebrisBudgetMs making the meshes of newly thrown panels.
     static constexpr float kDebrisBudgetMs = 4.0f;
     float m_debrisSpentMs = 0.0f;

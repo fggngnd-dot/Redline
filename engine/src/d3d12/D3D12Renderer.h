@@ -111,7 +111,9 @@ public:
     // Streamed uploads (WorldStreamer): prepare() on a worker packs the mesh
     // into upload memory and places its buffer in a geometry heap; finish()
     // on the main thread only records the copy on the copy queue.
-    std::unique_ptr<PreparedUpload> prepare(const MeshData& data) override;
+    std::unique_ptr<PreparedUpload> prepare(const MeshData& data) override { return prepare(data, true); }
+    std::unique_ptr<PreparedUpload> prepareInRoom(const MeshData& data) override { return prepare(data, false); }
+    std::unique_ptr<PreparedUpload> prepare(const MeshData& data, bool newHeaps);
     std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
     void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;

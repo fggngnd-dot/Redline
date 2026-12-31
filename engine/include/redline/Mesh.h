@@ -317,6 +317,10 @@ public:
     // everything but the last step. Null = not supported (OpenGL), then the
     // whole upload happens on the main thread as before.
     virtual std::unique_ptr<PreparedUpload> prepare(const MeshData&) { return nullptr; }
+    // The same, but only into room the renderer already has: no new block of video memory is reserved for it
+    // (a mesh that doesn't fit gets a buffer of its own). For short-lived meshes made in bursts, such as bent
+    // car pieces: a new 256 MB geometry heap near the card's budget stalled the GPU for 300-400 ms on vvslov's PC.
+    virtual std::unique_ptr<PreparedUpload> prepareInRoom(const MeshData& data) { return prepare(data); }
     // Main thread: the last step. The copy may still be in flight
     // (GpuMesh::resident() says when it has landed).
     virtual std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload>) { return nullptr; }
@@ -334,6 +338,8 @@ void setMeshUploader(MeshUploader* uploader);
 // (null if there is none or it can't). setMeshUploader waits for calls in
 // progress, so the renderer can't go away under one.
 std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data);
+// MeshUploader::prepareInRoom, likewise.
+std::unique_ptr<PreparedUpload> prepareMeshUploadInRoom(const MeshData& data);
 // Main thread: MeshUploader::flushPrepared on the current uploader.
 void flushMeshUploads();
 

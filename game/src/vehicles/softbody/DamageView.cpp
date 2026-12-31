@@ -1079,7 +1079,9 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
                 d->indices = piece.data.indices;
                 d->origin = piece.data.origin;
                 d->bounds = boundsOf(d->vertices);
-                work->prepared[p] = redline::prepareMeshUpload(*d); // (null: uploaded on the main thread)
+                // (Only into room the geometry heaps have: bendpc2, a new heap reserved near the card's budget
+                // right after a blast stalled the GPU 340-420 ms. Null: uploaded on the main thread.)
+                work->prepared[p] = redline::prepareMeshUploadInRoom(*d);
                 work->meshes[p] = std::move(d);
             }
             if (p > 0 && shattered)
@@ -1122,6 +1124,12 @@ bool DamageView::finishBend(CarMeshes& cm, int variant)
         const bool make = !b.mesh || b.indexCount != piece.data.indices.size() || (b.still && changed);
         if (job.next > 0 && m_bendSpentMs >= kBendBudgetMs && (make || !job.first))
             return false; // (the rest next frame)
+        // Bytes onto the card a frame, too (bendpc2: 17-19 new pieces, 47-49 MB, in one frame, 55-71 ms).
+        const bool packed = p < work.meshes.size() && work.meshes[p];
+        const size_t bytes = packed ? work.meshes[p]->vertices.size() * sizeof(redline::Vertex) + work.meshes[p]->indices.size() * 4 : 0;
+        if (packed && m_bendBytes > 0 && m_bendBytes + bytes > kBendBytesPerFrame)
+            return false;
+        m_bendBytes += bytes;
         const auto start = std::chrono::steady_clock::now();
         b.vertices = std::move(work.vertices[p]);
         if (p < work.meshes.size() && work.meshes[p]) {
@@ -1637,6 +1645,7 @@ void DamageView::endFrame()
                     m_orphans.end());
     m_bendSpentMs = 0.0f;
     m_settleStarts = 0;
+    m_bendBytes = 0;
     m_debrisSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {

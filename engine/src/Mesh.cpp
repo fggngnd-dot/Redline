@@ -164,6 +164,14 @@ std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
     return g_uploader ? g_uploader->prepare(data) : nullptr;
 }
 
+std::unique_ptr<PreparedUpload> prepareMeshUploadInRoom(const MeshData& data)
+{
+    if (data.indices.empty())
+        return nullptr;
+    std::shared_lock lock(uploaderLock());
+    return g_uploader ? g_uploader->prepareInRoom(data) : nullptr;
+}
+
 void flushMeshUploads()
 {
     if (g_uploader)
