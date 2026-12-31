@@ -891,18 +891,36 @@ void DamageView::bendVertices(const Piece& piece, const CarStructure& st, const 
         *redoneOut += redoneAll;
 }
 
-bool DamageView::settle(const Piece& piece, Bent& b)
+bool DamageView::settle(const Piece& piece, Bent& b, int& starts)
 {
-    if (b.still || !b.mesh || b.vertices.empty() || b.indexCount != piece.data.indices.size() || m_now - b.putAt < kSettleAfter)
+    if (b.settling.valid()) {
+        if (b.settling.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return false;
+        auto packed = b.settling.get();
+        b.settling = {};
+        if (b.still || !b.mesh || b.settleFor != b.putAt || b.indexCount != piece.data.indices.size())
+            return false; // (bent again meanwhile: what was packed is out of date)
+        // (Packed on another thread: only the copy is left, on the copy queue.)
+        b.mesh = std::make_unique<redline::Mesh>(packed->first, std::move(packed->second));
+        b.still = true;
+        return true;
+    }
+    if (b.still || !b.mesh || b.vertices.empty() || b.indexCount != piece.data.indices.size() || m_now - b.putAt < kSettleAfter ||
+        starts >= kSettleStarts)
         return false;
-    MeshData d;
+    ++starts;
+    auto packed = std::make_shared<std::pair<redline::MeshData, std::unique_ptr<redline::PreparedUpload>>>();
+    redline::MeshData& d = packed->first;
     d.vertices = b.vertices;
     d.indices = piece.data.indices;
     d.origin = piece.data.origin;
     d.bounds = boundsOf(b.vertices);
-    b.mesh = std::make_unique<redline::Mesh>(d); // (still: the geometry heaps' way, no per-frame copies)
-    b.still = true;
-    return true;
+    b.settleFor = b.putAt;
+    b.settling = std::async(std::launch::async, [packed]() {
+                     packed->second = redline::prepareMeshUpload(packed->first); // (null: uploaded on the main thread)
+                     return packed;
+                 }).share();
+    return false;
 }
 
 void DamageView::putIn(const Piece& piece, Bent& out, bool changed)
@@ -1033,6 +1051,14 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
     job.work = work;
     job.next = 0;
     job.first = !cm.shell[variant].mesh;
+    static const bool dynamicBends = [] {
+        const char* e = std::getenv("REDLINE_BEND_DYNAMIC");
+        return e && *e && *e != '0';
+    }();
+    if (!dynamicBends) {
+        work->meshes.resize(pieces);
+        work->prepared.resize(pieces);
+    }
     job.done = std::async(std::launch::async, [work, &st, &split, bending]() {
         const auto start = std::chrono::steady_clock::now();
         const int v = work->variant;
@@ -1045,6 +1071,17 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
                          v == 1 && p > 0 ? &shattered : nullptr, &work->redone);
             work->pieceRedone.push_back(work->redone - before);
             work->total += piece.data.vertices.size();
+            if (p < work->meshes.size() && (work->redone > before || !work->keep[p]) && !piece.data.indices.empty()) {
+                // A still mesh of its new shape, packed here (bendpc: making dynamic meshes and putting in their
+                // vertices on the main thread still cost 30-340 ms in a frame after a blast on vvslov's PC).
+                auto d = std::make_unique<redline::MeshData>();
+                d->vertices = work->vertices[p];
+                d->indices = piece.data.indices;
+                d->origin = piece.data.origin;
+                d->bounds = boundsOf(d->vertices);
+                work->prepared[p] = redline::prepareMeshUpload(*d); // (null: uploaded on the main thread)
+                work->meshes[p] = std::move(d);
+            }
             if (p > 0 && shattered)
                 work->shattered[p - 1] = 1;
         }
@@ -1079,12 +1116,23 @@ bool DamageView::finishBend(CarMeshes& cm, int variant)
         const size_t p = job.next;
         Bent& b = p == 0 ? cm.shell[variant] : cm.parts[p - 1][size_t(variant)];
         const Piece& piece = p == 0 ? split.shell[size_t(variant)] : split.parts[p - 1][size_t(variant)];
-        const bool make = !b.mesh || b.indexCount != piece.data.indices.size();
-        if (make && job.next > 0 && m_bendSpentMs >= kBendBudgetMs)
+        const bool changed = p >= work.pieceRedone.size() || work.pieceRedone[p] > 0;
+        // (A still piece that moved is made a dynamic mesh again: a make too. Updates count against the budget
+        // as well: on vvslov's PC a blast's updates put in all at once still cost 50-340 ms in a frame, bendpc.)
+        const bool make = !b.mesh || b.indexCount != piece.data.indices.size() || (b.still && changed);
+        if (job.next > 0 && m_bendSpentMs >= kBendBudgetMs && (make || !job.first))
             return false; // (the rest next frame)
         const auto start = std::chrono::steady_clock::now();
         b.vertices = std::move(work.vertices[p]);
-        putIn(piece, b, p >= work.pieceRedone.size() || work.pieceRedone[p] > 0);
+        if (p < work.meshes.size() && work.meshes[p]) {
+            b.mesh = std::make_unique<redline::Mesh>(*work.meshes[p], std::move(work.prepared[p]));
+            b.indexCount = piece.data.indices.size();
+            b.still = true;
+            b.putAt = m_now;
+            work.meshes[p].reset();
+        } else {
+            putIn(piece, b, changed);
+        }
         if (p > 0 && work.shattered[p - 1])
             cm.shattered[p - 1] = true;
         m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1280,8 +1328,9 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             Bent& b = p == 0 ? cm.shell[v] : cm.parts[p - 1][size_t(v)];
             const Piece* piece = p == 0 ? &split.shell[size_t(v)] : (p - 1 < split.parts.size() ? &split.parts[p - 1][size_t(v)] : nullptr);
             const auto start = std::chrono::steady_clock::now();
-            if (piece && settle(*piece, b))
-                m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+            if (piece)
+                settle(*piece, b, m_settleStarts);
+            m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
     }
     const glm::mat3 r = glm::mat3_cast(rot);
@@ -1587,6 +1636,7 @@ void DamageView::endFrame()
                                    [](BendJob& job) { return job.done.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }),
                     m_orphans.end());
     m_bendSpentMs = 0.0f;
+    m_settleStarts = 0;
     m_debrisSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {

@@ -991,8 +991,9 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
               "Mapping a dynamic vertex buffer");
         mesh->dynamicSlotBytes = slot;
         mesh->vertexBytes = vbBytes;
-        for (uint32_t f = 0; f < kFrames; ++f)
-            packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped + f * slot));
+        packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped));
+        for (uint32_t f = 1; f < kFrames; ++f) // (packed once, copied to the other frames' slots)
+            std::memcpy(mesh->dynamicMapped + f * slot, mesh->dynamicMapped, size_t(vbBytes));
         // Drawn from video memory: copied there from the frame's slot whenever it changes.
         const D3D12_RESOURCE_DESC vDesc = bufferDesc(vbBytes);
         check(m_device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &vDesc,

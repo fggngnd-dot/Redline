@@ -108,6 +108,9 @@ private:
         size_t indexCount = 0;                 // of the piece it was made from
         float putAt = 0.0f;                    // when its vertices last went in (game time)
         bool still = false;                    // settled into a still mesh (no per-frame copies kept for it)
+        // The still mesh being packed on another thread (prepareMeshUpload), for the vertices put in at settleFor.
+        std::shared_future<std::shared_ptr<std::pair<redline::MeshData, std::unique_ptr<redline::PreparedUpload>>>> settling;
+        float settleFor = -1.0f;
     };
     // The nodes and dents that changed since a variant's last bend (all of them: nothing to keep).
     struct Changes {
@@ -128,6 +131,10 @@ private:
         std::vector<uint8_t> shattered;                      // per part: its window broke
         size_t redone = 0, total = 0;
         std::vector<size_t> pieceRedone;                     // per piece: vertices worked out again (0: as it was)
+        // Per piece that moved: its still mesh, packed on the bend's thread (no per-frame copies, nothing made on
+        // the main thread but the copy). Empty with REDLINE_BEND_DYNAMIC=1 (the old dynamic meshes).
+        std::vector<std::unique_ptr<redline::MeshData>> meshes;
+        std::vector<std::unique_ptr<redline::PreparedUpload>> prepared;
         float ms = 0.0f;
     };
     struct BendJob {
@@ -192,7 +199,7 @@ private:
     void putIn(const Piece& piece, Bent& out, bool changed = true);
     // A bent piece left alone a while becomes a still mesh: a dynamic one keeps three CPU-side copies of its
     // vertices and of their motion, and a second copy of them on the card, for every piece of every wreck.
-    bool settle(const Piece& piece, Bent& b);
+    bool settle(const Piece& piece, Bent& b, int& starts);
     // What a bend works from (main thread): what changed since the last one, and the basis kept for the next.
     Changes changesSince(const Car& car, CarMeshes& cm, int variant);
     // Starts a variant's bend on a thread of its own; true if it did. And puts in a finished one: true once all of
@@ -233,12 +240,14 @@ private:
     static constexpr float kBendEvery = 0.12f;
     static constexpr float kBendBudgetMs = 3.0f;
     static constexpr float kSettleAfter = 2.0f; // s without a bend before a piece becomes a still mesh
+    static constexpr int kSettleStarts = 4;     // still meshes started packing a frame (on other threads)
     // A wreck only seen from past the near distance for this long lets its bent near body and glass go (each a
     // copy of the car's near model, ~1 MB on the card and three more in shared memory: 537 of them, 341 MB on
     // the card, after the PC's blast run on 12-28); they are bent again from scratch if it comes near.
     static constexpr float kForgetNearAfter = 8.0f;
     float m_bendSpentMs = 0.0f;
     float m_now = 0.0f; // game time of the frame being drawn (drawBody's)
+    int m_settleStarts = 0; // still meshes started packing this frame
     // And at most kDebrisBudgetMs making the meshes of newly thrown panels.
     static constexpr float kDebrisBudgetMs = 4.0f;
     float m_debrisSpentMs = 0.0f;

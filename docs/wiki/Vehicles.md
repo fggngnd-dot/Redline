@@ -384,11 +384,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   for a frame or two meanwhile). The bend itself is worked out on a thread of its own too, and its meshes
   go in one a frame within the frame's budget (a car's last shape, or the car as it was before its first
   bend, stands until then). The meshes of thrown panels wait for room in the frame's budget too, so a blast
-  among eight cars no longer costs tens of ms of bending in any one frame. A bent piece is a dynamic mesh
-  (three CPU-side copies of its vertices and their motion, one per frame in flight, plus a copy on the card)
-  only while it is bending: 2 s after its last change it becomes a still mesh in the geometry heaps, and a
-  re-bend only touches the pieces whose vertices moved (a loose panel swinging used to re-send them all).
-  The sports-car room's blasts held ~1.5 GB of those copies on vvslov's PC. A thrown panel is bowed,
+  among eight cars no longer costs tens of ms of bending in any one frame. Each bent piece is a still mesh
+  in the geometry heaps, packed on the bend's thread: the frame only queues its copy, and a re-bend only
+  touches the pieces whose vertices moved (a loose panel swinging used to re-send them all). Updates of a
+  re-bend share the frame's 3 ms budget too. Bent pieces used to be dynamic meshes (three CPU-side copies
+  of their vertices and their motion plus a copy on the card, four buffers made on the frame): the
+  sports-car room's blasts held ~1.5 GB of those copies on vvslov's PC and cost 30-340 ms frames.
+  `REDLINE_BEND_DYNAMIC=1` goes back to them (they then settle into still meshes 2 s after their last
+  change, a few a frame, packed on other threads). A thrown panel is bowed,
   twisted and rippled all one way (its painted skin's mean facing), so its skin and its inner frame bend
   together, and it is backed only a few mm deep (its frame and trim are in its mesh already): before, the
   frame's dark back came up through a thrown hood's paint in streaks. Where the
