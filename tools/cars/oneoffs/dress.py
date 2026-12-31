@@ -80,7 +80,7 @@ def engine(p, kind, c, hl, cyls, pt, yr, flathead, modern, cover=None):
                 for z in zc: box(p, A(s * .095, .315, z), (.022, .028, .030), PL, None, .008)   # each runner down to its port
             tb0 = A(0, .35, hl * .80); cyl(p, tb0, tb0 + (0, 0, .06), .042, ALU, 24, bevel=.004); torus(p, tb0 + (0, 0, .055), Zf, .044, .004, STEEL, 24, 6)
             box(p, tb0 + (.05, 0, .03), (.012, .025, .02), BLK, None, .003); _plug(p, tb0 + (.064, .01, .03), Xl)   # throttle motor and its plug
-            box(p, A(0, .396, -hl * .15), (.05, .0006, .025), LABEL, None, 0); text(p, "3.0" if cyls == 3 else "4.4", .018, A(.0, .397, -hl * .15), Xl, -Zf, tone((.70, .70, .72)), .0005)
+            box(p, A(0, .396, -hl * .15), (.05, .0006, .025), metal((.10, .10, .11), .35), None, 0); text(p, "3.0" if cyls == 3 else "4.4", .018, A(.0, .397, -hl * .15), Xl, -Zf, tone((.70, .70, .72)), .0005)   # dark anodised size plate (a pale one read as a missing texture from above)
             if cover:   # the moulded engine cover over the plenum: textured black, the maker's name and the size raised on it, a coloured inlay, four bolts through grommets
                 from eracab import pod
                 CV = look(PLAIN, (.050, .050, .054), .40); col = cover.get("col", (.62, .06, .05))

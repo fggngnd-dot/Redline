@@ -3682,6 +3682,13 @@ void main()
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1: the engine bay's cam covers, runners, brackets; cabin fittings) has almost no
+        // diffuse colour, so the cabin lift above never reached it and the bay sat darker than the body round it. In
+        // daylight it gets a moderate share of the same neutral bounce as a broad sheen in its own metal colour.
+        if (vMaterial == MAT_METAL && abs(vUV.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, vec3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, uSunIntensity) * uAmbientIntensity * ao3; // (about a third of the cabin lift, in the metal's own
+                       // grey and mostly on its upward faces: an even lift turned trumpets and runners into flat white plastic)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
             // a little from the horizon), so even dark hair in shade shows its strands.

@@ -81,6 +81,25 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
   windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
   which took the shader's kick scuffs in jagged pale patches).
+- **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
+  block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
+  its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
+  W16, an electric drive unit; the Halcyon Turbine keeps vvslov's own turbines) with the bay kit around it (`tools/cars/oneoffs/midbay.py`: turbos or collectors,
+  intercoolers, coolant header, harness, transaxle). Modern V engines get open throttle trumpets on a carbon tray
+  (naturally aspirated V10s and V12s) or a carbon cover with the maker's badge, polished runners, coil packs and a
+  strut brace in the car's accent; where vvslov painted the stand-in's cam covers (the Umbra's orange, the
+  Stormhawks' blue) the new ones are painted the same, and his red pushrod coil-overs stay where he put them.
+  His own bay pieces around the stand-in (tube frames, boxes, light strips) come back wherever the new engine
+  leaves room. Every piece must clear the body and stay under the shut lid (the lid and any engine glass count),
+  and nothing reaches back to the tail. `tools/cars/newset/seatdrop.py` fits the seats to the seated driver: it lowers a low car's front
+  seats (frame to the floor, cushion pressed thinner, hips down in the `.parts`), lays the backs back about the
+  cushion seam as far as the bulkhead allows (`--recline`), and brings the wheel back level on a longer column
+  shroud (`--reach`, up to 18 cm, the `.parts` steering pivot with it); the backrest angle it ends at is written
+  as `seat_back SEAT DEG` in the `.parts`. Where a head still meets the roof, `--sink` presses a shallow seat
+  well into the floor pan and the underbody together (never below the car's lowest point), and `--liner-up`
+  lifts the roof lining over the front seats toward the roof skin; no roof is raised. Headrest pads and
+  harness slots lay back with their seat. Bare metal inside a car (`uv.y` -1) gets a small share of the cabin's
+  daylight lift as a sheen in its own grey, mostly on its upward faces.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
