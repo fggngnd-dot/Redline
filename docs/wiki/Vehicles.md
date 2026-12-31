@@ -112,6 +112,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+  A handed-over emergency vehicle's flashing lamps (`lamp_beacon_red` / `_blue` in its file, the `beacon`
+  boxes in its `.parts`) light on the lamps' own faces (`ServiceView::lightBar`), found in its body and its
+  work pieces inside each box: a box is drawn lit only when no faces are found and it is lamp-sized (35 cm).
+  Lighting the whole box made a fire truck's row of side LEDs one glowing slab down its flank.
 - **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
   Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
   keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`

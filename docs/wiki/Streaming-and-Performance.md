@@ -82,7 +82,9 @@ the few near the camera need their detailed meshes on the card:
 - **Near bodies on demand.** A car model's near body (and its glass) only shows within 32 m, so it goes on the
   card when a car of that model comes within 92 m (from the copy kept in RAM, a few milliseconds of uploads a
   frame) and the far or mid body draws until then. Before this, every model's near body stayed on the card for
-  good: 1.2 GB in the cloud run.
+  good: 1.2 GB in the cloud run. A car swaps between its detail steps (near body at 32 m; detailed wheels and
+  a Blender car's full cabin at 14 m) only once it is 1.5 m past the line, so a camera swaying on the line
+  doesn't flick its wheels back and forth between the two wheel models (vvslov's 12-29 playtest).
 - **Shared parts.** A wheel, tyre, caliper or pane of glass that several models have exactly alike is one mesh
   on the card (976 MB of wheels, tyres and glass were 220 MB of different ones).
 - **One budget, oldest first** (`game/src/VehicleMemory.h`). Cars' near bodies and light packs, boats and
