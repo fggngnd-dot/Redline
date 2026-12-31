@@ -194,7 +194,7 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     case HoldStyle::Launcher: {
         // (Reloading starts from the shoulder: right after a shot the tube stays up a moment, then comes
         // down for the next rocket, below. Not dropped to the hip the frame it fires, 12-31 PC check.)
-        if (raised || (reloading && hold.aiming)) {
+        if (raised || reloading) { // (the reload starts from the shoulder even once aiming has let go)
             // The tube on top of the right shoulder, cheek against the guard,
             // right hand on the trigger grip below it, left on the fore grip.
             const glm::vec3 top = shoulderR + glm::vec3(-0.02f, 0.0f, 0.0f) * s;
@@ -328,21 +328,25 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     if (reloading && launcher) {
         const float r = hold.reload;
         const float tiltIn = smooth((r - 0.06f) / 0.16f) * (1.0f - smooth((r - 0.86f) / 0.14f));
-        const glm::vec3 lowGrip = mid + glm::vec3(-0.1f, -0.36f, 0.2f) * s;      // the rear grip at the waist
-        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.15f, 0.36f, 1.0f)); // muzzle forward, ~20 degrees up
+        const glm::vec3 lowGrip = mid + glm::vec3(-0.1f, -0.3f, 0.22f) * s;      // the rear grip at the waist
+        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.12f, 0.17f, 1.0f)); // muzzle forward, ~10 degrees up (20 hung the
+                                                                                  // tube's back end to his knee)
         grip = glm::mix(grip, lowGrip, tiltIn);
         axis = safeNormalize(glm::mix(axis, lowAxis, tiltIn), axis);
         up = safeNormalize(up - axis * glm::dot(up, axis), glm::vec3(0, 1, 0));
-        const glm::vec3 fore = grip + axis * (0.27f * s) + up * (0.02f * s);
-        const glm::vec3 bag = shoulderL + glm::vec3(0.1f, 0.06f, -0.2f) * s;    // over the left shoulder
-        const glm::vec3 muzzle = grip + axis * (0.36f * s) + up * (0.095f * s); // the bore (the tube rides above the grip)
-        const glm::vec3 lined = muzzle + axis * (0.24f * s);                     // a rocket's length out, lined up
+        // The left hand under the tube (it hung below it: the palm sits under what it holds).
+        const glm::vec3 fore = grip + axis * (0.27f * s) - up * (0.015f * s);
+        // The rocket pouch at the small of his back on the left: down and back, an easy reach (over the shoulder,
+        // the arm folded up and the rocket came out by his face: 12-31 PC check).
+        const glm::vec3 pouch = shoulderL + glm::vec3(-0.02f, -0.46f, -0.16f) * s;
+        const glm::vec3 muzzle = grip + axis * (0.36f * s) + up * (0.03f * s); // under the bore at the muzzle
+        const glm::vec3 lined = muzzle + axis * (0.24f * s);                    // a rocket's length out, lined up
         if (r < 0.18f) leftHand = fore;
-        else if (r < 0.34f) leftHand = glm::mix(fore, bag, smooth((r - 0.18f) / 0.16f));
-        else if (r < 0.42f) leftHand = bag;
-        else if (r < 0.56f) leftHand = glm::mix(bag, lined, smooth((r - 0.42f) / 0.14f));
-        else if (r < 0.7f) leftHand = glm::mix(lined, muzzle + axis * (0.04f * s), smooth((r - 0.56f) / 0.14f)); // pushed home
-        else leftHand = glm::mix(muzzle + axis * (0.04f * s), fore, smooth((r - 0.7f) / 0.16f));
+        else if (r < 0.3f) leftHand = glm::mix(fore, pouch, smooth((r - 0.18f) / 0.12f));
+        else if (r < 0.36f) leftHand = pouch;
+        else if (r < 0.56f) leftHand = glm::mix(pouch, lined, smooth((r - 0.36f) / 0.2f));
+        else if (r < 0.66f) leftHand = glm::mix(lined, muzzle, smooth((r - 0.56f) / 0.1f)); // pushed home
+        else leftHand = glm::mix(muzzle, fore, smooth((r - 0.66f) / 0.16f));
         useLeft = true;
     } else if (reloading && hold.style != HoldStyle::Empty && !bow) {
         // Reloading: the gun comes down in front of the chest and the left hand

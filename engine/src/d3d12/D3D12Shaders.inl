@@ -3951,9 +3951,23 @@ LitOut LitPS(LitVSOut i)
             // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): see GLShaders.inl.
             // No outline of its own: a soft falloff torn by one field of rising turbulence in world space,
             // shared by the overlapping puffs so they merge into one column.
-            // Its fade into what stands behind it: over 3 m, per pixel (see GLShaders.inl: against points
-            // 12 px round the pixel it drew hard pale stairs round a blown wall's rubble).
-            soft = (behind > 0.0 ? saturate((behind - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
+            // Its fade into what stands behind it: over 3 m, averaged over the pixel and a ring of eight points
+            // 8 px round it (see GLShaders.inl: per pixel it traced blown-out window edges as sharp dark lines
+            // after DLSS; the farthest of four taps 12 px out drew hard pale stairs round rubble).
+            {
+                uint dw, dh;
+                tSrc3.GetDimensions(dw, dh);
+                int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
+                float sum = behind > 0.0 ? saturate((behind - here) / 3.0) : 1.0;
+                const int2 ring[8] = {int2(8, 0), int2(6, 6), int2(0, 8), int2(-6, 6), int2(-8, 0), int2(-6, -6), int2(0, -8), int2(6, -6)};
+                [unroll] for (int t = 0; t < 8; ++t) {
+                    int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
+                    float d2 = tSrc3.Load(int3(q2, 0)).r;
+                    float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
+                    sum += b2 > 0.0 ? saturate((b2 - here) / 3.0) : 1.0;
+                }
+                soft = sum / 9.0 * smoothstep(0.3, 1.2, here);
+            }
             float turn = -drawParams.y - 1.0;
             // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
             float fireHeat = drawParams.z > 3.5 ? drawParams.z - 4.0 : -1.0;
