@@ -1,26 +1,30 @@
 #pragma once
-// Kaskaw International Airport ("KIA", map milestone 8): the state's
-// gateway, laid out like the big hubs of the real world (two long parallel
-// runways, the terminal and its piers midfield between them) on a fill pad
-// at the drained north edge of the Neverglades, south-east of Shy Town.
+// Kaskaw International Airport ("KIA", map milestones 8 to 10): the state's
+// gateway, a hub on Miami International's scale (four runways, 132 gates in
+// four terminals) on a fill pad at the drained north edge of the Neverglades,
+// south-east of Shy Town, grown out over the head of Loose Change Bay.
 // Lore: the pad was dredged out of the glades in the 1960s for a "jetport"
-// that was going to be the biggest in the world; only a third of it was built.
+// that was going to be the biggest in the world; the 1990s fill finished it.
 //
-// Everything is axis-aligned (runways 09/27, east-west), laid out once from
-// the pad (Island.h kAirport*) as boxes and flat pieces, then cut along the
-// world's block grid so each chunk builds (and collides with) its own share:
-//   runways 09L/27R and 09R/27L: asphalt with shoulders and blast pads (yellow
-//     chevrons), edge and centre lines, threshold piano keys, designators,
-//     touchdown zone and aiming point bars; edge, threshold and end lights,
-//     approach light bars, PAPIs, localizer arrays, windsocks;
-//   taxiways A and B, their exits and cross links: yellow centre lines, edge
+// Everything is axis-aligned (runways 09/27 and 10/28, east-west), laid out
+// once from the pad (Island.h kAirportBoxes) as boxes and flat pieces, then
+// cut along the world's block grid so each chunk builds (and collides with)
+// its own share:
+//   runways 09L/27R (3.25 km), 09C/27C (4 km), 09R/27L (2.25 km) and 10/28
+//     (2.62 km): asphalt with shoulders and blast pads (yellow chevrons),
+//     edge and centre lines, threshold piano keys, designators, touchdown
+//     zone and aiming point bars; edge, threshold and end lights, approach
+//     light bars, PAPIs, localizer arrays, windsocks;
+//   taxiways A to F, their exits and cross links: yellow centre lines, edge
 //     lines, blue edge lights, holding position marks and signs;
-//   aprons with gate lead-in lines; the terminal (glass) with six piers and
-//     jet bridges at every gate; control tower, parking garage and lot, cargo
-//     sheds, maintenance hangars, the fire station (ARFF), a fuel farm, the
-//     landside road, and a perimeter fence.
-// The aircraft and air traffic belong to the skies thread ("Make Shy Town's
-// bridges, docks and skies move"): runways() and gates() give it the layout.
+//   aprons with gate lead-in lines; four glass terminals with piers and jet
+//     bridges at every gate (Terminal 1 domestic, Terminal 2 international
+//     wide-bodies, Terminal 3 west midfield, the South Terminal), control
+//     tower, parking garages and lot, the people mover, the cargo city,
+//     maintenance hangars, three fire stations (ARFF), a fuel farm, the
+//     landside roads and their gates, and a perimeter fence.
+// The aircraft and air traffic belong to the aircraft and skies threads:
+// runways(), gates(), taxiNodes() and hangars() give them the layout.
 
 #include <redline/MeshBuilder.h>
 
@@ -141,7 +145,15 @@ private:
     std::vector<HangarDoor> m_hangars;
     glm::vec2 m_helipad{0.0f};
     glm::vec3 m_towerCab{0.0f};
-    void taxiGraph(const std::vector<float>& laneXs);
+    // Each terminal's taxilanes: their x, the taxiway north of the gates and
+    // (or 1e9) the one south of them, where the north gates end and the south begin.
+    struct LaneSet {
+        std::vector<float> xs;
+        float north, south, split;
+    };
+    std::vector<LaneSet> m_laneSets;
+    std::vector<int> m_gateTerminal; // per gate: its terminal (m_laneSets index)
+    void taxiGraph();
     struct Cut {
         int prim;
         glm::vec2 lo, hi; // the part of it in this cell
