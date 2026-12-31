@@ -334,6 +334,7 @@ add_library(RedlineGame STATIC
     src/aircraft/FlightModel.h
     src/aircraft/Pilot.cpp
     src/aircraft/Rotorcraft.cpp
+    src/aircraft/Helicopters.cpp
     src/aircraft/Airship.cpp
     src/aircraft/Rotorcraft.h
     src/aircraft/Pilot.h
@@ -527,6 +528,8 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.cpp
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
+    src/schools/ShutSchools.cpp
+    src/schools/SchoolsView.cpp
     src/fuel/FuelView.h
     src/fx/EffectBudget.cpp
     src/fx/FireFlipbooks.cpp

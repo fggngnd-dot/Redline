@@ -516,7 +516,7 @@ void RockField::buildLibrary()
         for (int v = 0; v < kRockVariants; ++v)
             for (int l = 0; l < kRockLods; ++l)
                 m_rocks[size_t((k * kRockVariants + v) * kRockLods + l)] =
-                    std::make_shared<redline::Mesh>(rockData(RockKind(k), v, l));
+                    std::shared_ptr<redline::Mesh>(new redline::Mesh(rockData(RockKind(k), v, l)));
     m_built = true;
 }
 
@@ -595,7 +595,7 @@ void RockField::update(const World& world, const glm::vec3& view, int budget)
         b->cliffTried[level] = true;
         const MeshData md = cliffFaces(world, world.planBlock(b->bx, b->bz), level == 0 ? 2.0f : 4.0f, b->cliffOrigin[level]);
         if (!md.indices.empty())
-            b->cliff[level] = std::make_shared<redline::Mesh>(md);
+            b->cliff[level] = std::shared_ptr<redline::Mesh>(new redline::Mesh(md));
     }
     for (auto it = m_blocks.begin(); it != m_blocks.end();) {
         const float d = blockDistance(it->second.lo, it->second.hi, v);

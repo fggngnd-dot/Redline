@@ -40,6 +40,23 @@ using R = HitOutcome::Reaction;
 
 namespace {
 
+// A person's dice from a number (splitmix64): the shooting scenes give their lines seeds of their own.
+uint32_t mixSeed(uint64_t x)
+{
+    x += 0x9E3779B97F4A7C15ull;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    return uint32_t(x ^ (x >> 31));
+}
+
+// The double tap: lines of six, and the share still up a second later that it must land in.
+// The double tap is judged over 80 lines of six (480 people, about a minute). The limits come from 1,200 people on
+// this spot (GORE_SAMPLE=200, 12-28): 85.8% still up a second later, a line's count spreading by 0.84 of six, so an
+// average over 80 lines spreads by about 1.6 points; the band is that average +-4.5 of those spreads, both on the
+// shut-schools build and with REDLINE_NO_SHUT_SCHOOLS=1.
+constexpr int kDoubleTapLines = 80;
+constexpr double kDoubleTapUpMin = 0.78, kDoubleTapUpMax = 0.93;
+
 int g_failures = 0;
 
 void check(bool ok, const std::string& what, double value)
@@ -308,8 +325,19 @@ int main()
     // body rocks them, they clutch it and run; the bad ones drop a few
     // seconds later; two or three quick hits put most of them down.
     std::printf("Shot with a handgun:\n");
-    auto lineUp = [&](float dx, int count) {
-        sim.dropPlayerAt(sim.player().feet().x + dx, sim.player().feet().z + 40.0f, sim.player().yaw());
+    // Every line stands on the same dry street (the one the movement checks walk), the last line taken away first.
+    // It used to be wherever Teo had got to, 70 to 200 m further on each time: by the double tap that was the lake's
+    // shallows at Navel Pier (Teo 1.6 m under the waterline), where people wading stay up far more often. And
+    // `luck` is the line's own dice: who gets which wound and how they take it is drawn from each person's seed,
+    // which came from their id, so anything that spawned one more or one fewer person anywhere in town before this
+    // (a crossing guard, a school bus) dealt a different hand here (PR 381: 11 of 12 up after a double tap against
+    // main's 8, on the same spot, every run).
+    std::vector<uint32_t> lined;
+    auto lineUp = [&](int count, uint64_t luck) {
+        for (uint32_t id : lined)
+            sim.pedestrians().remove(id);
+        lined.clear();
+        sim.dropPlayerAt(-64.0f, -50.0f, 3.14159265f);
         for (int i = 0; i < 60; ++i)
             sim.update(idle, Simulation::kStep);
         std::vector<uint32_t> ids;
@@ -325,11 +353,13 @@ int main()
             if (Pedestrian* p = peds.find(id)) {
                 p->stationed = false;
                 p->keep = true;
+                p->seed = mixSeed(luck * 1000003ull + uint64_t(i));
             }
             ids.push_back(id);
         }
         for (int i = 0; i < 30; ++i)
             sim.update(idle, Simulation::kStep);
+        lined = ids;
         return ids;
     };
     auto fireAt = [&](uint32_t id, int bone, glm::vec3 local, float energy, float push) {
@@ -362,7 +392,7 @@ int main()
         const glm::vec3 points[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
                                     {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
         for (int g = 0; g < 3; ++g) {
-            const std::vector<uint32_t> ids = lineUp(70.0f + 40.0f * float(g), 6);
+            const std::vector<uint32_t> ids = lineUp(6, 0x51070ull + uint64_t(g));
             std::vector<bool> willFade(ids.size(), false);
             for (size_t i = 0; i < ids.size(); ++i) {
                 fireAt(ids[i], (i + size_t(g)) % 3 == 2 ? Spine : Chest, points[(i + size_t(g) * 2) % 6], 1.0f, 22.0f);
@@ -395,28 +425,44 @@ int main()
         check(fading >= 1 && fadingDown == fading, "the ones hit in the heart or lungs went down a few seconds later", fadingDown);
     }
     {
-        // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once.
+        // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once. Judged over many lines of
+        // six with dice of their own (see lineUp), on one spot, so that a change elsewhere in town can't deal a
+        // luckier or unluckier hand: one line of twelve swung between 6 and 11 still standing on luck alone.
         const glm::vec3 first[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
                                    {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
-        int up = 0, total = 0;
-        for (int g = 0; g < 2; ++g) {
-            const std::vector<uint32_t> ids = lineUp(160.0f + 30.0f * float(g), 6);
-            for (int k = 0; k < 2; ++k) {
-                for (size_t i = 0; i < ids.size(); ++i)
-                    fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
-                stepFor(0.3f);
+        auto doubleTap = [&](int groups, uint64_t luck0, bool print) {
+            int up = 0, total = 0;
+            for (int g = 0; g < groups; ++g) {
+                const std::vector<uint32_t> ids = lineUp(6, luck0 + uint64_t(g));
+                for (int k = 0; k < 2; ++k) {
+                    for (size_t i = 0; i < ids.size(); ++i)
+                        fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
+                    stepFor(0.3f);
+                }
+                stepFor(0.7f);
+                int upHere = 0;
+                for (uint32_t id : ids)
+                    upHere += isUp(id) ? 1 : 0;
+                if (print || std::getenv("GORE_LINES"))
+                    std::printf("    line %d: %d of 6 up (Teo at %.1f %.1f %.1f)\n", g, upHere, double(sim.player().feet().x), double(sim.player().feet().y),
+                                double(sim.player().feet().z));
+                up += upHere;
+                total += int(ids.size());
             }
-            stepFor(0.7f);
-            for (uint32_t id : ids)
-                up += isUp(id) ? 1 : 0;
-            total += int(ids.size());
+            return std::pair<int, int>(up, total);
+        };
+        if (const char* n = std::getenv("GORE_SAMPLE")) { // (how the share standing spreads over many lines)
+            const auto [up, total] = doubleTap(std::atoi(n), 0x5A3B1Eull, true);
+            std::printf("    sample: %d of %d up (%.1f%%)\n", up, total, 100.0 * up / std::max(total, 1));
         }
-        std::printf("    double tap: %d of %d still on their feet a second later\n", up, total);
-        check(up >= 2 && up <= total - 3, "a double tap drops some and leaves others reeling", up);
+        const auto [up, total] = doubleTap(kDoubleTapLines, 0xD0B1E7A9ull, false);
+        const double share = double(up) / double(std::max(total, 1));
+        std::printf("    double tap: %d of %d still on their feet a second later (%.0f%%)\n", up, total, 100.0 * share);
+        check(share >= kDoubleTapUpMin && share <= kDoubleTapUpMax, "a double tap drops some and leaves others reeling (share up)", share);
     }
     {
         // Three rounds in a second: most go down.
-        const std::vector<uint32_t> ids = lineUp(200.0f, 6);
+        const std::vector<uint32_t> ids = lineUp(6, 0x3A0F5ull);
         for (int k = 0; k < 3; ++k) {
             for (size_t i = 0; i < ids.size(); ++i)
                 fireAt(ids[i], Chest, {0.04f * float(int(i) - 2), 0.06f + 0.03f * float(k), 0.12f}, 1.0f, 22.0f);
@@ -435,7 +481,8 @@ int main()
     // most of the time and never be pinned on the ground.
     std::printf("Teo under police fire:\n");
     {
-        sim.dropPlayerAt(sim.player().feet().x - 300.0f, sim.player().feet().z - 120.0f, sim.player().yaw());
+        // (Where this has always run: it was 300 m back from wherever the shooting lines had got to.)
+        sim.dropPlayerAt(1402.5f, -249.1f, sim.player().yaw());
         for (int i = 0; i < 90; ++i)
             sim.update(idle, Simulation::kStep);
         Player& teo = sim.player();

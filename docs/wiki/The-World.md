@@ -61,6 +61,20 @@ colours, bridges, river walls and a lakeshore.
   foot rail, and stools stand out far enough for the knees to go under. InteriorChecks sits short,
   middling and tall people on every seat height in the game and checks their knees, their feet and the
   clearance under a table.
+- **Shut schools** (`game/src/schools/`): Redline has no children. The school money went missing,
+  the families left and the city never sold the buildings, so every grade and high school still
+  stands on the map, shut for good: plywood over the ground floor windows, broken or grimy glass
+  above, chains and padlocks through the door handles, faded stone letters, weeds through the
+  asphalt and the lawn, no one inside and no lights at night. **Steinhaus High** is the big one to
+  walk round: three storeys of brick and limestone, a gym wing, a monument sign and an empty
+  flagpole, the drive down its east side (the old bus lane), the fenced empty lot behind where the
+  playground was (the equipment taken out by city order, its footings cut off, the city's notice on
+  the fence) and a school bus dumped along the back fence. Ravenwood Tech High's clock tower stopped
+  at 3:47; Ag Science High's barn stands empty. The Children's Museum is boarded the same way.
+  Colleges and universities stay open with adult students. There are no playgrounds, no school bus
+  runs and no crossing guards; the buses rust in rows in the **scrapyards** (Ashby Scrap & Metal,
+  Cisney Salvage & Crusher and the rest), beside stacks of crushed cars, hulks and a magnet crane.
+  People walking past a shut school now and then say something about it.
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
@@ -112,7 +126,7 @@ with sources in `game/src/ShyTown.cpp`:
 | People | busier sidewalks than today's city (up to 300 people, filled in at once on arrival, thickest near Teo and at the corners: `PedestrianSystem::packed`); 1926: men in hats, drop-waist dresses and cloche hats, police in tunics with a peaked cap and star; 1871: floor-length skirts and bodices, police in double-breasted frock coats and tall helmets (`timetravel/PeriodClothes.cpp`) |
 | The river in 1871 | lumber yards with board-end stacks, warehouses, grain elevators, sidings with freight cars and mud along the banks (`PeriodHarbour.cpp`) |
 | Traffic | no modern cars or parked cars; streetcars, 1920s motor cars and trucks, horse wagons and buggies run on a timetable instead (`PeriodTraffic.cpp`); downtown each block holds a jam, six cars or four teams nose to tail up to the crossing and streetcars in pairs |
-| Radio and city | the car radio is silent in the past (no stations yet); no street trash containers before 1965; today's city crews (garbage and tow trucks, paper sellers, school buses) stay home |
+| Radio and city | the car radio is silent in the past (no stations yet); no street trash containers before 1965; today's city crews (garbage and tow trucks, paper sellers) stay home |
 | The harbour | before 1885: timber piers at the river's mouth with a light on the north one, wharves on the lake shore, schooners moored along the river and at anchor, lumber yards on the open river banks, and planked dock faces on piles instead of river walls (`PeriodHarbour.cpp`) |
 
 **The hidden time car.** In the crime game AEON stands parked at a kerb by the river, under the L

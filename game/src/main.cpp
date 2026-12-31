@@ -116,6 +116,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "schools/SchoolsView.h"
 #include "fx/EffectBudget.h"
 #include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
@@ -2791,6 +2792,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::FloodView floodView;       // flash floods (SD4)
     std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
+    sandbox::schools::SchoolsView schoolsView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -3948,6 +3950,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::CinematicDriving driveCam; // hold N while driving: auto-directed angles on the car
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
+    bool seatEyeView = false; // looking from his eyes in an aircraft's seat (see the camera's eyeView)
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -4216,6 +4219,7 @@ int run(int argc, char** argv, bool timeTravel)
         goreView.clear();
         destructionView.clear();
         fuelView.clear();
+        schoolsView.clear();
         explosionFx.clear();
         nuclearView.clear();
         constructionView.clear();
@@ -4761,6 +4765,9 @@ int run(int argc, char** argv, bool timeTravel)
                             a->state.throttleLever = 0.6f;
                             a->state.n1.fill(0.6f);
                             streamer.preload(a->position, 600.0f);
+                            // Its whole model, cabin and all, before he's put in it (a moment's wait on the menu):
+                            // taken over at once, he sat for a second or two in the far model's bare white shell.
+                            aircraftView.prefetch(a->model);
                         }
                         return a;
                     };
@@ -5783,6 +5790,7 @@ int run(int argc, char** argv, bool timeTravel)
                 destructionView.clear();
                 stormView.clear();
                 fuelView.clear();
+                schoolsView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
                 constructionView.clear();
@@ -8350,6 +8358,7 @@ int run(int argc, char** argv, bool timeTravel)
                         a->state.throttleLever = 0.6f;
                         a->state.n1.fill(0.6f);
                         streamer.preload(a->position, 600.0f);
+                        aircraftView.prefetch(a->model); // (as the dev menu does: not in the bare far shell)
                         if (opt.takeoverPilot) {
                             sim.askPilot(*a);
                             const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(*a);
@@ -9421,13 +9430,35 @@ int run(int argc, char** argv, bool timeTravel)
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
                     ca && sim.aircraft().walkable(*ca))
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().cabinRay(*ca, a, b); };
+                else if (ca)
+                    // A cockpit or cabin you only sit in: the camera keeps inside its box (never out in the skin
+                    // or behind the window frames, looking in).
+                    follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().insideRay(*ca, a, b); };
                 else
                     follow.walls = nullptr;
+                // A seat with no room behind him (a tandem cockpit, a jump seat against the wall), or any passenger's
+                // seat in a cabin you only sit in (the camera behind him ends up in the seat back or the next seat
+                // along): from his eyes.
+                float eyeWanted = 0.0f;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && !sim.aircraft().walkable(*sa)) {
+                    // (Measured behind the way he sits, not the way the camera happens to look.)
+                    const glm::vec3 seatAhead = sim.aircraft().seatRotation(*sa, sim.aircraftSeat()) * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const float faces = std::atan2(seatAhead.x, seatAhead.z); // (the seat's way: some face aft or across)
+                    const glm::vec3 ahead{std::sin(faces), 0.0f, std::cos(faces)};
+                    if (sim.aircraftPassenger() || sim.aircraft().insideRay(*sa, focus, focus - ahead * 2.0f) * 2.0f < 0.95f)
+                        eyeWanted = 1.0f;
+                    follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    // Just sat down there: look the way he faces (not into the seat back or the wall beside him).
+                    if (eyeWanted > 0.0f && !seatEyeView) {
+                        faceCameraBehindPlayer();
+                        follow.yaw = glm::degrees(faces) * -1.0f + 180.0f;
+                    }
+                }
+                seatEyeView = eyeWanted > 0.0f;
                 // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
                 // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
                 static bool cabinEye = false;
-                float eyeWanted = 0.0f;
-                if (sim.cabinAircraft() && !sim.seatAircraft()) {
+                if (sim.cabinAircraft() && !sim.seatAircraft() && eyeWanted == 0.0f) {
                     cabinEye = follow.boom() < (cabinEye ? 1.0f : 0.7f);
                     if (cabinEye) {
                         eyeWanted = 1.0f;
@@ -10006,6 +10037,8 @@ int run(int argc, char** argv, bool timeTravel)
                     default: g.right = AG::Handle; break;
                     }
                 }
+                if (sim.aircraftPassenger())
+                    g = {redline::anim::Grip::Flat, redline::anim::Grip::Flat}; // palms down on his thighs
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -11154,6 +11187,7 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            schoolsView.draw(sim.world(), viewPos, instances);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         {

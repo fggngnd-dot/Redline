@@ -62,6 +62,70 @@ const FlightSpec& lacewingFlight()
     return s;
 }
 
+FlightSpec helicopterFlight(const HelicopterNumbers& n)
+{
+    // The Lacewing (AW109 class, 2,600 kg, an 11 m rotor, an 11.4 m fuselage 3.4 m high) is the yardstick:
+    // its time constants and control power are kept, scaled by each type's own mass, size and rotor.
+    const FlightSpec& lac = lacewingFlight();
+    constexpr float rho = 1.225f;
+    FlightSpec f = lac;
+    const float m = n.emptyKg + 0.6f * (n.maxKg - n.emptyKg);
+    f.mass = m;
+    const float W = m * kG;
+    const float discs = n.rotors == HelicopterNumbers::Rotors::One ? 1.0f : n.rotors == HelicopterNumbers::Rotors::SideBySide ? 2.0f : 1.5f;
+    const float area = discs * 3.14159265f * n.radius * n.radius; // (the meshing pair overlap: about 1.5 discs)
+    const float req = std::sqrt(area / 3.14159265f);
+    // Momentum theory: the hover's induced velocity and power (a figure of merit of 0.7).
+    const float vi = std::sqrt(W / (2.0f * rho * area));
+    const float hoverPower = W * vi / 0.7f;
+    const float spare = 0.9f * n.powerKw * 1000.0f / hoverPower;
+    f.rotor.thrustShare = std::clamp(1.0f + 0.57f * (spare - 1.0f), 1.12f, 1.75f); // (the Lacewing: 1.96 -> 1.55)
+    f.rotor.climbLoss = 0.37f / vi;
+    f.rotor.hub = n.hub;
+    f.rotor.radius = n.radius;
+    f.rotor.omega = n.rpm > 0.0f ? n.rpm * 3.14159265f / 30.0f : 210.0f / n.radius;
+    // Inertias: the Lacewing's by mass and size squared (roll by the fuselage's width or height; twin
+    // rotors far out on outriggers add their own).
+    const bool outriggers = n.rotors == HelicopterNumbers::Rotors::SideBySide;
+    const float lm = m / lac.mass, ll = n.length / 11.4f, lh = (outriggers ? n.height : std::max(n.width, n.height)) / 3.4f;
+    f.inertia = {lac.inertia.x * lm * lh * lh, lac.inertia.y * lm * ll * ll, lac.inertia.z * lm * ll * ll};
+    if (outriggers) // (the rotors, gearboxes and outrigger frames far out each side: about a sixth of the weight)
+        f.inertia.x += 0.15f * m * (n.width * 0.45f) * (n.width * 0.45f);
+    f.inertiaXZ = lac.inertiaXZ * lm * ll * lh;
+    f.centreOfMass = n.centreOfMass;
+    f.engines = n.engines;
+    f.spoolUp = n.turbine ? 8.0f : 4.0f;
+    f.spoolDown = n.turbine ? 10.0f : 6.0f;
+    // The hub's stiffness: the Lacewing's by weight and rotor size; a two-blade teetering rotor has almost
+    // none (it steers by tilting the thrust alone), four or more blades on a stiff head a little more. Two
+    // rotors side by side roll by their collectives' difference: a long arm.
+    const float sizeK = std::sqrt(req / 5.5f);
+    float stiff = lac.rotor.hubStiffness * lm * (n.radius / 5.5f);
+    stiff *= n.blades <= 2 ? 0.2f : n.blades >= 4 ? 1.2f : 1.0f;
+    if (n.rotors != HelicopterNumbers::Rotors::One)
+        stiff *= 2.0f;
+    f.rotor.hubStiffness = stiff;
+    // The rotor's damping: the Lacewing's time constants on the new inertias (bigger rotors a little slower).
+    f.rotor.rollDamping = lac.rotor.rollDamping / lac.inertia.x * f.inertia.x / sizeK;
+    f.rotor.pitchDamping = lac.rotor.pitchDamping / lac.inertia.y * f.inertia.y / sizeK;
+    f.rotor.yawDamping = lac.rotor.yawDamping / lac.inertia.z * f.inertia.z / sizeK;
+    f.rotor.pedalYaw = lac.rotor.pedalYaw / lac.inertia.z * f.inertia.z / sizeK;
+    // Drag: the flat plate that a 10 degree nose-down disc pulls through at 85% of the top speed.
+    const float vc = 0.85f * n.topSpeed;
+    f.rotor.flatPlate = 2.0f * W * std::tan(0.1745f) / (rho * vc * vc);
+    f.rotor.verticalArea = lac.rotor.verticalArea / (3.14159265f * 5.5f * 5.5f) * area;
+    f.rotor.sideArea = lac.rotor.sideArea * std::pow(lm, 2.0f / 3.0f);
+    f.rotor.finYaw = lac.rotor.finYaw / lac.inertia.z * f.inertia.z;
+    f.rotor.stabPitch = lac.rotor.stabPitch / lac.inertia.y * f.inertia.y;
+    f.rotor.spinUp = (n.turbine ? 22.0f : 30.0f) * sizeK;
+    f.rotor.spinDown = lac.rotor.spinDown * sizeK;
+    f.fixedGear = n.fixedGear;
+    f.gearMaxSpeed = n.fixedGear ? 999.0f : lac.gearMaxSpeed;
+    f.cruiseSpeed = 0.8f * n.topSpeed;
+    f.tourHeight = 300.0f;
+    return f;
+}
+
 float hoverCollective(const FlightSpec& spec, float altitude)
 {
     const float rho = airDensity(altitude);
