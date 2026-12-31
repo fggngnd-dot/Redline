@@ -10,4 +10,8 @@ if exist "%BIN%\benchmark.txt" (
   echo.
   echo Saved as %BIN%\benchmark.txt
 )
+rem The memory budget (tools\perf\memory_budget.json): fails past 6 GB on the card, counting what Windows
+rem moved out to system RAM. Needs Python; skipped without it.
+where python >nul 2>&1 && python "%~dp0..\perf\check_perf.py" "%BIN%\benchmark.txt.json"
+
 pause

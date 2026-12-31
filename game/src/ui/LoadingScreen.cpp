@@ -3,12 +3,14 @@
 #include "ui/Logo.h"
 
 #include <redline/Log.h>
+#include <redline/Mesh.h>
 #include <redline/ProcessMemory.h>
 #include <redline/Renderer.h>
 #include <redline/Textures.h>
 #include <redline/Window.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <glm/gtc/matrix_transform.hpp>
@@ -33,6 +35,11 @@ double LoadingScreen::seconds() const { return std::chrono::duration<double>(Clo
 
 void LoadingScreen::stage(const std::string& what, float progress)
 {
+    // Meshes made in this stage count under it in the video memory breakdown, unless tagged (redline::MeshKind).
+    std::string kind = "loading: " + what;
+    for (char& c : kind)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    redline::setDefaultMeshKind(what == "Ready" ? "other" : redline::internKind(kind));
     if (!m_active)
         return;
     m_what = what;
