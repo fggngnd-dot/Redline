@@ -5614,6 +5614,12 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.hasLightBar = out.beacon = true;
         out.lightBar = d.beacon;
     }
+    if (out.walk) {
+        for (redline::MeshData* m : {&out.body, &out.bodyMid})
+            tonePaleCabin(*m, out.shape);
+        for (auto& lp : out.lightPieces)
+            tonePaleCabin(lp.mesh, out.shape);
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);
@@ -5627,6 +5633,12 @@ bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& 
         return false;
     splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
     splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+    if (out.walk) {
+        for (redline::MeshData* m : {&out.body, &out.bodyMid})
+            tonePaleCabin(*m, shape);
+        for (auto& lp : out.lightPieces)
+            tonePaleCabin(lp.mesh, shape);
+    }
     if (trailerLivery(d.livery))
         return true; // (a trailer's body takes no road grime: buildTrailerModel)
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
@@ -5634,6 +5646,41 @@ bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& 
         markLampSides(*m);
     }
     return true;
+}
+
+void tonePaleCabin(redline::MeshData& m, const CarShape& shape)
+{
+    // A room you walk about in (an RV, a coach, vehicles/WalkIn.h): its walls and ceiling are a fixed coat of white
+    // body paint, its floor and upholstery near white too, and lit through big windows under the paint's clear coat
+    // they burned out to plain white with no shading at all (the 12-31 Meridienne still). The paint facing in (side
+    // walls facing the middle, ceilings facing down) becomes a plain finish, and every pale plain surface is held
+    // under kPale, its hue kept: a painted wall is never quite white, and the light has room to shade it. The
+    // outside paint (tinted or fixed), glass and lamps keep theirs.
+    (void)shape;
+    constexpr float kPale = 0.66f;
+    float y0 = 1e9f, y1 = -1e9f;
+    for (const redline::Vertex& v : m.vertices) {
+        y0 = std::min(y0, v.position.y + m.origin.y);
+        y1 = std::max(y1, v.position.y + m.origin.y);
+    }
+    const float midY = 0.5f * (y0 + y1);
+    for (redline::Vertex& v : m.vertices) {
+        const int mat = int(v.material + 0.5f);
+        if (mat == int(redline::Material::Glass) || mat == int(redline::Material::CarGlass) || mat == int(redline::Material::Emissive))
+            continue;
+        if (mat == int(redline::Material::Paint)) {
+            const glm::vec3 p = v.position + m.origin;
+            const bool fixedCoat = v.uv.x <= -0.5f; // (-1 - flake: its own colour, not the car's)
+            const bool facingIn = (std::abs(p.x) > 0.3f && v.normal.x * p.x < -0.5f * std::abs(p.x)) || (p.y > midY && v.normal.y < -0.5f);
+            if (!fixedCoat || !facingIn)
+                continue;
+            v.material = float(int(redline::Material::Plain));
+            v.uv = glm::vec2(0.0f, -1.0f); // (inside: no road grime)
+        }
+        const float top = std::max({v.color.r, v.color.g, v.color.b});
+        if (top > kPale)
+            v.color *= kPale / top;
+    }
 }
 
 void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)

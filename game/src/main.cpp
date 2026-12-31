@@ -13027,6 +13027,15 @@ int run(int argc, char** argv, bool timeTravel)
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
                 // Eased over about a second each way, so walking past a parked car never makes it pump.
+                // Walking about inside an RV or a coach (vehicles/WalkIn.h) is a room, not a car's dark cabin: big
+                // windows, pale walls and upholstery. Opened up like a car's, its white walls, floor and sofa blew
+                // out to plain white (the 12-31 Meridienne still), so it keeps the street's exposure, a touch lower.
+                static const float walkInKey = std::getenv("REDLINE_WALKIN_KEY") ? float(std::atof(std::getenv("REDLINE_WALKIN_KEY"))) : 0.8f;
+                if (sim.walkInCar()) {
+                    cabinView = 0.0f;
+                    frameEnv.exposureKey *= walkInKey;
+                    frameEnv.exposure *= walkInKey;
+                }
                 static float cabinExposure = 0.0f;
                 static double cabinClock = sim.time();
                 const float cdt = float(std::clamp(sim.time() - cabinClock, 0.0, 0.25));
