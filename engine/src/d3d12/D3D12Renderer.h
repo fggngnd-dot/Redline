@@ -371,6 +371,15 @@ private:
     ComPtr<ID3D12PipelineState> m_cloudShadowPso;
     Texture m_cloudShadow; // RGBA16F: sun transmittance, coverage, base, top (slot 15 of every table)
     bool m_cloudShadowDrawn = false;
+    // Smoke volumes (smoke round 8): SmokePS (D3D12SmokeShaders.inl) at half size after the
+    // clouds, read by the composite (its slots 14 light and 6 start / opaque).
+    ComPtr<ID3D12PipelineState> m_smokePso;
+    Texture m_smokeLight, m_smokeDepth;
+    uint32_t m_smokeFrame = 0;
+    bool m_smokeDrawn = false;
+    void createSmokeTargets();
+    void prepareSmoke(const glm::vec3& cameraPos, glm::vec4* constants); // FrameConstants::smokeInfo on (65 rows)
+    void drawSmoke(ID3D12GraphicsCommandList* cl);
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;

@@ -40,7 +40,9 @@ the same data; a feature normally lands in both.
   from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
   One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
   with sky light standing in until they're in.
-- **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
+- **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental). Its reach grows with
+  distance and shrinks to crease size within a few metres of the camera, so a car's cabin from the driver's
+  seat is shaded in its gaps and seams, not covered in soft dark speckle.
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
   double vision, tint: `ScreenEffects`).
@@ -110,6 +112,20 @@ the same data; a feature normally lands in both.
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
+- **Smoke volumes**: a blast's fireball, its grey-brown cloud (it hangs over the street for up to two
+  minutes by the blast's size, rising slowly, drifting on the game's wind, flattening and thinning to a
+  pale haze; in a pile-up older clouds go to one broad volume each) and dust skirt, the dust thrown off
+  breaking buildings and outdoor fire columns are not cards: the game hands them to the renderer as
+  soft balls (`Renderer::smokeVolumes`, `fx::setSmokeVolumeSink`), and a half-size pass
+  (`GLSmokeShaders.inl`, `D3D12SmokeShaders.inl`, kept the same) ray-marches the 16 that look biggest (distance in their own radii, so a
+  few dust puffs at the camera's feet don't push a blast's whole cloud off the list) through
+  the volumetric clouds' own 3D noise, so each one's outline and inside are torn billows that roll
+  upward and merge with their neighbours. They are lit by the sun through the smoke itself, by the
+  sky from above and by their own heat (a fireball burns orange and yellow in its dense folds), and
+  the composite lays them over the picture with nearer surfaces in front, as for the clouds (under DLSS they go on after DLSS, over the smoke and flame cards' own layer, so a card behind a cloud stays hidden in it). The
+  march takes 16, 24 or 32 steps with Settings → Graphics → *Clouds*; `--no-smoke-volumes` or Dev
+  menu → STRESS TESTS → *Smoke volumes* goes back to the puff cards. A card that cannot run the pass
+  goes back to the cards by itself.
 - **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
   grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 
