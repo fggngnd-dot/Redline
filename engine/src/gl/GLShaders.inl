@@ -2551,7 +2551,7 @@ void main()
         float lush = clamp(vRawColor.g, 0.0, 1.0);
         float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
-        int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
+        int rockL = layerPair - (layerPair / 1024) * 1024, sandL = layerPair / 1024; // (kTerrainSandStride)
         vec2 guv = P.xz;
         vec2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         vec3 gA = vec3(0.16, 0.24, 0.08), rA = vec3(0.30, 0.29, 0.27), sA = vec3(0.62, 0.55, 0.42);

@@ -2685,7 +2685,7 @@ LitOut LitPS(LitVSOut i)
         float lush = saturate(i.rawColor.g);
         float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
-        int rockL = layerPair % 256, sandL = layerPair / 256;
+        int rockL = layerPair % 1024, sandL = layerPair / 1024; // (kTerrainSandStride)
         float2 guv = P.xz;
         float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);

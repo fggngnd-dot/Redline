@@ -86,7 +86,7 @@ struct TextureSetData {
 
 class TextureLibrary {
 public:
-    static constexpr int kMaxLayers = 512; // GL 4 drivers allow 2048 array layers (256 guaranteed), D3D12 2048; layer ids travel as half floats (exact to 2048). The terrain packs two ids under 256 into one number: its sets come first.
+    static constexpr int kMaxLayers = 512; // GL 4 drivers allow 2048 array layers (256 guaranteed), D3D12 2048; layer ids travel as half floats (exact to 2048). The terrain packs its rock and sand ids into one number (terrainLayerPair, Mesh.h: rock + 1024 x sand), so any layer works there.
 
     // Adds a texture set (or finds it by name). Returns its layer, or -1
     // when the library is full.
