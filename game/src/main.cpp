@@ -11534,6 +11534,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
         explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
+        explosionFx.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         if (opt.smokeTest) {
             // Still smoke volumes across the view at the spot (left to right along +z): a fire's black
