@@ -325,6 +325,7 @@ add_library(RedlineGame STATIC
     src/MeshPack.cpp
     src/water/BoatDeck.h
     src/aircraft/Aircraft.cpp
+    src/aircraft/AircraftDamage.cpp
     src/aircraft/Aircraft.h
     src/aircraft/AircraftAudio.cpp
     src/aircraft/AircraftAudio.h
@@ -336,6 +337,7 @@ add_library(RedlineGame STATIC
     src/aircraft/FlightModel.cpp
     src/aircraft/FlightModel.h
     src/aircraft/Pilot.cpp
+    src/aircraft/FlightAssist.cpp
     src/aircraft/Rotorcraft.cpp
     src/aircraft/Helicopters.cpp
     src/aircraft/Planes.cpp
@@ -428,6 +430,10 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.h
     src/services/AirSupport.cpp
     src/services/AirSupport.h
+    src/services/HeliDamage.cpp
+    src/services/HeliDamage.h
+    src/services/HeliWreckView.cpp
+    src/services/HeliWreckView.h
     src/services/HelicopterModel.cpp
     src/services/HelicopterModel.h
     src/services/PursuitTactics.cpp

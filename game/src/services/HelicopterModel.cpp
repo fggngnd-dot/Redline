@@ -163,12 +163,19 @@ redline::MeshData build(bool army, const glm::vec3* paint, const glm::vec3* trim
 }
 } // namespace
 
-redline::MeshData mainRotor()
+redline::MeshData mainRotor(unsigned blades)
 {
     MeshBuilder mb;
     mb.cylinder({0, -0.06f, 0}, 0.2f, 0.14f, kAlloy, Material::Metal, 16);
     mb.ellipsoid({0, 0.08f, 0}, {0.13f, 0.08f, 0.13f}, kBlack, Material::Plain, 14, 8);
     for (int i = 0; i < 3; ++i) {
+        if (!(blades & (1u << i))) {
+            // Torn off: a stub of the grip, bent.
+            const float a = float(i) * 2.0943951f;
+            const glm::vec3 out{std::cos(a), 0.0f, std::sin(a)};
+            bar(mb, out * 0.15f, out * 0.55f + Y * 0.08f, 0.045f, kAlloy, Material::Metal);
+            continue;
+        }
         const float a = float(i) * 2.0943951f;
         const glm::vec3 out{std::cos(a), 0.0f, std::sin(a)}, side{-std::sin(a), 0.0f, std::cos(a)};
         bar(mb, out * 0.15f, out * 0.75f, 0.045f, kAlloy, Material::Metal);
@@ -177,6 +184,18 @@ redline::MeshData mainRotor()
         mb.loft({{at(0.7f), 0.15f, 0.018f, kBlack}, {at(4.9f), 0.15f, 0.018f, kBlack}, {at(4.91f), 0.15f, 0.018f, kWhite}, {at(5.35f), 0.13f, 0.014f, kWhite}},
                 side, Y, 10, Material::Plain);
     }
+    return mb.data();
+}
+
+redline::MeshData rotorBlade()
+{
+    // One blade torn off at the grip, along +X from its root (the grip's end at the origin).
+    MeshBuilder mb;
+    const glm::vec3 out{1.0f, 0.0f, 0.0f}, side{0.0f, 0.0f, 1.0f};
+    bar(mb, out * 0.0f, out * 0.25f, 0.045f, kAlloy, Material::Metal);
+    auto at = [&](float r) { return out * (r - 0.55f) + Y * (r * 0.035f); };
+    mb.loft({{at(0.7f), 0.15f, 0.018f, kBlack}, {at(4.9f), 0.15f, 0.018f, kBlack}, {at(4.91f), 0.15f, 0.018f, kWhite}, {at(5.35f), 0.13f, 0.014f, kWhite}},
+            side, Y, 10, Material::Plain);
     return mb.data();
 }
 

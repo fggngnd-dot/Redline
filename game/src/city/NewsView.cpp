@@ -6,6 +6,7 @@
 
 #include "../Simulation.h"
 #include "../services/HelicopterModel.h"
+#include "../services/HeliWreckView.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -201,6 +202,7 @@ void CityView::drawNews(const Simulation& sim, float blend, const glm::vec3& vie
 
     // ---- The helicopter ----
     const NewsChopper& h = cs.newsChopper();
+    m_wreckView.drawDebris(cs.newsChopperDebris(), viewPos, out);
     if (h.phase == NewsChopper::Phase::Away)
         return;
     const glm::vec3 pos = glm::mix(h.previousPosition, h.position, blend);
@@ -208,10 +210,17 @@ void CityView::drawNews(const Simulation& sim, float blend, const glm::vec3& vie
         return;
     const float yaw = h.previousYaw + std::remainder(h.yaw - h.previousYaw, 2.0f * kPi) * blend;
     const glm::mat3 r = yawMat(yaw) * glm::mat3_cast(glm::angleAxis(h.pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(h.roll, glm::vec3(0, 0, 1)));
-    out.push_back({m_newsHeli[size_t(h.station) % 4].get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
-    const float turn = std::fmod(time * 40.8f, 2.0f * kPi), tail = std::fmod(time * 210.0f, 2.0f * kPi);
-    out.push_back({m_newsRotor.get(), r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
-    out.push_back({m_newsTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
+    out.push_back({m_newsHeli[size_t(h.station) % 4].get(), r, pos, heli::WreckView::bodyParams(h.hurt, time)});
+    // (Shot up: whichever blades are still on, stopped once it's down; HeliDamage.h.)
+    const float rotor = h.hurt.wrecked ? 0.0f : 1.0f;
+    const float turn = heli::rotorTurn(time, rotor), tail = std::fmod(time * 210.0f * rotor, 2.0f * kPi);
+    out.push_back({h.hurt.blades == 7u ? m_newsRotor.get() : m_wreckView.rotor(h.hurt.blades),
+                   r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
+    if (h.hurt.tailOn)
+        out.push_back({m_newsTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
+    m_wreckView.drawFire(h.hurt, pos, r, sim.world().groundHeight({pos.x, pos.z}), time, glm::vec3(0.0f), viewPos, out, nullptr);
+    if (!h.hurt.flying())
+        return;
     out.push_back({m_newsRed.get(), glm::mat3(0.045f), pos + r * glm::vec3(1.1f, 0.45f, -5.15f)});
     out.push_back({m_newsGreen.get(), glm::mat3(0.045f), pos + r * glm::vec3(-1.1f, 0.45f, -5.15f)});
     if (std::fmod(time + 0.4f, 1.2f) < 0.07f)

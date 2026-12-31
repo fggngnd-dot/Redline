@@ -30,6 +30,7 @@
 
 #include "CityServices.h"
 
+#include "../Island.h"
 #include "../Random.h"
 #include "../services/Places.h"
 #include "../timetravel/Era.h"
@@ -868,8 +869,35 @@ void CityServices::stepNewsChopper(const World& w, const CityInput& in, float dt
     h.previousPosition = h.position;
     h.previousYaw = h.yaw;
     h.previousAim = h.aim;
+    m_chopperDebris.step(dt, in.time, [&](float x, float z) { return std::max(w.groundHeight({x, z}), kWaterLevel); });
     if (h.phase == P::Away) {
         h.live = h.seesPlayer = false;
+        return;
+    }
+    // Shot down: it falls (onto the ground: roofs this far up aren't solid), then burns where it came down.
+    if (!h.hurt.flying()) {
+        if (h.live || h.seesPlayer)
+            std::printf("[city] the %s helicopter is going down: the pictures cut out\n", stationName(h.station));
+        h.live = h.seesPlayer = false;
+        if (h.hurt.down) {
+            const float ground = w.groundHeight(flat(h.position));
+            float rotor = 1.0f;
+            heli::stepDown(h.hurt, h.position, h.velocity, h.yaw, h.pitch, h.roll, rotor, std::max(ground, kWaterLevel),
+                           ground < kWaterLevel - 0.3f, dt, in.time, m_chopperDebris);
+        } else if (h.hurt.inWater) {
+            h.position.y = std::max(h.position.y - 0.4f * dt, kWaterLevel - 3.5f);
+        }
+        if (h.hurt.boom) {
+            h.hurt.boom = false;
+            m_chopperBooms.push_back(h.position);
+        }
+        if (h.hurt.wrecked && in.time - h.hurt.wreckedAt > 300.0f) {
+            h.hurt = heli::Hurt();
+            h.phase = P::Away;
+            h.pitch = h.roll = 0.0f;
+            h.velocity = glm::vec3(0.0f);
+            h.nextAt = in.time + 900.0f; // the stations lease another
+        }
         return;
     }
     const glm::vec2 me = flat(in.player);
@@ -996,6 +1024,24 @@ void CityServices::stepNewsChopper(const World& w, const CityInput& in, float dt
     const float ease = 1.0f - std::exp(-2.0f * dt);
     h.pitch += (pitch - h.pitch) * ease;
     h.roll += (roll - h.roll) * ease;
+}
+
+void CityServices::newsChopperBulletHit(const glm::vec3& muzzle, const glm::vec3& end, float damage, float time)
+{
+    NewsChopper& h = m_chopper;
+    if (h.phase == NewsChopper::Phase::Away)
+        return;
+    heli::bulletHit(h.hurt, h.position, heli::frame(h.yaw, h.pitch, h.roll), h.velocity, 1.0f, muzzle, end, damage, time, m_chopperDebris,
+                    ++m_chopperHits);
+}
+
+void CityServices::newsChopperBlast(const glm::vec3& centre, float radius, float strength, float time)
+{
+    NewsChopper& h = m_chopper;
+    if (h.phase == NewsChopper::Phase::Away)
+        return;
+    heli::blast(h.hurt, h.position, heli::frame(h.yaw, h.pitch, h.roll), h.velocity, 1.0f, centre, radius, strength, time, m_chopperDebris,
+                ++m_chopperHits);
 }
 
 } // namespace sandbox::city

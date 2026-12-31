@@ -2,8 +2,11 @@
 // sitting down, taking the captain's seat and flying it. (Members of Simulation, kept here with the aircraft code.)
 
 #include "Simulation.h"
+#include "airport/Airport.h"
 #include "water/Boats.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <redline/Log.h>
 
 #include <algorithm>
@@ -173,7 +176,7 @@ void Simulation::standUpInAircraft()
     }
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
     if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
-        askPilot(*a);
+        askPilot(*a); // (getting up to walk about: the whole tour, no landing sprung on him; Y gives a short ride)
     if (!m_aircraft->walkable(*a)) {
         // A cabin too low to stand in: from the controls back to a cabin seat in the air, or out of the door
         // and down its steps on the ground.
@@ -204,9 +207,27 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
     m_seatAircraft = m_pilotAircraft = m_cabinAircraft = 0;
     m_seatName.clear();
     glm::vec3 at = a.toWorld(d.doorOutside + glm::vec3(0.3f, 0.0f, 0.0f));
-    const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 3.0f, 0.0f), at - glm::vec3(0.0f, 4.0f, 0.0f), false);
-    if (h.hit)
-        at = h.point + glm::vec3(0.0f, 0.03f, 0.0f);
+    // What's under a point: the first thing down from just above it (not from 3 m up: under a high wing that met
+    // the wing, and he stood on top of it), the ground if nothing.
+    auto floorUnder = [&](const glm::vec3& p) {
+        const float groundY = m_world->groundHeight({p.x, p.z});
+        const RayHit h = m_physics->castRay(p + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(p.x, std::min(p.y - 40.0f, groundY - 1.0f), p.z), false);
+        return h.hit ? h.point.y : groundY;
+    };
+    // A door well up (an airliner's, at the top of its airstairs): at the foot of the flight, on the ground.
+    // (Well up over what it stands on, not over the terrain: parked on a raised road the Zephyrine's door was
+    // "20 m up", and he was put out 40 m away.)
+    // (Without a stair truck, a business jet's own fold-down steps, a metre or so: straight down beside it.)
+    // (With a stair truck, over the ground itself: right under the door stands the truck's own top step.)
+    // (From the lower of the door's sill and the point outside it: on a light plane that point sits up by the
+    // wing, while a big helicopter's or the Zephyrine's sill is above its step, and measured from the sill
+    // they were put out 5-7 m away.)
+    if (const float high = std::min(at.y, a.toWorld(d.doorSill).y) - (d.airstairs ? m_world->groundHeight({at.x, at.z}) : floorUnder(at));
+        high > (d.airstairs ? 1.0f : 1.8f)) {
+        const float side = d.doorOutside.x >= 0.0f ? 1.0f : -1.0f;
+        at = a.toWorld(d.doorOutside + glm::vec3(side * (1.5f + 1.9f * std::min(high, 6.0f)), 0.0f, 0.0f));
+    }
+    at.y = floorUnder(at) + 0.03f;
     const glm::vec3 out = a.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
     m_player->ignoreBodies({});
     m_player->exitCar(at, std::atan2(out.x, out.z), glm::vec3(0.0f));
@@ -223,6 +244,16 @@ bool Simulation::atLadderTop(const aircraft::Aircraft& a) const
         return false;
     const glm::vec3 me = a.toLocal(m_player->feet());
     return glm::length(glm::vec2(me.x - d.doorSill.x, me.z - d.doorSill.z)) < 1.4f && std::abs(me.y - d.doorSill.y) < 1.3f;
+}
+
+bool Simulation::atDoorOnGround(const aircraft::Aircraft& a) const
+{
+    if (!m_aircraft->walkable(a) || m_player->state() != Player::State::OnFoot || m_seatAircraft || !a.state.onGround ||
+        a.speed() > 0.5f || a.pilot.flying() || a.door < 0.85f)
+        return false;
+    const glm::vec3 me = a.toLocal(m_player->feet());
+    const glm::vec3& sill = m_aircraft->design(a).doorSill;
+    return glm::length(glm::vec2(me.x - sill.x, me.z - sill.z)) < 1.4f && std::abs(me.y - sill.y) < 1.3f;
 }
 
 aircraft::Aircraft* Simulation::aircraftToBoard()
@@ -244,7 +275,7 @@ aircraft::Aircraft* Simulation::aircraftToBoard()
     return nullptr;
 }
 
-aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
+aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a, bool fullTour) const
 {
     aircraft::FlightPlan plan;
     plan.repeat = true;
@@ -267,10 +298,11 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         wp.name = t.name;
         // Over the city high enough to clear Sentinel Tower's masts; low over the small towns to see them.
         wp.altitude = t.isCity ? 800.0f : 600.0f;
-        wp.speed = 115.0f; // 225 kt: a sightseeing pace, flaps up
+        wp.speed = std::min(115.0f, spec.cruiseSpeed); // 225 kt (or its own cruise, slower): a sightseeing pace, flaps up
         if (spec.tourHeight < 600.0f) {
             // Helicopters and the airship: low over the towns, above the city's towers.
             wp.altitude = t.isCity ? 700.0f : m_world->groundHeight(t.centre) + spec.tourHeight;
+            wp.lowest = t.isCity ? 650.0f : 0.0f; // (an airship under a headwind: never down among the towers)
             wp.speed = spec.cruiseSpeed;
         }
         stops.push_back({std::atan2(t.centre.y - mid.y, t.centre.x - mid.x), wp});
@@ -298,16 +330,201 @@ aircraft::FlightPlan Simulation::tourPlan(const aircraft::Aircraft& a) const
         }
     }
     std::rotate(plan.route.begin(), plan.route.begin() + long(first), plan.route.end());
-    // (Kaskaw International's runways for the take-off and landing come with the airport.)
+    if (!fullTour && !plan.route.empty()) {
+        // A short ride: the nearest stops, one after another, as many as fit in about ten minutes with the way
+        // back to the airfield (two or three for a plane, the city and the next town for the blimp). Always one.
+        const glm::vec2 field(2500.0f, 4000.0f); // (Kaskaw International's middle)
+        const float speed = std::max(10.0f, plan.route.front().speed);
+        const float budget = 600.0f - (spec.tourHeight < 600.0f ? 60.0f : 240.0f); // (the approach and landing)
+        std::vector<aircraft::Waypoint> left = plan.route, ride;
+        glm::vec2 at = here;
+        float flown = 0.0f;
+        while (!left.empty() && ride.size() < 3) {
+            size_t best = 0;
+            for (size_t i = 1; i < left.size(); ++i)
+                if (glm::length(left[i].at - at) < glm::length(left[best].at - at))
+                    best = i;
+            const float leg = glm::length(left[best].at - at);
+            if (!ride.empty() && (flown + leg + glm::length(field - left[best].at)) / speed > budget)
+                break;
+            flown += leg;
+            at = left[best].at;
+            ride.push_back(left[best]);
+            left.erase(left.begin() + long(best));
+        }
+        plan.route = ride;
+    }
+    // Once round, then down at Kaskaw International (Y on the way lands it sooner).
+    plan.repeat = false;
+    landAtKaskaw(a, plan);
     return plan;
 }
 
-void Simulation::askPilot(aircraft::Aircraft& a)
+void Simulation::landAtKaskaw(const aircraft::Aircraft& a, aircraft::FlightPlan& plan) const
+{
+    const airport::Airport& field = m_world->airport();
+    const aircraft::FlightSpec& spec = *m_aircraft->design(a).flight;
+    const glm::vec2 here(a.position.x, a.position.z);
+    // Where the tour ends: its last stop (or here, if it has none).
+    const glm::vec2 from = plan.route.empty() ? here : plan.route.back().at;
+    plan.hasArrival = true;
+    plan.taxiIn.clear();
+    if (spec.rotor.present || spec.envelope.present) {
+        // A helicopter or the airship: back onto the clear ground it lifted off from, or else the airport's helipad.
+        const bool fromGround = a.state.onGround || a.moored;
+        glm::vec2 spot = fromGround ? here : field.helipad();
+        if (!fromGround && spec.envelope.present) {
+            // The airship: not the helipad (60 m of hull, tucked in by the terminal piers, and it ran into one rolling
+            // the last bit): the most open grass on the field, as far as it can be from the runways (in 160 m), any
+            // taxiway or apron (80 m), any building (200 m: the hull swings round on the ground) and the tower (300 m).
+            const auto plan = field.mapPlan();
+            const glm::vec3 cab = field.towerCab();
+            float best = -1e30f;
+            for (float x = 900.0f; x <= 4200.0f; x += 40.0f)
+                for (float z = 3300.0f; z <= 4950.0f; z += 40.0f) {
+                    const glm::vec2 p(x, z);
+                    if (!airport::Airport::inside(p, -100.0f)) // (100 m inside the fence)
+                        continue;
+                    float open = glm::length(p - glm::vec2(cab.x, cab.z)) / 300.0f;
+                    for (const auto& r : plan)
+                        open = std::min(open, glm::length(p - glm::clamp(p, r.lo, r.hi)) / (r.kind == 3 ? 200.0f : r.kind == 0 ? 160.0f : 80.0f));
+                    const float score = std::min(open, 1.0f) * 10000.0f - glm::length(p - field.helipad());
+                    if (score > best)
+                        best = score, spot = p;
+                }
+        }
+        const float y = m_world->groundHeight(spot);
+        glm::vec2 into = glm::length(spot - from) > 1.0f ? glm::normalize(spot - from) : glm::vec2(1.0f, 0.0f);
+        // The airship comes in low along a straight line for its last 700 m: one with no building near it (of the
+        // four ways in, the clear one nearest the way it's coming from).
+        if (!fromGround && spec.envelope.present) {
+            const auto rects = field.mapPlan();
+            float bestScore = -1e30f;
+            for (const glm::vec2 c : {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)}) {
+                float nearest = 1e30f;
+                for (float k = 0.0f; k <= 700.0f; k += 25.0f) {
+                    const glm::vec2 p = spot - c * k;
+                    for (const auto& r : rects)
+                        if (r.kind == 3)
+                            nearest = std::min(nearest, glm::length(p - glm::clamp(p, r.lo, r.hi)));
+                }
+                const float score = std::min(nearest, 80.0f) * 10.0f + glm::dot(c, into);
+                if (score > bestScore)
+                    bestScore = score, into = c;
+            }
+        }
+        plan.arrival.name = fromGround ? "where it took off" : spec.envelope.present ? "the airfield" : "the helipad";
+        if (spec.envelope.present && !fromGround) {
+            plan.finalLine = 700.0f;
+            plan.arrivalInside = [](glm::vec2 p) { return airport::Airport::inside(p); };
+        }
+        if (std::getenv("REDLINE_PILOT_TRACE"))
+            std::printf("    [pilot] arrival spot %.0f %.0f, in along %.0f %.0f\n", spot.x, spot.y, into.x, into.y);
+        plan.arrival.start = {spot.x, y, spot.y};
+        plan.arrival.end = {spot.x + into.x * 100.0f, y, spot.y + into.y * 100.0f};
+        plan.arrival.width = 30.0f;
+        return;
+    }
+    // A plane: the longest runway, landing toward the end that puts the start of its approach (20 km out on the
+    // centreline for a jet, nearer for a slow plane: Pilot's approach) closest to where the tour ends.
+    const airport::Runway* best = nullptr;
+    for (const airport::Runway& r : field.runways())
+        if (!best || glm::length(r.east - r.west) > glm::length(best->east - best->west))
+            best = &r;
+    if (!best) {
+        plan.hasArrival = false;
+        return;
+    }
+    const float vapp = aircraft::Pilot::approachSpeed(spec);
+    const float k = std::clamp(std::pow(vapp / 60.0f, 2.0f), 0.2f, 1.0f);
+    const glm::vec2 we = glm::normalize(best->east - best->west);
+    // Each end's approach: how far under its 3 deg glide path (aiming 300 m in) the ground comes in the last 4 km.
+    // An end with ground too close under it (a ridge just short of the threshold) isn't used.
+    auto clearance = [&](glm::vec2 threshold, glm::vec2 inward) {
+        float least = 1e9f;
+        for (float out = 0.0f; out <= 4000.0f; out += 50.0f) {
+            const glm::vec2 p = threshold - inward * out;
+            least = std::min(least, airport::Airport::kPadY + (out + 300.0f) * 0.0524f - m_world->groundHeight(p));
+        }
+        return least;
+    };
+    const float clearWest = clearance(best->west, we), clearEast = clearance(best->east, -we);
+    const bool nearerWest = glm::length(best->west - we * (20000.0f * k) - from) <= glm::length(best->east + we * (20000.0f * k) - from);
+    const bool eastbound = (clearWest >= 25.0f && clearEast >= 25.0f) ? nearerWest : clearWest >= clearEast;
+    const glm::vec2 t0 = eastbound ? best->west : best->east, t1 = eastbound ? best->east : best->west;
+    const size_t slash = best->name.find('/');
+    plan.arrival.name = "runway " + (eastbound ? best->name.substr(0, slash) : best->name.substr(slash + 1));
+    const float y = airport::Airport::kPadY + 0.07f; // (the runway's top, a little proud of the pad)
+    plan.arrival.start = {t0.x, y, t0.y};
+    plan.arrival.end = {t1.x, y, t1.y};
+    plan.arrival.width = best->width;
+    // Off the runway at the first exit past where it slows to a taxi (touchdown 300 m in, then about 2.5 m/s^2 of
+    // braking from its approach speed), through the hold onto the parallel taxiway, and stopped there straight
+    // along it with its tail clear of the hold.
+    const glm::vec2 d = glm::normalize(t1 - t0);
+    const float slowAt = 300.0f + vapp * vapp / (2.0f * 2.5f);
+    const int rwIndex = int(best - field.runways().data());
+    // Off the runway at the first exit at least `minAlong` down it: the exit, its hold, onto the taxiway and along
+    // clear of the exit. (Planned where it should be down to taxi speed, and again where it really is once it is:
+    // a Solstice that rolled past the planned exit turned round on the runway, and stuck off the taxiway.)
+    const float span = spec.span;
+    auto taxiFrom = [&field, rwIndex, t0, t1, d, span](float minAlong) {
+        std::vector<glm::vec2> out;
+        const auto& nodes = field.taxiNodes();
+        const auto& edges = field.taxiEdges();
+        int entry = -1, lastEntry = -1;
+        float entryAlong = 1e9f, lastAlong = -1e9f;
+        for (int i = 0; i < int(nodes.size()); ++i) {
+            const airport::TaxiNode& n = nodes[size_t(i)];
+            if (n.kind != airport::TaxiNode::RunwayEntry || n.ref != rwIndex)
+                continue;
+            const float al = glm::dot(n.p - t0, d);
+            if (al >= minAlong && al < entryAlong)
+                entry = i, entryAlong = al;
+            if (al > lastAlong && al < glm::length(t1 - t0) - 100.0f)
+                lastEntry = i, lastAlong = al;
+        }
+        if (entry < 0)
+            entry = lastEntry;
+        if (entry < 0)
+            return out; // (no exit: it stops on the runway)
+        auto neighbour = [&](int n, int notThis, airport::TaxiNode::Kind kind) {
+            for (const auto& e : edges) {
+                const int o = e.a == n ? e.b : e.b == n ? e.a : -1;
+                if (o >= 0 && o != notThis && nodes[size_t(o)].kind == kind)
+                    return o;
+            }
+            return -1;
+        };
+        out.push_back(nodes[size_t(entry)].p);
+        const int hold = neighbour(entry, -1, airport::TaxiNode::Hold);
+        if (hold < 0)
+            return out;
+        out.push_back(nodes[size_t(hold)].p);
+        const int twy = neighbour(hold, entry, airport::TaxiNode::Taxiway);
+        if (twy < 0)
+            return out;
+        out.push_back(nodes[size_t(twy)].p);
+        out.push_back(nodes[size_t(twy)].p + d * std::max(80.0f, span * 1.3f));
+        return out;
+    };
+    plan.taxiIn = taxiFrom(slowAt);
+    // (The airport lives as long as the world; the pilot asks again from where it slowed, with room to turn off.)
+    plan.taxiFrom = [taxiFrom, t0, d](glm::vec2 at) { return taxiFrom(glm::dot(at - t0, d) + 40.0f); };
+}
+
+void Simulation::askPilot(aircraft::Aircraft& a, bool fullTour)
 {
     if (a.pilot.plan().route.empty()) {
-        a.pilot.fly(a, tourPlan(a));
-        if (a.pilot.flying())
+        a.pilot.fly(a, tourPlan(a, fullTour));
+        const auto& route = a.pilot.plan().route;
+        std::string over;
+        for (size_t i = 0; i < route.size(); ++i)
+            over += (i == 0 ? "" : i + 1 == route.size() ? " and " : ", ") + route[i].name;
+        if (a.pilot.flying() && fullTour)
             m_messages.push_back("Pilot: \"Sit back and enjoy it: we're taking you all the way round Kaskaw.\"");
+        else if (a.pilot.flying())
+            m_messages.push_back("Pilot: \"A short ride over " + over + ", then down at Kaskaw International.\" (Shift+Y: the whole island; Y: land sooner)");
     } else {
         a.pilot.resume(a);
         if (a.pilot.flying())
@@ -346,7 +563,8 @@ bool Simulation::aircraftGetInOrOut()
     aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft);
     if (!a)
         return false;
-    if (atLadderTop(*a)) {
+    // By the door with it stopped on the ground: off, down its steps (its own, the stair truck's, or its ladder).
+    if (atLadderTop(*a) || atDoorOnGround(*a)) {
         climbOutOfAircraft(*a);
         return true;
     }
@@ -382,24 +600,37 @@ void Simulation::stepAircraftBefore(const SimInput& input)
     if (input.askPilot) {
         if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft)) {
             a->piloted = false;
-            askPilot(*a);
+            askPilot(*a, input.askPilotFull);
             if (a->pilot.engaged())
                 standUpInAircraft();
             else
                 a->piloted = true;
         } else if (aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {
-            if (c->pilot.flying() && c->pilot.plan().hasArrival)
+            aircraft::FlightPlan whole;
+            if (c->pilot.flying() && input.askPilotFull && c->pilot.phase() == aircraft::PilotPhase::Route &&
+                (whole = tourPlan(*c, true)).route.size() > c->pilot.plan().route.size()) {
+                // Shift+Y on a short ride: the whole island instead.
+                c->pilot.fly(*c, whole);
+                m_messages.push_back("Pilot: \"Change of plan: we'll take you all the way round Kaskaw.\"");
+            } else if (c->pilot.flying() && c->pilot.plan().hasArrival)
                 c->pilot.landNow(), m_messages.push_back("Pilot: \"We'll head in and land.\"");
             else if (c->pilot.flying())
                 m_messages.push_back("Pilot: \"Enjoy the view: we'll keep going round.\"");
             else
-                askPilot(*c);
+                askPilot(*c, input.askPilotFull);
         }
     }
     for (const auto& a : m_aircraft->aircraft())
         a->piloted = a->id == m_pilotAircraft;
-    if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft))
-        a->input = input.flight;
+    if (aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft)) {
+        if (input.flight.assistToggle) {
+            a->assist.on = !a->assist.on;
+            a->assist.reset();
+            m_messages.push_back(a->assist.on ? "Flight assist on: a bank turns it, let go and it holds its bank and climb (K: raw controls)."
+                                              : "Flight assist off: raw controls (K turns it back on).");
+        }
+        a->input = a->assist.apply(*a, *m_aircraft->design(*a).flight, input.flight, kStep);
+    }
     const glm::vec3 me = m_player->feet();
     m_aircraft->prepareCabins(me);
     // Inside a cabin (or in its doorway) the walking capsule passes through the aircraft's outer hull: the
@@ -449,6 +680,9 @@ void Simulation::stepAircraftBefore(const SimInput& input)
 void Simulation::stepAircraftAfter()
 {
     const auto carries = m_aircraft->afterPhysics(kStep);
+    // An aircraft going up: its fuel (AircraftDamage.cpp), as any blast.
+    for (const aircraft::AircraftSystem::Boom& b : m_aircraft->takeBooms())
+        blastAt(b.at, b.radius, b.strength);
     for (auto& arrived : m_aircraft->takeArrivals()) {
         if (arrived.aircraft == m_seatAircraft || arrived.aircraft == m_cabinAircraft)
             m_messages.push_back("Pilot: \"Welcome to Kaskaw. We've arrived at gate " + arrived.stand +
@@ -516,11 +750,42 @@ void Simulation::stepAircraftAfter()
         else
             m_player->sitInAsPassenger(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
     }
+    // Heading in to land with Teo up and about in the cabin: the seat-belt sign comes on and he takes the nearest
+    // seat (F gets him up again). (Turns held to a walker's 10 deg, the approach never lined up: round and round.)
+    if (aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft); a && !m_seatAircraft && m_player->state() == Player::State::OnFoot) {
+        const bool landing = a->pilot.phase() == aircraft::PilotPhase::Approach && !a->piloted;
+        if (landing && m_seatBeltFor != a->id) {
+            m_seatBeltFor = a->id;
+            const aircraft::AircraftDesign& d = m_aircraft->design(*a);
+            const glm::vec3 me = a->toLocal(m_player->feet());
+            std::string best;
+            float bestD = 1e9f;
+            if (const aircraft::AirPackInfo* info = m_aircraft->info(*a))
+                for (const auto& [name, p] : info->points) {
+                    if (name.rfind("seat_", 0) != 0 || name == d.captainSeat || name == d.firstOfficerSeat || name == "seat_lounge")
+                        continue;
+                    const float dist = glm::length(glm::vec2(p.x - me.x, p.z - me.z)) + 4.0f * std::abs(p.y - 1.6f - me.y);
+                    if (dist < bestD)
+                        bestD = dist, best = name;
+                }
+            if (best.empty())
+                best = m_aircraft->passengerSeat(*a);
+            m_messages.push_back("The seat-belt sign comes on for landing: you take a seat.");
+            seatPlayerInAircraft(*a, best);
+        } else if (!landing) {
+            m_seatBeltFor = 0;
+        }
+    }
     // The pilot's word as each stop comes up, for whoever rides along.
     if (aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {
-        if (a->pilot.takeReached() >= 0)
-            if (const aircraft::Waypoint* next = a->pilot.nextWaypoint(); next && !next->name.empty())
+        const auto& plan = a->pilot.plan();
+        if (const int reached = a->pilot.takeReached(); reached >= 0) {
+            if (plan.hasArrival && !plan.repeat && reached + 1 >= int(plan.route.size()))
+                m_messages.push_back("Pilot: \"That's the tour. We're heading in to land at Kaskaw International, " +
+                                     plan.arrival.name + ".\"");
+            else if (const aircraft::Waypoint* next = a->pilot.nextWaypoint(); next && !next->name.empty())
                 m_messages.push_back("Pilot: \"Coming up next: " + next->name + ".\"");
+        }
     }
     for (const auto& ap : m_aircraft->aircraft())
         if (ap->id != m_cabinAircraft && ap->id != m_seatAircraft)
@@ -537,11 +802,11 @@ void Simulation::stepAircraftAfter()
         else if (low && a->state.onGround && a->speed() < 0.5f)
             m_aircraftPrompt = "F: climb out";
         else if (low && !a->pilot.flying())
-            m_aircraftPrompt = "F: take the controls   Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "F: take the controls   Y: a ride with the pilot (Shift+Y: round Kaskaw)";
         else if (low)
             m_aircraftPrompt = "F: go up front and take the controls";
         else if (!a->state.onGround && !a->pilot.flying() && !m_aircraft->find(m_pilotAircraft))
-            m_aircraftPrompt = "F: stand up   Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "F: stand up   Y: a ride with the pilot (Shift+Y: round Kaskaw)";
         else
             m_aircraftPrompt = "F: stand up";
     } else if (const aircraft::Aircraft* b = aircraftToBoard()) {
@@ -549,15 +814,17 @@ void Simulation::stepAircraftAfter()
     } else if (const aircraft::Aircraft* c = m_aircraft->find(m_cabinAircraft); c && m_player->state() == Player::State::OnFoot) {
         const aircraft::AirPackInfo* info = m_aircraft->info(*c);
         const glm::vec3 me = c->toLocal(m_player->feet());
-        if (info)
+        if (atLadderTop(*c))
+            m_aircraftPrompt = "F: climb down";
+        else if (atDoorOnGround(*c))
+            m_aircraftPrompt = "F: get off, down the steps";
+        else if (info)
             for (const auto& [name, p] : info->points)
                 if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
                     glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < m_aircraft->design(*c).seatReach)
                     m_aircraftPrompt = "F: " + seatWords(name);
-        if (m_aircraftPrompt.empty() && atLadderTop(*c))
-            m_aircraftPrompt = "F: climb down";
         if (m_aircraftPrompt.empty() && !c->state.onGround && !c->pilot.flying() && !c->piloted)
-            m_aircraftPrompt = "Y: ask the pilot to fly you round Kaskaw";
+            m_aircraftPrompt = "Y: a ride with the pilot (Shift+Y: round Kaskaw)";
     }
 }
 

@@ -190,6 +190,9 @@ AeroForces rotorForces(const FlightSpec& spec, FlightState& s, const glm::quat& 
     const glm::vec3 n = glm::normalize(glm::vec3(-std::sin(right), std::cos(forward) * std::cos(right), std::sin(forward)));
     // Thrust: the collective's share of the most it gives, with the rotor's speed squared and the air's density.
     float T = s.collective * R.thrustShare * spec.mass * kG * s.rotorSpeed * s.rotorSpeed * rho / 1.225f;
+    // (A blade gone: what's left is out of balance and stalls, a few percent of the lift at most.)
+    if (s.rotorGone)
+        T *= 0.08f;
     // Climbing through its own inflow it gives less, sinking more (a crude momentum-theory slope).
     const float through = glm::dot(va, n);
     T *= std::clamp(1.0f - R.climbLoss * through, 0.55f, 1.35f);
@@ -216,7 +219,13 @@ AeroForces rotorForces(const FlightSpec& spec, FlightState& s, const glm::quat& 
     M.x -= R.pitchDamping * rs * wa.x;
     M.z -= R.rollDamping * rs * wa.z;
     M.y -= R.yawDamping * wa.y;
-    M.y -= R.pedalYaw * std::clamp(s.rudder / std::max(spec.rudderMax, 1e-3f), -1.0f, 1.0f) * s.rotorSpeed * s.rotorSpeed; // right pedal: nose right
+    if (s.tailRotorGone) {
+        // No tail rotor: the main rotor's torque turns the fuselage the other way, faster and faster, the
+        // pedals do nothing (the yaw damping and the fin slow it only).
+        M.y += 0.08f * std::max(T, 0.3f * spec.mass * kG * s.rotorSpeed) * R.radius * s.rotorSpeed;
+    } else {
+        M.y -= R.pedalYaw * std::clamp(s.rudder / std::max(spec.rudderMax, 1e-3f), -1.0f, 1.0f) * s.rotorSpeed * s.rotorSpeed; // right pedal: nose right
+    }
     const float q = hq * V * V;
     if (V > 3.0f) {
         M.y -= R.finYaw * q * s.beta;   // the nose follows the airflow
