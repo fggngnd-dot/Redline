@@ -58,6 +58,7 @@ int main()
         for (const std::string& l : recent)
             std::printf("%s", l.c_str());
     };
+    bool dumpedHit = false, dumpedStuck = false;
     for (int i = 0; i < steps; ++i) {
         redline::profile::beginFrame();
         const Car* car = sim.playerCar();
@@ -85,16 +86,25 @@ int main()
             if (recent.size() > 16)
                 recent.pop_front();
         }
+        const float damageBefore = car->damage;
         sim.update(in, Simulation::kStep);
         if (!sim.playerCar() || !sim.playerCar()->vehicle) {
             dumpRecent("the driver is out of the car");
             break;
+        }
+        if (sim.playerCar()->damage > damageBefore + 0.05f && !dumpedHit) {
+            dumpedHit = true;
+            dumpRecent(("a hit: damage " + std::to_string(damageBefore) + " -> " + std::to_string(sim.playerCar()->damage)).c_str());
         }
         const glm::vec3 p = sim.playerCar()->vehicle->state().position;
         travelled += glm::length(glm::vec2(p.x - last.x, p.z - last.z));
         last = p;
         stoppedFor = std::abs(st.forwardSpeed) < 0.5f ? stoppedFor + Simulation::kStep : 0.0f;
         longestStop = std::max(longestStop, stoppedFor);
+        if (stoppedFor >= 10.0f && !dumpedStuck) {
+            dumpedStuck = true;
+            dumpRecent("stopped for 10 s");
+        }
         fastest = std::max(fastest, st.forwardSpeed * 3.6f);
         // On a road: the block grid's road bands (a block's inside is off the road).
         const float pitch = world->pitch(), rw = world->roadWidth();
