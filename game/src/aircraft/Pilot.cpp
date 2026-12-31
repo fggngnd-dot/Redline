@@ -526,7 +526,15 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         }
         // Reached: near it, or abeam it (turning inside the last bit would spiral round it).
         const glm::vec2 v = glm::length(xz(a.velocity)) > 1.0f ? glm::normalize(xz(a.velocity)) : glm::vec2(0.0f, 1.0f);
-        if (glm::length(to) < 1800.0f || (glm::length(to) < 4000.0f && glm::dot(to, v) < 0.0f)) {
+        // (Abeam counts out to about its turn's width: in gentle turns with someone up and about, an airliner's
+        // circle is 12 km across, and a stop just off to the side was circled for ever, off the map and into
+        // the hills.)
+        // Never two stops at once: each leg flown a while first (the next one can be behind it too).
+        const float wide = a.state.airspeed * a.state.airspeed / (9.81f * std::tan(gentle ? kGentleBank : kMaxBank));
+        m_legTime += dt;
+        if (glm::length(to) < 1800.0f ||
+            (glm::length(to) < std::clamp(1.2f * wide, 4000.0f, 9000.0f) && glm::dot(to, v) < 0.0f && m_legTime > 30.0f)) {
+            m_legTime = 0.0f;
             m_reached = m_leg;
             ++m_leg;
             if (m_leg >= int(m_plan.route.size())) {
@@ -674,7 +682,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const float raise = 0.055f * (1.0f - std::clamp(agl / 15.0f, 0.0f, 1.0f)) + 0.012f * (vs - a.velocity.y);
         pitchTo(a, std::clamp(m_flarePitch + std::max(raise, 0.0f), 0.0f, 0.16f), 7.0f, in);
         in.pitch = std::clamp(in.pitch + m_flareYoke, -1.0f, 1.0f);
-        in.yaw = std::clamp(2.0f * wrap(headingOf(d) - heading) - 0.04f * right, -1.0f, 1.0f);
+        // (The offset's share of the rudder held small: 10 m off the line it kicked in 0.4 of the rudder at 80 m/s,
+        // the skid rolled the Solstice 5 deg onto one wing as it met the runway, it bounced and dragged an engine.)
+        in.yaw = std::clamp(2.0f * wrap(headingOf(d) - heading) - std::clamp(0.04f * right, -0.12f, 0.12f), -1.0f, 1.0f);
         // (Down, whatever the wheels say: a tail-dragger held tail-down sat on its tail wheel with the main wheels
         // just light, and never left the flare.)
         if (a.state.onGround || (agl < 0.8f && std::abs(a.velocity.y) < 0.5f && a.state.airspeed < stallSpeed(spec, 0, a.position.y)))
@@ -685,6 +695,8 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::Rollout: {
         const Runway& rw = m_plan.hasArrival ? m_plan.arrival : m_plan.departure;
         in.throttleIdle = true;
+        if (m_phaseTime <= dt * 1.5f)
+            m_rollIntegral = 0.0f; // (what held the bank in the air would roll it on its wheels)
         bankTo(a, 0.0f, dt, in);
         // The nose down gently, then held there. (A taildragger: the stick held back, the tail wheel kept down.)
         if (spec.tailwheel) { // tail up while it's fast (or it flies again), then the stick back

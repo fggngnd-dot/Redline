@@ -125,6 +125,7 @@ private:
     FlightPlan m_plan;
     PilotPhase m_phase = PilotPhase::Off;
     int m_leg = 0;
+    float m_legTime = 0.0f; // s on the leg to m_leg (Route)
     int m_reached = -1;
     bool m_landWanted = false;
     float m_phaseTime = 0.0f, m_pressWait = 0.0f;

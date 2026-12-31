@@ -2387,7 +2387,16 @@ void tourLandingChecks(int model, bool standing, bool fullTour = true)
         check(plan.route.size() >= 1 && plan.route.size() <= 3, "a short ride: one to three stops", double(plan.route.size()));
     check(plan.hasArrival && !plan.repeat, ("the tour ends at " + plan.arrival.name).c_str(), plan.hasArrival);
     std::printf("    the tour: %d stops, then %s (%s)\n", int(plan.route.size()), plan.arrival.name.c_str(), pilotPhaseName(a->pilot.phase()));
+    if (trace) {
+        const glm::vec3 w = sim.aircraft().windAt ? sim.aircraft().windAt(a->position) : glm::vec3(0.0f);
+        std::printf("      wind at the start %.1f %.1f %.1f, velocity %.1f %.1f %.1f\n", w.x, w.y, w.z, a->velocity.x, a->velocity.y, a->velocity.z);
+        for (const auto& wp : plan.route)
+            std::printf("      stop %s at %.0f %.0f\n", wp.name.c_str(), wp.at.x, wp.at.y);
+    }
     sim.seatPlayerInAircraft(*a, sim.aircraft().passengerSeat(*a));
+    if (trace)
+        std::printf("      seated in %s: player state %d, seat %d\n", sim.aircraft().passengerSeat(*a).c_str(), int(sim.player().state()),
+                    int(sim.seatAircraft() != nullptr));
     float stepT = 0.0f, lastVy = 0.0f, touchSink = -1.0f;
     bool wasDown = false;
     const float stepFrom = std::getenv("REDLINE_STEP_FROM") ? std::strtof(std::getenv("REDLINE_STEP_FROM"), nullptr) : -1.0f;
@@ -2447,8 +2456,10 @@ void tourLandingChecks(int model, bool standing, bool fullTour = true)
                         a->toLocal(sim.player().feet()).y, a->toLocal(sim.player().feet()).z, int(a->state.onGround),
                         a->state.throttleLever, a->input.brakes, int(a->state.parkingBrake), int(a->wrecked));
         else if (trace && (int(t) % 30 == 0 || a->pilot.phase() != was))
-            std::printf("    t %5.0f %-14s pos %7.0f %6.0f %7.0f ias %5.1f vs %5.1f\n", t, pilotPhaseName(a->pilot.phase()), a->position.x,
-                        a->position.y, a->position.z, a->state.airspeed, a->velocity.y);
+            std::printf("    t %5.0f %-14s pos %7.0f %6.0f %7.0f ias %5.1f vs %5.1f bank %5.1f gentle %d player %d seat %d cabin %d\n", t,
+                        pilotPhaseName(a->pilot.phase()), a->position.x, a->position.y, a->position.z, a->state.airspeed, a->velocity.y,
+                        glm::degrees(bankOf(*a)), int(a->pilot.gentle), int(sim.player().state()), int(sim.seatAircraft() != nullptr),
+                        int(sim.cabinAircraft() != nullptr));
         was = a->pilot.phase();
     }
     const glm::vec2 at(a->position.x, a->position.z);
