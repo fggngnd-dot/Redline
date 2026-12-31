@@ -4738,19 +4738,7 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
     float2 uv = i.uv + gDrawParams.xy;
-    // (z: the layer was drawn.) A 3 x 3 tent over the layer's own pixels: laid sharp over DLSS's sharpened
-    // picture, where smoke thins at a wall's edge (its fade into what stands behind it) the layer's pixel grid,
-    // a jitter apart from DLSS's, drew blown-out window edges as thin dark stepped lines; with DLSS off the
-    // same smoke is soft (12-31 PC checks).
-    float4 c = float4(0.0, 0.0, 0.0, 0.0);
-    if (gDrawParams.z > 0.5) {
-        uint lw, lh;
-        tSrc0.GetDimensions(lw, lh);
-        float2 ls = 1.0 / float2(lw, lh);
-        [unroll] for (int ty = -1; ty <= 1; ++ty)
-            [unroll] for (int tx = -1; tx <= 1; ++tx)
-                c += tSrc0.SampleLevel(sLinear, uv + float2(tx, ty) * ls, 0) * ((tx == 0 ? 2.0 : 1.0) * (ty == 0 ? 2.0 : 1.0) / 16.0);
-    }
+    float4 c = gDrawParams.z > 0.5 ? tSrc0.SampleLevel(sLinear, uv, 0) : float4(0.0, 0.0, 0.0, 0.0); // (z: the layer was drawn)
     // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
     // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
     if (any(isnan(c)))
