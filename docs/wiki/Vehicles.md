@@ -387,7 +387,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   among eight cars no longer costs tens of ms of bending in any one frame. Each bent piece is a still mesh
   in the geometry heaps, packed on the bend's thread: the frame only queues its copy, and a re-bend only
   touches the pieces whose vertices moved (a loose panel swinging used to re-send them all). Updates of a
-  re-bend share the frame's 3 ms budget too. Bent pieces used to be dynamic meshes (three CPU-side copies
+  re-bend share the frame's 3 ms budget too, at most 12 MB of pieces go onto the card a frame, and they
+  only take room the geometry heaps already have (a new 256 MB heap near the card's budget stalled the GPU). Bent pieces used to be dynamic meshes (three CPU-side copies
   of their vertices and their motion plus a copy on the card, four buffers made on the frame): the
   sports-car room's blasts held ~1.5 GB of those copies on vvslov's PC and cost 30-340 ms frames.
   `REDLINE_BEND_DYNAMIC=1` goes back to them (they then settle into still meshes 2 s after their last
