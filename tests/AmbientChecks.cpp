@@ -642,6 +642,57 @@ int main()
                     q ? double(glm::length(q->bones[redline::physics::Pelvis].position - lay)) : -1.0, q ? int(q->state) : -1);
         check(woke && s6.pedestrians().stillBodiesWoken() >= 1, "walked into, it's a body again (ragdoll), not walked through", s6.pedestrians().stillBodiesWoken());
         check(!q || q->wounds.dead, "still dead after (doesn't get up)", q ? int(q->wounds.dead) : -1);
+        if (!std::getenv("REDLINE_OLD_BODY_BUMPS") && !std::getenv("REDLINE_OLD_STILL_BODIES"))
+            check(q && glm::length(q->bones[redline::physics::Pelvis].position - lay) > 0.25f,
+                  "jogged into, his legs shove the body along (more than a nudge, m)",
+                  q ? glm::length(q->bones[redline::physics::Pelvis].position - lay) : -1.0f);
+    }
+
+    std::printf("Teo walking, jogging and sprinting into someone standing:\n");
+    {
+        // (12-29 playtest: everyone falls and collides. A walk is a shoulder bump they catch themselves from;
+        // flat out, they go down.)
+        struct Way { const char* name; bool walk, sprint; };
+        float lowest[3] = {9.0f, 9.0f, 9.0f};
+        bool shoved[3] = {false, false, false}, up[3] = {false, false, false};
+        const Way ways[3] = {{"walking", true, false}, {"jogging", false, false}, {"sprinting", false, true}};
+        for (int w = 0; w < 3; ++w) {
+            Simulation s7(world);
+            s7.pedestrians().hour = 12.5f;
+            run(s7, 1.0f);
+            const glm::vec3 me = s7.player().feet();
+            // (facing him, 5 m off toward +X; a civilian, not staff holding a post)
+            const uint32_t id = s7.pedestrians().spawnStaff(me + glm::vec3(5.0f, 0.0f, 0.0f), -1.5708f, 0);
+            if (Pedestrian* p = s7.pedestrians().find(id)) {
+                p->stationed = false;
+                p->state = Pedestrian::State::Idle;
+            }
+            run(s7, 0.5f);
+            SimInput go;
+            go.move = {1.0f, 0.0f};
+            go.walk = ways[w].walk;
+            go.sprint = ways[w].sprint;
+            for (int i = 0; i < 5 * 60; ++i) {
+                s7.update(go, Simulation::kStep);
+                if (const Pedestrian* q = s7.pedestrians().find(id)) {
+                    if (q->state == Pedestrian::State::Ragdoll)
+                        shoved[w] = true;
+                    lowest[w] = std::min(lowest[w], q->bones[redline::physics::Pelvis].position.y - me.y);
+                }
+            }
+            for (int i = 0; i < 8 * 60; ++i)
+                s7.update(SimInput{}, Simulation::kStep);
+            if (const Pedestrian* q = s7.pedestrians().find(id))
+                up[w] = q->state != Pedestrian::State::Ragdoll && q->state != Pedestrian::State::Down && q->state != Pedestrian::State::GettingUp;
+            std::printf("    %s: shoved %d, hips down to %.2f m, back on their feet after %d\n", ways[w].name, int(shoved[w]),
+                        double(lowest[w]), int(up[w]));
+        }
+        if (!std::getenv("REDLINE_OLD_BODY_BUMPS") && !std::getenv("REDLINE_OLD_STILL_BODIES")) {
+            check(shoved[0] && lowest[0] > 0.55f, "walked into: a shoulder bump, they stay on their feet (lowest hips, m)", lowest[0]);
+            check(shoved[1], "jogged into: they stagger (a body, not slid aside)", int(shoved[1]));
+            check(shoved[2] && lowest[2] < 0.45f, "sprinted into: knocked off their feet (lowest hips, m)", lowest[2]);
+            check(up[0] && up[2], "back on their feet after", int(up[0]) + int(up[2]));
+        }
     }
 
     std::printf("A shot fired near the benches and groups:\n");

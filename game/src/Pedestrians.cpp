@@ -1639,6 +1639,9 @@ void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, flo
     const float speed = glm::length(v);
     // Walking into someone lying still: a body again, under his feet (see step: cars do the same).
     static const bool oldStillBodies = std::getenv("REDLINE_OLD_STILL_BODIES") != nullptr;
+    // (the 12-29 playtest: "full dynamic falling and collision": his legs shove bodies and bump people over;
+    // REDLINE_OLD_BODY_BUMPS = the old light nudge, and walking past people only slides them aside)
+    static const bool oldBumps = oldStillBodies || std::getenv("REDLINE_OLD_BODY_BUMPS") != nullptr;
     if (!oldStillBodies && speed > 0.6f)
         for (auto& pp : m_people) {
             Pedestrian& p = *pp;
@@ -1648,7 +1651,42 @@ void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, flo
             for (const int b : {int(Pelvis), int(Chest), int(Head), int(ShinL), int(ShinR)})
                 near = near || glm::length(glm::vec2(p.bones[size_t(b)].position.x - who.x, p.bones[size_t(b)].position.z - who.z)) < radius + 0.25f;
             if (near && std::abs(p.bones[Pelvis].position.y - who.y) < 1.2f)
-                wakeStillBody(p, velocity);
+                wakeStillBody(p, oldBumps ? velocity : velocity * 0.25f); // (his legs do the shoving below)
+        }
+    // A body in the physics (falling, staggering, lying hurt): his shins and feet meet its parts and push
+    // them along at his pace, as a leg would. Each part he's closing on gets the momentum to keep ahead of
+    // him; one he's already moving with gets nothing more, so a body is shoved and rolled, not launched.
+    if (!oldBumps && speed > 0.3f)
+        for (auto& pp : m_people) {
+            Pedestrian& p = *pp;
+            if (p.hidden || !p.ragdoll || !p.ragdoll->active() || p.state == Pedestrian::State::Carried)
+                continue;
+            if (glm::length(glm::vec2(p.bones[Pelvis].position.x - who.x, p.bones[Pelvis].position.z - who.z)) > radius + 1.4f)
+                continue;
+            const HumanoidRig& rig = p.ragdoll->rig();
+            for (int b = 0; b < BoneCount; ++b) {
+                if (p.ragdoll->severed(b))
+                    continue;
+                const glm::vec3 at = p.bones[size_t(b)].position;
+                const float up = at.y - who.y;
+                if (up < -0.2f || up > 0.95f) // (his legs and hips; above that, his arms and chest would)
+                    continue;
+                glm::vec2 d{at.x - who.x, at.z - who.z};
+                const float len = glm::length(d);
+                const float reach = 0.30f + 0.06f * std::max(0.0f, glm::dot(d, v) / std::max(len * speed, 1e-3f));
+                if (len > reach)
+                    continue;
+                d = len > 1e-3f ? d / len : v / speed;
+                // Mostly along his way, a little out to the side it's on (a leg pushes past, not through).
+                glm::vec2 dir = glm::normalize(v / speed * 0.75f + d * 0.5f);
+                const glm::vec3 bv = p.ragdoll->velocity(b);
+                const float closing = speed * glm::dot(v / speed, dir) - glm::dot(glm::vec2(bv.x, bv.z), dir);
+                if (closing <= 0.05f)
+                    continue;
+                const float m = rig.boneMass(b);
+                const float lift = (b == Pelvis || b == Chest || b == Spine) ? 0.10f : 0.18f; // (lifts a leg or arm over his foot)
+                p.ragdoll->addImpulse(b, glm::vec3(dir.x, lift, dir.y) * (m * std::min(closing, 7.0f) * 0.6f));
+            }
         }
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
@@ -1663,11 +1701,26 @@ void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, flo
         const float closing = glm::dot(v - p.velocity, d);
         if (closing > 1.6f && m_bumped.size() < 16)
             m_bumped.push_back(p.id); // (some people take that personally: fight/)
-        if (closing > 2.4f) {
+        if (!oldBumps && closing > 5.0f && glm::dot(v, d) > 4.0f) {
+            // Flat out into them: knocked off their feet, hips and chest first, and down they go.
+            knockDown(p, glm::vec3(d.x, 0.05f, d.y) * (closing * 0.42f), 0.0f);
+            if (p.ragdoll && p.ragdoll->active()) {
+                const HumanoidRig& rig = p.ragdoll->rig();
+                for (int b : {int(Chest), int(Spine), int(Head)})
+                    p.ragdoll->addImpulse(b, glm::vec3(d.x, 0.15f, d.y) * (rig.boneMass(b) * closing * 0.35f));
+            }
+            continue;
+        }
+        // (the light bump is his doing: someone walking into him standing still just steps round, as before)
+        const float his = glm::dot(v, d);
+        if (closing > 2.4f || (!oldBumps && his > 0.9f && closing > 0.9f)) {
             motion::Hit h;
             h.kind = motion::Hit::Kind::Push;
             h.bone = closing > 4.5f ? Spine : Chest;
-            h.impulse = glm::vec3(d.x, 0.08f, d.y) * (closing * 75.0f * 0.5f);
+            // (walking into them: a shoulder bump, a step or two to catch themselves; jogging: a real stagger
+            // that can put them down; the old way only began at a jog)
+            const float k = oldBumps ? 0.5f : (closing < 2.4f ? 0.40f : 0.62f);
+            h.impulse = glm::vec3(d.x, 0.08f, d.y) * (closing * 75.0f * k);
             if (stagger(p, h))
                 continue;
         }

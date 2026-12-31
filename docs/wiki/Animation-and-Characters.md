@@ -25,6 +25,13 @@
   that still try to stay up, brace and protect the head, then gets up (`motion/GetUp`). Someone left
   lying still (only so many ragdolls run at once) becomes a body again when Teo walks into them or a
   car comes onto them, so nobody is passed through (`REDLINE_OLD_STILL_BODIES=1`: the old way).
+- **Teo running into people.** Walking into someone is a shoulder bump: they stagger a step and catch
+  themselves. Jogging into them is a real stagger that can put them down. Flat out, they're knocked off
+  their feet. A body on the ground is pushed and rolled by his shins and feet at his pace, never
+  launched. Someone walking into Teo while he stands still just steps round him.
+  (`REDLINE_OLD_BODY_BUMPS=1`: the old way, where walking past only slid people aside. For pictures,
+  `REDLINE_BUMP_AT="frame metres [1]"` puts someone in front of him at that frame, with 1 meaning shot dead.
+  Use it with `--walk 1-3`.)
 - **Hands, climbing aboard, emotes**: grips, getting into boats and vehicles, the emote wheel.
 - **Casino tables** (`motion/CasinoMoves`): 18 moves a table asks for by name. Guests lean on the rail,
   hold and stack chips, place a bet, throw the dice, watch, cheer and groan; seated players riffle

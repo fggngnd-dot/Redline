@@ -8281,6 +8281,30 @@ int run(int argc, char** argv, bool timeTravel)
                     pl.phoneRaise = 0.0f; // (the phone waits until his hand is free)
             }
             {
+                // REDLINE_BUMP_AT="frame metres": someone standing that far in front of Teo, facing him, at that frame
+                // (pictures of him walking or running into people: --walk 1-3 with --player-cam).
+                static const char* bumpAt = std::getenv("REDLINE_BUMP_AT");
+                if (bumpAt && *bumpAt) {
+                    long at = 0;
+                    float metres = 3.0f;
+                    int dead = 0; // (a third number 1: shot dead there, a body falling in his way)
+                    std::sscanf(bumpAt, "%ld %f %d", &at, &metres, &dead);
+                    const glm::vec3 vel = pl.velocity();
+                    if (frame == at && glm::length(glm::vec2(vel.x, vel.z)) > 0.3f) {
+                        const glm::vec2 fwd = glm::normalize(glm::vec2(vel.x, vel.z));
+                        const glm::vec3 there = pl.feet() + glm::vec3(fwd.x, 0.0f, fwd.y) * metres;
+                        const uint32_t id = sim.pedestrians().spawnStaff(there, std::atan2(-fwd.x, -fwd.y), 0);
+                        if (sandbox::Pedestrian* who = sim.pedestrians().find(id)) {
+                            who->stationed = false; // (a passer-by, not staff at a post)
+                            who->state = sandbox::Pedestrian::State::Idle;
+                            for (int shot = 0; dead && !who->wounds.dead && shot < 6; ++shot)
+                                sim.pedestrians().wound(*who, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f,
+                                                        glm::vec3(0.0f, 0.0f, 0.0f), who->bones[redline::physics::Head].position);
+                        }
+                    }
+                }
+            }
+            {
                 // REDLINE_TEO_CASINO=<move>[@seconds]: Teo at a plain table doing one of motion/CasinoMoves' moves (pictures of
                 // them on his own rig; the casino rooms pose him the same way, with their own tables).
                 static const char* casinoMove = std::getenv("REDLINE_TEO_CASINO");
