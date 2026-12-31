@@ -381,8 +381,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
   nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
   (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
-  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
-  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  for a frame or two meanwhile). The bend itself is worked out on a thread of its own too, and its meshes
+  go in one a frame within the frame's budget (a car's last shape, or the car as it was before its first
+  bend, stands until then). The meshes of thrown panels wait for room in the frame's budget too, so a blast
+  among eight cars no longer costs tens of ms of bending in any one frame. Where the
   metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
   paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
   its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as
