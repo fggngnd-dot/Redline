@@ -558,6 +558,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
     job.wheelRadius = data.physics.wheelRadius;
     job.inside = insideRule(data);
     job.baked = data.bakedGrime;
+    job.walkIn = data.walk != nullptr;
     std::future<ReadyPack> f = job.done.get_future();
     {
         std::lock_guard lock(m_jobLock);
@@ -576,7 +577,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
                     m_jobs.pop_front();
                 }
                 try {
-                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.inside, j.baked));
+                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.inside, j.baked, j.walkIn));
                 } catch (...) {
                     j.done.set_exception(std::current_exception());
                 }
@@ -599,7 +600,7 @@ void OneOffDetail::stopLoader()
 }
 
 OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius,
-                                                     const CarInsideRule& inside, bool baked)
+                                                     const CarInsideRule& inside, bool baked, bool walkIn)
 {
     // (On a loading thread: the grime and lamp sides, and the packing into upload memory, were the main thread's.)
     ReadyPack out;
@@ -612,6 +613,8 @@ OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, co
             addGrime(r.mesh, shape, wheelRadius, baked); // (baked: a worn machine's own dirt kept, packWorn)
             markLampSides(r.mesh);
         }
+        if (walkIn && !startsWith(r.name, "glass"))
+            tonePaleCabin(r.mesh, shape);
         if (!r.mesh.indices.empty())
             r.prepared = redline::prepareMeshUpload(r.mesh);
         out.push_back(std::move(r));
@@ -806,7 +809,7 @@ void OneOffDetail::beginFrame(double now)
         const auto c = SteadyClock::now();
         tInsert += ms(b, c);
         if (waitForLoads) {
-            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, insideRule(*data), data->bakedGrime);
+            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, insideRule(*data), data->bakedGrime, data->walk != nullptr);
             e.failed = e.waiting.empty();
             upload(e, *data, true);
             m_bytes[model] = e.bytes;

@@ -472,6 +472,8 @@ std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.
 // Where road grime collects on a body's paint (uv.y of its Paint vertices; see the car shaders).
+// A walk-in vehicle's pale cabin (walls, floor, upholstery near white) held a little under white (CarModels.cpp).
+void tonePaleCabin(redline::MeshData& m, const CarShape& shape);
 void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius, bool keepBaked = false);
 bool loadCarPack(const std::string& slug, CarModelData& model);
 

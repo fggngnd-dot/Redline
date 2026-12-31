@@ -148,7 +148,7 @@ private:
     };
     using ReadyPack = std::vector<Ready>;
     static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
-                                    bool baked = false);
+                                    bool baked = false, bool walkIn = false);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
@@ -169,6 +169,7 @@ private:
         float wheelRadius = 0.0f;
         CarInsideRule inside;
         bool baked = false; // CarModelData::bakedGrime
+        bool walkIn = false; // a room to walk about in: its pale cabin toned (tonePaleCabin)
         std::promise<ReadyPack> done;
     };
     std::future<ReadyPack> startRead(const CarModelData& data);
