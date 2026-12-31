@@ -92,6 +92,11 @@ cbuffer FrameConstants : register(b0)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
+    float4 gSmokeInfo;       // smoke volumes (round 8): x volumes, y steps, z frame number, w sun light march on
+    float4 gSmokeA[16];      // centre (world), radius (m)
+    float4 gSmokeB[16];      // albedo (linear), density
+    float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
+    float4 gSmokeD[16];      // x edge (-1 soft .. 1 firm)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -4511,6 +4516,8 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
     if (sceneDepth <= 0.0)
         c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w < 1.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; under DLSS ParticleOverPS lays them)
+        c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
 
@@ -4710,12 +4717,21 @@ float4 DlssMotionPS(FullscreenOut i) : SV_Target
 // this frame's jitter in UV units (the picture moved that far: read it back).
 float4 ParticleOverPS(FullscreenOut i) : SV_Target
 {
-    float4 c = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy, 0);
+    float2 uv = i.uv + gDrawParams.xy;
+    float4 c = gDrawParams.z > 0.5 ? tSrc0.SampleLevel(sLinear, uv, 0) : float4(0.0, 0.0, 0.0, 0.0); // (z: the layer was drawn)
     // Many bright flames stacked in a half-float layer can still add up past its range (Inf):
     // keep only finite, in-range light, and a cover of 0..1 (see the lit shader's output).
     if (any(isnan(c)))
-        return float4(0.0, 0.0, 0.0, 0.0);
-    return float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+        c = float4(0.0, 0.0, 0.0, 0.0);
+    c = float4(clamp(c.rgb, 0.0, 30000.0), saturate(c.a)); // (min() turns +Inf into bright, not a hole)
+    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w > 1.5) {
+        // The smoke volumes over the layer (and through the blend below, over DLSS's picture): what is
+        // behind shows by s.a, the layer's own light too. (t1 = depth, t6 / t14 = the smoke's, render size)
+        float depth = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float4 s = smokeOver(uv, depth > 0.0 ? length(relFromDepth(uv, depth)) : 0.0);
+        c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
+    }
+    return c;
 }
 
 // A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
@@ -5016,13 +5032,16 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
     float3 dir = P / dist;
     float3 V = -dir;
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
+    // Up close (sat in a car) the reach shrinks to creases-and-gaps size: half a metre was a whole cabin, and a
+    // light one came out covered in soft dark speckle (see the OpenGL copy).
+    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5) * lerp(0.3, 1.0, smoothstep(0.6, 4.0, viewDist));
     float3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));
     float4 c0 = mul(gViewProj, float4(P, 1.0)), c1 = mul(gViewProj, float4(P + side * radius, 1.0));
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
     if (radiusPx < 1.0) return 1.0;
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(i.pos.xy);
+    // Interleaved gradient noise shifted every frame, so TAA settles it smooth (see the OpenGL copy).
+    float noise = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034);
     float spin = noise * 3.14159265;
     float visibility = 0.0;
     [unroll] for (int s = 0; s < 2; ++s) {
@@ -5339,7 +5358,9 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     if (viewDist > 140.0) return 1.0;
     float3 P = relFromDepth(i.uv, depth);
     float3 N = normalize(tSrc2.Load(px).xyz);
-    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5);
+    // Sat in a car a metre reached every wall of the cabin: six rays then shaded a light dash and visors in soft
+    // dark speckle (the Arc, 12-27). Up close the reach shrinks to a hand's span.
+    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5) * lerp(0.25, 1.0, smoothstep(0.6, 4.0, viewDist));
     // Lift off the surface by more as depth precision falls with distance.
     float3 origin = P + N * (0.02 + viewDist * 0.0015);
     float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));

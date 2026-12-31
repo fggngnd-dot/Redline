@@ -864,7 +864,13 @@ void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, Fight
     if (body.foldIn >= 0.0f) {
         body.foldIn -= dt;
         if (body.foldIn < 0.0f && pl.state() == Player::State::OnFoot) {
-            pl.knockDown(glm::vec3(0.0f, 0.4f, 0.0f));
+            // On top of someone on the ground he's down on his knees already: it winds him there instead of
+            // dropping him off them (a body shot from their guard did that just as he came up into the mount,
+            // and the ragdoll lying beside them couldn't get up: FightChecks "and back on his feet" on Windows).
+            if (me.act == Act::Ground)
+                me.stamina = std::max(0.0f, me.stamina - 30.0f);
+            else
+                pl.knockDown(glm::vec3(0.0f, 0.4f, 0.0f));
             me.stun = std::max(me.stun, 2.0f);
             m_lastCombo = "Liver shot";
             m_lastComboTime = m_time;

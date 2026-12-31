@@ -29,6 +29,12 @@ struct SmokeColumn {
 // inside one of these boxes climbs to its top and spreads out flat under it. Set once a frame.
 void setSmokeCeilings(const std::vector<redline::Bounds>& rooms);
 
+// Smoke volumes (smoke round 8): while a sink is set (the renderer's smokeVolumes, when it marches them),
+// fire columns outdoors and blasts add soft ray-marched volumes there instead of puff cards. Set it every
+// frame before the effects draw; null = cards.
+void setSmokeVolumeSink(std::vector<redline::SmokeVolume>* sink);
+std::vector<redline::SmokeVolume>* smokeVolumeSink();
+
 // False until the plume flipbook is loaded (textures off: callers draw their old puffs).
 bool smokeColumnReady();
 // Adds the column's cards to `out`. `wind` in m/s (horizontal part used).
