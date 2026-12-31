@@ -225,12 +225,33 @@ enum class BikeModel : int {
     Highwayman,       // Ironwake Highwayman, 1965 V-twin dresser
     HighwaymanST,     // Ironwake Highwayman ST, 2026 performance bagger
     Nightfall1250,    // Ironwake Nightfall 1250, 2026 performance cruiser
+    // vvslov's Motorcycles-01 set (BikeRoster.cpp addMotorcyclesOne, drawn from packs).
+    MerloRC,          // Montresca Merlo RC, 2008 sport bike
+    Nottola1200,      // Montresca Nottola 1200, 2011 muscle cruiser
+    Perno985,         // Montresca Perno 985, 2011 hub-steered cafe racer
+    Sentiero800,      // Montresca Sentiero 800, 2015 scrambler
+    RondinePostino,   // Montresca Rondine Postino 125, 2011 delivery scooter
+    Arashi1000R2009,  // Kazehara Arashi 1000R (2009), the first version
+    Arashi1000N,      // Kazehara Arashi 1000N, 2019 neo cafe naked
+    Arashi600,        // Kazehara Arashi 600, 1998 naked four
+    Sabaku650,        // Minato Sabaku 650, 1993 dual-sport
+    Halfmile1200,     // Ironwake Halfmile 1200, 2009 street tracker
+    DrifterII,        // Ironwake Drifter II, 2018 bobber
+    Stub1200,         // Ironwake Stub 1200, 2015 bobber
+    Girder132,        // Ironwake Girder 132, 2014 chopper
+    StillwaterE,      // Ironwake Stillwater E, 2020 electric street bike
+    Barnacle,         // Ironwake Barnacle, 1972 rat bike
+    Longbow,          // Ironwake Longbow, 2023 power cruiser
+    Kiir,             // Voltra Kiir, 2019 electric superbike
+    TigerBeetle,      // Orlo Tiger Beetle, 2000 turbine superbike
     Count
 };
 const std::vector<BikeDesign>& bikeCatalogue();
 // vvslov's Round 1 motorbikes, appended to the catalogue in BikeModel order (BikeRoster.cpp).
 void addRoundOneBikes(std::vector<BikeDesign>& c);
-// vvslov's bikes replace seven of the older drawn ones (vvslov, 12-25): the old one's number, wherever it's asked
+// vvslov's Motorcycles-01 set (12-25), appended after them in BikeModel order.
+void addMotorcyclesOne(std::vector<BikeDesign>& c);
+// vvslov's bikes replace nine of the older drawn ones (vvslov, 12-25 and 12-26): the old one's number, wherever it's asked
 // for (the dev menu, --bike, a mission or save), gives its replacement when that one's packs are here. Without the
 // packs the old drawn bike stands in, as before. Every other number comes back as it is.
 int currentBike(int model);

@@ -116,6 +116,11 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
             const float dist = glm::length(d);
             const float near = std::clamp(1.25f - dist / 3.0f, 0.15f, 1.0f);
             n.vel = (dist > 1e-4f ? d / dist : glm::vec3(0, 1, 0)) * hit.blastStrength * near;
+            // The car's own tank and engine going up throws its doors, lids and bumpers, but the shell itself only
+            // bulges: its roof lifts and its sides bow out, and it sits there a burnt-out car. (It was blown out
+            // as hard as the panels: at rest a ring of black jagged shards, vvslov's 12-26 PC run.)
+            if (hit.selfBlast && n.part < 0)
+                n.vel *= 0.22f;
         } else {
             n.vel = hit.velocity;
         }
@@ -591,12 +596,22 @@ void CarCrash::publish(Result& out, bool shapeChanged)
         s.grad[i] = f;
         s.crumple[i] = 0.0f;
     }
+    // How far each node was pushed out of place (a panel's nodes: off the panel's own swing).
+    std::vector<float> pushed(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        const int p = partOfNode[i];
+        const glm::vec3 was = p >= 0 ? s.partRot[size_t(p)] * L.nodes[i].rest + s.partPos[size_t(p)] : L.nodes[i].rest;
+        pushed[i] = glm::length(L.nodes[i].pos - was);
+    }
     for (const Beam& b : L.beams) {
         if (b.kind == BeamKind::Hinge || b.kind == BeamKind::Latch || b.kind == BeamKind::Limit || b.original <= 0.0f)
             continue;
         const float c = std::clamp((b.original - b.rest) / b.original * 4.0f + (b.broken ? 0.3f : 0.0f), 0.0f, 1.0f);
-        s.crumple[b.a] = std::max(s.crumple[b.a], c);
-        s.crumple[b.b] = std::max(s.crumple[b.b], c);
+        // The fold is where the metal moved: a long beam (a cross brace, a sill rail) shortened by a hit at one end
+        // marks that end only, not a node metres away that never moved (vvslov's 12-26 PC run: a front corner
+        // hit drew creases and scraped paint back to the rear quarter).
+        s.crumple[b.a] = std::max(s.crumple[b.a], c * glm::smoothstep(0.004f, 0.02f, pushed[b.a]));
+        s.crumple[b.b] = std::max(s.crumple[b.b], c * glm::smoothstep(0.004f, 0.02f, pushed[b.b]));
     }
     // Only a real change of shape (a crash, a panel popping or falling off)
     // re-bends the mesh; a loose panel swinging just moves its piece.
@@ -1254,6 +1269,7 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
     d.model = car.model;
     d.part = part;
     d.paint = car.paint;
+    d.burnt = c.exploded ? 0.85f : 0.0f; // (a cook-off comes after the fire has had the paint a while)
     d.centre = c0;
     const glm::mat3 rt = glm::transpose(r);
     for (uint16_t n : def.nodes)

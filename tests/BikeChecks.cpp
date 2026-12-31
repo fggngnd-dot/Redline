@@ -558,6 +558,16 @@ int main()
             {BikeModel::Drifter, 6.5f, 11.5f, 135.0f, 162.0f},    {BikeModel::Longhorn, 6.5f, 11.5f, 135.0f, 165.0f},
             {BikeModel::Highwayman, 7.0f, 12.5f, 135.0f, 160.0f}, {BikeModel::HighwaymanST, 3.9f, 5.6f, 175.0f, 200.0f},
             {BikeModel::Nightfall1250, 3.3f, 4.7f, 190.0f, 215.0f},
+            // Motorcycles-01
+            {BikeModel::MerloRC, 2.8f, 3.9f, 265.0f, 298.0f},       {BikeModel::Nottola1200, 2.6f, 3.9f, 245.0f, 272.0f},
+            {BikeModel::Perno985, 2.8f, 3.9f, 250.0f, 285.0f},      {BikeModel::Sentiero800, 3.5f, 5.2f, 180.0f, 212.0f},
+            {BikeModel::RondinePostino, 0.0f, 0.0f, 85.0f, 102.0f}, {BikeModel::Arashi1000R2009, 2.8f, 3.8f, 280.0f, 300.0f},
+            {BikeModel::Arashi1000N, 2.9f, 4.2f, 218.0f, 252.0f},   {BikeModel::Arashi600, 3.3f, 4.9f, 200.0f, 232.0f},
+            {BikeModel::Sabaku650, 5.0f, 8.5f, 130.0f, 160.0f},     {BikeModel::Halfmile1200, 3.6f, 5.2f, 180.0f, 205.0f},
+            {BikeModel::DrifterII, 4.0f, 6.5f, 160.0f, 190.0f},     {BikeModel::Stub1200, 4.2f, 6.8f, 155.0f, 185.0f},
+            {BikeModel::Girder132, 2.9f, 4.6f, 190.0f, 230.0f},     {BikeModel::StillwaterE, 2.8f, 4.0f, 172.0f, 180.0f},
+            {BikeModel::Barnacle, 5.5f, 10.0f, 140.0f, 172.0f},     {BikeModel::Longbow, 3.0f, 4.6f, 195.0f, 228.0f},
+            {BikeModel::Kiir, 2.5f, 3.8f, 234.0f, 242.0f},          {BikeModel::TigerBeetle, 2.4f, 3.8f, 295.0f, 345.0f},
         };
         for (const Want& w : wants) {
             const BikeDesign& d = bikeCatalogue()[size_t(w.m)];
@@ -580,13 +590,14 @@ int main()
                 check(r.shifts >= int(d.gearRatios.size()) - (d.frame == FrameStyle::Cruiser ? 3 : 2), n + ": up through the gears", double(r.shifts));
         }
     }
-    // --- vvslov's bikes replace seven older drawn ones (vvslov 12-25): the old numbers give the new bikes ---
+    // --- vvslov's bikes replace nine older drawn ones (vvslov 12-25, coordinator 12-26): the old numbers give the new bikes ---
     {
         const std::pair<BikeModel, BikeModel> swaps[] = {
             {BikeModel::WaspaPrimadonna, BikeModel::Rondine150}, {BikeModel::RoninRWan, BikeModel::Arashi1000R},
             {BikeModel::BologneseMonstrosity, BikeModel::Nightjar900}, {BikeModel::HogwashRoadBaron, BikeModel::HighwaymanST},
             {BikeModel::BavariaRT, BikeModel::Reise1300X}, {BikeModel::DirtsuCRUgh, BikeModel::MX450},
-            {BikeModel::ZerroVolt, BikeModel::ArashiE}};
+            {BikeModel::ZerroVolt, BikeModel::ArashiE}, {BikeModel::KaboomiZinja, BikeModel::MerloRC},
+            {BikeModel::KtnExcess, BikeModel::Sabaku650}};
         for (const auto& [old, now] : swaps) {
             const std::string n = displayName(bikeCatalogue()[size_t(old)]);
             const bool here = bikeAvailable(bikeCatalogue()[size_t(now)]);
@@ -594,8 +605,8 @@ int main()
                   n + ": its number gives " + displayName(bikeCatalogue()[size_t(now)]) + " (or itself without the packs)",
                   double(currentBike(int(old))));
         }
-        // The rest are untouched (the police bike, the starter bike, the enduro, the mini bike, the new ones).
-        for (BikeModel m : {BikeModel::BavariaRTPolice, BikeModel::KaboomiZinja, BikeModel::KtnExcess, BikeModel::DirtsuGromish,
+        // The rest are untouched (the police bike, the mini bike, the new ones).
+        for (BikeModel m : {BikeModel::BavariaRTPolice, BikeModel::DirtsuGromish,
                             BikeModel::Arashi1000R, BikeModel::DivvyUp})
             check(currentBike(int(m)) == int(m) && !replacedBike(int(m)), displayName(bikeCatalogue()[size_t(m)]) + ": keeps its own number",
                   double(currentBike(int(m))));

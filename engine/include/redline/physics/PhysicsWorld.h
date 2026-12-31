@@ -125,6 +125,8 @@ public:
     // Casts a ray from `from` to `to` against the world only (Layers::Static)
     // or against everything solid (props too).
     RayHit castRay(const glm::vec3& from, const glm::vec3& to, bool staticOnly = true) const;
+    // The same, against everything solid but the bodies in `ignore` (a rider's own bike).
+    RayHit castRayIgnoring(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore) const;
     // Casts a bullet's path: hits the world, props, cars and ragdolls (not
     // a walking character's capsule), skipping the bodies in `ignore` (e.g.
     // the shooter's own ragdoll).

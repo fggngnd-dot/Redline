@@ -31,4 +31,25 @@ float hoverCollective(const FlightSpec& spec, float altitude);
 // The Lacewing's numbers (AgustaWestland AW109 Power class).
 const FlightSpec& lacewingFlight();
 
+// A helicopter's measured sizes (its maker's table and the model's own geometry), from which
+// helicopterFlight() works out the rest by the Lacewing's numbers scaled with momentum theory and size:
+// the thrust it has to spare from its power over the hover's, the inflow through its disc, its inertias,
+// the hub's stiffness and the rotor's damping, the fuselage's drag from its top speed.
+struct HelicopterNumbers {
+    float emptyKg = 1000.0f, maxKg = 1500.0f; // flown at 60% of its useful load
+    float powerKw = 300.0f;                   // all engines' take-off power
+    int engines = 1;
+    float topSpeed = 60.0f;                   // m/s
+    bool turbine = true;                      // turboshafts (else piston engines: slower to start, quicker to spool)
+    float rpm = 0.0f;                         // the main rotor's (0: from a 210 m/s blade tip)
+    int blades = 3;                           // two: a teetering rotor, with next to no hub stiffness
+    enum class Rotors { One, SideBySide, Meshing } rotors = Rotors::One; // twins: no tail rotor
+    glm::vec3 hub{0.0f};                      // aircraft frame (twins: between the two)
+    float radius = 5.0f;                      // m, each rotor
+    float length = 10.0f, width = 2.0f, height = 3.0f; // the fuselage's (m)
+    glm::vec3 centreOfMass{0.0f};
+    bool fixedGear = true;
+};
+FlightSpec helicopterFlight(const HelicopterNumbers& n);
+
 } // namespace sandbox::aircraft

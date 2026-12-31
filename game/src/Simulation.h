@@ -354,6 +354,7 @@ public:
     std::vector<HornEvent> takeHorns();
     // The player greets (or, `antagonize`, needles) the person in front of them;
     // a hothead needled twice squares up for a fight (shocking events, step 10).
+    void shutSchoolRemarks();
     PedestrianSystem::Exchange playerSpeaks(bool antagonize);
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
@@ -424,6 +425,7 @@ public:
     struct Explosion {
         glm::vec3 position{0.0f};
         float radius = 0.0f, strength = 0.0f;
+        bool vehicle = false; // a vehicle going up: its own torn panels, glass and trim fly (CrashSystem), no stand-ins
     };
     std::vector<Explosion> takeExplosions();
     // What a witness would say the player looks like right now.
@@ -444,6 +446,8 @@ public:
     }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
+    // The nearest car goes up in `seconds` (its tank cooking off: a vehicle blast). For pictures (--cook-off-at).
+    bool cookOffNearestCar(const glm::vec3& near, float seconds, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
     // Test helper: somebody calls the police on the player (`stars`: how bad).
     void reportPlayer(int stars);
@@ -695,6 +699,8 @@ public:
         return any;
     }
     const std::string& aircraftSeat() const { return m_seatName; }
+    // Riding in an aircraft's seat other than the pilot's (hands in his lap).
+    bool aircraftPassenger() const { return m_seatAircraft != 0 && m_pilotAircraft == 0 && m_player->state() == Player::State::InCar; }
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
     aircraft::Aircraft* parkAircraft(int model, glm::vec2 ground, float yaw);
@@ -976,6 +982,8 @@ private:
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
     glm::vec3 m_cabinStand{0.0f}; // where he stopped in the cabin (its frame): held there, not slid off a banked floor
     bool m_cabinStandHeld = false;
+    uint32_t m_aboardLast = 0; // the aircraft he was last aboard, and when
+    float m_aboardLastAt = -1e9f;
     glm::mat4 m_cabinCarry{1.0f};
     float m_cabinCarryTurn = 0.0f;
     bool m_cabinCarried = false;
@@ -1147,6 +1155,7 @@ private:
     float m_wokeAt = -100.0f;
     bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
+    float m_nextSchoolRemark = 30.0f; // (shutSchoolRemarks)
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
     float m_lastShot = -100.0f;
