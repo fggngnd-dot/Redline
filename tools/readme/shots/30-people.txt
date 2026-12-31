@@ -15,4 +15,4 @@ feud-argument | Neighbours falling out over a parking spot on a Shy Town sidewal
 heroine-close | vvslov's Heroine, brought over from the GemProject: her own hair, hoodie, crop top, jeans and boots | --nopeople --notraffic --player-pack heroine --player-cam 0 2.6 25 1.2 0.95 --hour 12.5
 teo-frown | Teo frowning: wrinkles fold where his face squeezes, with a flush of blood and light through his ears | --nopeople --notraffic --player-cam 0 0.42 15 1.68 --hour 12.5 --face anger | at=40
 heroine-strands | The Heroine up close: 32,000 strands of hair grown through her groom, lashes that blink with her lids | --nopeople --notraffic --player-pack heroine --player-at -64 0.2 -50 --player-cam 0 1.2 0 1.75 1.72 --player-cam-fov 13 | at=40
-casino-dealer | A casino dealer: one of the street's people in a pressed white shirt, black waistcoat and bow tie | --lineup 89 1.9 1.2 --hour 11
+casino-dealers | Casino dealers: two of the street's people in pressed white shirts, black waistcoats and bow ties | --lineup 90,89 2.4 1.25 --hour 11

@@ -111,9 +111,9 @@ enum class ResponderLook {
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
     // Funeral clothes (living city L12, life/Changes.h): dark suits, black dresses and coats.
     MournerOldMan, MournerOldWoman, MournerMan, MournerWoman, MournerMan2, MournerOldWoman2, MournerMan3, MournerWoman2,
-    // Casino staff: a dealer in a white shirt, black waistcoat, bow tie and black trousers. Where its pack is there
-    // (characters/staff.txt, role "dealer"), the dealer is that sculpted person, dressed for the tables.
-    DealerMale,
+    // Casino staff: dealers, a man and a woman, in a white shirt, black waistcoat, bow tie and black trousers. Where a pack
+    // is there (characters/staff.txt, role "dealer"), the dealer is that sculpted person, dressed for the tables.
+    DealerMale, DealerFemale,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

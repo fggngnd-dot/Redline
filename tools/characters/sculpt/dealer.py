@@ -4,14 +4,11 @@
 
 Reads <who>/<who>.body (a street person in a collared shirt, trousers and lace-ups) and writes <name>/<name>.body and .char
 beside it. Nothing is sculpted again: the shirt is dyed white, the trousers and shoes black, anything carried (a bag) is left
-behind, the shirt is tucked in and its sleeves made to follow the arms (see fit_sleeves), and pieces are added, most cut from
-the shirt itself so they sit on this body as the shirt does:
+behind, and two pieces are added, cut from the shirt itself so they sit on this body as the shirt does:
 
     a black waistcoat  the shirt's own torso, eased 5 mm out, with a V at the front, armholes and pointed fronts at the waistband,
                        lined inside, three buttons;
-    a bow tie          black satin, at the collar's front;
-    cuffs              the last 3 cm of each sleeve doubled, with a button;
-    a belt             black leather round the waistband, a brass buckle.
+    a bow tie          black satin, at the collar's front.
 
 Needs numpy and scipy only (no Blender). The face, scalp and kit maps are the street person's own, named from the .char.
 """
@@ -76,18 +73,18 @@ def evened(P, T, passes=60):
     return P + ((Q - was)[i] * w[..., None]).sum(1) * (t * t * (3 - 2 * t))[:, None]
 
 
-def waistcoat(shirt, T, trousers):
+def waistcoat(shirt, T, trousers, waist):
     """The shirt's torso, eased out: what a waistcoat covers of it, kept whole triangles only, edges evened."""
     P = shirt["p"].astype(float); x, y, z = P[:, 0], P[:, 1], P[:, 2]; ax = np.abs(x)
     arm = ax > np.interp(y, [960, 1010, 1300, 1490], [240, 180, 170, 132])                        # the armholes: round the shoulder seam to the armpit
     neck = (y > 1515) | ((z > 0) & (y > 1232 + 3.9 * ax))                                # high at the back, a deep V at the front
-    hem = y < 924 - (z > 20) * 30 * np.clip(1 - np.abs(ax - 36) / 62, 0, 1)                # to the belt's middle, level at the back, two points over it in front
+    hem = y < waist - 20 - (z > 20) * 30 * np.clip(1 - np.abs(ax - 36) / 62, 0, 1)                # to the belt's middle, level at the back, two points over it in front
     keep = ~(arm | neck | hem); t = T[keep[T].all(1)]
     used = np.unique(t); m = np.full(len(P), -1); m[used] = np.arange(len(used)); t = m[t]
     V = shirt[used].copy(); out = 5.0 + 2.5 * smooth(V["p"][:, 2], 60, 110) * smooth(-np.abs(V["p"][:, 0]), -40, -10)      # over the shirt's buttons a little more
     q = V["p"] + V["n"] * out[:, None]
     near = cKDTree(trousers["p"]); d, i = near.query(q); over = np.einsum("ij,ij->i", trousers["p"][i] - q, V["n"])      # where the trousers come up over the tucked shirt: out over them
-    q = q + V["n"] * (np.clip(over + 6.5, 0, None) * smooth(-q[:, 1], -1010, -960))[:, None]   # (and the belt on them)
+    q = q + V["n"] * (np.clip(over + 6.5, 0, None) * smooth(-q[:, 1], -(waist + 66), -(waist + 16)))[:, None]   # (and the belt on them)
     q = evened(q, t); V["p"] = q; V["n"] = normals(q, t)
     V["c"] = BLACK; V["loose"] = 0
     inner = V.copy(); inner["p"] = V["p"] - V["n"] * 1.6; inner["n"] = -V["n"]; inner["c"] = np.array(BLACK) * 0.7      # its lining, seen at the armholes and the V
@@ -143,22 +140,22 @@ def cuffs(S, T):
     return got
 
 
-def tuck(S, T, trousers):
+def tuck(S, T, trousers, waist):
     """The shirt tucked in: below the waistband it goes in behind the trousers, just above it it is drawn in to meet them."""
     lab = pieces_of(len(S), T); body = np.zeros(len(S), bool)
     for k in np.unique(lab):
         q = S["p"][lab == k]
         if len(q) > 200 and np.abs(q[:, 0]).min() < 50: body |= lab == k
     P = S["p"].astype(float); d, i = cKDTree(trousers["p"]).query(P); tn = trousers["n"][i].astype(float)
-    out = ((P - trousers["p"][i]) * tn).sum(1); f = smooth(-P[:, 1], -985, -948) * body
+    out = ((P - trousers["p"][i]) * tn).sum(1); f = smooth(-P[:, 1], -(waist + 41), -(waist + 4)) * body
     S["p"] = P - tn * (np.clip(out + 4.0, 0, None) * f)[:, None]
 
 
-def belt(trousers):
+def belt(trousers, waist):
     """A plain leather belt round the waistband, 3 cm deep, with a brass buckle in front: a band drawn round the trousers' outside
     (at each of 120 bearings, the farthest the waistband stands out there), 3 mm off them."""
-    p = trousers["p"].astype(float); band = (p[:, 1] > 896) & (p[:, 1] < 946); q = p[band]
-    bear = np.arctan2(q[:, 0], q[:, 2]); a = np.linspace(-np.pi, np.pi, 120, endpoint=False); ys = np.linspace(907, 937, 4)
+    p = trousers["p"].astype(float); band = (p[:, 1] > waist - 48) & (p[:, 1] < waist + 2); q = p[band]
+    bear = np.arctan2(q[:, 0], q[:, 2]); a = np.linspace(-np.pi, np.pi, 120, endpoint=False); ys = np.linspace(waist - 37, waist - 7, 4)
     rad = np.hypot(q[:, 0], q[:, 2]); R = np.zeros((len(a), len(ys)))
     for i, b in enumerate(a):
         near = np.abs((bear - b + np.pi) % (2 * np.pi) - np.pi) < 0.09
@@ -231,27 +228,29 @@ def main():
     B = read(os.path.join(root, who, who + ".body")); vs, ts = B["vs"], B["ts"]
     got = {p[0]: p for p in B["parts"]}
     part = lambda n: (vs[got[n][1]:got[n][1] + got[n][2]], ts[got[n][3]:got[n][3] + got[n][4]] - got[n][1])      # noqa: E731
-    shirt, st = part("cloth:shirt/shirt.shirt"); collar, _ = part("cloth:shirt/shirt.collar")
+    G = "shirt" if "cloth:shirt/shirt.shirt" in got else "blouse"                                  # a man's shirt or a woman's blouse
+    shirt, st = part("cloth:%s/%s.%s" % (G, G, G)); collar, _ = part("cloth:%s/%s.collar" % (G, G))
     for nm, v0, nn, _, _ in B["parts"]:                                                         # dyed: what they wear goes formal
-        if nm.startswith("cloth:shirt/") or nm.startswith("plain/shirt.button"): vs["c"][v0:v0 + nn] = WHITE if nm[:6] == "cloth:" else (0.88, 0.88, 0.86)
+        if nm.startswith("cloth:%s/" % G) or nm.startswith("plain/%s.button" % G): vs["c"][v0:v0 + nn] = WHITE if nm[:6] == "cloth:" else (0.88, 0.88, 0.86)
         elif nm.startswith("cloth:chinos/") or nm.startswith("cloth:jeans/"): vs["c"][v0:v0 + nn] = BLACK
-        elif nm.startswith("cloth:derby/") or nm.startswith("cloth:loafer/"): vs["c"][v0:v0 + nn] = (0.03, 0.03, 0.032)
-    keep = [p for p in B["parts"] if not any(k in p[0] for k in ("xbag", "xflap", "xclasp", "xstrap"))      # nothing carried at the table,
-            and not (p[0].startswith("plain/shirt.button") and vs["p"][p[1]:p[1] + p[2], 1].mean() < 990)]          # nor a button tucked away
+        elif nm.split("/")[0] in ("cloth:derby", "cloth:loafer", "cloth:canvas", "cloth:chelsea") or nm.startswith("plain/laces"): vs["c"][v0:v0 + nn] = (0.03, 0.03, 0.032)
     legs = next(n for n in got if n.startswith("cloth:chinos/") or n.startswith("cloth:jeans/")); trousers, tt = part(legs)
-    tuck(shirt, st, trousers); fit_sleeves(shirt, st)
-    pieces = [("cloth:shirt/waistcoat",) + waistcoat(shirt, st, trousers)]
+    keep = [p for p in B["parts"] if not any(k in p[0] for k in ("xbag", "xflap", "xclasp", "xstrap", "xhandle", "xpocket"))      # nothing carried at the table,
+            and not (p[0].startswith("plain/%s.button" % G) and vs["p"][p[1]:p[1] + p[2], 1].mean() < float(vs["p"][got[legs][1]:got[legs][1] + got[legs][2], 1].max()) + 46)]          # nor a button tucked away
+    waist = float(trousers["p"][:, 1].max())                                                     # the waistband's top: the cuts below go by it
+    tuck(shirt, st, trousers, waist); fit_sleeves(shirt, st)
+    pieces = [("cloth:%s/waistcoat" % G,) + waistcoat(shirt, st, trousers, waist)]
     for k, (V, T, bc, like) in enumerate(cuffs(shirt, st)):
-        pieces += [("cloth:shirt/shirt.cuff%d" % k, V, T), ("plain/cuff.button%d" % k,) + ball(bc, 4.2, like, colour=(0.9, 0.9, 0.88))]
-    (V, T), bc, like = belt(trousers); pieces += [("plain/belt", V, T), ("plain/belt.buckle",) + buckle(bc, like)]
+        pieces += [("cloth:%s/%s.cuff%d" % (G, G, k), V, T), ("plain/cuff.button%d" % k,) + ball(bc, 4.2, like, colour=(0.9, 0.9, 0.88))]
+    (V, T), bc, like = belt(trousers, waist); pieces += [("plain/belt", V, T), ("plain/belt.buckle",) + buckle(bc, like)]
     front = collar["p"][collar["p"][:, 2] > collar["p"][:, 2].max() - 12]
     centre = np.array([0.0, front[:, 1].min() + 4.0, collar["p"][:, 2].max() + 5.0])
     for k, piece in enumerate(bow(centre, collar)): pieces.append(("plain/bowtie%d" % k,) + piece)
-    sp = {got["plain/shirt.button%d" % k][1]: k for k in range(7) if "plain/shirt.button%d" % k in got}
+    sp = {got["plain/%s.button%d" % (G, k)][1]: k for k in range(7) if "plain/%s.button%d" % (G, k) in got}
     vest = pieces[0][1]["p"]; tree = cKDTree(vest[: len(vest) // 2])
     for v0, k in sorted(sp.items()):
-        c = vs["p"][v0:v0 + got["plain/shirt.button%d" % k][2]].mean(0)
-        if 1000 < c[1] < 1215: d, i = tree.query(c); pieces.append(("plain/waistcoat.button%d" % k,) + ball(vest[i] + [0, 0, 1.2], 6.5, shirt))
+        c = vs["p"][v0:v0 + got["plain/%s.button%d" % (G, k)][2]].mean(0)
+        if waist + 56 < c[1] < waist + 271: d, i = tree.query(c); pieces.append(("plain/waistcoat.button%d" % k,) + ball(vest[i] + [0, 0, 1.2], 6.5, shirt))
     parts = [list(p) for p in keep]; nv, nt = len(vs), len(ts); allv, allt = [vs], [ts]
     for nm, V, T in pieces:
         parts.append([nm, nv, len(V), nt, len(T)]); allv.append(V); allt.append(T + nv); nv += len(V); nt += len(T)
@@ -264,7 +263,7 @@ def main():
         if not w or w[0] == "#": lines.append(line); continue
         if w[0] == "name": line = "name " + name
         elif w[0] == "body": line = "body %s.body" % name
-        elif w[0] in ("skin", "eye", "cloth") and w[0] != "cloth" or (w[0] == "cloth" and w[1] in ("shirt", "chinos", "jeans", "derby", "loafer", "xgloss")):
+        elif w[0] in ("skin", "eye", "cloth") and w[0] != "cloth" or (w[0] == "cloth" and w[1] in (G, "chinos", "jeans", "derby", "loafer", "canvas", "chelsea", "xgloss")):
             line = " ".join(w[:2] + [q if q.startswith("../") else "../%s/%s" % (who, q) for q in w[2:]])
         elif w[0] == "cloth": continue                                                          # the bag's cloth
         lines.append(line)

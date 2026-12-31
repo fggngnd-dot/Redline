@@ -64,8 +64,8 @@ bool onFoot(Pedestrian::State s)
 
 int staffLookFor(const std::string& role, bool female)
 {
-    if (role == "dealer" && !female)
-        return responderLook(ResponderLook::DealerMale);
+    if (role == "dealer")
+        return responderLook(female ? ResponderLook::DealerFemale : ResponderLook::DealerMale);
     return -1;
 }
 
@@ -170,8 +170,9 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
         {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
         {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
-        // A casino dealer (without the staff pack): a white shirt under a black waistcoat, black trousers and shoes.
+        // Casino dealers (without the staff packs): a white shirt under a black waistcoat, black trousers and shoes.
         {"asian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.94f, 0.94f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.035f, 0.035f, 0.04f), black, true, false},
+        {"caucasian-female-young", true, srgb(0.80f, 0.62f, 0.50f), srgb(0.12f, 0.08f, 0.05f), 0.45f, 1, srgb(0.94f, 0.94f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.035f, 0.035f, 0.04f), black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
