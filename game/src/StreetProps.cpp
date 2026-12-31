@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <redline/Log.h>
@@ -340,6 +342,76 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     min = p.position + glm::vec3(-half.x, 0.0f, -half.z);
     max = p.position + glm::vec3(half.x, height, half.z);
     return true;
+}
+
+namespace {
+// The drawn size of the kerbside kinds (their stand-in shapes, which the Blender models match), around where
+// they stand, before turning.
+bool dressingBox(StreetPropKind kind, glm::vec3& lo, glm::vec3& hi)
+{
+    switch (kind) {
+    case StreetPropKind::ParkingMeter: lo = {-0.1f, 0.0f, -0.075f}; hi = {0.1f, 1.44f, 0.075f}; return true;
+    case StreetPropKind::Newsboxes: lo = {-0.75f, 0.0f, -0.2f}; hi = {0.75f, 1.08f, 0.2f}; return true;
+    case StreetPropKind::Mailbox: lo = {-0.25f, 0.0f, -0.25f}; hi = {0.25f, 1.38f, 0.25f}; return true;
+    case StreetPropKind::BikeRack: lo = {-1.23f, 0.0f, -0.03f}; hi = {1.23f, 0.95f, 0.03f}; return true;
+    default: return false;
+    }
+}
+
+struct DressingCache {
+    std::mutex lock;
+    const World* world = nullptr;
+    int bx = INT32_MIN, bz = INT32_MIN;
+    std::vector<StreetProp> props; // the 3 x 3 blocks round (bx, bz)
+};
+} // namespace
+
+float streetDressingSweep(const World& world, const glm::vec3& from, const glm::vec3& to, float radius)
+{
+    static DressingCache cache;
+    std::lock_guard<std::mutex> guard(cache.lock);
+    const int bx = world.blockX(from.x), bz = world.blockZ(from.z);
+    if (cache.world != &world || cache.bx != bx || cache.bz != bz) {
+        cache.world = &world;
+        cache.bx = bx;
+        cache.bz = bz;
+        cache.props.clear();
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                streetPropsForBlock(world, bx + dx, bz + dz, cache.props);
+    }
+    const glm::vec3 d = to - from;
+    float best = 1.0f;
+    for (const StreetProp& p : cache.props) {
+        glm::vec3 lo, hi;
+        if (!dressingBox(p.kind, lo, hi) || streetPropKnocked(p))
+            continue;
+        if (std::abs(std::sin(p.yaw)) > 0.7f) { // turned a quarter: swap the sides (as streetPropCollider does)
+            std::swap(lo.x, lo.z);
+            std::swap(hi.x, hi.z);
+        }
+        lo += p.position - glm::vec3(radius);
+        hi += p.position + glm::vec3(radius);
+        // Ray against the grown box (slabs).
+        float t0 = 0.0f, t1 = 1.0f;
+        bool inside = true, miss = false;
+        for (int a = 0; a < 3 && !miss; ++a) {
+            inside = inside && from[a] > lo[a] && from[a] < hi[a];
+            if (std::abs(d[a]) < 1e-6f) {
+                miss = from[a] < lo[a] || from[a] > hi[a];
+                continue;
+            }
+            float ta = (lo[a] - from[a]) / d[a], tb = (hi[a] - from[a]) / d[a];
+            if (ta > tb)
+                std::swap(ta, tb);
+            t0 = std::max(t0, ta);
+            t1 = std::min(t1, tb);
+            miss = t0 > t1;
+        }
+        if (!miss && !inside)
+            best = std::min(best, t0);
+    }
+    return best;
 }
 
 void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out)

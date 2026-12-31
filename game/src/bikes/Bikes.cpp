@@ -1008,6 +1008,7 @@ std::vector<BikeDesign> buildCatalogue()
     // Motorbike springs are set up for ~30% of the travel as sag with the rider aboard (the race-shop rule of
     // thumb): that leaves the fork the rest to soak up a hard stop's weight transfer without bottoming out.
     addRoundOneBikes(c);
+    addMotorcyclesOne(c);
     for (BikeDesign& d : c)
         if (d.engine != EngineLayout::None) {
             d.frontHz = std::sqrt(kG / (0.3f * d.frontTravel)) / (2.0f * kPi);

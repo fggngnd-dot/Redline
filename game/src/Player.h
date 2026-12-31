@@ -103,6 +103,8 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // The same for a seat with nothing to hold (an aircraft's passenger seats): hands rest on the thighs.
+    void sitInAsPassenger(const glm::vec3& hips, const glm::quat& rotation);
     // The same, in a given pose (at the wheel: vehicles/Occupants::driving).
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose);
     // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every

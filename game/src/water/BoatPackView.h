@@ -22,6 +22,10 @@
 #include <unordered_map>
 #include <vector>
 
+namespace sandbox {
+class VehicleMemory;
+}
+
 namespace sandbox::water {
 
 struct Boat;
@@ -48,6 +52,9 @@ public:
     void update(float seconds, double uploadBudget);
     void finishLoads();
     int resident() const;
+    // Count the models it holds in the vehicles' share of the card (VehicleMemory), which may ask the longest
+    // unused to go sooner than kForget.
+    void useMemory(VehicleMemory* memory);
 
     // Detail levels by distance (m): the full model (~0.5-1.3 M triangles) inside kNear, LOD1 (~150,000)
     // inside kLod1, LOD2 (~40,000) inside kLod2, then LOD3 (~9,000).
@@ -73,6 +80,8 @@ private:
     bool fullWanted(const std::string& slug, float dist, bool aboard);
     std::vector<std::unique_ptr<redline::Mesh>> m_retired; // let go of by the last update(), freed at the next
     Slot* slot(const std::string& slug, bool wantNear);
+    VehicleMemory* m_memory = nullptr;
+    int m_memoryGroup = -1;
     void put(std::vector<redline::MeshInstance>& out, Slot& s, const BoatPackInfo& info, const BoatDesign& d, const Boat* b,
              const glm::vec3& pos, const glm::quat& rot, float dist, bool aboard, float propAngle);
 };

@@ -268,6 +268,8 @@ void CollisionStreamer::preload(const glm::vec3& pos, float radius, float timeou
 {
     profile::Scope scope("collision preload"); // a deliberate wait (startup, scripted jumps): named so the hitch log says so
     const auto start = std::chrono::steady_clock::now();
+    if (warm(pos, radius))
+        return; // already there: nothing new for the broad phase either
     while (!warm(pos, radius)) {
         if (std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() > timeoutSeconds) {
             log::warn("Collision preload timed out");

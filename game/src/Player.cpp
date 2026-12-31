@@ -323,6 +323,15 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
     m_controller.park(hips);
 }
 
+void Player::sitInAsPassenger(const glm::vec3& hips, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    const redline::physics::HumanoidPose pose = passengerSeatedPose();
+    placeSeated(hips, rotation, &pose);
+    m_controller.park(hips);
+}
+
 void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose)
 {
     if (m_state != State::InCar)

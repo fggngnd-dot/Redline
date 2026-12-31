@@ -100,6 +100,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("display.height", &s.height);
     add("display.vsync", &s.vsync);
     add("display.frame_cap", &s.frameCap);
+    add("graphics.vehicle_memory_mb", &s.vehicleMemoryMB);
     add("display.fov", &s.fov);
     add("display.brightness", &s.brightness);
     add("display.gamma", &s.gamma);
@@ -217,6 +218,7 @@ void clampAll(GameSettings& s)
 {
     s.windowMode = std::clamp(s.windowMode, 0, 2);
     s.frameCap = std::clamp(s.frameCap, 0, 1000);
+    s.vehicleMemoryMB = std::clamp(s.vehicleMemoryMB, 128, 8192);
     s.fov = std::clamp(s.fov, 45.0f, 100.0f);
     s.brightness = std::clamp(s.brightness, 0.5f, 1.5f);
     s.gamma = std::clamp(s.gamma, 0.6f, 1.6f);

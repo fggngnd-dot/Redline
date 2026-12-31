@@ -46,8 +46,15 @@ Good checks:
 - **D3D12 frames on WARP** catch shader and pipeline breakage before anyone opens Visual Studio. WARP is
   slow (seconds a frame), so keep scenes short.
 - **Frame-time regression check** (`tools/perf/check_perf.py` against `tools/perf/baseline.json`):
-  exactly repeatable work counters fail above +25%; CPU times only warn. See
+  exactly repeatable work counters fail above +25%; CPU times only warn. It also holds every benchmark
+  scene to the memory budgets in `tools/perf/memory_budget.json`: meshes on the card (counted by the engine,
+  so CI holds it on any renderer) fail past 1,600 MB, and on a real graphics card (9-benchmark.bat) the card's
+  total, with what Windows moved out to system RAM, fails past 6 GB. See
   [[Streaming and Performance|Streaming-and-Performance]].
+- **Perf baseline** (`tools/perf/check_baseline_change.py`, on pull requests that change
+  `baseline.json`): fails when a work counter grows more than 10% against the base branch, unless
+  the description has a `Perf baseline:` line saying why. Without it, `check_perf.py --update` let
+  a PR make the game heavier with CI green.
 
 ## What CI can't tell you
 

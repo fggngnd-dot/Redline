@@ -352,6 +352,9 @@ struct RenderStats {
     // non-local segment): it grows when the card is over-committed and Windows demotes
     // resources, and anything drawn from there is read over PCIe (much slower).
     float gpuSystemMemoryMB = 0.0f;
+    // The renderer's own share, for the memory breakdown (Direct3D 12): render targets, the surface
+    // texture arrays, and the ray tracing bottom levels of the meshes near the camera.
+    float targetMB = 0.0f, textureMB = 0.0f, rayTracingMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
