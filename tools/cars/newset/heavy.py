@@ -482,14 +482,16 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
         # The file's bump: the least of its axles' (a truck's travel is mostly droop: the axle hangs on its springs).
         "travel": min(min(a["bump"] for a in r["axles"]), r["suspension_travel"]),
         "mass": r.get("mass_kg", 0), "load": r.get("load_mass_kg", 0), "towed": towed, "tandem": tandem,
-        "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) or towed else "all",
+        # (front only when nothing behind is driven: the Pathway 26's front drive, its back tandem rolling free)
+        "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) and not front["driven"] or towed else
+                 "front" if front["driven"] and not any(a["driven"] for a in r["axles"] if a is not front) else "all",
         "all_axles": r["axles"], "lift": lift,
         "paint": paint_colour(full), "beacons": beacons_of(full), "seats": r["seats"], "points": r["points"], "pieces": pieces,
         "stretches": stretches,
         "triangles": {"near": int(near_tris), "light": int(body1.triangles() + glass1.triangles()), "mid": int(mid.triangles()),
                       "far": int(far.triangles()), "work_cut": cut},
     }
-    if any(a["driven"] for a in r["axles"] if a.get("steering_lock_deg", 0) > 0):
+    if any(a["driven"] for a in r["axles"] if a.get("steering_lock_deg", 0) > 0) and info["drive"] != "front":
         info["drive"] = "all"
     write_heavy_parts(os.path.join(out, slug + ".parts"), info)
     return info

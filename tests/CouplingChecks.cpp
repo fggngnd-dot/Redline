@@ -80,7 +80,8 @@ int main()
     auto named = [&](size_t m) { return cat[m].make + " " + cat[m].model; };
     std::vector<size_t> tractors, trailers;
     for (size_t m = 0; m < cat.size(); ++m) {
-        if (cat[m].slug == "reserved" || md[m].coupling.z == 0.0f)
+        // (The airport's tug and its power cart couple by a drawbar's pin, not a fifth wheel: not semis.)
+        if (cat[m].slug == "reserved" || md[m].coupling.z == 0.0f || md[m].drawbar)
             continue;
         (md[m].physics.trailer ? trailers : tractors).push_back(m);
     }
