@@ -59,6 +59,11 @@ public:
     // Already down (a hard landing, thrown from a car): straight to falling.
     void startFalling(float facing, uint32_t seed);
     void stop() { m_mode = Mode::Off; }
+    // Something carried in the hands (a rifle, a launcher): the arms keep `carry`'s arm bones (pulled in to
+    // the body) instead of flailing while shaken, and the gun hand keeps it through a fall. `both`: a
+    // two-handed weapon (else only the right arm). Call after start(); start() lets go.
+    void holdArms(const redline::physics::HumanoidPose& carry, bool both);
+    bool holdingArms() const { return m_carrying; }
 
     // A hit: pushes the body (the impulse is applied here) and shakes the balance.
     void hit(const Hit& impact);
@@ -120,6 +125,8 @@ private:
     const redline::physics::HumanoidRig& m_rig;
     Mode m_mode = Mode::Off;
     redline::physics::HumanoidPose m_stance;
+    redline::physics::HumanoidPose m_carry; // (holdArms)
+    bool m_carrying = false, m_carryBoth = false;
     uint32_t m_seed = 0;
     float m_time = 0.0f;
     float m_facing = 0.0f;

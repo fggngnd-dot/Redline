@@ -1023,6 +1023,10 @@ bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& 
     } else {
         if (m_gunRelative == glm::quat(1, 0, 0, 0))
             m_gunRelative = glm::quat_cast(glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0)));
+        // Staggered with it in hand: the arms bring it down to the carry, and it turns in the hand to sit
+        // as it's carried (Player::startStagger), over a few frames.
+        if (player.state() == Player::State::Ragdoll && player.staggerCarry && player.activeRagdoll().holdingArms())
+            m_gunRelative = glm::normalize(glm::slerp(m_gunRelative, player.staggerGunInFore, 0.2f));
         rot = glm::mat3_cast(fore.rotation * m_gunRelative);
     }
     return true;

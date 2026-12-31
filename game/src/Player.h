@@ -189,6 +189,10 @@ public:
     // combat system before each step). While aiming, the body faces
     // weaponHold.aimYaw and strafes instead of turning to run.
     combat::WeaponHold weaponHold;
+    // While staggered or falling with a weapon in hand (Ragdoll): the weapon's turn relative to the right
+    // forearm in the carry pose the arms hold (CombatView turns the gun to it). False: none held.
+    bool staggerCarry = false;
+    glm::quat staggerGunInFore{1.0f, 0.0f, 0.0f, 0.0f};
     float aimYaw = 0.0f; // radians, same convention as yaw()
 
     // Hand-to-hand fighting (set before each step by fight/FightSystem.h): the
@@ -249,6 +253,7 @@ private:
     void stepClimbing(float dt);
     void startRagdoll(const glm::vec3& velocity);
     void startStagger();
+    void holdWeaponThrough(const redline::physics::HumanoidPose& standing); // (a carried weapon through a stagger or fall)
     void recoverFromStagger();
     void startGettingUp();
     void placeSeated(const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose* pose = nullptr);

@@ -76,6 +76,7 @@ void ActiveRagdoll::start(float facing, const HumanoidPose& stance, uint32_t see
 {
     m_mode = Mode::Balancing;
     m_stance = stance;
+    m_carrying = m_carryBoth = false;
     m_seed = seed;
     m_time = 0.0f;
     m_facing = facing;
@@ -107,6 +108,13 @@ void ActiveRagdoll::startFalling(float facing, uint32_t seed)
     m_balance = 0.0f;
     m_mode = Mode::Falling;
     m_fallDir = glm::vec3(std::sin(facing), 0.0f, std::cos(facing));
+}
+
+void ActiveRagdoll::holdArms(const HumanoidPose& carry, bool both)
+{
+    m_carry = carry;
+    m_carrying = true;
+    m_carryBoth = both;
 }
 
 void ActiveRagdoll::hit(const Hit& impact)
@@ -456,10 +464,19 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
         for (int b : {UpperArmL, UpperArmR, ForeArmL, ForeArmR})
             pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], flail.local[size_t(b)], flailing);
     }
+    if (m_carrying) {
+        // A weapon in hand stays held, close in: no arm thrown up with a launcher on it (the 12 m RPG blast
+        // stood the tube on end). Only a twitch of the flail gets through.
+        for (int b : {UpperArmR, ForeArmR, UpperArmL, ForeArmL}) {
+            if (!m_carryBoth && (b == UpperArmL || b == ForeArmL))
+                continue;
+            pose.local[size_t(b)] = glm::slerp(m_carry.local[size_t(b)], pose.local[size_t(b)], 0.12f * flailing);
+        }
+    }
     clutchWound(pose);
 
     // Muscles follow the target pose; the trunk a little loose so hits whip it.
-    driveMuscles(pose, 0.8f * legsLeft, 0.75f, 0.55f, 10.0f);
+    driveMuscles(pose, 0.8f * legsLeft, 0.75f, m_carrying ? 0.85f : 0.55f, 10.0f);
 
     // --- Holding the body up and where its balance is ---
     // (Stands in for what the legs, feet and core do together. It weakens as
@@ -515,6 +532,13 @@ void ActiveRagdoll::fallStep(float dt)
         const float s = m_rig.scale();
         for (int side = 0; side < 2; ++side) {
             const int upper = side == 0 ? UpperArmL : UpperArmR;
+            if (m_carrying && (side == 1 || (m_carryBoth && m_fallTime < 0.35f))) {
+                // The gun hand keeps hold, the weapon in against the body (the other hand lets go to catch
+                // the fall after a moment).
+                pose.local[size_t(upper)] = m_carry.local[size_t(upper)];
+                pose.local[size_t(upper + 1)] = m_carry.local[size_t(upper + 1)];
+                continue;
+            }
             const BoneTransform& chest = m_bones[Chest];
             const glm::vec3 shoulder = chest.position + chest.rotation * m_rig.restOffset(upper);
             const float toward = glm::dot(flat(shoulder - chest.position), m_fallDir);

@@ -25,6 +25,11 @@
   that still try to stay up, brace and protect the head, then gets up (`motion/GetUp`). Someone left
   lying still (only so many ragdolls run at once) becomes a body again when Teo walks into them or a
   car comes onto them, so nobody is passed through (`REDLINE_OLD_STILL_BODIES=1`: the old way).
+- **Weapons through a stagger or fall.** When a shove, a bullet or a blast throws Teo off balance or
+  knocks him down, a carried weapon (a launcher, a rifle, a pistol) is held low and in, not left aimed:
+  his arms keep the carry instead of flailing, and the gun turns in his hand to sit as carried. Falling,
+  his gun hand keeps hold while the other hand catches him. People carrying a knife, bat or pistol keep
+  it down at their side when shoved. (`REDLINE_OLD_STAGGER_ARMS=1`: the old way.)
 - **Teo running into people.** Walking into someone is a shoulder bump: they stagger a step and catch
   themselves. Jogging into them is a real stagger that can put them down. Flat out, they're knocked off
   their feet. A body on the ground is pushed and rolled by his shins and feet at his pace, never

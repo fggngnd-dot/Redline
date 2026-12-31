@@ -1298,6 +1298,11 @@ bool PedestrianSystem::stagger(Pedestrian& p, const motion::Hit& hit)
         LocomotionState still = p.loco;
         still.speed = 0.0f;
         p.active->start(p.yaw, locomotionPose(still), uint32_t(p.seed));
+        // A knife, bat or pistol in hand stays down at their side, not waved at the sky by the flailing arm
+        // (FightView draws it along the forearm). REDLINE_OLD_STAGGER_ARMS = the old way.
+        static const bool oldCarry = std::getenv("REDLINE_OLD_STAGGER_ARMS") != nullptr;
+        if (p.carried != 0 && !oldCarry)
+            p.active->holdArms(locomotionPose(still), false);
         p.active->setStayDown(1.0f + 4.0f * p.injury);
         p.state = S::Ragdoll;
         p.stateTime = 0.0f;

@@ -186,6 +186,39 @@ bool Player::shot(const motion::Hit& hit, bool knocks)
     return true;
 }
 
+void Player::holdWeaponThrough(const HumanoidPose& standing)
+{
+    // Thrown off balance or knocked down with a weapon: it's held low and in, not aimed (a launcher at the
+    // hip, a rifle across the body), so the arms can't swing it round to the sky or the ground (the 12 m
+    // RPG blast stood the tube on end). The active ragdoll keeps these arms; CombatView turns the gun in
+    // the hand to match. REDLINE_OLD_STAGGER_ARMS = the old way.
+    staggerCarry = false;
+    static const bool oldCarry = std::getenv("REDLINE_OLD_STAGGER_ARMS") != nullptr;
+    const combat::HoldStyle style = weaponHold.style;
+    if (oldCarry || style == combat::HoldStyle::Empty || style == combat::HoldStyle::Throw)
+        return;
+    combat::WeaponHold carry = weaponHold;
+    carry.aiming = false;
+    carry.swing = carry.reload = -1.0f;
+    carry.kick = 0.0f;
+    HumanoidPose held = standing;
+    combat::applyWeaponHold(held, carry, m_rig);
+    if (!carry.posed)
+        return;
+    // (pulled in: the upper arms a little closer to the sides than the walking carry)
+    for (int b : {int(UpperArmL), int(UpperArmR)})
+        held.local[size_t(b)] = glm::slerp(held.local[size_t(b)], standing.local[size_t(b)], 0.2f);
+    std::array<BoneTransform, BoneCount> model;
+    m_rig.poseToWorld(held, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), model);
+    const glm::vec3 f = glm::normalize(carry.forwardModel);
+    const glm::vec3 side = glm::normalize(glm::cross(carry.upModel, f));
+    const glm::vec3 u = glm::cross(f, side);
+    staggerGunInFore = glm::normalize(glm::inverse(model[ForeArmR].rotation) * glm::quat_cast(glm::mat3(side, u, f)));
+    staggerCarry = true;
+    const bool both = style == combat::HoldStyle::LongGun || style == combat::HoldStyle::Launcher || style == combat::HoldStyle::Bow;
+    m_active.holdArms(held, both);
+}
+
 void Player::startStagger()
 {
     m_ragdoll.activate(m_bones, velocity());
@@ -193,7 +226,9 @@ void Player::startStagger()
     LocomotionState still = m_loco;
     still.speed = 0.0f;
     still.grounded = true;
-    m_active.start(m_yaw, locomotionPose(still), 0x5EEDu);
+    HumanoidPose stance = locomotionPose(still);
+    m_active.start(m_yaw, stance, 0x5EEDu);
+    holdWeaponThrough(stance);
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
     m_stillTime = 0.0f;
@@ -1202,6 +1237,12 @@ void Player::startRagdoll(const glm::vec3& velocity)
     redline::log::info(msg);
     m_ragdoll.activate(m_bones, velocity);
     m_active.startFalling(m_yaw, 0x5EEDu);
+    {
+        LocomotionState still = m_loco;
+        still.speed = 0.0f;
+        still.grounded = true;
+        holdWeaponThrough(locomotionPose(still));
+    }
     m_active.setStayDown(1.0f);
     m_controller.park(m_controller.position());
     m_state = State::Ragdoll;
