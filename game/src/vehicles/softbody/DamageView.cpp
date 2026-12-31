@@ -755,7 +755,7 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
     bendVertices(piece, st, snap, dents, part, out.vertices, out.mesh != nullptr, changes, true, shatteredOut, &redone);
     m_lastBendRedone += redone;
     m_lastBendVertices += piece.data.vertices.size();
-    putIn(piece, out);
+    putIn(piece, out, redone > 0);
 }
 
 void DamageView::bendVertices(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
@@ -891,13 +891,33 @@ void DamageView::bendVertices(const Piece& piece, const CarStructure& st, const 
         *redoneOut += redoneAll;
 }
 
-void DamageView::putIn(const Piece& piece, Bent& out)
+bool DamageView::settle(const Piece& piece, Bent& b)
+{
+    if (b.still || !b.mesh || b.vertices.empty() || b.indexCount != piece.data.indices.size() || m_now - b.putAt < kSettleAfter)
+        return false;
+    MeshData d;
+    d.vertices = b.vertices;
+    d.indices = piece.data.indices;
+    d.origin = piece.data.origin;
+    d.bounds = boundsOf(b.vertices);
+    b.mesh = std::make_unique<redline::Mesh>(d); // (still: the geometry heaps' way, no per-frame copies)
+    b.still = true;
+    return true;
+}
+
+void DamageView::putIn(const Piece& piece, Bent& out, bool changed)
 {
     const MeshData& src = piece.data;
+    if (!changed && out.mesh && out.indexCount == src.indices.size())
+        return; // (nothing in it moved: a loose panel swinging re-bends the car, not every piece of it)
     const redline::Bounds bounds = boundsOf(out.vertices);
     if (out.mesh && out.indexCount != src.indices.size())
         out.mesh.reset(); // (cut again since: other vertices, other triangles)
     out.indexCount = src.indices.size();
+    if (out.still)
+        out.mesh.reset(); // (bending again: a dynamic mesh once more)
+    out.still = false;
+    out.putAt = m_now;
     if (!out.mesh) {
         MeshData d;
         d.vertices = out.vertices;
@@ -1019,9 +1039,11 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
         for (size_t p = 0; p < work->vertices.size(); ++p) {
             const Piece& piece = p == 0 ? split.shell[size_t(v)] : split.parts[p - 1][size_t(v)];
             bool shattered = false;
+            const size_t before = work->redone;
             // (On this thread alone: the worker pool belongs to the main thread and the crash jobs.)
             bendVertices(piece, st, work->snap, work->dents, int(p) - 1, work->vertices[p], work->keep[p] != 0, &work->changes, false,
                          v == 1 && p > 0 ? &shattered : nullptr, &work->redone);
+            work->pieceRedone.push_back(work->redone - before);
             work->total += piece.data.vertices.size();
             if (p > 0 && shattered)
                 work->shattered[p - 1] = 1;
@@ -1062,7 +1084,7 @@ bool DamageView::finishBend(CarMeshes& cm, int variant)
             return false; // (the rest next frame)
         const auto start = std::chrono::steady_clock::now();
         b.vertices = std::move(work.vertices[p]);
-        putIn(piece, b);
+        putIn(piece, b, p >= work.pieceRedone.size() || work.pieceRedone[p] > 0);
         if (p > 0 && work.shattered[p - 1])
             cm.shattered[p - 1] = true;
         m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1176,6 +1198,7 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     const CarCrash& crash = *car.crash;
     const DamageSnapshot& snap = crash.view();
     const CarStructure& st = crash.structure();
+    m_now = time;
     CarMeshes& cm = m_cars[car.id];
     cm.seen = true;
     if (cm.parts.size() != st.parts.size()) {
@@ -1246,6 +1269,19 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
                 p[size_t(v)] = {};
             cm.basis[v] = {};
             cm.shapeVersion[v] = cm.dentVersion[v] = 0;
+        }
+    }
+    // A wreck that has stopped bending: its pieces become still meshes, a few a frame within the budget.
+    for (int v : variants) {
+        if (v < 0 || cm.jobs[v].work || m_bendSpentMs >= kBendBudgetMs)
+            continue;
+        const auto& split = m_split[size_t(car.model)];
+        for (size_t p = 0; p <= cm.parts.size() && m_bendSpentMs < kBendBudgetMs; ++p) {
+            Bent& b = p == 0 ? cm.shell[v] : cm.parts[p - 1][size_t(v)];
+            const Piece* piece = p == 0 ? &split.shell[size_t(v)] : (p - 1 < split.parts.size() ? &split.parts[p - 1][size_t(v)] : nullptr);
+            const auto start = std::chrono::steady_clock::now();
+            if (piece && settle(*piece, b))
+                m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
     }
     const glm::mat3 r = glm::mat3_cast(rot);
