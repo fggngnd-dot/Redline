@@ -25,7 +25,7 @@ set(REDLINE_CHARACTERS_REPO "fggngnd-dot/Redline-Characters" CACHE STRING "The p
 # The commit of Redline-Characters whose packs/ this game was checked with. A newer version of the
 # people is this one line (not a cache setting, so every build folder follows it); to try another
 # commit without changing it: -DREDLINE_CHARACTERS_REF_OVERRIDE=<commit>.
-set(REDLINE_CHARACTERS_REF "dfc3fc7dd37ca519a160d3f35522291500758196")
+set(REDLINE_CHARACTERS_REF "724880145e41519e23764ad2db7b551ba0bea2a8")
 set(REDLINE_CHARACTERS_REF_OVERRIDE "" CACHE STRING "Fetch the street people from this commit of Redline-Characters instead")
 if(REDLINE_CHARACTERS_REF_OVERRIDE)
     set(REDLINE_CHARACTERS_REF "${REDLINE_CHARACTERS_REF_OVERRIDE}")
