@@ -640,6 +640,12 @@ private:
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);
     bool makeRagdoll(Pedestrian& p, const glm::vec3& velocity);
+    // Someone lying still (their ragdoll freed) made a body again when something comes onto them.
+    void wakeStillBody(Pedestrian& p, const glm::vec3& push);
+public:
+    int stillBodiesWoken() const { return m_stillBodiesWoken; } // (for the checks: bodies made physical again when touched)
+private:
+    int m_stillBodiesWoken = 0;
     void hitByCar(Pedestrian& p, const glm::vec3& carVelocity, const glm::vec2& side, float carSpeed);
     void recover(Pedestrian& p);
     void pose(Pedestrian& p, float dt);

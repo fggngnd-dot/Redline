@@ -132,6 +132,9 @@ GripPair gripsFor(const Pedestrian& p)
     case Activity::PhoneCall: return mirrored(p.activity, uint32_t(p.seed)) ? GripPair{Grip::PhoneEar, Grip::Relaxed} : GripPair{Grip::Relaxed, Grip::PhoneEar}; // a booth's receiver
     default: break;
     }
+    // Running with nothing in them: a runner's loose half fists, not open hands.
+    if (g.left == Grip::Relaxed && g.right == Grip::Relaxed && p.loco.speed > 2.4f)
+        g = {Grip::Run, Grip::Run};
     return g;
 }
 

@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
@@ -91,6 +92,34 @@ HumanoidPose locomotionPose(const LocomotionState& s)
                 if (bend > keep) {
                     const float want = keep + 0.4f * (bend - keep);
                     q = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, 1.0f - k * (1.0f - want / bend)));
+                }
+            }
+        }
+        // ... and the forward swing tops out at the lower ribs (the captured runs lift the leading hand to the chest):
+        // the upper arm swung back from the shoulder until the hand is no higher than 13 cm under the chest joint.
+        if (!oldRunArms && s.speed > 2.2f) {
+            static const HumanoidRig rig;
+            const float k = smooth01((s.speed - 2.2f) / 1.3f);
+            for (int pass = 0; pass < 3; ++pass) {
+                std::array<BoneTransform, BoneCount> w;
+                rig.poseToWorld(p, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), w);
+                const float top = w[Chest].position.y - 0.13f;
+                for (const bool left : {true, false}) {
+                    const BoneTransform& f = w[left ? ForeArmL : ForeArmR];
+                    const glm::vec3 hand = f.position + f.rotation * glm::vec3(0.0f, -0.30f, 0.0f);
+                    const float over = hand.y - top;
+                    if (over <= 0.0f)
+                        continue;
+                    const glm::vec3 shoulder = w[left ? UpperArmL : UpperArmR].position;
+                    const glm::vec3 d = hand - shoulder;
+                    // Swing about the axis across the body (in the chest's frame): the way that lowers the hand.
+                    const glm::vec3 across = glm::inverse(w[Chest].rotation) * glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(d.x, 0.0f, d.z) + glm::vec3(0.0f, 0.0f, 1e-4f)));
+                    const float reach = std::max(glm::length(glm::vec2(glm::length(glm::vec2(d.x, d.z)), d.y)), 0.2f);
+                    // (Fading out as the hand comes in under the shoulder, where the axis would flip from one step to
+                    // the next: no swing lowers a hand from there anyway.)
+                    const float a = k * std::min(over / reach, 0.6f) * std::clamp(glm::length(glm::vec2(d.x, d.z)) / 0.10f, 0.0f, 1.0f);
+                    glm::quat& upper = p.local[size_t(left ? UpperArmL : UpperArmR)];
+                    upper = glm::normalize(glm::angleAxis(a, across) * upper);
                 }
             }
         }

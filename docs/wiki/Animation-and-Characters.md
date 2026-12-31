@@ -15,11 +15,16 @@
   measured so feet don't slide. A foot that comes down stays where it landed until the stride lifts it
   (`Player::lockFeet`: the leg bends to reach it), so setting off, stopping and turning don't skate;
   `RedlineMovementChecks` measures foot slide, pops and hip jerk through every move
-  (`REDLINE_NO_FOOT_LOCK=1`: without the locks).
+  (`REDLINE_NO_FOOT_LOCK=1`: without the locks). Running, the elbows stay near a right angle and the
+  forward swing tops out at the lower ribs, with the hands in a loose half fist (`Grip::Run`)
+  (`REDLINE_OLD_RUN_ARMS=1`: the old swing); standing, Teo's empty hands hang clear of his thighs
+  (`REDLINE_OLD_IDLE_HANDS=1`). While the phone is out his weapon is put away and comes back after.
 - **Street life**: benches, phones, coffee, smoking, arguments, buskers, workers, dogs, from 89 clips
   (`game/src/motion/`, `Ambient.cpp`).
 - **Active ragdolls** (`motion/ActiveRagdoll`): a shoved, shot or hit body becomes physics with muscles
-  that still try to stay up, brace and protect the head, then gets up (`motion/GetUp`).
+  that still try to stay up, brace and protect the head, then gets up (`motion/GetUp`). Someone left
+  lying still (only so many ragdolls run at once) becomes a body again when Teo walks into them or a
+  car comes onto them, so nobody is passed through (`REDLINE_OLD_STILL_BODIES=1`: the old way).
 - **Hands, climbing aboard, emotes**: grips, getting into boats and vehicles, the emote wheel.
 - **Fighting poses** (`fight/FightPose`), **gun poses** (`combat/WeaponPose`: arm IK on the weapon),
   **stealth poses**, **wound poses**, **dice and gear poses**, each built on the same layers and IK.

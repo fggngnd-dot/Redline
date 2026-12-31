@@ -563,6 +563,7 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //                              (env REDLINE_LINEUP_MOTION=walk|run|sit|drive|fall|cower: the lineup mid-move, for
 //                              clipping close-ups; REDLINE_LINEUP_REST=1: the pose the bodies are modelled in)
+//   --lineup-motion M          the same as REDLINE_LINEUP_MOTION=M; --lineup-turn DEG turns each that far (side views)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --hidden                   no window on the screen: for automatic pictures and timing
 //   --mute                     no sound
@@ -1426,6 +1427,14 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--lineup-grips") && i + 1 < argc) {
             o.lineupGrips = int(std::strtol(argv[++i], nullptr, 10));
+        } else if ((!std::strcmp(argv[i], "--lineup-motion") || !std::strcmp(argv[i], "--lineup-turn")) && i + 1 < argc) {
+            // (the same as REDLINE_LINEUP_MOTION / REDLINE_LINEUP_TURN, for README shots: they take no environment)
+            const char* name = argv[i][9] == 'm' ? "REDLINE_LINEUP_MOTION" : "REDLINE_LINEUP_TURN";
+#ifdef _WIN32
+            _putenv_s(name, argv[++i]);
+#else
+            setenv(name, argv[++i], 1);
+#endif
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--meltdown") && i + 1 < argc) {
@@ -9988,7 +9997,7 @@ int run(int argc, char** argv, bool timeTravel)
                 const sandbox::Player& pl = sim.player();
                 sandbox::motion::GripPair g;
                 if (pl.jogging() > 0.5f)
-                    g = {redline::anim::Grip::Cup, redline::anim::Grip::Cup}; // a runner's hands, loosely closed
+                    g = {redline::anim::Grip::Run, redline::anim::Grip::Run}; // a runner's hands, a loose half fist
                 // At the wheel: both hands round the rim (they hung relaxed, fingers splayed off it).
                 if (pl.state() == sandbox::Player::State::InCar && sim.playerCar() && !sim.boarding() &&
                     !sim.carModels()[size_t(sim.playerCar()->model)].astride.on && !std::getenv("REDLINE_OLD_WHEEL_HANDS"))

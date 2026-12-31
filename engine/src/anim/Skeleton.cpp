@@ -207,7 +207,7 @@ const char* gripName(Grip g)
 {
     static const char* names[int(Grip::Count)] = {"relaxed", "fist",  "open",   "spread", "point",     "thumbs up",
                                                   "phone",   "phone at ear", "cup", "bottle", "cigarette", "pinch",
-                                                  "pistol",  "rifle", "handle", "flat",   "peace"};
+                                                  "pistol",  "rifle", "handle", "flat",   "peace", "run"};
     return names[std::clamp(int(g), 0, int(Grip::Count) - 1)];
 }
 
@@ -255,6 +255,8 @@ HandPose gripPose(Grip g, Side s, const DetailRig& rig)
         {{{-8, 0, 0}, {-2, 0, 0}, {-2, 0, 0}, {-2, 0, 0}, {-2, 0, 0}}, 2.0f, -25.0f},
         // Peace (index and middle fanned into a V, ring and little folded under the thumb)
         {{{42, 36, 26}, {-2, 0, 0}, {-2, 0, 0}, {84, 100, 60}, {88, 100, 60}}, 16.0f, -4.0f},
+        // Run (a loose half fist: fingers folded halfway, not tight, the thumb laid along the index finger's side)
+        {{{26, 24, 16}, {44, 56, 34}, {50, 60, 36}, {54, 62, 38}, {58, 64, 40}}, -3.0f, 2.0f},
     };
     const Shape& sh = shapes[std::clamp(int(g), 0, int(Grip::Count) - 1)];
     HandPose out;

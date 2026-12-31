@@ -606,6 +606,44 @@ int main()
         check(shoved >= 1, "an argument turned into a shove", shoved);
     }
 
+    std::printf("A body lying still, then walked into:\n");
+    {
+        // (The 12-29 playtest: everyone's bodies falling and colliding. A body lying still gives its ragdoll to newer
+        // falls; when Teo or a car comes onto it, it's a body again, not something walked through.)
+        Simulation s6(world);
+        s6.pedestrians().hour = 12.5f;
+        run(s6, 1.0f);
+        const glm::vec3 me = s6.player().feet();
+        const uint32_t id = s6.pedestrians().spawnStaff(me + glm::vec3(2.2f, 0.0f, 0.0f), 0.0f, 0);
+        Pedestrian* body = s6.pedestrians().find(id);
+        for (int shot = 0; body && !body->wounds.dead && shot < 6; ++shot)
+            s6.pedestrians().wound(*body, redline::physics::Head, damage::Cause::Bullet, 3.0f, glm::vec3(0.0f, 0.0f, 30.0f),
+                                   body->bones[redline::physics::Head].position);
+        check(body && body->wounds.dead, "shot dead (for the still-body check)", body ? int(body->wounds.dead) : -1);
+        run(s6, 10.0f);
+        const Pedestrian* b = s6.pedestrians().find(id);
+        const bool still = b && b->state == Pedestrian::State::Down && !(b->ragdoll && b->ragdoll->active());
+        check(still, "a body lying still (its ragdoll freed)", b ? int(b->state) : -1);
+        const glm::vec3 lay = b ? b->bones[redline::physics::Pelvis].position : glm::vec3(0.0f);
+        // Teo a step and a half to its side, walking at it (right of a camera looking down -Z: toward +X).
+        s6.player().teleport(glm::vec3(lay.x - 1.6f, me.y, lay.z), 0.0f);
+        const glm::vec3 from = s6.player().feet();
+        SimInput walk;
+        walk.move = {1.0f, 0.0f};
+        bool woke = false;
+        for (int i = 0; i < 4 * 60; ++i) {
+            s6.update(walk, Simulation::kStep);
+            if (const Pedestrian* q = s6.pedestrians().find(id); q && q->state == Pedestrian::State::Ragdoll)
+                woke = true;
+        }
+        const Pedestrian* q = s6.pedestrians().find(id);
+        std::printf("    Teo walked %.2f m (%.2f %.2f), ", double(glm::length(s6.player().feet() - from)), double(s6.player().feet().x - from.x), double(s6.player().feet().z - from.z));
+        std::printf("woken %d, body moved %.2f m, state %d\n", s6.pedestrians().stillBodiesWoken(),
+                    q ? double(glm::length(q->bones[redline::physics::Pelvis].position - lay)) : -1.0, q ? int(q->state) : -1);
+        check(woke && s6.pedestrians().stillBodiesWoken() >= 1, "walked into, it's a body again (ragdoll), not walked through", s6.pedestrians().stillBodiesWoken());
+        check(!q || q->wounds.dead, "still dead after (doesn't get up)", q ? int(q->wounds.dead) : -1);
+    }
+
     std::printf("A shot fired near the benches and groups:\n");
     {
         Simulation s5(world);

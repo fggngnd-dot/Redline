@@ -229,6 +229,11 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             if (motion == "walk" || motion == "run") {
                 idle.speed = motion == "walk" ? 1.4f : 4.6f;
                 idle.phase = std::fmod(strideAdvance(idle.speed * hairClock, idle.speed, idle) + 1.3f * float(i), 6.2831853f);
+                if (const char* st = std::getenv("REDLINE_LINEUP_STRIDE")) { // ("N [from]": each 1/N of a stride on from the last)
+                    float n = 6.0f, from = 0.0f;
+                    std::sscanf(st, "%f %f", &n, &from);
+                    idle.phase = 6.2831853f * (float(i) + from) / std::max(n, 1.0f);
+                }
             }
             HumanoidPose pose = motion == "fall" ? bracePose(hairClock) : motion == "cower" ? cowerPose(hairClock) : locomotionPose(idle);
             if (motion == "sit" || motion == "drive") {
@@ -244,11 +249,19 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
             pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
             const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
-            pose.local[Pelvis] = glm::angleAxis(-std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];
+            static const float turnBy = std::getenv("REDLINE_LINEUP_TURN") ? glm::radians(float(std::atof(std::getenv("REDLINE_LINEUP_TURN")))) : 0.0f;
+            pose.local[Pelvis] = glm::angleAxis(turnBy - std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];   // (REDLINE_LINEUP_TURN=deg: each turned that far, to see them from the side)
             std::array<BoneTransform, BoneCount> world;
             rig.poseToWorld(pose, feet, turn, world);
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
+            if (motion == "run" || motion == "walk") { // (the hands the street gives them on the move: motion/Hands.cpp)
+                namespace A = redline::anim;
+                const A::DetailRig& dr = skin.detailRig ? *skin.detailRig : A::defaultDetailRig();
+                const A::Grip g = motion == "run" ? A::Grip::Run : A::Grip::Relaxed;
+                hands.left = A::gripPose(g, A::Side::Left, dr);
+                hands.right = A::gripPose(g, A::Side::Right, dr);
+            }
         }
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},

@@ -126,6 +126,7 @@ enum class Grip : uint8_t {
     Handle,    // a tool shaft, broom, bag handle, rail, steering wheel
     Flat,      // a palm flat on something (a table, a wall)
     Peace,     // index and middle up in a V, thumb over the other two (a selfie)
+    Run,       // a runner's loose half fist, the thumb resting along the index finger
     Count
 };
 const char* gripName(Grip g);

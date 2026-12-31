@@ -1617,10 +1617,39 @@ void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
     }
 }
 
+void PedestrianSystem::wakeStillBody(Pedestrian& p, const glm::vec3& push)
+{
+    using S = Pedestrian::State;
+    if (!makeRagdoll(p, push * 0.15f))
+        return;
+    if (p.wounds.dead)
+        p.active->kill(); // (limp: no hands thrown out)
+    else
+        p.active->startFalling(p.yaw, uint32_t(p.seed));
+    p.active->setStayDown(2.0f + 4.0f * p.injury);
+    p.state = S::Ragdoll;
+    p.stateTime = 0.0f;
+    p.stillTime = 0.0f;
+    ++m_stillBodiesWoken;
+}
+
 void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, float radius)
 {
     const glm::vec2 v{velocity.x, velocity.z};
     const float speed = glm::length(v);
+    // Walking into someone lying still: a body again, under his feet (see step: cars do the same).
+    static const bool oldStillBodies = std::getenv("REDLINE_OLD_STILL_BODIES") != nullptr;
+    if (!oldStillBodies && speed > 0.6f)
+        for (auto& pp : m_people) {
+            Pedestrian& p = *pp;
+            if (p.state != Pedestrian::State::Down || p.hidden || (p.ragdoll && p.ragdoll->active()))
+                continue;
+            bool near = false;
+            for (const int b : {int(Pelvis), int(Chest), int(Head), int(ShinL), int(ShinR)})
+                near = near || glm::length(glm::vec2(p.bones[size_t(b)].position.x - who.x, p.bones[size_t(b)].position.z - who.z)) < radius + 0.25f;
+            if (near && std::abs(p.bones[Pelvis].position.y - who.y) < 1.2f)
+                wakeStillBody(p, velocity);
+        }
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
         if (!onFoot(p.state) || p.hidden || p.stationed || p.held)
@@ -1895,6 +1924,32 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const float out = car.halfWidth + 0.35f - std::abs(across);
             p.position.x += right.x * (across >= 0.0f ? out : -out);
             p.position.z += right.y * (across >= 0.0f ? out : -out);
+        }
+    }
+    // Someone lying still whose ragdoll went to a newer fall (only so many at once: makeRagdoll) is a body again the
+    // moment a car or Teo comes onto them: pushed, rolled, run over, not passed through (the 12-29 playtest: everyone's
+    // bodies falling and colliding). The oldest still one elsewhere gives up its ragdoll for it.
+    static const bool oldStillBodies = std::getenv("REDLINE_OLD_STILL_BODIES") != nullptr;
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (oldStillBodies || p.state != S::Down || p.hidden || (p.ragdoll && p.ragdoll->active()))
+            continue;
+        const glm::vec2 pos{p.bones[Pelvis].position.x, p.bones[Pelvis].position.z};
+        for (const TrafficObstacle& o : cars) {
+            if (o.person)
+                continue; // (Teo on foot: bump)
+            if (glm::length(o.velocity) < 0.4f)
+                continue; // (a car parked over them: nothing pushes)
+            const glm::vec2 rel = pos - o.position;
+            if (glm::dot(rel, rel) > 36.0f)
+                continue;
+            const glm::vec2 right = rightOf(o.forward);
+            const float along = glm::dot(rel, o.forward), across = glm::dot(rel, right);
+            const float reachL = o.halfLength + 0.4f, reachW = o.halfWidth + 0.4f;
+            if (std::abs(along) > reachL || std::abs(across) > reachW)
+                continue;
+            wakeStillBody(p, glm::vec3(o.velocity.x, 0.0f, o.velocity.y));
+            break;
         }
     }
 
