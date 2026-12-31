@@ -247,6 +247,22 @@ redline::physics::HumanoidPose seatedPose()
     return p;
 }
 
+redline::physics::HumanoidPose passengerSeatedPose()
+{
+    HumanoidPose p = seatedPose();
+    const glm::vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+    // Upper arms hang a little forward, forearms along the thighs: the palms land on top of each thigh about
+    // a third of the way to the knee (worked from the rig's joints: the palm 0-1 cm above the thigh's top,
+    // 12 cm out from the middle, wrists apart). The forearms turn the palms down onto the legs.
+    p.local[UpperArmL] = glm::angleAxis(glm::radians(-20.0f), X);
+    p.local[UpperArmR] = glm::angleAxis(glm::radians(-20.0f), X);
+    p.local[ForeArmL] = glm::angleAxis(glm::radians(-24.0f), X) * glm::angleAxis(glm::radians(-12.0f), Z) *
+                        glm::angleAxis(glm::radians(-80.0f), Y);
+    p.local[ForeArmR] = glm::angleAxis(glm::radians(-24.0f), X) * glm::angleAxis(glm::radians(12.0f), Z) *
+                        glm::angleAxis(glm::radians(80.0f), Y);
+    return p;
+}
+
 namespace {
 // Smooth 3D value noise (0..1) for burn patterns: patches with soft edges, not a grid of cells.
 float burnHash(const glm::vec3& c)
@@ -1164,7 +1180,7 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
             c->aiDriving = false;
             c->driven = false;
             if (Car* t = byId(c->hitch->tractor))
-                c->vehicle->tow(*t->vehicle, dt);
+                c->vehicle->tow(*t->vehicle, dt); // (a cart on a drawbar turns its front axle as it's pulled)
             else
                 c->vehicle->park();
             if (c->slosh)
@@ -1347,7 +1363,7 @@ Car* CarSystem::nearest(const glm::vec3& point, float reach)
     for (auto& c : m_cars) {
         // Distance to the car's footprint, not its centre (a pickup is 6 m long).
         const CarDesign& d = carCatalogue()[size_t(c->model)];
-        if (trailerLivery(d.livery))
+        if (trailerLivery(d.livery) || d.physics.trailer)
             continue; // nothing to get into
 
         const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);

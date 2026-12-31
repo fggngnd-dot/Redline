@@ -15,6 +15,7 @@
 #include <tuple>
 #include <set>
 #include <map>
+#include <thread>
 
 #include <redline/Mesh.h>
 
@@ -221,6 +222,23 @@ Car* wallCrash(Site& site, int model, float kmh)
 
 } // namespace
 
+// Draws a crashed car's body, waiting for its pieces if they're still being cut in the background (the game
+// draws it as it was meanwhile; a check wants the damaged body).
+bool drawCut(DamageView& view, const Car& car, const glm::vec4& paint, const glm::vec3& eye, float time,
+             std::vector<redline::MeshInstance>& out)
+{
+    for (int tries = 0; tries < 400; ++tries) {
+        const size_t had = out.size();
+        if (view.drawBody(car, car.current.position, car.current.rotation, paint, true, eye, time, out))
+            return true;
+        out.resize(had);
+        view.endFrame();
+        view.finishCuts();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5)); // (or the start-up thread is at it)
+    }
+    return false;
+}
+
 void setDebug(bool on)
 {
 #ifdef _WIN32
@@ -280,6 +298,116 @@ int main()
         check(frontOpen == 0, at + ": the hood and the front bumper stay on their latches", frontOpen);
     }
 
+    // A corner knock changes the body only round the corner it hit, in shape and in shading (vvslov's 12-26 PC
+    // run: a front corner hit drew the whole side wavy, like liquid chrome, back to the rear quarter).
+    // The game's own car and a handed-over saloon (a light body of long triangles over the lattice).
+    std::vector<int> cornerCars = {0};
+    for (size_t m = 0; m < carCatalogue().size(); ++m)
+        if (carCatalogue()[m].slug == "bmv-5-serious" || carCatalogue()[m].slug == "calloway-regatta" || (std::getenv("REDLINE_CORNER_SLUG") && carCatalogue()[m].slug == std::getenv("REDLINE_CORNER_SLUG")))
+            cornerCars.push_back(int(m));
+    for (int cm : cornerCars) {
+        std::printf("\nA front corner hit at 40 km/h: the body changes only near the corner (%s %s)\n", carCatalogue()[size_t(cm)].make.c_str(),
+                    carCatalogue()[size_t(cm)].model.c_str());
+        KeepingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game = models();
+        game[size_t(cm)] = buildCarModel(carCatalogue()[size_t(cm)], true);
+        {
+            Site site(game);
+            const float half = carCatalogue()[size_t(cm)].length * 0.5f;
+            Car* car = site.cars->spawn(cm, 1, {-2.5f - half, 0.05f, kWallHalfLength + 0.55f}, 1.5707963f);
+            site.steps(car, 20);
+            site.launch(car, {40.0f / 3.6f, 0, 0});
+            site.steps(car, 60);
+            site.cars->finishCrashes();
+            DamageView view(game, site.cars->crashes());
+            std::vector<redline::MeshInstance> out;
+            const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
+            drawCut(view, *car, paint, car->current.position + glm::vec3(0, 2, 6), 1.0f, out);
+            view.endFrame();
+            // (Its near body is cut again fine in the background at the first hit: bent again from that.)
+            view.finishCuts();
+            out.clear();
+            drawCut(view, *car, paint, car->current.position + glm::vec3(0, 2, 6), 2.0f, out);
+            view.endFrame();
+            std::vector<redline::Vertex> built, bent;
+            std::vector<uint32_t> tris;
+            const bool have = car->crash && view.shellBuiltAndBent(*car, built, bent, tris);
+            check(have, "the corner-hit car's body is bent", have ? 1 : 0);
+            if (have) {
+                // Where it hit: the body point that moved most.
+                size_t hit = 0;
+                float most = 0.0f;
+                for (size_t i = 0; i < built.size(); ++i) {
+                    const float m = glm::length(bent[i].position - built[i].position);
+                    if (m > most) {
+                        most = m;
+                        hit = i;
+                    }
+                }
+                const glm::vec3 at = built[hit].position;
+                const float rings[] = {0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 1e9f};
+                float moved[7] = {}, turned[7] = {};
+                int marked[7] = {}, count[7] = {};
+                for (size_t i = 0; i < built.size(); ++i) {
+                    const float d = glm::length(built[i].position - at);
+                    int r = 0;
+                    while (d > rings[r])
+                        ++r;
+                    ++count[r];
+                    moved[r] = std::max(moved[r], glm::length(bent[i].position - built[i].position));
+                    const float c = glm::clamp(glm::dot(glm::normalize(bent[i].normal), glm::normalize(built[i].normal)), -1.0f, 1.0f);
+                    turned[r] = std::max(turned[r], glm::degrees(std::acos(c)));
+                    marked[r] += bent[i].uv.y != built[i].uv.y || bent[i].material != built[i].material ? 1 : 0;
+                }
+                // And between the corners: a long triangle reaching from the dent to the far end shades its whole
+                // length with the dent's turned normals (what the eye sees as the side going wavy). Points across
+                // each triangle, their normals blended as the shaders do.
+                float farShade = 0.0f, longest = 0.0f;
+                for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+                    const redline::Vertex* a[3] = {&built[tris[t]], &built[tris[t + 1]], &built[tris[t + 2]]};
+                    const redline::Vertex* b[3] = {&bent[tris[t]], &bent[tris[t + 1]], &bent[tris[t + 2]]};
+                    for (int k = 0; k < 3; ++k)
+                        longest = std::max(longest, glm::length(a[k]->position - a[(k + 1) % 3]->position));
+                    for (int u = 0; u <= 4; ++u)
+                        for (int w = 0; u + w <= 4; ++w) {
+                            const float wu = float(u) / 4.0f, ww = float(w) / 4.0f, wv = 1.0f - wu - ww;
+                            const glm::vec3 p = a[0]->position * wv + a[1]->position * wu + a[2]->position * ww;
+                            if (glm::length(p - at) < 2.5f)
+                                continue;
+                            const glm::vec3 n0 = a[0]->normal * wv + a[1]->normal * wu + a[2]->normal * ww;
+                            const glm::vec3 n1 = b[0]->normal * wv + b[1]->normal * wu + b[2]->normal * ww;
+                            if (glm::dot(n0, n0) < 1e-8f || glm::dot(n1, n1) < 1e-8f)
+                                continue;
+                            const float c = glm::clamp(glm::dot(glm::normalize(n0), glm::normalize(n1)), -1.0f, 1.0f);
+                            farShade = std::max(farShade, glm::degrees(std::acos(c)));
+                        }
+                }
+                std::printf("    longest edge %.2f m; across the triangles, past 2.5 m the shading turns up to %.1f deg\n", double(longest),
+                            double(farShade));
+                std::printf("    hit at (%.2f %.2f %.2f), pushed in %.0f cm\n", double(at.x), double(at.y), double(at.z), double(most * 100));
+                for (int r = 0; r < 7; ++r)
+                    std::printf("    within %4.1f m: %6d vertices, moved up to %5.1f cm, normals turned up to %5.1f deg, %5d repainted\n",
+                                double(r < 6 ? rings[r] : 99.0f), count[r], double(moved[r] * 100), double(turned[r]), marked[r]);
+                float farMove = 0.0f, farTurn = 0.0f;
+                int farMarked = 0;
+                // (2.5 m: a hard corner hit, half a metre deep, bends the rail it's on about 3 cm two metres back:
+                // the real metal giving. Past that the car is as built.)
+                for (int r = 5; r < 7; ++r) { // beyond 2.5 m from the corner
+                    farMove = std::max(farMove, moved[r]);
+                    farTurn = std::max(farTurn, turned[r]);
+                    farMarked += marked[r];
+                }
+                check(most > 0.03f, "the corner is pushed in (m)", most);
+                check(farMove < 0.012f, "beyond 2.5 m of the corner the body keeps its shape (m moved at most)", farMove);
+                check(std::max(farTurn, farShade) < 2.0f, "and its shine: normals turned at most, at the corners or across the triangles (deg)",
+                      std::max(farTurn, farShade));
+                check(farMarked == 0, "and its paint: no scrapes or smashed lamps there (vertices)", farMarked);
+            }
+        }
+        redline::setMeshUploader(nullptr);
+    }
+
     // A second knock re-bends only the metal it touched (vvslov's 12-26 drive log: 132-189 ms "car damage: bend"
     // stalls in pile-ups, every crash redoing the whole body), and comes out the same as bending it all again.
     std::printf("\nA knock on a crashed car re-bends only where it hit\n");
@@ -296,7 +424,11 @@ int main()
             std::vector<redline::MeshInstance> out;
             const glm::vec4 paint(0.5f, 0.5f, 0.5f, 0.0f);
             const glm::vec3 eye = car->current.position + glm::vec3(0, 2, 6);
-            view.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 1.0f, out);
+            drawCut(view, *car, paint, eye, 0.5f, out);
+            view.endFrame();
+            view.finishCuts(); // (the near body cut again fine at the first hit: bent again from that)
+            out.clear();
+            drawCut(view, *car, paint, eye, 1.0f, out);
             view.endFrame();
             const float fullMs = view.lastBendMs();
             // Backed into at 20 km/h from behind.
@@ -307,7 +439,7 @@ int main()
             site.steps(nullptr, 60);
             site.cars->finishCrashes();
             out.clear();
-            view.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out);
+            drawCut(view, *car, paint, eye, 2.0f, out);
             view.endFrame();
             const float partMs = view.lastBendMs();
             const size_t partRedone = view.lastBendRedone(), partAll = view.lastBendVertices();
@@ -315,7 +447,11 @@ int main()
             // The same car bent from scratch.
             DamageView fresh(game, site.cars->crashes());
             std::vector<redline::MeshInstance> out2;
-            fresh.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out2);
+            drawCut(fresh, *car, paint, eye, 1.5f, out2);
+            fresh.endFrame();
+            fresh.finishCuts();
+            out2.clear();
+            drawCut(fresh, *car, paint, eye, 2.0f, out2);
             fresh.endFrame();
             const auto* bentAll = out2.empty() || !out2[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out2[0].mesh->gpu());
             float worst = bentPart && bentAll && bentPart->vertices.size() == bentAll->vertices.size() ? 0.0f : 1e9f;
@@ -380,8 +516,11 @@ int main()
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
         // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
-        // cab back 20 cm and leave the engine untouched under it.)
-        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
+        // cab back 20 cm and leave the engine untouched under it. A medium truck's long nose, 1.1 m from bumper to
+        // block on the G-550 Bluewater, takes up to 25 cm on its bumper, grille and radiator: then the radiator has to
+        // be the thing that's hurt.)
+        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f));
+        check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
@@ -793,6 +932,15 @@ int main()
         sky.add({0.0f, 40.0f, 0.0f}, 8.0f, 12.0f, 40.0f - 300.0f, 0.0f); // nothing under it
         sky.step(sandbox::fx::ExplosionFx::kLife + 1.0f);
         check(sky.lying() == 0, "with no ground under it they fall out of sight, none left hanging", double(sky.lying()));
+        // A car going up throws its own torn panels, glass and trim (the car damage), not stand-in pieces: they
+        // lay round every wreck as plain dark boxes (vvslov's 12-26 dev room blasts).
+        sandbox::fx::ExplosionFx car;
+        car.add({0.0f, 1.0f, 0.0f}, 9.0f, 16.0f, 0.0f, 0.0f, true);
+        size_t thrown = 0;
+        for (const auto& b : car.blasts())
+            thrown += b.debris.size();
+        car.step(sandbox::fx::ExplosionFx::kLife + 1.0f);
+        check(thrown == 0 && car.lying() == 0, "a car going up throws no stand-in pieces of its own (pieces)", double(thrown + car.lying()));
     }
     redline::setMeshUploader(nullptr);
     // Bullets into the tank: it leaks.
@@ -919,6 +1067,84 @@ int main()
     // model's own light copy, every triangle of it, and nothing else. (vvslov 12-23: crashed new cars turned
     // into another car's body.) The models are the game's own: supercars and heavy trucks read their light copy
     // only when one appears (CarPacks.h), after the damage view has started cutting pieces at start-up.
+    // A blast among parked cars (vvslov's 12-26 dev room: 470-1310 ms frames as a blast went off among them): what
+    // each frame costs on the car damage side, physics and drawing both.
+    {
+        std::printf("\nA blast among eight parked cars:\n");
+        KeepingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game = models();
+        for (size_t m = 0; m < 8 && m < game.size(); ++m)
+            game[m] = buildCarModel(carCatalogue()[m], true);
+        Site site(game);
+        DamageView view(game, site.cars->crashes());
+        std::vector<Car*> ring;
+        const glm::vec3 middle{-150.0f, 0.3f, -150.0f};
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) * 0.785398f;
+            ring.push_back(site.cars->spawn(i, uint32_t(i), middle + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 5.0f, a));
+        }
+        site.steps(ring.front(), 30);
+        const glm::vec3 eye = middle + glm::vec3(0.0f, 4.0f, 14.0f);
+        auto drawAll = [&] {
+            std::vector<redline::MeshInstance> out;
+            for (Car* c : ring)
+                view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.6f, 0.6f, 0.6f, 0.0f), true, eye, 1.0f, out);
+            view.drawDebris(1.0f, eye, site.cars->cars(), {}, out);
+            view.endFrame();
+        };
+        drawAll();
+        // The middle one goes up, the rest are caught in it.
+        site.cars->crashes().blast(*ring[0], ring[0]->current.position + glm::vec3(0.0f, 0.4f, 0.0f), 9.0f, 16.0f, true);
+        for (size_t i = 1; i < ring.size(); ++i)
+            site.cars->crashes().blast(*ring[i], ring[0]->current.position + glm::vec3(0.0f, 0.4f, 0.0f), 9.0f, 14.0f, false);
+        float worstStep = 0.0f, worstDraw = 0.0f, firstStep = 0.0f;
+        for (int f = 0; f < 60; ++f) {
+            auto t0 = std::chrono::steady_clock::now();
+            site.step(nullptr);
+            const float stepMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            t0 = std::chrono::steady_clock::now();
+            drawAll();
+            const float drawMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            if (f == 0)
+                firstStep = stepMs;
+            if (f < 6 || stepMs > 30.0f || drawMs > 30.0f)
+                std::printf("    frame %d: step %.1f ms, car damage drawn %.1f ms\n", f, double(stepMs), double(drawMs));
+            worstStep = std::max(worstStep, stepMs);
+            worstDraw = std::max(worstDraw, drawMs);
+        }
+        site.cars->finishCrashes();
+        // Then the frames once the background cuts are in (a third of a second later in the game): the first bends,
+        // spread over frames by the bend budget.
+        view.finishCuts();
+        int shown = 0;
+        for (int f = 0; f < 30; ++f) {
+            site.step(nullptr);
+            const auto t0 = std::chrono::steady_clock::now();
+            std::vector<redline::MeshInstance> out;
+            int drawn = 0;
+            for (Car* c : ring)
+                drawn += view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.6f, 0.6f, 0.6f, 0.0f), true, eye, 1.0f + float(f) * 0.05f,
+                                       out) ? 1 : 0;
+            view.drawDebris(1.0f, eye, site.cars->cars(), {}, out);
+            view.endFrame();
+            const float drawMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            if (f < 4 || drawMs > 30.0f)
+                std::printf("    after the cuts, frame %d: %d of 8 drawn damaged, %.1f ms\n", f, drawn, double(drawMs));
+            worstDraw = std::max(worstDraw, drawMs);
+            shown = drawn;
+        }
+        check(shown == 8, "once cut, every one is drawn damaged", shown);
+        int hurt = 0;
+        for (Car* c : ring)
+            hurt += c->crash ? 1 : 0;
+        std::printf("    %d cars damaged; worst step %.1f ms (the first %.1f), worst draw %.1f ms\n", hurt, double(worstStep), double(firstStep),
+                    double(worstDraw));
+        check(hurt == 8, "every car in the ring is damaged", hurt);
+        check(worstDraw < 60.0f, "no frame spends more than 60 ms drawing the damage (ms)", worstDraw);
+        redline::setMeshUploader(nullptr);
+    }
+
     std::printf("\nCrashed bodies:\n");
     {
         CountingUploader uploader;
@@ -927,6 +1153,15 @@ int main()
         for (const CarDesign& d : cat)
             game.push_back(buildCarModel(d, true));
         carpacks::attach(&game);
+        // Each read-on-demand model is let go once its crash is drawn: all ~270 at once take more memory than a
+        // CI runner (or a 16 GB PC) has.
+        auto letGoNow = [&game](int m) {
+            if (m < 0)
+                return;
+            carpacks::letGoSoon(m);
+            carpacks::update(std::vector<bool>(game.size(), false), 0.01f);
+        };
+        int lastRead = -1;
         {
             Site site(game);
             DamageView view(game, site.cars->crashes());
@@ -948,7 +1183,19 @@ int main()
                 ++tried;
                 std::vector<redline::MeshInstance> out;
                 const glm::vec3 at = car->current.position;
-                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out);
+                // (A handed-over car's pieces are cut in the background at its first hit: wait for them here.)
+                for (int tries = 0; tries < 400 && !view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true,
+                                                                   at + glm::vec3(0, 2, 6), 1.0f, out);
+                     ++tries) {
+                    view.endFrame();
+                    view.finishCuts();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5)); // (or the start-up thread is at it)
+                    out.clear();
+                }
+                out.clear();
+                view.endFrame();
+                view.finishCuts(); // (the near body cut again fine at the first hit: drawn bent from that)
+                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 2.0f, out);
                 view.endFrame();
                 size_t drawn = 0;
                 for (const redline::MeshInstance& in : out)
@@ -958,7 +1205,7 @@ int main()
                 // (A loose panel that has come off is no longer drawn on the car.)
                 size_t gone = 0;
                 const CarCrash& c = *car->crash;
-                const size_t own = game[m].body.indices.size() / 3;
+                const size_t own = cutTriangleCount(game[m].body); // (its long triangles split: DamageView)
                 for (size_t p = 0; p < c.view().parts.size(); ++p)
                     if (c.view().parts[p] == PartState::Gone)
                         gone = 1;
@@ -967,6 +1214,7 @@ int main()
                 if (!ok)
                     wrong += "\n    " + name + ": drew " + std::to_string(drawn) + " of its own " + std::to_string(own) + " triangles";
                 site.cars->clear();
+                letGoNow(int(m));
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
         }
@@ -979,6 +1227,9 @@ int main()
             double cutMs = 0.0;
             std::string worst;
             for (size_t m = 0; m < cat.size(); ++m) {
+                letGoNow(lastRead);
+                carpacks::loadNow(int(m)); // (read on demand, as the crash loop above did; let go at the next model)
+                lastRead = int(m);
                 const CarStructure& st = site.cars->crashes().structure(int(m));
                 const redline::MeshData& body = game[m].body;
                 if (st.parts.empty() || body.indices.empty())
@@ -1079,9 +1330,16 @@ int main()
                     site.step(pile.front());
                     if (i % 4 == 0) {
                         std::vector<redline::MeshInstance> out;
-                        for (Car* c : pile)
-                            view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, middle + glm::vec3(0, 6, 30), 1.0f, out);
-                        view.endFrame();
+                        // (A handed-over truck's pieces are cut in the background at its first hit, and the game
+                        // draws it as it was meanwhile: the first time, wait for them and draw again.)
+                        for (int pass = 0; pass < 2 && (pass == 0 || out.empty()); ++pass) {
+                            for (Car* c : pile)
+                                view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true,
+                                              middle + glm::vec3(0, 6, 30), 1.0f, out);
+                            view.endFrame();
+                            if (out.empty())
+                                view.finishCuts();
+                        }
                         drewAll = drewAll && !out.empty();
                     }
                     worstMs = std::max(worstMs, float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));

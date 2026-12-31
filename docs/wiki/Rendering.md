@@ -34,7 +34,9 @@ the same data; a feature normally lands in both.
 - **Neon** (`Neon.h`): real bent glass tubes lit by gas or phosphor, with flicker and dead letters,
   streaking on wet roads.
 - **Reflections**: a scene probe (a cube map of the street round the camera) plus screen-space
-  reflections on Direct3D 12; wet streets with puddles. The probe is read as blurred as the surface curves
+  reflections on Direct3D 12 for flat gloss (wet streets with puddles, water, polished floors, shop windows).
+  Car paint, bare metal and car glass take the probe only: the screen-space march found the street and the
+  car itself in blocky patches that slid over a curved body. The probe is read as blurred as the surface curves
   from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
   One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
   with sky light standing in until they're in.
@@ -78,7 +80,10 @@ the same data; a feature normally lands in both.
   boxes appear (`tools/ci/check_no_boxes.py`).
   Debug views: `--debug-view 2` (dev menu DEBUG > Indoors / outdoors view) paints surfaces flat red
   where they are lit as outdoors and green where a room's light takes over, with blue for the lamps
-  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12).
+  the light grid lists there; `--debug-view 3` shows the ambient occlusion alone (Direct3D 12);
+  `--debug-view 4` the meshes' own normals, `5` the normals the light uses (after flake and bump detail),
+  `6` material colours (blue paint, yellow bare metal, grey plain, red lamp, cyan car glass, magenta the
+  rest). The flat views get nothing laid over them afterwards (no reflection, shadow or bounce light).
   Indoors there are no sun contact shadows.
   To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
   default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
@@ -96,7 +101,12 @@ the same data; a feature normally lands in both.
   spreads and drifts off for about 20 s. Burning pieces thrown by a
   blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
   `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
-  (far ones first) instead of the budget leaving things out at random. Every screenshot logs what
+  (far ones first) instead of the budget leaving things out at random. See-through effects multiply
+  the colour target's alpha down to what still shows of the solid scene behind them, and the
+  resolve's contact shadows, bounce light and (Direct3D 12) screen-space reflections only shade that
+  share (so window frames, ledges and a tower's mirrored glass behind dense smoke don't show through
+  it). Under DLSS the smoke's own layer leaves the ambient target alone, so the ambient occlusion
+  doesn't cut dark shapes of the buildings behind it into the street. Where the sky is behind smoke, the colour target's alpha (cleared to 1) is the sky's share, and the Direct3D 12 composite lays the smoke over the sky and its clouds instead of drawing the sky alone; the sun-shaft haze behind a puff is hidden by it too. A puff's noise field can't give it cover past its round rim (it used to reach out to the straight edges of its card). `--debug-view 2` shows a smoke puff's lighting terms: red how much it faces the sun, green the lumps of its noise field, blue how much it faces up (all green indoors). Every screenshot logs what
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.

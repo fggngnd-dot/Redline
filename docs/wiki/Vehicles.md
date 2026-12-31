@@ -46,7 +46,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
   the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
   vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
-  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
+  mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
+  `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
+  seats, dash and door cards; a pack that carries the mark anywhere on its body is left as it is. The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
@@ -59,6 +62,47 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   clutch and a manual shifter where the car has one, the make's own wheel shape and instrument light colour,
   then bakes ambient occlusion over the cabin. Only `<slug>.near.carpack` changes (about 1 MB more each); the
   light pack is the one the game reads today (the intake keeps the same cabin zipped with its newer far bodies).
+  The second batch does the same for the city's working cars and cabs: Checkered Metro Cab, Redfield Marshal,
+  Serene Hybrid Cab, Haven Access Cab, Brawler and Trailmaster Pursuit, Haulmate ambulance, Garrity parcel van,
+  Haulmate Passenger and G-1500 Ridgeback. Its spec keys: `tint` (keeps a glossy dark plastic's colour under a
+  matte code), `front_bench`, `rear_seat` (the patrol cars' moulded prisoner bench), `floor` (a van's floor sits
+  far below its seats), `dash_fill` (closes the heavy vans' gap between dash top and cowl) and `gear`: a two-way
+  radio head with its hand mic and curly cord, a clipboard of job sheets, a parcel scanner in its cradle, each
+  found against the cab's own dash by a ray from the seats. Light roof linings take the suede scan's fine nap.
+  The vans keep their glossy rubber floors (`keep_floor`) and get ribbed rubber mats (`mat_code`, since carpet
+  mats read black in a deep footwell's shade); the heavy vans get a closed step well with a ribbed aluminium
+  threshold plate (`step_well`) and a rounded two-piece column cover (`column_cover`). Before it writes a pack,
+  `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
+  any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
+  cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
+  The third batch covers the vans, buses and work trucks: Haulmate work van, Garrity 3500 prisoner transport,
+  Excess 3500 removal van, Mister Melty soft-serve step van, Pelicant sweeper, Arrogant XT pumper, Roadhog 590,
+  Barecat armoured car, the Metroline 40 city bus and the Vision school bus. New spec keys: `z0`/`z1`/`roof`
+  (a bus's saloon zone; `z1` keeps a cab-over truck's bonnet out of the cabin), `seat_rgb` (bus passenger seats
+  picked by colour), `dials` (moves a dark panel that hid the dial faces behind it), `clip_at`/`clip_paper`
+  (where the clipboard sits and its paper's tone), `dash_top_dy`/`dash_top_even` (one even tone across a van's
+  low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
+  windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
+  which took the shader's kick scuffs in jagged pale patches).
+- **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
+  block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
+  its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
+  W16, an electric drive unit; the Halcyon Turbine keeps vvslov's own turbines) with the bay kit around it (`tools/cars/oneoffs/midbay.py`: turbos or collectors,
+  intercoolers, coolant header, harness, transaxle). Modern V engines get open throttle trumpets on a carbon tray
+  (naturally aspirated V10s and V12s) or a carbon cover with the maker's badge, polished runners, coil packs and a
+  strut brace in the car's accent; where vvslov painted the stand-in's cam covers (the Umbra's orange, the
+  Stormhawks' blue) the new ones are painted the same, and his red pushrod coil-overs stay where he put them.
+  His own bay pieces around the stand-in (tube frames, boxes, light strips) come back wherever the new engine
+  leaves room. Every piece must clear the body and stay under the shut lid (the lid and any engine glass count),
+  and nothing reaches back to the tail. `tools/cars/newset/seatdrop.py` fits the seats to the seated driver: it lowers a low car's front
+  seats (frame to the floor, cushion pressed thinner, hips down in the `.parts`), lays the backs back about the
+  cushion seam as far as the bulkhead allows (`--recline`), and brings the wheel back level on a longer column
+  shroud (`--reach`, up to 18 cm, the `.parts` steering pivot with it); the backrest angle it ends at is written
+  as `seat_back SEAT DEG` in the `.parts`. Where a head still meets the roof, `--sink` presses a shallow seat
+  well into the floor pan and the underbody together (never below the car's lowest point), and `--liner-up`
+  lifts the roof lining over the front seats toward the roof skin; no roof is raised. Headrest pads and
+  harness slots lay back with their seat. Bare metal inside a car (`uv.y` -1) gets a small share of the cabin's
+  daylight lift as a sheen in its own grey, mostly on its upward faces.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -172,6 +216,62 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
   model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
   panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **True-to-life cars, groups 2 and 3** (`addTrueToLifeCars2`, catalogue 280-299, and `addTrueToLifeCars3`,
+  300-319): vvslov's other 40 true-to-life cars, made the same way. Group 2 runs from the 1963 Montresca Pulce to
+  the 2007 Minato Zephyr R mk1 (the Ronin GTR-6 Final, the Baron 3S mk3, the Rampart 454, the Harlan Cayuse Wagon
+  among them); group 3 from the 1934 Redfield Coyle 34 Sedan to the 2021 Kazehara Itachi, with the Ashcombe Croft
+  90 and Hoshida Tableland off-roaders, the Harlan Cottonmouth and Cottonmouth II V10s, the Corliss Halyard Aft
+  and the Kazehara Raijin V10 (a supercar). Many are later or earlier cars of a line already in the game (the
+  Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
+  handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
+  name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
+- **Airport set, its cars** (`addAirportSetCars`, catalogue 320-324): the 1996 Garland Homeward and 2023 Hoshida
+  Fernway minivans (sliding back doors), the 1995 Hoshida Thimble and 2022 Pembrey Tuppence hatchbacks in everyday
+  traffic, and the Garland Trailmaster Pathlight, the airport's yellow-and-black follow-me car with its FOLLOW ME
+  roof sign, which never joins town traffic. Its four planes are the aircraft thread's. Packs in
+  `assets/vehicle-lists/airport-set.txt`.
+- **Airport set, its ground machines** (`addAirportSetMachines`, catalogue 325-334, class "Airport ground
+  machines" in the dev menu's VEHICLES tab, never in town traffic): the Kessel Towline 25 baggage tug, Beltline 75
+  belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
+  truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
+  Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
+  baggage carts come later as towed vehicles of their own.
+- **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
+  trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
+  eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
+  the axle is being pulled (`Vehicle::tow`). Spawning or driving either one (the dev menu's VEHICLES tab, "Put me in
+  it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
+  and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
+  upright and the drawbar stays on the pin.
+  `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
+  speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
+  The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
+  only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
+- **"Any kind" set, its cars and buses** (`addAnyKindVehicles`, catalogue 340-345, `assets/vehicle-lists/any-kind.txt`):
+  the 1957 Pip 200 bubble car (a 200 cc scooter single, the whole front its door), the Scuderia Volante 67 (a 1967
+  three-litre grand prix car) and Volante Corse Volante 26 (a 2026 one), the Volante Corse Salt Spear land-speed
+  streamliner (geared for about 750 km/h, 6 degrees of lock), the 1954 Alder Road Duchess open-platform double-decker
+  and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
+  only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
+  handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
+  own threads.
+- **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
+  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
+  2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
+  kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
+  31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
+  drive, tandem rear wheels), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 and 2020
+  Nocturne diesel coaches (tag axle), the 1996 Halloran Second Bell school-bus conversion and the 2023 Nordlund
+  Fjell Polar 6x6 expedition truck on more. The nine small ones are converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`, the six big ones by `anykind.py`, `service.py` (a third
+  axle from the file's `rear2` wheels; steering rods that are part of the body folded away from the tyres) and
+  `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
+  vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
+  and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
+  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
+  inside them and the five towed trailers come next.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -278,21 +378,37 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
   gets no dents, folds, chipped paint, smashed headlamps or popped latches at the front. (Before, the
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
-  nodes or dents changed since the last one. A panel that flies off has a back and closed edges, so a
-  bumper is no longer a flat strip.
+  nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
+  (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
+  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
+  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
+  paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
+  its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as
+  liquid chrome. A dent bends only the skin near it: the light body's long triangles (some 2-3 m on
+  handed-over cars) are split to 25 cm when the pieces are cut, and a long beam marks a fold only at
+  the end that actually moved. `RedlineCrashChecks` hits a front corner and checks that nothing 2.5 m
+  or more from it changes, in shape or in shading (across each triangle, as the shaders blend it). A
+  panel that flies off has a back and closed edges, and comes away buckled and scraped, scorched if
+  the car cooked off. A car's own cook-off throws its doors, lids and bumpers but only bulges the
+  shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
+  while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
+  `--crash-demo N close` puts the camera a few metres from the barrier hit.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
-  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
-  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
-  minutes.
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). A
+  car or truck going up throws only its own pieces (panels in its paint, wheels, glass, lamp and trim bits).
+  Other blasts (charges, tanks) throw thin torn sheets of steel (`fx/ExplosionFx`), which land on the
+  ground under them however high they went off and lie there for 4 minutes. Spilled fuel spreads in uneven
+  lobes.
 - **Car fires** (`services/Services.cpp`, drawn in `services/ServiceView.cpp`): a fire starts in the engine
   bay and spreads in order to the grille, front arches, windscreen, side windows, roof and back
   (`carFireSpots`). Each spot chars the paint round it (brown blisters, then soot, ash and rust), crazes
   the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
-  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  they meet the car and the road, with heat shimmer above and a soot column on top. Its flickering orange light on the street is at full strength only at night: by day the sun drowns most of it (about an eighth is left). Sandbox flags:
   `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
@@ -312,6 +428,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
+Getting off looks for room at each side and behind; the bike itself doesn't count (a kick scooter's stem
+reaches past the rider's hips), only walls, props and other vehicles.
 
 ## Motorbikes
 
@@ -324,11 +442,18 @@ copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how eac
 its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
 gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
 gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
-top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
-and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+top speed against that class. The Motorcycles-01 set adds 18 more (`addMotorcyclesOne`, catalogue numbers
+44-61): the Montresca Merlo RC, Nottola 1200, Perno 985 (hub-steered), Sentiero 800 and Rondine Postino 125
+delivery scooter; the Kazehara Arashi 1000R (2009), Arashi 1000N and Arashi 600; the Minato Sabaku 650
+dual-sport; the Ironwake Halfmile 1200, Drifter II, Stub 1200, Girder 132, Stillwater E, Barnacle rat bike and
+Longbow; the Voltra Kiir electric superbike and the Orlo Tiger Beetle turbine bike (it rides on the
+direct-drive path and borrows the electric whine until a recorded turbine is cut). The set's Kestren Updraft
+flying bike is not in the game. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace nine of the older drawn ones
 (Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
 the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
-Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+Arashi E, Tora 400 by the Merlo RC, Enduro 300 by the Sabaku 650; the police RT 1250 and the Pup 125 mini bike
+have no match and stay drawn): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
 the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
 ## Quads, the trike and the side-by-side
@@ -381,6 +506,10 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
   first class seat where there is one. Up close in a cabin the camera goes to his eyes. Take-offs and landings on the tour come with Kaskaw International's
   runways.
+- **Crashes**: an aircraft that stops dead (over 15 m/s of speed gone in one physics step, which no landing
+  does) or hits water faster than 30 m/s is wrecked: its engines and its pilot stop, and anyone aboard (at the
+  controls, in a seat or on their feet in the cabin) is wasted. `REDLINE_AIR_ONLY=crash` dives the Solstice
+  into the lake to check it.
 - **Gate to gate** (scheduled flights, for the airport's boarding): `Simulation::parkAtStand` parks an
   aircraft with its nose wheel on a gate's stop mark, door shut; `AircraftSystem::doorWorld` says where its
   boarding door is (sill at the skin, the way out, size, height over the apron) for a jet bridge.
@@ -417,6 +546,34 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
   then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
   recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **The Helicopters-01 set** (vvslov's, 12-25): seventeen more helicopters, all flown, boarded and kept like
+  the Lacewing (seats only: **F** at the pilot's door climbs aboard; the keys are the Lacewing's). Orlo
+  Rotorcraft: the **Deathwatch** (stealth scout, tail fan in the fin, retracting wheels), **Ladybird** (light
+  five-seat single, skids), **Stonefly** (mountain utility single, skids), **Midge** (one-seat ultralight,
+  two-stroke, skids), **Goliath Beetle** (armoured attack twin, tail wheel), **Katydid** (stretched seven-seat
+  single, skids), **Cranefly** (the heavy flying crane, six blades), **Hawkmoth** (executive twin, ringed tail
+  fan, retracting wheels), **June Bug** (classic two-blade troop slick, skids), **Luna Moth** (modern twin with
+  swept blades, tilted tail fan), **Bumblebee** (1952 nose-engine rescue transport, four wheels), **Carpenter
+  Bee** (1954 tail-wheel workhorse, folding tail) and **Titan Beetle** (1955 twin-piston giant, its main legs
+  folding into the engine pods). Kestren Aerospace (the files say "Vvslov Aircraft"; re-exported with Kestren
+  badges and lettering): the **Shoebill** (1940 transport with two rotors on outriggers, reworked with a
+  helicopter's tail), the **Wryneck** (1942 scout, two meshing rotors, no tail rotor), the **Dipper** (1943
+  two-seat fabric helicopter) and the **Phalarope** (1946 four-seater, called "Sandpiper" in the files; renamed
+  for the Sandpiper 8 boat). Their numbers (`aircraft/Helicopters.cpp`) are each type's own: weights, power,
+  rotor size and speed and top speed from the maker's table, gear, hubs, doors and seats from the model; the
+  rest (`helicopterFlight` in `aircraft/Rotorcraft.cpp`) is the Lacewing's scaled by momentum theory and size:
+  the thrust to spare from power over the hover's, the inflow through the disc, inertias by mass and length,
+  the hub's stiffness (next to none for a two-blade teetering rotor; twins roll by their collectives' difference),
+  the rotor's damping on the new inertias, drag from the top speed. Skids are four sliding contact points
+  (`AircraftDesign::Leg::skid`); twin rotors turn opposite ways; tail fans, cooling fans and drive shafts turn
+  with the rotor. `RedlineAircraftChecks` runs every one through the Lacewing's checks (parking level, start-up,
+  lift-off, hover, forward flight at its own type's speed, roll, yaw, the crew's pilot's route and landing on
+  its spot, boarding): `REDLINE_AIR_ONLY=helis`, or one by its slug (`orlo-cranefly`). Each seat faces the way
+  it's built: club seats and seats named "facing_back" face aft, and the seats measured on each model (rays from
+  the seat find its backrest: `kSeatFacing` in `aircraft/Aircraft.cpp`) face across or aft: the troop benches of
+  the Titan Beetle, Bumblebee and Carpenter Bee face the aisle, the June Bug's door seat faces out of the door,
+  the Cranefly's and Wryneck's observers face aft. In a seat with no room behind it the camera looks from Teo's
+  eyes, the way his seat faces.
 - **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
   tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
   flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
@@ -560,7 +717,8 @@ VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle
 showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
 
 Inside counts as indoors: whatever the weather outside, the floor is dry concrete at full grip, with no
-snow tracks, puffs or drag.
+snow tracks, puffs or drag. The minimap shows the place you'll go back to when you leave, marked
+*S*, since the hall itself is off the map.
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
@@ -593,7 +751,7 @@ the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` re
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
 2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
    Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
-   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special, Airport, Camper). The dev menu's VEHICLES tab lists
    every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
    that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
    An entry copied from another keeps the other's class, so set it again.

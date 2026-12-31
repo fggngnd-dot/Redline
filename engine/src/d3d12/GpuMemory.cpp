@@ -33,9 +33,10 @@ D3D12_HEAP_PROPERTIES heapOfType(D3D12_HEAP_TYPE type)
 
 constexpr double kMB = 1024.0 * 1024.0;
 
-// Heaps beyond the first stay this many frames empty before they're given
-// back (driving round the same few blocks shouldn't make and free 256 MB).
-constexpr uint32_t kEmptyHeapFrames = 600;
+// An emptied heap (past the first) goes back after this long: long enough that a streamer emptying and refilling one
+// as it drives along keeps it, short enough that a teleport's left-behind heaps don't sit on the card (12-28 on
+// vvslov's PC: 600 frames, 20 s at the sports room's 30 FPS, held 1,280 MB of empty heaps over its peak).
+constexpr std::chrono::seconds kEmptyHeapTime{4};
 
 } // namespace
 
@@ -80,11 +81,12 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
             ID3D12Heap* heap = nullptr;
             {
                 std::lock_guard lock(m_mutex);
-                // The fullest heap that fits, so emptier ones can drain and be given back.
+                // The fullest heap that fits, so emptier ones can drain and be given back (never the one
+                // being emptied on purpose, compactStep()).
                 uint64_t best = 0;
                 for (size_t h = 0; h < m_heaps.size(); ++h) {
                     Heap& hp = m_heaps[h];
-                    if (!hp.heap || hp.ranges.largestFree() < size)
+                    if (!hp.heap || hp.ranges.largestFree() < size || int(h) == m_draining)
                         continue;
                     if (heapIndex < 0 || hp.ranges.used() > best) {
                         heapIndex = int(h);
@@ -96,7 +98,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                     if (offset == RangeAllocator::kInvalid)
                         heapIndex = -1; // (largestFree counts the padding: very rare)
                     else {
-                        m_heaps[size_t(heapIndex)].emptyFor = 0;
+                        m_heaps[size_t(heapIndex)].emptySince = {};
                         heap = m_heaps[size_t(heapIndex)].heap.Get();
                     }
                 }
@@ -141,7 +143,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                 slot = m_heaps.insert(m_heaps.end(), Heap{});
             slot->heap = std::move(made);
             slot->ranges.reset(kHeapBytes);
-            slot->emptyFor = 0;
+            slot->emptySince = {};
         }
     }
     // Too big for a heap (or no heap could be made): a resource of its own.
@@ -268,15 +270,97 @@ void GpuMemory::collect(uint64_t graphicsDone, uint64_t copyDone)
             continue;
         }
         if (!h.ranges.empty()) {
-            h.emptyFor = 0;
+            h.emptySince = {};
             continue;
         }
-        if (++h.emptyFor >= kEmptyHeapFrames) {
+        const auto now = std::chrono::steady_clock::now();
+        if (h.emptySince == std::chrono::steady_clock::time_point{})
+            h.emptySince = now;
+        if (now - h.emptySince >= kEmptyHeapTime) {
+            ++m_heapsGivenBack;
+            if (int(&h - m_heaps.data()) == m_draining)
+                m_draining = -1;
             h.heap.Reset();
             h.ranges.reset(0);
-            h.emptyFor = 0;
+            h.emptySince = {};
         }
     }
+}
+
+int GpuMemory::heapToDrain(double maxShare) const
+{
+    std::lock_guard lock(m_mutex);
+    int first = -1, pick = -1;
+    uint64_t pickUsed = 0, otherFree = 0, total = 0;
+    for (size_t h = 0; h < m_heaps.size(); ++h) {
+        const Heap& hp = m_heaps[h];
+        if (!hp.heap)
+            continue;
+        ++total;
+        if (first < 0) {
+            first = int(h); // (kept even when empty: never worth draining)
+            continue;
+        }
+        if (hp.ranges.empty() || double(hp.ranges.used()) > maxShare * double(kHeapBytes))
+            continue;
+        if (pick < 0 || hp.ranges.used() < pickUsed) {
+            pick = int(h);
+            pickUsed = hp.ranges.used();
+        }
+    }
+    if (pick < 0 || total < 2)
+        return -1;
+    for (size_t h = 0; h < m_heaps.size(); ++h)
+        if (m_heaps[h].heap && int(h) != pick)
+            otherFree += kHeapBytes - m_heaps[h].ranges.used();
+    // Room for all of it elsewhere, with a margin for fragments and for the streamer's next chunks.
+    return otherFree > pickUsed * 2 + (32ull << 20) ? pick : -1;
+}
+
+ComPtr<ID3D12Resource> GpuMemory::createBufferElsewhere(uint64_t bytes, int avoid, GeometryBlock& block)
+{
+    block = {};
+    const uint64_t size = (std::max<uint64_t>(bytes, 1) + kPlacement - 1) & ~(kPlacement - 1);
+    int heapIndex = -1;
+    uint64_t offset = RangeAllocator::kInvalid;
+    ID3D12Heap* heap = nullptr;
+    {
+        std::lock_guard lock(m_mutex);
+        uint64_t best = 0;
+        for (size_t h = 0; h < m_heaps.size(); ++h) {
+            Heap& hp = m_heaps[h];
+            if (!hp.heap || int(h) == avoid || hp.ranges.largestFree() < size)
+                continue;
+            if (heapIndex < 0 || hp.ranges.used() > best) {
+                heapIndex = int(h);
+                best = hp.ranges.used();
+            }
+        }
+        if (heapIndex < 0)
+            return nullptr;
+        offset = m_heaps[size_t(heapIndex)].ranges.allocate(size, kPlacement);
+        if (offset == RangeAllocator::kInvalid)
+            return nullptr;
+        m_heaps[size_t(heapIndex)].emptySince = {};
+        heap = m_heaps[size_t(heapIndex)].heap.Get();
+    }
+    ComPtr<ID3D12Resource> buffer;
+    const D3D12_RESOURCE_DESC desc = bufferDescription(size);
+    if (FAILED(m_device->CreatePlacedResource(heap, offset, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&buffer)))) {
+        std::lock_guard lock(m_mutex);
+        m_heaps[size_t(heapIndex)].ranges.free(offset);
+        return nullptr;
+    }
+    block.heap = heapIndex;
+    block.offset = offset;
+    block.bytes = size;
+    return buffer;
+}
+
+void GpuMemory::setDraining(int heap)
+{
+    std::lock_guard lock(m_mutex);
+    m_draining = heap;
 }
 
 GpuMemoryStats GpuMemory::stats() const
@@ -295,6 +379,7 @@ GpuMemoryStats GpuMemory::stats() const
     s.stagingMB = double(m_ringRanges.used() + m_overflowBytes) / kMB;
     s.stagingOverflowMB = double(m_overflowBytes) / kMB;
     s.heapsMade = m_heapsMade;
+    s.heapsGivenBack = m_heapsGivenBack;
     s.overflows = m_overflows;
     return s;
 }

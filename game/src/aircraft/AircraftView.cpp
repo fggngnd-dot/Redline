@@ -1,4 +1,5 @@
 #include "aircraft/AircraftView.h"
+#include "VehicleMemory.h"
 
 #include "bikes/BikeMeshKit.h"
 
@@ -66,8 +67,24 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
             return a.mirrorBall;
         if (n == "main_rotor_hub")
             return s.rotorAngle;
-        if (n == "tail_rotor")
+        if (n == "tail_rotor" || n == "tail_fan")
             return s.tailRotorAngle;
+        // Two rotors (side by side, or meshing): they turn opposite ways, the right one backwards.
+        if (n == "left_rotor_hub")
+            return s.rotorAngle;
+        if (n == "right_rotor_hub")
+            return -s.rotorAngle;
+        // A piston helicopter's cooling fan, its engine's shafts and belt pulleys turn at the engine's speed (a
+        // whole number of times the rotor's, so the turn stays smooth as the rotor's angle wraps); the rotor's
+        // own upright shaft and the drive shafts out to the rotors with it.
+        if (d.kind == AircraftKind::Helicopter) {
+            if (starts("cooling_fan") || n == "engine_fan" || starts("drive_pulley_lower") || starts("pod_shaft_"))
+                return std::fmod(s.rotorAngle * 7.0f, 6.2831853f);
+            if (starts("drive_pulley_upper") || starts("wing_shaft_") || starts("drive_shaft"))
+                return std::fmod(s.rotorAngle * 3.0f, 6.2831853f);
+            if (n == "upright_shaft")
+                return s.rotorAngle;
+        }
         if (starts("propeller_"))
             return s.fanAngle[left ? 0 : 1];
         if (n == "propeller")
@@ -75,6 +92,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         // Wheels: the leg they hang on.
         for (size_t k = 0; k < d.legs.size(); ++k) {
             const auto& leg = d.legs[k];
+            if (leg.wheels.empty()) // (a skid)
+                continue;
             const bool sameSide = leg.piece.back() == n.back() || leg.steers;
             if (starts(leg.wheels.c_str()) && (sameSide || n.find("nose") != std::string::npos))
                 return a.legs[k].wheelAngle;
@@ -82,8 +101,11 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return 0.0f;
     }
     if (p.kind == AirPiece::Kind::Path || p.kind == AirPiece::Kind::Slide) {
-        if (starts("cabin_door_") || n == "gondola_door")
+        if (starts("cabin_door_") || n == "gondola_door" || n == d.door)
             return a.door;
+        for (const std::string& w : d.doorsWith)
+            if (n == w)
+                return a.door;
         if (n == "wheel_fork")
             return 0.0f;
         return 0.0f;
@@ -91,14 +113,25 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
     if (p.kind != AirPiece::Kind::Turn)
         return 0.0f;
     // Rotorcraft: the blades droop at rest and cone up with the thrust; the collective and cyclic sticks.
-    if (starts("main_blade_")) {
+    if (starts("main_blade_") || starts("left_blade_") || starts("right_blade_")) {
         const float w = d.flight ? d.flight->mass * 9.81f : 1.0f;
         return clampDeg(s.rotorSpeed < 0.4f ? p.lo * (1.0f - s.rotorSpeed / 0.4f) : 1.5f + 3.0f * s.thrust / w);
     }
     if (starts("collective_"))
         return clampDeg(p.lo + (p.hi - p.lo) * s.collective);
-    if (starts("cyclic_"))
+    if (starts("cyclic_") || n == "control_stick")
         return clampDeg(-a.input.pitch * 8.0f);
+    if (n == "collective_lever")
+        return clampDeg(p.lo + (p.hi - p.lo) * s.collective);
+    for (const std::string& w : d.doorsWith)
+        if (n == w)
+            return a.door * lim;
+    // A helicopter's other wheels' forks caster with the nosewheel; the big lifter's main legs fold up into its
+    // engine pods.
+    if (n == "nose_wheel_fork" || (starts("front_wheel_") && ends("_fork")))
+        return clampDeg(-s.nosewheel / kDeg);
+    if (starts("main_leg_") && d.kind == AircraftKind::Helicopter && d.flight && !d.flight->fixedGear)
+        return (1.0f - s.gear) * lim;
     if (starts("door_front_") || n == "boarding_ladder")
         return a.door * lim;
     if (starts("aileron"))
@@ -287,6 +320,7 @@ struct AircraftView::Slot {
     bool upload(double budget)
     {
         const auto start = std::chrono::steady_clock::now();
+        redline::MeshKind kind("aircraft");
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty() && e.first != "collide@0") {
@@ -348,6 +382,8 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
         s->slug = cat[size_t(model)].slug;
     }
     s->lastUsed = m_clock;
+    if (m_memory)
+        m_memory->use(m_memoryGroup, uint64_t(model));
     if (!s->lightReady && !s->lightAsked) {
         s->lightAsked = true;
         s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
@@ -408,12 +444,33 @@ void AircraftView::update(float seconds, double budget)
             if (const AirPackInfo* info = airPackInfo(s.slug))
                 s.index(*info);
             s.retireWait = 1;
+            if (m_memory) {
+                size_t bytes = 0;
+                for (const auto& [name, mesh] : s.meshes)
+                    bytes += mesh ? mesh->gpuBytes() : 0;
+                m_memory->hold(m_memoryGroup, uint64_t(it->first), bytes);
+            }
         }
-        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty()) {
+            if (m_memory)
+                m_memory->release(m_memoryGroup, uint64_t(it->first));
             it = m_slots.erase(it);
-        else
+        } else
             ++it;
     }
+}
+
+void AircraftView::useMemory(VehicleMemory* memory)
+{
+    m_memory = memory;
+    if (!memory)
+        return;
+    // Asked to go: forgotten at the next update, as if not drawn for kForget.
+    m_memoryGroup = memory->addGroup("aircraft", [this](uint64_t model) {
+        const auto it = m_slots.find(int(model));
+        if (it != m_slots.end())
+            it->second->lastUsed = it->second->nearUsed = m_clock - 1e9;
+    });
 }
 
 void AircraftView::prefetch(int model)

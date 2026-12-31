@@ -24,6 +24,20 @@ a lane, a door, a mountain.
   winter ice.
 - **Kaskaw Point Nuclear Generating Station** on the Saltmarsh shore, whose cooling towers can fall and
   whose sealed Unit 0 can melt down (`game/src/nuclear/`).
+- **The Neverglades**: a swamp along the whole south coast (sawgrass, sloughs, tree islands, cypress
+  domes, mangroves) and the Thousand-ish Islands off its south-west lobe (`Island::glades`).
+- **Kaskaw International Airport (KIA)**: the state's hub, on Miami International's scale, on a fill
+  pad at the glades' north edge grown out over the head of Loose Change Bay (`kAirportBoxes` in
+  `game/src/Island.h`, `game/src/airport/`). Four runways, 09C/27C (4 km), 09L/27R (3.25 km),
+  09R/27L (2.25 km) and 10/28 (2.62 km); taxiways A to F; 132 gates in Terminals 1, 2 (International)
+  and 3 and the South Terminal; a cargo city, four maintenance hangars (doors 128 by 26 m), three
+  fire stations, a fuel farm and four landside gates. `World::airport()` gives runways, gates,
+  hangars and the taxi graph to the aircraft.
+  Off each end of every runway the approach is kept clear out to 3 km: a fan from 150 m each side of
+  the centre line, widening 15 %, under a surface rising 1 in 50 (`airportApproachSurface` in
+  `Island.h`). The ground is eased down beneath it into low saddles, never cut, and no tree grows
+  through it: under the approach the ground is mown grass, and the woods either side thin out and
+  step down to scrub along an uneven edge (`approachClearing` in `wild/WildCountry.cpp`).
 - **Roads**: expressways, tollways and highways that follow the land as it lies, with ramps and
   interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
   **Shift+F5** jumps to the next one.
@@ -81,6 +95,20 @@ colours, bridges, river walls and a lakeshore.
   windows in hotel rooms and most kept living rooms and bedrooms get curtains on a rod (sill length over
   a radiator). Some workshops are motor workshops: bays with jobs on stands, jacks, tool chests and benches.
   Decor follows the household (an arcade cabinet for a gamer, a piano for a musician, an aquarium for pets).
+- **Shut schools** (`game/src/schools/`): Redline has no children. The school money went missing,
+  the families left and the city never sold the buildings, so every grade and high school still
+  stands on the map, shut for good: plywood over the ground floor windows, broken or grimy glass
+  above, chains and padlocks through the door handles, faded stone letters, weeds through the
+  asphalt and the lawn, no one inside and no lights at night. **Steinhaus High** is the big one to
+  walk round: three storeys of brick and limestone, a gym wing, a monument sign and an empty
+  flagpole, the drive down its east side (the old bus lane), the fenced empty lot behind where the
+  playground was (the equipment taken out by city order, its footings cut off, the city's notice on
+  the fence) and a school bus dumped along the back fence. Ravenwood Tech High's clock tower stopped
+  at 3:47; Ag Science High's barn stands empty. The Children's Museum is boarded the same way.
+  Colleges and universities stay open with adult students. There are no playgrounds, no school bus
+  runs and no crossing guards; the buses rust in rows in the **scrapyards** (Ashby Scrap & Metal,
+  Cisney Salvage & Crusher and the rest), beside stacks of crushed cars, hulks and a magnet crane.
+  People walking past a shut school now and then say something about it.
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
@@ -132,7 +160,7 @@ with sources in `game/src/ShyTown.cpp`:
 | People | busier sidewalks than today's city (up to 300 people, filled in at once on arrival, thickest near Teo and at the corners: `PedestrianSystem::packed`); 1926: men in hats, drop-waist dresses and cloche hats, police in tunics with a peaked cap and star; 1871: floor-length skirts and bodices, police in double-breasted frock coats and tall helmets (`timetravel/PeriodClothes.cpp`) |
 | The river in 1871 | lumber yards with board-end stacks, warehouses, grain elevators, sidings with freight cars and mud along the banks (`PeriodHarbour.cpp`) |
 | Traffic | no modern cars or parked cars; streetcars, 1920s motor cars and trucks, horse wagons and buggies run on a timetable instead (`PeriodTraffic.cpp`); downtown each block holds a jam, six cars or four teams nose to tail up to the crossing and streetcars in pairs |
-| Radio and city | the car radio is silent in the past (no stations yet); no street trash containers before 1965; today's city crews (garbage and tow trucks, paper sellers, school buses) stay home |
+| Radio and city | the car radio is silent in the past (no stations yet); no street trash containers before 1965; today's city crews (garbage and tow trucks, paper sellers) stay home |
 | The harbour | before 1885: timber piers at the river's mouth with a light on the north one, wharves on the lake shore, schooners moored along the river and at anchor, lumber yards on the open river banks, and planked dock faces on piles instead of river walls (`PeriodHarbour.cpp`) |
 
 **The hidden time car.** In the crime game AEON stands parked at a kerb by the river, under the L

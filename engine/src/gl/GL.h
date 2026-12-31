@@ -97,6 +97,7 @@ constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
 constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
 constexpr GLenum GL_STREAM_DRAW = 0x88E0;
 constexpr GLenum GL_BLEND = 0x0BE2;
+constexpr GLenum GL_ZERO = 0;
 constexpr GLenum GL_ONE = 1;
 constexpr GLenum GL_SRC_ALPHA = 0x0302;
 constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
@@ -199,6 +200,7 @@ constexpr GLenum GL_NUM_PROGRAM_BINARY_FORMATS = 0x87FE;
     X(void, DrawBuffer, (GLenum buf))                                                               \
     X(void, BlendFunc, (GLenum src, GLenum dst))                                                    \
     X(void, BlendColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a))                               \
+    X(void, BlendFuncSeparate, (GLenum srcRgb, GLenum dstRgb, GLenum srcAlpha, GLenum dstAlpha))    \
     X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                           \
     X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))                                                               \
@@ -299,6 +301,7 @@ RL_GL_OPTIONAL_FUNCTIONS(RL_GL_DECLARE)
 #define glReadPixels rlgl_ReadPixels
 #define glBlendFunc rlgl_BlendFunc
 #define glBlendColor rlgl_BlendColor
+#define glBlendFuncSeparate rlgl_BlendFuncSeparate
 #define glDrawBuffers rlgl_DrawBuffers
 #define glUniform2fv rlgl_Uniform2fv
 #define glVertexAttribDivisor rlgl_VertexAttribDivisor

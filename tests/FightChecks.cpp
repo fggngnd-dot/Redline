@@ -829,6 +829,10 @@ int main()
             check(onTop && sim.fight().teoGround() == FightSystem::GroundPos::Mount, "and he comes up mounted on them",
                   int(sim.fight().teoGround()));
             run(sim, idle, 0.5f);
+            // A body shot taken from their guard can still be coming (a liver shot folds him a beat later): let it
+            // land while he's on top, where it only winds him, so what follows is the stand-up alone. (Due just
+            // after he stood, it folded him and the wrestler had the mount again: the Windows runs of PR 395.)
+            until(1.5f, idle, [&] { return sim.fight().playerBody().foldIn < 0.0f; });
             {
                 SimInput stand;
                 stand.fight.dodge = true;

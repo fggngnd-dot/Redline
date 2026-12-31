@@ -30,6 +30,7 @@
 
 #include <array>
 #include <unordered_map>
+#include <unordered_set>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -85,6 +86,10 @@ public:
     // in the geometry heaps, and the copy-fence value its copy signals.
     d3d12::GeometryBlock block;
     uint64_t copyValue = 0; // 0 = uploaded the old way (on the graphics queue)
+    // Compaction (D3D12Renderer::compactGeometry): its data now sits in `buffer` (copied there by the copy queue,
+    // done at `moveValue`): every view follows, the old buffer and its heap range are retired.
+    void moveTo(ComPtr<ID3D12Resource> buffer, const d3d12::GeometryBlock& to, uint64_t moveValue);
+    ID3D12Resource* buffer() const { return m_buffer.Get(); }
 
 private:
     D3D12Renderer& m_owner;
@@ -137,6 +142,8 @@ public:
     // Called by D3D12Mesh: the copy queue's progress, and freeing a streamed mesh's heap range.
     uint64_t copyCompleted() const;
     void retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue);
+    // Called by D3D12Mesh: a streamed mesh is gone (compaction stops tracking it, and drops a move under way).
+    void forgetStreamed(D3D12Mesh* mesh);
 
 private:
 public:
@@ -427,8 +434,25 @@ private:
     struct Blas {
         ComPtr<ID3D12Resource> buffer;
         uint64_t lastUsed = 0; // frame number; unused ones are freed after a while
+        uint64_t bytes = 0;
     };
     std::unordered_map<const D3D12Mesh*, Blas> m_blas;
+    // Geometry heap compaction (compactGeometry): every streamed mesh in a heap, and the moves under way.
+    struct GeometryMove {
+        ComPtr<ID3D12Resource> buffer;
+        d3d12::GeometryBlock block;
+        uint64_t copyValue = 0;
+    };
+    std::unordered_set<D3D12Mesh*> m_streamed;
+    std::unordered_map<D3D12Mesh*, GeometryMove> m_moves;
+    uint64_t m_compactFrame = 0;
+    uint32_t m_drainIdle = 0; // compaction rounds with nothing left to move from the heap being emptied
+    uint64_t m_movedMeshes = 0, m_movedBytes = 0;
+    void compactGeometry();
+    uint64_t m_blasBytes = 0; // what the bottom levels take (the memory breakdown)
+    // Every render target and its size, for the memory breakdown (a texture counts while it still holds the
+    // resource it was made with).
+    std::unordered_map<const Texture*, std::pair<const ID3D12Resource*, uint64_t>> m_targetSizes;
     uint64_t m_rtFrame = 0;
     struct RtFrame {
         ComPtr<ID3D12Resource> instances; // upload heap, mapped

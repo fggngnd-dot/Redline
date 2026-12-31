@@ -536,6 +536,13 @@ struct ShaderSources {
     std::string overlay = d3d12shaders::kOverlay;
     std::string rayTracing = post + d3d12shaders::kRayTracing;
     std::string cull = std::string(d3d12shaders::kCommon) + d3d12shaders::kCull;
+    ShaderSources()
+    {
+        // REDLINE_SHADER_SALT=N (testing only): the lit shaders come out as a program the graphics driver hasn't
+        // seen, so a launch is as cold as the first one after a game update (no driver caches cleared).
+        if (const char* salt = std::getenv("REDLINE_SHADER_SALT"); salt && std::atoi(salt) > 0)
+            scene = "#define REDLINE_SHADER_SALT " + std::to_string(std::atoi(salt)) + "\n" + scene;
+    }
 };
 
 struct SceneShaders {
@@ -735,8 +742,30 @@ D3D12Mesh::~D3D12Mesh()
     m_owner.retire(std::move(m_motion));
     m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
-    if (copyValue != 0)
+    if (copyValue != 0) {
+        m_owner.forgetStreamed(this);
         m_owner.retireGeometry(block, copyValue);
+    }
+}
+
+void D3D12Mesh::moveTo(ComPtr<ID3D12Resource> to, const d3d12::GeometryBlock& toBlock, uint64_t moveValue)
+{
+    const D3D12_GPU_VIRTUAL_ADDRESS from = m_buffer->GetGPUVirtualAddress(), at = to->GetGPUVirtualAddress();
+    auto follow = [&](D3D12_GPU_VIRTUAL_ADDRESS& a) {
+        if (a != 0)
+            a = at + (a - from);
+    };
+    follow(vbv.BufferLocation);
+    follow(ibv.BufferLocation);
+    if (skinView.SizeInBytes)
+        follow(skinView.BufferLocation);
+    follow(clusterAddress);
+    m_owner.forgetBlas(this); // (built from the old buffer: built again when needed)
+    m_owner.retire(std::move(m_buffer)); // frames in flight may still draw it
+    m_owner.retireGeometry(block, moveValue); // and the copy queue read it until moveValue
+    m_buffer = std::move(to);
+    block = toBlock;
+    copyValue = moveValue;
 }
 
 bool D3D12Mesh::resident() const
@@ -927,6 +956,20 @@ void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX
 
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
+    // A still mesh made on the main thread (a car's near body, a full-detail cabin, an aircraft's pack) goes the
+    // streamed meshes' way when there's room: into a geometry heap from the staging ring, copied on the copy queue.
+    // The old way made two committed buffers per mesh (one in video memory, one to copy from) and, past 128 MB in a
+    // frame, waited for the GPU: 12-28 on vvslov's PC, a 120-136 ms frame each time a car's full model came in
+    // near the cruise drive, with the card's memory nearly full (each new buffer pushed others out to system RAM).
+    // REDLINE_OLD_MESH_UPLOADS=1 goes back to the old way.
+    static const bool oldUploads = [] {
+        const char* e = std::getenv("REDLINE_OLD_MESH_UPLOADS");
+        return e && *e && *e != '0';
+    }();
+    if (usage == MeshUsage::Static && !oldUploads)
+        if (std::unique_ptr<PreparedUpload> prepared = prepare(data))
+            if (std::unique_ptr<GpuMesh> mesh = finish(std::move(prepared)))
+                return mesh;
     const MeshLayout layout = meshLayout(data, usage);
     const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 
@@ -1069,6 +1112,8 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     }
     mesh->block = p->block;
     mesh->copyValue = value;
+    if (p->block.heap >= 0)
+        m_streamed.insert(mesh.get());
     m_memory->retireStaging(std::move(p->staging), value);
     p->memory.reset(); // the mesh owns the pieces now
     if (m_copyListBytes > kMaxCopyListBytes)
@@ -1129,6 +1174,96 @@ void D3D12Renderer::createComputeQueue()
     m_computeQueue->SetName(L"Redline async compute");
     m_computeList->SetName(L"Redline async compute");
     m_computeList->Close();
+}
+
+void D3D12Renderer::forgetStreamed(D3D12Mesh* mesh)
+{
+    m_streamed.erase(mesh);
+    const auto it = m_moves.find(mesh);
+    if (it == m_moves.end())
+        return;
+    // Gone while its move was under way: the new place is given back too (once the copy into it is done).
+    retire(std::move(it->second.buffer));
+    retireGeometry(it->second.block, it->second.copyValue);
+    m_moves.erase(it);
+}
+
+// The geometry heaps (256 MB each) are made as the city streams in, and an empty one is given back, but a heap that
+// keeps a few meshes stays: 12-28 on vvslov's PC, the showroom (off the map) held 1,536 MB of heaps for 8 MB of
+// meshes left from the city, the biggest single waste on the card. So once in a while the emptiest heap past the
+// first that is under a quarter full is emptied on purpose: its meshes are copied into the others on the copy
+// queue (a few MB a frame, beside the streamer's uploads), each switches to its new place once its copy is done,
+// and the empty heap goes like any other. Nothing is drawn differently: the same data at another address.
+// REDLINE_NO_COMPACTION=1 turns it off.
+void D3D12Renderer::compactGeometry()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("REDLINE_NO_COMPACTION");
+        return e && *e && *e != '0';
+    }();
+    if (!m_memory || !m_copyQueue || off)
+        return;
+    // Moves whose copies are done: the meshes switch over (before this frame records anything).
+    if (!m_moves.empty()) {
+        const uint64_t done = copyCompleted();
+        for (auto it = m_moves.begin(); it != m_moves.end();) {
+            if (it->second.copyValue <= done) {
+                it->first->moveTo(std::move(it->second.buffer), it->second.block, it->second.copyValue);
+                ++m_movedMeshes;
+                it = m_moves.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    if (++m_compactFrame % 15 != 0 || !m_moves.empty())
+        return;
+    int drain = m_memory->draining();
+    if (drain < 0) {
+        drain = m_memory->heapToDrain(0.25);
+        if (drain < 0)
+            return;
+        m_memory->setDraining(drain); // no new meshes go into it meanwhile
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "Geometry heaps: emptying heap %d to give it back", drain);
+        log::info(msg);
+    }
+    // A few MB of its meshes a round (copied beside the streamer's uploads); only ones already on the card.
+    constexpr uint64_t kBytesPerRound = 24ull << 20;
+    uint64_t moved = 0;
+    bool left = false;
+    const uint64_t done = copyCompleted();
+    for (D3D12Mesh* mesh : m_streamed) {
+        if (mesh->block.heap != drain)
+            continue;
+        if (moved >= kBytesPerRound || mesh->copyValue > done || m_moves.count(mesh)) {
+            left = true;
+            continue;
+        }
+        GeometryMove mv;
+        mv.buffer = m_memory->createBufferElsewhere(mesh->block.bytes, drain, mv.block);
+        if (!mv.buffer) { // the others are full after all: stop emptying this one
+            m_memory->setDraining(-1);
+            return;
+        }
+        openCopyList();
+        m_copyList->CopyBufferRegion(mv.buffer.Get(), 0, mesh->buffer(), 0, mesh->block.bytes);
+        m_copyListBytes += mesh->block.bytes;
+        mv.copyValue = m_copySignaled + 1; // what flushPrepared() signals
+        moved += mesh->block.bytes;
+        m_movedBytes += mesh->block.bytes;
+        m_moves.emplace(mesh, std::move(mv));
+    }
+    if (moved > 0)
+        flushPrepared();
+    // Once nothing is left in it, it is given back when its last ranges are collected (GpuMemory::collect ends the
+    // draining then). A heap that won't empty in a minute (a range held somewhere else) is left as it is.
+    if (moved > 0 || left)
+        m_drainIdle = 0;
+    else if (++m_drainIdle > 240) {
+        m_memory->setDraining(-1);
+        m_drainIdle = 0;
+    }
 }
 
 void D3D12Renderer::retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue)
@@ -1749,7 +1884,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = D3D12_BLEND_OP_ADD;
         b.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; // alpha: how much of the solid scene still shows (see CompositeScene)
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];
@@ -1766,6 +1901,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         // cover what is behind them.
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        // The ambient target is left alone here: the layer's light isn't in the scene colour, so a puff's
+        // sky light written there was taken back out of the street behind it by the ambient occlusion
+        // (dark shapes of the roof edges behind a puff under DLSS, PC one-puff test 12-28).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
             m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
@@ -2202,6 +2341,11 @@ void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32
     const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
     check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, t.state, &clear, IID_PPV_ARGS(&t.resource)),
           "Creating a render target");
+    {
+        UINT64 bytes = 0; // (about what the allocation takes: rows padded as for a copy)
+        m_device->GetCopyableFootprints(&d, 0, UINT(arraySize), 0, nullptr, nullptr, nullptr, &bytes);
+        m_targetSizes[&t] = std::make_pair(static_cast<const ID3D12Resource*>(t.resource.Get()), uint64_t(bytes));
+    }
     // On an 8 GB card under pressure, Windows should page streamed
     // geometry out before a render target (which every frame touches).
     ComPtr<ID3D12Device1> device1;
@@ -3329,6 +3473,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    compactGeometry(); // (before anything is recorded: a moved mesh is drawn from its new place this frame)
     const DebugViewPause debugPause(*this);
     if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
         setOverlayPictures(1, 1, {255, 255, 255, 255});
@@ -3375,7 +3520,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     m_stats.outputWidth = displaySize.x;
     m_stats.outputHeight = displaySize.y;
     stepClock(env.time);
-    gatherDraws(meshes, instances);
+    {
+        profile::Scope scope("render: gather");
+        gatherDraws(meshes, instances);
+    }
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
         bonePalette.clear();
@@ -4194,7 +4342,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
+        // (alpha 1: where no solid surface is drawn, the sky, the composite reads in alpha how much of
+        // the sky still shows past the smoke and glass drawn over it; at 0 smoke over the sky vanished)
+        const float clearColour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        cl->ClearRenderTargetView(m_sceneColor.rtv, clearColour, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_motion.rtv, black, 0, nullptr);
@@ -4373,7 +4524,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         transition(cl, m_composite, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
         std::string error;
-        const bool ran = !streamline::emulated() && streamline::evaluate(in, error);
+        bool ran = false;
+        {
+            profile::Scope scope("render: DLSS"); // (its first frame sets DLSS up: can take seconds)
+            ran = !streamline::emulated() && streamline::evaluate(in, error);
+        }
         // Streamline left its own heaps, root signature and pipeline on the list: ours again,
         // with the window-size constants for everything after this.
         cl->SetDescriptorHeaps(1, heaps);
@@ -4551,7 +4706,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fg.uiAlpha = {m_uiAlpha.resource.Get(), m_uiAlpha.state, m_displayW, m_displayH};
         fg.backBufferCount = kFrames;
         fg.backBufferFormat = kBackBufferFormat;
-        if (!streamline::frameGeneration(fg, frameGenError)) {
+        bool fgOk = true;
+        {
+            profile::Scope scope("render: frame generation");
+            fgOk = streamline::frameGeneration(fg, frameGenError);
+        }
+        if (!fgOk) {
             // Give it up for this run: next frame remakes the swap chain without it.
             log::error("DLSS Frame Generation failed (" + frameGenError + "): turning it off");
             frameGenStatus = "failed: " + frameGenError;
@@ -4580,7 +4740,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
-    sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    {
+        profile::Scope scope("render: side lists");
+        sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    }
     m_recordMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - recordStart).count();
 
     // --- Submit: new meshes first, then the frame ---
@@ -4620,33 +4783,36 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_uploadListOpen = false;
         m_pendingUploadBytes = 0;
     }
-    ID3D12CommandList* lists[kRecordLists + 1];
-    UINT listCount = 0;
-    lists[listCount++] = preList;
-    for (uint32_t c = 0; c < kCascades; ++c)
-        lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
-    if (!probeFaces.empty())
-        lists[listCount++] = m_recordLists[kRecordProbe].Get();
-    if (m_computeRecorded) {
-        // Async compute: the compute queue starts once the graphics queue has
-        // done everything before this frame (last frame's depth pyramid, this
-        // frame's uploads, the wait for streamed copies) and runs beside the
-        // shadow lists; the main list waits for it.
-        check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
-        // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
-        check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
-        ID3D12CommandList* compute[] = {m_computeList.Get()};
-        m_computeQueue->ExecuteCommandLists(1, compute);
-        check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
-        m_queue->ExecuteCommandLists(listCount, lists);
-        check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
-        ID3D12CommandList* rest[] = {mainList};
-        m_queue->ExecuteCommandLists(1, rest);
-        m_lastListCount = listCount + 2;
-    } else {
-        lists[listCount++] = mainList;
-        m_queue->ExecuteCommandLists(listCount, lists);
-        m_lastListCount = listCount;
+    {
+        profile::Scope scope("render: submit"); // (a new pipeline's first use can wait here for the driver)
+        ID3D12CommandList* lists[kRecordLists + 1];
+        UINT listCount = 0;
+        lists[listCount++] = preList;
+        for (uint32_t c = 0; c < kCascades; ++c)
+            lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
+        if (!probeFaces.empty())
+            lists[listCount++] = m_recordLists[kRecordProbe].Get();
+        if (m_computeRecorded) {
+            // Async compute: the compute queue starts once the graphics queue has
+            // done everything before this frame (last frame's depth pyramid, this
+            // frame's uploads, the wait for streamed copies) and runs beside the
+            // shadow lists; the main list waits for it.
+            check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
+            // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
+            check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
+            ID3D12CommandList* compute[] = {m_computeList.Get()};
+            m_computeQueue->ExecuteCommandLists(1, compute);
+            check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
+            m_queue->ExecuteCommandLists(listCount, lists);
+            check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
+            ID3D12CommandList* rest[] = {mainList};
+            m_queue->ExecuteCommandLists(1, rest);
+            m_lastListCount = listCount + 2;
+        } else {
+            lists[listCount++] = mainList;
+            m_queue->ExecuteCommandLists(listCount, lists);
+            m_lastListCount = listCount;
+        }
     }
     streamline::renderEnd();
 
@@ -4733,6 +4899,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_stats.stagingMB = float(ms.stagingMB);
         m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
         m_stats.copyWaits = m_copyWaits;
+    }
+    {
+        uint64_t targets = 0;
+        for (const auto& [tex, held] : m_targetSizes)
+            if (tex->resource.Get() == held.first)
+                targets += held.second;
+        m_stats.targetMB = float(double(targets) / (1024.0 * 1024.0));
+        m_stats.textureMB = float(double(m_textureBytes) / (1024.0 * 1024.0));
+        m_stats.rayTracingMB = float(double(m_blasBytes) / (1024.0 * 1024.0));
     }
     m_stats.recordMs = m_recordMs;
     m_stats.commandLists = m_lastListCount;
@@ -5040,6 +5215,7 @@ void D3D12Renderer::forgetBlas(const D3D12Mesh* mesh)
     const auto it = m_blas.find(mesh);
     if (it == m_blas.end())
         return;
+    m_blasBytes -= std::min(m_blasBytes, it->second.bytes);
     retire(std::move(it->second.buffer));
     m_blas.erase(it);
 }
@@ -5155,6 +5331,8 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
             uav.UAV.pResource = b.buffer.Get();
             built.push_back(uav);
             m_frames[m_frameIndex].staging.push_back(std::move(scratch)); // freed once this frame is done
+            b.bytes = info.ResultDataMaxSizeInBytes;
+            m_blasBytes += b.bytes;
             it = m_blas.emplace(gm, std::move(b)).first;
             ++newBuilds;
         }
@@ -5172,6 +5350,7 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
     // Free bottom levels nothing near has used for a while (the city streams past).
     for (auto it = m_blas.begin(); it != m_blas.end();) {
         if (m_rtFrame - it->second.lastUsed > 600) {
+            m_blasBytes -= std::min(m_blasBytes, it->second.bytes);
             retire(std::move(it->second.buffer));
             it = m_blas.erase(it);
         } else {

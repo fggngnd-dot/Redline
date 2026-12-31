@@ -1453,6 +1453,11 @@ std::vector<CarDesign> makeCatalogue()
     const size_t luxury = list.size();
     addLuxuryCars(list);          // vvslov's luxury pack (NewSetCars.h): numbers 220-239
     addTrueToLifeCars2(list);     // vvslov's true-to-life cars, group 2 (NewSetCars.h): numbers 280-299
+    addTrueToLifeCars3(list);     // vvslov's true-to-life cars, group 3 (NewSetCars.h): numbers 300-319
+    addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
+    addAirportSetMachines(list);  // and its ground machines: numbers 325-334
+    addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
+    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379 (360-374 so far)
     bigEngines(luxury);
     return list;
 }
@@ -3781,6 +3786,8 @@ const char* vehicleClassName(VehicleClass c)
     case VehicleClass::Quad: return "Quads & side-by-sides";
     case VehicleClass::Aircraft: return "Aircraft";
     case VehicleClass::Special: return "Special";
+    case VehicleClass::Airport: return "Airport ground machines";
+    case VehicleClass::Camper: return "RVs & campers";
     case VehicleClass::Count: break;
     }
     return "";
@@ -4653,6 +4660,18 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+int drawbarPartner(int model)
+{
+    const auto& list = carCatalogue();
+    if (model < 0 || size_t(model) >= list.size() || !list[size_t(model)].drawbar)
+        return -1;
+    const bool cart = list[size_t(model)].physics.trailer;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].drawbar && list[i].physics.trailer != cart && !list[i].hidden)
+            return int(i);
+    return -1;
+}
+
 Livery serviceOf(const CarDesign& design) { return design.duty != Livery::None ? design.duty : design.livery; }
 
 int serviceCarModel(Livery service, int year)
@@ -5495,6 +5514,10 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     ps.rearWheelWidth = d.rearTyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
+    if (d.drawbar) {
+        out.drawbar = true;
+        out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+    }
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;

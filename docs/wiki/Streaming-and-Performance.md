@@ -74,6 +74,48 @@ face draws only the clusters of a mesh inside its own 90-degree view, and skips 
 its pixels. `REDLINE_PROBE_MIN_PIXELS=N` changes that size, and `REDLINE_NO_PROBE_CLUSTERS=1` draws
 meshes whole, to compare. `--no-probe` turns the probe off, leaving reflections of the sky only.
 
+## Vehicles' share of video memory
+
+Every vehicle model is in the game at once (300 car models on 28 December, plus boats and aircraft), but only
+the few near the camera need their detailed meshes on the card:
+
+- **Near bodies on demand.** A car model's near body (and its glass) only shows within 32 m, so it goes on the
+  card when a car of that model comes within 92 m (from the copy kept in RAM, a few milliseconds of uploads a
+  frame) and the far or mid body draws until then. Before this, every model's near body stayed on the card for
+  good: 1.2 GB in the cloud run.
+- **Shared parts.** A wheel, tyre, caliper or pane of glass that several models have exactly alike is one mesh
+  on the card (976 MB of wheels, tyres and glass were 220 MB of different ones).
+- **One budget, oldest first** (`game/src/VehicleMemory.h`). Cars' near bodies and light packs, boats and
+  aircraft all count in one share of the card, 1024 MB by default (`graphics.vehicle_memory_mb` in
+  `settings.ini`). When it is over, the sets nothing has used for longest go first; anything used in the last
+  3 s stays (it is on screen or about to be), and anything unused for 2 minutes goes anyway. On Direct3D 12 it
+  is also a category of the card's own budget, so a full card lowers the vehicles' share before the world's
+  detail drops.
+- **Bent cars let go.** A crashed car keeps its own bent copies of its body and glass (one in video memory,
+  more in RAM for the bends). Once it has been more than 32 m away for 8 s, the bent near body and glass go;
+  the far body still shows the damage, and the near copies are bent again from the saved damage if you
+  come back.
+- **Geometry heaps given back** (Direct3D 12). Meshes live in 256 MB blocks of video memory. After loading,
+  a block can sit almost empty yet stay held by a few meshes. Every quarter second the game looks for a block
+  at most a quarter full; when the others have room, its meshes move across on the copy queue (24 MB a round,
+  never stalling a frame), and the empty block goes back to the driver. The log says `Geometry heaps:
+  emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off. A block left empty (after a
+  teleport, say) goes back after 4 seconds.
+- **Car and aircraft models share those blocks** (Direct3D 12). A model put on the card during play (a car's
+  near body or full-detail cabin, an aircraft's pack) goes into the same blocks as the streamed city, copied on
+  the copy queue. It used to get two buffers of its own and, past 128 MB in a frame, a wait for the GPU: a
+  120-136 ms frame each time a car's full model came in. `REDLINE_OLD_MESH_UPLOADS=1` goes back to that.
+
+## Test drives
+
+`--drive 0 --cruise 90` puts you in a car that drives itself through the city at 90 km/h: right-hand lane,
+straight on at most junctions and a turn every four (right, then left), slowing for its turns and stopping for
+cars in its way (parked ones too), passing (or turning round in) a jammed junction; before it pulls out round
+a stopped car it backs up until that car is 7 m ahead. It logs `Cruise: ... km/h at x z, N
+junctions passed` every 5 s. Use it to measure a fast drive the same way on any machine (video memory,
+streaming, pop-in). `RedlineRoadCruiseChecks` drives it 90 s downtown at noon and checks it keeps to the
+streets without a wreck.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
@@ -89,8 +131,10 @@ set `REDLINE_NO_CACHE=1`.
 | Title bar | FPS, chunks loaded, video memory, triangles |
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`); `effect_detail` is the share of smoke puffs and flame cards drawn (it drops below 1 when effects run over budget, far fires first, so the budget seldom has to leave anything out). `--no-live-stats` turns it off |
+| `Video memory:` lines in `bin\logs\redline.log` | At 10 s, every 30 s, whenever the total climbs 200 MB, and at exit: what the card holds and what Windows moved out to system RAM, then meshes by kind (cars' near and far bodies, wheels, full-detail cars, boats, aircraft, motorcycles, world chunks by level, and anything else by the loading stage or frame section that made it), textures, render targets, ray tracing, and the rest (DLSS, the driver, free space in the geometry heaps). The same numbers are live-stats columns `vram_meshes_mb`, `vram_textures_mb`, `vram_targets_mb`, `vram_raytracing_mb` and `vram_mesh_kinds`. The `Cars on the card:` line at loading says how much the cars keep for good and which models are biggest |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
-| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload` |
+| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload`. On Direct3D 12 the frame's `render` time is split further into `render: gather`, `render: DLSS`, `render: frame generation`, `render: side lists` and `render: submit`. The first game frames count too (marked `game frame 0`, `1`, `2`). Test runs (`--frames`) leave it off unless `REDLINE_HITCH_MS` is set |
+| First frames after loading | The loading screen stays over the game's first frames (up to 3, until one draws in under 100 ms): after a game update the graphics driver can take seconds to get new shaders ready on the first frame, and a loading screen at 100% doesn't look like a hang. The log says how long: `Loading: first frames drawn behind the loading screen in N ms`. DLSS sets itself up on its first frame (the first launch after an update: about 10 s on an RTX 5060 Ti), which happens behind the loading screen: `Loading: the slowest loading frame took N ms` says so when it's over half a second. Test runs show none of this unless `REDLINE_LOADING_SCREEN=1`; without it they still draw one DLSS frame before the game's first |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
 | Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |

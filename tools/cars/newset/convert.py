@@ -43,7 +43,7 @@ LIT_LENSES = {"lens_red": 1.0, "lens_amber": 3.0}
 # lens. At the shared tail brightness the Umbra's and Lama's lit tails read as dull red paint at night.
 LED_TAILS = {"sovrano", "lancetr", "seraph", "umbra", "stormgtx", "h8", "vargr", "vargrlt", "lama", "aperta", "etwo",
              "falkeone", "terra", "turbine", "storm05"}
-SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost")
+SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost", "glass_ws")  # (glass_ws: the "any kind" set's canopies)
 DISPLAY = re.compile(r"^(needle|ui_.*|screen|hg_screen)$")
 
 
@@ -260,7 +260,9 @@ RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # Sliding doors stepped further out than the file's track (metres, sideways): the Access Cab's rear doors are about
 # 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
 # file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
-SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
+# The airport set's minivans (12-26): on the files' 11.5 and 12.5 cm steps their sliding doors ran back along the
+# quarter panels 1-4 mm off them; 18 and 20 cm clear them.
+SLIDE_OUT = {"accesscab": {"door_rear": 0.2}, "homeward": {"door_rear": 0.18}, "fernway": {"door_rear": 0.2}}
 # Handed-over sizes that are off from the model (m): the Fleetway's sheet gave 1.6 wide, its body is 1.87 over the
 # fenders; the Coyle 32's gave 3.48 long, its body is 3.63 nose to tail (and 1.87 over its rear tyres).
 SIZE_FIX = {"fleetway": (None, 1.868), "coyle32": (3.635, 1.87)}
@@ -271,7 +273,7 @@ MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "
 
 
 # vvslov's true-to-life cars (handover.py puts them in as t1<key>: some of their keys are taken by earlier cars).
-TRUE_TO_LIFE = ("t1", "t2")
+TRUE_TO_LIFE = ("t1", "t2", "t3")
 
 
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
@@ -662,6 +664,13 @@ def driver_of(name, spec):
     doors = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3"}
     if name in doors:
         return doors[name]
+    # A second piece on the same door (the RVs: a sliding door's carriage, the bus-style pair of side doors) or boot
+    # (a van's two back doors).
+    m = re.match(r"^(door_(?:front|rear)_[LR])_(?:carriage|\d)$", name)
+    if m:
+        return doors[m.group(1)]
+    if re.match(r"^trunk_\d$", name):
+        return "trunk"
     if name in ("window_L", "window_R"):
         return "window" + ("0" if name.endswith("L") else "1")
     if name == "hood":
@@ -813,7 +822,30 @@ TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "
 # The Serene's rear arch lip had a corner 3 mm inside the tyre's outer edge with the wheel hanging; it moves out.
 # The Shirane's low side skirts reach 4 cm in over the tyre's outer edge below its hubs: a third figure, how far in
 # from the tyre's outer face points move out (1.5 cm when not given).
-HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045)}
+# The Halyard Aft's front arch wraps in low ahead of the tyre, 3 cm in from its outer face.
+HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045), "t3halaft": (0.06, 0.006, 0.04)}
+# Cars whose belly pan has a slot for each front tyre drawn tight round it at rest (car key: drop m, margin): the
+# slot's ends are moved fore and aft until the tyre hanging that far clears them. The Salt Spear's enclosed front
+# wheels drop through slots in its floor.
+SLOT_CLEAR = {"aksaltspear": (0.04, 0.006)}
+
+
+def clear_slots(body, drop, margin):
+    """Moves the body points across a tyre's width that it would meet hanging up to drop below rest forward or back
+    along the car, out to the tyre's circle plus margin (the ends of a slot in the floor)."""
+    moved = 0
+    for x, y, z, R, hw in ARCHES:
+        for P in body.P:
+            for d in np.linspace(0.0, drop, 9):
+                q = P - np.array([x, y - d, z])
+                r = R + margin
+                hit = (np.abs(q[:, 0]) < hw + margin) & (np.abs(q[:, 1]) < r) & (np.hypot(q[:, 1], q[:, 2]) < r)
+                if hit.any():
+                    out = np.sqrt(np.maximum(r * r - q[hit, 1] ** 2, 0.0))
+                    P[hit, 2] = z + np.where(q[hit, 2] >= 0.0, out, -out)
+                    moved += int(hit.sum())
+    if moved:
+        print("  moved %d floor points clear of the hanging tyres" % moved)
 
 
 def clear_hanging(body, drop, margin, band=0.015):
@@ -849,6 +881,22 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "
                                                 "t2g1sport", "t2zephmk1", "t2zephr1", "t2zephvtr", "t2pulce", "t2leggera",
                                                 "t2muster")})
 STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
+STEER_CLEAR["t3regatta"] = (0.006, 0.07)  # a soft 2-tonne 1971 coupe: 5 cm of bump left it on its stops over a lot bump
+# The airport set's minivans and old hatch (12-26): tyres 6-9 mm into the arch liner at full lock (the Fernway's handoff
+# notes it: "within millimetres of the plastic under the hood").
+STEER_CLEAR.update({k: (0.006, None) for k in ("homeward", "fernway", "thimble")})
+# Group 3 (12-26): the cars whose tyre brushed its arch somewhere in its travel (the Rampart 400 at 22 degrees of lock).
+STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3lareinass", "t3ramp67", "t3kurier", "t3hopper",
+                                                "t3coyle34", "t3halaft")})
+# The "any kind" set's bubble car (12-27): its 10 inch tyres sit 1-2 cm under the arch lips; 5 cm of bump wanted.
+STEER_CLEAR["akbubble"] = (0.006, 0.05)
+# The Salt Spear's front spats hug the tyre: steered its 6 degrees at rest, it met their inner faces.
+STEER_CLEAR["aksaltspear"] = (0.006, 0.04)
+# vvslov's RVs (12-27): built with their whole steering, the tie rods are part of the body and stand still while the
+# knuckles steer: at full lock the tyre's inner edge runs 2-6 cm into the rod's end (and the Wander's beam). Their
+# points move clear, as the arch liners' do.
+STEER_CLEAR.update({k: (0.006, None) for k in ("rvnomad", "rvfern", "rvwander", "rvwandere", "rvhako", "rvband", "rvbw74",
+                                                "rvcre31", "rvhouse")})
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 
@@ -1008,6 +1056,8 @@ def convert(src, out_root, slug=None):
     lock = float(r.get("steer_lock") or 34.0)
     if key in HANG_CLEAR:
         clear_hanging(near[""][0], *HANG_CLEAR[key])
+    if key in SLOT_CLEAR:
+        clear_slots(near[""][0], *SLOT_CLEAR[key])
     if key in LID_CLEAR:
         clear_lids(near, r["moving"])
     if key in STEER_CLEAR:
@@ -1034,8 +1084,9 @@ def convert(src, out_root, slug=None):
             meshes.append(("glass_" + nm, glass.arrays()))
     meshes.append(("wheel_front", near["wheel_FL"][0].shifted(centre["FL"]).arrays()))
     meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
-    meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
-    meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    for name, c in (("brake_front", "FL"), ("brake_rear", "RL")):
+        if "knuckle_" + c in near:  # (a car whose back hubs are part of its axle or body has no back knuckle)
+            meshes.append((name, near["knuckle_" + c][0].shifted(centre[c]).arrays()))
     meshes = mark_inside(meshes)
     write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
     near_tris = sum(a[5].shape[0] for _, a in meshes)
