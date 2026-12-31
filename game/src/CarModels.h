@@ -114,7 +114,7 @@ inline bool heavyLivery(Livery l)
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12 };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12, Steam };
 
 // A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
 // the way it turns and how far it opens. Left-hand side; the right is its mirror image.
@@ -140,7 +140,10 @@ enum class PieceDriver : uint8_t {
     Level,      // hangs level about its axis however its parents turn (a bucket truck's bucket)
     // Walk-in vehicles (vehicles/WalkIn.h): a locker, drawer, the fridge or a door inside, opened by hand;
     // `which` its place in the model's walk-in plan (Car::use).
-    Use
+    Use,
+    // A steam engine's motion (a crosshead, its connecting rod, the valve gear): by its table over one turn of the
+    // engine (the table's 0..1), turning (degrees) or sliding (share of its slide).
+    Crank
 };
 struct PiecePart {
     std::string name;
@@ -216,6 +219,7 @@ struct CarDesign {
     // Driving
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
+    bool whistle = false; // its horn is a steam whistle (cars/whistle_*: the traction engine)
     // Its engine's recordings by name (assets/sounds/engines/<name>: a quad's single, a trike's V-twin, the bikes'
     // own tables), in place of `sound`'s. Empty: `sound`'s.
     std::string engineTable;
@@ -240,6 +244,9 @@ struct CarDesign {
     // How hard the crumple zones are to fold (CarModelData::crumpleStrength); 0 = by body style. A very light car
     // (a kei car, a hot rod) folds as far as a normal one only with softer zones: it brings less energy into the wall.
     float crumple = 0.0f;
+    // Where the hood ends at the back (car frame z), for the crash structure's crumple zone; 0 = at the body's
+    // windscreen. A tractor's driver sits out back over the rear axle: its whole hood, from the dash on, folds.
+    float hoodRear = 0.0f;
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;
@@ -260,7 +267,16 @@ struct CarDesign {
     int hitch = 0;
     // A trailer on one axle (the Dewdrop, the Pop-Top): its two physics pairs stand either side of it, drawn as one.
     bool singleAxle = false;
+    // A crawler (an excavator, a dozer: VehicleSettings::tracked) or a machine whose wheels are pieces of its own (a
+    // loader's on its front frame): its four physics wheels never drawn. seatOn: the piece its cab is on (an
+    // excavator's upper, which swings), "" = the body.
+    bool wheelsHidden = false;
+    std::string seatOn;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
+    // A working machine's own road grime and age (vvslov 12-28: light wear and dirt): -1 = the city's usual mix.
+    // dirt 0 washed .. 1 filthy (Car::dirt), age 0 kept .. 3 (Car::age).
+    float workDirt = -1.0f;
+    int workAge = -1;
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
     // tops out near 100-120 km/h and would roll in a turn a car takes flat).
@@ -403,6 +419,19 @@ struct CarModelData {
     int train = 0;           // CarDesign::train: carts in the train a tug brings
     int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
+    bool wheelsHidden = false; // CarDesign::wheelsHidden: no wheels drawn
+    bool bakedGrime = false; // the pack carries its own grime mask (a worn machine, wear.py): addGrime keeps it where higher
+    int seatPiece = -1;      // CarDesign::seatOn: the part (parts[]) the driver turns with, -1 = the body
+    bool levers = false;     // a working machine: arm_ job controls on the player's levers (I/K, Q/E, T/G, Shift+I/K, Shift+Q/E, Shift+T/G)
+    // A machine's tool corners (parts[first], a point at rest): a lever stops when one would go into the ground,
+    // a wall or a car (CarSystem::stepWork).
+    std::vector<std::pair<int, glm::vec3>> toolTips;
+    // Each lever's reach (the file's rest is 0; 0 at one end: the rest is as far as it goes that way), what it works
+    // ("boom", "swing"...: the hint; "" = none), and whether the swing goes round and round (an excavator's upper).
+    std::array<float, 6> leverLow{-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    std::array<float, 6> leverHigh{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<std::string, 6> leverNames;
+    bool swingWraps = false;
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;
@@ -443,7 +472,7 @@ std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.
 // Where road grime collects on a body's paint (uv.y of its Paint vertices; see the car shaders).
-void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius);
+void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius, bool keepBaked = false);
 bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
