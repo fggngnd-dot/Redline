@@ -74,9 +74,24 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
         // The old lake road north, the slow way to the Narrows.
         {"Old Shore Road", "Route 41", K::Highway, 1, 70.0f, F::AtGrade, "",
          V{{690, -10}, {675, -150}, {630, -290}, {575, -405}}},
-        // Down the river valley from Cedar Falls to Pike's Landing.
-        {"Pike Road", "Route 30", K::Highway, 1, 80.0f, F::AtGrade, "",
-         V{{434, 1854}, {650, 1820}, {850, 1740}, {1070, 1659}}},
+        // Down the river valley from Cedar Falls to Pike's Landing (world
+        // metres: it used to end where the airport's south field is now).
+        {"Pike Road", "Route 30", K::Highway, 1, 80.0f, F::AtGrade, "", V{}, V{},
+         V{{-302, 5653}, {200, 6000}, {700, 6350}, {1100, 6617}}},
+        // Kaskaw International's landside gates (world metres; the roads
+        // inside the fence are the airport's own): the east gate up to the
+        // Coast Highway on the Saltmarsh hills, the west gate (Terminal 3)
+        // onto the county road west of the field, the South Terminal's gate
+        // down through the glades to the Coast Highway, the cargo city's onto
+        // the Coast Highway along the fill.
+        {"KIA East Gate Road", "Airport Rd", K::Highway, 1, 50.0f, F::AtGrade, "", V{}, V{},
+         V{{4252, 3950}, {4450, 3925}, {4640, 3885}, {4790, 3845}}},
+        {"KIA West Gate Road", "Airport Rd", K::Highway, 1, 40.0f, F::AtGrade, "", V{}, V{},
+         V{{828, 3950}, {770, 4005}, {716, 4068}}},
+        {"KIA South Terminal Road", "Airport Rd", K::Highway, 1, 40.0f, F::AtGrade, "", V{}, V{},
+         V{{1400, 5852}, {1420, 6080}, {1460, 6275}}},
+        {"KIA Cargo Road", "Airport Rd", K::Highway, 1, 40.0f, F::AtGrade, "", V{}, V{},
+         V{{4296, 5120}, {4405, 5112}}},
 
         // ---- Out to the islands (points as the islands are authored) ----
         // The Overseize Highway: off the Coast Highway at the toe, over the
@@ -146,7 +161,10 @@ const std::vector<RailSpec>& RoadNetwork::railPlan()
     static const std::vector<RailSpec> list = {
         {"Lakeshore Circle", "Scamtrak", 130.0f,
          {{494, 628}, {440, 590}, {330, 470}, {240, 260}, {215, 40}, {200, -250}, {150, -400}, {0, -380}, {-150, -300},
-          {-242, -208}, {-314, 613}, {-437, 1280}, {-160, 1669}, {100, 1790}, {420, 1830}, {700, 1800}, {1060, 1640}, {1300, 1500}, {1560, 1220}, {1690, 900},
+          {-242, -208}, {-314, 613}, {-437, 1280}, {-160, 1669}, {100, 1790}, {420, 1830},
+          // (round Kaskaw International, inside the Coast Highway: never across the field)
+          {578, 1906}, {721, 1947}, {865, 1887}, {968, 1883}, {968, 1839}, {1193, 1836}, {1226, 1800}, {1376, 1798},
+          {1391, 1787}, {1392, 1679}, {1392, 1671}, {1511, 1673}, {1531, 1653}, {1531, 1577}, {1560, 1220}, {1690, 900},
           {1700, 600}, {1660, 380}},
          {{"Union Terminal", {494, 628}},
           {"Wrenfield", {188, -382}},
@@ -155,7 +173,7 @@ const std::vector<RailSpec>& RoadNetwork::railPlan()
           {"Garnet", {-437, 1280}},
           {"Redwater", {-160, 1669}},
           {"Cedar Falls", {434, 1854}},
-          {"Pike's Landing", {1070, 1659}},
+          {"Pike's Landing", {721, 1947}},
           {"Port Halcyon", {1717, 797}},
           {"Sable Creek", {1655, 367}}}},
     };
