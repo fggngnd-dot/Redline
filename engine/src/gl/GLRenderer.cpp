@@ -17,6 +17,7 @@
 #include "redline/DiskCache.h"
 #include "GLShaders.inl"
 #include "GLCloudShaders.inl"
+#include "GLSmokeShaders.inl"
 
 namespace redline {
 
@@ -206,6 +207,7 @@ GLRenderer::GLRenderer(Window& window)
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "volumetric clouds");
     m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "cloud shadows", "#define CLOUD_SHADOW 1\n");
+    m_smokeShader = makeShader(shaders::kPostVertex, shaders::kSmokeFragment, "smoke volumes");
     m_cloudShadowTex = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, kCloudShadowSize, kCloudShadowSize, GL_LINEAR);
     glGenFramebuffers(1, &m_cloudShadowFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, m_cloudShadowFbo);
@@ -435,6 +437,97 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudsDrawn = true;
 }
 
+void GLRenderer::releaseSmokeTarget()
+{
+    if (m_smokeTarget.fbo) {
+        glDeleteFramebuffers(1, &m_smokeTarget.fbo);
+        const GLuint tex[2] = {m_smokeTarget.light, m_smokeTarget.depth};
+        glDeleteTextures(2, tex);
+    }
+    m_smokeTarget = {};
+}
+
+void GLRenderer::drawSmoke(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize)
+{
+    m_smokeDrawn = false;
+    if (!volumetricSmoke || !m_smokeShader || smokeVolumes.empty()) {
+        smokeVolumes.clear();
+        return;
+    }
+    const int w = std::max((viewportSize.x + 1) / 2, 1), h = std::max((viewportSize.y + 1) / 2, 1);
+    if (m_smokeTarget.width != w || m_smokeTarget.height != h) {
+        releaseSmokeTarget();
+        m_smokeTarget.width = w;
+        m_smokeTarget.height = h;
+        m_smokeTarget.light = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
+        m_smokeTarget.depth = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
+        glGenFramebuffers(1, &m_smokeTarget.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_smokeTarget.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_smokeTarget.light, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, m_smokeTarget.depth, 0);
+        const GLenum bufs[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
+        glDrawBuffers(2, bufs);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            log::warn("Smoke framebuffer is incomplete: no smoke volumes");
+            volumetricSmoke = false;
+            smokeVolumes.clear();
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            return;
+        }
+    }
+    // The kMaxSmokeVolumes that look biggest (see below).
+    std::vector<SmokeVolume>& vols = smokeVolumes;
+    if (vols.size() > kMaxSmokeVolumes) {
+        // By how big each looks (its distance in its own radii, from its edge): by plain distance a few
+        // small dust puffs at the camera's feet pushed a blast's whole cloud down the street off the list.
+        auto look = [&](const SmokeVolume& v) {
+            const float r = std::max(v.radius * std::max(v.stretch, 1.0f), 0.05f);
+            return (glm::length(v.centre - camera.position) - r) / r;
+        };
+        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(),
+                          [&](const SmokeVolume& a, const SmokeVolume& b) { return look(a) < look(b); });
+        vols.resize(kMaxSmokeVolumes);
+    }
+    glm::vec4 A[kMaxSmokeVolumes], B[kMaxSmokeVolumes], C[kMaxSmokeVolumes], D[kMaxSmokeVolumes];
+    for (size_t i = 0; i < vols.size(); ++i) {
+        A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));
+        B[i] = glm::vec4(vols[i].albedo, std::max(vols[i].density, 0.0f));
+        C[i] = glm::vec4(vols[i].heat, std::max(vols[i].stretch, 0.3f), vols[i].seed, vols[i].glow);
+        D[i] = glm::vec4(std::clamp(vols[i].edge, -1.0f, 1.0f), 0.0f, 0.0f, 0.0f);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m_smokeTarget.fbo);
+    glViewport(0, 0, w, h);
+    const Shader& sh = *m_smokeShader;
+    sh.bind();
+    applyEnvironment(sh, env);
+    auto bind = [](int unit, GLenum target, GLuint tex) {
+        glActiveTexture(GL_TEXTURE0 + GLenum(unit));
+        glBindTexture(target, tex);
+    };
+    bind(0, GL_TEXTURE_2D, m_sceneSurface);
+    bind(3, GL_TEXTURE_3D, m_cloudShape);
+    bind(4, GL_TEXTURE_3D, m_cloudDetail);
+    sh.set("uSurface", 0);
+    sh.set("uCloudShape", 3);
+    sh.set("uCloudDetail", 4);
+    sh.set("uInvViewProj", glm::inverse(viewProj));
+    sh.set("uCameraPos", camera.position);
+    sh.set("uTime", env.time);
+    sh.set("uAmbientIntensity", env.ambientIntensity);
+    sh.set("uFullSize", glm::vec2(viewportSize));
+    static const float kSteps[4] = {16.0f, 24.0f, 32.0f, 48.0f};
+    sh.set("uSmokeInfo", glm::vec4(float(vols.size()), kSteps[std::clamp(smokeQuality, 0, 3)], float(m_smokeFrame++ % 1024u), 1.0f));
+    glUniform4fv(sh.location("uSmokeA"), GLsizei(vols.size()), &A[0].x);
+    glUniform4fv(sh.location("uSmokeB"), GLsizei(vols.size()), &B[0].x);
+    glUniform4fv(sh.location("uSmokeC"), GLsizei(vols.size()), &C[0].x);
+    glUniform4fv(sh.location("uSmokeD"), GLsizei(vols.size()), &D[0].x);
+    drawFullscreen();
+    glActiveTexture(GL_TEXTURE0);
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
+    smokeVolumes.clear();
+    m_smokeDrawn = true;
+}
+
 void GLRenderer::createProbe()
 {
     glGenTextures(1, &m_probeTexture);
@@ -525,6 +618,7 @@ GLRenderer::~GLRenderer()
     setMeshUploader(nullptr);
     releaseTargets();
     releaseCloudTargets();
+    releaseSmokeTarget();
     {
         const GLuint tex[5] = {m_cloudPlace, m_cloudShape, m_cloudDetail, m_cloudWeather, m_cloudShadowTex};
         glDeleteTextures(5, tex);
@@ -1347,6 +1441,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_ssaoShader->set("uViewProj", viewProj);
         m_ssaoShader->set("uInvViewProj", glm::inverse(viewProj));
         m_ssaoShader->set("uCameraPos", camera.position);
+        m_ssaoShader->set("uTime", env.time);
         drawFullscreen();
         glBindFramebuffer(GL_FRAMEBUFFER, m_aoBlur.fbo);
         m_ssaoBlurShader->bind();
@@ -1359,6 +1454,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
     // 3a) Volumetric clouds (half size), for the resolve to lay over the scene.
     drawClouds(env, camera, viewProj, viewportSize);
+    // 3a') Smoke volumes (half size), laid over the scene and clouds by the resolve.
+    drawSmoke(env, camera, viewProj, viewportSize);
     glBindFramebuffer(GL_FRAMEBUFFER, m_hdr.fbo);
     m_resolveShader->bind();
     bindTexture(0, m_sceneColor);
@@ -1417,6 +1514,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
     m_resolveShader->set("uCloudLight", 10);
     m_resolveShader->set("uCloudDepth", 11);
+    m_resolveShader->set("uSmokePass", m_smokeDrawn ? 1.0f : 0.0f);
+    if (m_smokeDrawn) {
+        glActiveTexture(GL_TEXTURE0 + 5);
+        glBindTexture(GL_TEXTURE_2D, m_smokeTarget.light);
+        glActiveTexture(GL_TEXTURE0 + 6);
+        glBindTexture(GL_TEXTURE_2D, m_smokeTarget.depth);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    m_resolveShader->set("uSmokeLight", 5);
+    m_resolveShader->set("uSmokeDepth", 6);
     drawFullscreen();
 
     // 3b) Temporal AA: blend with last frame's result, moved to where it is now.
