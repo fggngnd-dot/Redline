@@ -197,6 +197,9 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
         }
     }
     m_splitLocks = std::make_unique<std::mutex[]>(models.size());
+    m_bending = std::make_unique<std::atomic<int>[]>(models.size());
+    for (size_t m = 0; m < models.size(); ++m)
+        m_bending[m] = 0;
     m_prewarm = std::thread([this] {
         for (size_t m = 0; m < m_split.size(); ++m)
             for (int v : {0, 2, 1}) {
@@ -215,6 +218,14 @@ DamageView::~DamageView()
     m_stopPrewarm = true;
     if (m_prewarm.joinable())
         m_prewarm.join();
+    // (Bends still being worked out read the pieces and structures this view and the crash system hold.)
+    for (auto& [id, cm] : m_cars)
+        for (BendJob& job : cm.jobs)
+            if (job.done.valid())
+                job.done.wait();
+    for (BendJob& job : m_orphans)
+        if (job.done.valid())
+            job.done.wait();
 }
 
 namespace {
@@ -581,6 +592,8 @@ void DamageView::build(int model, int variant, bool parallel)
     // only been let go: the pieces cut from it still stand for the car.
     if (split.built[variant] && (split.version[variant] == md.packVersion || variantOf(md, variant).empty()))
         return;
+    if (split.built[variant] && m_bending[size_t(model)] > 0)
+        return; // (a bend is being worked out from its pieces: cut again later, by cutReady)
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
         scope.emplace("car damage: split");
@@ -679,6 +692,8 @@ bool DamageView::cutReady(int model, int variant, bool fine)
         std::unique_lock<std::mutex> lock(m_splitLocks[size_t(model)], std::try_to_lock);
         if (!lock.owns_lock())
             return older;
+        if (m_bending[size_t(model)] > 0)
+            return older; // (a bend is being worked out from the pieces that stand: put the new ones in after)
         const bool jobFine = job.fine;
         Split fresh = job.result.get();
         if (split.built[variant] && split.version[variant] == job.version && (split.fine || !jobFine || variant != 0))
@@ -724,19 +739,34 @@ void DamageView::finishCuts()
                 pending |= !cutReady(int(key / 3), int(key % 3));
             }
         if (!pending)
-            return;
+            break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    for (auto& [id, cm] : m_cars)
+        for (BendJob& job : cm.jobs)
+            if (job.done.valid())
+                job.done.wait();
 }
 
 void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
                            const std::vector<Dent>& dents, int part, Bent& out, bool* shatteredOut, const Changes* changes)
 {
+    size_t redone = 0;
+    bendVertices(piece, st, snap, dents, part, out.vertices, out.mesh != nullptr, changes, true, shatteredOut, &redone);
+    m_lastBendRedone += redone;
+    m_lastBendVertices += piece.data.vertices.size();
+    putIn(piece, out);
+}
+
+void DamageView::bendVertices(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
+                              int part, std::vector<Vertex>& vertices, bool keep, const Changes* changes, bool parallel,
+                              bool* shatteredOut, size_t* redoneOut)
+{
     const MeshData& src = piece.data;
     // Only what changed since the last bend, when there is a last bend of this same piece to keep.
     const bool partSwung = changes && part >= 0 && size_t(part) < changes->parts.size() && changes->parts[size_t(part)];
-    const Changes* only = changes && !changes->all && !partSwung && out.vertices.size() == src.vertices.size() && out.mesh ? changes : nullptr;
-    out.vertices.resize(src.vertices.size());
+    const Changes* only = changes && !changes->all && !partSwung && vertices.size() == src.vertices.size() && keep ? changes : nullptr;
+    vertices.resize(src.vertices.size());
     glm::mat3 rt(1.0f);
     glm::vec3 t(0.0f);
     if (part >= 0) {
@@ -744,7 +774,8 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
         t = snap.partPos[size_t(part)];
     }
     std::atomic<bool> shattered{false};
-    WorkerPool::shared().parallelFor(src.vertices.size(), 4096, [&](size_t b, size_t e) {
+    std::atomic<size_t> redoneAll{0};
+    auto range = [&](size_t b, size_t e) {
         bool broke = false;
         size_t redone = 0;
         for (size_t i = b; i < e; ++i) {
@@ -844,15 +875,25 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
                 v.position = x - src.origin;
             if (std::isfinite(n.x + n.y + n.z))
                 v.normal = n;
-            out.vertices[i] = v;
+            vertices[i] = v;
         }
         if (broke)
             shattered = true;
-        m_lastBendRedone += redone;
-    });
-    m_lastBendVertices += src.vertices.size();
+        redoneAll += redone;
+    };
+    if (parallel)
+        WorkerPool::shared().parallelFor(src.vertices.size(), 4096, range);
+    else
+        range(0, src.vertices.size());
     if (shatteredOut && shattered)
         *shatteredOut = true;
+    if (redoneOut)
+        *redoneOut += redoneAll;
+}
+
+void DamageView::putIn(const Piece& piece, Bent& out)
+{
+    const MeshData& src = piece.data;
     const redline::Bounds bounds = boundsOf(out.vertices);
     if (out.mesh && out.indexCount != src.indices.size())
         out.mesh.reset(); // (cut again since: other vertices, other triangles)
@@ -870,15 +911,9 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
     }
 }
 
-void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
+DamageView::Changes DamageView::changesSince(const Car& car, CarMeshes& cm, int variant)
 {
-    redline::profile::Scope scope("car damage: bend");
-    const auto start = std::chrono::steady_clock::now();
-    m_lastBendRedone = 0;
-    m_lastBendVertices = 0;
-    const CarStructure& st = car.crash->structure();
     const DamageSnapshot& snap = car.crash->view();
-    Split& split = m_split[size_t(car.model)];
     // What changed since this variant was last bent.
     CarMeshes::Basis& was = cm.basis[variant];
     Changes changes;
@@ -915,14 +950,6 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
         // Most of the car moved (a roll, a blast): no point picking vertices one by one.
         changes.all = moved * 5 > nodes * 4;
     }
-    bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr, &changes);
-    for (size_t p = 0; p < st.parts.size(); ++p) {
-        bool shattered = false;
-        bendPiece(split.parts[p][size_t(variant)], st, snap, car.dents, int(p), cm.parts[p][size_t(variant)],
-                  variant == 1 ? &shattered : nullptr, &changes);
-        if (shattered)
-            cm.shattered[p] = true;
-    }
     was.pos = snap.pos;
     was.grad = snap.grad;
     was.crumple = snap.crumple;
@@ -931,7 +958,121 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
     was.dents = car.dents;
     cm.shapeVersion[variant] = snap.shapeVersion;
     cm.dentVersion[variant] = car.damageVersion;
+    return changes;
+}
+
+void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
+{
+    redline::profile::Scope scope("car damage: bend");
+    const auto start = std::chrono::steady_clock::now();
+    m_lastBendRedone = 0;
+    m_lastBendVertices = 0;
+    const CarStructure& st = car.crash->structure();
+    const DamageSnapshot& snap = car.crash->view();
+    Split& split = m_split[size_t(car.model)];
+    const Changes changes = changesSince(car, cm, variant);
+    bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr, &changes);
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        bool shattered = false;
+        bendPiece(split.parts[p][size_t(variant)], st, snap, car.dents, int(p), cm.parts[p][size_t(variant)],
+                  variant == 1 ? &shattered : nullptr, &changes);
+        if (shattered)
+            cm.shattered[p] = true;
+    }
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
+{
+    BendJob& job = cm.jobs[variant];
+    if (job.work)
+        return false; // (one at a time: the next starts once this one is in)
+    const CarStructure& st = car.crash->structure();
+    const Split& split = m_split[size_t(car.model)];
+    auto work = std::make_shared<BendWork>();
+    work->model = car.model;
+    work->variant = variant;
+    work->snap = car.crash->view();
+    work->dents = car.dents;
+    work->changes = changesSince(car, cm, variant);
+    // Last bend's vertices go with it (moved, not copied: drawn meanwhile from the meshes), to be kept where
+    // nothing moved.
+    const size_t pieces = st.parts.size() + 1;
+    work->vertices.resize(pieces);
+    work->keep.assign(pieces, 0);
+    work->shattered.assign(st.parts.size(), 0);
+    for (size_t p = 0; p < pieces; ++p) {
+        Bent& b = p == 0 ? cm.shell[variant] : cm.parts[p - 1][size_t(variant)];
+        work->keep[p] = b.mesh != nullptr;
+        work->vertices[p] = std::move(b.vertices);
+        b.vertices.clear();
+    }
+    ++m_bending[size_t(car.model)];
+    std::atomic<int>* bending = &m_bending[size_t(car.model)];
+    work->stamp = split.stamp[variant];
+    job.work = work;
+    job.next = 0;
+    job.first = !cm.shell[variant].mesh;
+    job.done = std::async(std::launch::async, [work, &st, &split, bending]() {
+        const auto start = std::chrono::steady_clock::now();
+        const int v = work->variant;
+        for (size_t p = 0; p < work->vertices.size(); ++p) {
+            const Piece& piece = p == 0 ? split.shell[size_t(v)] : split.parts[p - 1][size_t(v)];
+            bool shattered = false;
+            // (On this thread alone: the worker pool belongs to the main thread and the crash jobs.)
+            bendVertices(piece, st, work->snap, work->dents, int(p) - 1, work->vertices[p], work->keep[p] != 0, &work->changes, false,
+                         v == 1 && p > 0 ? &shattered : nullptr, &work->redone);
+            work->total += piece.data.vertices.size();
+            if (p > 0 && shattered)
+                work->shattered[p - 1] = 1;
+        }
+        work->ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+        --*bending;
+    });
+    return true;
+}
+
+bool DamageView::finishBend(CarMeshes& cm, int variant)
+{
+    BendJob& job = cm.jobs[variant];
+    if (!job.work)
+        return false;
+    if (job.done.valid()) {
+        if (job.done.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return false;
+        job.done.get();
+    }
+    redline::profile::Scope scope("car damage: bend");
+    BendWork& work = *job.work;
+    const Split& split = m_split[size_t(work.model)];
+    if (split.stamp[variant] != work.stamp) {
+        job = {}; // (its pieces were cut again since it started: bent again from the new ones)
+        return false;
+    }
+    const size_t pieces = work.vertices.size();
+    // A piece whose mesh is still to be made: one of those at a time while the frame's budget has room (a car's
+    // first bend made a dozen meshes in one go: tens of ms on vvslov's PC, PC check 11). Updates all go in at
+    // once (a few ms), so the body, its panels and its glass never stand from two different bends.
+    while (job.next < pieces) {
+        const size_t p = job.next;
+        Bent& b = p == 0 ? cm.shell[variant] : cm.parts[p - 1][size_t(variant)];
+        const Piece& piece = p == 0 ? split.shell[size_t(variant)] : split.parts[p - 1][size_t(variant)];
+        const bool make = !b.mesh || b.indexCount != piece.data.indices.size();
+        if (make && job.next > 0 && m_bendSpentMs >= kBendBudgetMs)
+            return false; // (the rest next frame)
+        const auto start = std::chrono::steady_clock::now();
+        b.vertices = std::move(work.vertices[p]);
+        putIn(piece, b);
+        if (p > 0 && work.shattered[p - 1])
+            cm.shattered[p - 1] = true;
+        m_bendSpentMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+        ++job.next;
+    }
+    m_lastBendMs = work.ms;
+    m_lastBendRedone = work.redone;
+    m_lastBendVertices = work.total;
+    job = {};
+    return true;
 }
 
 bool DamageView::shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>& built, std::vector<redline::Vertex>& bent,
@@ -1064,6 +1205,20 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             cm.basis[v] = {};
         }
         const bool stale = recut || cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
+        if (!inlineBends) {
+            // Bent on a thread of its own, put in over the next frames (PC check 11: one car's bend was 60-90 ms
+            // in a frame of the sports-car room's first blast). Until a car's first bend is all in, it's drawn
+            // as it was; after that, its last shape stands until the next one is in.
+            finishBend(cm, v);
+            if (!cm.jobs[v].work && (!cm.shell[v].mesh || (stale && due)) && startBend(car, cm, v))
+                bent = true;
+            if (!cm.shell[v].mesh || (cm.jobs[v].work && cm.jobs[v].first)) {
+                if (v == variants[0])
+                    return false;
+                continue;
+            }
+            continue;
+        }
         // A first bend waits for room in this frame's budget too (a pile-up's first bends used to land in one
         // frame: 130-190 ms on vvslov's PC); until then the car is drawn as it was. Otherwise the last shape
         // stands a frame or two longer.
@@ -1379,10 +1534,16 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
 
 void DamageView::endFrame()
 {
+    m_orphans.erase(std::remove_if(m_orphans.begin(), m_orphans.end(),
+                                   [](BendJob& job) { return job.done.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }),
+                    m_orphans.end());
     m_bendSpentMs = 0.0f;
     m_debrisSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {
+            for (BendJob& job : it->second.jobs)
+                if (job.done.valid())
+                    m_orphans.push_back(std::move(job)); // (its future would wait for it on the spot)
             it = m_cars.erase(it);
             continue;
         }

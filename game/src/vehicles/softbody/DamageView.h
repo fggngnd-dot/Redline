@@ -64,11 +64,15 @@ public:
                        std::vector<redline::MeshInstance>& out);
     // Forget cars not drawn since the last call (they've been tidied away or are far off).
     void endFrame();
+    // Bend in the frame that asks (checks and tools: the bent body is there as soon as drawBody returns) rather
+    // than on a thread of its own, the bent meshes put in over the next frames (the game: main.cpp turns this
+    // off). The vertices come out the same either way.
+    bool inlineBends = true;
 
-    // How long the last re-bend took (ms, main thread + helpers).
     // Waits for every body still being cut in the background and puts the pieces in (for checks and tools: the
-    // game draws a car as it was meanwhile).
+    // game draws a car as it was meanwhile), and for every bend still being worked out (drawn at the next draw).
     void finishCuts();
+    // How long the last re-bend took (ms: working out its vertices, plus putting them on the card when inline).
     float lastBendMs() const { return m_lastBendMs; }
     // Of the last bend's vertices, how many were worked out again (the rest kept from the bend before).
     size_t lastBendRedone() const { return m_lastBendRedone; }
@@ -103,7 +107,34 @@ private:
         bool hidden = false;                   // shattered side window, gone
         size_t indexCount = 0;                 // of the piece it was made from
     };
+    // The nodes and dents that changed since a variant's last bend (all of them: nothing to keep).
+    struct Changes {
+        bool all = true;
+        std::vector<uint8_t> nodes;    // per node: 1 = moved or folded since
+        std::vector<Dent> dents;       // dents new, grown or gone since (their reach is redone)
+        std::vector<uint8_t> parts;    // per part: 1 = swung since (its piece is redone)
+    };
+    // A bend worked out on a thread of its own (inlineBends off): what it was given, and what came of it.
+    struct BendWork {
+        int model = 0, variant = 0;
+        int stamp = 0; // the pieces' Split::stamp it was bent from
+        DamageSnapshot snap;
+        std::vector<Dent> dents;
+        Changes changes;
+        std::vector<std::vector<redline::Vertex>> vertices; // [0] the shell, [p + 1] part p (last bend's, then this one's)
+        std::vector<uint8_t> keep;                           // per piece: may keep last bend's vertices where nothing moved
+        std::vector<uint8_t> shattered;                      // per part: its window broke
+        size_t redone = 0, total = 0;
+        float ms = 0.0f;
+    };
+    struct BendJob {
+        std::shared_ptr<BendWork> work;
+        std::future<void> done;
+        size_t next = 0;    // pieces put in so far (a first bend makes its meshes a few a frame)
+        bool first = false; // the car's first bend: not drawn bent until all of it is in
+    };
     struct CarMeshes {
+        BendJob jobs[3];
         uint32_t shapeVersion[3] = {0, 0, 0};
         uint32_t dentVersion[3] = {0, 0, 0};
         int splitVersion[3] = {-1, -1, -1};    // the Split::version its meshes were bent from
@@ -124,13 +155,6 @@ private:
             std::vector<Dent> dents;
         };
         Basis basis[3];
-    };
-    // The nodes and dents that changed since a variant's last bend (all of them: nothing to keep).
-    struct Changes {
-        bool all = true;
-        std::vector<uint8_t> nodes;    // per node: 1 = moved or folded since
-        std::vector<Dent> dents;       // dents new, grown or gone since (their reach is redone)
-        std::vector<uint8_t> parts;    // per part: 1 = swung since (its piece is redone)
     };
     struct DebrisMesh {
         std::unique_ptr<redline::Mesh> mesh;
@@ -156,6 +180,21 @@ private:
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
                    int part, Bent& out, bool* shatteredOut, const Changes* changes = nullptr);
+    // Works out a piece's bent vertices into `vertices` (any thread: it reads only what it's given). `keep`: the
+    // vertices hold this piece's last bend, so only those that `changes` reach are worked out again.
+    static void bendVertices(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
+                             int part, std::vector<redline::Vertex>& vertices, bool keep, const Changes* changes, bool parallel,
+                             bool* shatteredOut, size_t* redoneOut);
+    // Puts a piece's bent vertices on the card (main thread): its mesh made the first time, updated after.
+    static void putIn(const Piece& piece, Bent& out);
+    // What a bend works from (main thread): what changed since the last one, and the basis kept for the next.
+    Changes changesSince(const Car& car, CarMeshes& cm, int variant);
+    // Starts a variant's bend on a thread of its own; true if it did. And puts in a finished one: true once all of
+    // its pieces are in (`first`: its meshes are being made, a few a frame, within this frame's budget).
+    bool startBend(const Car& car, CarMeshes& cm, int variant);
+    bool finishBend(CarMeshes& cm, int variant);
+    std::unique_ptr<std::atomic<int>[]> m_bending; // per model: bends being worked out from its pieces (they stay put meanwhile)
+    std::vector<BendJob> m_orphans;                // bends of cars no longer drawn, left to finish
 
     const std::vector<CarModelData>& m_models;
     const CrashSystem& m_crashes;

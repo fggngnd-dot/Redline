@@ -464,6 +464,29 @@ int main()
             // (Counted, not timed: on a shared CI machine half a millisecond either way is noise.)
             check(partAll > 0 && partRedone * 10 < partAll * 8, "and works out under 80% of the vertices again (share)",
                   partAll ? double(partRedone) / double(partAll) : 1.0);
+            // The game bends on a thread of its own and puts the meshes in over the next frames (PC check 11): the
+            // car is drawn as it was until then, and comes out the same.
+            DamageView threaded(game, site.cars->crashes());
+            threaded.inlineBends = false;
+            std::vector<redline::MeshInstance> out3;
+            int frames = 0;
+            bool drawn = false;
+            for (; frames < 400 && !drawn; ++frames) {
+                out3.clear();
+                drawn = threaded.drawBody(*car, car->current.position, car->current.rotation, paint, true, eye, 2.0f, out3);
+                threaded.endFrame();
+                if (!drawn) {
+                    threaded.finishCuts();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+            }
+            const auto* bentThreaded = out3.empty() || !out3[0].mesh ? nullptr : dynamic_cast<const KeepingGpu*>(out3[0].mesh->gpu());
+            float apart = bentThreaded && bentAll && bentThreaded->vertices.size() == bentAll->vertices.size() ? 0.0f : 1e9f;
+            if (apart == 0.0f)
+                for (size_t i = 0; i < bentAll->vertices.size(); ++i)
+                    apart = std::max(apart, glm::length(bentThreaded->vertices[i].position - bentAll->vertices[i].position));
+            check(drawn && frames > 1, "bent on its own thread, the car is drawn as it was for a frame or more first (frames)", frames);
+            check(apart < 1e-4f, "and then bent the same as in the frame (m off at most)", apart);
         }
         redline::setMeshUploader(nullptr);
     }

@@ -4033,6 +4033,7 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    damageView.inlineBends = false; // (bends worked out on a thread of their own, put in over the next frames)
     // A wreck with its hood sprung or gone shows the car's own engine bay when its full model is held.
     damageView.ownBay = [&](int model, float dist) -> const redline::Mesh* {
         return model >= 0 && size_t(model) < sim.carModels().size() ? oneOffDetail.bay(model, sim.carModels()[size_t(model)], dist) : nullptr;
