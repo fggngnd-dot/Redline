@@ -140,6 +140,16 @@ bool segmentsCross(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, glm::vec2
     return true;
 }
 
+// Kaskaw Coast Highway's way round the airport, world metres, north to
+// south-west: off the Saltmarsh hills, down the fill east of 09C's end, past
+// the cargo city's gate, along the south shore and round the South Terminal.
+const glm::vec2 kAirportShoreRoad[] = {
+    {4775.0f, 3865.0f}, {4980.0f, 4060.0f}, {5110.0f, 4250.0f}, {5115.0f, 4440.0f}, {5000.0f, 4615.0f},
+    {4700.0f, 4630.0f}, {4460.0f, 4680.0f}, {4430.0f, 4900.0f}, {4430.0f, 5080.0f}, {4310.0f, 5270.0f},
+    {4000.0f, 5280.0f}, {3700.0f, 5275.0f}, {3480.0f, 5380.0f}, {3450.0f, 5580.0f}, {3150.0f, 5610.0f},
+    {2700.0f, 5610.0f}, {2380.0f, 5660.0f}, {2350.0f, 5900.0f}, {2150.0f, 5975.0f},
+};
+
 // The coast road: about 350 m in from the ocean shore all round the island.
 // Short gaps (a river mouth, the break in the Saltmarsh crescent) are bridged;
 // the one open end is at the Kaskaw Narrows, where the North Shore Tollway's
@@ -214,7 +224,26 @@ std::vector<glm::vec2> coastLine(const World& w)
     std::vector<glm::vec2> smooth = out;
     for (size_t i = 1; i + 1 < out.size(); ++i)
         smooth[i] = out[i] * 0.5f + (out[i - 1] + out[i + 1]) * 0.25f;
-    return smooth;
+    // Never across the airfield: round Kaskaw International the road keeps
+    // to the fill between the pad's fence and the sea (map milestone 10),
+    // passing the cargo city's gate; the points that would fall on or near
+    // the pad give way to that line.
+    std::vector<glm::vec2> outAround;
+    bool detoured = false;
+    for (size_t i = 0; i < smooth.size(); ++i) {
+        if (airportPadDistance(smooth[i].x, smooth[i].y) > 300.0f) {
+            outAround.push_back(smooth[i]);
+            continue;
+        }
+        if (!detoured) {
+            for (const glm::vec2& q : kAirportShoreRoad)
+                outAround.push_back(q);
+            detoured = true;
+        }
+    }
+    // The line runs south round the airport: drop any point it left behind
+    // between the detour's ends (the coast points close to its last one).
+    return detoured ? outAround : smooth;
 }
 
 } // namespace
@@ -757,7 +786,7 @@ std::vector<glm::vec2> RoadNetwork::followLand(const std::vector<glm::vec2>& pts
         // (Only the coast road's points, worked out from the shore, may be
         // let go so; a planned route's points are its towns and stations.)
         size_t runEnd = i + 1;
-        if (route.spec.map.empty() && route.spec.isles.empty()) {
+        if (route.spec.map.empty() && route.spec.isles.empty() && route.spec.metres.empty()) {
             float along = glm::distance(pts[i], pts[i + 1]);
             while (runEnd + 1 < pts.size() && along + glm::distance(pts[runEnd], pts[runEnd + 1]) <= 7000.0f &&
                    slices(pts[runEnd], pts[runEnd + 1])) {

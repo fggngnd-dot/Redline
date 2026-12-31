@@ -1483,8 +1483,20 @@ int main()
             check(walkupShot, "a clear line to the walk-up's wall", walkupShot ? 1.0 : 0.0);
         }
         if (walkupShot) {
-            const size_t before = xd.structures().size();
             const glm::vec3 dir = glm::normalize(at - from);
+            // Fired from 2.5 m away, the rocket hasn't armed (5 m): a dud that bounces off, no blast.
+            const size_t woken = xd.structures().size();
+            const glm::vec3 close = at - dir * 2.5f;
+            ex.combat().launch(combat::WeaponId::Rocket, close, dir * 117.0f);
+            for (int i = 0; i < 60; ++i)
+                ex.update(idle, Simulation::kStep);
+            bool dud = false;
+            for (const combat::Ordnance& o : ex.combat().ordnance())
+                dud = dud || (o.kind == combat::WeaponId::Rocket && o.dud);
+            std::printf("    rocket from 2.5 m: dud %d, structures %zu -> %zu\n", int(dud), woken, xd.structures().size());
+            check(dud, "a rocket that hits closer than 5 m is a dud (it hasn't armed)", dud ? 1.0 : 0.0);
+            check(xd.structures().size() == woken, "and it doesn't blow up against the wall", double(xd.structures().size()));
+            const size_t before = xd.structures().size();
             ex.combat().launch(combat::WeaponId::Rocket, from, dir * 117.0f);
             for (int i = 0; i < 60 * 3; ++i)
                 ex.update(idle, Simulation::kStep);

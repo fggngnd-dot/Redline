@@ -29,6 +29,8 @@
 
 namespace sandbox {
 
+struct DoorCutSource; // vehicles/DoorCuts.h
+
 // Their catalogue entries, after everything else in the catalogue (OneOffCars.inc, written by catalogue.py).
 void addOneOffCars(std::vector<CarDesign>& list);
 
@@ -147,8 +149,10 @@ private:
         std::unique_ptr<redline::PreparedUpload> prepared;
     };
     using ReadyPack = std::vector<Ready>;
+    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h;
+    //  walkIn: a room to walk about in, its pale cabin toned)
     static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
-                                    bool walkIn = false);
+                                    const DoorCutSource* cut = nullptr, bool walkIn = false);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
@@ -167,11 +171,12 @@ private:
         std::string path;
         CarShape shape;
         float wheelRadius = 0.0f;
+        std::shared_ptr<const DoorCutSource> cut; // null: no door cut wanted with this read
         CarInsideRule inside;
         bool walkIn = false; // a room to walk about in: its pale cabin toned (tonePaleCabin)
         std::promise<ReadyPack> done;
     };
-    std::future<ReadyPack> startRead(const CarModelData& data);
+    std::future<ReadyPack> startRead(const CarModelData& data, std::shared_ptr<const DoorCutSource> cut = nullptr);
     void stopLoader();
     std::deque<Job> m_jobs;
     std::mutex m_jobLock;

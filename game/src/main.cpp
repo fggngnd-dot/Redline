@@ -478,6 +478,7 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
+//   --blast-age S              ...its look starts S seconds old (to see its cloud late on without minutes of frames)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -489,7 +490,8 @@ bool writeRadioDemo(const std::string& path)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
-//   --doors-open F             ... with its doors held open F (0..1)
+//   --doors-open F             ... with its doors held open F (0..1); the car show's cars too
+//   --show-shot                the car show's cars each take a bullet in the rear bumper (a wreck from then on)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
@@ -751,6 +753,8 @@ struct Options {
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
+    std::optional<glm::vec2> smokeTest; // --smoke-test X Z: fixed smoke volumes there (a cloud, a fireball, a column)
+    std::optional<glm::vec2> puffTest; // --puff-test X Z: a fixed row of smoke puffs there (GL vs D3D12 comparison)
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -816,6 +820,7 @@ struct Options {
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
     float workAll = -1.0f;  // --work-all F: every car's job controls held there (a camper set up, a dump body up)
+    bool showShot = false;  // --show-shot: the car show's cars take a bullet each (drawn as wrecks)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
@@ -942,6 +947,7 @@ struct Options {
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    bool volumetricSmoke = true;  // --no-smoke-volumes: blasts and fire columns as puff cards (the old way)
     float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
@@ -1255,10 +1261,18 @@ Options parseOptions(int argc, char** argv)
                 o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--blast-age") && i + 1 < argc) {
+            sandbox::fx::ExplosionFx::testAge = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 600.0f);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
             o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
         } else if (!std::strcmp(argv[i], "--knock-props") && i + 1 < argc) {
             o.knockProps = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--smoke-test") && i + 2 < argc) {
+            o.smokeTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
+        } else if (!std::strcmp(argv[i], "--puff-test") && i + 2 < argc) {
+            o.puffTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
             o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
             i += 2;
@@ -1282,6 +1296,8 @@ Options parseOptions(int argc, char** argv)
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
+        } else if (!std::strcmp(argv[i], "--show-shot")) {
+            o.showShot = true;
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--work-all") && i + 1 < argc) {
@@ -1475,6 +1491,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--cloud-flight") && i + 1 < argc) {
             o.cloudFlight = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
             o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--no-smoke-volumes")) {
+            o.volumetricSmoke = false;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
@@ -2338,6 +2356,9 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
+// Blender-built cars keep their middle body and clear glass out to here (the far body only past it, where a car
+// is a few dozen pixels across): at 32 m the swap to the far body's tinted windows and thinner shell showed.
+constexpr float kCarMidReach = 60.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
 // A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
 // 200 km/h head-on that's still half a second), a few milliseconds of uploads a frame (CarMeshes, VehicleMemory).
@@ -3591,6 +3612,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
+    renderer.volumetricSmoke = opt.volumetricSmoke;
     renderer.debugView = opt.pbrRange ? 1 : opt.debugView;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -4172,6 +4194,7 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
+        renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
         renderer.shadowsEnabled = shadowSetting > 0;
         renderer.shadowDistance = shadowDistanceFor(shadowSetting);
@@ -5902,6 +5925,8 @@ int run(int argc, char** argv, bool timeTravel)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
                           [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Smoke volumes", "Blast clouds and fire columns ray-marched as real smoke (half size, 16 nearest). Off = the old puff cards (to compare frame times).",
+                          [&] { return renderer.volumetricSmoke; }, [&](bool v) { renderer.volumetricSmoke = v; });
             dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
                           [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
@@ -6437,6 +6462,14 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 if (sandbox::Car* car = shown) {
                     car->keep = true;
+                    if (opt.doorsOpen > 0.0f)
+                        for (int k = 0; k < 4; ++k) {
+                            car->openDoor(k, 1e9f);
+                            car->door[size_t(k)] = opt.doorsOpen;
+                            car->doorTarget[size_t(k)] = opt.doorsOpen;
+                        }
+                    if (opt.showShot)
+                        sim.cars().bulletHit(*car, glm::vec3(0.0f, 0.45f, -sim.carModels()[m].halfExtents.z));
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
                     if (opt.showLights) {
@@ -10197,6 +10230,8 @@ int run(int argc, char** argv, bool timeTravel)
         drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
+        renderer.smokeVolumes.clear(); // (whatever a frame that drew no scene left behind)
+        sandbox::fx::setSmokeVolumeSink(renderer.volumetricSmoke ? &renderer.smokeVolumes : nullptr); // (smoke round 8)
         const auto& bones = sim.playerBones();
         // On a quad, the trike or in the open side-by-side there's no glass: the rider is drawn as on a bike.
         const bool ridingInOpen = sim.playerCar() && sandbox::carCatalogue()[size_t(sim.playerCar()->model)].powersport;
@@ -10805,7 +10840,8 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
                                          : glm::length(pos - viewPos);
-            const bool near = dist < kCarDetailDistance;
+            const CarMeshes& cm = carMeshes[size_t(model)];
+            const bool near = dist < (cm.bodyMid ? kCarMidReach : kCarDetailDistance);
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
             const bool wheelNear = dist < kCarMidDistance;
@@ -10813,7 +10849,6 @@ int run(int argc, char** argv, bool timeTravel)
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
             const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
-            const CarMeshes& cm = carMeshes[size_t(model)];
             if (!cm.in())
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             if (mdl.lazyPack)
@@ -11583,8 +11618,52 @@ int run(int argc, char** argv, bool timeTravel)
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
+        explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
+        if (opt.smokeTest) {
+            // Still smoke volumes across the view at the spot (left to right along +z): a fire's black
+            // column (three segments), a blast's grey-brown cloud, a burning fireball.
+            const glm::vec3 c(opt.smokeTest->x, 0.0f, opt.smokeTest->y);
+            for (int k = 0; k < 3; ++k) {
+                redline::SmokeVolume v;
+                v.centre = c + glm::vec3(0.0f, 3.0f + 4.2f * float(k), -6.0f + 0.6f * float(k));
+                v.radius = 1.6f + 0.7f * float(k);
+                v.stretch = 1.6f;
+                v.albedo = glm::vec3(0.035f, 0.033f, 0.031f);
+                v.density = 1.6f - 0.35f * float(k);
+                v.seed = 1.0f + float(k);
+                v.glow = k == 0 ? 0.6f : 0.0f;
+                renderer.smokeVolumes.push_back(v);
+            }
+            redline::SmokeVolume cloud;
+            cloud.centre = c + glm::vec3(0.0f, 5.0f, 0.5f);
+            cloud.radius = 4.5f;
+            cloud.albedo = glm::vec3(0.16f, 0.14f, 0.12f);
+            cloud.density = 1.0f;
+            cloud.seed = 7.0f;
+            renderer.smokeVolumes.push_back(cloud);
+            redline::SmokeVolume fireball;
+            fireball.centre = c + glm::vec3(0.0f, 2.6f, 6.5f);
+            fireball.radius = 2.6f;
+            fireball.albedo = glm::vec3(0.06f, 0.05f, 0.045f);
+            fireball.density = 2.0f;
+            fireball.heat = 1.0f;
+            fireball.seed = 11.0f;
+            renderer.smokeVolumes.push_back(fireball);
+        }
+        if (opt.puffTest) {
+            // One row of still puffs across the view at the spot, each kind once (left to right along +z):
+            // dense black, thin brown, a fireball's, wall dust; one big brown puff above them.
+            const glm::vec3 c(opt.puffTest->x, 2.5f, opt.puffTest->y);
+            const float t = 0.0f; // (no turn)
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(0), c + glm::vec3(0, 0, -5.4f), 1.5f, 0.9f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, -1.8f), 1.5f, 0.35f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, 1.8f), 1.5f, 1.0f, t, 4.9f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCardTinted(glm::vec3(0.62f, 0.5f, 0.45f)), c + glm::vec3(0, 0, 5.4f), 1.5f, 0.9f, t, 0.0f,
+                                       viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 4.5f, 0), 3.5f, 0.8f, t, 0.0f, viewPos, instances);
+        }
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
                            environment.nightLights > 0.5f, instances);

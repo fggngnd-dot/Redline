@@ -55,7 +55,12 @@ public:
 
     static constexpr size_t kMaxBlasts = 40; // a pile-up's chain of 20-30 blasts keeps all its pieces
     static constexpr size_t kMaxScorches = 24;
-    static constexpr float kLife = 24.0f;       // seconds a blast is drawn (its cloud last)
+    // The wind its clouds drift on (m/s, set each frame by the game): calm air leaves a light drift.
+    glm::vec3 wind{0.0f};
+    // Seconds every new blast's look starts already aged by (--blast-age, to see its cloud late on
+    // without rendering minutes of frames). Only the look: the blast itself still goes off now.
+    static inline float testAge = 0.0f;
+    static constexpr float kLife = 122.0f;      // seconds a blast is drawn (its cloud last: up to two minutes)
     static constexpr float kScorchLife = 240.0f;
 
     struct Debris {
