@@ -13,7 +13,8 @@
   block and leaves the frame standing, the gutted, sooted room open to the street.
 - **Blasts** (`Blast.h`): peak overpressure from the charge's TNT-equivalent mass by Hopkinson-Cranz
   scaling, breaking windows across the city (`GlassSystem.h`: every pane on every building, falling as
-  shards), leaving scorch, spalling and fragment pocks (`BlastMarks.h`) and **craters** sized from field
+  shards: up to 40 a pane, a fifth of them long daggers of plate glass, coming to rest flat and catching
+  the sky piece by piece), leaving scorch, spalling and fragment pocks (`BlastMarks.h`) and **craters** sized from field
   data (`Craters.h`). Scorch is a ragged, near-black patch breaking into soft streaks, each mark turned so
   they point away from the blast.
 - **Fire** room by room (`BuildingFire.h`, a zone model tuned to full-scale fire tests) and up framed

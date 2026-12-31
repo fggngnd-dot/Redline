@@ -42,6 +42,7 @@ private:
         glm::vec3 position{0.0f}, velocity{0.0f};
         glm::vec3 axis{1.0f, 0.0f, 0.0f};
         float angle = 0.0f, spin = 0.0f, size = 0.05f;
+        float length = 1.0f; // a dagger of plate glass is this many times longer than wide
         float floor = 0.0f;
         float age = 0.0f, life = 40.0f;
         bool resting = false;
