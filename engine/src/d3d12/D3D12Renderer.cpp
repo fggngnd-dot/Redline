@@ -1510,6 +1510,8 @@ void D3D12Renderer::createDevice()
             return false;
         m_adapter = adapter;
         m_deviceName = toUtf8(desc.Description);
+        adapterName = m_deviceName;
+        adapterMemoryMB = int(double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0));
         char mem[64];
         std::snprintf(mem, sizeof mem, " (%.1f GB video memory)", double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0));
         log::info("Graphics card: " + m_deviceName + mem);
@@ -1615,6 +1617,12 @@ void D3D12Renderer::createSwapChain(const Window& window)
     ComPtr<IDXGIFactory2>& factory = m_presentFactory;
     check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     dlssSupported = streamline::available();
+    {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5{};
+        rayTracingHardware = !m_softwareAdapter &&
+                             SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5)) &&
+                             o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
+    }
     check(sc1.As(&m_swapChain), "IDXGISwapChain3");
     m_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -4852,6 +4860,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
+            if (budgetCapMB > 0.0f) // (--gpu-profile: run as a smaller card)
+                m_stats.gpuBudgetMB = std::min(m_stats.gpuBudgetMB, budgetCapMB);
         }
         DXGI_QUERY_VIDEO_MEMORY_INFO system{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))

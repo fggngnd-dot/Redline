@@ -243,6 +243,11 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# Graphics presets and the minimum card (ui/Settings): which preset a first launch picks for a GTX 1060,
+# a 6 GB RTX card, an RTX 5060 Ti; what Low turns off; Ultra unchanged.
+add_executable(RedlinePresetChecks PresetChecks.cpp)
+target_link_libraries(RedlinePresetChecks PRIVATE RedlineGame)
+
 # Generated interiors (interiors/): every Interior-tier building in Shy Town
 # gets a floor plan that passes the building rules (stairs, doors, a window in
 # every habitable room, every room reachable, flats complete), its windows line
