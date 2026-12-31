@@ -108,6 +108,8 @@ const Field kFields[] = {
     {"lift_kmh", &VehicleSettings::liftKmh},
     {"frontal_area", &VehicleSettings::frontalArea},
     {"governed_speed", &VehicleSettings::governedSpeed}, // m/s
+    {"engine_inertia", &VehicleSettings::engineInertia}, // kg m2: a scooter-engined car's tiny flywheel (its drag goes with it)
+    {"wheel_mass", &VehicleSettings::wheelMass},         // kg per wheel and tyre: a bubble car's 10 inch wheels (their drag goes with it)
 };
 
 std::string trim(const std::string& s)

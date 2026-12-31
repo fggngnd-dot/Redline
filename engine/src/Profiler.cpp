@@ -70,6 +70,14 @@ void beginFrame()
     }
 }
 
+void discardFrame()
+{
+    for (Track& t : g_tracks) {
+        t.frameMs = 0.0;
+        t.frameNestedMs = 0.0;
+    }
+}
+
 void add(const char* name, double ms)
 {
     track(name).frameMs += ms;

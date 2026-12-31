@@ -1,4 +1,5 @@
 #include "aircraft/AircraftView.h"
+#include "VehicleMemory.h"
 
 #include "bikes/BikeMeshKit.h"
 
@@ -326,6 +327,7 @@ struct AircraftView::Slot {
     bool upload(double budget)
     {
         const auto start = std::chrono::steady_clock::now();
+        redline::MeshKind kind("aircraft");
         while (pendingAt < pending.size()) {
             auto& e = pending[pendingAt++];
             if (!e.second.indices.empty() && e.first != "collide@0") {
@@ -387,6 +389,8 @@ AircraftView::Slot* AircraftView::slot(int model, bool wantNear)
         s->slug = cat[size_t(model)].slug;
     }
     s->lastUsed = m_clock;
+    if (m_memory)
+        m_memory->use(m_memoryGroup, uint64_t(model));
     if (!s->lightReady && !s->lightAsked) {
         s->lightAsked = true;
         s->light = std::async(std::launch::async, [slug = s->slug] { return readAirPack(slug, false); });
@@ -447,12 +451,33 @@ void AircraftView::update(float seconds, double budget)
             if (const AirPackInfo* info = airPackInfo(s.slug))
                 s.index(*info);
             s.retireWait = 1;
+            if (m_memory) {
+                size_t bytes = 0;
+                for (const auto& [name, mesh] : s.meshes)
+                    bytes += mesh ? mesh->gpuBytes() : 0;
+                m_memory->hold(m_memoryGroup, uint64_t(it->first), bytes);
+            }
         }
-        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty())
+        if (m_clock - s.lastUsed > kForget && !s.light.valid() && !s.near.valid() && s.pending.empty()) {
+            if (m_memory)
+                m_memory->release(m_memoryGroup, uint64_t(it->first));
             it = m_slots.erase(it);
-        else
+        } else
             ++it;
     }
+}
+
+void AircraftView::useMemory(VehicleMemory* memory)
+{
+    m_memory = memory;
+    if (!memory)
+        return;
+    // Asked to go: forgotten at the next update, as if not drawn for kForget.
+    m_memoryGroup = memory->addGroup("aircraft", [this](uint64_t model) {
+        const auto it = m_slots.find(int(model));
+        if (it != m_slots.end())
+            it->second->lastUsed = it->second->nearUsed = m_clock - 1e9;
+    });
 }
 
 void AircraftView::prefetch(int model)

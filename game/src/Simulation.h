@@ -248,6 +248,9 @@ public:
     void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
     Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
+    // True once collision round `pos` is built (asks for it if not, without waiting): spawn there next frame
+    // instead of waiting in spawnCar's preload.
+    bool collisionWarm(const glm::vec3& pos, float radius);
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.
     void putPlayerInCar(Car& car);

@@ -19,6 +19,10 @@
 #include <string>
 #include <vector>
 
+namespace sandbox {
+class VehicleMemory;
+}
+
 namespace sandbox::aircraft {
 
 class AircraftView {
@@ -49,6 +53,9 @@ public:
     void update(float seconds, double uploadBudget);
     void finishLoads();
     int resident() const;
+    // Count the models it holds in the vehicles' share of the card (VehicleMemory), which may ask the longest
+    // unused to go sooner than a minute and a half.
+    void useMemory(VehicleMemory* memory);
 
 private:
     struct Slot;
@@ -56,6 +63,8 @@ private:
     double m_clock = 0.0;
     std::unique_ptr<redline::Mesh> m_stairs, m_lamps[3];
     Slot* slot(int model, bool wantNear);
+    VehicleMemory* m_memory = nullptr;
+    int m_memoryGroup = -1;
 };
 
 } // namespace sandbox::aircraft

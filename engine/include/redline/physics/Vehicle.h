@@ -135,6 +135,9 @@ struct VehicleSettings {
     // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
+    // A full trailer on a drawbar (the airport's power cart): it stands on its own two axles and its front axle
+    // turns on a turntable, free like a castor: Vehicle::tow points it the way that axle is moving.
+    bool dolly = false;
     bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
     bool stabilityControl = true; // brakes a wheel to pull the car straight when it slides sideways (off with the handbrake)
     // Road-speed governor (m/s, 0 = none): fleet trucks are set at 105-115 km/h. The throttle fades
@@ -258,6 +261,7 @@ public:
     void park();
     // A trailer behind a tractor: its brakes follow the tractor's (the air line),
     // and its spring brakes come on when the tractor is parked.
+    // A dolly (VehicleSettings::dolly) also turns its front axle the way it's being pulled.
     void tow(const Vehicle& tractor, float dt);
     // Winds a trailer's landing gear down (to stand on when it's dropped) or up (to drive).
     void lowerLandingGear(bool down);
@@ -385,6 +389,7 @@ private:
     std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
+    float m_dollySteer = 0.0f;     // a dolly's turntable (VehicleSettings::dolly), held at a standstill
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
     void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
