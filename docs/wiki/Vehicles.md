@@ -92,6 +92,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Redline-Vehicles for the far-body loader). New spec
   key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
   the work cabs that cut the card's pale strip into a sawtooth).
+  The sixth batch covers the next most-seen traffic: the two box vans in everyday traffic (G-650 Mover 26, Hikari
+  16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
+  Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
+  grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
