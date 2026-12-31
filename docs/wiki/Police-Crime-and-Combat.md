@@ -47,7 +47,10 @@ come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked 
 
 - **Weapons** (`combat/`): pistols, SMGs, rifles, shotguns, melee, thrown explosives, built in code at
   real size; aim with the right mouse, fire with the left, a weapon wheel on **Tab**. Bullets do what
-  they do to the street, props, cars (holes, glass, tyres, fuel tanks) and people.
+  they do to the street, props, cars (holes, glass, tyres, fuel tanks) and people. The rocket
+  launcher's back-blast comes out of the back of the tube as soft grey smoke that hangs for a few
+  seconds, and the rocket leaves a soft smoke trail; smoke and sparks right at the camera fade out
+  so they never fill the screen.
 - **Hand-to-hand** (`fight/`): martial-art styles with combos, kicks, knees, elbows, throws, clinches
   and the ground game; blows measured against real impact data decide what they do to the head, the
   liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off. An eye
