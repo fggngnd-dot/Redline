@@ -1046,6 +1046,35 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 upper = glm::normalize(glm::angleAxis(-0.105f * slight, Z) * upper);
                 fore = glm::normalize(glm::angleAxis(0.150f * slight, glm::inverse(upper) * Z) * fore);
             }
+        // Hands at his sides: off the thighs, not into them (the 12-29 playtest: standing, his fingers sank into his
+        // jeans). The fingertips stay off the thigh (its half-width there with the hip, 16.5 cm at the top to 7.5 at the knee, and 6 cm for the relaxed fingers curling in),
+        // the arm swung out from the shoulder only as far as that takes.
+        static const bool oldIdleHands = std::getenv("REDLINE_OLD_IDLE_HANDS") != nullptr;
+        if (!oldIdleHands && nowGrounded && !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f &&
+            m_cameraMode == 0 && !body.frozen)
+            for (int pass = 0; pass < 2; ++pass) {
+                std::array<BoneTransform, BoneCount> now;
+                m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
+                const glm::quat toHips = glm::inverse(now[Pelvis].rotation);
+                for (const bool left : {true, false}) {
+                    const float s = left ? 1.0f : -1.0f;
+                    const BoneTransform& f = now[left ? ForeArmL : ForeArmR];
+                    const glm::vec3 hand = toHips * (f.position + f.rotation * glm::vec3(0.0f, -0.45f * m_rig.height() / 1.78f, 0.0f) - now[Pelvis].position); // (the fingertips)
+                    const glm::vec3 hip = toHips * (now[left ? ThighL : ThighR].position - now[Pelvis].position);
+                    const glm::vec3 knee = toHips * (now[left ? ShinL : ShinR].position - now[Pelvis].position);
+                    const float t = std::clamp((hand.y - hip.y) / std::min(knee.y - hip.y, -0.05f), 0.0f, 1.0f);
+                    const glm::vec3 thigh = hip + (knee - hip) * t;
+                    if (std::abs(hand.z - thigh.z) > 0.14f || hand.y > hip.y + 0.05f)
+                        continue; // (the hand in front of him or behind, or up at the hip: clear of the thigh)
+                    const float gap = s * (hand.x - thigh.x), want = (0.06f + 0.165f - 0.09f * t) * m_rig.height() / 1.78f; // (the thigh's half-width there, hip to knee, and a finger's)
+                    if (gap >= want)
+                        continue;
+                    const glm::vec3 shoulder = toHips * (now[left ? UpperArmL : UpperArmR].position - now[Pelvis].position);
+                    const float reach = std::max(glm::length(glm::vec2(hand.x - shoulder.x, hand.y - shoulder.y)), 0.3f);
+                    glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                    upper = glm::normalize(glm::angleAxis(std::min((want - gap) / reach, 0.25f), glm::vec3(0.0f, 0.0f, s)) * upper);
+                }
+            }
         // Running with empty hands: the captured arms fold their hands together over the belly, palms down. His stay
         // each on its own side, and the thumbs come up.
         const bool empty = !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0;
