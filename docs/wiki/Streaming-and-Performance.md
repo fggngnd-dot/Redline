@@ -100,7 +100,11 @@ the few near the camera need their detailed meshes on the card:
   at most a quarter full; when the others have room, its meshes move across on the copy queue (24 MB a round,
   never stalling a frame), and the empty block goes back to the driver. The log says `Geometry heaps:
   emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off. A block left empty (after a
-  teleport, say) goes back after 4 seconds.
+  teleport, say) goes back after 4 seconds. When the blocks are nearly full (under 48 MB free), the next one is
+  made ahead, in a frame of its own, rather than in the frame whose meshes need it; that spare isn't given back
+  while the others stay nearly full. A block that takes over 5 ms to make is logged (`Streaming: a geometry heap
+  took N ms to make`), and so is any frame whose submit takes 50 ms or more (`Slow submit:`, with the video
+  memory, the budget and the heaps at that moment).
 - **Car and aircraft models share those blocks** (Direct3D 12). A model put on the card during play (a car's
   near body or full-detail cabin, an aircraft's pack) goes into the same blocks as the streamed city, copied on
   the copy queue. It used to get two buffers of its own and, past 128 MB in a frame, a wait for the GPU: a

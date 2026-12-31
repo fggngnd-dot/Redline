@@ -100,6 +100,11 @@ public:
     // Main thread, once a frame: frees what both fences have passed, and
     // heaps that have stood empty for a while (beyond the first).
     void collect(uint64_t graphicsDone, uint64_t copyDone);
+    // Main thread, once a frame after collect(): when the heaps' free space runs short (kSpareBytes), the next heap is
+    // made now, in a frame of its own, instead of in the frame whose meshes need it. (12-31 on vvslov's PC: the sports
+    // room's 321 ms "render: submit" came as the heaps grew by one, mid-load of the near car bodies.)
+    void keepSpare();
+    static constexpr uint64_t kSpareBytes = 48ull << 20;
 
     GpuMemoryStats stats() const;
 
@@ -129,6 +134,9 @@ private:
         uint64_t copyValue;
     };
     void freeGeometryLocked(const GeometryBlock& block);
+    // One more heap in the list (outside the lock). Logs a slow one. False when the driver won't (out of memory).
+    bool makeHeap(const char* why);
+    uint64_t freeBytesLocked() const; // across the heaps, the draining one left out
     void freeStagingLocked(StagingBlock& block);
 
     ID3D12Device* m_device;
