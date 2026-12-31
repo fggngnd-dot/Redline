@@ -78,6 +78,22 @@ HumanoidPose locomotionPose(const LocomotionState& s)
         p.local[Pelvis] = rotZ(lean) * p.local[Pelvis];
         if (!s.grounded)
             p = blendPoses(p, airPose(s), 0.85f);
+        // Running: the captured runs fold the elbows up to 130 degrees, the hands up at the shoulders (a T-rex's arms,
+        // the 12-29 playtest). A runner's elbows stay near a right angle, the hands swinging past the hips: past 75
+        // degrees, only 40% of the clip's bend is kept (130 -> 97, 105 -> 87), easing in from a jog's pace.
+        static const bool oldRunArms = std::getenv("REDLINE_OLD_RUN_ARMS") != nullptr;
+        if (!oldRunArms && s.speed > 2.2f) {
+            const float k = smooth01((s.speed - 2.2f) / 1.3f);
+            for (const int b : {ForeArmL, ForeArmR}) {
+                glm::quat& q = p.local[size_t(b)];
+                const float bend = 2.0f * std::acos(std::min(1.0f, std::abs(q.w)));
+                const float keep = glm::radians(75.0f);
+                if (bend > keep) {
+                    const float want = keep + 0.4f * (bend - keep);
+                    q = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, 1.0f - k * (1.0f - want / bend)));
+                }
+            }
+        }
         if (s.armsOut > 0.0f) {
             p.local[UpperArmL] = rotZ(s.armsOut) * p.local[UpperArmL];
             p.local[UpperArmR] = rotZ(-s.armsOut) * p.local[UpperArmR];

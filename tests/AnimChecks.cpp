@@ -2,6 +2,7 @@
 // toes and helpers on top of the 14 physics bones), hand grips, pose layers
 // with bone masks, additive poses, inertialization and two-bone IK.
 
+#include "Animation.h"
 #include "CharacterMeshes.h"
 #include "HairSim.h"
 #include "HumanBody.h"
@@ -66,6 +67,23 @@ int main()
     HumanoidRig rig;
     const glm::vec3 feet(3.0f, 0.0f, -2.0f);
     const glm::quat facing = glm::angleAxis(0.6f, glm::vec3(0, 1, 0));
+
+    // --- Running arms: elbows near a right angle, never folded up to the shoulders (the 12-29 playtest's "T-rex" arms:
+    // the captured runs bent them to 130 degrees) ---
+    {
+        float worst = 0.0f;
+        for (float speed : {3.5f, 4.6f, 6.0f})
+            for (int k = 0; k < 24; ++k) {
+                sandbox::LocomotionState st;
+                st.speed = speed;
+                st.phase = 6.2831853f * float(k) / 24.0f;
+                st.time = 0.1f * float(k);
+                const redline::physics::HumanoidPose rp = sandbox::locomotionPose(st);
+                for (const int b : {int(redline::physics::ForeArmL), int(redline::physics::ForeArmR)})
+                    worst = std::max(worst, glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(rp.local[size_t(b)].w)))));
+            }
+        check(worst < 105.0f, "running: elbows bent no more than 105 degrees (worst)", worst);
+    }
 
     // --- Skeleton ---
     check(kSkeletonBones == 52, "skeleton has 52 bones", kSkeletonBones);
