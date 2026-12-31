@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,6 +50,14 @@ int main()
     float travelled = 0.0f, stoppedFor = 0.0f, longestStop = 0.0f;
     glm::vec3 last = start;
     const int steps = int(90.0f / Simulation::kStep); // 90 s
+    // The last few seconds, a line every quarter second: printed if the car is lost (12-31 on Windows CI the driver
+    // was thrown out at speed between 10 and 20 s, and the check crashed reading the car that was gone).
+    std::deque<std::string> recent;
+    auto dumpRecent = [&](const char* why) {
+        std::printf("  -- %s; the last %zu lines:\n", why, recent.size());
+        for (const std::string& l : recent)
+            std::printf("%s", l.c_str());
+    };
     for (int i = 0; i < steps; ++i) {
         redline::profile::beginFrame();
         const Car* car = sim.playerCar();
@@ -58,9 +67,29 @@ int main()
         for (const auto& c : sim.cars().cars()) // (every other car, parked ones too: as --cruise does)
             if (c.get() != car)
                 others.push_back({c->current.position.x, c->current.position.z});
-        const redline::physics::VehicleState& st = car->vehicle->state();
+        const redline::physics::VehicleState st = car->vehicle->state(); // (a copy: the car can go in the update)
         in.drive = cruise.step(*world, st, others);
+        if (i % int(0.25f / Simulation::kStep) == 0) {
+            char line[400];
+            int n = std::snprintf(line, sizeof line, "    t=%5.2f s %5.1f km/h at %7.1f %7.1f vel %5.1f %5.1f steer %.2f thr %.2f brk %.2f damage %.2f\n",
+                                  double(i) * Simulation::kStep, double(st.forwardSpeed * 3.6f), double(st.position.x), double(st.position.z),
+                                  double(st.velocity.x), double(st.velocity.z), double(in.drive.steer), double(in.drive.throttle),
+                                  double(in.drive.brake), double(car->damage));
+            for (const auto& a : sim.traffic().agents()) {
+                const glm::vec2 q(a->position.x - st.position.x, a->position.z - st.position.z);
+                if (a->car != car && glm::length(q) < 25.0f && n > 0 && n < int(sizeof line) - 60)
+                    n += std::snprintf(line + n, sizeof line - size_t(n), "      near %.1f %.1f speed %.1f (%s)\n", double(q.x), double(q.y),
+                                       double(a->speed), a->car ? "physics" : "ghost");
+            }
+            recent.push_back(line);
+            if (recent.size() > 16)
+                recent.pop_front();
+        }
         sim.update(in, Simulation::kStep);
+        if (!sim.playerCar() || !sim.playerCar()->vehicle) {
+            dumpRecent("the driver is out of the car");
+            break;
+        }
         const glm::vec3 p = sim.playerCar()->vehicle->state().position;
         travelled += glm::length(glm::vec2(p.x - last.x, p.z - last.z));
         last = p;
