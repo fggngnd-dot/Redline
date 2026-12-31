@@ -1169,10 +1169,11 @@ int main()
             carpacks::loadNow(int(m));
             if (game[m].body.indices.empty())
                 continue;
-            requestDoorCut(int(m), game[m]);
             std::shared_ptr<const DoorCut> cut;
-            for (int i = 0; i < 6000 && !((cut = doorCut(int(m))) && cut->packVersion == game[m].packVersion); ++i)
+            for (int i = 0; i < 6000 && !((cut = doorCut(int(m))) && cut->packVersion == game[m].packVersion); ++i) {
+                requestDoorCut(int(m), game[m]); // (asked again until taken: one match runs at a time)
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
             if (!cut || cut->packVersion != game[m].packVersion || cut->panel[0].size() * 3 != game[m].body.indices.size())
                 continue;
             Car* car = wallCrash(site, int(m), 30.0f);

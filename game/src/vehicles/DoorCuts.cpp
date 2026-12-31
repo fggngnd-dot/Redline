@@ -273,10 +273,15 @@ void requestDoorCut(int model, const CarModelData& md)
         const auto asked = g_asked.find(model);
         if (asked != g_asked.end() && asked->second == md.packVersion)
             return;
-        g_asked[model] = md.packVersion;
         g_jobs.erase(std::remove_if(g_jobs.begin(), g_jobs.end(),
                                     [](std::future<void>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }),
                      g_jobs.end());
+        // One match at a time, asked again later: a blast among eight parked cars asked for eight at once, eight
+        // near packs read on a four-core machine while their corners were copied here, and the frame starved
+        // (the blast-among-eight check: 66 ms drawing the damage). Its generic panels stand meanwhile.
+        if (!g_jobs.empty())
+            return;
+        g_asked[model] = md.packVersion;
     }
     DoorCutSource source = doorCutSource(model, md);
     std::future<void> job = std::async(std::launch::async, [path = md.nearPack, source = std::move(source)]() {

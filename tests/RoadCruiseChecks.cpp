@@ -61,6 +61,8 @@ int main()
         const redline::physics::VehicleState& st = car->vehicle->state();
         in.drive = cruise.step(*world, st, others);
         sim.update(in, Simulation::kStep);
+        if (!sim.playerCar() || !sim.playerCar()->vehicle)
+            break; // (thrown out in a crash: failed below, not a crash of the check itself)
         const glm::vec3 p = sim.playerCar()->vehicle->state().position;
         travelled += glm::length(glm::vec2(p.x - last.x, p.z - last.z));
         last = p;
