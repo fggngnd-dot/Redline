@@ -502,6 +502,13 @@ struct ShaderSources {
     std::string overlay = d3d12shaders::kOverlay;
     std::string rayTracing = post + d3d12shaders::kRayTracing;
     std::string cull = std::string(d3d12shaders::kCommon) + d3d12shaders::kCull;
+    ShaderSources()
+    {
+        // REDLINE_SHADER_SALT=N (testing only): the lit shaders come out as a program the graphics driver hasn't
+        // seen, so a launch is as cold as the first one after a game update (no driver caches cleared).
+        if (const char* salt = std::getenv("REDLINE_SHADER_SALT"); salt && std::atoi(salt) > 0)
+            scene = "#define REDLINE_SHADER_SALT " + std::to_string(std::atoi(salt)) + "\n" + scene;
+    }
 };
 
 struct SceneShaders {
@@ -915,6 +922,20 @@ void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX
 
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
+    // A still mesh made on the main thread (a car's near body, a full-detail cabin, an aircraft's pack) goes the
+    // streamed meshes' way when there's room: into a geometry heap from the staging ring, copied on the copy queue.
+    // The old way made two committed buffers per mesh (one in video memory, one to copy from) and, past 128 MB in a
+    // frame, waited for the GPU: 12-28 on vvslov's PC, a 120-136 ms frame each time a car's full model came in
+    // near the cruise drive, with the card's memory nearly full (each new buffer pushed others out to system RAM).
+    // REDLINE_OLD_MESH_UPLOADS=1 goes back to the old way.
+    static const bool oldUploads = [] {
+        const char* e = std::getenv("REDLINE_OLD_MESH_UPLOADS");
+        return e && *e && *e != '0';
+    }();
+    if (usage == MeshUsage::Static && !oldUploads)
+        if (std::unique_ptr<PreparedUpload> prepared = prepare(data))
+            if (std::unique_ptr<GpuMesh> mesh = finish(std::move(prepared)))
+                return mesh;
     const MeshLayout layout = meshLayout(data, usage);
     const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 
@@ -3952,7 +3973,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     m_stats.outputWidth = displaySize.x;
     m_stats.outputHeight = displaySize.y;
     stepClock(env.time);
-    gatherDraws(meshes, instances);
+    {
+        profile::Scope scope("render: gather");
+        gatherDraws(meshes, instances);
+    }
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
         bonePalette.clear();
@@ -4311,6 +4335,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const size_t probeBegin = m_batches.size();
     std::vector<int> probeFaces;
     planProbeFaces(camPos, probeFaces);
+    {
+        // The probe is off from a cut until its last face is in (a couple a frame): the constants went up
+        // above, before the faces were planned, so this frame's answer goes in now.
+        const float probeOn = m_probe.valid ? 1.0f : 0.0f;
+        std::memcpy(frame.constantsPtr + offsetof(FrameConstants, probeOn), &probeOn, sizeof probeOn);
+    }
     static const bool probeClusterCulling = std::getenv("REDLINE_NO_PROBE_CLUSTERS") == nullptr; // to compare
     if (wireframe)
         probeFaces.clear();
@@ -4941,7 +4971,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         transition(cl, m_composite, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
         std::string error;
-        const bool ran = !streamline::emulated() && streamline::evaluate(in, error);
+        bool ran = false;
+        {
+            profile::Scope scope("render: DLSS"); // (its first frame sets DLSS up: can take seconds)
+            ran = !streamline::emulated() && streamline::evaluate(in, error);
+        }
         // Streamline left its own heaps, root signature and pipeline on the list: ours again,
         // with the window-size constants for everything after this.
         cl->SetDescriptorHeaps(1, heaps);
@@ -5119,7 +5153,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fg.uiAlpha = {m_uiAlpha.resource.Get(), m_uiAlpha.state, m_displayW, m_displayH};
         fg.backBufferCount = kFrames;
         fg.backBufferFormat = kBackBufferFormat;
-        if (!streamline::frameGeneration(fg, frameGenError)) {
+        bool fgOk = true;
+        {
+            profile::Scope scope("render: frame generation");
+            fgOk = streamline::frameGeneration(fg, frameGenError);
+        }
+        if (!fgOk) {
             // Give it up for this run: next frame remakes the swap chain without it.
             log::error("DLSS Frame Generation failed (" + frameGenError + "): turning it off");
             frameGenStatus = "failed: " + frameGenError;
@@ -5148,7 +5187,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
-    sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    {
+        profile::Scope scope("render: side lists");
+        sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    }
     m_recordMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - recordStart).count();
 
     // --- Submit: new meshes first, then the frame ---
@@ -5188,33 +5230,36 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_uploadListOpen = false;
         m_pendingUploadBytes = 0;
     }
-    ID3D12CommandList* lists[kRecordLists + 1];
-    UINT listCount = 0;
-    lists[listCount++] = preList;
-    for (uint32_t c = 0; c < kCascades; ++c)
-        lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
-    if (!probeFaces.empty())
-        lists[listCount++] = m_recordLists[kRecordProbe].Get();
-    if (m_computeRecorded) {
-        // Async compute: the compute queue starts once the graphics queue has
-        // done everything before this frame (last frame's depth pyramid, this
-        // frame's uploads, the wait for streamed copies) and runs beside the
-        // shadow lists; the main list waits for it.
-        check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
-        // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
-        check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
-        ID3D12CommandList* compute[] = {m_computeList.Get()};
-        m_computeQueue->ExecuteCommandLists(1, compute);
-        check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
-        m_queue->ExecuteCommandLists(listCount, lists);
-        check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
-        ID3D12CommandList* rest[] = {mainList};
-        m_queue->ExecuteCommandLists(1, rest);
-        m_lastListCount = listCount + 2;
-    } else {
-        lists[listCount++] = mainList;
-        m_queue->ExecuteCommandLists(listCount, lists);
-        m_lastListCount = listCount;
+    {
+        profile::Scope scope("render: submit"); // (a new pipeline's first use can wait here for the driver)
+        ID3D12CommandList* lists[kRecordLists + 1];
+        UINT listCount = 0;
+        lists[listCount++] = preList;
+        for (uint32_t c = 0; c < kCascades; ++c)
+            lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
+        if (!probeFaces.empty())
+            lists[listCount++] = m_recordLists[kRecordProbe].Get();
+        if (m_computeRecorded) {
+            // Async compute: the compute queue starts once the graphics queue has
+            // done everything before this frame (last frame's depth pyramid, this
+            // frame's uploads, the wait for streamed copies) and runs beside the
+            // shadow lists; the main list waits for it.
+            check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
+            // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
+            check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
+            ID3D12CommandList* compute[] = {m_computeList.Get()};
+            m_computeQueue->ExecuteCommandLists(1, compute);
+            check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
+            m_queue->ExecuteCommandLists(listCount, lists);
+            check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
+            ID3D12CommandList* rest[] = {mainList};
+            m_queue->ExecuteCommandLists(1, rest);
+            m_lastListCount = listCount + 2;
+        } else {
+            lists[listCount++] = mainList;
+            m_queue->ExecuteCommandLists(listCount, lists);
+            m_lastListCount = listCount;
+        }
     }
     streamline::renderEnd();
 

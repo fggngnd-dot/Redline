@@ -3119,7 +3119,9 @@ LitOut LitPS(LitVSOut i)
         float dirtLevel = (float)((carBits >> 13) & 7u) / 7.0;
         float wear = (float)((carBits >> 22) & 3u) / 3.0;
         float3 Lp = i.local;
-        float mask = saturate(i.uv.y);
+        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
+        float scrape = i.uv.y > 1.5 ? saturate(i.uv.y - 2.0) : 0.0;
+        float mask = i.uv.y > 1.5 ? 0.3 : saturate(i.uv.y);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4;
         if (wear > 0.0 && i.uv.y > -0.5) { // not on the satin inner coat (uv.y -1)
             float up = smoothstep(0.35, 0.95, N.y);
@@ -3167,6 +3169,30 @@ LitOut LitPS(LitVSOut i)
             mirror *= 1.0 - max(dirt, film * 1.6);
             flake *= 1.0 - cover;
         }
+        if (scrape > 0.0) { // crash damage: ragged bare steel, scorched cracked paint round it (see the GL twin)
+            float sn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 31.0) * 0.33 + valueNoise3(Lp * 120.0) * 0.07; // (the fine octave small: at 0.15 it pocked a crumpled hood with lone bare specks)
+            float edge = 0.97 - scrape * 0.3; // at most about a sixth of a badly folded panel bare (it was nearly half: white camouflage blotches in sun)
+            float bare = smoothstep(edge, edge + 0.06, sn); // (a soft edge: 0.025 cut hard-edged patches like camouflage)
+            // The clear coat crazes where the panel folded: its mirror and the flake's glitter go first, so a crumpled
+            // silver or metallic panel reads as bent paint, not liquid chrome (vvslov's 12-26 PC run).
+            float craze = smoothstep(0.0, 0.6, scrape);
+            roughness = lerp(roughness, 0.42, craze);
+            mirror *= 1.0 - 0.8 * craze;
+            metal *= 1.0 - 0.6 * craze;
+            flake *= 1.0 - 0.6 * craze;
+            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
+            albedo = lerp(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            roughness = lerp(roughness, 0.72, soot);
+            mirror *= 1.0 - soot * 0.85;
+            flake *= 1.0 - soot;
+            albedo = lerp(albedo, float3(0.12, 0.12, 0.125) * (0.8 + 0.35 * hash13(floor(Lp * 300.0))), bare);
+            // Bare steel ground off by the road: dull grey, scored in streaks along the scrape, never a mirror.
+            float score = valueNoise(float2(dot(Lp, float3(0.8, 0.2, 0.55)) * 190.0, Lp.y * 9.0));
+            metal = lerp(metal, 0.55, bare);
+            roughness = lerp(roughness, 0.5 + 0.18 * score, bare);
+            mirror *= 1.0 - bare;
+            flake *= 1.0 - bare;
+        }
         paintFlake = flake;
         textured = false;
     } else if (i.mat == MAT_BLOOD) {
@@ -3185,7 +3211,7 @@ LitOut LitPS(LitVSOut i)
         uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
         float wear = (float)((carBits >> 22) & 3u) / 3.0;
         float grime = (float)((carBits >> 13) & 7u) / 7.0;
-        if ((wear > 0.0 || grime > 0.0) && i.uv.y > -0.5) { // uv.y -1: metal inside the cabin or a bay
+        if ((wear > 0.0 || grime > 0.0) && !ownWet && i.uv.y > -0.5) { // uv.y -1: metal inside the cabin or a bay (never on a person: see the tyres below)
             float n = valueNoise3(i.local * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(i.local * 420.0)));
             roughness = lerp(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -3257,7 +3283,9 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (i.mat == MAT_PLAIN && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
+        // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
+        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+        if (i.mat == MAT_PLAIN && cg > 0.0 && !ownWet && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -3843,7 +3871,13 @@ LitOut LitPS(LitVSOut i)
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
 #else
-    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric;
+    // Car paint, bare metal and car glass take the probe here, as on OpenGL, never the composite's screen-space
+    // ray march: on a curved body that march (big steps, a thick hit test) found the street and the car itself in
+    // blocky, smeared patches that slid over the panels as the camera moved: the wavy liquid-chrome look and the
+    // green specks on the PC (car damage PC checks 3 and 4; the bodies' own normals were smooth). Wet ground,
+    // water, polished floors and shop windows keep their screen-space reflections.
+    bool curvedGloss = i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_CARGLASS;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric && !curvedGloss;
     bool probeOn = gProbeOn > 0.5;
 #endif
     // Inside a car the street probe is mostly hidden: blurrier and weaker there (see the OpenGL lit shader).
@@ -4137,6 +4171,19 @@ LitOut LitPS(LitVSOut i)
         uint2 lc = lightCluster(dot(i.rel, gCameraForward), i.svPos.xy);
         color = float3(indoors ? 0.0 : 0.8, indoors ? 0.6 : 0.0, saturate(lc.y / 32.0) * 0.8) / max(gExposure, 1e-4);
     }
+    // Debug views 4-6: 4 the mesh's own normals (as drawn, before any shader detail), 5 the normals the light uses
+    // (after flake, bump and crease detail), 6 material colours: blue paint, yellow bare metal, red lamp, cyan car
+    // glass, grey plain, magenta anything else; darker = a darker base colour.
+    if (gUpscale.y > 3.5 && gUpscale.y < 4.5 && !pane)
+        color = (normalize(i.nrm.xyz) * 0.5 + 0.5) * 0.8 / max(gExposure, 1e-4);
+    if (gUpscale.y > 4.5 && gUpscale.y < 5.5 && !pane)
+        color = (N * 0.5 + 0.5) * 0.8 / max(gExposure, 1e-4);
+    if (gUpscale.y > 5.5 && gUpscale.y < 6.5 && !pane) {
+        float3 mc = i.mat == MAT_PAINT ? float3(0.1, 0.3, 0.9) : i.mat == MAT_METAL ? float3(0.95, 0.8, 0.1) :
+                    i.mat == MAT_LAMP ? float3(0.9, 0.1, 0.1) : i.mat == MAT_CARGLASS ? float3(0.1, 0.9, 0.9) :
+                    i.mat == MAT_PLAIN ? float3(0.6, 0.6, 0.6) : float3(0.9, 0.2, 0.9);
+        color = mc * (0.25 + 0.75 * sqrt(saturate(dot(albedo, float3(0.3333, 0.3333, 0.3333))))) / max(gExposure, 1e-4);
+    }
 #endif
     // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
     if (i.mat == MAT_SKIN) {
@@ -4167,6 +4214,11 @@ LitOut LitPS(LitVSOut i)
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
     const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
+#ifdef REDLINE_SHADER_SALT
+    // A test knob (REDLINE_SHADER_SALT=N): a different program for the graphics driver, as after a game update, so
+    // a launch can be timed with none of these shaders in the driver's own cache. Adds nothing anyone can see.
+    o.color.a += REDLINE_SHADER_SALT * 1e-30;
+#endif
     return o;
 }
 )HLSL";
@@ -4312,6 +4364,10 @@ float4 CompositeScene(FullscreenOut i)
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    // The flat debug views (1, 2, 4-6) stay flat: no ambient occlusion, contact shadow, bounce light or reflection
+    // laid over them here (the reflection added over them made the car damage PC check's normals view look wavy).
+    if (gUpscale.y > 0.5 && gUpscale.y < 6.5 && !(gUpscale.y > 2.5 && gUpscale.y < 3.5))
+        return float4(color, 1.0);
     // Debug view 3: the ambient occlusion alone (white open, black shut; screen-space or ray-traced).
     if (gUpscale.y > 2.5 && gUpscale.y < 3.5)
         return float4((gAoEnabled > 0.5 ? tSrc4.Load(px).r : 1.0).xxx * 0.5 / max(gExposure, 1e-4), 1.0);
@@ -4441,7 +4497,7 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
 float4 CompositePS(FullscreenOut i) : SV_Target
 {
     float4 c = CompositeScene(i);
-    if (gVolume.x > 0.0 || gVolume.y > 0.0) {
+    if ((gVolume.x > 0.0 || gVolume.y > 0.0) && !(gUpscale.y > 0.5 && gUpscale.y < 6.5 && !(gUpscale.y > 2.5 && gUpscale.y < 3.5))) {
         float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
         float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
         float dist = depth > 0.0 ? length(rel) : gVolume.z;

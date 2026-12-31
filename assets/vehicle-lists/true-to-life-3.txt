@@ -1,0 +1,23 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set true-to-life-3. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-ashcombe-croft-90-3f99e27c.zip 3f99e27cfbd8a8dc82f8d6b3eba6417b5eefba5f177fd176350253bebfe31c9f 11561029
+vehicle-corliss-halyard-aft-67fbbd37.zip 67fbbd37605f92215a650a4a4c6d957d5958f83bea3bbb0f56e9eecc36f6f555 12638625
+vehicle-corliss-la-reina-ss-251fe35e.zip 251fe35e5b288e835aff5e7cbcbf7cf87634f3d396d3aa50ab16c9f7b2e2d0f1 14709873
+vehicle-corliss-rampart-400-4c79052d.zip 4c79052df64ee0a99756d7d05e4ee7fb0c345c7f8752ca4acfd8834c9a71a8e8 10304404
+vehicle-corliss-regatta-246093a3.zip 246093a31044531718b545fd81cf9e7765e99f54a327c639d2550f2f69d0bc87 12871594
+vehicle-harlan-cottonmouth-9c763a4b.zip 9c763a4b7b29f10e400b7882220b78143cca08079e812ae20debf51841fad4f6 12997521
+vehicle-harlan-cottonmouth-ii-f2f6c031.zip f2f6c03143d0572cb6b93a0833f065598af2c1dc24e00ded48ec710c0a59f3c6 12633652
+vehicle-harlan-hexen-four-b91e03c8.zip b91e03c8538edf8b07d77c895a44f87bb18a6379e305a050e3c66fcbcf3a4869 12872550
+vehicle-hartwin-kurier-0b74b9a7.zip 0b74b9a74ec0b7581846ef1eae75b01241c30002aba2b623f1637392bda37c5c 12751037
+vehicle-hoshida-sprig-d6b035d9.zip d6b035d9b12c8535f8a76b9db4e1ec65dd35f2614e531127a1f858c62122f27a 13227183
+vehicle-hoshida-tableland-d851bab0.zip d851bab0b3180de44220061b654786324ee6630705effe8414be09e512020c10 12924152
+vehicle-kazehara-itachi-1f976f05.zip 1f976f05cf52ee4d5d304f377e667f1e9ae8a63827f8529f9041aa4fe80db423 12314299
+vehicle-kazehara-raijin-v10-56414eb5.zip 56414eb589e9aed6c926817089a2caa60fbf9348bcbc5b95030dda93b5ea6b58 13235423
+vehicle-kazehara-ronin-gtr-6-mk2-c8c34f56.zip c8c34f56a68106920fd23712ecd569d4cd6cb1db7725244815c64c2eb794385d 12110433
+vehicle-kazehara-tanuki-hopper-46e62d76.zip 46e62d76953a3f53de3de462b35f6f37e150ffa743beef171a0ff3fd0ee8e183 12502305
+vehicle-minato-zephyr-vt-3d55fe5e.zip 3d55fe5e0028337ea915194d3dba909f915d85cd768ed9e4c56c9867e311cd3a 13775289
+vehicle-pembrey-wren-gti-619fd84f.zip 619fd84fe44b2fc9a7a6f234f99b460a7a349fba1f1fcd19b521e3965a415c57 13163421
+vehicle-redfield-coyle-34-sedan-844fdbb6.zip 844fdbb623ae988a1bbca93e078e57ce127bc6bab16f46c20744fab631f7c7f2 12737552
+vehicle-redfield-dustwolf-pup-6d22e6b5.zip 6d22e6b5173a46fc19fd472f9a1545aa516aecca96f65d1984b1cc93d29ccaa2 10807109
+vehicle-sorano-treble-3a8d3b2c.zip 3a8d3b2c0621fe1a463db039ee147f4fee359cefd5ebc9bca986526068550c14 12611411

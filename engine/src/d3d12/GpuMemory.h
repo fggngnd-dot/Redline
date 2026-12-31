@@ -30,6 +30,7 @@
 #include <wrl/client.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -117,7 +118,7 @@ private:
     struct Heap {
         ComPtr<ID3D12Heap> heap;
         RangeAllocator ranges;
-        uint32_t emptyFor = 0; // collect() calls it has been empty
+        std::chrono::steady_clock::time_point emptySince{}; // when collect() first found it empty (zero: in use)
     };
     struct RetiredGeometry {
         GeometryBlock block;

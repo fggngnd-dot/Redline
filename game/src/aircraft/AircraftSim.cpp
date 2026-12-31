@@ -113,7 +113,10 @@ void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& 
         a.pilot.standDown();
         m_messages.push_back("Pilot: \"Your aircraft.\" You have the controls (Y hands them back).");
     }
-    m_player->sitIn(m_aircraft->seatHips(a, seat), a.rotation);
+    if (m_pilotAircraft)
+        m_player->sitIn(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
+    else
+        m_player->sitInAsPassenger(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
     redline::log::info(std::string(m_pilotAircraft ? "Flying" : "Seated in") + " the " + m_aircraft->design(a).name);
@@ -422,6 +425,27 @@ void Simulation::stepAircraftAfter()
                                  ": please stay seated until the seat-belt sign is off.\"");
         m_aircraftArrivals.push_back(std::move(arrived));
     }
+    // Crashed with him aboard (at the controls, in a seat or on his feet in the cabin): nobody walks away.
+    for (const auto& a : m_aircraft->aircraft()) {
+        if (!a->wrecked || a->wreckSeen)
+            continue;
+        a->wreckSeen = true;
+        // (Or a moment ago and still by it: nose first into the lake, the water in the cockpit had him out of the
+        // seat a few steps before the wreck's middle went in.)
+        const bool justLeft = a->id == m_aboardLast && m_time - m_aboardLastAt < 2.0f && glm::distance(m_player->feet(), a->position) < 80.0f;
+        const bool aboard = a->id == m_seatAircraft || a->id == m_pilotAircraft || a->id == m_cabinAircraft || justLeft ||
+                            (m_player->state() == Player::State::OnFoot && m_aircraft->insideCabin(*a, m_player->feet(), 1.0f));
+        if (!aboard || m_wastedTimer > 0.0f)
+            continue;
+        if (m_seatAircraft == a->id && m_player->state() == Player::State::InCar)
+            climbOutOfAircraft(*a); // (thrown clear of the wreck, not left sitting in it)
+        m_health = 0.0f;
+        goDown("The " + m_aircraft->design(*a).name + " went " + a->wreckedBy);
+    }
+    if (const uint32_t now = m_seatAircraft ? m_seatAircraft : m_cabinAircraft) {
+        m_aboardLast = now;
+        m_aboardLastAt = m_time;
+    }
     // Standing in a cabin: carried along by its aircraft's move. Which cabin: the one he stands on, or whose
     // walkable box he's in.
     if (m_player->state() == Player::State::OnFoot) {
@@ -453,10 +477,12 @@ void Simulation::stepAircraftAfter()
         }
     // Seated: in the seat as it moves.
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
-        if (m_player->state() == Player::State::InCar)
-            m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), a->rotation);
-        else
+        if (m_player->state() != Player::State::InCar)
             m_seatAircraft = m_pilotAircraft = 0;
+        else if (m_pilotAircraft)
+            m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
+        else
+            m_player->sitInAsPassenger(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
     }
     // The pilot's word as each stop comes up, for whoever rides along.
     if (aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft ? m_cabinAircraft : m_seatAircraft)) {

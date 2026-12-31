@@ -1,4 +1,5 @@
 #include "redline/Window.h"
+#include "redline/Mesh.h"
 #include "gl/GL.h"
 #include "redline/Log.h"
 
@@ -325,6 +326,7 @@ void Window::paintSplash()
 
 void Window::endFrame()
 {
+    releaseFreedMeshes();
     m_splash = false;
     if (m_openGL)
         glfwSwapBuffers(m_window);
