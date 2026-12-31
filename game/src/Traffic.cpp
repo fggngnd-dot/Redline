@@ -863,8 +863,11 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             a.squeeze = 8.0f;
             a.stillTime = 0.0f;
             a.blockedTime = 0.0f;
-        } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
-            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
+        } else if (a.car && a.unit && a.blockedTime > 24.0f && dist > 30.0f && !a.hold && !a.workingFree && a.overtake <= 0.0f) {
+            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost. Not at 20 s, when
+            // drive() has it back off and go round a car that won't move (both came due together and this won: a bus
+            // held up 31 m from Teo vanished in plain sight, Linux CI, PR 320, CityServicesChecks "A bus held up behind
+            // a car"), and not while it's doing that; if it's still stuck after, it goes.
             makeGhost(a);
             a.squeeze = 8.0f;
             a.blockedTime = 0.0f;
