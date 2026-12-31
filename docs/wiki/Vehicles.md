@@ -72,6 +72,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `recab.py` counts each part's triangles outside the cabin box against the original and refuses (exit 2) if
   any are missing; `recab.py SLUG ORIG FINISHED --check` runs the same test on a finished pack. (An early
   cleanup step had taken grille slats and nose pieces off nine cars; every batch 1 and 2 zip was rebuilt.)
+  The third batch covers the vans, buses and work trucks: Haulmate work van, Garrity 3500 prisoner transport,
+  Excess 3500 removal van, Mister Melty soft-serve step van, Pelicant sweeper, Arrogant XT pumper, Roadhog 590,
+  Barecat armoured car, the Metroline 40 city bus and the Vision school bus. New spec keys: `z0`/`z1`/`roof`
+  (a bus's saloon zone; `z1` keeps a cab-over truck's bonnet out of the cabin), `seat_rgb` (bus passenger seats
+  picked by colour), `dials` (moves a dark panel that hid the dial faces behind it), `clip_at`/`clip_paper`
+  (where the clipboard sits and its paper's tone), `dash_top_dy`/`dash_top_even` (one even tone across a van's
+  low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
+  windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
+  which took the shader's kick scuffs in jagged pale patches).
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent

@@ -219,6 +219,9 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     (void)aft;
     const glm::vec3 l2 = local();
     check(l2.z < l1.z - 3.0f, (std::string(along) + " (m)").c_str(), l1.z - l2.z);
+    if (!(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi))
+        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f)\n",
+                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut);
     check(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi, "and stays inside the cabin (m past the wall)",
           worstOut);
     // A seat in the cabin.

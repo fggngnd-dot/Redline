@@ -48,6 +48,10 @@ Good checks:
 - **Frame-time regression check** (`tools/perf/check_perf.py` against `tools/perf/baseline.json`):
   exactly repeatable work counters fail above +25%; CPU times only warn. See
   [[Streaming and Performance|Streaming-and-Performance]].
+- **Perf baseline** (`tools/perf/check_baseline_change.py`, on pull requests that change
+  `baseline.json`): fails when a work counter grows more than 10% against the base branch, unless
+  the description has a `Perf baseline:` line saying why. Without it, `check_perf.py --update` let
+  a PR make the game heavier with CI green.
 
 ## What CI can't tell you
 
