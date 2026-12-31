@@ -10,12 +10,15 @@
 
 #include <redline/Profiler.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace sandbox;
@@ -59,6 +62,7 @@ int main()
             std::printf("%s", l.c_str());
     };
     bool dumpedHit = false, dumpedStuck = false;
+    double collisionWait = 0.0, longestCollisionWait = 0.0; // real seconds spent waiting for the ground to load
     for (int i = 0; i < steps; ++i) {
         redline::profile::beginFrame();
         const Car* car = sim.playerCar();
@@ -85,6 +89,20 @@ int main()
             recent.push_back(line);
             if (recent.size() > 16)
                 recent.pop_front();
+        }
+        // The ground under it and 1.5 s ahead must be in the physics world first. This check runs the simulation
+        // faster than real time, and on a loaded CI machine the collision streamer's workers fall behind a car at
+        // 80 km/h: 12-31 on Windows the road ahead wasn't there yet and the car dropped ~20 m through it. (In the
+        // game a frame takes real time; the streamer schedules the same two points.)
+        {
+            const glm::vec3 ahead = st.position + st.velocity * 1.5f;
+            const auto from = std::chrono::steady_clock::now();
+            while (!(sim.warmCollision(st.position, 30.0f) && sim.warmCollision(ahead, 30.0f)) &&
+                   std::chrono::steady_clock::now() - from < std::chrono::seconds(30))
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+            collisionWait += waited;
+            longestCollisionWait = std::max(longestCollisionWait, waited);
         }
         const float damageBefore = car->damage;
         sim.update(in, Simulation::kStep);
@@ -128,6 +146,7 @@ int main()
             std::printf("  t=%3.0f s  %5.1f km/h  at %7.1f %7.1f  junctions %d  damage %.2f  steer %.2f thr %.2f brk %.2f hd %d,%d\n", double(i) * Simulation::kStep,
                         double(st.forwardSpeed * 3.6f), double(p.x), double(p.z), cruise.junctions(), double(sim.playerCar() ? sim.playerCar()->damage : -1.0f), double(in.drive.steer), double(in.drive.throttle), double(in.drive.brake), cruise.heading().x, cruise.heading().y);
     }
+    std::printf("  (waited %.1f s in all for the ground to load, %.2f s at most)\n", collisionWait, longestCollisionWait);
     const Car* car = sim.playerCar();
     check(car != nullptr, "still at the wheel after 90 s");
     if (car) {
