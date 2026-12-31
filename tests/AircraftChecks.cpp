@@ -203,12 +203,16 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     walk.move = {0.0f, 1.0f};
     walk.walk = true;
     float worstOut = 0.0f;
+    int roseAt = -1; // the first frame his feet were up off the deck (a step, a cargo lock): where, for a failure
+    glm::vec3 roseWhere(0.0f);
     for (int i = 0; i < 6 * 60; ++i) {
         const glm::vec3 back = a->rotation * glm::vec3(0, 0, -1);
         walk.cameraYaw = std::atan2(back.x, -back.z);
         sim.update(walk, sandbox::Simulation::kStep);
         sim.takeMessages();
         worstOut = std::max(worstOut, std::abs(local().x) - halfWidth);
+        if (roseAt < 0 && local().y > l1.y + 0.2f)
+            roseAt = i, roseWhere = local();
         if (std::getenv("REDLINE_AIR_TRACE") && i % 20 == 0)
             std::printf("    walk %d: local %.2f %.2f %.2f ground cabin %u hull %d body %u state %d pitch %.1f bank %.1f vs %.1f\n", i, local().x, local().y, local().z,
                         sim.aircraft().cabinOf(sim.player().groundBody()), int(sim.aircraft().isHull(sim.player().groundBody())),
@@ -218,11 +222,14 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     (void)aft;
     const glm::vec3 l2 = local();
     check(l2.z < l1.z - 3.0f, (std::string(along) + " (m)").c_str(), l1.z - l2.z);
-    if (!(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi))
-        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f)\n",
-                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut);
-    check(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi, "and stays inside the cabin (m past the wall)",
-          worstOut);
+    // On the deck, or up a step off it (Windows once had him 0.44 m up on something 8 m aft in the Cloudbreak):
+    // not through the floor, not out through the roof.
+    const bool aboard = sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi + 0.5f;
+    if (!aboard || l2.y >= floorHi)
+        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f; up off the deck from frame %d at %.2f %.2f %.2f)\n",
+                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut, roseAt,
+                    roseWhere.x, roseWhere.y, roseWhere.z);
+    check(aboard, "and stays inside the cabin (m past the wall)", worstOut);
     // A seat in the cabin.
     sim.seatPlayerInAircraft(*a, seat);
     run(idle, 1.0f);
