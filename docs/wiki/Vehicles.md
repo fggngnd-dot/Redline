@@ -46,7 +46,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
   the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
   vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
-  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
+  mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
+  `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
+  seats, dash and door cards; a pack that carries the mark anywhere on its body is left as it is. The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
@@ -420,7 +423,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
-  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  they meet the car and the road, with heat shimmer above and a soot column on top. Its flickering orange light on the street is at full strength only at night: by day the sun drowns most of it (about an eighth is left). Sandbox flags:
   `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),

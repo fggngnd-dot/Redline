@@ -1831,7 +1831,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = D3D12_BLEND_OP_ADD;
         b.SrcBlendAlpha = D3D12_BLEND_ZERO;
-        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA; // alpha: how much of the solid scene still shows (see CompositeScene)
         b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];
@@ -1848,6 +1848,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         // cover what is behind them.
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        // The ambient target is left alone here: the layer's light isn't in the scene colour, so a puff's
+        // sky light written there was taken back out of the street behind it by the ambient occlusion
+        // (dark shapes of the roof edges behind a puff under DLSS, PC one-puff test 12-28).
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         if (FAILED(createPipeline(d, m_particlePso, "Particle layer pipeline")))
             m_particlePso.Reset(); // they then stay in the scene, under DLSS
     }
@@ -4183,7 +4187,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
+        // (alpha 1: where no solid surface is drawn, the sky, the composite reads in alpha how much of
+        // the sky still shows past the smoke and glass drawn over it; at 0 smoke over the sky vanished)
+        const float clearColour[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        cl->ClearRenderTargetView(m_sceneColor.rtv, clearColour, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_motion.rtv, black, 0, nullptr);

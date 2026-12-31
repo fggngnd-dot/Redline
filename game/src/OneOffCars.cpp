@@ -153,7 +153,72 @@ void setCarTrimLayers(const int (&layers)[8])
         g_trimLayers[i] = layers[i];
 }
 
-std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& path)
+size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, const CarInsideRule& rule)
+{
+    const auto marked = [](const Vertex& v) { return std::abs(v.uv.y + 1.0f) < 2e-3f && (v.material == 0.0f || v.material == 12.0f); };
+    const MeshData* body = nullptr;
+    for (const auto& [name, m] : meshes)
+        if (name == "body")
+            body = &m;
+    if (!body || body->vertices.empty())
+        return 0;
+    for (const Vertex& v : body->vertices)
+        if (marked(v))
+            return 0; // marked already (convert.py, recab.py): left exactly as it is
+    // the body's outline: its widest point in 40 slices from tail to nose
+    float z0 = 1e9f, z1 = -1e9f;
+    for (const Vertex& v : body->vertices) {
+        z0 = std::min(z0, v.position.z);
+        z1 = std::max(z1, v.position.z);
+    }
+    constexpr int kBins = 40;
+    const float step = std::max(z1 - z0, 1e-3f) / float(kBins);
+    float ext[kBins] = {};
+    const auto bin = [&](float z) { return std::clamp(int((z - z0) / step), 0, kBins - 1); };
+    for (const Vertex& v : body->vertices) {
+        float& e = ext[bin(v.position.z)];
+        e = std::max(e, std::abs(v.position.x));
+    }
+    const float kSill = 0.30f, kMargin = 0.05f;
+    const bool arches = rule.frontAxleZ != 0.0f || rule.rearAxleZ != 0.0f;
+    const auto nearArch = [&](const glm::vec3& p, float wide) {
+        if (!arches)
+            return false;
+        const struct { float z, r, half; } axles[2] = {{rule.frontAxleZ, rule.frontRadius, rule.frontHalfTrack},
+                                                       {rule.rearAxleZ, rule.rearRadius, rule.rearHalfTrack}};
+        for (const auto& a : axles) {
+            const float dy = p.y - a.r, dz = p.z - a.z;
+            // (convert.py: within the tyre's circle plus 12 cm, and out toward the side: wheel x less 30 cm; with
+            // no track known, the wheel's centre is taken as 15 cm inside the body's widest line)
+            const float wheelX = a.half > 0.1f ? a.half : wide - 0.15f;
+            if (dy * dy + dz * dz < (a.r + 0.12f) * (a.r + 0.12f) && std::abs(p.x) > wheelX - 0.30f)
+                return true;
+        }
+        return false;
+    };
+    size_t n = 0;
+    for (auto& [name, m] : meshes) {
+        if (name.rfind("wheel_", 0) == 0 || name.rfind("brake_", 0) == 0 || name.rfind("glass", 0) == 0)
+            continue;
+        for (Vertex& v : m.vertices) {
+            const glm::vec3& p = v.position;
+            const float wide = ext[bin(p.z)];
+            const bool plainOrMetal = v.material == 0.0f || v.material == 12.0f;
+            const bool inside = p.y > kSill && std::abs(p.x) < wide - kMargin && p.z > z0 + 0.15f && p.z < z1 - 0.15f && !nearArch(p, wide);
+            const bool within = std::abs(p.x) < wide + 0.02f && p.z > z0 - 0.02f && p.z < z1 + 0.02f;
+            const float side = (p.x < 0.0f ? -1.0f : 1.0f) * v.normal.x;
+            const bool inner = within && (plainOrMetal || v.material == 11.0f) &&
+                               ((v.normal.y < -0.4f && p.y > 0.6f) || (side < -0.5f && p.y > kSill));
+            if (((inside && plainOrMetal) || inner) && v.uv.y > -1.5f) { // (-2: a cabin clear coat, kept)
+                v.uv.y = -1.0f;
+                ++n;
+            }
+        }
+    }
+    return n;
+}
+
+std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& path, CarInsideRule rule)
 {
     std::vector<std::pair<std::string, MeshData>> out;
     std::ifstream f(path, std::ios::binary);
@@ -171,9 +236,12 @@ std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& 
             redline::log::warn("Car pack " + path + " is cut short");
             return {};
         }
-        giveTrim(e.second);
         out.push_back(std::move(e));
     }
+    if (rule.on)
+        markCarInside(out, rule);
+    for (auto& e : out)
+        giveTrim(e.second);
     return out;
 }
 
@@ -548,6 +616,23 @@ OneOffDetail::~OneOffDetail()
             e.loading.wait();
 }
 
+// The inside-mark rule for a car's full pack: its axles and tyre sizes (the arches keep their dirt).
+static CarInsideRule insideRule(const CarModelData& data)
+{
+    CarInsideRule r;
+    r.on = !data.seats.empty();
+    r.frontAxleZ = data.shape.frontAxleZ;
+    r.rearAxleZ = data.shape.rearAxleZ;
+    float wr = 0.0f;
+    for (const Vertex& v : data.wheel.vertices)
+        wr = std::max(wr, std::abs(v.position.y));
+    r.frontRadius = wr > 0.1f ? wr : 0.34f;
+    r.rearRadius = data.rearWheelRadius > 0.1f ? data.rearWheelRadius : r.frontRadius;
+    r.frontHalfTrack = 0.5f * data.physics.frontTrack;
+    r.rearHalfTrack = 0.5f * (data.physics.rearTrack > 0.1f ? data.physics.rearTrack : data.physics.frontTrack);
+    return r;
+}
+
 std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData& data, std::shared_ptr<const DoorCutSource> cut)
 {
     Job job;
@@ -555,6 +640,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
     job.path = data.nearPack;
     job.shape = data.shape; // (copies: the model's data can change on the main thread meanwhile)
     job.wheelRadius = data.physics.wheelRadius;
+    job.inside = insideRule(data);
     std::future<ReadyPack> f = job.done.get_future();
     {
         std::lock_guard lock(m_jobLock);
@@ -573,7 +659,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
                     m_jobs.pop_front();
                 }
                 try {
-                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.cut.get()));
+                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.inside, j.cut.get()));
                 } catch (...) {
                     j.done.set_exception(std::current_exception());
                 }
@@ -595,11 +681,12 @@ void OneOffDetail::stopLoader()
         m_loader.join();
 }
 
-OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const DoorCutSource* cut)
+OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius,
+                                                     const CarInsideRule& inside, const DoorCutSource* cut)
 {
     // (On a loading thread: the grime and lamp sides, and the packing into upload memory, were the main thread's.)
     ReadyPack out;
-    auto pack = readOneOffPack(path);
+    auto pack = readOneOffPack(path, inside);
     if (cut) // (on the pack as read, before the grime is laid on)
         makeDoorCut(*cut, pack);
     for (auto& [name, m] : pack) {
@@ -810,7 +897,7 @@ void OneOffDetail::beginFrame(double now)
         const auto c = SteadyClock::now();
         tInsert += ms(b, c);
         if (waitForLoads) {
-            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, source.get());
+            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, insideRule(*data), source.get());
             e.failed = e.waiting.empty();
             upload(e, *data, true);
             m_bytes[model] = e.bytes;
