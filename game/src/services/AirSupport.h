@@ -17,6 +17,8 @@
 // gunner fires rifle bursts whenever the crew has the suspect in sight.
 // Pure simulation: ServiceView draws it.
 
+#include "HeliDamage.h"
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -48,6 +50,8 @@ struct AirUnit {
     float fuel = 0.0f;                    // seconds left on station
     float nextAt = 0.0f;                  // can't go up again before this
     int sorties = 0;
+
+    heli::Hurt hurt;                      // shot up, blades gone, going down, a wreck (HeliDamage.h)
 
     bool army = false;                    // Guard Six, the National Guard's gunship (six stars)
     float shootIn = 0.0f;                 // the door gunner: until the next round

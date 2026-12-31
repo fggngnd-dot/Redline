@@ -622,6 +622,26 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   lands it on the centreline in the touchdown zone. The Goldcrest: sits nose up on its tail wheel, turns on it, takes off
   tail up inside 400 m, climbs at 1,600-3,700 ft/min, rolls 250-400 deg/s, loops without stalling, stalls near
   57 kt, and the pilot flies it round and lands it.
+- **Flight assist** (`aircraft/FlightAssist.cpp`, K at the controls, on by default): with keys instead of a
+  stick, a tap rolled the plane steep and nothing pulled it round, so it dived instead of turning (12-29
+  playtest). Now A/D roll it (50 deg/s light, 15 deg/s heavy) and let go holds the bank (eased back to 33 deg
+  past that), W/S set the climb and the column pulls the extra g a banked turn needs, the rudder keeps the
+  ball centred; it never rolls past 67 deg or stalls. Off on the ground, under 1.05 x stall speed, in
+  helicopters and the blimp. Check: `REDLINE_AIR_ONLY=turn:SLUG` (all 26 winged aircraft).
+- **Damage** (`aircraft/AircraftDamage.cpp`; the code-drawn Air One, Guard Six and the news helicopter in
+  `services/HeliDamage.cpp`): blasts and bullets hurt aircraft, much less than cars and less the bigger they
+  are (toughness mass / 3 t, 1..12; a light helicopter takes about a dozen rifle rounds through the cabin,
+  Guard Six twice that). Rotor blades, tail rotors and propellers tear off on their own (enough hits on the
+  rotor disc or by the hub, or a blast at the blade's middle) and fly off at the speed they were turning
+  (~100 m/s at mid-span), then lie where they fell for ten minutes. One main blade gone: no lift, it falls.
+  Tail rotor gone: it spins round its mast all the way down (~140 deg/s). A propeller gone: that engine's
+  thrust goes, the plane flies on. At full damage, or crashing into the ground, the fuel goes up in a
+  fireball sized to the aircraft (wing tanks after it on the big ones) and the wreck scorches black and
+  burns for a few minutes; into the water it just sinks. Shot-down police and Guard helicopters radio a
+  mayday; a new one comes in five minutes later. Checks: `REDLINE_AIR_ONLY=damage`. Sandbox:
+  `--blast-at FRAME --blast-spot X Z`, `--air FRAME --air-hit FRAME tail|rotor|rocket`.
+- **Seats**: `REDLINE_AIR_ONLY=seatfit:SLUG` casts rays through the model to measure each seat's cushion and
+  backrest and suggests the `kSeatCushion` numbers (`aircraft/Aircraft.cpp`).
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

@@ -1120,6 +1120,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
     stepAir(m_air, m_airRequest, w, physics, player, time, dt, out);
     stepAir(m_armyAir, m_armyAirRequest, w, physics, player, time, dt, out);
+    m_airDebris.step(dt, time, [&](float x, float z) { return std::max(w.groundHeight({x, z}), kWaterLevel); });
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;

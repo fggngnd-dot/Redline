@@ -1785,6 +1785,11 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
     // (An aircraft's own fuel going up doesn't hurt it again: AircraftSystem::destroy skips a wreck.)
     if (m_aircraft)
         m_aircraft->blast(centre, radius, strength);
+    // ... and the code-drawn helicopters: Air One, Guard Six, the news helicopter.
+    if (m_services)
+        m_services->airBlast(centre, radius, strength, m_time);
+    if (m_city)
+        m_city->newsChopperBlast(centre, radius, strength, m_time);
     if (m_reactor)
         m_reactor->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -2168,6 +2173,9 @@ void Simulation::stepCity(const SimInput& input)
         }
         m_cityEvents.push_back(std::move(e));
     }
+    // The news helicopter going up (shot down, or hitting the ground).
+    for (const glm::vec3& at : m_city->takeChopperBooms())
+        blastAt(at, heli::kBoomRadius, heli::kBoomStrength);
     potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
@@ -4806,6 +4814,11 @@ void Simulation::stepPower(const SimInput& input)
             m_grid->bulletHit(g.hitPoint, damage, m_time);
             m_fuel->bulletHit(g.hitPoint, damage);
             m_aircraft->bulletHit(g.hitPoint, damage);
+            // (Their rounds, from where it was fired to where it landed: these have no bodies to stop it.)
+            if (m_services)
+                m_services->airBulletHit(g.position, g.hitPoint, damage, m_time);
+            if (m_city)
+                m_city->newsChopperBulletHit(g.position, g.hitPoint, damage, m_time);
         }
     }
     m_powerShotsUpTo = newest;

@@ -3263,7 +3263,23 @@ void main()
     bool ownFrame = vDrawParams.z < -1.5 && (ownBits & (512 | 1024 | 4096 | 8192)) == 0;
     bool ownSnow = ownFrame;
     vec2 snowXZ = ownFrame ? vObjPos.xz : P.xz;
-    float ownDepth = ownFrame ? uSnow.y * clamp(-vDrawParams.z - 2.0, 0.0, 1.0) : -1.0;
+    // (z = -2 - load - 2 * soot steps: a wreck's fire has blackened it, 0..20 = none .. burnt out.)
+    float ownCode = ownFrame ? -vDrawParams.z - 2.0 : 0.0;
+    float ownSoot = ownFrame ? floor(ownCode * 0.5) * 0.05 : 0.0;
+    float ownDepth = ownFrame ? uSnow.y * clamp(ownCode - 2.0 * floor(ownCode * 0.5), 0.0, 1.0) : -1.0;
+    if (ownSoot > 0.001 && !pane) {
+        // Burnt: blistered brown at the ragged edge, soot black behind it, flaked to grey ash and rusting
+        // metal where it burnt longest; no shine left in it.
+        float sn = valueNoise3(vObjPos * 1.6) * 0.6 + valueNoise3(vObjPos * 7.0 + 3.1) * 0.4;
+        float edge = ownSoot * 1.25 - 0.25 + (sn - 0.5) * 0.5;
+        float k = smoothstep(0.05, 0.3, edge);
+        vec3 burnt = mix(vec3(0.12, 0.075, 0.045), vec3(0.03, 0.028, 0.026), smoothstep(0.25, 0.5, edge));
+        if (edge > 0.8 && sn > 0.68) burnt = vec3(0.17, 0.165, 0.16);
+        else if (edge > 0.75 && sn < 0.3) burnt = vec3(0.2, 0.085, 0.04);
+        albedo = mix(albedo, burnt, k);
+        roughness = mix(roughness, 0.92, k);
+        mirror *= 1.0 - k;
+    }
     // Trees carry their own snow (trees T8): what their boughs caught and
     // haven't shed yet, worked out per stand of trees from the weather.
     float treeSnow = (int(max(vDrawParams.w, 0.0) + 0.5) & 4096) != 0 ? floor(max(vDrawParams.z, 0.0)) * 0.01 : -1.0;

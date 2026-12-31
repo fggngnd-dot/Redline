@@ -292,13 +292,16 @@ void ServiceView::drawAir(const Simulation& sim, const AirUnit& a, float blend, 
     }
     const float yaw = a.previousYaw + std::remainder(a.yaw - a.previousYaw, 2.0f * kPi) * blend;
     const glm::mat3 r = yawMat(yaw) * glm::mat3_cast(glm::angleAxis(a.pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(a.roll, glm::vec3(0, 0, 1)));
-    out.push_back({(a.army ? m_armyHeli : m_heli).get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
-    // The blades: 390 turns a minute, the tail's about five times that.
+    out.push_back({(a.army ? m_armyHeli : m_heli).get(), r, pos, heli::WreckView::bodyParams(a.hurt, time)});
+    // The blades: 390 turns a minute, the tail's about five times that (whichever are still on: HeliDamage.h).
     const float spin = a.rotor * a.rotor;
-    const float turn = std::fmod(time * 40.8f * spin, 2.0f * kPi), tail = std::fmod(time * 210.0f * spin, 2.0f * kPi);
-    out.push_back({m_heliRotor.get(), r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
-    out.push_back({m_heliTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
-    if (a.rotor <= 0.0f)
+    const float turn = heli::rotorTurn(time, a.rotor), tail = std::fmod(time * 210.0f * spin, 2.0f * kPi);
+    out.push_back({a.hurt.blades == 7u ? m_heliRotor.get() : m_wreckView.rotor(a.hurt.blades),
+                   r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
+    if (a.hurt.tailOn)
+        out.push_back({m_heliTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
+    m_wreckView.drawFire(a.hurt, pos, r, sim.world().groundHeight({pos.x, pos.z}), time, sim.weather().at(pos).wind, viewPos, out, lights);
+    if (a.rotor <= 0.0f || !a.hurt.flying())
         return;
     // Red left, green right (+X is the pilot's left), and a white strobe on the fin.
     out.push_back({m_heliRed.get(), glm::mat3(0.045f), pos + r * glm::vec3(1.1f, 0.45f, -5.15f)});
@@ -350,6 +353,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
 {
     drawAir(sim, sim.services().air(), blend, viewPos, time, out, lights);
     drawAir(sim, sim.services().armyAir(), blend, viewPos, time, out, lights);
+    m_wreckView.drawDebris(sim.services().airDebris(), viewPos, out);
     // Police dogs out of their cars.
     {
         using namespace wildlife;

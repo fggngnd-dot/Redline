@@ -12,6 +12,7 @@
 // the mail carrier's satchel, and the street vendors' carts.
 
 #include "../Cars.h"
+#include "../services/HeliWreckView.h"
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -90,6 +91,7 @@ private:
     void drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     std::unique_ptr<redline::Mesh> m_mast[7], m_mastHead, m_satDish, m_tripod, m_tripodCamera, m_cameraLight;
     std::unique_ptr<redline::Mesh> m_newsHeli[4], m_newsRotor, m_newsTail, m_newsRed, m_newsGreen, m_newsWhite;
+    heli::WreckView m_wreckView; // the news helicopter shot up: blades gone, pieces, burning (services/HeliDamage.h)
     std::unique_ptr<redline::Mesh> m_paletaCart, m_eloteCart, m_hotDogCart, m_cooler, m_umbrellaElote, m_umbrellaDog, m_umbrellaShut, m_paperBag;
     float m_lastTime = 0.0f;
 };

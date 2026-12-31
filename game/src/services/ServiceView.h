@@ -10,6 +10,7 @@
 #include "../wildlife/AnimalBody.h"
 
 #include "../fx/FireFlipbooks.h"
+#include "HeliWreckView.h"
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
@@ -98,6 +99,7 @@ private:
     void drawAir(const Simulation& sim, const AirUnit& a, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
                  std::vector<redline::LocalLight>* lights);
     std::unique_ptr<redline::Mesh> m_heli, m_armyHeli, m_heliRotor, m_heliTail, m_heliWhite, m_heliRed, m_heliGreen;
+    heli::WreckView m_wreckView; // blades gone, the pieces, the wreck burning (HeliDamage.h)
 
     std::map<int, LightBar> m_bars;
     // Police dogs: one shepherd build, skinned per dog every frame.

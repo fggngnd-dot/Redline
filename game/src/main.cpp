@@ -204,6 +204,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "services/HelicopterModel.h"
 #include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
@@ -1107,6 +1108,7 @@ struct Options {
     long trafficStopAt = -1;
     long roadblockAt = -1;
     long airAt = -1;
+    long airHitAt = -1; std::string airHit; // --air-hit FRAME tail|rotor|rocket: Air One (or Guard Six with --army-air) shot down, for pictures
     long armyAirAt = -1, armyBlockAt = -1; // six stars: Guard Six overhead / a Guard roadblock ahead, at that frame
     int armyBlockBlocks = 3;
     bool airCam = false;
@@ -2048,6 +2050,9 @@ Options parseOptions(int argc, char** argv)
             o.roadblockBlocks = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--air") && i + 1 < argc) {
             o.airAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--air-hit") && i + 2 < argc) {
+            o.airHitAt = std::strtol(argv[++i], nullptr, 10);
+            o.airHit = argv[++i];
         } else if (!std::strcmp(argv[i], "--air-cam") && i + 3 < argc) {
             o.airCam = true;
             for (float& v : o.airCamAt) v = std::strtof(argv[++i], nullptr);
@@ -7928,6 +7933,20 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.services().requestAir();
             if (frame == opt.armyAirAt)
                 sim.services().requestArmyAir();
+            if (frame == opt.airHitAt) {
+                // Rifle rounds into its tail rotor or up through its main rotor, or a rocket: as a player's would.
+                const sandbox::AirUnit& u = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
+                const glm::mat3 r = sandbox::heli::frame(u.yaw, u.pitch, u.roll);
+                if (opt.airHit == "rocket") {
+                    sim.blastAt(u.position + r * glm::vec3(0.0f, -0.5f, 1.0f), 4.0f, 14.0f, true);
+                } else {
+                    const bool tail = opt.airHit == "tail";
+                    const glm::vec3 aim = u.position + r * (tail ? sandbox::heli::kTail : sandbox::heli::kHub + glm::vec3(3.0f, 0.0f, 0.0f));
+                    for (int k = 0; k < 40; ++k)
+                        sim.services().airBulletHit(aim + glm::vec3(-60.0f, -90.0f, 0.2f * float(k % 3)), aim + glm::vec3(60.0f, 90.0f, 0.0f), 28.0f,
+                                                    float(sim.time()));
+                }
+            }
             if (frame == opt.armyBlockAt)
                 sim.services().requestRoadblock(opt.armyBlockBlocks, 3, true);
             if (frame == opt.trapAt)
@@ -10483,17 +10502,27 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 lo = info ? info->boundsLo : glm::vec3(-3.0f), hi = info ? info->boundsHi : glm::vec3(3.0f);
             const float len = hi.z - lo.z, span = hi.x - lo.x;
             const float seed = float(a.id) * 3.7f;
-            // Fires along the fuselage and out along the wings (where the fuel was), on the ground under the wreck.
-            const int fires = std::clamp(int((len + span) / 6.0f), 3, 14);
+            // Fires out of the top of the burning fuselage, in the spilt fuel on the ground either side of it and
+            // out along the wings (where the tanks were). (Not under it: the hull hid those.)
+            const int fires = std::clamp(int((len + span) / 3.0f), 6, 24);
+            const float side = 1.4f + 0.06f * span;
             for (int i = 0; i < fires; ++i) {
                 const float k = float(i);
                 const float u = std::fmod(k * 0.618f + 0.13f, 1.0f);
-                const bool wing = i % 3 == 2;
-                const glm::vec3 local = wing ? glm::vec3((u - 0.5f) * span * 0.8f, 0.0f, 0.5f * (lo.z + hi.z)) : glm::vec3(0.0f, 0.0f, lo.z + u * len);
+                const int kind = i % 3;
+                glm::vec3 local;
+                if (kind == 0)
+                    local = glm::vec3(0.0f, lo.y + 0.6f * (hi.y - lo.y), lo.z + (0.15f + 0.7f * u) * len);
+                else if (kind == 1)
+                    local = glm::vec3((i % 2 ? side : -side) * (0.8f + 0.5f * u), 0.0f, lo.z + (0.1f + 0.8f * u) * len);
+                else
+                    local = glm::vec3((u - 0.5f) * std::max(span * 0.85f, 2.0f * side), 0.0f, 0.5f * (lo.z + hi.z) + (u - 0.5f) * 2.0f);
                 glm::vec3 at = a.toWorld(local);
-                at.y = std::max(sim.world().groundHeight({at.x, at.z}), at.y - 1.5f);
-                const float h = std::clamp(0.12f * (len + span), 2.5f, 9.0f) * burn * (0.7f + 0.3f * std::sin(float(sim.time()) * (2.0f + 0.3f * k) + k));
-                const sandbox::fx::FireSim fs = i % 2 ? sandbox::fx::FireSim::Licks : sandbox::fx::FireSim::Engine;
+                if (kind != 0)
+                    at.y = sim.world().groundHeight({at.x, at.z}) + 0.05f;
+                const float h = std::clamp(0.4f * (len + span), 6.0f, 24.0f) * (kind == 0 ? 0.8f : 0.55f) * burn *
+                                (0.7f + 0.3f * std::sin(float(sim.time()) * (2.0f + 0.3f * k) + k));
+                const sandbox::fx::FireSim fs = kind == 0 || i % 2 ? sandbox::fx::FireSim::Engine : sandbox::fx::FireSim::Licks;
                 sandbox::fx::drawFireCard(fs, at, h / (2.0f * sandbox::fx::fireSimWidth(fs)), k * 7.3f + seed, i % 2 == 1, glm::vec3(0.0f), 0.95f * burn,
                                           2.2f, viewPos, float(sim.time()), instances);
             }

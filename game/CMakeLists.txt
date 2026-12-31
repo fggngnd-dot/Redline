@@ -427,6 +427,10 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.h
     src/services/AirSupport.cpp
     src/services/AirSupport.h
+    src/services/HeliDamage.cpp
+    src/services/HeliDamage.h
+    src/services/HeliWreckView.cpp
+    src/services/HeliWreckView.h
     src/services/HelicopterModel.cpp
     src/services/HelicopterModel.h
     src/services/PursuitTactics.cpp

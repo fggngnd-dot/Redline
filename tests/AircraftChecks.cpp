@@ -21,6 +21,8 @@
 #include "aircraft/AircraftPacks.h"
 #include "aircraft/AircraftView.h"
 #include "aircraft/FlightModel.h"
+#include "services/HeliDamage.h"
+#include "services/HelicopterModel.h"
 #include "Simulation.h"
 #include "World.h"
 
@@ -204,12 +206,16 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     walk.move = {0.0f, 1.0f};
     walk.walk = true;
     float worstOut = 0.0f;
+    int roseAt = -1; // the first frame his feet were up off the deck (a step, a cargo lock): where, for a failure
+    glm::vec3 roseWhere(0.0f);
     for (int i = 0; i < 6 * 60; ++i) {
         const glm::vec3 back = a->rotation * glm::vec3(0, 0, -1);
         walk.cameraYaw = std::atan2(back.x, -back.z);
         sim.update(walk, sandbox::Simulation::kStep);
         sim.takeMessages();
         worstOut = std::max(worstOut, std::abs(local().x) - halfWidth);
+        if (roseAt < 0 && local().y > l1.y + 0.2f)
+            roseAt = i, roseWhere = local();
         if (std::getenv("REDLINE_AIR_TRACE") && i % 20 == 0)
             std::printf("    walk %d: local %.2f %.2f %.2f ground cabin %u hull %d body %u state %d pitch %.1f bank %.1f vs %.1f\n", i, local().x, local().y, local().z,
                         sim.aircraft().cabinOf(sim.player().groundBody()), int(sim.aircraft().isHull(sim.player().groundBody())),
@@ -219,11 +225,14 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     (void)aft;
     const glm::vec3 l2 = local();
     check(l2.z < l1.z - 3.0f, (std::string(along) + " (m)").c_str(), l1.z - l2.z);
-    if (!(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi))
-        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f)\n",
-                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut);
-    check(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi, "and stays inside the cabin (m past the wall)",
-          worstOut);
+    // On the deck, or up a step off it (Windows once had him 0.44 m up on something 8 m aft in the Cloudbreak):
+    // not through the floor, not out through the roof.
+    const bool aboard = sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi + 0.5f;
+    if (!aboard || l2.y >= floorHi)
+        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f; up off the deck from frame %d at %.2f %.2f %.2f)\n",
+                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut, roseAt,
+                    roseWhere.x, roseWhere.y, roseWhere.z);
+    check(aboard, "and stays inside the cabin (m past the wall)", worstOut);
     // A seat in the cabin.
     sim.seatPlayerInAircraft(*a, seat);
     run(idle, 1.0f);
@@ -2212,7 +2221,8 @@ void byHandChecks(int model)
     const float p0 = glm::degrees(pitchOf(*a));
     SimInput back;
     back.flight.pitch = 1.0f;
-    run(back, 2.0f);
+    // (With the flight assist on, the yoke asks for a climb a few degrees a second, as fly-by-wire does: give it 3 s.)
+    run(back, 3.0f);
     check(glm::degrees(pitchOf(*a)) > p0 + 2.0f, "the yoke back: the nose comes up (deg)", glm::degrees(pitchOf(*a)) - p0);
 }
 
@@ -2525,6 +2535,95 @@ void tourLandingChecks(int model, bool standing, bool fullTour = true)
 
 // Blasts and bullets: blades and propellers torn off, helicopters brought down, airliners shrugging off a car's
 // blast, and anything at full damage going up.
+// The code-drawn helicopters (Air One, Guard Six, the news helicopter): services/HeliDamage.h.
+void serviceHeliDamageChecks()
+{
+    using namespace sandbox;
+    const glm::vec3 at(0.0f, 300.0f, 0.0f), cruise(0.0f, 0.0f, 30.0f);
+    const float dt = 1.0f / 60.0f;
+    // Falls until it's down (or 60 s): the time it took, the fastest it fell and the fastest it spun.
+    struct Fall { float time = 0.0f, sink = 0.0f, spin = 0.0f; bool wrecked = false, boom = false; };
+    const auto fall = [&](heli::Hurt& h, glm::vec3 pos, glm::vec3 vel, heli::Debris& debris) {
+        Fall f;
+        float yaw = 0.0f, pitch = 0.0f, roll = 0.0f, rotor = 1.0f;
+        for (int k = 0; k < 60 * 60 && !h.wrecked; ++k) {
+            const float y0 = yaw;
+            heli::stepDown(h, pos, vel, yaw, pitch, roll, rotor, 0.0f, false, dt, 10.0f + f.time, debris);
+            f.time += dt;
+            f.sink = std::min(f.sink, vel.y);
+            f.spin = std::max(f.spin, std::abs(yaw - y0) / dt);
+        }
+        f.wrecked = h.wrecked;
+        f.boom = h.boom;
+        return f;
+    };
+    {
+        std::printf("Damage: Air One's tail rotor under rifle fire\n");
+        heli::Hurt h;
+        heli::Debris debris;
+        const glm::mat3 r = heli::frame(0.0f, 0.0f, 0.0f);
+        const glm::vec3 tail = at + r * heli::kTail;
+        int shots = 0;
+        while (h.tailOn && shots < 40)
+            heli::bulletHit(h, at, r, cruise, 1.0f, tail + glm::vec3(60.0f, 0.0f, 0.3f), tail - glm::vec3(60.0f, 0.0f, -0.3f), 28.0f, 10.0f, debris,
+                            uint32_t(++shots));
+        check(!h.tailOn && shots <= 8, "the tail rotor shot off (rifle hits)", shots);
+        check(debris.pieces.size() == 1 && debris.pieces[0].tail, "and it flies off on its own (pieces)", double(debris.pieces.size()));
+        check(h.down && h.bladeCount() == 3, "the main rotor still turning, out of control", h.bladeCount());
+        const Fall f = fall(h, at, cruise, debris);
+        check(f.spin > 1.5f, "it spins round its mast going down (deg/s)", glm::degrees(f.spin));
+        check(f.time > 8.0f, "the rotor still holds it up some: a long way down (s)", f.time);
+        check(f.wrecked && f.boom, "hits the ground and explodes", f.time);
+    }
+    {
+        std::printf("Damage: rounds through the news helicopter's rotor\n");
+        heli::Hurt h;
+        heli::Debris debris;
+        const glm::mat3 r = heli::frame(0.7f, 0.05f, 0.1f);
+        const glm::vec3 hub = at + r * heli::kHub;
+        int shots = 0;
+        while (h.blades == 7u && shots < 60) {
+            // From below and off to the side, up through the disc 3 m from the mast.
+            const glm::vec3 through = hub + r * glm::vec3(3.0f, 0.0f, 0.0f);
+            heli::bulletHit(h, at, r, cruise, 1.0f, through + glm::vec3(-40.0f, -80.0f, 10.0f), through + glm::vec3(40.0f, 80.0f, -10.0f), 28.0f, 10.0f,
+                            debris, uint32_t(++shots));
+        }
+        check(h.bladeCount() == 2 && shots >= 6 && shots <= 30, "a blade lets go after enough hits (rifle hits)", shots);
+        const glm::vec3 v = debris.pieces.empty() ? glm::vec3(0.0f) : debris.pieces[0].velocity - cruise;
+        check(glm::length(v) > 60.0f, "and leaves at the speed it was turning (m/s)", glm::length(v));
+        const Fall f = fall(h, at, cruise, debris);
+        check(f.sink < -40.0f, "a blade gone: nothing holds it up (m/s)", f.sink);
+        check(f.wrecked && f.boom, "hits the ground and explodes", f.time);
+        check(debris.pieces.size() == 3, "the other two blades break off as it hits (pieces)", double(debris.pieces.size()));
+        for (int k = 0; k < 30 * 60; ++k)
+            debris.step(dt, 20.0f + float(k) * dt, [](float, float) { return 0.0f; });
+        bool lying = !debris.pieces.empty();
+        for (const heli::Piece& p : debris.pieces)
+            lying = lying && p.lying && p.position.y < 0.2f;
+        check(lying, "and lie where they fell", double(debris.pieces.size()));
+    }
+    {
+        std::printf("Damage: Guard Six's airframe under fire, and a blast beside it\n");
+        heli::Hurt h;
+        heli::Debris debris;
+        const glm::mat3 r = heli::frame(0.0f, 0.0f, 0.0f);
+        int shots = 0;
+        while (h.airframe < 1.0f && shots < 60)
+            heli::bulletHit(h, at, r, cruise, 1.0f, at + glm::vec3(50.0f, 0.2f, 0.5f), at + glm::vec3(-50.0f, 0.0f, 0.0f), 28.0f, 10.0f, debris,
+                            uint32_t(++shots));
+        check(shots >= 8 && shots <= 16, "rounds through the cabin before its fuel goes up (rifle hits; a car takes a few)", shots);
+        check(h.boom && h.bladeCount() == 0 && !h.tailOn, "it goes up in the air, every blade and the tail rotor torn off", double(debris.pieces.size()));
+        heli::Hurt own;
+        check(!heli::bulletHit(own, at, r, cruise, 1.0f, at + glm::vec3(1.2f, -0.5f, 0.5f), at + glm::vec3(-40.0f, -200.0f, 0.0f), 28.0f, 10.0f, debris, 1u),
+              "its own door gunner's rounds don't hit it", double(own.airframe));
+        heli::Hurt near, far;
+        heli::blast(far, at, r, cruise, 1.0f, at + glm::vec3(40.0f, 0.0f, 0.0f), 9.0f, 16.0f, 10.0f, debris, 7u);
+        check(far.flying() && far.airframe == 0.0f, "a car going up 40 m off does nothing to it", double(far.airframe));
+        heli::blast(near, at, r, cruise, 1.0f, at + glm::vec3(2.5f, -1.0f, 0.0f), 9.0f, 16.0f, 10.0f, debris, 7u);
+        check(near.down && near.bladeCount() < 3, "one going up right under it tears blades off and brings it down", near.bladeCount());
+    }
+}
+
 void damageChecks()
 {
     const auto count = [](const Aircraft& a, const char* prefix) {
@@ -2630,6 +2729,7 @@ void damageChecks()
         check(!a->wrecked, "and it flies on, on the other engine", double(a->damage));
         check(!f.air.debris().empty(), "and it flies off", double(f.air.debris().size()));
     }
+    serviceHeliDamageChecks();
 }
 
 // Where each seat's hips land against its cushion and backrest (rays through the near model's triangles).

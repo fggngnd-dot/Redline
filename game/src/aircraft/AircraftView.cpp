@@ -569,8 +569,13 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         inst.position = fromPos + fromRot * x.t;
         // (Its snow is its own, laid in its frame: see MeshInstance::params, z = -2 - load. None seen from inside:
         // the cabin's floor and seats face up too.)
-        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 1.0f);
-        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow, 0.0f);
+        // A wreck goes black as it burns (2 x soot steps on top of the snow, see the scene shader's ownSoot):
+        // scorched by the blast at once, burnt out over the next minute.
+        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 0.99f);
+        const float soot = a.wrecked && a.wreckedAt >= 0.0f && a.wreckedBy != "into the water"
+                               ? std::clamp(0.4f + 0.6f * (time - a.wreckedAt) / 60.0f, 0.4f, 1.0f) : 0.0f;
+        const float sootSteps = std::floor(soot * 20.0f + 0.5f);
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow - 2.0f * sootSteps, 0.0f);
         if (lod <= 1 && !glass && shadow) {
             inst.shadowMesh = shadow;
             inst.shadowMeshEverywhere = true;
