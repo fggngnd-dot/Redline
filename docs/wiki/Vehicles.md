@@ -86,7 +86,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   which took the shader's kick scuffs in jagged pale patches).
   The fifth batch covers the city's work trucks: the Xpeditious rear packer, Overhand 28 front loader,
   Sidewinder 28 recycling truck, Workstir patcher, Snowstir 7400 plow, G-650 rollback, Skyline 107 ladder truck,
-  Econo-Lie kennel van and G-750 bucket truck. Each is built on its far-body zip, so its far bodies stay. New spec
+  Econo-Lie kennel van and G-750 bucket truck (built on today's light packs; versions on the far-body zips wait in
+  Redline-Vehicles for the far-body loader). New spec
   key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
   the work cabs that cut the card's pale strip into a sawtooth).
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
