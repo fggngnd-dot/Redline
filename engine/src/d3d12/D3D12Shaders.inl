@@ -4125,6 +4125,25 @@ LitOut LitPS(LitVSOut i)
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
         }
+        if (i.mat != MAT_RAIN) {
+            // Soft where it meets what stands behind it, averaged over the pixel and a ring of eight points 6 px
+            // round it (see GLShaders.inl: unfaded, it drew blown-out window edges as thin dark lines).
+            float here = length(i.rel);
+            uint dw, dh;
+            tSrc3.GetDimensions(dw, dh);
+            int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
+            float d0 = tSrc3.Load(int3(sp, 0)).r;
+            float b0 = d0 > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, d0)) : 0.0;
+            float sum = b0 > 0.0 ? saturate((b0 - here) / 0.6) : 1.0;
+            const int2 ring[8] = {int2(6, 0), int2(4, 4), int2(0, 6), int2(-4, 4), int2(-6, 0), int2(-4, -4), int2(0, -6), int2(4, -4)};
+            [unroll] for (int t = 0; t < 8; ++t) {
+                int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
+                float d2 = tSrc3.Load(int3(q2, 0)).r;
+                float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
+                sum += b2 > 0.0 ? saturate((b2 - here) / 0.6) : 1.0;
+            }
+            paneAlpha *= sum / 9.0;
+        }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
         else if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends

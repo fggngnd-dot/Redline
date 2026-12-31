@@ -329,7 +329,7 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
         const float r = hold.reload;
         const float tiltIn = smooth((r - 0.06f) / 0.16f) * (1.0f - smooth((r - 0.86f) / 0.14f));
         const glm::vec3 lowGrip = mid + glm::vec3(-0.1f, -0.3f, 0.22f) * s;      // the rear grip at the waist
-        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.12f, 0.17f, 1.0f)); // muzzle forward, ~10 degrees up (20 hung the
+        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.06f, 0.06f, 1.0f)); // muzzle forward, nearly level (20 degrees up hung the
                                                                                   // tube's back end to his knee)
         grip = glm::mix(grip, lowGrip, tiltIn);
         axis = safeNormalize(glm::mix(axis, lowAxis, tiltIn), axis);
