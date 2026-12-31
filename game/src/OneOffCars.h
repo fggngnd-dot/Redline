@@ -32,8 +32,22 @@ namespace sandbox {
 // Their catalogue entries, after everything else in the catalogue (OneOffCars.inc, written by catalogue.py).
 void addOneOffCars(std::vector<CarDesign>& list);
 
-// An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged.
-std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path);
+// Where a car's wheels sit, for marking its inside (markCarInside): arches keep their road dirt.
+struct CarInsideRule {
+    bool on = false;            // the car has seats (a trailer's box doesn't need it)
+    float frontAxleZ = 0.0f, rearAxleZ = 0.0f;   // both 0: unknown, no arch test
+    float frontRadius = 0.34f, rearRadius = 0.34f;
+    float frontHalfTrack = 0.0f, rearHalfTrack = 0.0f; // wheel centres out from the middle (0: from the body's outline)
+};
+// An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged. With a rule that is on, a
+// pack whose cabin carries no inside mark gets it on load (markCarInside).
+std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path, CarInsideRule rule = {});
+// The inside mark (uv.y -1) on a handed-over car's cabin, for packs made before convert.py set it: the shaders cake
+// road mud on dark plain plastic unless it is marked, which put brown blotches over seats, dashboards, door cards and
+// engine bays. The same rule as tools/cars/newset/convert.py mark_inside: plain and metal above the sill line, inside
+// the body's outline less 5 cm and away from the wheel arches; painted faces turned inward (a lid's underside, a door's
+// inner skin). Does nothing to a pack that already carries the mark anywhere on its body. Returns vertices marked.
+size_t markCarInside(std::vector<std::pair<std::string, redline::MeshData>>& meshes, const CarInsideRule& rule);
 // The texture layers of the cabin trim scans by trim code (Surfaces::carTrim): Surfaces.cpp hands them over once
 // it has loaded them, so the packs read after that give their trim its scan (the checks never call it: plain trim).
 void setCarTrimLayers(const int (&layers)[8]);
@@ -131,7 +145,7 @@ private:
         std::unique_ptr<redline::PreparedUpload> prepared;
     };
     using ReadyPack = std::vector<Ready>;
-    static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius);
+    static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
@@ -150,6 +164,7 @@ private:
         std::string path;
         CarShape shape;
         float wheelRadius = 0.0f;
+        CarInsideRule inside;
         std::promise<ReadyPack> done;
     };
     std::future<ReadyPack> startRead(const CarModelData& data);
