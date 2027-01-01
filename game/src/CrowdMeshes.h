@@ -11,6 +11,7 @@
 #include "ClothSim.h"
 #include "HairSim.h"
 
+#include <functional>
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -35,6 +36,9 @@ public:
     // last two simulation steps this frame is.
     void draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
               std::vector<redline::MeshInstance>& out);
+    // Set by the game: true for a place that can't be seen this frame (the portals: indoors, the
+    // street when no window shows it). Those people aren't posed, skinned or drawn.
+    std::function<bool(const glm::vec3&)> hidden;
 
     // The weather for everyone's hair: set each frame (seconds of game clock,
     // 0..1 rain). The wind comes from windAt() where each person stands.

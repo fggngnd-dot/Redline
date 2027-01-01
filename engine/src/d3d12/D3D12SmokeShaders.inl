@@ -187,16 +187,32 @@ SmokeOut SmokePS(FullscreenOut i)
 // (0 = the sky). Also read by ParticleOverPS under DLSS, which lays the smoke over the particle layer.
 float4 smokeOver(float2 uv, float dist)
 {
-    // (t14: the smoke's light)
+    // (t14: the smoke's light, a = what shows through; t6: x start, y mostly opaque or, where it never got
+    // opaque, where the march stopped at the scene.) A 3 x 3 tent hides the march's per-pixel jitter; each tap
+    // also counts less the shorter its own march stopped than this pixel's depth, when it is still mostly see-
+    // through: the smoke is half the screen's size, and at a blown-out window's edge a tap marched only to the
+    // wall gave the room's pixels the wall's thin smoke, drawing the opening's edges as thin dark stepped lines
+    // through the dust (12-31 PC check, sharpest after DLSS).
     uint sw, shh;
     tCloudHistory.GetDimensions(sw, shh);
     float2 sh = 1.0 / float2(sw, shh);
-    float4 sl = tCloudHistory.SampleLevel(sLinear, uv, 0) * 0.25; // (a 3 x 3 tent: hides the march's per-pixel jitter)
-    [unroll] for (int k = 0; k < 4; ++k) {
-        float2 e = float2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
-        float2 dgn = float2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0);
-        sl += tCloudHistory.SampleLevel(sLinear, uv + e * sh, 0) * 0.125 + tCloudHistory.SampleLevel(sLinear, uv + dgn * sh, 0) * 0.0625;
-    }
+    float margin = max(0.08 * dist, 0.5);
+    float4 sum = 0.0, plain = 0.0;
+    float wsum = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float2 tuv = uv + float2(x, y) * sh;
+            float tent = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) / 16.0;
+            float4 l = tCloudHistory.SampleLevel(sLinear, tuv, 0);
+            float reach = tArm.SampleLevel(sPoint, float3(tuv, 0.0), 0).y;
+            float w = tent;
+            if (dist > 0.0 && dist > reach + margin)
+                w *= lerp(1.0, exp(-(dist - reach - margin) / margin), saturate(l.a * 2.0 - 0.6));
+            sum += l * w;
+            wsum += w;
+            plain += l * tent;
+        }
+    float4 sl = wsum > 0.02 ? sum / wsum : plain;
     float2 fs = tArm.SampleLevel(sPoint, float3(uv, 0.0), 0).xy; // (the composite's t6: start / opaque)
     float f = dist <= 0.0 ? 1.0 : saturate((dist - fs.x) / max(fs.y - fs.x, 0.3));
     return float4(sl.rgb * f, lerp(1.0, sl.a, f));

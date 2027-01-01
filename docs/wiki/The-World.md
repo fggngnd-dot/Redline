@@ -66,7 +66,10 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). When no window or open door in view shows the outside, the street's cars and people
+  aren't posed or drawn and only the building and a 25 m margin cast sun shadows (same picture; in a
+  two-flat's upstairs hall the shadow maps drew 1,165 draws and 3.1M triangles instead of 5,443 and
+  11.6M). `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on

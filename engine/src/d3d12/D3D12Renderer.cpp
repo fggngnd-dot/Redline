@@ -21,6 +21,9 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <mutex>
+#include <functional>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -180,6 +183,7 @@ struct FrameConstants {
     glm::vec4 smokeC[Renderer::kMaxSmokeVolumes]; // heat, stretch, seed, glow
     glm::vec4 smokeD[Renderer::kMaxSmokeVolumes]; // edge
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
+    float layerMinLod[TextureLibrary::kMaxLayers]; // texture streaming: the finest mip each set may read
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
 static_assert(sizeof(FrameConstants) <= kPostConstantsOffset && kPostConstantsOffset + sizeof(FrameConstants) <= kConstantBufferBytes);
@@ -1404,6 +1408,18 @@ D3D12Renderer::D3D12Renderer(Window& window)
     fillTablesWithNulls();
 
     chooseShaderCompiler();
+    {
+        // Texture streaming needs tiled resources tier 2 (reads of unmapped tiles defined, and the min-LOD clamp the
+        // shaders use to keep off a top mip that isn't there).
+        D3D12_FEATURE_DATA_D3D12_OPTIONS o{};
+        const char* off = std::getenv("REDLINE_NO_TEXTURE_STREAMING");
+        m_texStreamingSupported = SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof o)) &&
+                                  o.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_2 && !(off && off[0] == '1');
+        log::info(std::string("Texture streaming: ") +
+                  (m_texStreamingSupported ? "on (top mips loaded as the camera comes close)"
+                                           : off && off[0] == '1' ? "off (REDLINE_NO_TEXTURE_STREAMING=1)"
+                                                                  : "off (the card has no tiled resources tier 2)"));
+    }
     try {
         createRootSignatureAndPipelines();
     } catch (const std::exception& e) {
@@ -1437,6 +1453,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
 
 D3D12Renderer::~D3D12Renderer()
 {
+    m_topMipWorker.reset(); // (its reads finish first)
     setMeshUploader(nullptr);
     if (g_starting == m_window)
         g_starting = nullptr;
@@ -1512,6 +1529,8 @@ void D3D12Renderer::createDevice()
             return false;
         m_adapter = adapter;
         m_deviceName = toUtf8(desc.Description);
+        adapterName = m_deviceName;
+        adapterMemoryMB = int(double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0));
         char mem[64];
         std::snprintf(mem, sizeof mem, " (%.1f GB video memory)", double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0));
         log::info("Graphics card: " + m_deviceName + mem);
@@ -1627,6 +1646,12 @@ void D3D12Renderer::createSwapChain(const Window& window)
     ComPtr<IDXGIFactory2>& factory = m_presentFactory;
     check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     dlssSupported = streamline::available();
+    {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5{};
+        rayTracingHardware = !m_softwareAdapter &&
+                             SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5)) &&
+                             o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
+    }
     check(sc1.As(&m_swapChain), "IDXGISwapChain3");
     m_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -3001,10 +3026,10 @@ void D3D12Renderer::writeSurfaceTextureViews()
 
 namespace {
 
-constexpr uint32_t kGpuTextureVersion = 1;
+constexpr uint32_t kGpuTextureVersion = 2; // 2: each array's top mip stored apart from the rest (texture streaming)
 constexpr uint32_t kCodecNone = 0, kCodecGDeflate = 1;
 
-// cache/textures-d3d12/<id>.rdtx: this header, then the three blobs.
+// cache/textures-d3d12/<id>.rdtx: this header, then the six blobs.
 struct GpuTextureFile {
     char magic[4];
     uint32_t version;
@@ -3012,12 +3037,12 @@ struct GpuTextureFile {
     struct Part {
         uint64_t offset;  // in the file
         uint32_t stored;  // bytes in the file
-        uint32_t raw;     // after decompression: one array slice, all mips, in the copy layout
+        uint32_t raw;     // after decompression, in the copy layout of its subresources (one array slice)
         uint32_t codec;   // kCodecNone / kCodecGDeflate
         uint32_t reserved;
-    } parts[3];           // albedo (BC1 sRGB), normal (BC5), arm (BC1)
+    } parts[6];           // per array (albedo BC1 sRGB, normal BC5, arm BC1): [2a] its top mip, [2a + 1] mips 1 down
 };
-static_assert(sizeof(GpuTextureFile) == 88, "the cache files' header");
+static_assert(sizeof(GpuTextureFile) == 160, "the cache files' header");
 
 constexpr DXGI_FORMAT kSurfaceFormats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
 constexpr uint32_t kSurfaceBlockBytes[3] = {8, 16, 8};
@@ -3044,15 +3069,26 @@ struct SliceLayout {
     uint64_t bytes = 0;
 };
 
-SliceLayout sliceLayout(ID3D12Device* device, uint32_t array, uint32_t size, uint32_t mips)
+// `count` mips from `first` (0 = to the end), offsets from 0.
+SliceLayout sliceLayout(ID3D12Device* device, uint32_t array, uint32_t size, uint32_t mips, uint32_t first = 0, uint32_t count = 0)
 {
     SliceLayout l;
+    if (count == 0)
+        count = mips - first;
+    if (count == 0)
+        return l;
     const D3D12_RESOURCE_DESC d = surfaceDesc(array, size, mips, 1);
-    l.footprints.resize(mips);
-    l.rows.resize(mips);
-    l.rowBytes.resize(mips);
-    device->GetCopyableFootprints(&d, 0, mips, 0, l.footprints.data(), l.rows.data(), l.rowBytes.data(), &l.bytes);
+    l.footprints.resize(count);
+    l.rows.resize(count);
+    l.rowBytes.resize(count);
+    device->GetCopyableFootprints(&d, first, count, 0, l.footprints.data(), l.rows.data(), l.rowBytes.data(), &l.bytes);
     return l;
+}
+
+// A cache file part's raw size: the top mip alone (part 0) or mips 1 down (part 1).
+uint64_t partBytes(ID3D12Device* device, uint32_t array, uint32_t size, uint32_t mips, uint32_t part)
+{
+    return part == 0 ? sliceLayout(device, array, size, mips, 0, 1).bytes : (mips > 1 ? sliceLayout(device, array, size, mips, 1).bytes : 0);
 }
 
 // Layer `layer` of array `array` from the library's tight mip chains into the copy layout at `out`.
@@ -3086,15 +3122,25 @@ bool readGpuTextureHeader(ID3D12Device* device, const std::string& path, GpuText
     const uint64_t fileBytes = std::filesystem::file_size(path, ec);
     if (ec)
         return false;
-    for (uint32_t i = 0; i < 3; ++i) {
-        const GpuTextureFile::Part& p = h.parts[i];
+    for (uint32_t k = 0; k < 6; ++k) {
+        const GpuTextureFile::Part& p = h.parts[k];
+        if (p.raw != partBytes(device, k / 2, h.size, h.mips, k % 2))
+            return false;
+        if (p.raw == 0)
+            continue; // (a single-mip set has no second part)
         if ((p.codec != kCodecNone && p.codec != kCodecGDeflate) || p.stored == 0 || p.offset < sizeof h ||
             p.offset + p.stored > fileBytes || (p.codec == kCodecNone && p.stored != p.raw))
             return false;
-        if (p.raw != sliceLayout(device, i, h.size, h.mips).bytes)
-            return false;
     }
     return true;
+}
+
+bool gpuTextureNeedsCodec(const GpuTextureFile& h)
+{
+    for (const GpuTextureFile::Part& p : h.parts)
+        if (p.raw > 0 && p.codec == kCodecGDeflate)
+            return true;
+    return false;
 }
 
 } // namespace
@@ -3106,15 +3152,17 @@ std::string D3D12Renderer::gpuTexturePath(const std::string& cacheId) const
 
 bool D3D12Renderer::hasOwnTextureCache(const std::string& cacheId) const
 {
-    if (m_gpuTextureFolder.empty() || !m_storage || cacheId.empty())
+    // Without DirectStorage the cache is still kept (uncompressed), so texture streaming has a file to read
+    // top mips back from; the sets are then read on the CPU.
+    if (m_gpuTextureFolder.empty() || cacheId.empty() || (!m_storage && !m_texStreamingSupported))
         return false;
     GpuTextureFile h;
-    return readGpuTextureHeader(m_device.Get(), gpuTexturePath(cacheId), h);
+    return readGpuTextureHeader(m_device.Get(), gpuTexturePath(cacheId), h) && (m_storage || !gpuTextureNeedsCodec(h));
 }
 
 void D3D12Renderer::writeGpuTextureCache(const TextureSetData& tex, const std::vector<uint32_t>& layers)
 {
-    if (m_gpuTextureFolder.empty() || !m_storage || layers.empty())
+    if (m_gpuTextureFolder.empty() || (!m_storage && !m_texStreamingSupported) || layers.empty())
         return;
     const auto start = std::chrono::steady_clock::now();
     SliceLayout layouts[3];
@@ -3123,7 +3171,7 @@ void D3D12Renderer::writeGpuTextureCache(const TextureSetData& tex, const std::v
     std::atomic<uint32_t> written{0};
     std::atomic<uint64_t> rawBytes{0}, storedBytes{0};
     parallelFor(layers.size(), 1, [&](size_t begin, size_t end, size_t) {
-        std::vector<uint8_t> raw, packed[3];
+        std::vector<uint8_t> raw, packed[6];
         for (size_t k = begin; k < end; ++k) {
             const uint32_t layer = layers[k];
             const std::string path = gpuTexturePath(tex.cacheIds[layer]);
@@ -3133,27 +3181,41 @@ void D3D12Renderer::writeGpuTextureCache(const TextureSetData& tex, const std::v
             h.size = tex.size;
             h.mips = tex.mipCount;
             uint64_t offset = sizeof h;
+            std::vector<uint8_t> chunk;
             for (uint32_t i = 0; i < 3; ++i) {
                 raw.resize(size_t(layouts[i].bytes));
                 packSlice(tex, i, layer, layouts[i], raw.data(), true);
-                GpuTextureFile::Part& p = h.parts[i];
-                p.raw = uint32_t(raw.size());
-                if (m_storage->compress(raw.data(), raw.size(), packed[i]) && packed[i].size() < raw.size()) {
-                    p.codec = kCodecGDeflate;
-                } else {
-                    packed[i] = raw;
-                    p.codec = kCodecNone;
+                // The whole chain's copy layout, cut in two: the top mip, then mips 1 down (each its own
+                // subresources' layout: mip 1 starts at a 512-byte boundary in both).
+                const uint64_t cut = tex.mipCount > 1 ? layouts[i].footprints[1].Offset : raw.size();
+                for (uint32_t part = 0; part < 2; ++part) {
+                    GpuTextureFile::Part& p = h.parts[i * 2 + part];
+                    const uint64_t raw0 = partBytes(m_device.Get(), i, tex.size, tex.mipCount, part);
+                    p.raw = uint32_t(raw0);
+                    std::vector<uint8_t>& out = packed[i * 2 + part];
+                    out.clear();
+                    if (raw0 == 0)
+                        continue;
+                    chunk.assign(raw.begin() + std::ptrdiff_t(part == 0 ? 0 : cut),
+                                 raw.begin() + std::ptrdiff_t((part == 0 ? 0 : cut) + raw0));
+                    if (m_storage && m_storage->compress(chunk.data(), chunk.size(), out) && out.size() < chunk.size()) {
+                        p.codec = kCodecGDeflate;
+                    } else {
+                        out = chunk;
+                        p.codec = kCodecNone;
+                    }
+                    p.stored = uint32_t(out.size());
+                    p.offset = offset;
+                    offset += p.stored;
+                    rawBytes += p.raw;
+                    storedBytes += p.stored;
                 }
-                p.stored = uint32_t(packed[i].size());
-                p.offset = offset;
-                offset += p.stored;
-                rawBytes += p.raw;
-                storedBytes += p.stored;
             }
             std::vector<uint8_t> file(static_cast<size_t>(offset));
             std::memcpy(file.data(), &h, sizeof h);
-            for (uint32_t i = 0; i < 3; ++i)
-                std::memcpy(file.data() + h.parts[i].offset, packed[i].data(), packed[i].size());
+            for (uint32_t k = 0; k < 6; ++k)
+                if (!packed[k].empty())
+                    std::memcpy(file.data() + h.parts[k].offset, packed[k].data(), packed[k].size());
             if (cache::writeFileAtomic(path, file.data(), file.size()))
                 ++written;
         }
@@ -3169,6 +3231,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
 {
     flushUploads();
     signalAndWait(); // nothing may still be drawing with the old textures
+    stopTextureStreaming();
     for (auto& t : m_surfaceTextures)
         t.Reset();
     m_layerParams = tex.params;
@@ -3187,53 +3250,78 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     const uint32_t mips = tex.mipCount;
 
     // Where each layer comes from: the library's pixels (copied through an
-    // upload buffer, as always), or our own cache file read by DirectStorage.
+    // upload buffer, as always), or our own cache file (read by DirectStorage,
+    // or on the CPU without it).
     std::vector<uint32_t> fromLibrary, fromStorage;
+    std::vector<GpuTextureFile> headers(tex.layerCount);
+    std::vector<uint8_t> streamable(tex.layerCount, 0);
     for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
         const bool elsewhere = layer < tex.loadedElsewhere.size() && tex.loadedElsewhere[layer] && layer < tex.cacheIds.size();
         (elsewhere ? fromStorage : fromLibrary).push_back(layer);
     }
+    // A cached set's top mip can be read back again later: those stream (when this card can).
+    for (uint32_t layer : fromStorage)
+        if (readGpuTextureHeader(m_device.Get(), gpuTexturePath(tex.cacheIds[layer]), headers[layer]) &&
+            headers[layer].size == tex.size && headers[layer].mips == mips && mips > 1 &&
+            (m_storage || !gpuTextureNeedsCodec(headers[layer])))
+            streamable[layer] = 1;
 
     // The arrays start in COMMON: DirectStorage writes only into that state.
+    m_texStreaming = m_texStreamingSupported && tex.size >= 1024 && mips > 1 &&
+                     std::find(streamable.begin(), streamable.end(), uint8_t(1)) != streamable.end() &&
+                     createStreamedTextures(tex.size, mips, tex.layerCount, streamable);
+    if (!m_texStreaming)
+        std::fill(streamable.begin(), streamable.end(), uint8_t(0));
     SliceLayout layouts[3];
     for (uint32_t i = 0; i < 3; ++i) {
         const D3D12_RESOURCE_DESC d = surfaceDesc(i, tex.size, mips, tex.layerCount);
-        const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
-        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
-                                                IID_PPV_ARGS(&m_surfaceTextures[i])),
-              "Creating a texture array");
+        if (!m_texStreaming) {
+            const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+            check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                    IID_PPV_ARGS(&m_surfaceTextures[i])),
+                  "Creating a texture array");
+            UINT64 total = 0;
+            m_device->GetCopyableFootprints(&d, 0, mips * tex.layerCount, 0, nullptr, nullptr, nullptr, &total);
+            m_textureBytes += size_t(total);
+        }
         layouts[i] = sliceLayout(m_device.Get(), i, tex.size, mips);
-        UINT64 total = 0;
-        m_device->GetCopyableFootprints(&d, 0, mips * tex.layerCount, 0, nullptr, nullptr, nullptr, &total);
-        m_textureBytes += size_t(total);
     }
+    if (m_texStreaming)
+        m_textureBytes = size_t(m_residentTileBytes);
 
-    // 1) DirectStorage: every cached layer's three slices, straight from disk
-    // into the arrays (GDeflate decompressed on the GPU). A layer whose file
-    // turns out unreadable is read back on the CPU below instead.
-    std::vector<uint32_t> readBack; // cached layers to unpack on the CPU (DirectStorage failed them)
-    std::vector<GpuTextureFile> headers(tex.layerCount);
+    // 1) DirectStorage: every cached layer's slices, straight from disk into
+    // the arrays (GDeflate decompressed on the GPU); a streamed set's top mip
+    // stays on disk until its surfaces come close. A layer whose file turns
+    // out unreadable is read back on the CPU below instead.
+    std::vector<uint32_t> readBack; // cached layers to unpack on the CPU (no DirectStorage, or it failed them)
     uint64_t storageRead = 0;
     uint32_t storageLayers = 0;
     if (!fromStorage.empty()) {
         std::vector<uint32_t> queued;
         for (uint32_t layer : fromStorage) {
+            const GpuTextureFile& h = headers[layer];
             const std::string path = gpuTexturePath(tex.cacheIds[layer]);
-            GpuTextureFile& h = headers[layer];
-            bool ok = m_storage && readGpuTextureHeader(m_device.Get(), path, h) && h.size == tex.size && h.mips == mips;
+            bool ok = m_storage && h.version == kGpuTextureVersion && h.size == tex.size && h.mips == mips;
             for (uint32_t i = 0; ok && i < 3; ++i)
-                ok = m_storage->readSubresources(path, h.parts[i].offset, h.parts[i].stored, h.parts[i].raw,
-                                                 h.parts[i].codec == kCodecGDeflate, m_surfaceTextures[i].Get(), layer * mips, mips);
+                for (uint32_t part = streamable[layer] ? 1u : 0u; ok && part < 2; ++part) {
+                    const GpuTextureFile::Part& p = h.parts[i * 2 + part];
+                    if (p.raw == 0)
+                        continue;
+                    ok = m_storage->readSubresources(path, p.offset, p.stored, p.raw, p.codec == kCodecGDeflate,
+                                                     m_surfaceTextures[i].Get(), layer * mips + (part == 0 ? 0 : 1),
+                                                     part == 0 ? 1 : mips - 1);
+                }
             if (ok) {
                 queued.push_back(layer);
-                for (uint32_t i = 0; i < 3; ++i)
-                    storageRead += h.parts[i].stored;
+                for (uint32_t k = 0; k < 6; ++k)
+                    if (k % 2 == 1 || !streamable[layer])
+                        storageRead += h.parts[k].stored;
             } else {
                 readBack.push_back(layer); // (if the header itself is bad this fails too, and says so)
             }
         }
         std::string why;
-        if (m_storage && !m_storage->finish(why)) {
+        if (m_storage && !queued.empty() && !m_storage->finish(why)) {
             log::warn("DirectStorage: " + why + "; reading those textures on the CPU instead");
             readBack.insert(readBack.end(), queued.begin(), queued.end());
             storageRead = 0;
@@ -3265,17 +3353,23 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
             for (size_t k = 0; k < readBack.size(); ++k) {
                 const uint32_t layer = readBack[k];
                 const GpuTextureFile& h = headers[layer];
-                const GpuTextureFile::Part& p = h.parts[i];
                 uint8_t* dst = mapped + (fromLibrary.size() + k) * slot;
-                bool ok = h.version == kGpuTextureVersion && p.raw == layouts[i].bytes;
-                if (ok) {
-                    std::ifstream f(gpuTexturePath(tex.cacheIds[layer]), std::ios::binary);
-                    file.resize(p.stored);
-                    ok = f && f.seekg(std::streamoff(p.offset)) && f.read(reinterpret_cast<char*>(file.data()), std::streamsize(p.stored));
-                }
+                bool ok = h.version == kGpuTextureVersion;
+                std::ifstream f;
                 if (ok)
-                    ok = p.codec == kCodecNone ? (std::memcpy(dst, file.data(), p.raw), true)
-                                               : (m_storage && m_storage->decompress(file.data(), file.size(), dst, p.raw));
+                    f.open(gpuTexturePath(tex.cacheIds[layer]), std::ios::binary);
+                ok = ok && bool(f);
+                for (uint32_t part = streamable[layer] ? 1u : 0u; ok && part < 2; ++part) {
+                    const GpuTextureFile::Part& p = h.parts[i * 2 + part];
+                    if (p.raw == 0)
+                        continue;
+                    uint8_t* at = dst + (part == 0 ? 0 : layouts[i].footprints[1].Offset);
+                    file.resize(p.stored);
+                    ok = f.seekg(std::streamoff(p.offset)) && f.read(reinterpret_cast<char*>(file.data()), std::streamsize(p.stored));
+                    if (ok)
+                        ok = p.codec == kCodecNone ? (std::memcpy(at, file.data(), p.raw), true)
+                                                   : (m_storage && m_storage->decompress(file.data(), file.size(), at, p.raw));
+                }
                 if (!ok) {
                     std::memset(dst, 0, size_t(layouts[i].bytes));
                     if (std::find(lost.begin(), lost.end(), layer) == lost.end())
@@ -3296,7 +3390,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         if (cpuLayers > 0) {
             for (size_t k = 0; k < cpuLayers; ++k) {
                 const uint32_t layer = k < fromLibrary.size() ? fromLibrary[k] : readBack[k - fromLibrary.size()];
-                for (uint32_t mip = 0; mip < mips; ++mip) {
+                for (uint32_t mip = streamable[layer] ? 1u : 0u; mip < mips; ++mip) {
                     D3D12_TEXTURE_COPY_LOCATION dst{};
                     dst.pResource = m_surfaceTextures[i].Get();
                     dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -3320,25 +3414,545 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     for (uint32_t layer : lost) {
         std::error_code ec;
         std::filesystem::remove(gpuTexturePath(tex.cacheIds[layer]), ec);
+        streamable[layer] = 0; // (shown blank this run: nothing to stream)
     }
     if (!lost.empty())
-        log::warn("DirectStorage cache: " + std::to_string(lost.size()) +
+        log::warn("Texture cache: " + std::to_string(lost.size()) +
                   " texture set(s) could not be read and show blank until the next start (their files were removed and get rebuilt)");
 
-    char msg[256];
+    // Texture streaming: which sets start with their top mip off the card, and where it is in their file.
+    m_topMips.assign(tex.layerCount, TopMip{});
+    uint32_t streamed = 0;
+    for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
+        if (!m_texStreaming || !streamable[layer])
+            continue;
+        TopMip& t = m_topMips[layer];
+        t.state = TopMip::State::Out;
+        t.clamp = 1.0f;
+        t.path = gpuTexturePath(tex.cacheIds[layer]);
+        for (uint32_t i = 0; i < 3; ++i) {
+            const GpuTextureFile::Part& p = headers[layer].parts[i * 2];
+            t.part[i] = {p.offset, p.stored, p.raw, p.codec};
+        }
+        ++streamed;
+    }
+
+    char msg[320];
     std::snprintf(msg, sizeof msg,
-                  "Textures: %u sets at %ux%u, %.0f MB of video memory; %u by DirectStorage (%.0f MB read, %.2f s), %zu from the CPU",
+                  "Textures: %u sets at %ux%u, %.0f MB of video memory; %u by DirectStorage (%.0f MB read, %.2f s), %zu from the CPU; "
+                  "%u stream their top mip (%s)",
                   tex.layerCount, tex.size, tex.size, double(m_textureBytes) / (1024.0 * 1024.0), storageLayers,
-                  double(storageRead) / (1024.0 * 1024.0), storageSeconds, fromLibrary.size() + readBack.size());
+                  double(storageRead) / (1024.0 * 1024.0), storageSeconds, fromLibrary.size() + readBack.size(), streamed,
+                  m_texStreaming ? "loaded as the camera comes close" : m_texStreamingSupported ? "none in the cache yet" : "off");
     log::info(msg);
 
     // 3) Sets that came from the library and aren't in our cache yet: save
-    // them for DirectStorage next time (once per set; a few seconds the first time).
+    // them for next time (once per set; a few seconds the first time).
     std::vector<uint32_t> toSave;
     for (uint32_t layer : fromLibrary)
         if (layer < tex.cacheIds.size() && !tex.cacheIds[layer].empty() && !hasOwnTextureCache(tex.cacheIds[layer]))
             toSave.push_back(layer);
     writeGpuTextureCache(tex, toSave);
+}
+
+
+// ---------------------------------------------------------------------------
+// Texture streaming: the sets' top mips on the card only while their surfaces come close
+
+namespace {
+
+constexpr int kTopMipSlotsPerHeap = 8;      // a pool heap holds this many sets' top mips (~64 MB at 2048 px)
+constexpr float kTopMipWantBelow = 1.5f;    // a set wants its top mip when TextureUseMeter's finest mip is under this
+constexpr double kTopMipKeepSeconds = 10.0; // ... and keeps it this long after it last did
+constexpr double kTopMipStartWithin = 0.25; // a load starts only for a want this fresh
+constexpr float kTopMipFadePerSecond = 3.0f; // the clamp moves 1 -> 0 (or back) in a third of a second
+constexpr int kTopMipMaxLoads = 3;          // loads under way at once
+constexpr int kTopMipMaxSlots = 96;         // at most (~770 MB at 2048 px); the card's budget lowers it
+constexpr uint64_t kTileBytes = D3D12_TILED_RESOURCE_TILE_SIZE_IN_BYTES;
+
+uint64_t align512(uint64_t v) { return (v + 511) & ~uint64_t(511); }
+
+} // namespace
+
+struct D3D12Renderer::TopMipJob {
+    uint32_t layer = 0;
+    ComPtr<ID3D12Resource> staging; // an upload buffer with the three top mips, in the copy layout
+    uint64_t offset[3] = {};
+    std::atomic<int> result{0}; // 0 under way, 1 ready, -1 failed
+};
+
+// One thread that reads top mips from the cache files (and unpacks GDeflate on the CPU), so the frame never does.
+struct D3D12Renderer::TopMipWorker {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<std::function<void()>> work;
+    bool stop = false;
+    std::thread thread;
+    TopMipWorker()
+    {
+        thread = std::thread([this] {
+            for (;;) {
+                std::function<void()> job;
+                {
+                    std::unique_lock<std::mutex> lock(mutex);
+                    wake.wait(lock, [this] { return stop || !work.empty(); });
+                    if (work.empty())
+                        return;
+                    job = std::move(work.front());
+                    work.pop_front();
+                }
+                job();
+            }
+        });
+    }
+    ~TopMipWorker()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stop = true;
+        }
+        wake.notify_all();
+        thread.join(); // (finishes what was queued: each job only fills its own buffer)
+    }
+    void post(std::function<void()> job)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            work.push_back(std::move(job));
+        }
+        wake.notify_one();
+    }
+};
+
+bool D3D12Renderer::createStreamedTextures(uint32_t size, uint32_t mips, uint32_t layers, const std::vector<uint8_t>& streamable)
+{
+    m_residentTileHeaps.clear();
+    m_residentTileBytes = 0;
+    m_topMipHeaps.clear();
+    m_topMipHeapEmptySince.clear();
+    m_freeTopMipSlots.clear();
+    m_topMipSlotCap = kTopMipMaxSlots;
+    std::array<ComPtr<ID3D12Resource>, 3> made;
+    for (uint32_t i = 0; i < 3; ++i) {
+        D3D12_RESOURCE_DESC d = surfaceDesc(i, size, mips, layers);
+        d.Layout = D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE;
+        if (FAILED(m_device->CreateReservedResource(&d, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&made[i])))) {
+            log::warn("Texture streaming off: the card wouldn't make a reserved texture array");
+            m_residentTileHeaps.clear();
+            m_residentTileBytes = 0;
+            return false;
+        }
+        UINT tiles = 0, subresources = mips * layers;
+        D3D12_PACKED_MIP_INFO packed{};
+        D3D12_TILE_SHAPE shape{};
+        std::vector<D3D12_SUBRESOURCE_TILING> tiling(subresources);
+        m_device->GetResourceTiling(made[i].Get(), &tiles, &packed, &shape, &subresources, 0, tiling.data());
+        if (packed.NumStandardMips < 1) {
+            log::warn("Texture streaming off: the top mips are too small to stream by tiles");
+            m_residentTileHeaps.clear();
+            m_residentTileBytes = 0;
+            return false;
+        }
+        m_mip0Tiles[i] = tiling[0].WidthInTiles * tiling[0].HeightInTiles * tiling[0].DepthInTiles;
+        // What stays on the card: every set's mips from 1 down (the packed small ones each slice has), and the
+        // whole chain of a set that can't stream. All from one heap, one range a region.
+        std::vector<D3D12_TILED_RESOURCE_COORDINATE> at;
+        std::vector<D3D12_TILE_REGION_SIZE> region;
+        std::vector<UINT> offsets, counts;
+        UINT next = 0;
+        auto add = [&](UINT subresource, UINT n) {
+            D3D12_TILED_RESOURCE_COORDINATE c{};
+            c.Subresource = subresource;
+            D3D12_TILE_REGION_SIZE r{};
+            r.NumTiles = n;
+            r.UseBox = FALSE;
+            at.push_back(c);
+            region.push_back(r);
+            offsets.push_back(next);
+            counts.push_back(n);
+            next += n;
+        };
+        for (uint32_t layer = 0; layer < layers; ++layer) {
+            for (uint32_t mip = 0; mip < packed.NumStandardMips; ++mip) {
+                if (mip == 0 && layer < streamable.size() && streamable[layer])
+                    continue;
+                const D3D12_SUBRESOURCE_TILING& t = tiling[layer * mips + mip];
+                add(layer * mips + mip, t.WidthInTiles * t.HeightInTiles * t.DepthInTiles);
+            }
+            if (packed.NumPackedMips > 0)
+                add(layer * mips + packed.NumStandardMips, packed.NumTilesForPackedMips);
+        }
+        D3D12_HEAP_DESC hd{};
+        hd.SizeInBytes = uint64_t(next) * kTileBytes;
+        hd.Properties = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+        hd.Flags = D3D12_HEAP_FLAG_DENY_BUFFERS | D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES;
+        ComPtr<ID3D12Heap> heap;
+        if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&heap)))) {
+            log::warn("Texture streaming off: no room for the texture arrays' tile heap");
+            m_residentTileHeaps.clear();
+            m_residentTileBytes = 0;
+            return false;
+        }
+        m_queue->UpdateTileMappings(made[i].Get(), UINT(at.size()), at.data(), region.data(), heap.Get(), UINT(offsets.size()),
+                                    nullptr, offsets.data(), counts.data(), D3D12_TILE_MAPPING_FLAG_NONE);
+        m_residentTileHeaps.push_back(heap);
+        m_residentTileBytes += hd.SizeInBytes;
+        const SliceLayout top = sliceLayout(m_device.Get(), i, size, mips, 0, 1);
+        m_mip0Footprint[i] = top.footprints[0];
+        m_mip0Bytes[i] = top.bytes;
+    }
+    signalAndWait(); // the tiles are mapped before DirectStorage (its own queue) writes into them
+    for (uint32_t i = 0; i < 3; ++i)
+        m_surfaceTextures[i] = made[i];
+    m_texSize = size;
+    m_texMips = mips;
+    if (!m_topMipWorker)
+        m_topMipWorker = std::make_unique<TopMipWorker>();
+    return true;
+}
+
+void D3D12Renderer::stopTextureStreaming()
+{
+    m_topMipWorker.reset(); // (waits for reads under way)
+    m_topMipJobs.clear();
+    m_topMips.clear();
+    m_topMipHeaps.clear();
+    m_topMipHeapEmptySince.clear();
+    m_retiredTopMipHeaps.clear(); // (setTextures waited for the GPU first)
+    m_residentTileHeaps.clear();
+    m_freeTopMipSlots.clear();
+    m_residentTileBytes = 0;
+    m_texStreaming = false;
+}
+
+int D3D12Renderer::takeTopMipSlot()
+{
+    if (m_freeTopMipSlots.empty()) {
+        int live = 0, gap = -1;
+        for (size_t h = 0; h < m_topMipHeaps.size(); ++h) {
+            live += m_topMipHeaps[h] != nullptr;
+            if (!m_topMipHeaps[h] && gap < 0)
+                gap = int(h);
+        }
+        if (live * kTopMipSlotsPerHeap >= m_topMipSlotCap)
+            return -1;
+        const UINT perSlot = m_mip0Tiles[0] + m_mip0Tiles[1] + m_mip0Tiles[2];
+        D3D12_HEAP_DESC hd{};
+        hd.SizeInBytes = uint64_t(perSlot) * kTileBytes * kTopMipSlotsPerHeap;
+        hd.Properties = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+        hd.Flags = D3D12_HEAP_FLAG_DENY_BUFFERS | D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES;
+        ComPtr<ID3D12Heap> heap;
+        if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
+            return -1;
+        if (gap < 0) {
+            gap = int(m_topMipHeaps.size());
+            m_topMipHeaps.emplace_back();
+            m_topMipHeapEmptySince.push_back(-1.0);
+        }
+        const int first = gap * kTopMipSlotsPerHeap;
+        m_topMipHeaps[size_t(gap)] = heap;
+        m_topMipHeapEmptySince[size_t(gap)] = -1.0;
+        for (int s = kTopMipSlotsPerHeap - 1; s >= 0; --s)
+            m_freeTopMipSlots.push_back(first + s);
+        m_textureBytes += size_t(hd.SizeInBytes);
+    }
+    const int slot = m_freeTopMipSlots.back();
+    m_freeTopMipSlots.pop_back();
+    return slot;
+}
+
+bool D3D12Renderer::mapTopMip(uint32_t layer, int slot)
+{
+    ID3D12Heap* heap = m_topMipHeaps[size_t(slot / kTopMipSlotsPerHeap)].Get();
+    UINT offset = UINT(slot % kTopMipSlotsPerHeap) * (m_mip0Tiles[0] + m_mip0Tiles[1] + m_mip0Tiles[2]);
+    for (uint32_t i = 0; i < 3; ++i) {
+        D3D12_TILED_RESOURCE_COORDINATE c{};
+        c.Subresource = layer * m_texMips;
+        D3D12_TILE_REGION_SIZE r{};
+        r.NumTiles = m_mip0Tiles[i];
+        UINT count = m_mip0Tiles[i];
+        m_queue->UpdateTileMappings(m_surfaceTextures[i].Get(), 1, &c, &r, heap, 1, nullptr, &offset, &count,
+                                    D3D12_TILE_MAPPING_FLAG_NONE);
+        offset += m_mip0Tiles[i];
+    }
+    return true;
+}
+
+void D3D12Renderer::unmapTopMip(uint32_t layer)
+{
+    // (Queued behind every frame already sent, the last of which read it: the queue keeps them in order.)
+    for (uint32_t i = 0; i < 3; ++i) {
+        D3D12_TILED_RESOURCE_COORDINATE c{};
+        c.Subresource = layer * m_texMips;
+        D3D12_TILE_REGION_SIZE r{};
+        r.NumTiles = m_mip0Tiles[i];
+        UINT count = m_mip0Tiles[i];
+        const D3D12_TILE_RANGE_FLAGS nullRange = D3D12_TILE_RANGE_FLAG_NULL;
+        m_queue->UpdateTileMappings(m_surfaceTextures[i].Get(), 1, &c, &r, nullptr, 1, &nullRange, nullptr, &count,
+                                    D3D12_TILE_MAPPING_FLAG_NONE);
+    }
+}
+
+void D3D12Renderer::wantTextureMips(const std::vector<float>& finestMip, double headroomMB)
+{
+    m_wantMip = finestMip;
+    m_texHeadroomMB = headroomMB;
+}
+
+double D3D12Renderer::streamedTextureMB() const
+{
+    if (!m_texStreaming)
+        return 0.0;
+    const double perSlot = double(m_mip0Tiles[0] + m_mip0Tiles[1] + m_mip0Tiles[2]) * double(kTileBytes) / (1024.0 * 1024.0);
+    double heaps = 0.0;
+    for (const auto& h : m_topMipHeaps)
+        heaps += h != nullptr;
+    return heaps * kTopMipSlotsPerHeap * perSlot;
+}
+
+double D3D12Renderer::shrinkStreamedTextures(double wantMB)
+{
+    if (!m_texStreaming || wantMB <= 0.0)
+        return 0.0;
+    const double perSlot = double(m_mip0Tiles[0] + m_mip0Tiles[1] + m_mip0Tiles[2]) * double(kTileBytes) / (1024.0 * 1024.0);
+    // The sets wanted longest ago fade back to mip 1 and let go (in a third of a second); fewer slots from now on.
+    std::vector<uint32_t> held;
+    for (uint32_t l = 0; l < m_topMips.size(); ++l)
+        if (m_topMips[l].state == TopMip::State::In)
+            held.push_back(l);
+    std::sort(held.begin(), held.end(), [&](uint32_t a, uint32_t b) { return m_topMips[a].wantedAt < m_topMips[b].wantedAt; });
+    double freed = 0.0;
+    for (uint32_t l : held) {
+        if (freed >= wantMB)
+            break;
+        m_topMips[l].state = TopMip::State::Leaving;
+        freed += perSlot;
+    }
+    int used = 0;
+    for (const TopMip& t : m_topMips)
+        used += t.slot >= 0;
+    m_topMipSlotCap = std::max(kTopMipSlotsPerHeap, used - int(std::ceil(wantMB / perSlot)));
+    return freed; // (the emptied pool heaps go back in updateTextureStreaming)
+}
+
+void D3D12Renderer::updateTextureStreaming()
+{
+    if (!m_texStreaming || m_topMips.empty())
+        return;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const float dt = m_texClock > 0.0 ? float(std::min(now - m_texClock, 0.1)) : 0.0f;
+    m_texClock = now;
+    const size_t n = m_topMips.size();
+    for (size_t l = 0; l < n && l < m_wantMip.size(); ++l)
+        if (m_wantMip[l] < kTopMipWantBelow)
+            m_topMips[l].wantedAt = now;
+
+    // Reads that finished: map a slot, copy the top mips in on the upload list (before this frame's draws).
+    int loading = 0;
+    for (size_t k = 0; k < m_topMipJobs.size();) {
+        const std::shared_ptr<TopMipJob>& job = m_topMipJobs[k];
+        const int r = job->result.load();
+        if (r == 0) {
+            ++loading;
+            ++k;
+            continue;
+        }
+        TopMip& t = m_topMips[job->layer];
+        const int slot = r > 0 ? takeTopMipSlot() : -1;
+        if (r < 0) {
+            t.state = TopMip::State::Failed; // (keeps mip 1: sharp enough, and never asked for again)
+            log::warn("Texture streaming: could not read a top mip back from " + t.path);
+        } else if (slot < 0) {
+            t.state = TopMip::State::Out; // the card filled up meanwhile
+        } else {
+            mapTopMip(job->layer, slot);
+            openUploadList();
+            for (uint32_t i = 0; i < 3; ++i) {
+                D3D12_RESOURCE_BARRIER b{};
+                b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                b.Transition.pResource = m_surfaceTextures[i].Get();
+                b.Transition.Subresource = job->layer * m_texMips;
+                b.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+                m_uploadList->ResourceBarrier(1, &b);
+                D3D12_TEXTURE_COPY_LOCATION dst{};
+                dst.pResource = m_surfaceTextures[i].Get();
+                dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                dst.SubresourceIndex = job->layer * m_texMips;
+                D3D12_TEXTURE_COPY_LOCATION src{};
+                src.pResource = job->staging.Get();
+                src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                src.PlacedFootprint = m_mip0Footprint[i];
+                src.PlacedFootprint.Offset = job->offset[i];
+                m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+                m_uploadList->ResourceBarrier(1, &b);
+            }
+            m_frames[m_frameIndex].staging.push_back(job->staging);
+            t.slot = slot;
+            t.state = TopMip::State::In; // (its clamp still 1: it fades in from here)
+            ++m_topMipLoads;
+        }
+        m_topMipJobs.erase(m_topMipJobs.begin() + std::ptrdiff_t(k));
+    }
+
+    // Over the pool's cap (the card ran short): the sets wanted longest ago go first.
+    int used = 0;
+    for (const TopMip& t : m_topMips)
+        used += t.slot >= 0 && t.state == TopMip::State::In;
+    if (used > m_topMipSlotCap) {
+        std::vector<uint32_t> held;
+        for (uint32_t l = 0; l < n; ++l)
+            if (m_topMips[l].state == TopMip::State::In)
+                held.push_back(l);
+        std::sort(held.begin(), held.end(), [&](uint32_t a, uint32_t b) { return m_topMips[a].wantedAt < m_topMips[b].wantedAt; });
+        for (size_t k = 0; k < held.size() && used > m_topMipSlotCap; ++k, --used)
+            m_topMips[held[k]].state = TopMip::State::Leaving;
+    }
+    // The cap creeps back up while there's room.
+    if (m_topMipSlotCap < kTopMipMaxSlots && (m_texHeadroomMB == 0.0 || m_texHeadroomMB > 400.0) && std::fmod(now, 2.0) < dt)
+        ++m_topMipSlotCap;
+
+    // Fades, letting go, and new loads (the surfaces that want their top mip most first).
+    std::vector<uint32_t> start;
+    for (uint32_t l = 0; l < n; ++l) {
+        TopMip& t = m_topMips[l];
+        switch (t.state) {
+        case TopMip::State::Out:
+            if (now - t.wantedAt < kTopMipStartWithin)
+                start.push_back(l);
+            break;
+        case TopMip::State::In:
+            if (now - t.wantedAt > kTopMipKeepSeconds)
+                t.state = TopMip::State::Leaving;
+            t.clamp = std::max(0.0f, t.clamp - dt * kTopMipFadePerSecond);
+            break;
+        case TopMip::State::Leaving:
+            if (now - t.wantedAt < kTopMipStartWithin && used <= m_topMipSlotCap) {
+                t.state = TopMip::State::In; // wanted again before it went
+                t.settled = 0;
+                break;
+            }
+            t.clamp = std::min(1.0f, t.clamp + dt * kTopMipFadePerSecond);
+            // At 1 for a few frames: no frame still to run reads it, and the queue unmaps it after those.
+            if (t.clamp >= 1.0f && ++t.settled > 3) {
+                unmapTopMip(l);
+                m_freeTopMipSlots.push_back(t.slot);
+                t.slot = -1;
+                t.settled = 0;
+                t.state = TopMip::State::Out;
+                ++m_topMipDrops;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    const bool room = m_texHeadroomMB == 0.0 || m_texHeadroomMB > 96.0;
+    if (!start.empty() && room && m_topMipWorker) {
+        std::sort(start.begin(), start.end(), [&](uint32_t a, uint32_t b) {
+            const float wa = a < m_wantMip.size() ? m_wantMip[a] : 99.0f, wb = b < m_wantMip.size() ? m_wantMip[b] : 99.0f;
+            return wa < wb;
+        });
+        int liveHeaps = 0;
+        for (const auto& h : m_topMipHeaps)
+            liveHeaps += h != nullptr;
+        int slotsLeft = int(m_freeTopMipSlots.size()) + std::max(0, m_topMipSlotCap - liveHeaps * kTopMipSlotsPerHeap);
+        slotsLeft -= loading;
+        for (uint32_t l : start) {
+            if (loading >= kTopMipMaxLoads || slotsLeft <= 0)
+                break;
+            TopMip& t = m_topMips[l];
+            auto job = std::make_shared<TopMipJob>();
+            job->layer = l;
+            job->offset[0] = 0;
+            job->offset[1] = align512(m_mip0Bytes[0]);
+            job->offset[2] = align512(job->offset[1] + m_mip0Bytes[1]);
+            const uint64_t total = job->offset[2] + m_mip0Bytes[2];
+            const TopMip::Part parts[3] = {t.part[0], t.part[1], t.part[2]};
+            const std::string path = t.path;
+            ID3D12Device* device = m_device.Get();
+            d3d12::DirectStorage* codec = m_storage.get();
+            m_topMipWorker->post([job, parts, path, device, codec, total] {
+                ComPtr<ID3D12Resource> staging;
+                const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+                const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+                uint8_t* mapped = nullptr;
+                const D3D12_RANGE noRead{0, 0};
+                bool ok = SUCCEEDED(device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                                   nullptr, IID_PPV_ARGS(&staging))) &&
+                          SUCCEEDED(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)));
+                std::ifstream f;
+                if (ok)
+                    f.open(path, std::ios::binary);
+                ok = ok && bool(f);
+                std::vector<uint8_t> packed;
+                for (uint32_t i = 0; ok && i < 3; ++i) {
+                    const TopMip::Part& p = parts[i];
+                    uint8_t* at = mapped + job->offset[i];
+                    if (p.codec == kCodecNone) {
+                        ok = f.seekg(std::streamoff(p.offset)) && f.read(reinterpret_cast<char*>(at), std::streamsize(p.raw));
+                    } else {
+                        packed.resize(p.stored);
+                        ok = f.seekg(std::streamoff(p.offset)) &&
+                             f.read(reinterpret_cast<char*>(packed.data()), std::streamsize(p.stored)) && codec &&
+                             codec->decompress(packed.data(), packed.size(), at, p.raw);
+                    }
+                }
+                if (mapped)
+                    staging->Unmap(0, nullptr);
+                job->staging = staging;
+                job->result.store(ok ? 1 : -1);
+            });
+            t.state = TopMip::State::Reading;
+            m_topMipJobs.push_back(std::move(job));
+            ++loading;
+            --slotsLeft;
+        }
+    }
+
+    // Pool heaps with nothing in them go back to the card: at once when over the cap, else after 30 s empty (the
+    // GPU may still have frames reading other tiles through them in flight: released past the frame fence).
+    {
+        std::vector<int> usedPerHeap(m_topMipHeaps.size(), 0);
+        for (const TopMip& t : m_topMips)
+            if (t.slot >= 0)
+                ++usedPerHeap[size_t(t.slot / kTopMipSlotsPerHeap)];
+        int live = 0;
+        for (const auto& h : m_topMipHeaps)
+            live += h != nullptr;
+        for (size_t h = 0; h < m_topMipHeaps.size(); ++h) {
+            if (!m_topMipHeaps[h])
+                continue;
+            if (usedPerHeap[h] > 0) {
+                m_topMipHeapEmptySince[h] = -1.0;
+                continue;
+            }
+            if (m_topMipHeapEmptySince[h] < 0.0)
+                m_topMipHeapEmptySince[h] = now;
+            if (live * kTopMipSlotsPerHeap > m_topMipSlotCap || now - m_topMipHeapEmptySince[h] > 30.0) {
+                const int first = int(h) * kTopMipSlotsPerHeap;
+                m_freeTopMipSlots.erase(std::remove_if(m_freeTopMipSlots.begin(), m_freeTopMipSlots.end(),
+                                                       [&](int s) { return s >= first && s < first + kTopMipSlotsPerHeap; }),
+                                        m_freeTopMipSlots.end());
+                m_textureBytes -= size_t(m_topMipHeaps[h]->GetDesc().SizeInBytes);
+                m_retiredTopMipHeaps.push_back({m_lastSignaled + 1, std::move(m_topMipHeaps[h])});
+                m_topMipHeaps[h] = nullptr;
+                --live;
+            }
+        }
+        const uint64_t done = m_fence->GetCompletedValue();
+        m_retiredTopMipHeaps.erase(std::remove_if(m_retiredTopMipHeaps.begin(), m_retiredTopMipHeaps.end(),
+                                                  [&](const auto& r) { return r.first <= done; }),
+                                   m_retiredTopMipHeaps.end());
+    }
+
+    int in = 0;
+    for (const TopMip& t : m_topMips)
+        in += t.state == TopMip::State::In || t.state == TopMip::State::Leaving;
+    m_stats.topMipSets = in;
+    m_stats.topMipLoading = loading;
+    m_stats.topMipMB = float(streamedTextureMB());
 }
 
 // ---------------------------------------------------------------------------
@@ -3366,6 +3980,7 @@ void D3D12Renderer::releaseCompleted()
     std::erase_if(m_retired, [done](const Retired& r) { return r.fenceValue <= done; });
     if (m_memory)
         m_memory->collect(done, copyCompleted());
+        m_memory->keepSpare();
 }
 
 void D3D12Renderer::openUploadList()
@@ -3441,6 +4056,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 {
     m_stats = {};
     compactGeometry(); // (before anything is recorded: a moved mesh is drawn from its new place this frame)
+    updateTextureStreaming(); // (top mips that landed are copied in on the upload list, ahead of this frame's draws)
     const DebugViewPause debugPause(*this);
     if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
         setOverlayPictures(1, 1, {255, 255, 255, 255});
@@ -3751,6 +4367,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(m_lightGrid.lights)};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
+        for (size_t l = 0; l < m_topMips.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
+            fc.layerMinLod[l] = m_topMips[l].clamp;
     }
     std::memcpy(frame.constantsPtr, &fc, sizeof fc);
     if (dlss) {
@@ -4790,6 +5408,40 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     {
         profile::Scope scope("render: submit"); // (a new pipeline's first use can wait here for the driver)
+        // (12-31 on vvslov's PC: one 321 ms submit in the sports room, heaps growing. A slow one is logged with what the
+        // memory looked like, to name the cause next time.)
+        const auto submitFrom = std::chrono::steady_clock::now();
+        struct SlowSubmitLog {
+            std::chrono::steady_clock::time_point from;
+            RenderStats& stats;
+            d3d12::GpuMemory* memory;
+            IDXGIAdapter* adapter;
+            ~SlowSubmitLog()
+            {
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+                if (ms < 50.0)
+                    return;
+                const d3d12::GpuMemoryStats m = memory ? memory->stats() : d3d12::GpuMemoryStats{};
+                // (Asked now: the frame's own figures are filled in later, and in the first frames not at all yet.)
+                ComPtr<IDXGIAdapter3> adapter3;
+                if (adapter && SUCCEEDED(adapter->QueryInterface(IID_PPV_ARGS(&adapter3)))) {
+                    DXGI_QUERY_VIDEO_MEMORY_INFO local{}, system{};
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local))) {
+                        stats.gpuMemoryMB = float(double(local.CurrentUsage) / (1024.0 * 1024.0));
+                        stats.gpuBudgetMB = float(double(local.Budget) / (1024.0 * 1024.0));
+                    }
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
+                        stats.gpuSystemMemoryMB = float(double(system.CurrentUsage) / (1024.0 * 1024.0));
+                }
+                char line[300];
+                std::snprintf(line, sizeof line,
+                              "Slow submit: %.0f ms; video memory %.0f of %.0f MB (system RAM %.0f), geometry heaps %.0f MB (%.0f used), "
+                              "%llu made so far",
+                              ms, double(stats.gpuMemoryMB), double(stats.gpuBudgetMB), double(stats.gpuSystemMemoryMB), m.heapMB, m.usedMB,
+                              (unsigned long long)m.heapsMade);
+                log::info(line);
+            }
+        } slowSubmit{submitFrom, m_stats, m_memory.get(), m_adapter.Get()};
         ID3D12CommandList* lists[kRecordLists + 1];
         UINT listCount = 0;
         lists[listCount++] = preList;
@@ -4890,6 +5542,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
+            if (budgetCapMB > 0.0f) // (--gpu-profile: run as a smaller card)
+                m_stats.gpuBudgetMB = std::min(m_stats.gpuBudgetMB, budgetCapMB);
         }
         DXGI_QUERY_VIDEO_MEMORY_INFO system{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
