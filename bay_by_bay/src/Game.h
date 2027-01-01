@@ -42,6 +42,7 @@ public:
     ~Game();
     void frame(float dt);
     bool quitting() const { return m_quit; }
+    bool toMenu() const { return m_toMenu; }
     void save();
     bool command(const std::string& line); // for tests
     void hold(const Controls& c) { m_scripted = c; }
@@ -136,7 +137,7 @@ private:
 
     Mode m_mode = Mode::Walk;
     Panel m_panel = Panel::None;
-    bool m_quit = false, m_asked = false, m_click = false;
+    bool m_quit = false, m_toMenu = false, m_asked = false, m_click = false;
     int m_parked = 0, m_points = 0;
     int m_speed = 0, m_jumpTo = 0, m_glowUp = 0;
     bool m_sprint = false, m_jump = false;

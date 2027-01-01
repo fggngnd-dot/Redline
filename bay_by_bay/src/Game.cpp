@@ -45,8 +45,8 @@ Game::Game(redline::Window& window, redline::Renderer& renderer, const SignSheet
     : m_window(window), m_renderer(renderer), m_sheet(sheet), m_fleet(fleet), m_options(options)
 {
     std::vector<Lot::Size> sizes;
-    for (const Model& m : fleet.models())
-        sizes.push_back({m.group, {m.half.x, m.half.z}});
+    for (size_t i = 0; i < fleet.tidy(); ++i)
+        sizes.push_back({fleet.models()[i].group, {fleet.models()[i].half.x, fleet.models()[i].half.z}});
     m_lot.build(sizes);
     m_world = std::make_unique<redline::physics::PhysicsWorld>();
     m_bikes = std::make_unique<sandbox::bikes::BikeSystem>(*m_world);
@@ -113,7 +113,7 @@ void Game::newLot()
     m_focus = m_glowSection = -1;
     m_teleportIn = m_glowIn = m_valetIn = m_glowLeft = 0;
     std::mt19937 rng(m_options.script ? 7u : std::random_device{}());
-    m_cars.resize(m_fleet.models().size());
+    m_cars.resize(m_fleet.tidy());
     std::vector<int> order;
     for (int i = 0; i < int(m_cars.size()); ++i) {
         m_cars[size_t(i)].model = i;
@@ -190,7 +190,7 @@ bool Game::load()
             if (!(s >> slug >> x >> z >> yaw >> slot))
                 continue;
             const int i = m_fleet.find(slug);
-            if (i < 0 || known[size_t(i)])
+            if (i < 0 || size_t(i) >= known.size() || known[size_t(i)]) // (trailers stood here once)
                 continue;
             known[size_t(i)] = true;
             Car& c = m_cars[size_t(i)];
@@ -896,7 +896,7 @@ bool Game::command(const std::string& line)
     } else if (w == "beside") {
         s >> a;
         const int i = m_fleet.find(a);
-        if (i < 0 || m_mode != Mode::Walk)
+        if (i < 0 || size_t(i) >= m_cars.size() || m_mode != Mode::Walk)
             return false;
         const Car& c = m_cars[size_t(i)];
         const vec3 p = besideCar(c), d = c.at + vec3(0, 0.6f, 0) - p - vec3(0, kEyes, 0);
@@ -1186,6 +1186,8 @@ bool Game::command(const std::string& line)
         }
         m_hide |= 4 | 8;
         say("lineup" + names);
+    } else if (w == "shadows") { // how far they reach (m)
+        s >> m_renderer.shadowDistance;
     } else if (w == "hide") {
         s >> m_hide;
         m_renderer.dlssMode = m_hide & 16 ? 0 : m_renderer.dlssMode;

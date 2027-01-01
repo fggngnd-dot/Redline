@@ -30,6 +30,10 @@ struct Group {
 };
 const std::vector<Group>& groups();
 
+// How a trailer is pulled: by a ball, a fifth wheel in a pickup's bed, a tractor's fifth wheel, or a pin.
+enum class Hitch { None, Ball, Bed, Wheel, Pin };
+const char* hitchName(Hitch h);
+
 struct Model {
     sandbox::CarModelData data; // its meshes are emptied once they are on the card
     int catalogue = -1;
@@ -43,6 +47,19 @@ struct Model {
     glm::vec3 half{1.0f}; // half width, height, length of the body box
     glm::vec4 paint{1.0f};
     JPH::RefConst<JPH::Shape> shape; // standing still, it is solid
+    // Trailers stay out of the tidy-up game; in the arena they are towed (`towed` is how they roll then).
+    bool trailer = false;
+    Hitch takes = Hitch::None, pulls = Hitch::None; // (a ball or a bed hitch is fitted to whatever can carry one: towPoint)
+    glm::vec3 takesAt{0.0f}, pullsAt{0.0f};
+    redline::physics::VehicleSettings towed;
+    // A working machine's moving gear, solid (each a piece of data.parts), and its body without it.
+    struct Tool {
+        int part;
+        glm::vec3 middle; // at rest
+        JPH::RefConst<JPH::Shape> shape;
+    };
+    std::vector<Tool> tools;
+    std::vector<std::pair<glm::vec3, glm::vec3>> frame; // boxes: middle, half size
     std::shared_ptr<redline::Mesh> body, glass, mid, wheel[2], wheelFar[2];
     // Close up it is drawn from `body`, `glass` and the level 1 pieces. They are read when you come near, and let go
     // again when forty others have been nearer since: all of them at once would not fit on an 8 GB card.
@@ -85,9 +102,13 @@ public:
     void update(float dt); // once a frame, after drawing
     std::vector<Model>& models() { return m_models; } // (in catalogue order, once loaded)
     int find(const std::string& slug) const;
+    size_t tidy() const { return m_tidy; } // the first so many are the tidy-up game's; the trailers come after them
+    // Where `by` would hold `trailer` (by's frame). False if it can't pull it.
+    static bool towPoint(const Model& by, const Model& trailer, glm::vec3& at);
 
     void draw(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn, int lights,
-              const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr, bool isNear = false) const;
+              const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr, bool isNear = false,
+              const sandbox::OneOffPose* work = nullptr) const;
     void drawBike(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn,
                   const sandbox::bikes::BikePackPose& pose, int lights, const glm::vec3& eye) const;
 
@@ -101,6 +122,7 @@ private:
     void finish(Model& m);
     void readCar(Model& m);
     void readBike(Model& m);
+    static void readTools(Model& m);
     mutable sandbox::bikes::BikePackView m_bikes;
     std::vector<int> m_wanted; // (a motorbike: kBikes + its number)
     std::vector<Model> m_models;
@@ -116,7 +138,7 @@ private:
     std::atomic<size_t> m_next{0};
     std::atomic<bool> m_stop{false};
     int m_rides = 0;
-    size_t m_count = 0, m_taken = 0;
+    size_t m_count = 0, m_taken = 0, m_tidy = 0;
     std::string m_loadingName;
 };
 

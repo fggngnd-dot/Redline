@@ -352,6 +352,8 @@ public:
     // The wheels don't touch this body (a semi's tractor and trailer overlap at the fifth wheel:
     // the drive tyres would find the trailer's underside). Invalid ID: touch everything again.
     void ignoreForWheels(JPH::BodyID other) { m_wheelFilter.other = other; }
+    // Bodies of its own that move on it (a machine's arm, a dump bed): its tyres never stand on them.
+    void ignoreForWheels(std::vector<JPH::BodyID> own) { m_wheelFilter.own = std::move(own); }
     float steerAngleSmoothed() const { return m_steer; }
 
 private:
@@ -362,7 +364,11 @@ private:
     JPH::Ref<JPH::VehicleCollisionTester> m_tester;
     struct WheelFilter : JPH::BodyFilter {
         JPH::BodyID self, other;
-        bool ShouldCollide(const JPH::BodyID& id) const override { return id != self && id != other; }
+        std::vector<JPH::BodyID> own;
+        bool ShouldCollide(const JPH::BodyID& id) const override
+        {
+            return id != self && id != other && (own.empty() || std::find(own.begin(), own.end(), id) == own.end());
+        }
     } m_wheelFilter;
     JPH::WheeledVehicleController* m_controller = nullptr;
     VehicleState m_state;

@@ -281,7 +281,7 @@ void Game::menuPanel()
     auto& d = m_hud;
     const float u = m_ui;
     const bool help = m_panel == Panel::Help, won = m_panel == Panel::Won;
-    const vec2 size{(help ? 720.0f : 460.0f) * u, (help ? 560.0f : 470.0f) * u}, at = (m_size - size) * 0.5f;
+    const vec2 size{(help ? 720.0f : 460.0f) * u, (help ? 560.0f : 534.0f) * u}, at = (m_size - size) * 0.5f;
     d.rect({0, 0}, m_size, Rgba::black(0.35f));
     d.rect(at, size, {0.07f, 0.08f, 0.10f, 0.95f});
     d.setFont(m_bold);
@@ -332,6 +332,8 @@ void Game::menuPanel()
         save();
         return setPanel(Panel::None);
     }
+    if (item("Save, main menu", plain))
+        m_toMenu = true;
     if (item("Save and quit", plain))
         m_quit = true;
 }

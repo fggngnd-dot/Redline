@@ -76,6 +76,23 @@ def old(vehicles, slug, out_root):
     print(slug, "(its own pack)", name)
 
 
+def hitches(spec, move, f):
+    """Where it is towed from, and where it tows: a trailer's coupler or kingpin, a tractor's fifth wheel."""
+    out = []
+    r, points = spec.get("redline", {}), spec.get("points") or {}
+    near = r.get("points", {})
+    if "kingpin" in points:
+        x, y, z = points["kingpin"]  # (the semis are drawn nose to +x, z up)
+        out.append("takes wheel " + f(*(np.array([y, z, x]) - move)))
+    elif r.get("towed") and "tow_front" in near:
+        out.append("takes %s " % ("ball" if r.get("hitch") == "ball" else "pin") + f(*(np.array(near["tow_front"]) - move)))
+    pieces = spec.get("pieces") or {}
+    if isinstance(pieces, dict) and "fifth_wheel" in pieces:
+        x, y, z = pieces["fifth_wheel"]["pivot"]
+        out.append("pulls wheel " + f(*(np.array([y, 1.22, x]) - move)))
+    return out
+
+
 def one(job):
     folder, key, out_root, (group, like, *name) = job
     at = os.path.join(folder, key)
@@ -153,6 +170,7 @@ def one(job):
             "tyres " + f(fr[0]["r"], back[0]["r"], min(0.4, back[0]["width"]))]
     if towed:
         text.append("towed")
+    text += hitches(spec, move, f)
     for s in spots:
         steers = not towed and not rail and s["at"][2] > front - 0.6
         corner = (0 if s["left"] else 1) if s["at"][2] > (front + rear) / 2 and not towed else (2 if s["left"] else 3)

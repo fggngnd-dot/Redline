@@ -7,6 +7,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
 #include <algorithm>
@@ -58,7 +59,7 @@ const std::vector<Group>& groups()
         {"BUSES & RAIL", "COACHES, DECKERS & STREETCARS", {0.70f, 0.20f, 0.50f}},
         {"BIG RIGS", "SEMI TRACTORS OLD & NEW", {0.60f, 0.12f, 0.12f}},
         {"SEMI TRAILERS", "FORTY TO FIFTY-FIVE FEET", {0.30f, 0.34f, 0.40f}},
-        {"SMALL TRAILERS", "HITCH THEM TO NOTHING", {0.50f, 0.52f, 0.20f}},
+        {"SMALL TRAILERS", "FOR A HITCH BALL", {0.50f, 0.52f, 0.20f}},
         {"WIDE LOADS", "GIVE THEM ROOM", {0.82f, 0.36f, 0.04f}},
     };
     return list;
@@ -281,6 +282,112 @@ static void handy(Model& m)
     p.maxSteerDegrees = std::max(p.maxSteerDegrees, 30.0f);
 }
 
+const char* hitchName(Hitch h)
+{
+    static const char* names[] = {"nothing", "a hitch ball", "a fifth wheel in a pickup's bed", "a big rig's fifth wheel", "an airport tug's pin"};
+    return names[int(h)];
+}
+
+bool Fleet::towPoint(const Model& by, const Model& t, vec3& at)
+{
+    if (t.takes == Hitch::None || by.bike >= 0)
+        return false;
+    if (t.takes == by.pulls) {
+        at = by.pullsAt;
+        return true;
+    }
+    if (by.trailer || by.pulls != Hitch::None)
+        return false;
+    const auto& p = by.data.physics;
+    if (t.takes == Hitch::Bed) {
+        at = {0, t.takesAt.y, p.axleCenter - 0.5f * p.wheelbase + 0.12f};
+        return by.catalogue >= 0 && by.design().vehicleClass == VehicleClass::Pickup;
+    }
+    if (t.takes != Hitch::Ball || p.tracked || by.data.levers)
+        return false;
+    // A ball behind the bumper, for anything that would be sold with one and is heavy enough to hold the trailer.
+    at = {0, t.takesAt.y, -by.half.z - 0.16f};
+    switch (by.group) {
+    case Trucks: case Vans: case CityCrew: case Heavy: case Farm: case Campers: case Emergency: case Quads: case Airport: case Wide:
+        return t.towed.mass < p.mass * 1.6f;
+    case Everyday: case Classics: case Luxury: case Muscle:
+        return t.towed.mass < p.mass * 0.75f;
+    default: return false;
+    }
+}
+
+// What a machine came carrying: in the arena it picks up its own.
+static bool sandboxLoad(const Model& m, int part)
+{
+    if (part < 0 || size_t(part) >= m.data.parts.size())
+        return false;
+    for (; part >= 0; part = m.data.parts[size_t(part)].parent)
+        for (const char* w : {"container", "tarp", "gravel", "load_", "heap"})
+            if (m.data.parts[size_t(part)].name.rfind(w, 0) == 0)
+                return true;
+    return false;
+}
+
+// A machine's moving gear as solid things of their own, and the rest of it as a few dozen boxes that leave the room
+// under an arm, inside a bed or between tall legs open.
+void Fleet::readTools(Model& m)
+{
+    using sandbox::PieceDriver;
+    const auto& parts = m.data.parts;
+    auto moves = [&](int i) {
+        for (; i >= 0; i = parts[size_t(i)].parent)
+            if (const auto& p = parts[size_t(i)]; p.driver == PieceDriver::Work && size_t(p.which) < m.data.workNames.size())
+                if (const std::string& w = m.data.workNames[size_t(p.which)]; w.rfind("arm_", 0) == 0 || w == "hoist")
+                    return true;
+        return false;
+    };
+    for (const auto& piece : m.data.lightPieces) {
+        if (piece.level != 2 || piece.part < 0 || piece.mesh.empty() || !moves(piece.part) || sandboxLoad(m, piece.part))
+            continue;
+        vec3 lo(1e9f), hi(-1e9f);
+        JPH::VertexList v;
+        JPH::IndexedTriangleList t;
+        for (const auto& x : piece.mesh.vertices) {
+            const vec3 q = x.position + piece.mesh.origin;
+            lo = glm::min(lo, q), hi = glm::max(hi, q);
+            v.push_back({q.x, q.y, q.z});
+        }
+        const std::string& name = parts[size_t(piece.part)].name;
+        if (glm::length(hi - lo) < 0.45f || name.find("joystick") != std::string::npos || name.find("lever") != std::string::npos)
+            continue;
+        for (size_t k = 0; k + 2 < piece.mesh.indices.size(); k += 3) // (both sides: a bucket holds from within)
+            t.push_back(JPH::IndexedTriangle(piece.mesh.indices[k], piece.mesh.indices[k + 1], piece.mesh.indices[k + 2], 0));
+        if (auto r = JPH::MeshShapeSettings(std::move(v), std::move(t)).Create(); r.IsValid())
+            m.tools.push_back({piece.part, (lo + hi) * 0.5f, r.Get()});
+    }
+    if (m.tools.empty())
+        return;
+    const auto& body = m.data.bodyMid.empty() ? m.data.body : m.data.bodyMid;
+    vec3 lo(1e9f), hi(-1e9f);
+    for (const auto& x : body.vertices)
+        lo = glm::min(lo, x.position + body.origin), hi = glm::max(hi, x.position + body.origin);
+    lo.y = std::max(lo.y, 0.35f);
+    constexpr int nx = 3, ny = 4, nz = 9;
+    std::vector<std::pair<vec3, vec3>> cell(size_t(nx * ny * nz), {vec3(1e9f), vec3(-1e9f)});
+    const vec3 size = glm::max(hi - lo, vec3(0.1f)) / vec3(nx, ny, nz);
+    for (size_t k = 0; k + 2 < body.indices.size(); k += 3) {
+        const vec3 a = body.vertices[body.indices[k]].position + body.origin, b = body.vertices[body.indices[k + 1]].position + body.origin, c = body.vertices[body.indices[k + 2]].position + body.origin;
+        const int n = std::clamp(int(std::max({glm::length(b - a), glm::length(c - a), glm::length(c - b)}) / 0.25f), 1, 24);
+        for (int i = 0; i <= n; ++i)
+            for (int j = 0; j <= n - i; ++j) {
+                const vec3 q = a + (b - a) * (float(i) / float(n)) + (c - a) * (float(j) / float(n));
+                if (q.y < lo.y)
+                    continue;
+                const glm::ivec3 g = glm::clamp(glm::ivec3((q - lo) / size), glm::ivec3(0), glm::ivec3(nx - 1, ny - 1, nz - 1));
+                auto& e = cell[size_t((g.z * ny + g.y) * nx + g.x)];
+                e.first = glm::min(e.first, q), e.second = glm::max(e.second, q);
+            }
+    }
+    for (const auto& [a, b] : cell)
+        if (a.x <= b.x && glm::length(b - a) > 0.2f)
+            m.frame.push_back({(a + b) * 0.5f, glm::max((b - a) * 0.5f, vec3(0.06f))});
+}
+
 void Fleet::read(Model& m, int wanted)
 {
     m.order = wanted;
@@ -350,7 +457,18 @@ void Fleet::readCar(Model& m)
     away.indices = std::move(keep);
     if (m.half.x > 1.85f)
         m.group = Wide;
-    // A trailer: nothing tows it here, so it drives itself, steered from where its hitch would be held up.
+    readTools(m);
+    const Hitch kind = m.data.drawbar ? Hitch::Pin : Hitch::Wheel;
+    if (m.data.physics.trailer) {
+        m.trailer = true;
+        m.towed = m.data.physics;
+        m.takes = d.hitch == 1 ? Hitch::Ball : d.hitch == 2 ? Hitch::Bed : kind;
+        m.takesAt = m.data.coupling;
+        if (m.data.rearPin.z != 0)
+            m.pulls = Hitch::Pin, m.pullsAt = m.data.rearPin;
+    } else if (m.data.coupling.z != 0)
+        m.pulls = kind, m.pullsAt = m.data.coupling;
+    // Its wheels stand where the trailer's do. (It could drive itself, steered from where its hitch would be held up.)
     if (m.data.physics.trailer) {
         auto& p = m.data.physics;
         const auto& all = sandbox::carCatalogue();
@@ -434,6 +552,13 @@ void Fleet::readOwn(Model& m)
             s >> tyres[0] >> tyres[1] >> tyres[2];
         else if (w == "towed")
             towed = true;
+        else if (w == "takes" || w == "pulls") {
+            std::string how;
+            vec3 p;
+            s >> how >> p.x >> p.y >> p.z;
+            (w == "takes" ? m.takes : m.pulls) = how == "ball" ? Hitch::Ball : how == "pin" ? Hitch::Pin : Hitch::Wheel;
+            (w == "takes" ? m.takesAt : m.pullsAt) = p;
+        }
         else if (w == "wheel") {
             Model::Spot p;
             s >> p.kind >> p.at.x >> p.at.y >> p.at.z >> p.left >> p.corner >> p.steers >> p.radius;
@@ -498,8 +623,32 @@ void Fleet::readOwn(Model& m)
     const auto& base = it == all.end() ? all.front() : *it;
     d.physics = rig(base.physics, mass, m.half.y, front, rear, track, tyres[0], tyres[1], tyres[2], steer, towed);
     d.physics.hullPoints = hull;
-    if (towed)
+    if (towed) {
+        m.trailer = true;
+        // Towed, it rolls as the catalogue's trailers of its kind do, on its own axles.
+        const char* kin = m.takes == Hitch::Wheel ? "great-drain-everlast-53-dry-van" : "halloran-payload-28";
+        const auto like2 = std::find_if(all.begin(), all.end(), [&](const auto& x) { return sandbox::carSlug(x) == kin; });
+        float a = -1e9f, b = 1e9f, r = tyres[1];
+        for (const auto& w : m.spots)
+            a = std::max(a, w.at.z), b = std::min(b, w.at.z), r = w.radius;
+        if (m.takes == Hitch::None && a - b < 0.5f)
+            a += 0.5f, b -= 0.5f;
+        auto& t = m.towed = rig((like2 == all.end() ? base : *like2).physics, mass, m.half.y, std::max(a, (a + b) / 2 + 0.25f), std::min(b, (a + b) / 2 - 0.25f), track, r, r, tyres[2], 0, true);
+        const float axle = t.axleCenter, share = m.takes == Hitch::Wheel ? 0.3f : m.takes == Hitch::None ? 0.0f : 0.12f;
+        t.trailer = true;
+        t.engineTorque = 1.0f;
+        t.governedSpeed = 0;
+        t.centerOfMassForward = share * (m.takesAt.z - axle);
+        t.frontWheelLoad = t.rearWheelLoad = mass * (1 - share) * 0.25f;
+        t.centerOfMassHeight = std::min(0.37f * m.half.y, 0.5f * track);
+        t.hullPoints = hull;
+        if (m.takes != Hitch::None) { // it stands on its legs or its jack when nothing holds its nose up
+            const float y = std::max(0.35f, m.takesAt.y - 0.1f), z = m.takesAt.z - (m.takes == Hitch::Wheel ? 2.6f : 0.35f);
+            t.extraBoxes.push_back({{0, y, z}, {m.takes == Hitch::Wheel ? 0.75f : 0.08f, 0.06f, 0.1f}});
+            t.landingGearReach = y - 0.06f;
+        }
         lowNose(d.physics, m.half);
+    }
     d.driverDoor.z = towed ? 0.0f : front * 0.5f;
     m.engine = base.engineTable.empty() ? engineName(base.sound) : base.engineTable;
     m.electric = base.sound == sandbox::EngineSound::Electric;
@@ -679,8 +828,9 @@ bool Fleet::load()
         return false;
     // The order the workers finished in is chance: back to the catalogue's.
     std::sort(m_models.begin(), m_models.end(), [](const Model& a, const Model& b) {
-        return a.order < b.order;
+        return a.trailer != b.trailer ? b.trailer : a.order < b.order;
     });
+    m_tidy = size_t(std::count_if(m_models.begin(), m_models.end(), [](const Model& m) { return !m.trailer; }));
     return true;
 }
 
@@ -693,7 +843,7 @@ int Fleet::find(const std::string& slug) const
 }
 
 void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn, int lights,
-                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels, bool isNear) const
+                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels, bool isNear, const sandbox::OneOffPose* work) const
 {
     if (m.bike >= 0) {
         sandbox::bikes::BikePackPose stood;
@@ -728,6 +878,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
         return &out.back();
     };
     const glm::vec4 params(vec3(m.paint), m.paint.w + float(lights));
+    const bool posedWork = work && level == 1;
     const Mesh* body = (level == 1 && m.body ? m.body : m.mid).get();
     if (auto* i = add(body, r, at, params); i && level == 1) {
         i->shadowMesh = (m.mid ? m.mid : m.body).get(); // (the modelled cabin is hidden in the shell)
@@ -740,6 +891,8 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
     std::vector<vec3> shifts;
     if (wheels && !m.pieces.empty()) {
         sandbox::OneOffPose pose;
+        if (posedWork)
+            pose = *work;
         const glm::quat bars = glm::inverse(turn) * (*wheels)[0].steering;
         const vec3 f = bars * vec3(0, 0, 1);
         pose.steer = std::atan2(f.x, f.z);
@@ -747,7 +900,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
         sandbox::posePieces(md, pose, turns, shifts);
     }
     for (const auto& p : m.pieces)
-        if (p.mesh && p.level == (body == m.body.get() ? 1 : 2)) {
+        if (p.mesh && p.level == (body == m.body.get() ? 1 : 2) && !(work && sandboxLoad(m, p.part))) {
             const bool posed = size_t(p.part) < turns.size();
             add(p.mesh.get(), r * (posed ? turns[size_t(p.part)] : p.turn), at + r * (posed ? shifts[size_t(p.part)] : p.shift), params);
         }
