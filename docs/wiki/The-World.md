@@ -66,9 +66,16 @@ colours, bridges, river walls and a lakeshore.
   industrial districts, cast-iron acorn posts round the parks), the city hydrant, litter bins, benches,
   meters, bike racks, newsracks, City Post boxes, payphones, dumpsters, bag piles, manhole covers and the
   telephone and transformer boxes. Each stands new or worn by its district (the Loop kept, the industrial
-  side tired), in three levels of detail, with its own collision boxes. The pieces share their texture sets
-  (34 for all of them in both states), so they need the 512-place texture arrays; without the files or with
-  256 places every prop keeps its older model. `RedlineStreetPropChecks` checks them
+  side tired), in three levels of detail, with its own collision boxes. Also the street's bigger pieces:
+  mast-arm traffic signals on the corner poles (the heritage arm on some Loop junctions), each lens drawn lit
+  or dark with the light cycle, walk and don't-walk on the pole; stop signs at the quiet all-way corners, most on
+  a post with the corner's two street names; the cross street's name hanging from each signal arm; and the
+  wooden power poles (a transformer on some), with `PowerLines.cpp` hanging its wires from the model's own
+  hang points. The names are printed on one sheet, `assets/props/street-names.png`, by
+  `tools/props/print_street_names.py` with the props project's sign lettering (run it again when a street in
+  `services/Places.cpp` is renamed). The pieces share their texture sets (41 for all of them in both states,
+  plus the name sheet), so they need the 512-place texture arrays; without the files or with 256 places every
+  prop, signal and pole keeps its older model. `RedlineStreetPropChecks` checks them
   (`REDLINE_STREETKIT_NEAR="X Z"` lists the ones near a spot).
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
