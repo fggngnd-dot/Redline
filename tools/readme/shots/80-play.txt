@@ -17,3 +17,4 @@ skate-kickflip | A kickflip at the Grindhouse skate plaza in Wicker Row | --plac
 kart-race | Rental karts racing at Lead Foot Raceway | --place 11 --kart-demo 2 20 --hour 12.5 | at=30
 chess-hustler | Blitz with a park chess hustler at the lakefront pavilion | --place 10 --chess-demo 2 --hour 12.5 | at=30
 rocket-launch | A rocket fired down a Shy Town street: the soft back-blast behind Teo, the trail and the hit, the view kept clear | --player-at 912 -532 90 --weapon 11 --aim --fire-at 90 --hour 13 | at=100
+rocket-reload | Reloading the rocket launcher: the tube across the waist, the next rocket from the pouch at his back lined up with the muzzle | --player-at 912 -532 90 --player-cam 80 2.2 80 1.3 --weapon 11 --aim --fire-at 90 --hour 13 | at=172

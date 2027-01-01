@@ -37,6 +37,8 @@
   - [[City and service|Catalogue-City-and-Service]]
   - [[Heavy trucks and trailers|Catalogue-Heavy-Trucks-and-Trailers]]
   - [[Bikes and quads|Catalogue-Bikes-and-Quads]]
+  - [[Airport vehicles|Catalogue-Airport-Vehicles]]
+  - [[RVs and campers|Catalogue-RVs-and-Campers]]
   - [[Boats|Catalogue-Boats]]
   - [[Aircraft|Catalogue-Aircraft]]
   - [[Special|Catalogue-Special]]

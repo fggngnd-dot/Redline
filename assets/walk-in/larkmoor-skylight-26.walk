@@ -1,0 +1,20 @@
+# larkmoor-skylight-26: tools/cars/walkin.py (car frame, metres)
+box -1.128 0.080 -4.051 1.128 2.573 3.463
+floor 0.620
+door 1 -1.233 0.504 0.841 -1.011 2.195 1.477
+ramp -2.033 0.000 1.159 -1.193 0.552 1.159 0.636
+doorway 2.195
+outside -2.433 0 1.159
+nowheel
+bed bed1 0.000 1.522 2.000 90
+sit seat1 0.450 1.297 -1.500 -90
+sit seat2 -0.450 1.280 -1.450 90
+use sink_door 0.533 0.707 1.147 0.568 1.473 1.515 the cupboard under the sink
+use oven_door 0.526 0.716 0.267 0.598 1.391 0.761 the oven
+use cutlery_drawer 0.534 1.286 -0.163 1.078 1.473 0.251 the cutlery drawer
+use fridge_door 0.455 0.793 -0.851 0.568 1.721 -0.251 the fridge
+use galley_locker 0.719 1.826 0.872 0.754 2.154 1.350 the galley locker
+use dinette_locker -0.760 1.829 -0.712 -0.725 2.157 -0.294 the locker under the seat
+usedoor bath_door -0.265 0.632 -2.831 0.265 2.336 -2.711
+use vanity_door 0.704 0.695 -3.203 0.980 1.415 -3.169 the vanity
+use toilet_lid -0.020 1.074 -3.733 0.360 1.108 -3.231 the toilet lid
