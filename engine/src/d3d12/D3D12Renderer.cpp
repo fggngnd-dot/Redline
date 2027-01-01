@@ -5188,6 +5188,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     Texture& compositeTarget = dlss ? m_dlssColor : m_composite;
     drawFullscreen(cl, m_compositePso.Get(), compositeTarget, T_COMPOSITE);
     transition(cl, compositeTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    stamp("composite"); // (sky, reflections, haze shafts and lamp halos, clouds laid over: was counted in DLSS's or TAA's time)
 
     // 4b) DLSS and Frame Generation share their inputs: motion vectors
     // (ours, plus the sky's from the camera's turn, pointing at last frame)
