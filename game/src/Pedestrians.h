@@ -111,9 +111,19 @@ enum class ResponderLook {
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
     // Funeral clothes (living city L12, life/Changes.h): dark suits, black dresses and coats.
     MournerOldMan, MournerOldWoman, MournerMan, MournerWoman, MournerMan2, MournerOldWoman2, MournerMan3, MournerWoman2,
+    // SWAT (five stars: the tactical teams): black and olive tactical gear, plate carrier, helmet.
+    SwatMale, SwatMale2,
+    // Detectives: plain clothes, a jacket or blazer, the badge on the belt.
+    DetectiveMale, DetectiveFemale,
+    // Firefighters off the fireground (a call that's no fire): station wear, a navy tee and work trousers.
+    FirefighterStation, Firefighter2Station,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
+// The uniform called `name` in characters/responders.txt ("OfficerMale", "SwatMale2"...); -1 for none.
+int responderLookNamed(const std::string& name);
+// True when this look is a sculpted person's (their own pack), not a painted older body.
+bool lookIsSculpted(int look);
 
 // One kind of person: their body and clothes (the look is drawn by the game;
 // the simulation only needs their height for the skeleton).
@@ -130,6 +140,8 @@ struct PedLook {
     // in the period's clothes, which only the older bodies can wear, until the sculpts have period outfits of their own.
     CharacterLook before;
     int beforeRig = -1;
+    // A sculpted responder's cold-weather outfit (responders.txt "winter"): worn from DressTier::Cool down.
+    std::string winterPack;
 };
 // The people of Kaskaw: a fixed set of looks, the same every run.
 const std::vector<PedLook>& pedLooks();

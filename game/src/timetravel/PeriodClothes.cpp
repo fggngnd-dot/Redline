@@ -223,6 +223,7 @@ void dressWorker(PedLook& l, ResponderLook job, DressTier tier, Random& rng)
     bool tie = false, overalls = false, jacket = false;
     switch (job) {
     case ResponderLook::OfficerMale: case ResponderLook::OfficerFemale: case ResponderLook::OfficerMale2:
+    case ResponderLook::SwatMale: case ResponderLook::SwatMale2:
         shirt = {0.40f, 0.48f, 0.62f}, legs = coat = navy, tie = true, hat = "cap", hatDye = navy;
         break;
     case ResponderLook::ParamedicMale: case ResponderLook::ParamedicFemale:
@@ -232,6 +233,7 @@ void dressWorker(PedLook& l, ResponderLook job, DressTier tier, Random& rng)
         shirt = {0.72f, 0.78f, 0.86f}, legs = coat = postal * 0.8f, tie = true, hat = "cap", hatDye = postal * 0.8f;
         break;
     case ResponderLook::Coroner: case ResponderLook::CoronerFemale: case ResponderLook::Reporter: case ResponderLook::ReporterFemale:
+    case ResponderLook::DetectiveMale: case ResponderLook::DetectiveFemale:
         shirt = kWhite, legs = pick(kSuits, rng), tie = jacket = true, hat = "fedora", hatDye = pick(kHats, rng);
         break;
     case ResponderLook::MournerOldMan: case ResponderLook::MournerMan: case ResponderLook::MournerMan2: case ResponderLook::MournerMan3:

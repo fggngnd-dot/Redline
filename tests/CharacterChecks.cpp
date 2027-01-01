@@ -759,6 +759,47 @@ int main()
             off = std::max(off, glm::length(posedPiece.mesh.vertices[i].position - bareRest[posedPiece.source[i]].position));
         check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
     }
+    // ---- The emergency services in their own packs (characters/responders.txt) ----
+    {
+        std::printf("-- responders --\n");
+        const auto& looks = pedLooks();
+        const auto& crew = responderPeople();
+        int named = 0, sculpted = 0, winters = 0, missing = 0;
+        std::set<int> rigs;
+        bool inCrowd = false, winterRight = true;
+        const std::vector<PedLook> cold = dressedLooks(DressTier::Cold), warm = dressedLooks(DressTier::Warm);
+        for (const ResponderPerson& r : crew) {
+            const int at = responderLookNamed(r.look);
+            named += at >= kCivilianLooks && at < int(looks.size()) ? 1 : 0;
+            for (int i = 0; i < kCivilianLooks && size_t(i) < looks.size(); ++i)
+                inCrowd = inCrowd || looks[size_t(i)].look.pack == r.pack || looks[size_t(i)].winterPack == r.pack;
+            const CharacterPack* pack = characterPack(r.pack);
+            if (!pack || pack->bodyFile.empty() || at < 0) {
+                ++missing;
+                continue;
+            }
+            const PedLook& l = looks[size_t(at)];
+            if (r.winter) {
+                winters += l.winterPack == r.pack ? 1 : 0;
+                winterRight = winterRight && cold[size_t(at)].look.pack == r.pack && warm[size_t(at)].look.pack != r.pack;
+            } else {
+                sculpted += l.look.pack == r.pack && l.female == r.female ? 1 : 0;
+                rigs.insert(l.rig);
+            }
+        }
+        std::printf("   %d outfits listed, %d of them here (%d packs missing: those looks keep their painted uniforms)\n",
+                    int(crew.size()), int(crew.size()) - missing, missing);
+        check(named == int(crew.size()), "every outfit in responders.txt names one of the uniforms", named);
+        check(!inCrowd, "none of them walks the streets as a passer-by", inCrowd ? 1.0 : 0.0);
+        if (missing == 0 && !crew.empty()) {
+            int firsts = 0;
+            for (const ResponderPerson& r : crew)
+                firsts += r.winter ? 0 : 1;
+            check(sculpted == firsts, "each uniform is worn by its sculpted person (their own body, face and kit)", sculpted);
+            check(int(rigs.size()) == firsts, "each on a skeleton of their own build", double(rigs.size()));
+            check(winters == int(crew.size()) - firsts && winterRight, "winter jackets in the cold, the summer uniform when it's warm", winters);
+        }
+    }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
     // The sculpted street people (crowd.txt) take over some of the looks below; the painted-and-refitted crowd
     // still dresses them in the past (time travel) and stands in where a pack is missing, so the garment and

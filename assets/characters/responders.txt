@@ -1,0 +1,25 @@
+# The emergency services, sculpted like the street's people (Redline-Characters packs/): who wears which uniform on duty.
+# They never walk the streets as passers-by. pack | female | older | the look it dresses (ResponderLook in
+# game/src/Pedestrians.h) | "winter" for that look's cold-weather outfit (worn from cool weather down; the same person,
+# so it shares the first outfit's face maps and skeleton: keep the two folders together).
+# Patrol: two officers and a sergeant (officer_m2).
+officer_m1 0 0 OfficerMale
+officer_m1_winter 0 0 OfficerMale winter
+officer_f1 1 0 OfficerFemale
+officer_f1_winter 1 0 OfficerFemale winter
+officer_m2 0 0 OfficerMale2
+officer_m2_winter 0 0 OfficerMale2 winter
+# Paramedics.
+medic_m1 0 0 ParamedicMale
+medic_f1 1 0 ParamedicFemale
+# Firefighters in turnout gear (fire_m1 is a lieutenant), and the same two in station wear.
+fire_m1 0 0 Firefighter
+fire_m2 0 0 Firefighter2
+fire_m1_station 0 0 FirefighterStation
+fire_m2_station 0 0 Firefighter2Station
+# SWAT, the five-star tactical teams.
+swat_m1 0 0 SwatMale
+swat_m2 0 0 SwatMale2
+# Detectives, in plain clothes.
+detective_m1 0 0 DetectiveMale
+detective_f1 1 0 DetectiveFemale

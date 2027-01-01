@@ -88,6 +88,19 @@
   a set at full texture quality (four below it; `TextureLibrary::addToAtlas`, their coordinates moved into their cell), so
   they add about 27 sets (about 290 MB at 2048 px) instead of 107; eyes and tiling weaves keep a set each
   (`REDLINE_NO_PEOPLE_ATLAS=1` turns it off, `REDLINE_PEOPLE_ATLAS_GRID=2|3|4` forces a grid). `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
+- **The emergency services, sculpted**: 11 people in 16 outfits from the same Redline-Characters packs, made with the
+  same scripts: patrol officers (`officer_m1`, `officer_f1` and a sergeant, `officer_m2`), paramedics (`medic_m1`,
+  `medic_f1`), firefighters in turnout gear (`fire_m1`, a lieutenant, and `fire_m2`), SWAT (`swat_m1`, `swat_m2`) and
+  detectives (`detective_m1`, `detective_f1`). `assets/characters/responders.txt` says which uniform each wears
+  (`pack female older look`, the look being a `ResponderLook` name such as `OfficerMale`); they only ever turn up on
+  duty, never as passers-by, each on a skeleton of their own build, and the uniform's old colours stay for what a
+  witness or the radio says. A line ending `winter` is that look's cold-weather outfit (the officers' jackets, knit
+  caps and gloves), worn from cool weather down (`DressTier::Cool`); `_winter` and `_station` folders read the first
+  outfit's face maps through `../`, so the folders stay together. SWAT crew every other car of a five-star manhunt
+  ("tactical teams are rolling"); detectives wear their own clothes (without their packs: an office look from the
+  crowd, as before); firefighters answer a call that turns out to be no fire in station wear (`fire_m1_station`,
+  `fire_m2_station`). In the past (time travel) a sculpted responder goes back to the painted uniform the period dresses.
+  Without the packs every one of these looks keeps its painted uniform.
   Each look's close-up copies on the GPU are let go once nobody has worn them near by for 20 s, so walking past all
   40 doesn't leave about 1.1 GB of full bodies in video memory (`REDLINE_CROWD_COPY_SECONDS=S` changes the wait, a
   negative one keeps them).
