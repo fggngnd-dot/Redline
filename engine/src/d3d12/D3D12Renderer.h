@@ -408,6 +408,8 @@ private:
     Texture m_dlssMotion;   // render size: motion vectors for every pixel, sky included (last frame minus now, UV)
     bool m_postAtDisplay = false; // the targets above are made for DLSS (m_composite at the window's size, UAV)
     bool m_dlssFailed = false;    // DLSS failed this session: back to TAA
+    std::string m_fsrName;        // "FSR 3.1.5 77%", for the stats
+    bool m_fsrFailed = false;     // FSR failed this session: back to TAA + the sharpening upscaler
     uint32_t m_postW = 0, m_postH = 0; // size of m_composite and the passes after it
     // Frame Generation's inputs besides depth and motion: the picture before
     // the HUD (copied from the back buffer) and the HUD's opacity.
