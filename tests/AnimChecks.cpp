@@ -5,6 +5,7 @@
 #include "CharacterMeshes.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "combat/WeaponPose.h"
 #include "combat/Weapons.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
@@ -399,5 +400,44 @@ int main()
     }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
+
+    // --- Held weapons: in the hand ---
+    // The arm that aims a weapon puts the hand's own grip point (anim::gripSocket on that person's hand skeleton,
+    // in the grip it's in) where the weapon is held, for hands of two sizes; the weapon and its muzzle are placed
+    // from the same point. (Both went 36 cm down the forearm before, whatever the hand: they floated in front of it.)
+    {
+        using sandbox::combat::WeaponId;
+        for (const float handSize : {1.0f, 0.93f}) {
+            const DetailRig hands = defaultDetailRig().scaled(handSize);
+            float worst = 0.0f;
+            for (const WeaponId id : {WeaponId::Pistol, WeaponId::Rifle, WeaponId::Bat, WeaponId::Bow}) {
+                for (const bool aiming : {false, true}) {
+                    const sandbox::motion::GripPair g = sandbox::motion::gripsForWeapon(int(id));
+                    DetailPose handPose;
+                    handPose.left = gripPose(g.left, Side::Left, hands);
+                    handPose.right = gripPose(g.right, Side::Right, hands);
+                    sandbox::combat::WeaponHold hold;
+                    hold.style = sandbox::combat::weaponInfo(id).hold;
+                    hold.muzzle = sandbox::combat::weaponInfo(id).muzzle;
+                    hold.aiming = aiming;
+                    hold.hands = sandbox::combat::handHoldFrom(handPose, hands);
+                    HumanoidPose pose;
+                    sandbox::combat::applyWeaponHold(pose, hold, rig);
+                    std::array<BoneTransform, BoneCount> core;
+                    rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), core);
+                    std::array<BoneTransform, DetailCount> d;
+                    detailTransforms(core, handPose, hands, d);
+                    const bool left = hold.style == sandbox::combat::HoldStyle::Bow;
+                    const glm::vec3 socket = gripSocket(d, left ? Side::Left : Side::Right, hands).position;
+                    const glm::vec3 drawnAt = hold.hands.world(core[left ? ForeArmL : ForeArmR], left, rig.scale());
+                    worst = std::max({worst, glm::length(socket - hold.gripModel), glm::length(drawnAt - socket)});
+                }
+            }
+            char what[128];
+            std::snprintf(what, sizeof what, "pistol, rifle, bat, bow held in the middle of the hand, hands x%.2f (m off)", handSize);
+            check(worst < 0.01f, what, worst);
+        }
+    }
+
     return g_failures ? 1 : 0;
 }
