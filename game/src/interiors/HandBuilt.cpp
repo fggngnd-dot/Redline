@@ -259,10 +259,7 @@ uint32_t whereOf(const RoomContext& c)
     case RoomKind::Loft: return Loft;
     case RoomKind::Workshop:
     case RoomKind::Warehouse: return Workshop;
-    case RoomKind::Bedroom:
-        if (c.kids)
-            return Kids;
-        [[fallthrough]];
+    case RoomKind::Bedroom: // (no children in Redline: a child's bedroom is furnished as any other)
     case RoomKind::Living:
     case RoomKind::Dining:
     case RoomKind::Kitchen:
