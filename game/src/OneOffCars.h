@@ -16,20 +16,40 @@
 #include <redline/Renderer.h>
 
 #include <array>
+#include <condition_variable>
+#include <deque>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace sandbox {
 
+struct DoorCutSource; // vehicles/DoorCuts.h
+
 // Their catalogue entries, after everything else in the catalogue (OneOffCars.inc, written by catalogue.py).
 void addOneOffCars(std::vector<CarDesign>& list);
 
-// An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged.
-std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path);
+// Where a car's wheels sit, for marking its inside (markCarInside): arches keep their road dirt.
+struct CarInsideRule {
+    bool on = false;            // the car has seats (a trailer's box doesn't need it)
+    float frontAxleZ = 0.0f, rearAxleZ = 0.0f;   // both 0: unknown, no arch test
+    float frontRadius = 0.34f, rearRadius = 0.34f;
+    float frontHalfTrack = 0.0f, rearHalfTrack = 0.0f; // wheel centres out from the middle (0: from the body's outline)
+};
+// An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged. With a rule that is on, a
+// pack whose cabin carries no inside mark gets it on load (markCarInside).
+std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path, CarInsideRule rule = {});
+// The inside mark (uv.y -1) on a handed-over car's cabin, for packs made before convert.py set it: the shaders cake
+// road mud on dark plain plastic unless it is marked, which put brown blotches over seats, dashboards, door cards and
+// engine bays. The same rule as tools/cars/newset/convert.py mark_inside: plain and metal above the sill line, inside
+// the body's outline less 5 cm and away from the wheel arches; painted faces turned inward (a lid's underside, a door's
+// inner skin). Does nothing to a pack that already carries the mark anywhere on its body. Returns vertices marked.
+size_t markCarInside(std::vector<std::pair<std::string, redline::MeshData>>& meshes, const CarInsideRule& rule);
 // The texture layers of the cabin trim scans by trim code (Surfaces::carTrim): Surfaces.cpp hands them over once
 // it has loaded them, so the packs read after that give their trim its scan (the checks never call it: plain trim).
 void setCarTrimLayers(const int (&layers)[8]);
@@ -93,6 +113,12 @@ public:
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
+    // Main-thread time a frame for putting a car's read pieces on the card (at least one piece a frame).
+    static constexpr double kUploadMs = 2.0;
+    // A held car nobody has been near this long goes even with room to spare; before that it goes only when
+    // nearer ones need the room, the longest unused first (12-28 on vvslov's PC: dropped 20 s after it went by,
+    // or the moment room was short, the same parked model's full set was read again 7 times in one drive).
+    static constexpr double kIdleSeconds = 120.0;
     // What the held cars take on the card just now (vertices and indices).
     size_t heldBytes() const;
     bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
@@ -113,16 +139,46 @@ private:
         float degrees = 0.0f;
         glm::vec3 slide{0.0f}; // a sliding door: its full travel (left side; x mirrored on the right)
     };
+    // A piece read and made ready off the main thread: grime and lamp sides laid on, packed into upload memory
+    // (redline::prepareMeshUpload; null where the renderer can't, then it's packed on the main thread).
+    struct Ready {
+        std::string name;
+        redline::MeshData mesh;
+        std::unique_ptr<redline::PreparedUpload> prepared;
+    };
+    using ReadyPack = std::vector<Ready>;
+    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h)
+    static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
+                                    const DoorCutSource* cut = nullptr);
     struct Entry {
-        std::future<Pack> loading;
-        Pack waiting; // read, not all on the card yet: a piece or two a frame, so no hitch
+        std::future<ReadyPack> loading;
+        ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
         std::vector<Piece> pieces;
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
         bool ready = false, failed = false;
-        double used = 0.0;
+        double used = 0.0; // the last time it was near (drawn or wanted)
         size_t bytes = 0; // on the card so far
+        int uploadFrames = 0, uploadPieces = 0; // for the log line once it's all on
+        double uploadMs = 0.0, slowestUploadMs = 0.0;
     };
     void upload(Entry& e, const CarModelData& data, bool all);
+    // The reads run on one loader thread of its own, fed from a queue: starting one is a push. (12-28 on vvslov's
+    // PC: std::async took 95-130 ms of the main thread to start each car's read, every time a car came near.)
+    struct Job {
+        std::string path;
+        CarShape shape;
+        float wheelRadius = 0.0f;
+        std::shared_ptr<const DoorCutSource> cut; // null: no door cut wanted with this read
+        CarInsideRule inside;
+        std::promise<ReadyPack> done;
+    };
+    std::future<ReadyPack> startRead(const CarModelData& data, std::shared_ptr<const DoorCutSource> cut = nullptr);
+    void stopLoader();
+    std::deque<Job> m_jobs;
+    std::mutex m_jobLock;
+    std::condition_variable m_jobWake;
+    std::thread m_loader;
+    bool m_stopLoader = false;
     std::unordered_map<int, Entry> m_cars;
     struct Wanted {
         const CarModelData* data = nullptr;

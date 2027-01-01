@@ -29,6 +29,8 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -61,6 +63,7 @@ struct GpuMemoryStats {
     double stagingMB = 0.0;    // upload memory waiting for the copy queue (ring + own)
     double stagingOverflowMB = 0.0; // the part in resources of their own (the ring was full)
     uint64_t heapsMade = 0;    // since start
+    uint64_t heapsGivenBack = 0; // emptied heaps released, since start
     uint64_t overflows = 0;    // staging allocations that missed the ring, since start
 };
 
@@ -97,14 +100,30 @@ public:
     // Main thread, once a frame: frees what both fences have passed, and
     // heaps that have stood empty for a while (beyond the first).
     void collect(uint64_t graphicsDone, uint64_t copyDone);
+    // Main thread, once a frame after collect(): when the heaps' free space runs short (kSpareBytes), the next heap is
+    // made now, in a frame of its own, instead of in the frame whose meshes need it. (12-31 on vvslov's PC: the sports
+    // room's 321 ms "render: submit" came as the heaps grew by one, mid-load of the near car bodies.)
+    void keepSpare();
+    static constexpr uint64_t kSpareBytes = 48ull << 20;
 
     GpuMemoryStats stats() const;
+
+    // Compaction (D3D12Renderer::compactGeometry): a heap kept alive by a few meshes is emptied by moving them into
+    // the others, then given back like any empty heap. Main thread.
+    // The heap worth emptying: the emptiest one past the first that holds under `maxShare` of a heap, if the
+    // others have room for it all. -1 = none.
+    int heapToDrain(double maxShare) const;
+    // A buffer in any heap but `avoid`, never a new heap: null if none has room.
+    ComPtr<ID3D12Resource> createBufferElsewhere(uint64_t bytes, int avoid, GeometryBlock& block);
+    // New meshes stay out of this heap while it drains (-1 = none).
+    void setDraining(int heap);
+    int draining() const { return m_draining; }
 
 private:
     struct Heap {
         ComPtr<ID3D12Heap> heap;
         RangeAllocator ranges;
-        uint32_t emptyFor = 0; // collect() calls it has been empty
+        std::chrono::steady_clock::time_point emptySince{}; // when collect() first found it empty (zero: in use)
     };
     struct RetiredGeometry {
         GeometryBlock block;
@@ -115,6 +134,9 @@ private:
         uint64_t copyValue;
     };
     void freeGeometryLocked(const GeometryBlock& block);
+    // One more heap in the list (outside the lock). Logs a slow one. False when the driver won't (out of memory).
+    bool makeHeap(const char* why);
+    uint64_t freeBytesLocked() const; // across the heaps, the draining one left out
     void freeStagingLocked(StagingBlock& block);
 
     ID3D12Device* m_device;
@@ -125,7 +147,8 @@ private:
     uint8_t* m_ringMapped = nullptr;
     RangeAllocator m_ringRanges;
     uint64_t m_overflowBytes = 0;
-    uint64_t m_heapsMade = 0, m_overflows = 0;
+    uint64_t m_heapsMade = 0, m_overflows = 0, m_heapsGivenBack = 0;
+    std::atomic<int> m_draining{-1}; // setDraining()
     std::vector<RetiredGeometry> m_retiredGeometry;
     std::vector<RetiredStaging> m_retiredStaging;
 };

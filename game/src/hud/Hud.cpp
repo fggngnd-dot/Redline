@@ -198,8 +198,8 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
 
     m_frameDt = dt;
     m_canvas.append(renderer.overlay);
-    if (blastFlash > 0.01f) // a blast close by: the whole screen flushes red-pink for a moment
-        m_canvas.rect({0.0f, 0.0f}, {W, H}, Rgba{1.0f, 0.22f, 0.26f, 0.22f * std::min(blastFlash, 1.0f)});
+    if (blastFlash > 0.01f) // a blast close by: the light of its flash, warm white, for a blink (not a red-pink wash)
+        m_canvas.rect({0.0f, 0.0f}, {W, H}, Rgba{1.0f, 0.88f, 0.7f, 0.3f * std::min(blastFlash, 1.0f)});
     drawEdgeGlow(f, W, H, u, realTime);
     drawDamage(f, W, H, u, gameTime);
     // Quiet: the bars come up while something's down (or going down) and slip away once he's well.

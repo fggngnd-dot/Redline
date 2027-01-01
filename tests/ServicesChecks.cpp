@@ -725,7 +725,9 @@ int main()
         sim.reportPlayer(2);
         run(sim, 1.0f);
         const float slower = firstEta();
-        check(usual > 0.0f && slower > usual + 5.0f, "the real job then waited longer for a car (seconds, usual vs now)", slower - usual);
+        // (usual is -1 when no car took the job; 0 is a real answer: a car on another job was already beside
+        // him. On Linux CI one was, out at a collision there, since PR 395's fight change shifted the street.)
+        check(usual >= 0.0f && slower > usual + 5.0f, "the real job then waited longer for a car (seconds, usual vs now)", slower - usual);
         std::printf("    first car's ETA: %.0f s usually, %.0f s with the decoys out\n", usual, slower);
         sim.services().standDown();
         took = run(sim, 240.0f, [&] { return heard("unfounded") || heard("bogus"); });

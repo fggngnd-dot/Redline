@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <unordered_set>
 
@@ -129,6 +130,12 @@ void CarFences::step(const std::vector<std::unique_ptr<Car>>& cars, const std::v
                      const Car* skip, float dt)
 {
     std::unordered_set<uint32_t> wanted;
+    // A model's first outline reads every vertex of its body (tens of thousands for a pack's near body): a room of
+    // cars all new at once (the first frame, the showroom) would build them all in one step. One new outline a
+    // step after the first 2 ms; the others wait a step or two behind their own crash shapes, which still stop
+    // a walker.
+    const auto start = std::chrono::steady_clock::now();
+    bool built = false;
     for (const auto& cp : cars) {
         const Car& c = *cp;
         if (&c == skip || size_t(c.model) >= models.size())
@@ -144,6 +151,14 @@ void CarFences::step(const std::vector<std::unique_ptr<Car>>& cars, const std::v
         const float speed = dt > 0.0f ? glm::length(c.current.position - c.previous.position) / dt : 0.0f;
         if (speed > fastest)
             continue;
+        const auto known = m_outlines.find(c.model);
+        const bool ready = known != m_outlines.end() && known->second.packVersion == models[size_t(c.model)].packVersion &&
+                           (!known->second.points.empty() || known->second.packVersion >= 0);
+        if (!ready) {
+            if (built && std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() > 2.0f)
+                continue;
+            built = true;
+        }
         const Outline& o = outline(c.model, models[size_t(c.model)]);
         if (o.shape == nullptr)
             continue;

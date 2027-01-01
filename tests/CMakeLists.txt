@@ -3,7 +3,7 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -348,6 +348,19 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
 
+# How finely meshes use their texture sets (layerDensities: the input of texture streaming).
+add_executable(RedlineTextureUseChecks TextureUseChecks.cpp)
+target_link_libraries(RedlineTextureUseChecks PRIVATE RedlineEngine)
+
+# The --cruise test driver (game/src/RoadCruise.h): keeps to the streets at speed, turns, doesn't wreck the car.
+add_executable(RedlineRoadCruiseChecks RoadCruiseChecks.cpp)
+target_link_libraries(RedlineRoadCruiseChecks PRIVATE RedlineGame)
+
+# The vehicles' share of video memory (game/src/VehicleMemory.h): oldest unused first, nothing in use, the card's
+# own budget lowering it.
+add_executable(RedlineVehicleMemoryChecks VehicleMemoryChecks.cpp)
+target_link_libraries(RedlineVehicleMemoryChecks PRIVATE RedlineGame)
+
 # The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
 add_executable(RedlineParallelChecks ParallelChecks.cpp)
 target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
@@ -408,7 +421,7 @@ add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
 
 # Every vehicle has a class (CarDesign::vehicleClass): the dev menu's SPAWN lists are sorted by it.
-add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
+add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp)
 target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
 target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -430,3 +443,8 @@ target_link_libraries(RedlineBoardingChecks PRIVATE RedlineGame)
 # How cleanly Teo moves on foot: foot skate, pops, hip jerk (MovementChecks.cpp).
 add_executable(RedlineMovementChecks MovementChecks.cpp)
 target_link_libraries(RedlineMovementChecks PRIVATE RedlineGame)
+
+# Every handed-over car's doors, hood and trunk come away clean from its light body (DoorCuts.h): nothing of the
+# fender, sill or seats carried with them, a hinge on the panel's edge.
+add_executable(RedlineDoorChecks DoorChecks.cpp)
+target_link_libraries(RedlineDoorChecks PRIVATE RedlineGame)

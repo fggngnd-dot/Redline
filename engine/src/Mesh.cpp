@@ -41,7 +41,11 @@ struct MeshOrigin {
     const char* made = "";
     const char* freed = "";
     size_t indices = 0;
+    const char* kind = "";
+    size_t bytes = 0;
 };
+thread_local const char* t_kind = nullptr;
+std::atomic<const char*> g_defaultKind{"other"};
 std::unordered_map<const Mesh*, MeshOrigin>& liveMeshes()
 {
     static std::unordered_map<const Mesh*, MeshOrigin> s;
@@ -53,13 +57,69 @@ std::unordered_map<const Mesh*, MeshOrigin>& freedMeshes()
     return s;
 }
 std::atomic<uint64_t> g_drawnAfterFree{0};
-void addLive(const Mesh* m, size_t indices)
+void addLive(const Mesh* m, size_t indices, size_t bytes)
 {
+    const char* made = profile::Scope::openName();
+    const char* kind = t_kind ? t_kind : (made && *made) ? made : g_defaultKind.load();
     std::lock_guard<std::mutex> l(liveLock());
-    liveMeshes()[m] = {profile::Scope::openName(), "", indices};
+    liveMeshes()[m] = {made, "", indices, kind, bytes};
     freedMeshes().erase(m);
 }
+// What the card holds for a mesh: packed vertices (plus the skin's weights and bones), indices, clusters.
+size_t gpuBytesOf(const MeshData& data)
+{
+    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    return data.vertices.size() * (sizeof(GpuVertex) + (skinned ? 24 : 0)) + data.indices.size() * sizeof(uint32_t) +
+           data.clusters.clusters.size() * 80;
+}
 } // namespace
+
+MeshKind::MeshKind(const char* kind) : m_previous(t_kind) { t_kind = kind; }
+MeshKind::~MeshKind() { t_kind = m_previous; }
+
+void setDefaultMeshKind(const char* kind) { g_defaultKind = kind ? kind : "other"; }
+
+const char* internKind(const std::string& kind)
+{
+    static std::mutex m;
+    static std::unordered_set<std::string> names;
+    std::lock_guard<std::mutex> l(m);
+    return names.insert(kind).first->c_str();
+}
+
+std::vector<MeshKindBytes> meshBytesByKind()
+{
+    std::unordered_map<const char*, MeshKindBytes> sums;
+    {
+        std::lock_guard<std::mutex> l(liveLock());
+        for (const auto& [mesh, o] : liveMeshes()) {
+            MeshKindBytes& k = sums.try_emplace(o.kind, MeshKindBytes{o.kind, 0, 0}).first->second;
+            k.bytes += o.bytes;
+            ++k.meshes;
+        }
+    }
+    // Same name from two pointers (a literal in two places): one line.
+    std::unordered_map<std::string, MeshKindBytes> byName;
+    for (const auto& [p, k] : sums) {
+        MeshKindBytes& n = byName.try_emplace(k.kind, MeshKindBytes{k.kind, 0, 0}).first->second;
+        n.bytes += k.bytes;
+        n.meshes += k.meshes;
+    }
+    std::vector<MeshKindBytes> out;
+    for (const auto& [name, k] : byName)
+        out.push_back(k);
+    std::sort(out.begin(), out.end(), [](const MeshKindBytes& a, const MeshKindBytes& b) { return a.bytes > b.bytes; });
+    return out;
+}
+
+size_t liveMeshBytes()
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    size_t n = 0;
+    for (const auto& [mesh, o] : liveMeshes())
+        n += o.bytes;
+    return n;
+}
 
 bool meshAlive(const Mesh* mesh)
 {
@@ -101,7 +161,83 @@ std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data)
     if (data.indices.empty())
         return nullptr;
     std::shared_lock lock(uploaderLock());
-    return g_uploader ? g_uploader->prepare(data) : nullptr;
+    std::unique_ptr<PreparedUpload> p = g_uploader ? g_uploader->prepare(data) : nullptr;
+    if (p) {
+        p->layerDensity = layerDensities(data);
+        p->hasLayerDensity = true;
+    }
+    return p;
+}
+
+std::vector<LayerDensity> layerDensities(const MeshData& data)
+{
+    // Per layer: the area-weighted mean and the largest texture-coordinates-per-metre of its triangles. The high
+    // end counts (the finest part decides when the top mip shows), held to 4x the mean so a sliver can't claim
+    // the whole mesh. Materials whose texture is laid in world (or the model's own) metres rather than by uv
+    // count 1: the ground's three sets, rock, a car cabin's trim (uv carries codes there).
+    struct Acc { double area = 0, weighted = 0; float max = 0; glm::vec3 lo{1e30f}, hi{-1e30f}; };
+    std::vector<std::pair<int, Acc>> acc;
+    const glm::vec3* tri = nullptr;
+    auto add = [&](int layer, double area, float d) {
+        if (layer < 0 || layer > 65535)
+            return;
+        Acc* a = nullptr;
+        for (auto& [l, x] : acc)
+            if (l == layer)
+                a = &x;
+        if (!a) {
+            acc.push_back({layer, Acc{}});
+            a = &acc.back().second;
+        }
+        a->area += area;
+        a->weighted += area * d;
+        a->max = std::max(a->max, d);
+        for (int k = 0; k < 3; ++k) {
+            a->lo = glm::min(a->lo, tri[k]);
+            a->hi = glm::max(a->hi, tri[k]);
+        }
+    };
+    const auto& v = data.vertices;
+    for (size_t i = 0; i + 2 < data.indices.size(); i += 3) {
+        const Vertex& a = v[data.indices[i]];
+        if (a.layer < -0.5f)
+            continue;
+        const Vertex& b = v[data.indices[i + 1]];
+        const Vertex& c = v[data.indices[i + 2]];
+        const float area = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
+        if (area < 1e-6f)
+            continue;
+        const int layer = int(a.layer + 0.5f);
+        const int mat = int(a.material + 0.5f);
+        const glm::vec3 corners[3] = {a.position + data.origin, b.position + data.origin, c.position + data.origin};
+        tri = corners;
+        if (mat == int(Material::Terrain)) {
+            const int pair = int(a.uv.x + 0.5f);
+            add(layer, area, 1.0f);
+            add(pair % 256, area, 1.0f);
+            add(pair / 256, area, 1.0f);
+            continue;
+        }
+        if (mat == int(Material::Rock) || (mat == int(Material::Plain) && std::abs(a.uv.y + 1.0f) < 2e-3f)) {
+            add(layer, area, 1.0f);
+            continue;
+        }
+        const glm::vec2 e1 = b.uv - a.uv, e2 = c.uv - a.uv;
+        const float uvArea = 0.5f * std::abs(e1.x * e2.y - e1.y * e2.x);
+        const float d = std::sqrt(uvArea / area);
+        if (!(d > 0.0f) || d > 1e4f)
+            continue;
+        add(layer, area, d);
+        if (mat == int(Material::Skin))
+            add(layer + 1, area, d); // its detail layer
+    }
+    std::vector<LayerDensity> out;
+    out.reserve(acc.size());
+    for (const auto& [l, a] : acc) {
+        const float mean = float(a.weighted / std::max(a.area, 1e-12));
+        out.push_back({uint16_t(l), std::min(a.max, mean * 4.0f), a.lo, a.hi});
+    }
+    return out;
 }
 
 void flushMeshUploads()
@@ -162,7 +298,9 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size());
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
+    m_layerDensity = layerDensities(data);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -177,9 +315,14 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {
-    addLive(this, data.indices.size());
+    m_gpuBytes = data.indices.empty() ? 0 : gpuBytesOf(data);
+    addLive(this, data.indices.size(), m_gpuBytes);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
+    if (prepared && prepared->hasLayerDensity)
+        m_layerDensity = std::move(prepared->layerDensity);
+    else
+        m_layerDensity = layerDensities(data);
     if (data.indices.empty())
         return;
     if (prepared)

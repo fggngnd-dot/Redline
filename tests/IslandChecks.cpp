@@ -421,12 +421,25 @@ int main()
                 check(is.heightAt(t.centre) > kWaterLevel + 0.5f && is.glades(t.centre).wet < 0.2f,
                       "Pike's Landing stands dry in the glades (m above water)", is.heightAt(t.centre) - kWaterLevel);
         // The airport's pad is level fill, everywhere away from roads.
-        float worst = 0.0f;
-        for (float z = 3305.0f; z < 4950.0f; z += 20.0f)
-            for (float x = 835.0f; x < 4250.0f; x += 20.0f)
-                if (airportPadDistance(x, z) < -5.0f && !world.roads().onCorridor({x, z}, 30.0f))
-                    worst = std::max(worst, std::abs(is.heightAt({x, z}) - 0.6f));
+        // Dry ground, not swamp, and on land (the fill out over the bay grew the shore).
+        float worst = 0.0f, swamp = 0.0f;
+        int padCells = 0, wetCells = 0;
+        for (float z = 3305.0f; z < 5850.0f; z += 20.0f)
+            for (float x = 595.0f; x < 4980.0f; x += 20.0f) {
+                if (airportPadDistance(x, z) >= 0.0f)
+                    continue;
+                ++padCells;
+                wetCells += is.shoreDistance({x, z}) < 0.0f;
+                if (airportPadDistance(x, z) < -5.0f) {
+                    swamp = std::max(swamp, is.glades({x, z}).wet);
+                    if (!world.roads().onCorridor({x, z}, 30.0f))
+                        worst = std::max(worst, std::abs(is.heightAt({x, z}) - 0.6f));
+                }
+            }
         check(worst < 0.05f, "Kaskaw International's pad is level (worst metres off)", worst);
+        check(swamp < 0.05f && wetCells == 0, "the pad is dry land, no swamp or sea on it (worst wet)", swamp + wetCells);
+        const double padKm2 = double(padCells) * 400.0 / 1e6;
+        check(padKm2 > 8.0, "the airport covers a major hub's ground (km2 of pad)", padKm2);
         int padBlocks = 0, otherBlocks = 0;
         for (int bz = 0; bz < world.blocksPerSide(); ++bz)
             for (int bx = 0; bx < world.blocksPerSide(); ++bx) {
@@ -436,7 +449,27 @@ int main()
             }
         check(padBlocks > 600 && otherBlocks == 0, "every block on the pad is the airport's", padBlocks);
         const airport::Airport& kia = world.airport();
-        check(kia.runways().size() == 3 && kia.gates().size() == 60, "three runways and 60 gates", double(kia.gates().size()));
+        float longest = 0.0f;
+        for (const airport::Runway& r : kia.runways())
+            longest = std::max(longest, glm::distance(r.west, r.east));
+        check(kia.runways().size() == 4 && longest > 3950.0f, "four runways, the longest Miami-length (m)", longest);
+        check(kia.gates().size() >= 130, "Miami International's count of gates", double(kia.gates().size()));
+        // Off every runway end, nothing pokes up through the 1 in 50 approach surface out to 3 km
+        // (a 14 m ridge 400 m short of 27R once stood in the Solstice's glide path).
+        {
+            float worst = -1e9f;
+            for (const airport::Runway& r : kia.runways())
+                for (int end = 0; end < 2; ++end) {
+                    const glm::vec2 th = end ? r.east : r.west;
+                    const float out = end ? 1.0f : -1.0f;
+                    for (float d = 25.0f; d <= 3000.0f; d += 25.0f)
+                        for (float side = -150.0f; side <= 150.0f; side += 50.0f) {
+                            const glm::vec2 q{th.x + out * d, th.y + side};
+                            worst = std::max(worst, is.heightAt(q) - (0.6f + 0.02f * d));
+                        }
+                }
+            check(worst < 0.5f, "every runway's approach is clear of the ground (worst metres above the 1:50 surface)", worst);
+        }
         // Every gate, hangar and runway entry reachable on the taxi graph.
         std::vector<int> seen(kia.taxiNodes().size(), 0);
         std::vector<int> todo{0};
@@ -455,7 +488,7 @@ int main()
         int unreached = 0;
         for (int v : seen)
             unreached += !v;
-        check(unreached == 0 && kia.holdPoints().size() == 21, "the taxi graph reaches every gate and runway", unreached);
+        check(unreached == 0 && kia.holdPoints().size() == 41, "the taxi graph reaches every gate and runway", unreached);
         int landmarks = 0;
         for (const coast::Feature& f : world.coast().features())
             landmarks += f.kind == coast::FeatureKind::AirboatDock || f.kind == coast::FeatureKind::LookoutTower ||

@@ -77,6 +77,7 @@ add_library(RedlineGame STATIC
     src/motion/Motion.h
     src/CarAudio.cpp
     src/OneOffCars.cpp
+    src/vehicles/DoorCuts.cpp
     src/NewSetCars.cpp
     src/CarPacks.cpp
     src/CarPacks.h
@@ -270,6 +271,8 @@ add_library(RedlineGame STATIC
     src/Rain.h
     src/Bench.cpp
     src/LiveStats.cpp
+    src/VehicleMemory.cpp
+    src/RoadCruise.cpp
     src/Occluders.cpp
     src/Bench.h
     src/PowerLines.cpp

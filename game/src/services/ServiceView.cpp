@@ -491,6 +491,10 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             glow.radius = 7.0f + 5.0f * burn;
             const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
             glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (22.0f + 48.0f * burn) * flick; // (was 60-180: at night it floodlit the street and its haze hid the smoke)
+            // In daylight the sun drowns most of it, as it does in real life (and as the light bars' wash):
+            // at full strength by day the burning car lit everything round it orange-gold, brighter than the
+            // sun (PC crash demo 12-28). Local lights are on the night scale (Photometry.h), the sun isn't.
+            glow.color *= 0.12f + 0.88f * std::clamp(darkness, 0.0f, 1.0f);
             glow.halo = 0.2f; // it sits in its own smoke: a full glow in the haze painted orange over the black column
             lights->push_back(glow);
             ++fireLights;
