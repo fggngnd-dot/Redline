@@ -41,8 +41,11 @@ public:
     void add(const glm::vec3& centre, float radius, float strength, float groundY, float time, bool vehicle = false);
     // Ages everything (game time).
     void step(float time);
+    // 0 broad day .. 1 night: the blast's light is on the night scale of the local lights, so by day it is cut
+    // to a small share or it out-lights the sun and washes the whole street orange-pink (12-31 PC check).
+    float darkness = 1.0f;
     void draw(const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const;
-    // 0..1: how much a blast near `viewPos` should flash the screen red right now.
+    // 0..1: how much a blast near `viewPos` should flash the screen (warm white) right now.
     float screenFlash(const glm::vec3& viewPos, float time) const;
     void clear();
 

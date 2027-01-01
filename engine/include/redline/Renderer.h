@@ -370,6 +370,9 @@ struct RenderStats {
     // The renderer's own share, for the memory breakdown (Direct3D 12): render targets, the surface
     // texture arrays, and the ray tracing bottom levels of the meshes near the camera.
     float targetMB = 0.0f, textureMB = 0.0f, rayTracingMB = 0.0f;
+    // Texture streaming: sets whose top mip is on the card (streamed ones), MB of those, loads under way.
+    int topMipSets = 0, topMipLoading = 0;
+    float topMipMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
@@ -727,6 +730,22 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // Texture streaming (Direct3D 12): the finest mip each texture set's surfaces want now (per layer; e.g.
+    // TextureUseMeter::wanted(), prefetched along the camera's speed) and the room left under the video memory
+    // budget (MB, < 0 over, 0 unknown). The renderer keeps a set's top mip on the card while it is wanted, fading
+    // it in and out. The other renderers keep every mip and ignore this.
+    virtual void wantTextureMips(const std::vector<float>& finestMip, double headroomMB)
+    {
+        (void)finestMip;
+        (void)headroomMB;
+    }
+    // The top mips held for that (MB), and giving some back when the card runs short (returns MB freed).
+    virtual double streamedTextureMB() const { return 0.0; }
+    virtual double shrinkStreamedTextures(double wantMB)
+    {
+        (void)wantMB;
+        return 0.0;
+    }
     // True when this renderer keeps texture layer `cacheId` (TextureSetData::
     // cacheIds) in a cache of its own and will load it itself: pass it to
     // TextureLibrary::build so those pixels aren't read for nothing.

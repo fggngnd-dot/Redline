@@ -454,7 +454,7 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
         if (moving || system.facades().version() != m_facadeVersion) {
             m_facadeVersion = system.facades().version();
             redline::MeshData md;
-            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * 24;
+            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * kDebrisVertices;
             if (!debris.empty()) {
                 debrisMesh(debris, same ? m_facadeDebrisOrigin : debris.front().position, md);
                 m_facadeDebrisOrigin = md.origin;
