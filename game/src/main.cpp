@@ -806,8 +806,8 @@ struct Options {
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
     bool map3d = false;        // --map-3d: open it tilted
-    bool mapNoFog = false;     // --map-no-fog: the whole map, no fog of war
-    bool mapReveal = false;    // --map-reveal: clear the fog everywhere (it stays drawn)
+    bool mapNoFog = false;     // --map-no-fog: (the map has no fog any more; kept so old command lines run)
+    bool mapReveal = false;    // --map-reveal: (the same)
     int mapTheme = -1;         // --map-theme 0..2: Day, Pale, Night
     float mapYaw = 0.0f;       // --map-yaw RADIANS: the 3D view turned
     int mapTab = 0;            // --map-tab N: open on a page (0 MAP, 1 BRIEF)
@@ -3763,7 +3763,7 @@ int run(int argc, char** argv, bool timeTravel)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
-        // The map comes first: its fog of war (what Teo has explored) is in the save.
+        // The map comes first (an older save's explored-area line is read and set aside).
         mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
         mapUi->loadFont();
         if (opt.hasWaypoint)
@@ -3777,8 +3777,6 @@ int run(int argc, char** argv, bool timeTravel)
         places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](std::ostream& f) {
             if (bigGarage)
                 bigGarage->save(f);          // big vehicles kept in Marina Towers' garage
-            if (mapUi)
-                mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
@@ -3809,7 +3807,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (bigGarage && bigGarage->loadLine(line))
                 return;
             if (mapUi && mapUi->fog().loadLine(line))
-                return;
+                return; // an older save's fog of war: read so it isn't left over, never shown (the map has no fog)
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (interiorSys && interiorSys->loadLine(line))
@@ -5184,14 +5182,6 @@ int run(int argc, char** argv, bool timeTravel)
                                   sim.weather().setRegime(sandbox::weather::Regime(v), true);
                                   sim.weather().settleGround();
                               });
-                dev.addButton("WORLD", "Reveal the whole map", "Clears the pause map's fog of war everywhere (saved with the game).", [&] {
-                    if (mapUi)
-                        mapUi->fog().revealAll();
-                });
-                dev.addButton("WORLD", "Hide the map again", "Puts the fog of war back over everything but where you stand.", [&] {
-                    if (mapUi)
-                        mapUi->fog().clear();
-                });
                 dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
@@ -6958,7 +6948,7 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 sandbox::map::MapLive here;
                 here.player = {at.x, at.z};
-                mapUi->setFogShown(settings.mapFog && !opt.mapNoFog);
+                mapUi->setFogShown(false); // the whole map shows from the start (vvslov, 2027-01-01)
                 mapUi->setTheme(sandbox::map::MapTheme(std::clamp(opt.mapTheme >= 0 ? opt.mapTheme : settings.mapColours, 0, 2)));
                 mapUi->setOpen3d(settings.map3dOpen);
                 mapUi->open(here);
