@@ -2702,7 +2702,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
-            powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
+            // Close up, vvslov's poles are drawn as models (main, props/StreetKit): here only their wires.
+            powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision, layer == LayerDetailed);
             world.coast().buildForBlock(mb, world, bx, bz, far);
             world.airport().buildForBlock(mb, bx, bz, far, g_buildingCollision);
             if ((layer == LayerMid || far) && !g_buildingCollision)

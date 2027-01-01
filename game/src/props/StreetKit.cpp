@@ -73,6 +73,9 @@ const PieceDef kPieces[] = {
     {"traffic/signal_mast_arm_9m", StreetPropKind::Count, 45.0f, 140.0f, 2, true},
     {"traffic/signal_mast_arm_heritage", StreetPropKind::Count, 45.0f, 140.0f, 0, true},
     {"traffic/stop_sign_all_way", StreetPropKind::StopSign, 18.0f, 50.0f, 0},
+    // The wooden poles of PowerLines.cpp (not street props either).
+    {"utility/power_pole_tangent", StreetPropKind::Count, 45.0f, 130.0f, 0},
+    {"utility/power_pole_transformer", StreetPropKind::Count, 45.0f, 130.0f, 0},
 };
 constexpr int kPieceCount = int(sizeof(kPieces) / sizeof(kPieces[0]));
 
@@ -106,6 +109,7 @@ struct Info {
     bool hasState[kStates] = {};
     PartsInfo parts;
     std::vector<Variant> variants;
+    std::vector<std::pair<std::string, glm::vec3>> wires; // "# wire" hang points
 };
 
 float linearToSrgb(float v)
@@ -119,6 +123,14 @@ void readParts(const std::string& path, Info& info)
     std::ifstream f(path);
     std::string line;
     while (std::getline(f, line)) {
+        if (line.rfind("# wire", 0) == 0) { // "# wire <name> x y z": where the game hangs its wires
+            std::istringstream in(line.substr(6));
+            std::string name;
+            glm::vec3 p;
+            if (in >> name >> p.x >> p.y >> p.z)
+                info.wires.push_back({name, p});
+            continue;
+        }
         if (const size_t hash = line.find('#'); hash != std::string::npos)
             line.resize(hash);
         std::istringstream in(line);
@@ -179,6 +191,9 @@ const std::array<Info, kPieceCount>& infos()
     });
     return all;
 }
+
+// Each junction's district kind (districtAt is too slow to ask every frame for every pole). Main thread.
+std::map<std::pair<int, int>, int> g_junctionDistrict;
 
 uint32_t mix(uint32_t h)
 {
@@ -285,6 +300,8 @@ const char* pieceName(int piece)
     const char* slash = std::strrchr(kPieces[piece].path, '/');
     return slash ? slash + 1 : kPieces[piece].path;
 }
+
+StreetPropKind pieceKind(int piece) { return piece >= 0 && piece < kPieceCount ? kPieces[piece].kind : StreetPropKind::Count; }
 
 bool available(int piece) { return piece >= 0 && piece < kPieceCount && infos()[size_t(piece)].available; }
 
@@ -437,6 +454,48 @@ PieceLook signalAt(const World& world, int lx, int lz, int corner)
     return look;
 }
 
+bool polesReady()
+{
+    static const bool ready = firstAvailable({"power_pole_tangent"}) >= 0;
+    return ready;
+}
+
+void poleWirePoints(glm::vec3 out[4])
+{
+    // The tangent pole's (the transformer pole's are the same, its neutral 4 cm lower): phase A and C on the
+    // crossarm, phase B on the pin, the neutral.
+    static const std::array<glm::vec3, 4> points = [] {
+        std::array<glm::vec3, 4> p = {glm::vec3(0.158f, 11.847f, 1.122f), glm::vec3(0.158f, 11.847f, -1.118f),
+                                      glm::vec3(0.0f, 12.284f, 0.0f), glm::vec3(0.234f, 9.4f, 0.007f)};
+        const int pole = firstAvailable({"power_pole_tangent"});
+        if (pole >= 0)
+            for (const auto& [name, at] : infos()[size_t(pole)].wires) {
+                const int i = name == "phase_a" ? 0 : name == "phase_c" ? 1 : name == "phase_b" ? 2 : name == "neutral" ? 3 : -1;
+                if (i >= 0)
+                    p[size_t(i)] = at;
+            }
+        return p;
+    }();
+    for (int i = 0; i < 4; ++i)
+        out[i] = points[size_t(i)];
+}
+
+PieceLook poleAt(uint64_t id, bool transformer)
+{
+    PieceLook look;
+    const int tangent = firstAvailable({"power_pole_tangent"});
+    if (tangent < 0)
+        return look;
+    look.piece = int16_t(transformer ? std::max(firstAvailable({"power_pole_transformer"}), tangent) : tangent);
+    const Info& info = infos()[size_t(look.piece)];
+    // Most are years old: creosote gone grey, tags and staples.
+    const uint32_t h = mix(uint32_t(id) ^ mix(uint32_t(id >> 32) + 0x2545F491u));
+    look.state = info.hasState[1] && float(h & 0xFFFFu) / 65535.0f < 0.6f ? 1 : 0;
+    return look;
+}
+
+float poleYaw(const glm::vec3& along) { return std::abs(along.x) > 0.5f ? 0.0f : -1.57079633f; }
+
 glm::vec3 signalGlowPoint(int piece, SignalLens k)
 {
     // The lights of .parts.txt sit in front of each lens, in the order red, amber, green per head: the glow
@@ -540,10 +599,13 @@ bool readLenses(int piece, int state, int v, redline::TextureLibrary& textures,
                 continue;
             for (int lit = 0; lit < 2; ++lit) {
                 redline::MeshData m = nodeMeshes[n];
+                // The lens image is pale glass: the colour is the lamp's behind it (sRGB), and an unlit lens is dark
+                // glass with a hint of that colour.
+                static const glm::vec3 kColour[kSignalLensCount] = {
+                    {1.0f, 0.10f, 0.05f}, {1.0f, 0.55f, 0.04f}, {0.10f, 1.0f, 0.62f}, {0.95f, 0.95f, 0.88f}, {1.0f, 0.42f, 0.08f}};
                 for (redline::Vertex& vx : m.vertices) {
                     vx.material = float(lit ? redline::Material::Emissive : redline::Material::Plain);
-                    if (!lit)
-                        vx.color *= 0.22f; // an unlit lens is dark glass with a hint of its colour
+                    vx.color = lit ? kColour[k] : glm::mix(glm::vec3(0.05f), kColour[k] * 0.3f, 0.5f);
                 }
                 m.bounds = {};
                 for (const redline::Vertex& vx : m.vertices)
@@ -554,9 +616,6 @@ bool readLenses(int piece, int state, int v, redline::TextureLibrary& textures,
         }
     return any;
 }
-
-// Each junction's district kind (districtAt is too slow to ask every frame for every pole).
-std::map<std::pair<int, int>, int> g_junctionDistrict;
 
 } // namespace
 

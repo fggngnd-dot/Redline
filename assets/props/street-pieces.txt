@@ -45,3 +45,7 @@ traffic/parking_meter_double
 traffic/signal_mast_arm_9m
 traffic/signal_mast_arm_heritage
 traffic/stop_sign_all_way
+
+# Wooden power poles (PowerLines.cpp hangs the wires)
+utility/power_pole_tangent
+utility/power_pole_transformer

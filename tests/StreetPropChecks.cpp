@@ -8,6 +8,8 @@
 // REDLINE_STREETKIT_EXAMPLES=1 prints a few spots of each piece (for cameras); REDLINE_STREETKIT_NEAR="X Z" prints
 // every one within 40 m of there instead.
 #include "StreetProps.h"
+#include "PowerLines.h"
+#include "TrafficLights.h"
 #include "World.h"
 #include "props/StreetKit.h"
 
@@ -108,7 +110,7 @@ int main()
     check(lighter, "each level of detail is no heavier than the one before");
     check(underCap, "the heaviest is within the brief (" + heaviestName + ")", double(heaviest));
     check(boxes, "every piece has solid boxes in its parts file");
-    check(textures.size() <= 40, "their images are shared: " + std::to_string(textures.size()) + " texture sets for every piece in both states",
+    check(textures.size() <= 48, "their images are shared: " + std::to_string(textures.size()) + " texture sets for every piece in both states",
           double(textures.size()));
 
     // On the streets. (And how long working out a block's props takes now: PropKnocks, the camera and the
@@ -183,12 +185,89 @@ int main()
     for (const auto& [piece, n] : perPiece)
         std::printf(" %s %d,", streetkit::pieceName(piece), n);
     std::printf("\n");
-    check(kindsWithPiece >= fetched - 2, "nearly every piece stands somewhere on the streets", kindsWithPiece);
+    int fetchedProps = 0; // (signals and poles stand elsewhere: checked below)
+    for (int i = 0; i < streetkit::pieceCount(); ++i)
+        fetchedProps += streetkit::available(i) && streetkit::pieceKind(i) != StreetPropKind::Count;
+    check(kindsWithPiece >= fetchedProps - 2, "nearly every piece stands somewhere on the streets", kindsWithPiece);
     check(worn > 0 && worn < props, "some are worn, most aren't", double(worn));
     check(lamps > 100 && lampsLit == lamps, "every lamp's light comes from its own head", double(lampsLit));
     check(lampsOut == lamps, "cobra heads light from out over the road, 7+ m up; acorn posts from the globe", double(lampsOut));
     check(solidKit > 100 && solidKitBoxed == solidKit, "the solid ones have a box on the ground that cars hit", double(solidKitBoxed));
     check(dumpstersOff == 0, "dumpsters stay on their sidewalk", double(dumpstersOff));
+
+    // Traffic signals: every pole of a lit junction gets a mast arm, the same at all four corners, its glow
+    // from a head out over the lanes.
+    {
+        std::vector<TrafficLightPlacement> poles;
+        const glm::vec2 c = world.origin() + glm::vec2(float(mid) * world.pitch());
+        trafficLightsNear(world, {c.x, 0.0f, c.y}, 1500.0f, 0.0f, poles);
+        int arms = 0, heritage = 0, sameAtJunction = 0, glowOut = 0;
+        std::map<std::pair<int, int>, int> junction;
+        for (const TrafficLightPlacement& t : poles) {
+            const streetkit::PieceLook arm = streetkit::signalAt(world, t.lx, t.lz, t.corner);
+            if (arm.piece < 0)
+                continue;
+            ++arms;
+            if (near && std::hypot(t.position.x - nearX, t.position.z - nearZ) < 80.0f)
+                std::printf("      signal %s at %.1f %.1f, yaw %.2f\n", streetkit::pieceName(arm.piece), t.position.x, t.position.z, t.yaw);
+            heritage += std::string(streetkit::pieceName(arm.piece)) == "signal_mast_arm_heritage";
+            auto [it, fresh] = junction.try_emplace({t.lx, t.lz}, arm.piece);
+            sameAtJunction += it->second == arm.piece;
+            for (int k = streetkit::LensRed; k <= streetkit::LensGreen; ++k) {
+                const glm::vec3 g = streetkit::signalGlowPoint(arm.piece, streetkit::SignalLens(k));
+                glowOut += g.x < -3.0f && g.y > 5.0f; // the arm reaches -X from the pole, heads ~6 m up
+            }
+        }
+        std::printf("    %zu signal poles, %d with vvslov's mast arm (%d heritage) at %zu junctions\n", poles.size(), arms, heritage,
+                    junction.size());
+        check(!poles.empty() && arms == int(poles.size()), "every signal pole gets a mast arm", double(arms));
+        check(sameAtJunction == arms, "a junction's four arms are the same kind", double(sameAtJunction));
+        check(glowOut == arms * 3, "each colour glows from a head out over the road", double(glowOut));
+        // Their lenses are drawn by themselves (lit or dark), not in the body.
+        bool darkBody = true;
+        for (const char* name : {"signal_mast_arm_9m", "signal_mast_arm_heritage"})
+            for (int i = 0; i < streetkit::pieceCount(); ++i)
+                if (std::string(streetkit::pieceName(i)) == name && streetkit::available(i)) {
+                    redline::TextureLibrary lib;
+                    std::array<redline::MeshData, 3> lod;
+                    if (streetkit::readLevels(i, 0, 0, lib, lod))
+                        for (const redline::Vertex& v : lod[0].vertices)
+                            darkBody = darkBody && v.material != float(redline::Material::Emissive);
+                }
+        check(darkBody, "a signal's body has no lit lens of its own");
+    }
+
+    // Power poles: vvslov's wooden pole wherever PowerLines puts one, its wires hung from the model's own points.
+    if (streetkit::polesReady()) {
+        int sites = 0, withPole = 0, transformers = 0, worn = 0, hangOk = 0;
+        std::vector<PoleSite> poles;
+        for (int bz = mid - 40; bz < mid + 40; bz += near ? 1 : 2)
+            for (int bx = mid - 40; bx < mid + 40; bx += near ? 1 : 2) {
+                poles.clear();
+                polesForBlock(world, bx, bz, poles);
+                for (const PoleSite& site : poles) {
+                    ++sites;
+                    const streetkit::PieceLook look = streetkit::poleAt(site.id, site.transformer);
+                    withPole += look.piece >= 0;
+                    transformers += std::string(streetkit::pieceName(look.piece)) == "power_pole_transformer";
+                    worn += look.state == 1;
+                    if (near && std::hypot(site.base.x - nearX, site.base.z - nearZ) < 60.0f)
+                        std::printf("      pole %s at %.1f %.1f, along %s\n", streetkit::pieceName(look.piece), site.base.x, site.base.z,
+                                    site.along.x > 0.5f ? "x" : "z");
+                    // The crossarm's wires are ~1.1 m either side of the pole, up near its top; the pin on top.
+                    glm::vec3 hang[4];
+                    poleAttachPoints(site.base, site.along, hang);
+                    const float across = glm::length(glm::vec2(hang[0].x - hang[1].x, hang[0].z - hang[1].z));
+                    hangOk += across > 2.0f && across < 2.6f && hang[2].y - site.base.y > 12.0f &&
+                              std::abs(hang[2].y - site.top.y) < 0.2f && hang[3].y < hang[0].y;
+                }
+            }
+        std::printf("    %d pole sites: %d transformer poles, %d worn\n", sites, transformers, worn);
+        check(sites > 20 && withPole == sites, "every power pole is vvslov's", double(withPole));
+        check(transformers > 0 && transformers < sites / 2, "some carry a transformer", double(transformers));
+        check(hangOk == sites, "the wires hang from the model's crossarm, pin and neutral", double(hangOk));
+        check(std::abs(poleHeight() - streetkit::kKitPoleHeight) < 1e-3f, "poles are the model's height for crews and storms");
+    }
 
     std::printf(g_failures ? "%d check(s) FAILED\n" : "All street prop checks passed\n", g_failures);
     return g_failures ? 1 : 0;

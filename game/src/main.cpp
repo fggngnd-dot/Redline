@@ -144,6 +144,8 @@
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "props/StreetKit.h"
+#include "PowerLines.h"
+#include "weather/Felled.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -2752,6 +2754,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<sandbox::ParkedSlot> parked;
         std::unique_ptr<redline::Mesh> decals; // stains, cracks, litter (null: none)
         glm::vec3 centre{0.0f};
+        std::vector<sandbox::PoleSite> poles; // the wooden poles along its roads, drawn as vvslov's (props/StreetKit)
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
@@ -11912,6 +11915,8 @@ int run(int argc, char** argv, bool timeTravel)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
+                        if (sandbox::streetkit::polesReady()) // (the close-up chunks leave them out: PowerLines.h)
+                            sandbox::polesForBlock(w, bx, bz, extras.poles);
                         {
                             redline::MeshData decals;
                             sandbox::decalsForBlock(w, bx, bz, decals);
@@ -11996,6 +12001,19 @@ int run(int argc, char** argv, bool timeTravel)
                         const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(s.model)], s.paint);
                         drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
                         drawCarSnow(s.model, s.position, rot, sim.weather().groundAt(s.position).snowDepth * 0.95f, true);
+                    }
+                    for (const sandbox::PoleSite& pole : it->second.poles) {
+                        const glm::vec3 d = pole.base - viewPos;
+                        if (glm::dot(d, d) > 300.0f * 300.0f || (sandbox::anyFelled() && sandbox::felled(sandbox::FelledKind::Pole, pole.id)))
+                            continue; // (one a storm brought down lies where it fell: weather/StormDamageView)
+                        const sandbox::streetkit::PieceLook look = sandbox::streetkit::poleAt(pole.id, pole.transformer);
+                        const redline::Mesh* shadow = nullptr;
+                        if (const redline::Mesh* m = streetKit.mesh(look, std::sqrt(glm::dot(d, d)), &shadow)) {
+                            const float yaw = sandbox::streetkit::poleYaw(pole.along);
+                            const float c = std::cos(yaw), sn = std::sin(yaw);
+                            instances.push_back({m, glm::mat3{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)}, pole.base});
+                            instances.back().shadowMesh = shadow;
+                        }
                     }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);

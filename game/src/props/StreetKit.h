@@ -33,6 +33,7 @@ namespace sandbox::streetkit {
 // The pieces the game knows (a table in StreetKit.cpp, one entry per line of assets/props/street-pieces.txt).
 int pieceCount();
 const char* pieceName(int piece); // e.g. "cobra_head_lamp_single"
+StreetPropKind pieceKind(int piece); // Count: not a street prop (a signal's mast arm, a power pole)
 
 // Are the piece's files there (its .parts.txt and new-state .gltf)? Safe from any thread; read once.
 bool available(int piece);
@@ -85,6 +86,14 @@ constexpr int kStateCount = 2; // new, worn
 // Do Shy Town's quiet all-way-stop corners get their stop signs (vvslov's; the older streets had none)?
 bool stopSignsFor(const World& world);
 
+// Power poles (PowerLines.cpp): vvslov's wooden pole, with a transformer where the line has one. Ready when
+// fetched (any town, any year: wooden poles are as old as the wires).
+bool polesReady();
+constexpr float kKitPoleHeight = 12.2f; // to the pole-top pin
+// The four points PowerLines hangs its wires from, in the pole's frame (X along the line, Z across it): the
+// crossarm's two ends, the pole-top pin, the neutral lower down.
+void poleWirePoints(glm::vec3 out[4]);
+
 // One piece as it stands: which, its state and paint variant (a StreetProp carries the same three).
 struct PieceLook {
     int16_t piece = -1; // -1: none (the older, code-built model)
@@ -95,6 +104,9 @@ struct PieceLook {
 // junction (the heritage arm on some of the Loop's), worn by district. Modern Shy Town only; piece -1 keeps the
 // code-built pole. Main thread (remembers each junction's district).
 PieceLook signalAt(const World& world, int lx, int lz, int corner);
+// The pole for a site of PowerLines.h (id, transformer), and how it's turned (its X along the line).
+PieceLook poleAt(uint64_t id, bool transformer);
+float poleYaw(const glm::vec3& along);
 // Its model stands turned half round from TrafficLights.cpp's frame: its arm reaches -X, its heads face +Z.
 constexpr float kSignalYaw = 3.14159265f;
 // A signal's lenses and walk lights, each drawn by itself lit or dark.
