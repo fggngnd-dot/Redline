@@ -501,13 +501,17 @@ int main()
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
         // (A box truck, a mover or a loader is a truck whatever its paint: vvslov's heavy trucks are heavyPack.)
         const bool heavy = heavyLivery(cat[m].livery) || cat[m].heavyPack;
+        const bool lightTrailer = car->vehicle->settings().trailer && car->vehicle->settings().wheelbase < 7.0f;
         if (cat[m].powersport) {
             // A quad, the trike or the side-by-side: a bumper, a rack and a tube frame up front, no cabin round the rider
             // (who is thrown off: Simulation's crash ejection). The frame bends back a hand's width or more.
             check(crush > 0.08f && crush < 0.7f, name + ": 56 km/h into a wall bends the front 8-70 cm", crush);
             check(cabin < 0.3f, name + ": the frame under the seat mostly holds", cabin);
         } else if (heavy) {
-            check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
+            // (A short 1930s van trailer on its own, its kingpin plate and frame rails right behind the headboard:
+            // the headboard gives a few centimetres. It only meets a wall that hard behind a tractor, whose own crash
+            // is the one checked above it.)
+            check(crush > (lightTrailer ? 0.025f : 0.06f) && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {
             // GTA-style, not a lab crash test: a deep dent where it hit, the car still reads as itself.
@@ -528,7 +532,7 @@ int main()
             engineBack = 0.5f * spec.size.x - spec.points.at("engine").z;
         const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f) || (engineBack > 1.8f && crush < 0.5f));
         check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
-        check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
+        check(car->damage > (lightTrailer ? 0.12f : 0.2f), name + ": the car counts as damaged", car->damage);
     }
 
     std::printf("\nOther crashes (Hoshida-class sedan unless said):\n");

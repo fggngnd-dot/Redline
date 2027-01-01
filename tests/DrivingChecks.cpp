@@ -431,13 +431,13 @@ int main()
             } else if (oldTruck) {
                 check(zeroTo60 > 6.0f && zeroTo60 < 45.0f, name + ": 0-60 km/h in a believable time (an old truck)", zeroTo60);
                 check(top > 60.0f && top < 110.0f, name + ": an old truck's top speed, its gears' (an old truck)", top);
+            } else if (slowTruck) {
+                check(zeroTo80 > 8.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a believable time (a slow truck)", zeroTo80);
+                check(top > governedKmh - 10.0f, name + ": gets up to its governor (a slow truck)", top);
             } else if (truck && vintage) {
                 // A coach or truck of the 1930s-50s (the 1937 Silverliner: about 95 km/h flat out on its petrol six).
                 check(zeroTo80 > 12.0f && zeroTo80 < 60.0f, name + ": 0-80 km/h in a believable time (an old coach or truck)", zeroTo80);
                 check(top > 80.0f && top < 140.0f, name + ": believable top speed (an old coach or truck)", top);
-            } else if (slowTruck) {
-                check(zeroTo80 > 8.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a believable time (a slow truck)", zeroTo80);
-                check(top > governedKmh - 10.0f, name + ": gets up to its governor (a slow truck)", top);
             } else if (quickTruck) {
                 check(zeroTo100 > 3.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a race, show or electric truck)", zeroTo100);
                 check(top > 100.0f && top < 300.0f, name + ": believable top speed (a race, show or electric truck)", top);
