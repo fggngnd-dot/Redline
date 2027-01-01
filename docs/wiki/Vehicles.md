@@ -261,7 +261,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   their own knuckles. Front wheels on geared hubs steer about their kingpin (`kingpin` in the `.parts`), not their
   own centre, as the model's tie rods and arms expect.
 - **Military, tracked** (catalogue numbers 273-278, in `addMilitarySet`): the Corvane Redoubt Mk I (1944), Rhenwald
-  Keiler (1943), Severnik Rosomakha (1943) and Corvane Redoubt VI (2008) tanks, the Ardent Portage tracked carrier
+  Keiler (1943), Severnik Rosomakha (1943) and Corvane Redoubt VI (2008) tanks, the Ardent Drover tracked carrier
   (1962) and the Ardent Sabreur infantry fighting vehicle (1988). The Bastille fortress (279) comes later.
   `tools/cars/newset/tracked_prep.py` renames the first and last road wheels of each side `wheel_F`/`wheel_R` (the
   four physics wheels) and the rest `roadwheel_N`, splits each track into its shoes and writes the loop they run

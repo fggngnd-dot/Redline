@@ -1004,7 +1004,7 @@ void addMilitarySet(std::vector<CarDesign>& list)
         // A 2008 main battle tank: a 1,500 hp gas turbine (3,950 Nm at the output), four-speed automatic, governed at 67 km/h.
         {"Corvane", "Redoubt VI", "corvane-redoubt-vi", 2008, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 3950.0f, 3000.0f, tankAuto4, 6.35f, 10.5f, 0.95f, 67.0f, 1.15f, 0.0f, {}},
         // A 1962 tracked troop carrier: a 5.8 l V8 petrol (209 hp, 590 Nm), three-speed automatic, about 64 km/h.
-        {"Ardent", "Portage", "ardent-portage", 1962, Base::Truck, VehicleClass::Military, EngineSound::V8, 8, 590.0f, 4000.0f, tankAuto3, 7.8f, 6.0f, 0.95f, 64.0f, 1.00f, 0.0f, {}},
+        {"Ardent", "Drover", "ardent-portage", 1962, Base::Truck, VehicleClass::Military, EngineSound::V8, 8, 590.0f, 4000.0f, tankAuto3, 7.8f, 6.0f, 0.95f, 64.0f, 1.00f, 0.0f, {}},
         // A 1988 infantry fighting vehicle: a 14.8 l V8 turbo diesel (600 hp, 1,700 Nm), four-speed automatic, 61 km/h.
         {"Ardent", "Sabreur", "ardent-sabreur", 1988, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1700.0f, 2600.0f, tankAuto4, 5.32f, 8.6f, 0.95f, 61.0f, 1.10f, 0.0f, {}},
     };
