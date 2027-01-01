@@ -95,7 +95,7 @@ void addCityServiceVehicles(std::vector<CarDesign>& list);
 void addTruckSet(std::vector<CarDesign>& list);
 // vvslov's semi tractors (180-199) and their trailers (200-206), in their numbers' placeholders.
 void addSemiSet(std::vector<CarDesign>& list);
-// vvslov's wheeled military vehicles: catalogue 264-272 (tools/cars/newset/military_prep.py, military.py).
+// vvslov's military vehicles: catalogue 264-272 wheeled, 273-279 tracked (tools/cars/newset/military_prep.py, military.py).
 void addMilitarySet(std::vector<CarDesign>& list);
 
 

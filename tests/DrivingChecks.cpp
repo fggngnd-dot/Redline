@@ -379,7 +379,7 @@ int main()
             check(r.car->state().wheelsOnGround == 4, name + ": all four wheels down", r.car->state().wheelsOnGround);
         }
         // Full throttle: 0-100 and top speed.
-        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, zeroTo30 = -1.0f, top = 0.0f;
+        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, zeroTo30 = -1.0f, zeroTo10 = -1.0f, top = 0.0f;
         // A truck at its gross weight (a loaded dump truck or mixer, 25-30 t): real ones take 30-40 s to 80 km/h
         // (FHWA: about 1 m/s2 from rest, falling to nothing near 120 km/h) and roll over in a hard turn.
         const bool laden = truck && s.mass > 20000.0f;
@@ -404,6 +404,8 @@ int main()
                     zeroTo100 = float(i) * kStep;
                 if (zeroTo80 < 0.0f && r.kmh() >= 80.0f)
                     zeroTo80 = float(i) * kStep;
+                if (zeroTo10 < 0.0f && r.kmh() >= 10.0f)
+                    zeroTo10 = float(i) * kStep;
                 if (zeroTo30 < 0.0f && r.kmh() >= 30.0f)
                     zeroTo30 = float(i) * kStep;
                 if (zeroTo60 < 0.0f && r.kmh() >= 60.0f)
@@ -427,7 +429,10 @@ int main()
             } else if (s.tracked) {
                 // A tank or tracked carrier (skid steered on its tracks): a 1940s tank takes 10-20 s to 30 km/h, a
                 // turbine tank about 7; each gets up to its own top speed, held there by its governor or its gears.
-                check(zeroTo30 > 2.5f && zeroTo30 < 25.0f, name + ": 0-30 km/h in a tracked vehicle's time", zeroTo30);
+                if (governedKmh < 30.0f) // (the 480-tonne fortress, held to 12 km/h: briskly up to its own speed)
+                    check(zeroTo10 > 1.0f && zeroTo10 < 30.0f, name + ": 0-10 km/h in a fortress's time", zeroTo10);
+                else
+                    check(zeroTo30 > 2.5f && zeroTo30 < 25.0f, name + ": 0-30 km/h in a tracked vehicle's time", zeroTo30);
                 check(top > governedKmh - 8.0f && top < governedKmh + 3.0f, name + ": gets up to its top speed (tracked)", top);
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
@@ -562,8 +567,8 @@ int main()
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
             // (A tracked vehicle on part lock turns a wide circle: its skid steering asks for a turn rate, not a
-            // wheel angle, and eases off it with speed.)
-            check(cornerG > (airside ? 0.12f : s.tracked ? 0.06f : truck || vintage || lightTruck ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            // wheel angle, and eases off it with speed. The 20 m fortress at its 12 km/h pulls a hundredth of a g.)
+            check(cornerG > (airside ? 0.12f : s.tracked ? (governedKmh > 0.0f && governedKmh < 30.0f ? 0.005f : 0.06f) : truck || vintage || lightTruck ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
@@ -607,7 +612,8 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             const float pivot = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            check(pivot > 25.0f, name + ": pivots on the spot on full lock (deg in 4 s)", pivot);
+            // (at half its pivot rate or more, once the turn's under way: a fortress's is a quarter of a tank's)
+            check(pivot > 0.5f * 4.0f * s.pivotDegreesPerSecond, name + ": pivots on the spot on full lock (deg in 4 s)", pivot);
             // (A clutch-and-brake carrier pivots on its held track, so its middle swings round at a walking pace.)
             check(r.kmh() < 10.0f, name + ": a pivot turn stays about on the spot (km/h)", r.kmh());
         }

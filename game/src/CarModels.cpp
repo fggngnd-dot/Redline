@@ -1461,7 +1461,7 @@ std::vector<CarDesign> makeCatalogue()
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
     addTruckSet(list);            // vvslov's pickups and utility trucks (NewSetCars.h): numbers 240-263, in their placeholders
     addSemiSet(list);             // vvslov's semis (NewSetCars.h): 180-206, in the placeholders held for them
-    addMilitarySet(list);         // vvslov's wheeled military vehicles (NewSetCars.h): 264-272
+    addMilitarySet(list);         // vvslov's military vehicles, wheeled and tracked (NewSetCars.h): 264-279
     bigEngines(luxury);
     return list;
 }

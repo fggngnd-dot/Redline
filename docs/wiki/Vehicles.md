@@ -260,9 +260,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Suspension arms swing with their wheels, beam axles roll with theirs, and a second steered axle's wheels turn on
   their own knuckles. Front wheels on geared hubs steer about their kingpin (`kingpin` in the `.parts`), not their
   own centre, as the model's tie rods and arms expect.
-- **Military, tracked** (catalogue numbers 273-278, in `addMilitarySet`): the Corvane Redoubt Mk I (1944), Rhenwald
+- **Military, tracked** (catalogue numbers 273-279, in `addMilitarySet`): the Corvane Redoubt Mk I (1944), Rhenwald
   Keiler (1943), Severnik Rosomakha (1943) and Corvane Redoubt VI (2008) tanks, the Ardent Drover tracked carrier
-  (1962) and the Ardent Sabreur infantry fighting vehicle (1988). The Bastille fortress (279) comes later.
+  (1962) and the Ardent Sabreur infantry fighting vehicle (1988). Last comes the Corvane Bastille (1958, 279), a 480-tonne rolling fortress on three
+  track units a side with a crew of 20, held to 12 km/h (`tools/cars/newset/bastille_prep.py` finds each unit's loop
+  from its track and readies it as `tracked_prep.py` does; its units' own king-pin steering stays still, so it turns by
+  skid steering, slowly: `pivotDegreesPerSecond` 8).
   `tools/cars/newset/tracked_prep.py` renames the first and last road wheels of each side `wheel_F`/`wheel_R` (the
   four physics wheels) and the rest `roadwheel_N`, splits each track into its shoes and writes the loop they run
   round; `military.py` converts it as for the wheeled ones (`tracked 1` and `track_length` in the `.parts`).

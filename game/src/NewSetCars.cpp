@@ -113,6 +113,10 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
         // carry it all.
         d.physics.brakeTorque = std::max(d.physics.brakeTorque, 0.55f * d.physics.mass * 9.81f * s.tyreRadius / 4.0f);
         d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
+        // (A track span of 20 m swings round slowly: the fortress's six units at a walking pace, about a
+        // quarter of a tank's turn rate.)
+        if (d.physics.mass > 100000.0f)
+            d.physics.pivotDegreesPerSecond = 8.0f;
     }
     d.tandemSpread = s.tandem;
     d.kingpinInset = s.kingpin;
@@ -955,8 +959,8 @@ void addSemiSet(std::vector<CarDesign>& list)
 
 void addMilitarySet(std::vector<CarDesign>& list)
 {
-    // This set's numbers are 264-272 (the wheeled ones) and 273-278 (the tracked ones; the Bastille fortress comes later at
-    // 279), after the pickups.
+    // This set's numbers are 264-272 (the wheeled ones) and 273-279 (the tracked ones, the Bastille fortress last), after the
+    // pickups.
     // A number something above hasn't taken yet is padded with a hidden placeholder, as addSemiSet's are.
     constexpr size_t kFirst = 264;
     auto byLivery = [&](Livery l) {
@@ -993,7 +997,7 @@ void addMilitarySet(std::vector<CarDesign>& list)
         {"Severnik", "Bobr", "severnik-bobr", 1986, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1000.0f, 2600.0f, kama5, 7.2f, 6.8f, 0.85f, 85.0f, 1.00f, 0.0f, {}},
         // An eight-wheeled infantry carrier (2005): a 7.2 l six (350 hp, 1,180 Nm), the six-speed automatic, 100 km/h.
         {"Corvane", "Palisade 8x8", "corvane-palisade-8x8", 2005, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 1180.0f, 2600.0f, allison6, 6.5f, 7.6f, 0.80f, 100.0f, 1.05f, 0.0f, {}},
-        // The tracked ones (273-278), skid steered on their tracks (VehicleSettings::tracked). Final drives take in the
+        // The tracked ones (273-279), skid steered on their tracks (VehicleSettings::tracked). Final drives take in the
         // steering gear and the final reduction, to the sprocket.
         // A 1944 medium tank: a 15.9 l nine-cylinder radial (400 hp, 1,300 Nm), five-speed, about 39 km/h.
         {"Corvane", "Redoubt Mk I", "corvane-redoubt-mk-i", 1944, Base::Truck, VehicleClass::Military, EngineSound::V8, 9, 1300.0f, 2400.0f, tankFive, 9.45f, 7.5f, 1.00f, 39.0f, 1.10f, 0.0f, {}},
@@ -1007,6 +1011,10 @@ void addMilitarySet(std::vector<CarDesign>& list)
         {"Ardent", "Drover", "ardent-portage", 1962, Base::Truck, VehicleClass::Military, EngineSound::V8, 8, 590.0f, 4000.0f, tankAuto3, 7.8f, 6.0f, 0.95f, 64.0f, 1.00f, 0.0f, {}},
         // A 1988 infantry fighting vehicle: a 14.8 l V8 turbo diesel (600 hp, 1,700 Nm), four-speed automatic, 61 km/h.
         {"Ardent", "Sabreur", "ardent-sabreur", 1988, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1700.0f, 2600.0f, tankAuto4, 5.32f, 8.6f, 0.95f, 61.0f, 1.10f, 0.0f, {}},
+        // The 1958 rolling fortress (279): 480 t on six track units, two V16 diesels of about 2,000 kW turning
+        // generators, an electric motor in each unit (a diesel-electric drive: its pull is the motors', strongest
+        // from a standstill), about 12 km/h.
+        {"Corvane", "Bastille", "corvane-bastille", 1958, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 16, 5000.0f, 1800.0f, tankAuto3, 22.0f, 75.0f, 1.10f, 12.0f, 4.5f, 0.0f, {}},
     };
     size_t at = kFirst;
     for (const SetEntry& e : entries) {
