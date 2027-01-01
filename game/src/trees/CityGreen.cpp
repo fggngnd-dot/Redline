@@ -6,6 +6,7 @@
 #include "StreetProps.h"
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
+#include "buildings/Collection.h"
 #include "roads/RoadNetwork.h"
 #include "trees/CityPlants.h"
 #include "trees/Coast.h"
@@ -299,6 +300,8 @@ void blockGreen(const World& w, const BlockPlan& b, BlockGreen& out)
                 if (t > E.length - 9.0f || !rng.chance(0.6f))
                     continue;
                 const glm::vec2 a = E.at(t - 1.1f, 0.45f), z = E.at(t + 1.1f, 1.2f);
+                if (buildings::collectionKeepsClear(w, (a + z) * 0.5f, 1.2f, false))
+                    continue; // a collection car's way out of its garage to the street
                 out.planters.push_back({glm::min(a, z), glm::max(a, z)});
             }
         }
@@ -311,6 +314,8 @@ void cityTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
     auto keep = [&](const TreeSpot& s) {
         if (s.base.y + s.height > airportApproachSurface(s.base.x, s.base.z))
             return; // cleared under a runway's approach
+        if (buildings::collectionKeepsClear(w, {s.base.x, s.base.z}, s.trunkRadius + 0.4f, false))
+            return; // a collection car's way out of its garage or yard to the street
         if (!isFelled(b.bx, b.bz, s.index))
             out.push_back(s);
     };
