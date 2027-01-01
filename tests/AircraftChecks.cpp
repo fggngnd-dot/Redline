@@ -2368,8 +2368,10 @@ struct KeyRun {
           heightLow = 1e9f, heightHigh = -1e9f, bankAtEnd = 0.0f, headingAt120 = 0.0f, headingEnd = 0.0f, maxRate = 0.0f;
     bool stalledEver = false, stalledBeforeRudder = false;
     float pitchSwingEarly = 0.0f;
+    float alphaLowLate = 0.0f, heightAtRecover = 0.0f, heightAtOut = -1.0f, bankPastLevel = 0.0f;
 };
-KeyRun keyFlight(const char* slug, float alt, float speed, float lever, const std::vector<KeyHold>& holds, long frames, long rudderFrom = -1)
+KeyRun keyFlight(const char* slug, float alt, float speed, float lever, const std::vector<KeyHold>& holds, long frames, long rudderFrom = -1,
+                 long recoverFrom = -1, long releasedAt = -1)
 {
     using namespace sandbox;
     KeyRun out;
@@ -2437,6 +2439,17 @@ KeyRun keyFlight(const char* slug, float alt, float speed, float lever, const st
             if (rudderFrom >= 0 && frame < rudderFrom)
                 out.stalledBeforeRudder = true;
         }
+        if (recoverFrom >= 0 && frame == recoverFrom)
+            out.heightAtRecover = a->position.y;
+        if (recoverFrom >= 0 && frame >= recoverFrom) {
+            out.alphaLowLate = std::min(out.alphaLowLate, glm::degrees(a->state.alpha));
+            if (out.heightAtOut < 0.0f && frame > recoverFrom + 60 && !a->state.stalled && pitchOf(*a) > glm::radians(-5.0f) &&
+                std::abs(a->state.beta) < glm::radians(10.0f) && a->velocity.y > -3.0f)
+                out.heightAtOut = a->position.y;
+        }
+        // (How far it rolls past level after the key is let go, the other way from the bank it held.)
+        if (releasedAt >= 0 && frame >= releasedAt)
+            out.bankPastLevel = std::max(out.bankPastLevel, -bank);
         if (rudderFrom >= 0 && frame < rudderFrom && frame > 60)
             out.pitchSwingEarly = std::max(out.pitchSwingEarly, std::abs(glm::degrees(pitchOf(*a))));
         if (trace && frame % 60 == 0)
@@ -2454,11 +2467,12 @@ void keyRunChecks(const std::string& which)
 {
     if (which.empty() || which == "A") {
         std::printf("flightpc A: assist on, the Solstice, D held 5 s then let go\n");
-        const KeyRun r = keyFlight("kestren-solstice", 900.0f, 120.0f, -1.0f, {{120, 420, "D"}}, 1500);
+        const KeyRun r = keyFlight("kestren-solstice", 900.0f, 120.0f, -1.0f, {{120, 420, "D"}}, 1500, -1, -1, 420);
         check(r.betaWorstEarly < 1.5f, "no sideslip before any key (deg)", r.betaWorstEarly);
         check(std::abs(r.headingAt120 - r.headingStart) < 2.0f, "no heading drift before any key (deg)", r.headingAt120 - r.headingStart);
         check(r.highestBank < 69.0f, "the bank stops at the assist's limit (deg)", r.highestBank);
-        check(std::abs(r.bankAtEnd) < 36.0f, "let go, it settles to the assist's held bank (deg)", r.bankAtEnd);
+        check(std::abs(r.bankAtEnd) < 2.0f, "let go, it rolls back to wings level (deg)", r.bankAtEnd);
+        check(r.bankPastLevel < 3.0f, "without rolling far past level (deg)", r.bankPastLevel);
         check(r.heightLow > r.heightStart - 60.0f, "and holds its height (m lost)", r.heightStart - r.heightLow);
         check(!r.stalledEver, "never stalls", r.stalledEver);
     }
@@ -2469,12 +2483,15 @@ void keyRunChecks(const std::string& which)
         check(r.heightEnd < r.heightStart - 30.0f, "a bank let go, nothing levels it: it spirals down (m)", r.heightEnd - r.heightStart);
     }
     if (which.empty() || which == "C") {
-        std::printf("flightpc C: assist off, the Goldcrest at idle, S held, then E (spin), then Q+W\n");
-        const KeyRun r = keyFlight("vvslov-goldcrest", 1500.0f, 50.0f, 0.0f, {{60, 61, "K"}, {60, 1500, "S"}, {900, 1500, "E"}, {1500, 1680, "QW"}},
-                                   2400, 900);
+        std::printf("flightpc C: assist off, the Goldcrest at idle, S held, then E (spin), then Q+W 1 s, then hands off\n");
+        const KeyRun r = keyFlight("vvslov-goldcrest", 1500.0f, 50.0f, 0.0f, {{60, 61, "K"}, {60, 1500, "S"}, {900, 1500, "E"}, {1500, 1560, "QW"}},
+                                   2400, 900, 1500);
         check(r.betaWorstEarly < 3.0f, "no sideslip before any key (deg)", r.betaWorstEarly);
         check(r.stalledEver, "it stalls", r.stalledEver);
         check(r.pitchSwingEarly < 35.0f, "stalled with the stick back, before any rudder: it pitches, it doesn't tumble (deg)", r.pitchSwingEarly);
+        check(r.alphaLowLate > -30.0f, "Q+W out of the spin: it dives out, it doesn't tuck under (lowest angle of attack, deg)", r.alphaLowLate);
+        check(r.heightAtOut > 0.0f && r.heightAtRecover - r.heightAtOut < 550.0f, "and hands off it pulls out of the dive within 550 m (m lost)",
+              r.heightAtOut > 0.0f ? r.heightAtRecover - r.heightAtOut : 9999.0f);
     }
 }
 

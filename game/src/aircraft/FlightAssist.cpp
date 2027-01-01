@@ -55,12 +55,15 @@ FlightInput FlightAssist::apply(const Aircraft& a, const FlightSpec& spec, const
     if (rolling)
         m_bank = std::clamp(std::clamp(m_bank + keys.roll * rollRate * dt, bank - 10.0f * kDeg, bank + 10.0f * kDeg), -limit, limit);
     else
-        m_bank -= std::copysign(std::min(std::abs(m_bank), 0.5f * rollRate * dt), m_bank);
+        // (easing in over the last 10 deg, so it settles level instead of rolling 6 deg past: 01-01 PC check)
+        m_bank -= std::copysign(std::min(std::abs(m_bank), 0.5f * rollRate * dt * std::clamp(std::abs(m_bank) / (10.0f * kDeg), 0.25f, 1.0f)), m_bank);
     m_bank = std::clamp(m_bank, -limit, limit);
     m_rolling = rolling;
     const float bankErr = m_bank - bank;
     // (The integral only while it holds a bank: rolling, it would wind up and carry the roll on.)
-    m_rollI = rolling ? m_rollI * (1.0f - 2.0f * dt) : std::clamp(m_rollI + bankErr * dt * 0.5f, -0.3f, 0.3f);
+    // (Nor while it rolls back level by itself: wound up chasing the bank down, it carried it past level.)
+    const bool easing = !rolling && std::abs(m_bank) > 0.5f * kDeg;
+    m_rollI = rolling || easing ? m_rollI * (1.0f - 2.0f * dt) : std::clamp(m_rollI + bankErr * dt * 0.5f, -0.3f, 0.3f);
     // (The key's own push fades out toward 67 deg, or a heavy wing rolls on past it.)
     const float feed = 0.5f * keys.roll * std::clamp((limit - 5.0f * kDeg - bank * (keys.roll > 0 ? 1.0f : -1.0f)) / (15.0f * kDeg), 0.0f, 1.0f);
     in.roll = std::clamp(feed + (2.4f + 1.6f * heavy) * bankErr - (1.1f + 0.6f * heavy) * p + m_rollI, -1.0f, 1.0f);

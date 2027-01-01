@@ -7445,18 +7445,25 @@ int run(int argc, char** argv, bool timeTravel)
             // Shot down: the camera stops turning with it (a spinning helicopter whirled it round), stands further
             // off and higher, and never under the ground or below the roofs it falls past, so the fall and the wreck
             // stay in view (12-31 PC check: the wreck was hidden behind the tower's base).
+            // Round 2 only stood it further off, so on the PC the tower's base still hid it: now, from the moment
+            // it's hit until the wreck burns, it's watched from high above and to one side (about 50 deg down),
+            // from where it was when hit, over nothing taller than the roofs it falls to (01-01 PC check).
             static float downYaw = 0.0f;
-            static bool wasDown = false;
-            if (heli.hurt.down && !wasDown)
+            static bool wasHit = false;
+            const bool hit = heli.hurt.down || heli.hurt.wrecked;
+            if (hit && !wasHit)
                 downYaw = heli.yaw;
-            wasDown = heli.hurt.down;
-            const float a = (heli.hurt.down ? downYaw : heli.yaw) + glm::radians(opt.airCamAt[1]);
-            const float dist = opt.airCamAt[0] * (heli.hurt.down ? 2.5f : 1.0f);
+            wasHit = hit;
+            const float a = (hit ? downYaw : heli.yaw) + glm::radians(opt.airCamAt[1]);
+            // (closer once hit: from 90 m it was a speck)
+            const float dist = opt.airCamAt[0] * (hit ? 0.6f : 1.0f);
             flying = true;
-            camera.position = heli.position + glm::vec3(std::sin(a) * dist, opt.airCamAt[2] + (heli.hurt.down ? 25.0f : 0.0f), std::cos(a) * dist);
-            if (heli.hurt.down)
-                camera.position.y = std::max(camera.position.y, sim.world().groundHeight({camera.position.x, camera.position.z}) + 30.0f);
-            if (heli.hurt.down && frame % 60 == 0) {
+            camera.position = heli.position + glm::vec3(std::sin(a) * dist, opt.airCamAt[2], std::cos(a) * dist);
+            if (hit) {
+                const float floorY = sim.world().groundHeight({heli.position.x, heli.position.z});
+                camera.position.y = std::max(heli.position.y, floorY) + std::max(40.0f, 1.1f * dist);
+            }
+            if (hit && frame % 60 == 0 && !(heli.hurt.wrecked && frame > opt.airHitAt + 1800)) {
                 std::printf("[air] shot down: height %.0f over the ground, spinning %.0f deg/s, tail %s, %d blades, %s\n",
                             heli.position.y - sim.world().groundHeight({heli.position.x, heli.position.z}), glm::degrees(heli.hurt.spin),
                             heli.hurt.tailOn ? "on" : "off", heli.hurt.bladeCount(), heli.hurt.wrecked ? "wrecked" : "falling");
@@ -8164,7 +8171,9 @@ int run(int argc, char** argv, bool timeTravel)
                 } else {
                     const bool tail = opt.airHit == "tail";
                     const glm::vec3 aim = u.position + r * (tail ? sandbox::heli::kTail : sandbox::heli::kHub + glm::vec3(3.0f, 0.0f, 0.0f));
-                    for (int k = 0; k < 40; ++k)
+                    // (Until what it aimed at lets go: the rest of a burst went on through the boom and blew the
+                    // whole helicopter up, so the tail run never showed a tail-off spin. 01-01 PC check.)
+                    for (int k = 0; k < 40 && (tail ? u.hurt.tailOn : u.hurt.bladeCount() == 3); ++k)
                         sim.services().airBulletHit(aim + glm::vec3(-60.0f, -90.0f, 0.2f * float(k % 3)), aim + glm::vec3(60.0f, 90.0f, 0.0f), 28.0f,
                                                     float(sim.time()));
                 }

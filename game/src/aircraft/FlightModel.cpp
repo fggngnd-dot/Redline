@@ -684,7 +684,10 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
     // Primary controls: hydraulics move the surfaces at about 40 deg/s (a light aircraft's stick, quicker).
     const float rate = dt * spec.surfaceRate;
     // (Stored the usual way: trailing edge down positive, so pulling back is negative.)
-    s.elevator = approach(s.elevator, -std::clamp(in.pitch, -1.0f, 1.0f) * spec.elevatorMax, rate);
+    // (Less travel nose down than up, as on nearly every aircraft: the Goldcrest's 28 up, 23 down. With the same
+    // both ways, W out of a spin shoved it to -60 deg of angle of attack: 01-01 PC check.)
+    const float pitchIn = std::clamp(in.pitch, -1.0f, 1.0f);
+    s.elevator = approach(s.elevator, -pitchIn * spec.elevatorMax * (pitchIn < 0.0f ? 0.8f : 1.0f), rate);
     const float roll = std::clamp(in.roll, -1.0f, 1.0f);
     s.aileronL = approach(s.aileronL, roll * spec.aileronMax, rate);
     s.aileronR = approach(s.aileronR, -roll * spec.aileronMax, rate);
@@ -839,6 +842,15 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
             const float light = 1.0f - std::clamp((spec.mass - 5000.0f) / 30000.0f, 0.0f, 1.0f);
             Cm -= light * (spec.Cmde * std::min(elev, 0.0f) * 0.3f * smooth(0.0f, 0.12f, alpha - aStall) +
                            0.8f * smooth(0.0f, 0.2f, alpha - aStall) * (alpha - aStall));
+        }
+        else if (alpha < aNeg) {
+            // The same the other way: past the wing's negative stall the nose comes back up and forward stick loses
+            // its push, so W held out of a spin dives it out instead of tucking it under to -90 deg of angle of
+            // attack (the Goldcrest did: -60 to -94, a second stall, out only 250 m up; 01-01 PC check).
+            const float light = 1.0f - std::clamp((spec.mass - 5000.0f) / 30000.0f, 0.0f, 1.0f);
+            Cm += 0.6f * (aNeg - alpha);
+            Cm -= light * (spec.Cmde * std::max(elev, 0.0f) * 0.5f * smooth(0.0f, 0.12f, aNeg - alpha) -
+                           0.8f * smooth(0.0f, 0.2f, aNeg - alpha) * (aNeg - alpha));
         }
         const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * yawDamp * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
                          (-spec.Cndr) * s.rudder;
