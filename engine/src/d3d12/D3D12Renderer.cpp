@@ -78,7 +78,7 @@ enum RtvSlot : uint32_t {
     RTV_SMOKE_LIGHT, RTV_SMOKE_DEPTH, // smoke volumes (half size, smoke round 8)
     RTV_COUNT
 };
-enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
+enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 6 /* (after the five shadow cascades) */, DSV_COUNT = 8 };
 enum Table : uint32_t {
     T_LIT = 0,       // slot 3: shadow cascades
     T_COMPOSITE = 1, // scene colour, depth, surface; slot 7 ambient light, 8 ambient occlusion
