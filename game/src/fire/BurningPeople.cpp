@@ -4,6 +4,7 @@
 #include "fx/EffectBudget.h"
 #include "fx/ExplosionFx.h"
 #include "fx/FireFlipbooks.h"
+#include "fx/SmokeColumn.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,13 +58,28 @@ void BurningPeopleView::draw(const PedestrianSystem& people, float blend, const 
         return;
     for (const auto& pp : people.people()) {
         const Pedestrian& p = *pp;
-        if (p.burning <= 0.0f || p.hidden)
+        if ((p.burning <= 0.0f && p.smoulder <= 0.0f) || p.hidden)
             continue;
         const auto& now = p.drawBones();
         const auto& before = p.drawPreviousBones();
         auto at = [&](int b) { return glm::mix(before[size_t(b)].position, now[size_t(b)].position, blend); };
         if (glm::length(at(Pelvis) - viewPos) > 160.0f)
             continue;
+        const float seedS = float(p.id) * 3.17f;
+        if (p.burning <= 0.0f) {
+            // Flames out: thin grey wisps still rising off the char and the clothes, dying away.
+            if (fx::smokeColumnReady()) {
+                fx::SmokeColumn c;
+                c.base = at(Chest) + glm::vec3(0.0f, 0.1f, 0.0f);
+                c.width = 0.3f;
+                c.thickness = 0.5f * std::pow(p.smoulder / std::max(p.smoulderFor, 1.0f), 0.7f);
+                c.black = false;
+                c.segments = 6;
+                c.seed = seedS;
+                fx::drawSmokeColumn(c, viewPos, wind, time, out);
+            }
+            continue;
+        }
         // How big: catching (the first second), at its height, dying down over its last few seconds.
         const float grow = std::clamp(p.burning / 1.2f, 0.15f, 1.0f);
         const float fade = std::clamp(p.burnLeft / 3.5f, 0.0f, 1.0f);
@@ -108,6 +124,18 @@ void BurningPeopleView::draw(const PedestrianSystem& people, float blend, const 
         card(fx::FireSim::Small, at(ForeArmR), 0.45f * size, ph + 2.3f, true, 0.8f);
         card(fx::FireSim::Small, at(ShinL) + glm::vec3(0.0f, 0.15f, 0.0f), 0.5f * size, ph + 14.2f, true, 0.8f);
         card(fx::FireSim::Small, at(ShinR) + glm::vec3(0.0f, 0.15f, 0.0f), 0.5f * size, ph + 27.6f, false, 0.8f);
+        // Burning clothes and hair give off a thin dark plume, lit from under by the flames.
+        if (fx::smokeColumnReady()) {
+            fx::SmokeColumn c;
+            c.base = glm::vec3(chest.x, std::max(head.y, chest.y) + 0.25f, chest.z);
+            c.width = 0.22f + 0.08f * size; // (a person: a narrow plume, not a car fire's column)
+            c.thickness = 0.75f * grow * (0.4f + 0.6f * fade);
+            c.glow = 0.5f;
+            c.black = true;
+            c.segments = 14;
+            c.seed = seed;
+            fx::drawSmokeColumn(c, viewPos, wind, time, out);
+        }
         if (lights) {
             LocalLight l;
             const float flick = 0.85f + 0.15f * std::sin(time * 17.0f + seed) * std::sin(time * 7.3f + seed * 0.5f);

@@ -41,12 +41,13 @@
   clothes heat toward catching past 18 kW/m² (about 14 s at 25, 5 s at 45) and catch at once in the flames, or
   in a car's fuel-tank fireball. Alight, they run with their arms beating at the flames for a few seconds, go
   down and roll (which smothers it sooner); the flames on them are the game's baked Blender fire flipbooks, with
-  a warm light. The burn goes by the thermal dose (q^4/3 t): past about 350 they are hurt and stay down, past
+  a warm light and a thin dark plume of smoke off them (the same smoke puffs as every other fire,
+  `fx::drawSmokeColumn`); once the flames are out, grey wisps go on rising off them for 20 to 60 s. The burn goes by the thermal dose (q^4/3 t): past about 350 they are hurt and stay down, past
   1700 it kills them. What it did shows as char and soot on the side that faced the fire, taken from a CC0
   photo (`assets/textures/fire/char_soot.png`, Poly Haven's Burned Ground 01, cleaned by
   `tools/characters/char_soot.py`). Firefighters in their gear take a fire's heat at arm's length.
-  `REDLINE_OLD_FIRE_PEOPLE=1`: as before (only thrown down past 45 kW/m²); `REDLINE_SET_ALIGHT="frame n"` sets
-  the n people nearest Teo alight, for pictures.
+  `REDLINE_OLD_FIRE_PEOPLE=1`: as before (only thrown down past 45 kW/m²); `REDLINE_SET_ALIGHT="frame n [place]"` sets
+  the n people nearest Teo alight, for pictures (place 2: either side of him, the later ones knocked down).
 - **Dead in a blown-up car.** When a car blows up (`CarCrash::exploded`), the people in it die where they sit:
   slumped against the seat, the chin on the chest, the hands fallen off the wheel (`Occupants::deadInSeat`;
   `REDLINE_OLD_SEATED_DEAD=1`: they kept driving).

@@ -300,6 +300,8 @@ struct Pedestrian {
     float igniting = 0.0f;        // 0..1 their clothes heating toward catching
     float burning = 0.0f;         // seconds on fire (0: not alight)
     float burnLeft = 0.0f;        // seconds until the flames on them go out
+    float smoulder = 0.0f;        // seconds of thin smoke still coming off them after the flames went out
+    float smoulderFor = 0.0f;     // how long that smoke was set to last (it thins out over it)
     float charred = 0.0f;         // 0..1 how much of them is blackened (CrowdMeshes draws it, from a photo char map)
     glm::vec3 charFrom{0.0f};     // the side that took it (body frame: +z their front, +x their left; 0: all round)
     float shield = 0.0f;          // 0..1 an arm up over the face against the heat (eased, in pose)

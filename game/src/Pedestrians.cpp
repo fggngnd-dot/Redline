@@ -3187,6 +3187,7 @@ void PedestrianSystem::stepBurning(const World& w, Pedestrian& p, float dt)
     using S = Pedestrian::State;
     static const bool oldFire = std::getenv("REDLINE_OLD_FIRE_PEOPLE") != nullptr;
     p.heatAge += dt;
+    p.smoulder = std::max(0.0f, p.smoulder - dt);
     if (p.heatAge > 1.2f)
         p.heatQ = 0.0f;
     const bool upright = onFoot(p.state) && p.state != S::Seated;
@@ -3231,6 +3232,7 @@ void PedestrianSystem::stepBurning(const World& w, Pedestrian& p, float dt)
         if (p.burnLeft <= 0.0f) {
             p.burning = 0.0f;
             p.burnLeft = 0.0f;
+            p.smoulderFor = p.smoulder = 20.0f + 40.0f * p.charred; // (the char and clothes go on smoking a while)
             redline::log::info("People: " + std::to_string(p.id) + "'s flames went out (dose " + std::to_string(int(p.heatDose)) + ")");
         }
     } else if (upright && !oldFire && !p.wounds.dead && p.role == Pedestrian::Role::Civilian && !p.stationed &&
