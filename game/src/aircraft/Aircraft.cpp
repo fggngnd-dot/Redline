@@ -1152,9 +1152,9 @@ void AircraftSystem::beforePhysics(float dt, float time)
             // the ship swings round it with the wind; the crew casts off as soon as anyone takes the controls.
             if (crewed) {
                 a.moored = false;
-            } else if (const bool near = a.state.onGround || a.sinceGround < 3.0f; !a.moored && near && a.speed() < 1.5f) {
-                // (or bobbing just off its wheel, as it does in a gusty wind now the wind reaches it eased: the
-                // ground crew has the lines)
+            } else if (!a.moored && a.state.onGround && a.speed() < 1.0f) {
+                // (Only down on its wheel: caught bobbing a few metres up, the mast held it there and nobody could
+                // step down from the gondola.)
                 a.moored = true;
                 a.mast = a.toWorld(f.envelope.nose);
             }
