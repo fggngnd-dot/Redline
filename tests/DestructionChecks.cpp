@@ -1484,27 +1484,21 @@ int main()
         }
         if (walkupShot) {
             const glm::vec3 dir = glm::normalize(at - from);
-            // Fired from 2.5 m away, the rocket hasn't armed (5 m): a dud that bounces off, no blast.
-            const size_t woken = xd.structures().size();
+            // Fired from 2.5 m away: it goes off all the same (no arming distance: vvslov 01-01).
+            const size_t before = xd.structures().size();
             const glm::vec3 close = at - dir * 2.5f;
             ex.combat().launch(combat::WeaponId::Rocket, close, dir * 117.0f);
-            for (int i = 0; i < 60; ++i)
+            for (int i = 0; i < 60 * 3; ++i)
                 ex.update(idle, Simulation::kStep);
             bool dud = false;
             for (const combat::Ordnance& o : ex.combat().ordnance())
                 dud = dud || (o.kind == combat::WeaponId::Rocket && o.dud);
-            std::printf("    rocket from 2.5 m: dud %d, structures %zu -> %zu\n", int(dud), woken, xd.structures().size());
-            check(dud, "a rocket that hits closer than 5 m is a dud (it hasn't armed)", dud ? 1.0 : 0.0);
-            check(xd.structures().size() == woken, "and it doesn't blow up against the wall", double(xd.structures().size()));
-            const size_t before = xd.structures().size();
-            ex.combat().launch(combat::WeaponId::Rocket, from, dir * 117.0f);
-            for (int i = 0; i < 60 * 3; ++i)
-                ex.update(idle, Simulation::kStep);
+            check(!dud, "a rocket fired from 2.5 m still goes off (no dud)", dud ? 0.0 : 1.0);
             float after = 1.0f;
             for (const LiveStructure& s : xd.structures())
                 if (s.structure->spec().id == walkup.l.seed)
                     after = s.structure->standingFraction();
-            std::printf("    rocket into the walk-up: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
+            std::printf("    rocket into the walk-up from 2.5 m: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
             check(xd.structures().size() > before && after < 0.995f, "a rocket blows a hole in a walk-up", after);
             check(after > 0.6f, "one rocket doesn't bring a walk-up down", after);
         }
