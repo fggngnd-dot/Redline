@@ -557,7 +557,14 @@ bool CarSystem::couple(Car& tractor, Car& trailer)
     auto hitch = std::make_shared<Hitch>();
     hitch->tractor = tractor.id;
     hitch->trailer = trailer.id;
-    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor.vehicle, *trailer.vehicle, plate);
+    // The trailer stands a few centimetres over the highest plate of any tractor (kStandAbovePlate), so over a lower
+    // one its kingpin waits up to ~12 cm above the jaws: the joint draws it down onto the plate as the legs wind up
+    // (held where it was, the nose rode that far over the plate for good: CouplingChecks, 01-01).
+    const glm::vec3 pin = trailer.current.position + trailer.current.rotation * rm.coupling;
+    const bool high = !cart && std::abs(glm::dot(pin - plate, tractor.current.rotation * glm::vec3(0, 1, 0))) < 0.2f &&
+                      glm::length(pin - plate) < 0.25f;
+    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor.vehicle, *trailer.vehicle, plate, 15.0f, 3.0f,
+                                                                  high ? &pin : nullptr);
     (cart ? tractor.towing : tractor.hitch) = hitch;
     trailer.hitch = hitch;
     trailer.vehicle->lowerLandingGear(false); // the driver winds the legs up and pulls away

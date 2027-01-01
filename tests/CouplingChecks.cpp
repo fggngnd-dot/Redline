@@ -140,11 +140,24 @@ int main()
                     to80 = float(i) * kStep;
             }
             const std::string name = named(t) + (loaded ? " + " + named(trailers[0]) : " bobtail");
-            std::printf("    %s: 0-80 km/h %.1f s, %.0f km/h after 90 s\n", name.c_str(), double(to80), double(top));
-            // A 500 hp, 1,850 lb-ft truck: bobtail it gets to 80 in well under half a minute; loaded to 80,000 lb
-            // it takes about a minute on the flat, and both run at the fleet governor (100-115 km/h).
-            check(to80 > 0.0f && to80 < (loaded ? 75.0f : 30.0f), name + ": 0-80 km/h (s)", to80);
-            check(top > (loaded ? 95.0f : 100.0f) && top < 118.0f, name + ": cruises at the governor (km/h)", top);
+            const float governed = models()[t].physics.governedSpeed * 3.6f;
+            std::printf("    %s: 0-80 km/h %.1f s, %.0f km/h after 90 s (governed at %.0f)\n", name.c_str(), double(to80), double(top),
+                        double(governed));
+            if (governed >= 100.0f && governed <= 115.0f) {
+                // A 500 hp, 1,850 lb-ft fleet truck: bobtail it gets to 80 in well under half a minute; loaded to
+                // 80,000 lb it takes about a minute on the flat, and both run at the fleet governor (100-115 km/h).
+                check(to80 > 0.0f && to80 < (loaded ? 75.0f : 30.0f), name + ": 0-80 km/h (s)", to80);
+                check(top > std::min(loaded ? 95.0f : 100.0f, governed - 3.0f) && top < 118.0f, name + ": cruises at the governor (km/h)", top);
+            } else if (governed > 0.0f) {
+                // One of its own (a 1939 cab-over, a yard shunter, a show truck): bobtail it runs up to its own governor
+                // and no faster; loaded it still pulls 80,000 lb at road speed, or at a yard tractor's own pace.
+                if (!loaded)
+                    check(top > 0.9f * governed && top < governed + 6.0f, name + ": runs up to its own governor (km/h)", top);
+                else
+                    check(top > std::min(45.0f, 0.9f * governed) && top < governed + 6.0f, name + ": pulls the full load at road speed (km/h)", top);
+            } else {
+                check(top > (loaded ? 45.0f : 60.0f), name + ": gets going (km/h, no governor: a 1950s truck tops out ~65)", top);
+            }
         }
     }
 
@@ -178,7 +191,11 @@ int main()
             float worstTilt = 0.0f;
             for (int i = 0; i < 60 * 30 && !coupled; ++i) {
                 in = {};
-                in.brake = tractor->vehicle->state().forwardSpeed < -1.2f ? 0.0f : 0.35f;
+                // (Walking pace, as a driver feathers it: a hot rod's reverse ran it back at 3.5 m/s on the same
+                // pedal, past the kingpin before the jaws could close. Over pace, the throttle brakes it.)
+                const float v = tractor->vehicle->state().forwardSpeed;
+                in.brake = v < -1.0f ? 0.0f : 0.35f;
+                in.throttle = v < -1.5f ? 0.4f : 0.0f;
                 yard.step(tractor, in);
                 coupled = tractor->hitch && tractor->hitch->coupled() && yard.cars->coupledTo(*tractor) == trailer;
                 const glm::vec3 up = trailer->current.rotation * glm::vec3(0, 1, 0);

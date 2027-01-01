@@ -35,8 +35,10 @@ public:
     // already where they should be). Angles in degrees: how far the trailer may
     // pitch against the tractor (the plate's rocker) and roll (the lash).
     // Both vehicles must outlive it.
+    // pin: where the trailer's kingpin is just now, if not at `kingpin` (a trailer standing a little high on its
+    // legs): the joint draws it onto the plate as the legs wind up, instead of holding the gap for good.
     FifthWheel(PhysicsWorld& world, Vehicle& tractor, Vehicle& trailer, const glm::vec3& kingpin,
-               float pitchDegrees = 15.0f, float rollDegrees = 3.0f);
+               float pitchDegrees = 15.0f, float rollDegrees = 3.0f, const glm::vec3* pin = nullptr);
     ~FifthWheel();
     FifthWheel(const FifthWheel&) = delete;
     FifthWheel& operator=(const FifthWheel&) = delete;
