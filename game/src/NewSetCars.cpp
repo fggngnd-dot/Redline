@@ -948,7 +948,8 @@ void addSemiSet(std::vector<CarDesign>& list)
 
 void addMilitarySet(std::vector<CarDesign>& list)
 {
-    // This set's numbers are 264-272 (the wheeled ones; the tracked ones come later at 273-279), after the pickups.
+    // This set's numbers are 264-272 (the wheeled ones) and 273-278 (the tracked ones; the Bastille fortress comes later at
+    // 279), after the pickups.
     // A number something above hasn't taken yet is padded with a hidden placeholder, as addSemiSet's are.
     constexpr size_t kFirst = 264;
     auto byLivery = [&](Livery l) {
@@ -960,7 +961,9 @@ void addMilitarySet(std::vector<CarDesign>& list)
     // Their running gear starts from the refuse truck's (a heavy truck's brakes and springs); the rest is the packs'.
     const CarDesign truck = byLivery(Livery::Garbage);
     const std::vector<float> hydra3{2.48f, 1.48f, 1.0f}, hydra4{2.48f, 1.48f, 1.0f, 0.75f}, fiveOld{6.06f, 3.50f, 1.80f, 1.0f, 0.78f},
-        allison4{3.69f, 2.02f, 1.38f, 1.0f}, kama5{5.62f, 2.89f, 1.64f, 1.0f, 0.723f};
+        allison4{3.69f, 2.02f, 1.38f, 1.0f}, kama5{5.62f, 2.89f, 1.64f, 1.0f, 0.723f},
+        tankFive{7.56f, 3.11f, 1.78f, 1.11f, 0.73f}, tankEight{6.0f, 4.6f, 3.3f, 2.5f, 1.8f, 1.4f, 1.0f, 0.75f},
+        tankFiveDiesel{6.0f, 3.0f, 1.8f, 1.2f, 0.85f}, tankAuto4{3.8f, 2.2f, 1.4f, 1.0f}, tankAuto3{3.0f, 1.6f, 1.0f};
     static const SetEntry entries[] = {
         // A 1989 light 4x4 cargo truck: a 6.2 l V8 diesel (150 hp, 339 Nm), three-speed automatic, 2.73s through
         // 1.92 geared hubs, about 105 km/h.
@@ -983,6 +986,20 @@ void addMilitarySet(std::vector<CarDesign>& list)
         {"Severnik", "Bobr", "severnik-bobr", 1986, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1000.0f, 2600.0f, kama5, 7.2f, 6.8f, 0.85f, 85.0f, 1.00f, 0.0f, {}},
         // An eight-wheeled infantry carrier (2005): a 7.2 l six (350 hp, 1,180 Nm), the six-speed automatic, 100 km/h.
         {"Corvane", "Palisade 8x8", "corvane-palisade-8x8", 2005, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 1180.0f, 2600.0f, allison6, 6.5f, 7.6f, 0.80f, 100.0f, 1.05f, 0.0f, {}},
+        // The tracked ones (273-278), skid steered on their tracks (VehicleSettings::tracked). Final drives take in the
+        // steering gear and the final reduction, to the sprocket.
+        // A 1944 medium tank: a 15.9 l nine-cylinder radial (400 hp, 1,300 Nm), five-speed, about 39 km/h.
+        {"Corvane", "Redoubt Mk I", "corvane-redoubt-mk-i", 1944, Base::Truck, VehicleClass::Military, EngineSound::V8, 9, 1300.0f, 2400.0f, tankFive, 9.45f, 7.5f, 1.00f, 39.0f, 1.10f, 0.0f, {}},
+        // A 1943 heavy tank: a 23 l V12 petrol (700 hp, 1,850 Nm), eight-speed, about 38 km/h.
+        {"Rhenwald", "Keiler", "rhenwald-keiler", 1943, Base::Truck, VehicleClass::Military, EngineSound::V12, 12, 1850.0f, 3000.0f, tankEight, 17.4f, 9.6f, 1.00f, 38.0f, 1.15f, 0.0f, {}},
+        // A 1943 medium tank: a 38.9 l V12 diesel (500 hp, 2,000 Nm), five-speed, about 53 km/h.
+        {"Severnik", "Rosomakha", "severnik-rosomakha", 1943, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 12, 2000.0f, 1800.0f, tankFiveDiesel, 6.07f, 8.0f, 1.00f, 53.0f, 1.05f, 0.0f, {}},
+        // A 2008 main battle tank: a 1,500 hp gas turbine (3,950 Nm at the output), four-speed automatic, governed at 67 km/h.
+        {"Corvane", "Redoubt VI", "corvane-redoubt-vi", 2008, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 3950.0f, 3000.0f, tankAuto4, 6.35f, 10.5f, 0.95f, 67.0f, 1.15f, 0.0f, {}},
+        // A 1962 tracked troop carrier: a 5.8 l V8 petrol (209 hp, 590 Nm), three-speed automatic, about 64 km/h.
+        {"Ardent", "Portage", "ardent-portage", 1962, Base::Truck, VehicleClass::Military, EngineSound::V8, 8, 590.0f, 4000.0f, tankAuto3, 7.8f, 6.0f, 0.95f, 64.0f, 1.00f, 0.0f, {}},
+        // A 1988 infantry fighting vehicle: a 14.8 l V8 turbo diesel (600 hp, 1,700 Nm), four-speed automatic, 61 km/h.
+        {"Ardent", "Sabreur", "ardent-sabreur", 1988, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1700.0f, 2600.0f, tankAuto4, 5.32f, 8.6f, 0.95f, 61.0f, 1.10f, 0.0f, {}},
     };
     size_t at = kFirst;
     for (const SetEntry& e : entries) {

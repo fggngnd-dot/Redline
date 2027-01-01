@@ -379,7 +379,7 @@ int main()
             check(r.car->state().wheelsOnGround == 4, name + ": all four wheels down", r.car->state().wheelsOnGround);
         }
         // Full throttle: 0-100 and top speed.
-        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, top = 0.0f;
+        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, zeroTo30 = -1.0f, top = 0.0f;
         // A truck at its gross weight (a loaded dump truck or mixer, 25-30 t): real ones take 30-40 s to 80 km/h
         // (FHWA: about 1 m/s2 from rest, falling to nothing near 120 km/h) and roll over in a hard turn.
         const bool laden = truck && s.mass > 20000.0f;
@@ -404,6 +404,8 @@ int main()
                     zeroTo100 = float(i) * kStep;
                 if (zeroTo80 < 0.0f && r.kmh() >= 80.0f)
                     zeroTo80 = float(i) * kStep;
+                if (zeroTo30 < 0.0f && r.kmh() >= 30.0f)
+                    zeroTo30 = float(i) * kStep;
                 if (zeroTo60 < 0.0f && r.kmh() >= 60.0f)
                     zeroTo60 = float(i) * kStep;
                 if (std::getenv("REDLINE_TRACE") && i % 60 == 0)
@@ -422,6 +424,11 @@ int main()
                 // and tops out at 110-125 km/h, a utility quad ~95, a touring trike ~180, a sport side-by-side ~130.
                 check(zeroTo80 > 2.5f && zeroTo80 < 12.0f, name + ": 0-80 km/h in its class's time (a quad, trike or side-by-side)", zeroTo80);
                 check(top > 85.0f && top < 210.0f, name + ": believable top speed for its class", top);
+            } else if (s.tracked) {
+                // A tank or tracked carrier (skid steered on its tracks): a 1940s tank takes 10-20 s to 30 km/h, a
+                // turbine tank about 7; each gets up to its own top speed, held there by its governor or its gears.
+                check(zeroTo30 > 2.5f && zeroTo30 < 25.0f, name + ": 0-30 km/h in a tracked vehicle's time", zeroTo30);
+                check(top > governedKmh - 8.0f && top < governedKmh + 3.0f, name + ": gets up to its top speed (tracked)", top);
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
@@ -584,6 +591,22 @@ int main()
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
                       r.car->state().wheelsOnGround);
+        }
+        // A tracked vehicle turns on the spot: full lock from a standstill, one track forward and one back, swings it
+        // round (a real tank pivots through 360 degrees in 10-20 s).
+        if (s.tracked) {
+            Run r(s);
+            r.park(60);
+            DriverInput in;
+            in.steer = 1.0f;
+            in.throttle = 1.0f;
+            const glm::quat start = r.car->state().rotation;
+            for (int i = 0; i < 4 * 60; ++i)
+                r.step(in);
+            const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
+            const float pivot = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
+            check(pivot > 25.0f, name + ": pivots on the spot on full lock (deg in 4 s)", pivot);
+            check(r.kmh() < 8.0f, name + ": a pivot turn stays on the spot (km/h)", r.kmh());
         }
         // Keyboard driving: the keys are all-or-nothing, so a player corners with full throttle and
         // full lock. Peak sideslip (degrees between where the car points and where it goes). Stability
