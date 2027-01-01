@@ -60,6 +60,15 @@ the same data; a feature normally lands in both.
   piece on the CPU or, by default, on the GPU in two passes.
 - **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
+- **Variable rate shading** (Direct3D 12, VRS Tier 2: RTX 20 and newer, RX 6000 and newer, Arc; Settings >
+  Graphics > Variable rate shading, on by default; `--no-vrs` for one run): before the scene pass a compute
+  shader (`VrsRateCS`) looks at every 16-pixel tile of LAST frame's picture and motion and picks 1x1, 2x1, 1x2
+  or 2x2 for it: halved across (down) where neighbouring pixels never differ by more than a threshold in
+  brightness squeezed by the tile's own average, 2x2 where the picture moved 24 px or more. The solid world
+  takes the image's rate; people (GPU and CPU skinned), crumpled cars, leaf and hair cards, eyes and mouths,
+  glass, smoke and everything after the scene pass stay 1x1. GTX 10 cards and WARP draw exactly as before
+  (`REDLINE_VRS=1` forces it on WARP, `=0` off). Tuning: `REDLINE_VRS_THRESHOLD` (0.035; higher = coarser)
+  and `REDLINE_VRS_FAST_PX` (24). The log says `Variable rate shading on: ...` or why it is off.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
   NVIDIA Streamline, when the SDK was downloaded and the card supports it. DLSS's picture then gets
   a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.7), because far detail looks

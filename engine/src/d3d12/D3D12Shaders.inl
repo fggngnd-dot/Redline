@@ -5611,6 +5611,75 @@ void HizDownCS(uint3 id : SV_DispatchThreadID)
     gHiz[gC[0].w + id.y * dst.x + id.x] = d;
 }
 
+// Variable rate shading (engine list item 6): the shading rate of every tile of the screen for
+// this frame's solid world, from LAST frame's picture (t0 = the HDR composite, t2 = motion; both
+// still hold last frame when this runs, before the scene pass clears them). One thread writes one
+// uint = 4 tiles of a row of the rate image's rows (bound at u0 for this pass), D3D12_SHADING_RATE
+// values: 0 = 1x1, 0x1 = 1x2, 0x4 = 2x1, 0x5 = 2x2.
+//   Contrast: luminance is squeezed by the tile's own average (L / (L + mean), then a square
+//   root, near how the eye takes brightness), so a dim night street and a bright noon wall are
+//   judged alike; where neighbours across (down) never differ by more than the threshold, the
+//   tile is shaded half as finely across (down).
+//   Motion: where the picture moved far since last frame, temporal AA / DLSS and motion blur
+//   smear the detail anyway: 2x2.
+//   Eyes and mouths (motion.z) stay 1x1 always.
+// gC[0] = (tiles across, tiles down, tile size in pixels, row pitch in bytes)
+// gC[1] = (contrast threshold, motion for 2x2 in pixels (both asfloat), render width, height)
+float vrsLum(uint2 p)
+{
+    return max(dot(tSrc0.Load(int3(p, 0)).rgb, float3(0.2126, 0.7152, 0.0722)), 0.0);
+}
+
+uint vrsTileRate(uint2 tile)
+{
+    uint T = gC[0].z;
+    uint2 last = uint2(gC[1].z, gC[1].w) - 1u;
+    uint2 o = tile * T;
+    float threshold = asfloat(gC[1].x), fastPx = asfloat(gC[1].y);
+    float mean = 0.0, moved = 0.0;
+    uint n = 0;
+    for (uint y = 0; y < T; y += 2u)
+        for (uint x = 0; x < T; x += 2u) {
+            uint2 p = min(o + uint2(x, y), last);
+            mean += vrsLum(p);
+            float4 m = tSrc2.Load(int3(p, 0));
+            if (m.z > 0.5)
+                return 0u; // an eye or a mouth
+            moved = max(moved, length(m.xy * gScreenSize));
+            ++n;
+        }
+    if (moved >= fastPx)
+        return 0x5u;
+    mean = mean / float(n) + 1e-4;
+    float across = 0.0, down = 0.0;
+    for (uint y2 = 0; y2 < T; y2 += 2u)
+        for (uint x2 = 0; x2 < T; x2 += 2u) {
+            uint2 p = min(o + uint2(x2, y2), last);
+            float c = sqrt(vrsLum(p) / (vrsLum(p) + mean));
+            uint2 r = min(p + uint2(1, 0), last), d = min(p + uint2(0, 1), last);
+            across = max(across, abs(c - sqrt(vrsLum(r) / (vrsLum(r) + mean))));
+            down = max(down, abs(c - sqrt(vrsLum(d) / (vrsLum(d) + mean))));
+        }
+    bool halfAcross = across < threshold, halfDown = down < threshold;
+    return halfAcross && halfDown ? 0x5u : halfAcross ? 0x4u : halfDown ? 0x1u : 0u;
+}
+
+[numthreads(64, 1, 1)]
+void VrsRateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint quads = (gC[0].x + 3u) / 4u;
+    if (id.x >= quads * gC[0].y)
+        return;
+    uint qy = id.x / quads, qx = id.x % quads;
+    uint word = 0u;
+    for (uint k = 0u; k < 4u; ++k) {
+        uint tx = qx * 4u + k;
+        if (tx < gC[0].x)
+            word |= vrsTileRate(uint2(tx, qy)) << (8u * k);
+    }
+    gArgs.Store(qy * gC[0].w + qx * 4u, word);
+}
+
 // gC[0].x = how many counters
 [numthreads(64, 1, 1)]
 void CullClearCS(uint3 id : SV_DispatchThreadID)

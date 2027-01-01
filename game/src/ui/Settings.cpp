@@ -122,6 +122,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.lens_effects", &s.lensEffects);
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
+    add("graphics.variable_rate_shading", &s.variableRateShading);
     add("graphics.render_scale", &s.renderScale);
     add("graphics.local_exposure", &s.localExposure);
     add("graphics.dlss", &s.dlss);

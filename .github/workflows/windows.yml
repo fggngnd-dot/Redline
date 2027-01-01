@@ -197,6 +197,7 @@ jobs:
           $runs = @(
             @{ name = "on-foot-noon"; part = 1;  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
             @{ name = "on-foot-noon-cpu-clusters"; part = 1; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
+            @{ name = "on-foot-noon-vrs"; part = 1; args = "--textures 512"; env = @{ REDLINE_VRS = "1" } }, # engine list 6: variable rate shading forced on (off by default on WARP): runs, and how far it moves the picture (PSNR below)
             @{ name = "on-foot-noon-async"; part = 1; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
             @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
@@ -308,10 +309,17 @@ jobs:
             python tools/ci/compare_frames.py $gpu $async (Join-Path $shots "async-vs-default-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate
           }
+          # Variable rate shading (engine list 6): coarser shading on even-toned tiles moves the picture a little
+          # on purpose; the PSNR says how much (a report; WARP without VRS Tier 2 draws the same frame).
+          $vrs = Join-Path $shots "on-foot-noon-vrs.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $vrs)) {
+            python tools/ci/compare_frames.py $gpu $vrs (Join-Path $shots "vrs-vs-default-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate
+          }
           # on-foot-noon runs only in frames-1: a missing path stops the script even with SilentlyContinue.
-          foreach ($n in "on-foot-noon", "on-foot-noon-async") {
+          foreach ($n in "on-foot-noon", "on-foot-noon-async", "on-foot-noon-vrs") {
             if (Test-Path "$shots\$n.log") {
-              Select-String -Path "$shots\$n.log" -Pattern "Direct3D 12: async|DirectStorage:|^\s+(render|gpu wait)\s" | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
+              Select-String -Path "$shots\$n.log" -Pattern "Direct3D 12: async|Variable rate shading|DirectStorage:|^\s+(render|gpu wait)\s" | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
             }
           }
           if (Test-Path "$shots\on-foot-noon.log") {
