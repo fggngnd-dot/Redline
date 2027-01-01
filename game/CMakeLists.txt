@@ -140,6 +140,9 @@ add_library(RedlineGame STATIC
     src/buildings/Buildings.h
     src/buildings/Catalog.cpp
     src/buildings/FacadeKit.cpp
+    src/buildings/FacadeKit.h
+    src/buildings/KitField.cpp
+    src/buildings/KitField.h
     src/buildings/Catalog.h
     src/interiors/FloorPlan.cpp
     src/interiors/Furnish.cpp

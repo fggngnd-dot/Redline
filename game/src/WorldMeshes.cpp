@@ -33,6 +33,7 @@
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
 #include "buildings/FacadeKit.h"
+#include "buildings/KitField.h"
 #include "buildings/Collection.h"
 #include "interiors/Interiors.h"
 #include "weather/Felled.h"
@@ -2997,6 +2998,23 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
     const int per = world.settings().blocksPerChunk;
     const bool far = layer == LayerFar;
     g_midDetail = layer == LayerMid;
+    // Kit pieces of the detailed layer as shared copies (buildings/KitField.h) instead of baked in,
+    // unless a blast has cut bays out of a building here (the carving needs the real geometry).
+    std::vector<buildings::KitPlacement> kitPlaced;
+    bool recordKit = layer == LayerDetailed && !g_buildingCollision && buildings::kitInstancing();
+    if (recordKit && world.anyWounds()) {
+        const glm::vec2 lo = world.origin() + glm::vec2(float(chunkX), float(chunkZ)) * world.chunkSize();
+        const glm::vec2 hi = lo + glm::vec2(world.chunkSize());
+        if (const auto wounds = world.wounds())
+            for (const FacadeWound& w : *wounds)
+                if (w.centre.x > lo.x - 60.0f && w.centre.x < hi.x + 60.0f && w.centre.z > lo.y - 60.0f && w.centre.z < hi.y + 60.0f)
+                    recordKit = false;
+    }
+    struct KitSinkOff {
+        ~KitSinkOff() { buildings::setKitRecord(nullptr); }
+    } kitSinkOff;
+    if (recordKit)
+        buildings::setKitRecord(&kitPlaced);
     struct ResetMid {
         ~ResetMid() { g_midDetail = false; }
     } resetMid;
@@ -3076,6 +3094,10 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
         const auto wounds = world.wounds();
         if (wounds)
             destruction::carveWounds(mb.data(), *wounds, lo, lo + glm::vec2(world.chunkSize()), layer != LayerDetailed, g_buildingCollision);
+    }
+    if (layer == LayerDetailed && !g_buildingCollision && buildings::kitInstancing()) {
+        buildings::setKitRecord(nullptr);
+        buildings::publishKitChunk(chunkX, chunkZ, std::move(kitPlaced), recordKit);
     }
     return std::move(mb.data());
 }

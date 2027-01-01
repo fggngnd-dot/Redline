@@ -1237,6 +1237,18 @@ LitVSOut LitVS(VSIn i)
     o.objNrm = i.nrm.xyz;
     o.objUp = i.inst1.xyz;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
+    if ((drawFlags(i.instParams) & 4194304u) != 0u && i.layer > -0.5) {
+        // A facade kit copy (game buildings/KitField.h, flag 4194304): its wall uv runs from its own
+        // origin; add the origin's planar uv (MeshBuilder::planarUV) so the texture runs on across pieces.
+        float3 an = abs(o.nrm);
+        float3 O = instOrigin;
+        if (an.y >= an.x && an.y >= an.z)
+            uvOut += float2(O.x, o.nrm.y >= 0.0 ? -O.z : O.z);
+        else if (an.x >= an.z)
+            uvOut += float2(o.nrm.x >= 0.0 ? -O.z : O.z, -O.y);
+        else
+            uvOut += float2(o.nrm.z >= 0.0 ? O.x : -O.x, -O.y);
+    }
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
     if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
@@ -2079,6 +2091,10 @@ LitOut LitPS(LitVSOut i)
     // A window with a real room behind it (interiors/: room code + 8): close up
     // the glass steps aside and you see the room itself.
     float windowSeed = i.rawColor.r;
+    // A facade kit copy (flag 4194304) shares its glass with every bay like it: its own room seed
+    // (the fraction of the room code) comes with the copy, in params.x.
+    if (i.mat == MAT_WINDOW && (drawFlags(drawParams) & 4194304u) != 0u && drawParams.x > 0.0)
+        windowSeed = floor(windowSeed) + drawParams.x;
     if (i.mat == MAT_WINDOW && windowSeed >= 8.0) {
         if (dist < 105.0) discard;
         windowSeed -= 8.0;

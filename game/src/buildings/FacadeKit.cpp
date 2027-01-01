@@ -8,6 +8,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <memory>
+#include <unordered_map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -223,12 +226,9 @@ KitPiece archFor(float width, int rings)
     return width < 2.1f ? KitPiece::Arch2_18 : KitPiece::Arch2_24;
 }
 
-void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
-              float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
+static void writePiece(redline::MeshBuilder& mb, const Piece* p, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
+                float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
 {
-    const Piece* p = piece(k);
-    if (!p || p->verts.empty())
-        return;
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const auto base = uint32_t(mb.vertexCount());
     std::vector<uint32_t> remap(p->verts.size(), UINT32_MAX);
@@ -286,6 +286,139 @@ void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, con
             continue;
         idx.insert(idx.end(), {a, b, c});
     }
+}
+
+namespace {
+
+// The shared variants (KitMode::Record).
+struct Variants {
+    std::mutex lock;
+    std::unordered_map<std::string, uint32_t> ids;
+    std::deque<std::unique_ptr<redline::MeshData>> data;
+    size_t triangles = 0, bytes = 0;
+    size_t perPiece[int(KitPiece::Count)] = {};
+};
+Variants& variants()
+{
+    static Variants v;
+    return v;
+}
+thread_local std::vector<KitPlacement>* t_sink = nullptr;
+
+void keyInt(std::string& key, float v, float step)
+{
+    const auto q = int32_t(std::lround(std::clamp(v, -1.0e6f, 1.0e6f) / step));
+    key.append(reinterpret_cast<const char*>(&q), sizeof(q));
+}
+float quant(float v, float step) { return float(std::lround(v / step)) * step; }
+
+} // namespace
+
+void setKitRecord(std::vector<KitPlacement>* sink) { t_sink = sink; }
+std::vector<KitPlacement>* kitRecordSink() { return t_sink; }
+
+size_t kitVariantCount()
+{
+    Variants& v = variants();
+    std::lock_guard<std::mutex> g(v.lock);
+    return v.data.size();
+}
+
+const redline::MeshData* kitVariantData(uint32_t id)
+{
+    Variants& v = variants();
+    std::lock_guard<std::mutex> g(v.lock);
+    return id < v.data.size() ? v.data[id].get() : nullptr;
+}
+
+void releaseKitVariantData(uint32_t id)
+{
+    Variants& v = variants();
+    std::lock_guard<std::mutex> g(v.lock);
+    if (id < v.data.size() && v.data[id]) {
+        // Keep the (empty) record: ids stay valid, the vertices go.
+        v.data[id]->vertices = {};
+        v.data[id]->indices = {};
+    }
+}
+
+KitVariantStats kitVariantStats()
+{
+    Variants& v = variants();
+    std::lock_guard<std::mutex> g(v.lock);
+    KitVariantStats st{v.data.size(), v.triangles, v.bytes, {}};
+    for (int i = 0; i < int(KitPiece::Count); ++i)
+        if (v.perPiece[i])
+            st.byPiece += std::string(kNames[i]) + " " + std::to_string(v.perPiece[i]) + ", ";
+    return st;
+}
+
+void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
+              float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
+{
+    const Piece* p = piece(k);
+    if (!p || p->verts.empty())
+        return;
+    if (!t_sink) {
+        writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
+        return;
+    }
+    // Sizes to 2 mm (the gap that leaves is hidden in the pieces' overlaps), directions to 1/1000.
+    constexpr float kSize = 0.002f, kDir = 0.001f;
+    const float w = width > 0.0f ? quant(width, kSize) : 0.0f, h = height > 0.0f ? quant(height, kSize) : 0.0f;
+    const float d = depth > 0.0f ? quant(depth, kSize) : 0.0f;
+    // A mitre that clips nothing of this piece is no mitre (otherwise every repeat of a run would be
+    // its own variant): the piece reaches about half its fitted width past its ears, plus its depth.
+    const float ears = std::max(std::abs(p->xMin), std::abs(p->xMax)) - (p->designWidth > 0.0f ? p->designWidth * 0.5f : 0.0f);
+    const float reach = (w > 0.0f ? w * 0.5f + std::max(ears, 0.0f) : std::max(std::abs(p->xMin), std::abs(p->xMax))) + p->zMax + 0.02f;
+    const KitMitre m{mitre.xMin < -reach ? -1e9f : quant(mitre.xMin, kSize), mitre.xMax > reach ? 1e9f : quant(mitre.xMax, kSize)};
+    const glm::vec3 r = glm::normalize(glm::vec3(quant(right.x, kDir), quant(right.y, kDir), quant(right.z, kDir)));
+    const glm::vec3 o = glm::normalize(glm::vec3(quant(out.x, kDir), quant(out.y, kDir), quant(out.z, kDir)));
+    const glm::vec2 tex(quant(mb.textureOffset.x, kDir), quant(mb.textureOffset.y, kDir));
+    std::string key;
+    key.reserve(128);
+    key.push_back(char(int(k)));
+    for (float v : {w, h, d, std::max(m.xMin, -999.0f), std::min(m.xMax, 999.0f)})
+        keyInt(key, v, kSize);
+    for (float v : {r.x, r.y, r.z, o.x, o.y, o.z, tex.x, tex.y})
+        keyInt(key, v, kDir);
+    for (int t : {paint.trimTexture, paint.brickTexture, paint.ironTexture, paint.metalTexture, paint.woodTexture, int(paint.glass)})
+        key.append(reinterpret_cast<const char*>(&t), sizeof(t));
+    for (const glm::vec3& c : {paint.trim, paint.brick, paint.iron, paint.frame, paint.dark, paint.metal, paint.wood})
+        for (int i = 0; i < 3; ++i)
+            keyInt(key, c[i], 1.0f / 512.0f);
+    // The glass's room seed goes with the copy (MeshInstance params.x, see KitField), not the variant.
+    KitPaint shared = paint;
+    const float roomSeed = paint.room - std::floor(paint.room);
+    shared.room = std::floor(paint.room) + 0.5f;
+    keyInt(key, shared.room, 1.0f / 256.0f);
+    Variants& vs = variants();
+    uint32_t id = 0;
+    {
+        std::lock_guard<std::mutex> g(vs.lock);
+        auto it = vs.ids.find(key);
+        if (it != vs.ids.end())
+            id = it->second;
+        else
+            id = UINT32_MAX;
+    }
+    if (id == UINT32_MAX) {
+        // Built outside the lock (another thread may make the same one: the first in wins).
+        redline::MeshBuilder local;
+        local.textureOffset = tex;
+        writePiece(local, p, glm::vec3(0.0f), r, o, w, shared, m, h, d);
+        auto data = std::make_unique<redline::MeshData>(std::move(local.data()));
+        std::lock_guard<std::mutex> g(vs.lock);
+        auto [it, added] = vs.ids.emplace(key, uint32_t(vs.data.size()));
+        if (added) {
+            vs.triangles += data->indices.size() / 3;
+            vs.bytes += data->vertices.size() * sizeof(redline::Vertex) + data->indices.size() * 4;
+            vs.data.push_back(std::move(data));
+            ++vs.perPiece[int(k)];
+        }
+        id = it->second;
+    }
+    t_sink->push_back({id, origin, roomSeed});
 }
 
 void kitRun(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,

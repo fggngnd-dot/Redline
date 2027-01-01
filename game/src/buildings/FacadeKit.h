@@ -26,6 +26,8 @@
 #include <redline/MeshBuilder.h>
 
 #include <cstdint>
+#include <string>
+#include <vector>
 #include <glm/glm.hpp>
 
 namespace sandbox::buildings {
@@ -133,6 +135,40 @@ void kitRun(redline::MeshBuilder& mb, KitPiece piece, const glm::vec3& origin, c
             uint64_t gapSeed = 0, float height = 0.0f);
 
 KitPiece archFor(float width, int rings);
+
+// Shared copies (round 2 of the rebuild). Baking every piece into the chunk meshes made a near chunk
+// ten times slower to build and five times bigger. With placements recorded, placeKit keeps one
+// copy of each fitted, painted piece (a "variant": the piece at one width, height and depth, in one
+// paint, facing one way) and notes only where it goes; KitField draws the copies.
+//
+// A variant's vertices are world-oriented, relative to its origin, with its wall textures' uv worked
+// out the way the chunks do (MeshBuilder::planarUV) but from that origin: the shader adds the
+// origin's own planarUV back (MeshInstance flag kKitUvFlag), so bricks run on across pieces.
+struct KitPlacement {
+    uint32_t variant = 0;
+    glm::vec3 position{0.0f};
+    float roomSeed = 0.0f; // the fraction of its glass's room code (buildings::roomCode), 0 = none
+};
+constexpr float kKitUvFlag = 4194304.0f; // MeshInstance::params.w: uv += planarUV(instance origin)
+
+enum class KitMode : uint8_t {
+    Bake,   // write the piece into the MeshBuilder (collision, interiors' window panes, tests)
+    Record, // keep a shared variant and note a KitPlacement in the sink
+};
+// This thread's mode (Bake until set). The sink must live while Record is on.
+void setKitRecord(std::vector<KitPlacement>* sink);
+std::vector<KitPlacement>* kitRecordSink();
+
+// The variants so far (only ever added to). Safe from any thread; the data of one stays put.
+size_t kitVariantCount();
+// Null past the end. The data is released once the GPU copy is made (releaseKitVariantData).
+const redline::MeshData* kitVariantData(uint32_t id);
+void releaseKitVariantData(uint32_t id);
+struct KitVariantStats {
+    size_t variants = 0, triangles = 0, bytes = 0;
+    std::string byPiece; // "name count, ..." (for REDLINE_KIT_LOG)
+};
+KitVariantStats kitVariantStats();
 
 // Triangles in a piece (for budgets and tests).
 size_t kitTriangles(KitPiece piece);

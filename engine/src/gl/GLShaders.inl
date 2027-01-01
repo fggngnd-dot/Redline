@@ -998,6 +998,18 @@ void main()
     vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
+    if ((int(max(aInstParams.w, 0.0) + 0.5) & 4194304) != 0 && aLayer > -0.5) {
+        // A facade kit copy (game buildings/KitField.h, flag 4194304): its wall uv runs from its own
+        // origin; add the origin's planar uv (MeshBuilder::planarUV) so the texture runs on across pieces.
+        vec3 an = abs(normal);
+        vec3 O = instOrigin;
+        if (an.y >= an.x && an.y >= an.z)
+            uvOut += vec2(O.x, normal.y >= 0.0 ? -O.z : O.z);
+        else if (an.x >= an.z)
+            uvOut += vec2(normal.x >= 0.0 ? -O.z : O.z, -O.y);
+        else
+            uvOut += vec2(normal.z >= 0.0 ? O.x : -O.x, -O.y);
+    }
     if (int(aMaterial + 0.5) == 27 && (int(max(aInstParams.w, 0.0) + 0.5) & 8192) != 0) {
         // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
         // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
@@ -1933,6 +1945,10 @@ void main()
     // the glass steps aside and you see the room itself; further off the
     // shader's room stands in for it.
     float windowSeed = vRawColor.r;
+    // A facade kit copy (flag 4194304) shares its glass with every bay like it: its own room seed
+    // (the fraction of the room code) comes with the copy, in params.x.
+    if (vMaterial == MAT_WINDOW && (int(max(vDrawParams.w, 0.0) + 0.5) & 4194304) != 0 && vDrawParams.x > 0.0)
+        windowSeed = floor(windowSeed) + vDrawParams.x;
     if (vMaterial == MAT_WINDOW && windowSeed >= 8.0) {
         if (length(uCameraPos - P) < 105.0) discard;
         windowSeed -= 8.0;
