@@ -223,6 +223,8 @@ private:
     glm::vec3 m_flashCarPos{0.0f}, m_flashCarDir{0.0f};
     bool m_flashFromCar = false;
     glm::quat m_gunRelative{1, 0, 0, 0}; // weapon vs forearm, from the last posed frame
+    glm::quat m_lastGunWorld{1, 0, 0, 0}; // the weapon's turn as last drawn (eased from, staggered)
+    int m_staggerFrames = 0;
     float m_time = 0.0f;
 
     // HUD and the wheel.

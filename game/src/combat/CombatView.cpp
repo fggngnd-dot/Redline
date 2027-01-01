@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/quaternion.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -1025,10 +1027,36 @@ bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& 
             m_gunRelative = glm::quat_cast(glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0)));
         // Staggered with it in hand: the arms bring it down to the carry, and it turns in the hand to sit
         // as it's carried (Player::startStagger), over a few frames.
-        if (player.state() == Player::State::Ragdoll && player.staggerCarry && player.activeRagdoll().holdingArms())
-            m_gunRelative = glm::normalize(glm::slerp(m_gunRelative, player.staggerGunInFore, 0.2f));
+        // It turns where it is in the world, not with the forearm: the arms drop from the aim in the first frames, and a
+        // gun kept as it sat in the hand swung up with them (the launcher stood 30 degrees up for a quarter second).
+        // Eased in the world, it settles into the hand within about 12 frames. (REDLINE_OLD_STAGGER_TUBE=1: turned in
+        // the hand, a fifth a frame, as before.)
+        static const bool oldTube = std::getenv("REDLINE_OLD_STAGGER_TUBE") != nullptr;
+        if (player.state() == Player::State::Ragdoll && player.staggerCarry && player.activeRagdoll().holdingArms()) {
+            if (oldTube) {
+                m_gunRelative = glm::normalize(glm::slerp(m_gunRelative, player.staggerGunInFore, 0.2f));
+            } else {
+                const float a = std::min(1.0f, 0.3f + 0.06f * float(m_staggerFrames++));
+                glm::quat target = glm::normalize(fore.rotation * player.staggerGunInFore);
+                // Held across him as he's thrown, it stays within 20 degrees of level (it swung up with his chest as he
+                // went back, and down as he folded): turned about the hand, the long way of it kept.
+                const glm::vec3 f = target * glm::vec3(0.0f, 0.0f, 1.0f);
+                const float flat = glm::length(glm::vec2(f.x, f.z)), lim = std::sin(glm::radians(20.0f));
+                if (std::abs(f.y) > lim && flat > 1e-3f) {
+                    const glm::vec3 to = glm::vec3(f.x / flat * std::cos(glm::radians(20.0f)), f.y > 0.0f ? lim : -lim, f.z / flat * std::cos(glm::radians(20.0f)));
+                    target = glm::normalize(glm::rotation(f, to) * target);
+                }
+                const glm::quat world = glm::normalize(glm::slerp(m_lastGunWorld, target, a));
+                m_gunRelative = glm::normalize(glm::inverse(fore.rotation) * world);
+            }
+        } else {
+            m_staggerFrames = 0;
+        }
         rot = glm::mat3_cast(fore.rotation * m_gunRelative);
     }
+    if (player.state() != Player::State::Ragdoll)
+        m_staggerFrames = 0;
+    m_lastGunWorld = glm::normalize(glm::quat_cast(rot));
     return true;
 }
 
