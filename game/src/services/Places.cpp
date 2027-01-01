@@ -77,7 +77,7 @@ std::string radioPlace(const World& w, glm::vec3 where)
     const int lineZ = int(std::floor((rel.y - rw * 0.5f) / pitch + 0.5f));
     const float dx = std::abs(rel.x - (float(lineX) * pitch + rw * 0.5f)); // to the north-south street
     const float dz = std::abs(rel.y - (float(lineZ) * pitch + rw * 0.5f)); // to the east-west street
-    const std::string ns = streetAlongZ(lineX), ew = streetAlongX(lineZ);
+    const std::string ns = w.streetNameZ(lineX, w.blockZ(p.y)), ew = w.streetNameX(lineZ, w.blockX(p.x));
     std::string place;
     if (dx < 22.0f && dz < 22.0f)
         place = ns + " and " + ew;
@@ -108,13 +108,13 @@ StreetTravel streetTravel(const World& w, glm::vec3 where, glm::vec3 v)
     // Along X (east-west) if moving that way, or nearer an east-west street when still.
     const bool alongX = moving ? std::abs(v.x) > std::abs(v.z) : dz < dx;
     if (alongX) {
-        out.street = streetAlongX(lineZ);
+        out.street = w.streetNameX(lineZ, w.blockX(p.x));
         if (moving)
-            out.toward = streetAlongZ(v.x > 0.0f ? int(std::floor(fx)) + 1 : int(std::ceil(fx)) - 1);
+            out.toward = w.streetNameZ(v.x > 0.0f ? int(std::floor(fx)) + 1 : int(std::ceil(fx)) - 1, w.blockZ(p.y));
     } else {
-        out.street = streetAlongZ(lineX);
+        out.street = w.streetNameZ(lineX, w.blockZ(p.y));
         if (moving)
-            out.toward = streetAlongX(v.z > 0.0f ? int(std::floor(fz)) + 1 : int(std::ceil(fz)) - 1);
+            out.toward = w.streetNameX(v.z > 0.0f ? int(std::floor(fz)) + 1 : int(std::ceil(fz)) - 1, w.blockX(p.x));
     }
     return out;
 }

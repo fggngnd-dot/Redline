@@ -1,9 +1,13 @@
 #include "ServiceView.h"
+#include <cstdlib>
+#include "../fx/SmokeColumn.h"
 #include "HelicopterModel.h"
 
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
+#include "../fx/EffectBudget.h"
 #include "../fx/ExplosionFx.h"
+#include "../fx/FireFlipbooks.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -21,6 +25,13 @@ namespace {
 constexpr float kPi = 3.14159265f;
 
 std::unique_ptr<Mesh> upload(const MeshData& d) { return std::make_unique<Mesh>(d); }
+// A flame mesh whose vertex colour says how far up the flame each point is (green 0 at the
+// foot .. 1 at the tip; blue 1 marks it): the fire shader cools, dims and tears the tips.
+void tipCoded(MeshData& d, float height)
+{
+    for (Vertex& v : d.vertices)
+        v.color = glm::vec3(1.0f, std::pow(std::clamp(v.position.y / height, 0.0f, 1.0f), 1.0f / 2.2f), 1.0f);
+}
 
 float hash01(float x)
 {
@@ -49,24 +60,84 @@ glm::vec2 lightBarWash(float time, int unit, float darkness)
     return t < 0.5f ? glm::vec2(w, 0.0f) : glm::vec2(0.0f, w);
 }
 
+float beaconTurn(float time, int unit)
+{
+    // 45 turns a minute with two lamps: 90 flashes a minute from any one spot.
+    return std::fmod(time * 0.75f + float(unit) * 0.37f, 1.0f) * 2.0f * kPi;
+}
+
 ServiceView::ServiceView()
 {
+    for (int k = 0; k < int(fx::FireSim::Count); ++k) {
+        // A card standing on its foot (x -0.5..0.5, y 0..1, facing +z), cut into rows so a
+        // wind lean bends it smoothly; uv 0..1 across one flipbook frame (v down).
+        const int layer = fx::fireFlipbookLayer(fx::FireSim(k));
+        if (layer < 0 || fx::FireSim(k) == fx::FireSim::Plume) // (the smoke column: fx/SmokeColumn)
+            continue;
+        MeshData d;
+        constexpr int kRows = 8;
+        for (int r = 0; r <= kRows; ++r) {
+            const float y = float(r) / float(kRows);
+            for (int c = 0; c < 2; ++c) {
+                Vertex v{};
+                v.position = glm::vec3(float(c) - 0.5f, y, 0.0f);
+                v.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+                v.color = glm::vec3(1.0f);
+                v.material = float(Material::Plain);
+                v.uv = glm::vec2(float(c), 1.0f - y);
+                v.layer = float(layer);
+                d.vertices.push_back(v);
+            }
+        }
+        // Bounds as deep as they are wide: it turns to face the camera and leans with the wind.
+        d.bounds.include(glm::vec3(-0.5f, 0.0f, -0.5f));
+        d.bounds.include(glm::vec3(0.5f, 1.0f, 0.5f));
+        for (uint32_t r = 0; r < uint32_t(kRows); ++r) {
+            const uint32_t a = r * 2;
+            for (uint32_t idx : {a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3}) // both faces (mirrored cards)
+                d.indices.push_back(idx);
+        }
+        m_fireCards[size_t(k)] = upload(d);
+    }
     {
         MeshBuilder mb;
         // A tongue of flame: a stretched ellipsoid, drawn with the fire flag (see-through,
         // glowing, soft-edged, licking upward: fx::fireParams), not a solid yellow shape.
         mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.22f, 0.55f, 0.22f}, {1.0f, 0.42f, 0.08f}, Material::Plain, 12, 8);
+        tipCoded(mb.data(), 1.05f);
         m_flame = upload(mb.data());
     }
     {
         MeshBuilder mb;
         mb.ellipsoid({0.0f, 0.3f, 0.0f}, {0.16f, 0.32f, 0.16f}, {1.0f, 0.78f, 0.35f}, Material::Plain, 10, 8);
+        tipCoded(mb.data(), 1.3f); // a core never reaches its flame's tip
         m_flameCore = upload(mb.data());
     }
     {
+        // A sheet of flame: thin across, so turned this way and that the tongues read as
+        // torn, layered fronts with see-through edges rather than solid rounded cones.
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.16f, 0.16f, 0.17f}, Material::Plain, 12, 8);
+        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.24f, 0.55f, 0.13f}, {1.0f, 0.42f, 0.08f}, Material::Plain, 12, 8);
+        tipCoded(mb.data(), 1.05f);
+        m_flameSheet = upload(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        // Burning fuel, tyres and plastics: near-black smoke.
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.07f, 0.066f, 0.066f}, Material::Plain, 14, 10);
         m_smoke = upload(mb.data());
+    }
+    {
+        // Higher up, and from a smoulder or once it's out: diluted to grey.
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.36f, 0.355f, 0.35f}, Material::Plain, 14, 10);
+        m_smokeGrey = upload(mb.data());
+    }
+    {
+        // An ember: a glowing fleck carried up in the plume.
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.012f, 0.012f, 0.03f}, {1.0f, 0.5f, 0.15f}, Material::Emissive, 6, 4);
+        m_ember = upload(mb.data());
     }
     {
         MeshBuilder mb;
@@ -142,13 +213,24 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     if (it != m_bars.end())
         return it->second;
     const CarModelData& md = sim.carModels()[size_t(model)];
-    const Livery livery = carCatalogue()[size_t(model)].livery;
+    const Livery livery = serviceOf(carCatalogue()[size_t(model)]);
     const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f}, amber{1.0f, 0.48f, 0.02f};
     // The city's trucks (city/): amber beacons both sides.
     const glm::vec3 left = cityLivery(livery) ? amber : red;
     const glm::vec3 right = cityLivery(livery) ? amber : livery == Livery::Police ? blue : red;
     auto lens = [&](bool left, const glm::vec3& colour, bool on) {
         MeshBuilder mb;
+        if (!md.beacons.empty()) {
+            // A handed-over car's own beacons: a glowing block on each lamp of this side's colour while it
+            // flashes; switched off, the car's own red and blue lamps show (a sliver hidden inside them).
+            for (const auto& b : md.beacons)
+                if (b.red == left) {
+                    const glm::vec3 c = 0.5f * (b.lo + b.hi);
+                    const glm::vec3 e = on ? 0.5f * (b.hi - b.lo) + 0.006f : glm::vec3(0.002f);
+                    mb.box(c - e, c + e, on ? colour : colour * 0.35f, on ? Material::Emissive : Material::Plain);
+                }
+            return upload(mb.data());
+        }
         const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
         // The car's +X is its left.
         const float x0 = left ? 0.04f : -hw, x1 = left ? hw : -0.04f;
@@ -157,6 +239,34 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
         return upload(mb.data());
     };
     LightBar bar;
+    if (md.beacon) {
+        // One red beacon: the glass lit through, and the two lamps back to back that turn inside it, seen as
+        // two bright patches going round. (The unlit dome is the car model's own.) About the dome's axis.
+        auto dome = [](float from, float to, float grow, const glm::vec3& colour, MeshBuilder& mb) {
+            static const glm::vec2 kProfile[] = {{0.0890f, 0.046f}, {0.0890f, 0.105f}, {0.0815f, 0.141f}, {0.0635f, 0.167f}, {0.0350f, 0.1815f}, {0.0f, 0.1855f}};
+            const int n = std::max(3, int((to - from) / 0.16f));
+            for (size_t k = 0; k + 1 < std::size(kProfile); ++k)
+                for (int i = 0; i < n; ++i) {
+                    glm::vec3 p[4];
+                    const auto base = uint32_t(mb.vertexCount());
+                    for (int c = 0; c < 4; ++c) {
+                        const glm::vec2 q = kProfile[k + size_t(c / 2)];
+                        const float a = from + (to - from) * float(i + (c == 1 || c == 2 ? 1 : 0)) / float(n);
+                        p[c] = {std::sin(a) * (q.x + grow), q.y, std::cos(a) * (q.x + grow)};
+                        mb.vertex(Vertex{p[c], glm::normalize(glm::vec3(std::sin(a), 0.35f, std::cos(a))), colour, float(Material::Emissive), {0.0f, 0.0f}, -1.0f});
+                    }
+                    mb.addTriangle(base, base + 1, base + 2);
+                    mb.addTriangle(base, base + 2, base + 3);
+                }
+        };
+        MeshBuilder glass, beams;
+        dome(0.0f, 2.0f * kPi, 0.0f, {0.34f, 0.010f, 0.006f}, glass);
+        for (float side : {0.0f, kPi})
+            dome(side - 0.42f, side + 0.42f, 0.002f, {1.0f, 0.10f, 0.05f}, beams);
+        bar.leftOn = upload(glass.data());
+        bar.rightOn = upload(beams.data());
+        return m_bars.emplace(model, std::move(bar)).first->second;
+    }
     bar.leftOn = lens(true, left, true);
     bar.leftOff = lens(true, left, false);
     bar.rightOn = lens(false, right, true);
@@ -222,6 +332,19 @@ void ServiceView::drawAir(const Simulation& sim, const AirUnit& a, float blend, 
     }
 }
 
+std::vector<BarredVehicle> barredVehicles(const Simulation& sim)
+{
+    std::vector<BarredVehicle> barred;
+    for (const auto& a : sim.traffic().agents())
+        if (a->unit && sim.carModels()[size_t(a->model)].hasLightBar)
+            barred.push_back({a->model, uint32_t(a->unit), a->lightsOn, a.get(), a->car ? &*a->car : nullptr});
+    for (const auto& c : sim.cars().cars())
+        if (c->model >= 0 && sim.carModels()[size_t(c->model)].hasLightBar && (c->controls.emergencyLights() || c->controls.beacons()) &&
+            std::none_of(barred.begin(), barred.end(), [&](const BarredVehicle& b) { return b.car == &*c; }))
+            barred.push_back({c->model, uint32_t(c->id), true, nullptr, &*c});
+    return barred;
+}
+
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
                        std::vector<MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
@@ -281,33 +404,54 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
     }
 
     // Light bars on emergency vehicles.
-    for (const auto& a : sim.traffic().agents()) {
-        if (!a->unit || !sim.carModels()[size_t(a->model)].hasLightBar)
-            continue;
+    const std::vector<BarredVehicle> barred = barredVehicles(sim);
+    for (const BarredVehicle& a : barred) {
         glm::vec3 pos;
         glm::quat rot;
-        if (a->car) {
-            pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
-            rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+        if (a.car) {
+            pos = glm::mix(a.car->previous.position, a.car->current.position, blend);
+            rot = glm::slerp(a.car->previous.rotation, a.car->current.rotation, blend);
         } else {
-            pos = glm::mix(a->previousPosition, a->position, blend);
-            rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+            pos = glm::mix(a.agent->previousPosition, a.agent->position, blend);
+            rot = glm::angleAxis(a.agent->yaw, glm::vec3(0, 1, 0));
         }
         if (glm::length(pos - viewPos) > 600.0f)
             continue;
-        const LightBar& bar = lightBar(sim, a->model);
+        const LightBar& bar = lightBar(sim, a.model);
         const glm::mat3 r = glm::mat3_cast(rot);
+        if (sim.carModels()[size_t(a.model)].beacon) {
+            if (!a.on)
+                continue;
+            const glm::vec3 foot = pos + r * sim.carModels()[size_t(a.model)].lightBar;
+            const float turn = beaconTurn(time, a.beat);
+            const glm::mat3 aim = r * yawMat(turn);
+            out.push_back({bar.leftOn.get(), r, foot});
+            out.push_back({bar.rightOn.get(), aim, foot});
+            const float strength = (0.1f + 0.9f * std::clamp(darkness, 0.0f, 1.0f)) * policeLightStrength;
+            if (lights && strength > 0.01f && glm::length(pos - viewPos) < 260.0f) {
+                // Its two beams sweep the street: steady light that goes round, not a flash.
+                for (float side : {1.0f, -1.0f}) {
+                    redline::LocalLight glow;
+                    glow.radius = kLightBarWashRadius;
+                    glow.position = foot + glm::vec3(0.0f, 1.1f, 0.0f) + aim * glm::vec3(0.0f, 0.0f, side * 1.5f);
+                    glow.color = glm::vec3(1.0f, 0.05f, 0.03f) * (0.4f * kLightBarWashPower * strength);
+                    lights->push_back(glow);
+                }
+            }
+            continue;
+        }
         bool left = false, right = false;
-        if (a->lightsOn) {
+        if (a.on) {
             // Alternating double flashes, each unit on its own beat.
-            const float t = std::fmod(time * 1.6f + float(a->unit) * 0.37f, 1.0f);
+            const float t = std::fmod(time * 1.6f + float(a.beat) * 0.37f, 1.0f);
             const bool flash = std::fmod(t * 4.0f, 1.0f) < 0.55f;
             left = t < 0.5f && flash;
             right = t >= 0.5f && flash;
         }
-        out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
-        out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
-        if (lights && a->lightsOn && glm::length(pos - viewPos) < 260.0f) {
+        for (const Mesh* m : {(left ? bar.leftOn : bar.leftOff).get(), (right ? bar.rightOn : bar.rightOff).get()})
+            if (m)
+                out.push_back({m, r, pos});
+        if (lights && a.on && glm::length(pos - viewPos) < 260.0f) {
             // The flash washes the street, the walls and the cars around it.
             // vvslov 12-19: buildings "constantly flashing" and hard glare
             // around police cars. It used to switch fully on and off with the
@@ -316,10 +460,11 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             // so walls pulse red and blue instead of strobing; faint by day;
             // about a third as bright; and lit from 0.7 m above the bar so the
             // car's own roof, glass and bonnet aren't lit from a hand's width away.
-            const CarModelData& md = sim.carModels()[size_t(a->model)];
-            const bool police = carCatalogue()[size_t(a->model)].livery == Livery::Police;
-            const glm::vec3 red{1.0f, 0.05f, 0.03f}, blue{0.06f, 0.22f, 1.0f};
-            const glm::vec2 wash = lightBarWash(time, a->unit, darkness);
+            const CarModelData& md = sim.carModels()[size_t(a.model)];
+            const bool police = serviceOf(carCatalogue()[size_t(a.model)]) == Livery::Police;
+            const bool amber = cityLivery(carCatalogue()[size_t(a.model)].livery);
+            const glm::vec3 red = amber ? glm::vec3(1.0f, 0.42f, 0.05f) : glm::vec3(1.0f, 0.05f, 0.03f), blue{0.06f, 0.22f, 1.0f};
+            const glm::vec2 wash = lightBarWash(time, a.beat, darkness);
             for (int side = 0; side < 2; ++side) {
                 const float w = side == 0 ? wash.x : wash.y;
                 if (w * policeLightStrength <= 0.01f)
@@ -343,44 +488,240 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         if (lights && burn > 0.02f && fireLights < 4 && glm::length(f.position - viewPos) < 150.0f) {
             redline::LocalLight glow;
             glow.position = f.position + glm::vec3(0.0f, 1.2f, 0.0f);
-            glow.radius = 9.0f + 7.0f * burn;
+            glow.radius = 7.0f + 5.0f * burn;
             const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
-            glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (60.0f + 120.0f * burn) * flick;
+            glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (22.0f + 48.0f * burn) * flick; // (was 60-180: at night it floodlit the street and its haze hid the smoke)
+            // In daylight the sun drowns most of it, as it does in real life (and as the light bars' wash):
+            // at full strength by day the burning car lit everything round it orange-gold, brighter than the
+            // sun (PC crash demo 12-28). Local lights are on the night scale (Photometry.h), the sun isn't.
+            glow.color *= 0.12f + 0.88f * std::clamp(darkness, 0.0f, 1.0f);
+            glow.halo = 0.2f; // it sits in its own smoke: a full glow in the haze painted orange over the black column
             lights->push_back(glow);
             ++fireLights;
         }
+        // The wind where it burns leans the flames and carries the smoke off.
+        const glm::vec3 wind = sim.weather().at(f.position).wind;
+        const glm::vec3 lean(std::clamp(wind.x * 0.06f, -0.5f, 0.5f), 0.0f, std::clamp(wind.z * 0.06f, -0.5f, 0.5f));
         if (burn > 0.02f) {
-            const int tongues = 3 + int(burn * 7.0f);
-            for (int i = 0; i < tongues; ++i) {
+            // Where it's burning: the engine bay first, then wherever it has spread to
+            // (carFireSpots: grille, wheel arches, windscreen, side windows, roof, back).
+            struct Source {
+                glm::vec3 at, out;
+                float size;
+            };
+            std::vector<Source> sources;
+            sources.push_back({f.position, glm::vec3(0.0f, 1.0f, 0.0f), 1.0f});
+            const std::vector<CarFireSpot>& spots = carFireSpots();
+            for (size_t si = 1; si < spots.size(); ++si) {
+                const float st = carFireSpotStrength(spots[si], f.burning) * spots[si].flames;
+                if (st > 0.03f)
+                    sources.push_back({f.carPosition + f.rotation * (spots[si].at * f.halfExtents),
+                                       glm::normalize(f.rotation * spots[si].out), st});
+            }
+            if (m_fireCards[0]) {
+                // Flames from the baked simulations (fx/FireFlipbooks.h): cards standing
+                // upright, turned to face the camera about the vertical only, so every
+                // flame rises straight up and the wind leans them all the same way. Each
+                // source gets a few, from different simulations and points in their loops,
+                // so no two look alike: the engine bay the big rolling fire with small
+                // flames round its foot and wisps tearing off its top, the spots it has
+                // spread to tongues out of the window or arch.
+                // Past the engine bay's two big ones each card is optional: far off, or when the frame's
+                // effects are over budget (fx::effectDetail), some fade out, so the budget doesn't have
+                // to leave out smoke instead.
+                int cardCount = 0;
+                auto card = [&](fx::FireSim sim, const glm::vec3& foot, float scale, float phase, bool mirror,
+                                const glm::vec3& outward, float opacity, float bright) {
+                    const redline::Mesh* mesh = m_fireCards[size_t(sim)].get();
+                    const int n = cardCount++;
+                    if (!mesh || scale <= 0.02f)
+                        return;
+                    const float w = fx::fireSimWidth(sim) * scale, h = 2.0f * w;
+                    glm::vec3 toCam = viewPos - foot;
+                    toCam.y = 0.0f;
+                    const float d = glm::length(toCam);
+                    if (n >= 2) {
+                        opacity *= fx::effectKeep(0.15f + 0.8f * hash01(seed * 3.7f + float(n) * 7.13f), d);
+                        if (opacity < 0.02f)
+                            return;
+                    }
+                    const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
+                    const glm::vec3 right(face.z, 0.0f, -face.x);
+                    glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f), face);
+                    m[1] += (lean + outward) * h;
+                    const float clock = std::fmod(time * fx::kFireFps + phase, float(fx::kFireFrames) * 1000.0f);
+                    // The simulation's source sits about 0.11 of the frame's width up from its foot.
+                    out.push_back({mesh, m, foot - glm::vec3(0.0f, 0.11f * w, 0.0f),
+                                   glm::vec4(opacity, clock, bright, fx::kFireFlags + fx::kFireFlag)});
+                };
+                const float bright = 1.3f + 0.9f * burn; // (2.6-4.4 burnt out to white steam)
+                for (size_t sidx = 0; sidx < sources.size(); ++sidx) {
+                    const Source& src = sources[sidx];
+                    const float sseed = seed + float(sidx) * 17.3f;
+                    const float ph = 7.0f * hash01(sseed) * float(fx::kFireFrames);
+                    const glm::vec3 side = glm::vec3(src.out.x, 0.0f, src.out.z);
+                    if (sidx == 0) {
+                        const float s = (0.55f + 0.5f * burn);
+                        const glm::vec3 along = f.rotation * glm::vec3(0.0f, 0.0f, 0.42f);
+                        card(fx::FireSim::Engine, src.at - along * s, s, ph, false, glm::vec3(0.0f), 0.95f, bright);
+                        card(fx::FireSim::Engine, src.at + along * s, s * 0.85f, ph + 13.7f, true, glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Small, src.at + f.rotation * glm::vec3(0.55f, -0.1f, 0.1f), 0.8f + 0.5f * burn, ph + 5.3f, false,
+                             glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Small, src.at + f.rotation * glm::vec3(-0.6f, -0.1f, -0.15f), 0.75f + 0.5f * burn, ph + 21.1f, true,
+                             glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Wisps, src.at + f.rotation * glm::vec3(0.2f, 0.15f, 0.55f), 0.9f * s + 0.3f, ph + 9.9f, false,
+                             glm::vec3(0.0f), 0.8f, bright * 0.9f);
+                        // Fully involved (the reference car fires: flames pour out of the whole cabin two to
+                        // three times the car's height, and burning fuel spreads under it in a pool of low
+                        // flames): past half its burn, a blaze over the cabin and a ring of low flames round
+                        // its foot, growing with it.
+                        const float involved = std::clamp((burn - 0.45f) / 0.55f, 0.0f, 1.0f);
+                        if (involved > 0.0f) {
+                            const glm::vec3 cabin = f.carPosition + f.rotation * glm::vec3(0.0f, 1.15f * f.halfExtents.y, -0.1f * f.halfExtents.z);
+                            const glm::vec3 len = f.rotation * glm::vec3(0.0f, 0.0f, 0.45f * f.halfExtents.z);
+                            card(fx::FireSim::Engine, cabin - len * 0.5f, 0.6f + 0.9f * involved, ph + 3.1f, false, glm::vec3(0.0f), 0.95f, bright * 1.1f);
+                            card(fx::FireSim::Engine, cabin + len * 0.6f, 0.5f + 0.8f * involved, ph + 17.9f, true, glm::vec3(0.0f), 0.9f, bright);
+                            card(fx::FireSim::Licks, cabin + glm::vec3(0.0f, 0.4f, 0.0f), 0.8f + 1.0f * involved, ph + 26.3f, false, glm::vec3(0.0f), 0.85f, bright);
+                            card(fx::FireSim::Wisps, cabin + glm::vec3(0.0f, 1.2f + 0.8f * involved, 0.0f), 0.9f + 0.9f * involved, ph + 11.4f, true, glm::vec3(0.0f), 0.75f, bright * 0.9f);
+                            // The pool: low flames licking out from under the sills and bumpers.
+                            const glm::vec3 ground = f.carPosition + glm::vec3(0.0f, 0.02f, 0.0f);
+                            for (int q = 0; q < 6; ++q) {
+                                const float a = float(q) / 6.0f * 6.2831853f + seed;
+                                const glm::vec3 rim = f.rotation * glm::vec3(std::cos(a) * (f.halfExtents.x + 0.25f), 0.0f,
+                                                                             std::sin(a) * (f.halfExtents.z + 0.2f));
+                                card(fx::FireSim::Small, ground + rim, (0.45f + 0.35f * hash01(sseed + float(q))) * involved, ph + 4.7f * float(q),
+                                     q % 2 == 1, glm::vec3(0.0f), 0.85f, bright);
+                            }
+                        }
+                        // Heat shimmer: the air over the fire wobbles what is behind it (params.y < 0).
+                        {
+                            glm::vec3 toCam = viewPos - src.at;
+                            toCam.y = 0.0f;
+                            const float d = glm::length(toCam);
+                            const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
+                            const float w = 2.4f * s, h = 3.2f * s;
+                            glm::mat3 m(glm::vec3(face.z, 0.0f, -face.x) * w, glm::vec3(0.0f, h, 0.0f), face);
+                            m[1] += lean * h;
+                            out.push_back({m_fireCards[size_t(fx::FireSim::Engine)].get(), m, src.at + glm::vec3(0.0f, 0.6f * s, 0.0f) + face * 0.3f,
+                                           glm::vec4(1.0f, -(0.3f + 0.35f * burn), 0.0f, fx::kFireFlags + fx::kFireFlag)}); // (stronger bent whole buildings)
+                        }
+                    } else {
+                        const float sz = src.size;
+                        const bool low = src.at.y - f.carPosition.y < 0.6f; // wheel arches, the sills: low flames round the tyres
+                        card(low ? fx::FireSim::Small : fx::FireSim::Licks, src.at, (low ? 1.1f : 0.9f) * (0.45f + 0.55f * sz), ph,
+                             (sidx & 1) != 0, side * 0.3f, 0.9f, bright * (0.85f + 0.15f * sz));
+                        if (sz > 0.6f && !low)
+                            card(fx::FireSim::Wisps, src.at + side * 0.15f, 0.7f * sz, ph + 17.0f,
+                                 (sidx & 1) == 0, side * 0.35f, 0.7f, bright * 0.85f);
+                    }
+                }
+            }
+            // Flames: a few tall tongues and many short quick ones round their feet, each
+            // flickering on its own beat and leaning with the wind. Most are thin torn sheets
+            // (turned every way, so the fire reads as ragged, layered fronts and not cones),
+            // the tall ones wrapped in a dim, darker-orange sheath round a bright core, with
+            // licks tearing off their tips, rising and dying away.
+            for (size_t sidx = 0; sidx < (m_fireCards[0] ? 0 : sources.size()); ++sidx) { // (textures off: drawn tongues)
+                const Source& src = sources[sidx];
+                const float sseed = seed + float(sidx) * 17.3f;
+                const float sz = src.size;
+                const int tall = std::max(1, int(std::lround((4.0f + 6.0f * burn) * sz)));
+                const int fringe = int(std::lround((10.0f + 16.0f * burn) * sz));
+                const glm::vec3 side = glm::vec3(src.out.x, 0.0f, src.out.z); // a side spot's flames leave sideways, then curl up
+                for (int i = 0; i < tall + fringe; ++i) {
+                    const bool big = i < tall;
+                    const float k = float(i);
+                    const float beat = 7.0f + 6.0f * hash01(k * 1.31f + sseed);
+                    const float flick = 0.7f + 0.3f * std::sin(time * beat + k * 2.1f + sseed) + 0.15f * std::sin(time * beat * 2.7f + k);
+                    const float ang = k * 2.39996f + sseed;
+                    const float spread = sidx == 0 ? 1.0f : 0.55f;
+                    const float rad = (big ? 0.1f + 0.3f * hash01(k + sseed) * burn : 0.25f + 0.45f * hash01(k * 1.7f + sseed) * (0.5f + 0.5f * burn)) * spread;
+                    const glm::vec3 at = src.at + glm::vec3(std::cos(ang) * rad * 1.4f, sidx == 0 ? -0.2f : -0.05f, std::sin(ang) * rad);
+                    const float h = (big ? 0.7f + 1.6f * burn : 0.25f + 0.5f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + sseed)) *
+                                    (0.45f + 0.55f * sz);
+                    const float wdt = (big ? 0.45f + 0.4f * burn : 0.2f + 0.16f * burn) * (0.6f + 0.4f * sz);
+                    const bool sheet = !big || i % 2 == 1;
+                    const float thick = sheet ? 0.6f + 0.4f * hash01(k * 7.7f + sseed) : 1.0f;
+                    glm::mat3 m = yawMat(time * 0.6f + k * 1.9f) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt * thick));
+                    m[1] += (lean + side * 0.2f) * h; // the tip trails downwind (and out of a window or arch)
+                    const redline::Mesh* tongue = sheet ? m_flameSheet.get() : m_flame.get();
+                    out.push_back({tongue, m * 1.25f, at, fx::fireParams(big ? 0.8f : 0.65f, (big ? 0.34f : 0.2f) + 0.2f * burn, (big ? 1.7f : 1.3f) + 1.2f * burn)});
+                    if (big) {
+                        // The sheath: deeper orange-red, dimmer, mostly see-through.
+                        out.push_back({m_flame.get(), m * 1.5f, at - glm::vec3(0.0f, 0.1f, 0.0f), fx::fireParams(0.4f, 0.04f, 0.8f + 0.4f * burn)});
+                        out.push_back({m_flameCore.get(), m * 0.75f, at, fx::fireParams(0.9f, 0.72f, 2.8f + 1.5f * burn)});
+                        // Licks torn off the tip: rising, shrinking, fading.
+                        const float age = std::fmod(time * (1.3f + 0.6f * hash01(k * 2.9f + sseed)) + k * 0.41f + sseed, 1.0f);
+                        const float l = (1.0f - age) * (0.25f + 0.2f * burn) * (0.5f + 0.5f * sz);
+                        if (l > 0.03f) {
+                            const glm::vec3 tip = at + glm::vec3(0.0f, (0.75f + 0.9f * age) * h * 1.25f, 0.0f) + (lean + side * 0.3f) * (h + age * 2.0f);
+                            const glm::mat3 lm = yawMat(time * 1.7f + k) * glm::mat3(glm::vec3(l, 0, 0), glm::vec3(0, l * 1.8f, 0), glm::vec3(0, 0, l * 0.4f));
+                            out.push_back({m_flameSheet.get(), lm, tip,
+                                           fx::fireParams(0.75f * std::pow(1.0f - age, 1.5f), 0.18f + 0.15f * (1.0f - age), 1.4f + burn)});
+                        }
+                    }
+                }
+            }
+            // Embers: flecks lifted by the heat, swirling up and winking out (mostly off the biggest fires).
+            const int embers = int(8.0f + 22.0f * burn) + 4 * int(sources.size() - 1);
+            for (int i = 0; i < embers; ++i) {
                 const float k = float(i);
-                const float flick = 0.75f + 0.35f * std::sin(time * (9.0f + k * 1.3f) + k * 2.1f + seed);
-                const float ang = k * 2.39996f + seed;
-                const float rad = 0.15f + 0.55f * hash01(k + seed) * burn;
-                const glm::vec3 at = f.position + glm::vec3(std::cos(ang) * rad, -0.15f, std::sin(ang) * rad);
-                const float h = (0.6f + 1.4f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + seed));
-                const float wdt = 0.7f + 0.8f * burn;
-                const glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
-                // Outer flame: orange, licking; the core inside it hotter (yellow-white) and brighter.
-                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(0.85f, 0.45f + 0.3f * burn, 5.0f + 4.0f * burn)});
-                out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.95f, 8.0f + 6.0f * burn)});
+                const Source& src = sources[size_t(i) % sources.size() == 0 || i < 8 ? 0 : size_t(i) % sources.size()];
+                const float life = 1.6f + 1.4f * hash01(k * 5.3f + seed);
+                const float age = std::fmod(time + k * 0.37f + seed, life) / life;
+                const float swirl = time * (1.5f + hash01(k + seed)) + k;
+                const glm::vec3 at = src.at + glm::vec3((hash01(k * 2.7f + seed) - 0.5f) * 1.6f * src.size + std::sin(swirl) * 0.3f * age,
+                                                        0.3f + age * (3.0f + 4.0f * burn) * (0.5f + 0.5f * src.size),
+                                                        (hash01(k * 4.1f + seed) - 0.5f) * 1.0f * src.size + std::cos(swirl) * 0.3f * age) +
+                                     lean * (age * 6.0f);
+                const float glow = (1.0f - age) * (0.6f + 0.4f * std::sin(time * 23.0f + k * 3.0f));
+                if (glow <= 0.05f)
+                    continue;
+                out.push_back({m_ember.get(), yawMat(swirl) * glow, at});
             }
         }
-        // Smoke: puffs rising and spreading (thin smoke from a smoulder or once it's out).
+        // Smoke: a rolling column. Thick and near-black while it burns (fuel,
+        // tyres, plastics), lit orange from below by the flames, rising and
+        // spreading into a grey plume that the wind bends over; thin and grey from
+        // a smoulder or once it's out. Billow mode (params.y 2) erodes each puff's
+        // outline with rising 3D turbulence so they merge into one mass.
         const float thick = f.out || burn <= 0.02f ? 0.35f : 0.5f + 0.5f * burn;
-        const int puffs = 14;
+        static const bool oldPuffs = std::getenv("REDLINE_FX_PUFFS") != nullptr; // (the round puffs instead, to compare)
+        const bool column = !oldPuffs && fx::smokeColumnReady();
+        const int puffs = column ? 0 : burn > 0.02f ? 30 : 16;
+        const float windSpeed = glm::length(glm::vec2(wind.x, wind.z));
+        if (column) {
+            // The column from the baked smoke simulation (fx/SmokeColumn): black and thick and lit
+            // orange at its foot by the flames while it burns, grey and thin from a smoulder. (Real
+            // car fires: the soot rises straight out of the flame tips, rolling, and spreads into a
+            // dark plume tens of metres up.)
+            fx::SmokeColumn c;
+            c.base = f.position + glm::vec3(0.0f, burn > 0.02f ? 0.3f + 0.4f * burn : 0.4f, 0.0f); // in among the flames (they hide it)
+            c.width = fx::fireSimWidth(fx::FireSim::Plume) * (burn > 0.02f ? 0.32f + 0.19f * burn : 0.27f);
+            c.thickness = (burn > 0.02f ? 1.0f : 0.55f) * thick / (0.5f + 0.5f * thick);
+            c.glow = burn > 0.02f ? burn : 0.0f;
+            c.black = burn > 0.02f;
+            c.segments = burn > 0.02f ? 11 : 6;
+            c.seed = seed + float(f.carId % 7);
+            fx::drawSmokeColumn(c, viewPos, wind, time, out);
+        }
         for (int i = 0; i < puffs; ++i) {
-            const float life = 7.0f;
+            const float life = 9.0f;
             const float age = std::fmod(time + float(i) * life / float(puffs) + seed, life) / life; // 0..1
-            const float drift = age * age * 9.0f;
-            const glm::vec3 at = f.position + glm::vec3(drift * 0.8f + std::sin(float(i) * 1.7f) * age * 1.5f,
-                                                        0.6f + age * 11.0f * thick,
-                                                        drift * 0.3f + std::cos(float(i) * 2.3f) * age * 1.5f);
-            const float size = (0.5f + age * 3.2f) * thick * (1.0f - age * 0.35f);
+            const float drift = age * age * (6.0f + 1.2f * windSpeed);
+            const glm::vec3 dir = windSpeed > 0.3f ? glm::vec3(wind.x, 0.0f, wind.z) / windSpeed : glm::vec3(0.94f, 0.0f, 0.34f);
+            const float wob = float(i) * 1.7f + seed;
+            const glm::vec3 at = f.position + dir * drift +
+                                 glm::vec3(std::sin(wob) * age * 1.8f, 0.7f + age * 13.0f * thick / (1.0f + 0.12f * windSpeed),
+                                           std::cos(wob * 1.3f) * age * 1.8f);
+            const float size = (0.45f + age * 3.8f) * thick * (0.85f + 0.3f * hash01(float(i) + seed));
             if (size < 0.05f)
                 continue;
-            // Flags 32 + 256: see-through with soft edges (x = opacity), thinning as it rises.
-            const float opacity = 0.9f * (1.0f - age * age) * std::min(1.0f, age * 6.0f);
-            out.push_back({m_smoke.get(), glm::mat3(size * 1.25f), at, glm::vec4(opacity, 0, 0, 288)});
+            const bool black = burn > 0.02f && age < 0.35f + 0.45f * burn;
+            const float opacity = (black ? 0.95f : 0.75f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
+            const float firelit = burn > 0.02f ? std::max(0.0f, 1.0f - age * 4.0f) * burn * 0.9f : 0.0f; // (2.5: at night the first puffs glowed as an orange ball)
+            out.push_back({(black ? m_smoke : m_smokeGrey).get(), yawMat(wob + age * 0.8f) * glm::mat3(size * 1.3f), at,
+                           glm::vec4(opacity, 2.0f, firelit, 288)});
         }
     }
 
@@ -469,10 +810,11 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
             continue;
         SirenSource s;
         s.position = a->car ? a->car->current.position : a->position;
-        const Livery l = carCatalogue()[size_t(a->model)].livery;
+        const Livery l = serviceOf(carCatalogue()[size_t(a->model)]);
         if (armyLivery(l))
             continue; // the National Guard's trucks run without sirens: just the engines
-        s.kind = l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
+        // A 1950s car has a mechanical siren that winds up and down, as fire engines still do.
+        s.kind = sim.carModels()[size_t(a->model)].beacon ? 2 : l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
         s.id = a->unit;
         out.push_back(s);
     }
@@ -482,6 +824,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
 void ServiceView::message(const std::string& text, float time)
 {
     if (text == "BUSTED" || text == "WASTED") {
+        if (!banners)
+            return;
         m_banner = text;
         m_bannerTime = time;
         return;
@@ -543,7 +887,7 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
     }
 
     // Subtitles, bottom centre: the line being said, wrapped.
-    if (subtitles) {
+    if ((subtitles || radioSubtitles) && drawSubtitles) {
         const Subtitle* now = nullptr;
         for (const Subtitle& sub : m_subs)
             if (time >= sub.time && time < sub.time + sub.duration)

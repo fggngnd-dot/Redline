@@ -1,0 +1,90 @@
+# Job: payphone contracts for "The Operator" (gigs J6).
+#
+# Once Teo has brought in a few of Brandt's skips, the word gets around that he
+# finds people. A payphone by Union Terminal rings when he walks past. The voice
+# on the line never gives a name: everyone calls them The Operator.
+#
+# A contract is one name, one place and a description. No marker, no glow, no
+# arrow on the map: Teo has to find the mark from the brief (`hit`). One chance.
+# Pull a gun near them and they run; let them get far enough and they're gone,
+# and so is the contract. After ten minutes the mark leaves on their own.
+# Make it look like an accident (a car, a fall) and The Operator pays a bonus.
+
+mission operator
+title "The Operator"
+kind job
+giver "The Operator"
+blurb "A payphone that rings for you."
+requires jobs.bail_skip >= 3
+repeatable
+start booth 3
+word mark "the mark"
+
+cast op "The Operator" voice 5
+cast teo "Teo" voice 1
+cast mark random voice random
+
+marker terminal place "Union Terminal" kerb
+marker booth near terminal 6 3
+marker spot random food from booth within 500 2200 kerb
+marker markpos near spot 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+
+say op phone "Don't talk. Listen."
+roll who 4
+roll wear 3
+if roll.who == 1
+  set op.pay 4000
+  say op phone "{mark}. Keeps the books for people who shouldn't need books. Started keeping a second set."
+elif roll.who == 2
+  set op.pay 5500
+  say op phone "{mark}. Told a grand jury things a grand jury had no business knowing. Testifies again Monday."
+elif roll.who == 3
+  set op.pay 3000
+  say op phone "{mark}. Borrowed money from a client of mine to open a restaurant. The restaurant is open. The loan is not paid."
+else
+  set op.pay 7000
+  say op phone "{mark}. Used to work for the client. Now works for the other client."
+end
+say op phone "They eat at {spot} around now. Same table, by the window. Every day."
+if roll.wear == 1
+  say op phone "They'll be in a grey coat. Reading glasses on a cord."
+elif roll.wear == 2
+  say op phone "Look for the one on the phone who never stops talking."
+else
+  say op phone "Ball cap, pulled low. They think nobody knows them."
+end
+say op phone "One chance. If they see it coming, they're gone and so is the money. And I never called."
+say op phone "If it looks like an accident, the client is generous."
+wait_talk
+say teo "...Hello?"
+say teo "Dial tone. Great."
+wait_talk
+
+actor mark random at markpos 180
+objective "Find {mark} near {spot}. No one will point them out."
+hit mark 600
+
+if hit.mark == 2
+  say op phone "They saw you coming. We're done here."
+  log "The Operator: {mark} got away. The line's dead."
+  wait_talk
+  fail "The mark got away."
+end
+objective "Walk away"
+lose_cops
+if hit.mark == 3
+  say op phone "Terrible accident. Very sad. The client sends their regards. And a little extra."
+  cash op.pay
+  cash 2500
+  log "The Operator: {mark}, an accident. Paid with a bonus."
+else
+  say op phone "It's done. The money's where it always is. Don't come back to this phone for a while."
+  cash op.pay
+  log "The Operator: {mark}, done."
+end
+add standing.operator 1
+wait_talk
+pass

@@ -1,0 +1,193 @@
+{
+ "id": "calloway-formal",
+ "name": "Sovereign Eight",
+ "maker": "Calloway",
+ "year": 1938,
+ "slug": "calloway-sovereign-eight",
+ "length": 5.56,
+ "width": 1.98,
+ "height": 1.72,
+ "wheelbase": 3.56,
+ "frontOverhang": 0.84,
+ "frontTrack": 1.5,
+ "rearTrack": 1.54,
+ "wheelRadius": 0.395,
+ "rearWheelRadius": 0.395,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.175,
+ "rearTyreWidth": 0.175,
+ "clearance": 0.22,
+ "box": [
+  [
+   -0.9555,
+   0.2091,
+   -2.7718
+  ],
+  [
+   0.9555,
+   1.7199,
+   2.8242
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.86,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.36,
+  1.1,
+  -0.08
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    0.0,
+    1.17,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 40.0
+  },
+  "door_front": {
+   "pivot": [
+    0.8189550650991619,
+    0.6,
+    -0.32224673718830243
+   ],
+   "axis": [
+    0.07407407407407408,
+    0.925925925925926,
+    -0.37037037037037046
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8195022112501253,
+    0.6,
+    -0.3183172556425268
+   ],
+   "axis": [
+    -0.034148333373211597,
+    -0.9994167755885589,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    1.1,
+    -0.08
+   ],
+   "axis": [
+    0.0,
+    0.5877852522924731,
+    -0.8090169943749475
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7314933061940776,
+   1.4199999999999997
+  ],
+  "exhaust": [
+   0.0,
+   0.32,
+   1.39
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5100000000000001,
+    0.8398966789245605
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5100000000000001,
+    0.8398966789245605
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.85,
+    0.24,
+    1.325
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.85,
+    0.24,
+    1.325
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.85,
+    0.24,
+    -1.0050000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.85,
+    0.24,
+    -1.0050000000000001
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 395692,
+   "glass": 10304,
+   "engine": 12306,
+   "exhaust": 4176,
+   "hood": 4166,
+   "door_front_left": 19997,
+   "door_front_right": 20145,
+   "door_rear_left": 20222,
+   "door_rear_right": 20190,
+   "glass_door_front_left": 3736,
+   "glass_door_front_right": 3736,
+   "glass_door_rear_left": 3604,
+   "glass_door_rear_right": 3604,
+   "steering": 2792,
+   "wheel_front": 38229,
+   "wheel_rear": 38229,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58727,
+   "glass": 12552,
+   "far": 4433,
+   "wheel_front": 5092,
+   "wheel_front_far": 697,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 683330,
+ "movingParts": 20
+}

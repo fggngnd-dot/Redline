@@ -26,7 +26,9 @@ struct GameSettings {
     int preset = 3;               // 0 low .. 3 ultra, 4 custom
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
+    int vehicleMemoryMB = 1024;   // video memory for vehicles' near models (cars' near bodies, packs, boats, aircraft)
     int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
+    int clouds = 1;               // 0 low, 1 medium, 2 high: volumetric cloud quality (march steps 48 / 72 / 110, extra scraps on high)
     bool ambientOcclusion = true;
     bool reflections = true;
     float reflectionStrength = 1.0f; // 0.25 .. 1.5: how strongly glass, water, paint and wet streets mirror (1 = true to life)
@@ -34,11 +36,13 @@ struct GameSettings {
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
+    float filmHighlights = 1.0f;  // 0 .. 1: bright coloured lights run to white like film (Renderer::filmLook; 0 = the old per-channel curve)
     float motionBlur = 0.0f;      // 0 off (vvslov: off by default) .. 1 (how long the shutter stays open, in 60 fps frames)
     bool depthOfField = true;     // aiming focuses on the target and softens the background
     bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights
     bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
+    int localExposure = 2;        // 0 off, 1 subtle, 2 normal, 3 strong: bright skies and dark streets both readable (Unreal-style local exposure)
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
     int dlss = 2;                 // NVIDIA DLSS (RTX cards, Direct3D 12): 0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance, 5 Ultra Performance; replaces TAA + resolution scale where it runs
     int frameGeneration = 0;      // NVIDIA DLSS Frame Generation (RTX 40/50, Direct3D 12): 0 off, 1 2x, 2 3x, 3 4x (3x/4x: RTX 50)
@@ -51,11 +55,14 @@ struct GameSettings {
     float effectsVolume = 1.0f;
     float dialogueVolume = 1.0f;
     float radioVolume = 0.8f;
+    float stationsVolume = 0.75f; // the music radio: car radios, shops, boomboxes (radio/GameRadio)
     float interfaceVolume = 0.7f;
     bool monoAudio = false;
     float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
-    bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
+    bool scoreInPlay = false;  // (unused: no score plays in the game since the 12-24 playtest; kept so old settings files load)
+    bool scoreOverRadio = false; // the score keeps playing (quieter) over a car radio that's on
+    bool exploreMusic = false; // pieces of score while just walking or driving round (off: the city, the radio, headphones)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
@@ -70,6 +77,9 @@ struct GameSettings {
     // --- Gameplay ---
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
+    bool mapFog = true;           // the pause map hides land Teo hasn't been near yet (map/MapFog.h)
+    int mapColours = 0;           // the pause map's colours: 0 day, 1 pale, 2 night (map/MapUi.h MapTheme)
+    bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;
     float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
     int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)
@@ -107,6 +117,22 @@ struct GameSettings {
 
 std::string settingsPath();
 // Loads the file over `out` (anything missing keeps its value). False if there is no file yet.
+// The graphics card, as far as the game knows it (set once the renderer is up; --gpu-profile can fake it).
+// The menus grey out what the card can't run, and a first launch picks its preset from it.
+struct GpuInfo {
+    std::string name;
+    int memoryMB = 0;        // dedicated video memory (0 = not known, e.g. OpenGL)
+    bool dlss = false;       // NVIDIA DLSS can run (GeForce RTX, Direct3D 12)
+    bool frameGen = false;   // DLSS Frame Generation can run (RTX 40/50)
+    bool rayTracing = false; // DXR 1.1 hardware ray tracing
+    bool faked = false;      // --gpu-profile: these are the pretend card's
+};
+GpuInfo& gpuInfo();
+// The preset a first launch starts on: Low for a 6 GB card without RTX (the GTX 1060, the minimum),
+// Medium for 6 GB RTX cards and 7 GB+ cards without DLSS, Ultra for RTX cards with 7 GB or more
+// (the RTX 5060 the game was tuned on). Unknown memory (OpenGL) = High.
+int presetForGpu(const GpuInfo& gpu);
+
 bool loadSettings(GameSettings& out, const std::string& path = settingsPath());
 bool saveSettings(const GameSettings& s, const std::string& path = settingsPath());
 

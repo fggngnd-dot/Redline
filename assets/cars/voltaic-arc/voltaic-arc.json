@@ -1,0 +1,201 @@
+{
+ "id": "voltaic-arc",
+ "name": "Arc",
+ "maker": "Voltaic",
+ "year": 2024,
+ "slug": "voltaic-arc",
+ "length": 4.92,
+ "width": 1.96,
+ "height": 1.4,
+ "wheelbase": 3.0,
+ "frontOverhang": 0.92,
+ "frontTrack": 1.66,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.36,
+ "rearWheelRadius": 0.36,
+ "rimRadius": 0.254,
+ "tyreWidth": 0.255,
+ "rearTyreWidth": 0.255,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.9813,
+   0.1397,
+   -2.4869
+  ],
+  [
+   0.9813,
+   1.4,
+   2.4588
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.4,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.38,
+  0.86,
+  0.06
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.984003511818266,
+    0.6,
+    1.1016986645244766
+   ],
+   "axis": [
+    0.403705173614631,
+    -0.8971226080325132,
+    0.17942452160650266
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.9832671871236174,
+    0.6,
+    -0.5583002588305741
+   ],
+   "axis": [
+    0.14834045293024462,
+    -0.9889363528682975,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.8155553637733428,
+    0.9684576473160904
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.8735733996931914,
+    -2.0726626321134614
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    0.86,
+    0.06
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4893,
+   1.8599999999999999
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.25,
+    2.352910280227661
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.25,
+    2.352910041809082
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.84,
+    0.15,
+    0.9600000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.84,
+    0.15,
+    0.9600000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.84,
+    0.15,
+    -0.8800000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.84,
+    0.15,
+    -0.8800000000000001
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 369392,
+   "glass": 29136,
+   "engine": 1680,
+   "door_front_left": 46444,
+   "door_front_right": 46402,
+   "door_rear_left": 17324,
+   "door_rear_right": 17298,
+   "glass_door_front_left": 9212,
+   "glass_door_front_right": 9212,
+   "glass_door_rear_left": 6468,
+   "glass_door_rear_right": 6468,
+   "hood": 26324,
+   "trunk": 20392,
+   "steering": 2769,
+   "wheel_front": 37032,
+   "wheel_rear": 37032,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 58444,
+   "glass": 22560,
+   "far": 3811,
+   "wheel_front": 6118,
+   "wheel_front_far": 697,
+   "wheel_rear": 6118,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 769385,
+ "movingParts": 20
+}

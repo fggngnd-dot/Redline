@@ -74,6 +74,7 @@ public:
     // a heap of cars grinding on each other doesn't re-crush them every step.
     float lastHitAt = -1e9f;
     float lastHitSpeed = 0.0f;
+    float shardsAt = -1e9f, shardSpeed = 0.0f; // the last spray of glass and bits (CrashSystem::spray)
     // The engine's power fraction for the vehicle (crash, bullets and heat together).
     float enginePower() const;
 
@@ -173,6 +174,25 @@ struct Debris {
     uint32_t id = 0;
 };
 
+// The small stuff a hard hit sprays over the road: tempered side glass in pebbles (it breaks into ~1 cm
+// cubes by design), shards of headlamp and tail-lamp lens, black grille and bumper plastic, flakes of paint
+// and bits of metal. Looks only, but it flies on the car's momentum and the hit's push, bounces once and lies
+// where it lands, the debris field a crash investigator reads. One cheap instanced mesh per kind.
+enum class ShardKind : uint8_t { Glass, HeadLens, TailLens, Amber, Plastic, Paint, Metal, Count };
+struct Shard {
+    glm::vec3 position{0.0f}, velocity{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 spinAxis{0.0f, 1.0f, 0.0f};
+    float spin = 0.0f;        // rad/s while flying
+    float groundY = 0.0f;     // where it comes to rest
+    float size = 0.05f;       // m across
+    float age = 0.0f;
+    glm::vec3 paint{0.5f};    // Paint flakes: the car's colour (linear)
+    ShardKind kind = ShardKind::Glass;
+    uint8_t bounces = 0;
+    bool resting = false;
+};
+
 // The car crash simulation for a CarSystem.
 class CrashSystem {
 public:
@@ -196,6 +216,23 @@ public:
     void finish(std::vector<std::unique_ptr<Car>>& cars);
 
     const std::vector<Debris>& debris() const { return m_debris; }
+    const std::vector<Shard>& shards() const { return m_shards; }
+    // Sprays glass and bits from `point` (world): `push` = which way the hit drove them (world, m/s),
+    // `carVelocity` what they carry from the car, `count` how many, `where` the car-frame spot (picks
+    // what breaks there: lamps at the ends, side glass and trim along the sides).
+    // `blocked`: the way to what it hit (world, unit; zero for none): nothing flies on through it.
+    void spray(Car& car, const glm::vec3& point, const glm::vec3& push, const glm::vec3& carVelocity, int count,
+               const glm::vec3& where, const glm::vec3& blocked = glm::vec3(0.0f));
+    // Where the camera is and looks (main.cpp, each frame): pieces and wrecks are only tidied away
+    // where nobody can see them go. Unset (tests), the player's spot stands in, looking all round.
+    void setView(const glm::vec3& position, const glm::vec3& forward)
+    {
+        m_viewPos = position;
+        m_viewDir = glm::length(forward) > 1e-3f ? glm::normalize(forward) : glm::vec3(0.0f);
+        m_viewSet = true;
+    }
+    // Could the player see something here? Close by always; further, only in front of the camera.
+    bool inSight(const glm::vec3& p) const;
     const CarStructure& structure(int model) const { return m_structures[size_t(model)]; }
     // The models' crash strengths changed (handling file): rebuilds the structures for cars
     // that crash from now on (a car already dented keeps the lattice it has).
@@ -220,7 +257,14 @@ public:
     static constexpr float kMinCrashSpeed = 4.0f;   // m/s: below this only the paint dents
     static constexpr float kSwingRange = 70.0f;     // loose panels swing within this distance
     static constexpr int kMaxSwinging = 12;
-    static constexpr int kMaxDebris = 48;
+    // Pieces lying about: up to kMaxDebris stay, and past that the oldest out of sight go. Only past
+    // kHardMaxDebris (a whole street blown up in view) does the oldest go wherever it is.
+    static constexpr int kMaxDebris = 160;
+    static constexpr int kHardMaxDebris = 260;
+    // Glass and bits: this many lie about (the oldest out of sight go first), never more than the hard cap.
+    static constexpr int kMaxShards = 2400;
+    static constexpr int kHardMaxShards = 3600;
+    static constexpr float kSightRange = 150.0f; // beyond this a piece is too small to miss
     // After a crash is solved, the same car ignores contacts for this long unless
     // they're clearly harder (a second, bigger crash), so cars resting on each
     // other in a pile-up don't fold a little more every step.
@@ -236,6 +280,8 @@ private:
     const std::vector<CarModelData>& m_models;
     std::vector<CarStructure> m_structures;
     std::vector<Debris> m_debris;
+    std::vector<Shard> m_shards;
+    void stepShards(float dt);
     std::vector<Ignition> m_ignitions;
     std::vector<CrashEvent> m_events;
     std::vector<std::shared_ptr<CarCrash>> m_running;
@@ -246,6 +292,9 @@ private:
     int m_swinging = 0;
     uint32_t m_nextDebris = 1;
     float m_time = 0.0f;
+    glm::vec3 m_focus{0.0f}, m_viewPos{0.0f}, m_viewDir{0.0f};
+    bool m_viewSet = false;
+    void trimDebris(); // keep within the budget (out of sight first)
 };
 
 } // namespace sandbox::softbody

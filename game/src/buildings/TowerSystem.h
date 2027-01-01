@@ -1,5 +1,5 @@
 #pragma once
-// Wheelie's Tower in play: its lift banks running (buildings/Elevator.h),
+// Sentinel Tower in play: its lift banks running (buildings/Elevator.h),
 // each car a moving physics body you stand in (it carries you up), its doors
 // and the landing doors on every floor it serves sliding open and shut, the
 // call buttons, the floor buttons inside, and holding E to skip a long ride.
@@ -24,6 +24,7 @@ namespace redline::physics { class PhysicsWorld; }
 
 namespace sandbox {
 class World;
+class Simulation;
 class Player;
 }
 
@@ -76,7 +77,13 @@ public:
     int riding() const { return m_riding; }                 // shaft the player is in (-1: none)
 
     // Rooms with their lights on near a point (nearest first), for the renderer.
-    void litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out) const;
+    // `colours` (if given) gets each room's own light, in step with `out`.
+    // Is p inside one of the layout's rooms (a floor you can walk)?
+    bool inRoom(const glm::vec3& p) const;
+    void litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out, std::vector<glm::vec3>* colours = nullptr) const;
+
+    // The layout's visitors: in their places while the player is within ~70 m, gone past ~110 m.
+    void updateVisitors(Simulation& sim);
 
     // Tests and dev: put the player in a shaft's car at a stop, doors open.
     void placeCarAt(int shaft, int stop);
@@ -94,6 +101,8 @@ private:
     const World& m_world;
     redline::physics::PhysicsWorld& m_physics;
     const TowerLayout* m_layout = nullptr;
+    std::vector<uint32_t> m_visitorIds;
+    bool m_visitorsHere = false;
     std::vector<ElevatorBank> m_banks;
     std::vector<Shaft> m_shafts;
 

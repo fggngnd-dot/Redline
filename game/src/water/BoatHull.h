@@ -24,6 +24,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <vector>
+
 #include <cstdint>
 #include <vector>
 
@@ -138,6 +140,28 @@ struct SeaSampler final : WaterSampler {
     glm::vec3 velocity(glm::vec2 xz) override;
     WaterSystem& water;
     const std::vector<WakeRing>* wakes = nullptr;
+};
+
+// The sea under one hull, sampled once a step on a grid that follows the hull (boats milestone
+// B2 cost fix): every hull corner and every substep then reads the grid instead of summing every
+// wave again (the sums cost ~4 us a point). Heights and the water's own motion are bilinear between
+// grid points no more than 0.5 m apart on boats up to ~10 m (the shortest swell, 1.7 m long and 1 cm
+// high, comes through within a few mm); a point off the grid asks the sea itself.
+struct SeaPatch final : WaterSampler {
+    explicit SeaPatch(WaterSampler& sea) : base(sea) {}
+    // Cover a box `halfLength` x `halfWidth` round `centre`, its long side along `forward`.
+    void build(glm::vec2 centre, glm::vec2 forward, float halfLength, float halfWidth, int maxPoints = 220);
+    float height(glm::vec2 xz) override;
+    glm::vec3 velocity(glm::vec2 xz) override;
+    WaterSampler& base;
+    glm::vec2 origin{0.0f}, along{0.0f, 1.0f}, across{1.0f, 0.0f};
+    float spacing = 0.5f;
+    int nu = 0, nv = 0;           // grid points along and across
+    std::vector<float> heights;   // nu * nv, row by row along
+    std::vector<glm::vec3> flows; // the same points' water velocity
+
+private:
+    bool cell(glm::vec2 xz, int& i, int& j, float& fu, float& fv) const;
 };
 
 // Flat water at one height (tests, a pond).

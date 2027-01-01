@@ -1,0 +1,207 @@
+{
+ "id": "last-run",
+ "name": "Last Run",
+ "maker": "Sorano",
+ "year": 1999,
+ "slug": "sorano-last-run",
+ "length": 4.36,
+ "width": 1.7,
+ "height": 1.42,
+ "wheelbase": 2.615,
+ "frontOverhang": 0.85,
+ "frontTrack": 1.48,
+ "rearTrack": 1.48,
+ "wheelRadius": 0.305,
+ "rearWheelRadius": 0.305,
+ "rimRadius": 0.185,
+ "tyreWidth": 0.185,
+ "rearTyreWidth": 0.185,
+ "clearance": 0.155,
+ "box": [
+  [
+   -0.9752,
+   0.1647,
+   -2.1934
+  ],
+  [
+   0.9752,
+   1.42,
+   2.1831
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.52,
+  -0.08
+ ],
+ "steeringWheel": [
+  0.35,
+  0.91,
+  0.2
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.858324319122909,
+    0.6,
+    0.7416983495555554
+   ],
+   "axis": [
+    0.2822162605150792,
+    -0.9407208683835974,
+    -0.18814417367671948
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8596580190122745,
+    0.6,
+    -0.3333009280721337
+   ],
+   "axis": [
+    0.14834045293024462,
+    -0.9889363528682975,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.9563487015546703,
+    0.8802306294686304
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    0.9518892507697764,
+    -1.7199849899153914
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    0.91,
+    0.2
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5119898697348864,
+   1.4400000000000002
+  ],
+  "exhaust": [
+   0.0,
+   0.255,
+   0.78
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.275,
+    2.1376712322235107
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.275,
+    2.1376733779907227
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.71,
+    0.175,
+    0.8050000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.71,
+    0.175,
+    0.8050000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.71,
+    0.175,
+    -0.7600000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.71,
+    0.175,
+    -0.7600000000000002
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 322328,
+   "glass": 27812,
+   "engine": 7267,
+   "exhaust": 4176,
+   "door_front_left": 39908,
+   "door_front_right": 39828,
+   "door_rear_left": 28780,
+   "door_rear_right": 28762,
+   "glass_door_front_left": 6040,
+   "glass_door_front_right": 6040,
+   "glass_door_rear_left": 6960,
+   "glass_door_rear_right": 6960,
+   "hood": 52350,
+   "trunk": 32081,
+   "steering": 2784,
+   "wheel_front": 35778,
+   "wheel_rear": 35778,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 58387,
+   "glass": 16144,
+   "far": 3816,
+   "wheel_front": 5262,
+   "wheel_front_far": 698,
+   "wheel_rear": 5262,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 767924,
+ "movingParts": 21
+}

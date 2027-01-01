@@ -173,12 +173,12 @@ void PhoneView::play(const char* name, float gain, redline::audio::Bus bus, bool
     if (!m_device)
         return;
     redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
-    redline::audio::ClipPtr clip = bank.get(name);
-    if (!clip) {
-        const auto takes = bank.takes(name);
-        if (!takes.empty())
-            clip = takes[(m_take++) % takes.size()];
-    }
+    // Takes first (phone/tap_1..4, phone/pocket_1..2), else the one file: asking for the plain name first logged
+    // "Sound: missing phone/tap.flac" on every tap (vvslov's 12-26 log), though the takes were there and played.
+    redline::audio::ClipPtr clip;
+    const auto takes = bank.takes(name);
+    if (!takes.empty())
+        clip = takes[(m_take++) % takes.size()];
     if (!clip)
         return;
     redline::audio::OneShotVoice::Params p;
@@ -643,6 +643,12 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         }
         break;
     }
+    case Screen::DoorDosh:
+    case Screen::ParcelRun:
+    case Screen::RideLine:
+        if (drawApp)
+            drawApp(m_hud, screen, scrAt, scr, s, a);
+        break;
     default: break;
     }
 

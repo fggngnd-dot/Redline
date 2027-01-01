@@ -554,15 +554,15 @@ void UndergrowthField::buildLibrary()
                 continue;
             const MeshData d = buildPlant(Plant(k), v, m_season);
             if (!d.indices.empty())
-                slot = std::make_shared<redline::Mesh>(d);
+                slot = std::shared_ptr<redline::Mesh>(new redline::Mesh(d));
         }
     for (int v = 0; v < kPlantVariants; ++v) {
         const MeshData d = buildPlant(Plant::Litter, v, m_season, true);
-        m_needles[size_t(v)] = d.indices.empty() ? nullptr : std::make_shared<redline::Mesh>(d);
+        m_needles[size_t(v)] = d.indices.empty() ? nullptr : std::shared_ptr<redline::Mesh>(new redline::Mesh(d));
     }
     for (int s = 0; s < kSpecies; ++s) {
         const MeshData d = buildTree(Species(s), 1, 1, m_season); // a young one: the light tree, scaled down
-        m_saplings[size_t(s)] = d.indices.empty() ? nullptr : std::make_shared<redline::Mesh>(d);
+        m_saplings[size_t(s)] = d.indices.empty() ? nullptr : std::shared_ptr<redline::Mesh>(new redline::Mesh(d));
     }
     m_built = true;
 }

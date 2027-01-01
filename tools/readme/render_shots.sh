@@ -35,11 +35,13 @@ if [ "${1:-}" != "--readme-only" ]; then
         local width=1280 at=6
         case ",$options," in *,hero,*) width=1600 ;; esac
         if [[ ",$options," =~ ,at=([0-9]+), ]]; then at="${BASH_REMATCH[1]}"; fi
+        local game=RedlineSandbox
+        case ",$options," in *,time,*) game=RedlineTimeTravel ;; esac
         local skip="--skip-menu"
         case " $args " in *" --menu "*) skip="" ;; esac
         # shellcheck disable=SC2086
         (cd "$bin" && timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" env LIBGL_ALWAYS_SOFTWARE=1 \
-            ./RedlineSandbox $skip --mute --noradio --novsync --fresh --frames $((at + 2)) --screenshot-at "$at" "$work/$name.bmp" \
+            "./$game" $skip --mute --noradio --novsync --fresh --frames $((at + 2)) --screenshot-at "$at" "$work/$name.bmp" \
             --textures 1024 $args > "$work/$name.log" 2>&1) || true
         if [ -s "$work/$name.bmp" ]; then
             ffmpeg -v quiet -y -i "$work/$name.bmp" -vf "scale=$width:-2" -q:v 3 "$work/$name.jpg"

@@ -10,7 +10,7 @@
 //     to closing time, game days pull fans to the ballpark, beaches fill in
 //     summer and stay empty in winter, Sunday mass;
 //   * crowds: downtown is busy at weekday lunch and dead at 4 AM, a game day
-//     packs the blocks round Wriggly Field, bars spill people out at 2 AM;
+//     packs the blocks round Lakeview Field, bars spill people out at 2 AM;
 //   * the street: the people Teo sees are residents with names and homes,
 //     most of them walking somewhere real, some going in through their doors,
 //     and the same corner at the same time the next day has familiar faces;
@@ -140,7 +140,7 @@ int main()
                     adults, kids, retired, withWork, median, p90);
         for (const auto& [o, n] : jobs)
             std::printf("      %-18s %d\n", occupationName(o), n);
-        check(kids > int(people.size()) / 20 && kids < int(people.size()) / 3, "some children and teens", kids);
+        check(kids == 0, "no children: everyone in the census is 18 or over", kids);
         check(retired > int(people.size()) / 25, "retirees", retired);
         check(workersFound == withWork, "every worker is on their workplace's list", double(withWork - workersFound));
         check(median > 400.0f && median < 7000.0f, "median commute (m)", median);

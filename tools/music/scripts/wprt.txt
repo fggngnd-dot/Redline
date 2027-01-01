@@ -1,0 +1,56 @@
+# WPRT Pretentious Classics 105.1 FM. Host: Dr. Ambrose Fennimore-Twill, insufferable, adores the sound of his own footnotes.
+cast = Dr. Ambrose Fennimore-Twill, man, plummy, insufferable, loves footnotes
+sting = @vsco_horn 53 60 65 69
+
+== id
+W P R T. Pretentious Classics. One oh five point one.
+== id
+One oh five one, W P R T. Music you will pretend to have always liked.
+== id
+This is W P R T, Pretentious Classics. Listener supported. Barely.
+== id
+W P R T. Where every piece is a masterpiece, and every host is me.
+
+== link general
+Good evening. I am Doctor Ambrose Fennimore-Twill. Doctor, because I have a doctorate. In this. Specifically.
+== link general
+That was performed on period instruments. The period being, I am told, last Tuesday.
+== link general
+A reminder that W P R T is supported by listeners like you. Well. Not like you. Better than you. But you'll do.
+== link general
+Some call this music boring. Those people also enjoy bowling. I make no further comment.
+== link general
+I am often asked what my favorite symphony is. The answer is all of them, and you would not understand why.
+== link general
+The composer wrote this in a single afternoon, while ill, in a cold attic, in love with his landlady. Which explains the second movement.
+== link general
+If you are hearing this in a car, please, for the music's sake, do not honk.
+== link general
+Tonight's program is sponsored by the Shy Town Opera Guild, now accepting donations, volunteers, and anyone who can sing a high C without screaming.
+== link general
+Notice the oboe there. No one ever notices the oboe. I notice the oboe. I am the oboe's only friend.
+== link general
+Our pledge drive continues. Give twenty dollars and receive a tote bag. Give two hundred and I will stop talking. For an hour.
+
+== link time:morning
+Good morning. It is far too early for Brahms, but here we are.
+== link time:day
+Good afternoon. A light piece, for those of you eating lunch at your desks like animals.
+== link time:evening
+Good evening. The concert halls are filling. The canapés are warm. The music is, as ever, superior.
+== link time:night
+It is late. The orchestra has gone home. I, alas, have not.
+
+== link weather:rain
+Rain. The weather of nocturnes and of people who forgot an umbrella. I did not forget mine.
+== link weather:snow
+Snow over the city. Very Russian. Very nineteenth century. I approve.
+== link weather:storm
+A storm. Nature attempting a symphony. Derivative, but enthusiastic.
+== link weather:fog
+Fog over the river. Impressionist weather. Pass the absinthe. Kidding. I'm on the air.
+
+== link intro:nocturne_garage
+Ottilie Brandvogt. Nocturne. Eighteen thirty-eight.
+== link intro:adagio_library
+Casimir Wendeltreppe. The adagio.

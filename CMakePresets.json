@@ -30,5 +30,10 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" },
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     }
+  ],
+  "buildPresets": [
+    { "name": "x64-release", "configurePreset": "x64-release" },
+    { "name": "x64-debug", "configurePreset": "x64-debug" },
+    { "name": "unix-release", "configurePreset": "unix-release" }
   ]
 }

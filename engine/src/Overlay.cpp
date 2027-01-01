@@ -23,7 +23,8 @@ OverlayCanvas::OverlayCanvas() : m_image(size_t(kImageWidth) * kImageHeight * 4,
     m_whiteUv = {2.0f / float(kImageWidth), 2.0f / float(kImageHeight)};
 }
 
-bool OverlayCanvas::bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit)
+bool OverlayCanvas::bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit,
+                         const std::string& only)
 {
     Font font;
     if (!font.load(path))
@@ -34,6 +35,7 @@ bool OverlayCanvas::bake(BakedFont& out, const std::string& path, const std::vec
     out.sizes.clear();
     out.top = top;
     out.path = path;
+    out.only = only;
     const uint8_t white[3] = {255, 255, 255};
     int penY = top;
     for (float px : sizes) {
@@ -47,6 +49,12 @@ bool OverlayCanvas::bake(BakedFont& out, const std::string& path, const std::vec
         for (int c = 32; c < 128; ++c) {
             const std::string s(1, char(c));
             const float adv = font.measure(s, px);
+            if (!only.empty() && only.find(char(c)) == std::string::npos) {
+                Glyph& skip = b.glyphs[size_t(c - 32)];
+                skip.uv0 = skip.uv1 = m_whiteUv; // (zero size: draws nothing)
+                skip.advance = c == 32 ? adv : 0.0f;
+                continue;
+            }
             const int cellW = int(std::ceil(adv)) + 6;
             if (penX + cellW > int(kImageWidth)) {
                 penX = 0;
@@ -92,6 +100,18 @@ int OverlayCanvas::addFont(const std::string& path, const std::vector<float>& si
     BakedFont f;
     const int top = m_fonts.back().bottom + 4;
     if (!bake(f, path, sizes, top, int(kImageHeight)))
+        return -1;
+    m_fonts.push_back(std::move(f));
+    return int(m_fonts.size()) - 1;
+}
+
+int OverlayCanvas::addFont(const std::string& path, const std::vector<float>& sizes, const std::string& only)
+{
+    if (m_fonts.empty() || sizes.empty())
+        return -1;
+    BakedFont f;
+    const int top = m_fonts.back().bottom + 4;
+    if (!bake(f, path, sizes, top, int(kImageHeight), only))
         return -1;
     m_fonts.push_back(std::move(f));
     return int(m_fonts.size()) - 1;

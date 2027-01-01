@@ -1,0 +1,70 @@
+# Job: an afternoon on a Mister Melty truck (gigs J6).
+#
+# Mister Melty's trucks load up at Packer's Row Cold Storage. On a hot
+# afternoon there's always a truck with no driver: Sal, who runs the lot,
+# pays a day rate plus a cut of the window. Teo cruises the house blocks with
+# the tune on (it plays off the roof speaker while he's under ~25 mph), pulls up
+# at a kerb and the line forms on its own: the same customers, line and window
+# the city's own trucks get (city/StreetVendors, CityServices playerIceCreamStep).
+#
+# Offered on warm, dry afternoons only, like the real thing (gig.hour, gig.hot: 68 F and up).
+# Now and then there's trouble: another truck on Mister Melty's turf.
+
+mission ice_cream
+title "Mister Melty"
+kind job
+giver "Mister Melty"
+blurb "Drive slow. Smile. Don't eat the stock."
+requires done.out and gig.hour >= 13 and gig.hour < 20 and gig.hot == 1
+repeatable
+start lot 4
+
+cast sal "Sal (Mister Melty)" voice 0
+cast teo "Teo" voice 1
+cast rival "Frosty Ray" voice 4
+
+marker cold place "Packer's Row Cold Storage" kerb
+marker lot near cold 0 6
+marker vanspot near cold 14 -2
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+
+say sal "You the guy from the app? Never mind. Truck four's loaded and its driver's at a wedding."
+say sal "Tune's on whenever you're rolling slow. Pull up at the kerb, window side in, and they come to you."
+say sal "Day rate's sixty, plus a buck a cone. Sell twenty and bring her back."
+wait_talk
+car van icecream at vanspot
+objective "Get in the Mister Melty truck"
+enter van
+checkpoint van
+roll turf 4
+objective "Sell 20 at the kerb"
+sell van 10
+if roll.turf == 1
+  say rival phone "Hey. Mister Melty. This is Frosty Ray's route. Has been for eleven summers."
+  say teo "Sal didn't mention that."
+  say rival phone "Sal never does. Move along or the tune stops for good."
+  wait_talk
+  choice turf "A rival truck says this is their route." 10 1
+    option move "Find another neighbourhood"
+    option stay "Keep selling right here"
+  if choice.turf == stay
+    say teo "Kids don't care whose truck it is."
+    say rival phone "Your funeral. I hope you like the taste of sugar in your gas tank."
+    add standing.melty 1
+  else
+    say teo "Plenty of blocks in Shy Town."
+  end
+end
+sell van 10
+say sal phone "Twenty! Bring her in, the freezer needs plugging in before it all melts."
+wait_talk
+objective "Bring the truck back to the lot"
+reach lot in van 12 stop
+say sal "Not bad. Sixty and twenty, and nobody ate the stock. Same time tomorrow if it's hot."
+cash 80
+log "Mister Melty: sold 20 from truck four."
+add standing.melty 1
+wait_talk
+pass

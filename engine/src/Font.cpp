@@ -24,6 +24,32 @@
 
 namespace redline {
 
+namespace {
+
+// The letters of a UTF-8 line, so "28°" is two digits and a degree sign. A byte
+// that isn't valid UTF-8 stands for itself (Latin-1).
+std::vector<int> letters(const std::string& text)
+{
+    std::vector<int> out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const int b = static_cast<unsigned char>(text[i]);
+        const size_t n = b >= 0xC2 && b < 0xE0 ? 2 : b >= 0xE0 && b < 0xF0 ? 3 : b >= 0xF0 && b < 0xF5 ? 4 : 1;
+        int c = n == 1 ? b : b & (0xFF >> (n + 1));
+        bool valid = i + n <= text.size();
+        for (size_t k = 1; valid && k < n; ++k) {
+            const int next = static_cast<unsigned char>(text[i + k]);
+            valid = (next & 0xC0) == 0x80;
+            c = (c << 6) | (next & 0x3F);
+        }
+        out.push_back(valid ? c : b);
+        i += valid ? n : 1;
+    }
+    return out;
+}
+
+} // namespace
+
 struct Font::Info {
     stbtt_fontinfo font;
 };
@@ -55,14 +81,15 @@ float Font::measure(const std::string& text, float pixelHeight) const
     if (!m_info)
         return 0.0f;
     const float scale = stbtt_ScaleForPixelHeight(&m_info->font, pixelHeight);
+    const std::vector<int> line = letters(text);
     float w = 0.0f;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const int c = static_cast<unsigned char>(text[i]);
+    for (size_t i = 0; i < line.size(); ++i) {
+        const int c = line[i];
         int advance = 0, lsb = 0;
         stbtt_GetCodepointHMetrics(&m_info->font, c, &advance, &lsb);
         w += float(advance) * scale;
-        if (i + 1 < text.size())
-            w += float(stbtt_GetCodepointKernAdvance(&m_info->font, c, static_cast<unsigned char>(text[i + 1]))) * scale;
+        if (i + 1 < line.size())
+            w += float(stbtt_GetCodepointKernAdvance(&m_info->font, c, line[i + 1])) * scale;
     }
     return w;
 }
@@ -93,8 +120,9 @@ void Font::draw(std::vector<uint8_t>& rgba, int width, int height, const std::st
     const float scale = stbtt_ScaleForPixelHeight(&m_info->font, pixelHeight);
     float pen = x;
     std::vector<unsigned char> glyph;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const int c = static_cast<unsigned char>(text[i]);
+    const std::vector<int> line = letters(text);
+    for (size_t i = 0; i < line.size(); ++i) {
+        const int c = line[i];
         int advance = 0, lsb = 0;
         stbtt_GetCodepointHMetrics(&m_info->font, c, &advance, &lsb);
         const float shift = pen - std::floor(pen);
@@ -120,8 +148,8 @@ void Font::draw(std::vector<uint8_t>& rgba, int width, int height, const std::st
                 }
         }
         pen += float(advance) * scale;
-        if (i + 1 < text.size())
-            pen += float(stbtt_GetCodepointKernAdvance(&m_info->font, c, static_cast<unsigned char>(text[i + 1]))) * scale;
+        if (i + 1 < line.size())
+            pen += float(stbtt_GetCodepointKernAdvance(&m_info->font, c, line[i + 1])) * scale;
     }
 }
 

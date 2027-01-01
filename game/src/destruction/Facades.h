@@ -64,6 +64,7 @@ struct FacadeDebris {
     glm::vec3 half{0.1f};
     glm::vec3 tint{1.0f};
     int layer = -1;
+    uint32_t seed = 0;           // its broken shape
     float mass = 1.0f;
     float still = 0.0f;          // seconds barely moving
     float age = 0.0f;
@@ -76,9 +77,12 @@ struct FacadeEvent {
     enum class Kind : uint8_t { BlownOut, Thud } kind = Kind::BlownOut;
     glm::vec3 position{0.0f};
     float size = 1.0f;           // bays (BlownOut) or kg (Thud)
+    glm::vec3 dust{-1.0f};       // the dust's colour (sRGB): the wall's own brick or stone
 };
 
 // Every piece of debris as boxes (positions relative to `origin`).
+// Vertices per piece of debris in debrisMesh (a broken chunk: 12 flat triangles).
+inline constexpr size_t kDebrisVertices = 36;
 void debrisMesh(const std::vector<FacadeDebris>& debris, const glm::vec3& origin, redline::MeshData& out);
 
 class FacadeDamage {

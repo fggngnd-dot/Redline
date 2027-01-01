@@ -1,4 +1,5 @@
 #include "redline/Window.h"
+#include "redline/Mesh.h"
 #include "gl/GL.h"
 #include "redline/Log.h"
 
@@ -170,7 +171,7 @@ std::string codeName(int code)
 }
 } // namespace input
 
-Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL)
+Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL), m_visible(settings.visible)
 {
     if (g_windowCount == 0) {
         glfwSetErrorCallback(onGlfwError);
@@ -191,6 +192,11 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Direct3D 12 makes its own swap chain
     }
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    if (!settings.visible) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
 
     m_windowedSize = {settings.width, settings.height};
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
@@ -206,6 +212,7 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
     glfwSetWindowFocusCallback(m_window, &Window::onFocus);
     m_focused = glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
 
+    paintSplash();
     if (!m_openGL) {
         pollInput();
         return;
@@ -254,8 +261,73 @@ void* Window::nativeHandle() const
 #endif
 }
 
+void Window::keepAnswering()
+{
+    if (std::this_thread::get_id() != m_thread)
+        return;
+    const double now = glfwGetTime();
+    if (now - m_lastAnswer < 0.1)
+        return;
+    m_lastAnswer = now;
+    glfwPollEvents();
+    // Dragging or uncovering the window wipes what GDI painted: paint it again.
+    if (m_splash)
+        paintSplash();
+}
+
+void Window::paintSplash()
+{
+#if defined(_WIN32)
+    if (!m_splash || !m_window)
+        return;
+    HWND hwnd = glfwGetWin32Window(m_window);
+    RECT rc{};
+    if (!hwnd || !GetClientRect(hwnd, &rc) || rc.right <= 0 || rc.bottom <= 0)
+        return;
+    HDC dc = GetDC(hwnd);
+    if (!dc)
+        return;
+    const int w = rc.right, h = rc.bottom;
+    HBRUSH back = CreateSolidBrush(RGB(9, 9, 10));
+    FillRect(dc, &rc, back);
+    DeleteObject(back);
+
+    // The same layout as the game's own loading screen: the name, a red bar, what is happening.
+    const int titleH = std::max(24, h / 7);
+    HFONT title = CreateFontW(-titleH, 0, 0, 0, FW_HEAVY, TRUE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    HFONT captionFont = CreateFontW(-std::max(12, h / 40), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS,
+                              L"Segoe UI");
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ old = SelectObject(dc, title);
+    SetTextColor(dc, RGB(236, 233, 228));
+    RECT t{0, h / 2 - titleH - titleH / 3, w, h / 2 - titleH / 6};
+    DrawTextW(dc, L"REDLINE", -1, &t, DT_CENTER | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX);
+    RECT bar{w / 2 - titleH * 2, h / 2 - titleH / 12, w / 2 + titleH * 2, h / 2 + titleH / 24};
+    HBRUSH red = CreateSolidBrush(RGB(226, 30, 45));
+    FillRect(dc, &bar, red);
+    DeleteObject(red);
+    SelectObject(dc, captionFont);
+    SetTextColor(dc, RGB(150, 150, 155));
+    RECT l{0, h / 2 + titleH / 2, w, h / 2 + titleH};
+    DrawTextW(dc, L"STARTING THE GRAPHICS CARD", -1, &l, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(title);
+    DeleteObject(captionFont);
+    ReleaseDC(hwnd, dc);
+    // Nothing else paints this window yet: call the picture good, so Windows
+    // doesn't ask again and again.
+    ValidateRect(hwnd, nullptr);
+#else
+    m_splash = false;
+#endif
+}
+
 void Window::endFrame()
 {
+    releaseFreedMeshes();
+    m_splash = false;
     if (m_openGL)
         glfwSwapBuffers(m_window);
     glfwPollEvents();
@@ -495,6 +567,8 @@ std::vector<DisplayMode> Window::displayModes() const
 
 void Window::setWindowMode(WindowMode mode, int width, int height)
 {
+    if (!m_visible)
+        return; // changing monitors would put a hidden window on the screen
     GLFWmonitor* current = glfwGetWindowMonitor(m_window);
     if (!current && m_mode == WindowMode::Windowed) {
         // Remember where the window was, to go back there.

@@ -41,6 +41,10 @@ struct TrafficObstacle {
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
 };
 
+// A car at `pos` facing `fwd` (half sizes `halfLength`, `halfWidth`) squeezing past a jam: is `seen`
+// close in front of it, in its way (within 9 m of its nose)? A physics car slows to a walk then.
+bool closeInFront(glm::vec2 pos, glm::vec2 fwd, float halfLength, float halfWidth, const TrafficObstacle& seen);
+
 // The quickest way to one junction from every other junction on the island
 // (Dijkstra over the street grid, by drive time at the speed limits), so
 // emergency vehicles take a real route from their station rather than just
@@ -101,6 +105,8 @@ struct TrafficAgent {
     float speedFactor = 1.0f;     // how close to the limit they drive
     float gap = 2.2f;             // metres they leave to the car ahead when stopped
     float distraction = 0.0f;     // > 0: looking at their phone (not watching the car ahead)
+    float gawkFor = 0.0f;         // seconds left staring at something (TrafficSystem::spectacle)
+    uint32_t gawkedAt = 0;        // ... which one: nobody stops twice for the same thing
     float stoppedAt = 0.0f;       // seconds stopped at the stop line (all-way stops)
     float blockedTime = 0.0f;     // seconds held up by someone who isn't moving
     float wedgedTime = 0.0f;      // an emergency vehicle not moving with nothing in its way (stuck after a crash)
@@ -143,11 +149,19 @@ struct TrafficAgent {
     bool lightsOn = false;  // emergency lights flashing (drawn by the game)
     bool stopArm = false;   // a school bus stopped with its stop arm out: traffic waits behind it, nobody goes round
     float overtake = 0.0f;  // seconds left going round something in the lane (on the wrong side)
+    // What it last stopped for (logged when a bus is held up): 0 nothing, 1 a light or stop line, 2 the car `waitOn`, 3 a person, 4 the player, 5 a threat.
+    int waitWhy = 0;
+    uint32_t waitOn = 0;
     float lastReplan = 0.0f;
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
+    bool chauffeur = false; // Teo's vehicle, a driver at its wheel while he walks about inside (adopt): always a physics car
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
     float noseIn = 0.0f;    // seconds a chasing car has pushed against something without moving
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
+    bool workingFree = false; // backing off a car that won't move, to go round it once clear
+    float stuckTime = 0.0f;   // seconds standing still in traffic (not parked, not at its destination)
+    int backOffs = 0;         // tries at backing off and going round since it last really got going (two, then it waits)
+    int backOffWaits = 0;     // looks that found no room yet (a car passing beside, one close behind): it looks again
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
@@ -177,6 +191,10 @@ public:
     const std::vector<std::unique_ptr<TrafficAgent>>& agents() const { return m_agents; }
     // The player took this car (carjacking): it stops being traffic.
     void release(const Car* car);
+    // A driver takes this car's wheel (Teo's RV while he walks about inside it, vehicles/WalkIn.h): it joins the
+    // nearest road the way it faces and drives on like traffic, never turned into a ghost, until release().
+    // nullptr when there's no road under it.
+    TrafficAgent* adopt(const World& world, Car& car);
     TrafficAgent* agentFor(const Car* car);
     std::vector<HornEvent> takeHorns();
 
@@ -186,6 +204,9 @@ public:
     TrafficAgent* findAgent(uint32_t id);
     const TrafficAgent* findAgent(uint32_t id) const { return const_cast<TrafficSystem*>(this)->findAgent(id); }
     void removeAgent(uint32_t id);
+    // Held up behind `a`'s blocker for good: the line in front ends in a car going nowhere, or loops back
+    // (cars waiting on each other). Not a queue at a light, or for someone in the road.
+    bool deadlocked(const TrafficAgent& a, const char** why = nullptr) const;
     // New orders take effect at once (the turn at the next junction is picked again).
     // planned: follow the quickest route even when close (otherwise only beyond 250 m;
     // nearer, it just turns toward the destination at each junction).
@@ -201,6 +222,17 @@ public:
     // How much grip the road has at a place (1 dry, ~0.3 packed snow, ~0.1 ice):
     // drivers slow down and brake gently on a slippery road. Empty: always dry.
     std::function<float(glm::vec2)> gripAt;
+
+    // Something nobody drives past: a car in the air. Those near it slow to a crawl or stop dead
+    // and stare, then drive on. Set again every step it's there (id 0: nothing).
+    struct Spectacle {
+        uint32_t id = 0;
+        glm::vec3 at{0.0f};
+        float radius = 0.0f;
+        bool alarming = false; // before anyone had seen such a thing: most stop
+    };
+    Spectacle spectacle;
+    int gawkers() const { return m_gawkers; } // drivers who have stopped or slowed for one so far
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
     int maxCars = 110;
@@ -229,6 +261,7 @@ private:
     std::vector<TrafficObstacle> m_obstacles;
     std::vector<HornEvent> m_horns;
     TrafficStats m_stats;
+    int m_gawkers = 0;
     uint32_t m_nextId = 1;
     uint32_t m_rng = 12345;
     bool m_started = false;

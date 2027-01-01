@@ -13,6 +13,7 @@ options (comma separated, optional):
               down README.md shows it (docs/screenshots/latest/NAME.jpg)
     at=N      take the picture at frame N instead of 6 (for scenes that need
               time to play out: crashes, collapses, fights)
+    time      draw it with the time travel game (RedlineTimeTravel) instead
 
 Files are read in name order (00-hero.txt, 10-city.txt, ...).
 
@@ -59,7 +60,7 @@ def shots():
             if name in seen:
                 sys.exit(f'{where}: shot "{name}" is already in {seen[name]}')
             for o in options:
-                if o not in ('hero', 'hidden') and not re.match(r'^at=\d+$', o):
+                if o not in ('hero', 'hidden', 'time') and not re.match(r'^at=\d+$', o):
                     sys.exit(f'{where}: unknown option "{o}"')
             if '|' in caption or '"' in caption or '<' in caption:
                 sys.exit(f'{where}: no | " or < in captions')

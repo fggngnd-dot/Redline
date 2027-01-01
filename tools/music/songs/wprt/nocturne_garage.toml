@@ -1,0 +1,17 @@
+# Nocturne for a Parking Garage, Op. 9: written by tools/music/songs/wprt/nocturne_garage.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Nocturne for a Parking Garage, Op. 9"
+artist = "Ottilie Brandvogt (1838)"
+station = "wprt"
+energy = 1
+
+[master]
+room = "hall"
+room_level = 0.55
+loudness = -19.0
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = 0.0
+room = 0.35
+width = 1.1

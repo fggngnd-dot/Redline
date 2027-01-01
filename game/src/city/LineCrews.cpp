@@ -1,4 +1,4 @@
-// ComEdy Electric's line crews, and the Bureau of Rodent Relations
+// Lakeshore Electric's line crews, and the Bureau of Rodent Control
 // (city/CityServices.h).
 //
 // Line crews work the overhead lines on the wooden poles that run along the
@@ -14,7 +14,7 @@
 // some blocks far more than others. At night they come out and forage round
 // the carts, and run for their holes when anyone comes near; by day you see
 // the odd one. When a block's rats get bad enough someone calls 311, and the
-// Bureau of Rodent Relations sends a baiter: he goes from burrow to burrow,
+// Bureau of Rodent Control sends a baiter: he goes from burrow to burrow,
 // kneels and pours bait down each one and stamps the hole shut. The block's
 // rats die off over the next days, and come back weeks later.
 
@@ -697,7 +697,7 @@ void CityServices::stepRats(const World& w, const CityInput& in, const Pedestria
     }
 }
 
-// ---- The Bureau of Rodent Relations --------------------------------------------------------
+// ---- The Bureau of Rodent Control --------------------------------------------------------
 
 void CityServices::rodentDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem&)
 {
@@ -892,7 +892,7 @@ void CityServices::stepRodent(const World& w, Crew& c, TrafficSystem& traffic, P
         p->orders.hasFace = false;
         if (near(*p, door, 0.7f) || j.time > 45.0f) {
             m_blockBaited[blockKey(c.bx, c.bz)] = dayIndex(m_clock);
-            m_events.push_back({CityEvent::Kind::Message, 0, p->position, "Bureau of Rodent Relations baited the rat burrows on this block"});
+            m_events.push_back({CityEvent::Kind::Message, 0, p->position, "Bureau of Rodent Control baited the rat burrows on this block"});
             people.remove(p->id);
             c.people.clear();
             c.jobs.clear();

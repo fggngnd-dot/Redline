@@ -16,6 +16,8 @@
 #include "Simulation.h"
 #include "StreetProps.h"
 #include "World.h"
+#include "services/RadioEditor.h"
+#include "services/ServiceView.h"
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
@@ -226,6 +228,24 @@ int main()
 
     {
         std::printf("The police radio's words:\n");
+        {
+            // The scanner's editor (12-20 playtest: she talked too much, the same lines over and over).
+            radio::RadioEditor ed;
+            auto line = [](const std::string& t, bool urgent = false) { RadioLine l; l.text = t; l.urgent = urgent; return l; };
+            check(radio::gist("Squad 12 advises, shots fired! Thirty-Fifth-ish Street!") == radio::gist("Squad 13 advises, shots fired! Thirty-Fifth-ish Street!"),
+                  "callsigns don't make two lines different", 0);
+            check(ed.admit(line("Squad 12 advises, shots fired! Send everybody!", true), 0.0f), "an urgent line goes out", 0);
+            check(!ed.admit(line("Squad 13 advises, shots fired! Send everybody!", true), 30.0f), "the same urgent words 30 s later don't", 0);
+            check(ed.admit(line("Squad 13 advises, shots fired! Send everybody!", true), 70.0f), "... but can after a minute", 0);
+            int responding = 0;
+            for (int i = 0; i < 6; ++i)
+                responding += ed.admit(line("Squad " + std::to_string(15 + i) + ", responding, code three, from District " + std::to_string(i + 1) + "."),
+                                       100.0f + 7.0f * float(i)) ? 1 : 0;
+            check(responding == 1, "six units responding within 40 s: one line, not six", responding);
+            check(radio::classify(line("Ring units. We have a ten seventy-one, shots fired.")) == radio::LineKind::Call, "a new call is a call", 0);
+            check(ed.admit(line("Ring units. We have a two-eleven, armed robbery, Madcap Street."), 101.0f), "a new call gets out even right after another line", 0);
+            check(ed.dropped() >= 6, "dropped lines are counted", ed.dropped());
+        }
         check(radio::phoneticPlate("7KX") == "seven, King, X-ray", "a partial plate in the phonetic alphabet", 0);
         check(radio::spokenHeight("5'10\"") == "five foot ten", "heights read out in words", 0);
         SuspectDescription d;
@@ -240,7 +260,7 @@ int main()
         d.set(Trait::Shoes, "white sneakers", 0.3f, 0);
         d.set(Trait::Carrying, "black duffel bag", 0.9f, 0);
         d.set(Trait::Weapon, "handgun", 0.9f, 0);
-        const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
+        const std::string said = radio::crimeCall("silent alarm: armed robbery at Union Lake Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
         std::printf("    \"%s\"\n", said.c_str());
         std::string lower = said;
         for (char& c : lower)
@@ -250,7 +270,7 @@ int main()
         check(has("a black bomber jacket over a white t-shirt, blue jeans") && has("possibly white sneakers"),
               "every piece of clothing, with the shaky one marked possibly", 0);
         check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
-        check(has("two-eleven, armed robbery in progress, chased bank"), "the call goes out with its code and in plain words", 0);
+        check(has("two-eleven, armed robbery in progress, union lake bank"), "the call goes out with its code and in plain words", 0);
         check(has("code three") || has("caution"), "and how to roll: an armed suspect means code three", 0);
         // Short clipped sentences, the way a scanner reads: no sentence runs on.
         size_t longest = 0, from = 0;
@@ -270,7 +290,7 @@ int main()
         // Plates: witnesses read what they can; partial reads agree with the whole.
         SuspectDescription car;
         car.inCar = true;
-        car.set(Trait::Vehicle, "Toyoyo Calmly", 1, 0);
+        car.set(Trait::Vehicle, "Hoshida Serene", 1, 0);
         car.set(Trait::Plate, "7KXD418", 1, 0);
         check(witnessed(car, 4.0f, true, 1, 3, 0).get(Trait::Plate).size() <= 7 &&
                   witnessed(car, 15.0f, true, 4, 3, 0).get(Trait::Plate).size() <= 3,
@@ -308,7 +328,43 @@ int main()
     std::printf("Somebody collapses:\n");
     g_heard.clear();
     check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
-    took = run(sim, 600.0f, [] { return heard("Patient delivered"); }); // help drives in from the station
+    // (A trace of the ambulance every 20 s, printed if it never delivers: where it got to.)
+    std::string trace;
+    const float traceFrom = sim.time();
+    float nextTrace = 0.0f, traced = 0.0f;
+    took = run(sim, 600.0f, [&] { // help drives in from the station (asked every half second)
+        traced = sim.time() - traceFrom;
+        if (traced >= nextTrace) {
+            nextTrace += traced < 60.0f ? 4.0f : 20.0f;
+            bool any = false;
+            for (const auto& u : sim.services().units())
+                any |= u->kind == UnitKind::Ambulance;
+            if (!any) {
+                char line[80];
+                std::snprintf(line, sizeof line, "    %5.0f s  no ambulance out\n", traced);
+                trace += line;
+            }
+            for (const auto& u : sim.services().units()) {
+                if (u->kind != UnitKind::Ambulance)
+                    continue;
+                char line[400];
+                const TrafficAgent* a = sim.traffic().findAgent(u->agent);
+                std::snprintf(line, sizeof line, "    %5.0f s  ambulance %u phase %d (%.0f s) at %.1f %.1f %.1f%s, scene %.1f %.1f, stopped %.1f s, crew out %d, loaded %d\n",
+                              traced, u->id, int(u->phase), u->phaseTime, a ? a->position.x : 0.0f, a ? a->position.y : 0.0f,
+                              a ? a->position.z : 0.0f, a ? (a->car ? "" : " (ghost)") : " (no vehicle)", u->scene.x, u->scene.y,
+                              u->stoppedFor, int(u->crewOut), int(u->loaded));
+                trace += line;
+                for (uint32_t id : u->crew)
+                    if (const Pedestrian* q = sim.pedestrians().find(id)) {
+                        std::snprintf(line, sizeof line, "             medic %u at %.1f %.1f %.1f\n", id, q->position.x, q->position.y, q->position.z);
+                        trace += line;
+                    }
+            }
+        }
+        return heard("Patient delivered");
+    });
+    if (!heard("Patient delivered"))
+        std::printf("%s", trace.c_str());
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
@@ -669,7 +725,9 @@ int main()
         sim.reportPlayer(2);
         run(sim, 1.0f);
         const float slower = firstEta();
-        check(usual > 0.0f && slower > usual + 5.0f, "the real job then waited longer for a car (seconds, usual vs now)", slower - usual);
+        // (usual is -1 when no car took the job; 0 is a real answer: a car on another job was already beside
+        // him. On Linux CI one was, out at a collision there, since PR 395's fight change shifted the street.)
+        check(usual >= 0.0f && slower > usual + 5.0f, "the real job then waited longer for a car (seconds, usual vs now)", slower - usual);
         std::printf("    first car's ETA: %.0f s usually, %.0f s with the decoys out\n", usual, slower);
         sim.services().standDown();
         took = run(sim, 240.0f, [&] { return heard("unfounded") || heard("bogus"); });
@@ -727,6 +785,44 @@ int main()
         sim.services().backupAfter = keepBackup;
         sim.services().standDown();
         run(sim, 20.0f);
+    }
+
+    std::printf("A cruiser someone else drives flashes its own bar:\n");
+    {
+        int model = -1;
+        for (size_t i = 0; i < carCatalogue().size() && model < 0; ++i)
+            if (carCatalogue()[i].livery == Livery::Police && !carCatalogue()[i].hidden && sim.carModels()[i].hasLightBar)
+                model = int(i);
+        check(model >= 0, "a police car with a light bar in the catalogue", model);
+        const glm::vec3 me = sim.player().feet();
+        Car* cruiser = model >= 0 ? sim.cars().spawn(model, 0, me + glm::vec3(6.0f, 0.5f, 0.0f), 0.0f) : nullptr;
+        auto shows = [&](bool& on) {
+            for (const BarredVehicle& b : barredVehicles(sim))
+                if (b.car == cruiser) {
+                    on = b.on;
+                    return true;
+                }
+            return false;
+        };
+        bool on = false;
+        check(cruiser && !shows(on), "parked with its lights off, no bar flashes", 0);
+        if (cruiser) {
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            const bool lit = shows(on) && on;
+            check(lit, "lights on: its own bar flashes", lit);
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            check(!cruiser->controls.emergencyLights() && !shows(on), "and off again", 0);
+            sim.cars().remove(cruiser);
+        }
+        uint32_t beats = 0, units = 0;
+        std::vector<uint32_t> seen;
+        for (const BarredVehicle& b : barredVehicles(sim))
+            if (b.agent) {
+                ++units;
+                if (std::find(seen.begin(), seen.end(), b.beat) == seen.end())
+                    seen.push_back(b.beat), ++beats;
+            }
+        check(beats == units, "every unit out flashes on its own beat", units);
     }
 
     std::printf("A suspect who gets away:\n");

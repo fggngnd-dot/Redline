@@ -56,6 +56,9 @@ public:
     void update(const std::vector<glm::vec3>& focusPoints);
     // Blocks until the chunks within `radius` of `pos` are solid (startup, teleports).
     void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 15.0f);
+    // The same without waiting: asks for those chunks, takes in any that are done, and says
+    // whether they're all solid yet (a teleport that loads over several frames).
+    bool warm(const glm::vec3& pos, float radius);
     // Is the chunk under this point loaded?
     bool isLoaded(const glm::vec3& pos) const;
     // Drops everything and starts again with a new generator.

@@ -63,8 +63,10 @@ public:
     float mowerGain() const;
     float trimmerGain() const;
     float blowerGain() const;
+    float leafRakeGain() const;
     float iceCreamTuneGain() const;
     float cartWheelsGain() const;
+    float plowGain() const; // winter S8: a plow's blade scraping the street
     float generatorGain() const;   // a news live truck's generator
     float compressorGain() const;  // its mast going up or down
     float newsRotorGain() const;
@@ -93,7 +95,8 @@ private:
 
     redline::audio::AudioDevice& m_device;
     std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor, m_bells, m_doorOpen, m_doorShut;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower, m_tune, m_wheels, m_plow;
+    Loop m_leafRake; // autumn S11: a fan rake through dry leaves
     Loop m_generator, m_compressor, m_newsRotor, m_exEngine, m_exDig, m_exTracks;
     std::unordered_map<uint32_t, float> m_exDoors; // each excavator's cab door, last time
     int m_cabDoorsHeard = 0;

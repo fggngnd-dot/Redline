@@ -1,0 +1,41 @@
+# Divertimento in Rush-Hour Traffic: written by tools/music/songs/wprt/divertimento_traffic.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Divertimento in Rush-Hour Traffic"
+artist = "Ignaz Pfefferkorn (1791)"
+station = "wprt"
+energy = 2
+
+[master]
+room = "hall"
+room_level = 0.5
+loudness = -18.0
+
+[track."Flute"]
+program = "@vsco_flute_stac"
+gain = -2.0
+pan = -0.35
+room = 0.35
+
+[track."Oboe"]
+program = "@vsco_oboe"
+gain = -3.0
+pan = -0.1
+room = 0.35
+
+[track."Clarinet"]
+program = "@vsco_clarinet_stac"
+gain = -6.0
+pan = 0.15
+room = 0.35
+
+[track."Horn"]
+program = "@vsco_horn"
+gain = -9.0
+pan = 0.35
+room = 0.45
+
+[track."Bassoon"]
+program = "@vsco_bassoon"
+gain = -4.0
+pan = 0.5
+room = 0.35

@@ -1,0 +1,48 @@
+# Ninety-Six Payments on a Pickup: written by tools/music/songs/kaskaw/truck_payment.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Ninety-Six Payments on a Pickup"
+artist = "The Overdraft Brothers"
+station = "kaskaw"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.5
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/02-kit-brushes.sfz"
+cc = { 4 = 0 }
+gain = -1.5
+room = 0.12
+
+[track."Bass"]
+program = "karoryfer.black-and-blue-basses/Programs/04-babyblue_warm.sfz"
+gain = -3.0
+
+[track."Acoustic"]
+program = "karoryfer.shinyguitar/Programs/main.sfz"
+cc = { 100 = 127 }
+gain = -5.0
+pan = -0.4
+room = 0.15
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -7.0
+pan = 0.3
+room = 0.2
+
+[track."Twang"]
+program = "karoryfer.black-and-green-guitars/Programs/04-green_twang.sfz"
+amp = 2.2
+tone = 4200
+gain = -3.0
+pan = 0.25
+room = 0.22
+
+[track."Fiddle"]
+program = "@vsco_violin_solo"
+gain = -4.0
+pan = -0.15
+room = 0.3

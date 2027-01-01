@@ -24,6 +24,10 @@
 
 #include <glm/mat4x4.hpp>
 
+namespace sandbox::ui {
+class Captions;
+}
+
 namespace sandbox::story {
 
 class MissionView {
@@ -36,6 +40,11 @@ public:
               const glm::vec3& viewPos, float realTime, bool hidden, bool subtitles = true);
 
     static redline::Rgba speakerColour(int voice);
+
+    // The game's one subtitle stack (ui/Captions.h): when set, spoken lines go
+    // there (and its bottom is kept above the objective and the cutscene bar)
+    // instead of being drawn here.
+    ui::Captions* captions = nullptr;
 
 private:
     void drawMarkers(const MissionSystem& missions, float W, float H, float u, const glm::mat4& viewProj,

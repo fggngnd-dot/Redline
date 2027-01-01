@@ -1,0 +1,222 @@
+# KNEWS 780 AM "All News, Some Truth". Anchor: Barbara Kettleworth (A). Reporter: Doug Fennick (D).
+# The crime stories are built in the game from a lead (what happened) and a place (where), see newsBreak().
+cast = Barbara Kettleworth, woman, crisp news anchor
+cast.A = Barbara Kettleworth, woman, crisp news anchor
+cast.D = Doug Fennick, man, field reporter, a bit out of breath
+host = KNEWS 780
+sting = @vsco_trumpet 60 67 72
+
+== id
+A: K NEWS. Seven eighty. All news. Some truth.
+== id
+A: You're listening to K NEWS, seven eighty A M. Shy Town's news, every twenty minutes, or whenever something blows up.
+== id
+D: K NEWS seven eighty. We report. You panic.
+== news flash
+A: This just in.
+== news flash
+A: Breaking news from the K NEWS newsroom.
+== news flash
+A: We interrupt this broadcast with breaking news.
+== news headlines
+A: K NEWS headlines. Here's what's happening.
+== news headlines
+A: It's time for the headlines on K NEWS seven eighty.
+
+# Leads: "now" for a call minutes old, "earlier" for the headlines.
+== news lead:shooting:now
+A: Police are responding right now to reports of gunfire
+== news lead:shooting:now
+A: Officers are rushing to a shooting, with several callers reporting shots fired
+== news lead:shooting:earlier
+A: Police are still investigating a shooting earlier today
+== news lead:shooting:earlier
+A: Detectives are looking for witnesses to a shooting
+== news lead:assault:now
+A: Police are on the way to a violent assault, reported just minutes ago
+== news lead:assault:earlier
+A: Police are looking for a suspect after a man was beaten in the street
+== news lead:carjacking:now
+A: A driver has been dragged from their car in a carjacking, just moments ago
+== news lead:carjacking:earlier
+A: Police are searching for a stolen car after a brazen carjacking
+== news lead:armed:now
+A: Callers report a person threatening people with a weapon, right now,
+== news lead:armed:earlier
+A: Police want to hear from anyone who saw an armed suspect frightening shoppers
+== news lead:explosion:now
+A: Breaking, a large explosion has been reported, with smoke seen for miles,
+== news lead:explosion:earlier
+A: Investigators are combing through the scene of an explosion
+== news lead:nuclear:now
+A: Emergency sirens are sounding after an explosion at the Kaskaw nuclear plant. Authorities urge residents to stay indoors. The plant is
+== news lead:nuclear:earlier
+A: Officials are still assessing the damage at the nuclear plant, after the explosion
+== news lead:fire:now
+A: Firefighters are battling a fire, with crews arriving now,
+== news lead:fire:earlier
+A: Fire investigators are looking for the cause of a fire
+== news lead:car_fire:now
+A: Firefighters are on the way to a car fire, with black smoke reported
+== news lead:car_fire:earlier
+A: Police are treating a car fire as suspicious,
+== news lead:hit_and_run:now
+A: Police are hunting a driver who ran down a pedestrian and kept going, just minutes ago,
+== news lead:hit_and_run:earlier
+A: Police are appealing for information about a hit and run
+== news lead:camera:now
+A: Security camera footage obtained by K NEWS shows a crime in progress
+== news lead:camera:earlier
+A: Police are studying security camera footage of a crime
+
+# Filler stories: played like songs between the news breaks.
+== show cityhall_budget | title=City Hall: The Pothole Budget | energy=2
+A: At City Hall today, the council approved a new budget for road repairs. Councilman Rudy Pelloni said every pothole in Shy Town will be filled by next spring.
+D: Barbara, he said the same thing last spring.
+A: He did, Doug. And the spring before that. When asked which spring, the councilman said, a good one. In other news, the city's pothole hotline was itself put on hold after the line became, quote, too bumpy.
+== show weather_lake | title=K NEWS Weather | energy=1
+D: K NEWS weather. Lake Kaskaw is making its own weather again today. Expect sun on the north side, sleet on the south side, and a light drizzle of regret over the Stockyards. Temperatures will feel colder than they are, which is the official Shy Town forecast every day of the year.
+A: Thank you Doug. Bundle up.
+== show traffic_skyway | title=K NEWS Traffic | energy=2
+D: Traffic on the sevens. The Crook County Skyway is backed up from the toll plaza to the Ring, after a truck carrying ten thousand rubber ducks lost its load. Drivers are advised to go slow, and not to keep the ducks. The El Blue Line is running with delays, the Red Line is running with more delays, and the Purple Line is running, we are told, in theory.
+== show zoo_escape | title=Zoo Goat Still at Large | energy=1
+A: The Linkin' Bark Zoo says its famous goat, Gerald, has escaped for the third time this month. Gerald was last seen eating a parking ticket on a car near the lakefront.
+D: Barbara, did the car's owner complain?
+A: Doug, the owner reportedly thanked the goat. Anyone who sees Gerald is asked not to approach him, as he is, quote, very judgmental.
+== show tower_skydeck | title=Skydeck Glass Box Reopens | energy=1
+A: The glass sky ledge at the top of Wheelie's Tower has reopened after cleaning. Officials say the ledge is completely safe, and that the cracking sound some visitors report is normal, and is, quote, mostly the glass settling in. Tickets are on sale now, and nervous visitors may keep their eyes closed at no extra charge.
+== show police_overtime | title=Police Overtime at a Record | energy=2
+D: The Shy Town police department says officer overtime is at a record high this year. A spokesperson blamed what he called, an unusual amount of chaos in the city, much of it involving cars, explosions, and one person in particular who refuses to stop. The department is asking residents to, quote, please just obey the speed limit for one afternoon.
+== show scamtrak_delay | title=Scamtrak Apologizes Again | energy=1
+A: Scamtrak has apologized for delays on its island line today, after a train was stopped for two hours by what the conductor described as a very confident deer. Passengers were offered complimentary pretzels and a printed apology. Scamtrak says service is back on schedule, a phrase it has never been asked to define.
+== show corn_bowl | title=Sports: Corn Bowl Week | energy=2
+D: In sports, it's Corn Bowl week. The Kaskaw State Kernels host the Indianuh Tech Tractors on Saturday. Fans are reminded that geese are not allowed on the field, after the infamous goose game of nineteen seventy-four. The Shy Town Stockyards, meanwhile, are still looking for a quarterback. Any quarterback, we're told. Even you.
+== show lake_monster | title=Lake Monster Sighting | energy=1
+A: A boater on Lake Kaskaw says he saw the lake monster this morning, near Eager Beaver Island. He described it as long, dark, and looking at him funny. Scientists from the Museum of Silence and Industry examined his photo and identified the creature as a log. The boater says the log was, quote, definitely looking at him funny.
+== show heatwave_power | title=ComEdy Electric Asks for Patience | energy=1
+D: ComEdy Electric is asking customers for patience after outages hit several neighborhoods last night. The utility blamed squirrels, the weather, and, in one case, a man who tried to charge his car from a streetlight. Crews are working around the clock. ComEdy reminds customers that the outage map is online, if you have power to look at it.
+== show bar_fire_chili | title=Chili Cook-Off Ends in Evacuation | energy=2
+A: The annual Pilsner chili cook-off ended early this year when a contestant's chili was declared, by the fire department, a hazardous material. No one was hurt. The winning entry, a mild turkey chili, was described by the judges as, quote, legal.
+== show real_estate | title=Shy Town Rent Report | energy=1
+D: A new report says rent in Shy Town has gone up eleven percent this year. A one bedroom near the Ring now costs about the same as a small boat. Several residents say they have, in fact, moved onto small boats. The harbor master says he is, quote, running out of places to put them.
+== show city_rats | title=Rodent Relations Update | energy=1
+A: The city's Bureau of Rodent Relations says the rat population is down for the first time in a decade. The bureau credited its new program, which it called, talking to the rats. Critics say the rats were not consulted. The rats could not be reached for comment.
+== show sign_off | title=K NEWS: The Hour Ahead | energy=1
+A: That's the news for now. Stay with K NEWS seven eighty. If something happens in Shy Town, we'll tell you. If nothing happens, we'll tell you about that too. I'm Barbara Kettleworth.
+D: And I'm Doug Fennick. Drive safe out there. Or at least, drive.
+
+# Where it happened: one per district, town and county (the game picks by slug, see newsPlace()).
+== news place:archway
+in Archway.
+== news place:ashgrove
+in Ashgrove.
+== news place:austen
+in Austen.
+== news place:beverly_chills
+in Beverly Chills.
+== news place:bridgehill
+in Bridgehill.
+== news place:bronze_hill
+in Bronze Hill.
+== news place:chatterham
+in Chatterham.
+== news place:cisney
+in Cisney.
+== news place:cragmore
+in Cragmore.
+== news place:devour_avenue
+in Devour Avenue.
+== news place:edgemere
+in Edgemere.
+== news place:garfield_flats
+in Garfield Flats.
+== news place:gold_shore
+in Gold Shore.
+== news place:ivy_heights
+in Ivy Heights.
+== news place:jackson_shore
+in Jackson Shore.
+== news place:kesler_park
+in Kesler Park.
+== news place:kowal_park
+in Kowal Park.
+== news place:la_villita
+in La Villita.
+== news place:lantern_quarter
+in Lantern Quarter.
+== news place:lawnview
+in Lawnview.
+== news place:lincoln_squared
+in Lincoln Squared.
+== news place:linden_park
+in Linden Park.
+== news place:logan_fields
+in Logan Fields.
+== news place:midway_park
+in Midway Park.
+== news place:oakview
+in Oakview.
+== news place:pilsner
+in Pilsner.
+== news place:pullbrook
+in Pullbrook.
+== news place:rivermark
+in Rivermark.
+== news place:south_ring
+in the South Ring.
+== news place:southfield
+in Southfield.
+== news place:steel_harbor
+in Steel Harbor.
+== news place:stockyards
+in the Stockyards.
+== news place:the_mile
+in The Mile.
+== news place:the_ring
+in The Ring.
+== news place:upturn
+in Upturn.
+== news place:west_gate
+in West Gate.
+== news place:wicker_row
+in Wicker Row.
+== news place:shy_town
+in Shy Town.
+== news place:wrenfield
+in Wrenfield.
+== news place:millbrook
+in Millbrook.
+== news place:cedar_falls
+in Cedar Falls.
+== news place:pike_s_landing
+in Pike's Landing.
+== news place:fairhaven
+in Fairhaven.
+== news place:garnet
+in Garnet.
+== news place:redwater
+in Redwater.
+== news place:port_halcyon
+in Port Halcyon.
+== news place:sable_creek
+in Sable Creek.
+== news place:deadbolt
+in Deadbolt.
+== news place:kitty_squawk
+in Kitty Squawk.
+== news place:dam_fine
+in Dam Fine.
+== news place:crook_county
+in Crook County.
+== news place:lark_county
+in Lark County.
+== news place:carver_county
+in Carver County.
+== news place:ironwood_county
+in Ironwood County.
+== news place:briar_county
+in Briar County.
+== news place:saltmarsh_county
+in Saltmarsh County.
+== news place:kaskaw
+out in the Kaskaw countryside.

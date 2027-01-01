@@ -49,6 +49,15 @@ SnowBan CityServices::banNow(const World& w, const Face& f) const
 
 void CityServices::banDirector(const World& w, const CityInput& in, CarSystem& cars)
 {
+    if (in.weather && !holdPotholeSeason) {
+        m_potholeSeason = in.weather->potholeSeason();
+        const double hours = m_seasonClock < 0.0 ? 0.0 : std::max(0.0, m_clock - m_seasonClock);
+        m_seasonClock = m_clock;
+        m_patchSeason = std::max(m_potholeSeason, m_patchSeason - float(hours / (90.0 * 24.0)));
+        // A new game in spring or summer: this year's patches are already down.
+        if (hours == 0.0)
+            m_patchSeason = std::max(m_patchSeason, in.weather->patchSeasonGuess());
+    }
     // ---- The rules in force ----
     if (in.weather && !holdSnowRules) {
         m_dayOfYear = in.weather->dayOfYear();

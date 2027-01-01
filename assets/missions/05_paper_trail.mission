@@ -6,8 +6,8 @@
 # City Hall and Sterling Pemberton mean to clear for a casino. La Villita,
 # Pop's truck, and the Lantern Quarter are on it.
 #   choice.paper_trail.plan   1 keep it (leverage)   2 sell it back to Gus
-#   knows.plan, plan.sold, unit9.seen (spotted the grey Exploiter tailing them)
-# Sets up: Unit 9's grey Exploiter (from "Out") tails the escape; Roz names it either way.
+#   knows.plan, plan.sold, unit9.seen (spotted the grey Trailmaster tailing them)
+# Sets up: Unit 9's grey Trailmaster (from "Out") tails the escape; Roz names it either way.
 # Beats: the plan (1), the hotel stakeout (3), the alarm and the chase (4), the Plan (2).
 
 mission paper_trail
@@ -75,12 +75,12 @@ tail unit9 3 at guardspot paint 0
 objective "Lose the cops"
 lose_cops
 if spotted.unit9 == 1
-  say roz "Teo. The grey Exploiter, three cars back. Same one that sat outside the bank."
+  say roz "Teo. The grey Trailmaster, three cars back. Same one that sat outside the bank."
   say teo "Unit 9."
   say roz "Hagan's following me. Or you. Lose it."
   set unit9.seen 1
 else
-  say roz "Somebody's been parked on my street every night. Grey Exploiter. I'm not crazy."
+  say roz "Somebody's been parked on my street every night. Grey Trailmaster. I'm not crazy."
 end
 objective "Get to Lowrider Alley Customs"
 reach safehouse in_car 14 stop

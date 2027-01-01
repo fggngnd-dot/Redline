@@ -1,6 +1,6 @@
 # Redline, Act 1, mission 3 (when Teo left the money and ran in "Out"):
 # "Loose Ends". The teller, Ines Calder, calls Teo: a Unit 9 detective is
-# asking about the black Chargeback. She warns him because he didn't hurt
+# asking about the black Brawler. She warns him because he didn't hurt
 # anyone. Get the getaway car out of the Mill Ave garages and into the
 # crusher before Unit 9 finds it.  ->  teller.contact (an ally later)
 
@@ -29,7 +29,7 @@ fail_if busted "Teo was arrested."
 say ines phone "Is this Teo? It's Ines. From the bank. Please don't hang up."
 say teo "How'd you get this number?"
 say ines phone "Your friend wrote it on a deposit slip. Listen. A detective from Unit 9 came to my house. Brody."
-say ines phone "He's asking about a black Chargeback. He's got part of the plate."
+say ines phone "He's asking about a black Brawler. He's got part of the plate."
 say teo "Why are you telling me?"
 say ines phone "Because you left the money. You didn't hurt anybody. Get rid of that car."
 wait_talk

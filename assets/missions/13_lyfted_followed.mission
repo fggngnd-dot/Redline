@@ -1,0 +1,70 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# A rider leaving a night spot, and her ex's car pulls out behind Teo and
+# stays there (`tail`). Ram it off her back or just get her home and walk
+# her to the door.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_followed
+title ""Is that car following us?""
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A rider leaving a club, and a car that pulls out right behind you."
+requires done.out and gig.night == 1
+repeatable
+weight 0.4
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice 6
+
+marker pickup random activity type "Nightclub" from teo within 200 2000 kerb
+marker spot near pickup 0 4
+marker lot near pickup -30 -3
+marker dest random home from pickup within 900 2200 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, outside {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Go. Please just go. {dest}."
+tail ex 4 at lot paint 5
+objective "Take {fare} to {dest}"
+wait_talk
+wait 12
+say fare "Oh my god. That's his car. That's him. He's following us."
+say teo "The one right behind?"
+say fare "He said he'd stop. He always says he'll stop."
+wait_talk
+choice tail "{fare}'s ex is right behind you." 10 2
+  option ram "Put him in a pole"
+  option drive "Stay calm and get her home"
+if choice.tail == ram
+  objective "Ram the car that's following you"
+  say teo "Hold on to something."
+  ram ex
+  say fare "Oh my god. Oh my god. Is he okay? Don't tell me. I don't care."
+  set gig.mood 2
+  set gig.cash_tip 30
+  log "RideLine: rammed a rider's ex off her tail."
+else
+  say teo "Doors are locked. He's not getting in. Talk to me about anything else."
+  say fare "Okay. Okay. Thank you."
+  set gig.mood 1
+end
+objective "Take {fare} to {dest}"
+reach dest in_car 10 stop
+drop fare any at dest_door
+say fare "Thank you. Seriously. Most drivers would've kicked me out."
+wait_talk
+pass

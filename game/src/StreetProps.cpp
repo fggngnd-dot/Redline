@@ -5,8 +5,13 @@
 #include <mutex>
 #include <shared_mutex>
 #include "Random.h"
+#include "springfield/StreetDressing.h"
+#include "buildings/Collection.h"
 
+#include <algorithm>
 #include <cmath>
+#include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <redline/Log.h>
@@ -40,6 +45,8 @@ ModelFile modelFile(StreetPropKind kind)
                 {"legs_single", "legs_double", "crossbar", "back_support_r", "back_support_l", "arm_rest_01",
                  "arm_rest_02", "seat", "seat_back"}};
     case StreetPropKind::UtilityBox: return {"models/utility_box_01/utility_box_01_1k.gltf", {}};
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow:
     case StreetPropKind::Payphone: return {"", {}}; // built in code (streetPropSimpleMesh)
     case StreetPropKind::Dumpster: return {"models/redline_props/dumpster/dumpster.gltf", {}};
     case StreetPropKind::Newsboxes: return {"models/redline_props/newsboxes/newsboxes.gltf", {}};
@@ -133,9 +140,102 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
         mb.box({-0.6f, 0.0f, -0.5f}, {0.6f, 0.3f, 0.5f}, {0.36f, 0.26f, 0.16f}, redline::Material::Plain);
         mb.box({-0.55f, 0.3f, -0.45f}, {0.55f, 1.1f, 0.5f}, {0.42f, 0.3f, 0.17f}, redline::Material::Plain);
         break;
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow: {
+        redline::MeshData sign;
+        springfield::periodStreetProp(kind, 0, false, sign);
+        return sign;
+    }
     default: mb.cylinder({0, 0, 0}, 0.35f, 0.02f, iron, redline::Material::Plain, 16); break;
     }
     return std::move(mb.data());
+}
+
+// A street lamp of the gaslight city (before the 1880s; our own design after the
+// period's cast-iron posts): a fluted post with a crossbar for the lamplighter's
+// ladder, and a four-sided glazed lantern with a vented roof, the flame at
+// kStreetLampLightHeight. Front +Z.
+redline::MeshData gasLantern(bool detail)
+{
+    redline::MeshBuilder mb;
+    using redline::LoftRing;
+    using redline::Material;
+    const glm::vec3 iron{0.05f, 0.055f, 0.05f}, ironLit = iron * 1.6f;
+    const int seg = detail ? 14 : 6;
+    std::vector<LoftRing> post = {
+        {{0, 0.00f, 0}, 0.16f, 0.16f, iron},    {{0, 0.12f, 0}, 0.16f, 0.16f, iron},   // base
+        {{0, 0.18f, 0}, 0.12f, 0.12f, ironLit}, {{0, 0.30f, 0}, 0.075f, 0.075f, iron}, // its moulding
+        {{0, 2.70f, 0}, 0.055f, 0.055f, iron},  {{0, 2.76f, 0}, 0.08f, 0.08f, ironLit}, // shaft and collar
+        {{0, 2.95f, 0}, 0.05f, 0.05f, iron},    {{0, 3.02f, 0}, 0.12f, 0.12f, iron},   // the lantern's seat
+    };
+    mb.loft(post, {1, 0, 0}, {0, 0, -1}, seg, Material::Metal, true, true);
+    // The ladder bar.
+    mb.box({-0.34f, 2.62f, -0.018f}, {0.34f, 2.66f, 0.018f}, iron, Material::Metal);
+    // The lantern: four glass sides wider at the top, iron corners, a pyramid roof and its vent.
+    const float y0 = 3.04f, y1 = 3.62f, b = 0.12f, t = 0.17f;
+    const glm::vec3 glass{0.16f, 0.13f, 0.08f}; // lit by the flame (Emissive is brighter at night)
+    for (int i = 0; i < 4; ++i) {
+        const float a = float(i) * 1.5707963f;
+        const glm::vec3 u(std::cos(a), 0, std::sin(a)), n(-std::sin(a), 0, std::cos(a));
+        const glm::vec3 p0 = n * b - u * b + glm::vec3(0, y0, 0), p1 = n * b + u * b + glm::vec3(0, y0, 0);
+        const glm::vec3 p2 = n * t + u * t + glm::vec3(0, y1, 0), p3 = n * t - u * t + glm::vec3(0, y1, 0);
+        mb.quad(p0, p1, p2, p3, glass, Material::Emissive);
+        mb.quad(p1, p0, p3, p2, glass, Material::Emissive);
+        // The corner bar.
+        const glm::vec3 c0 = n * b + u * b + glm::vec3(0, y0, 0), c1 = n * t + u * t + glm::vec3(0, y1, 0);
+        mb.box(glm::min(c0, c1) - glm::vec3(0.012f), glm::max(c0, c1) + glm::vec3(0.012f), iron, Material::Metal);
+    }
+    mb.box({-t - 0.02f, y1, -t - 0.02f}, {t + 0.02f, y1 + 0.035f, t + 0.02f}, ironLit, Material::Metal); // the rim
+    std::vector<LoftRing> roof = {
+        {{0, y1 + 0.035f, 0}, t + 0.02f, t + 0.02f, iron}, {{0, y1 + 0.2f, 0}, 0.04f, 0.04f, iron},
+        {{0, y1 + 0.26f, 0}, 0.05f, 0.05f, ironLit},       {{0, y1 + 0.3f, 0}, 0.01f, 0.01f, iron},
+    };
+    mb.loft(roof, {1, 0, 0}, {0, 0, -1}, 4, Material::Metal, false, true);
+    return std::move(mb.data());
+}
+
+// A fire plug of the 1860s-80s (our own design after the period's cast-iron
+// post hydrants): a tall fluted column, a domed bonnet with the operating nut,
+// one hose outlet with its chained cap, painted iron black. Front +Z.
+redline::MeshData postHydrant(bool detail)
+{
+    redline::MeshBuilder mb;
+    using redline::LoftRing;
+    using redline::Material;
+    const glm::vec3 iron{0.045f, 0.05f, 0.048f}, rim = iron * 1.7f, brass{0.42f, 0.32f, 0.12f};
+    const int seg = detail ? 16 : 8;
+    std::vector<LoftRing> body = {
+        {{0, 0.00f, 0}, 0.17f, 0.17f, iron}, {{0, 0.07f, 0}, 0.17f, 0.17f, iron},   // the foot flange
+        {{0, 0.10f, 0}, 0.12f, 0.12f, rim},  {{0, 0.16f, 0}, 0.10f, 0.10f, iron},   // and its moulding
+        {{0, 0.86f, 0}, 0.095f, 0.095f, iron}, {{0, 0.90f, 0}, 0.125f, 0.125f, rim}, // barrel and collar
+        {{0, 0.96f, 0}, 0.12f, 0.12f, iron}, {{0, 1.06f, 0}, 0.09f, 0.09f, iron},   // the bonnet's dome
+        {{0, 1.10f, 0}, 0.04f, 0.04f, iron},
+    };
+    mb.loft(body, {1, 0, 0}, {0, 0, -1}, seg, Material::Metal, true, false);
+    mb.box({-0.025f, 1.10f, -0.025f}, {0.025f, 1.15f, 0.025f}, rim, Material::Metal); // operating nut
+    // The hose outlet facing the street, its cap on a short chain.
+    std::vector<LoftRing> outlet = {
+        {{0, 0.62f, 0.08f}, 0.055f, 0.055f, iron}, {{0, 0.62f, 0.17f}, 0.05f, 0.05f, iron},
+        {{0, 0.62f, 0.18f}, 0.062f, 0.062f, brass}, {{0, 0.62f, 0.22f}, 0.062f, 0.062f, brass},
+    };
+    mb.loft(outlet, {1, 0, 0}, {0, 1, 0}, seg, Material::Metal, false, true);
+    if (detail)
+        mb.box({0.055f, 0.56f, 0.12f}, {0.065f, 0.62f, 0.2f}, iron, Material::Metal); // the chain
+    return std::move(mb.data());
+}
+
+bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out)
+{
+    const int year = world.settings().year;
+    if (kind == StreetPropKind::Lamp && year != 0 && year < kElectricStreetLights) {
+        out = gasLantern(detail);
+        return true;
+    }
+    if (kind == StreetPropKind::Hydrant && year != 0 && year < kModernHydrants) {
+        out = postHydrant(detail);
+        return true;
+    }
+    return year != 0 && springfield::periodStreetProp(kind, year, detail, out);
 }
 
 float streetPropDetailDistance(StreetPropKind kind)
@@ -244,6 +344,76 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     return true;
 }
 
+namespace {
+// The drawn size of the kerbside kinds (their stand-in shapes, which the Blender models match), around where
+// they stand, before turning.
+bool dressingBox(StreetPropKind kind, glm::vec3& lo, glm::vec3& hi)
+{
+    switch (kind) {
+    case StreetPropKind::ParkingMeter: lo = {-0.1f, 0.0f, -0.075f}; hi = {0.1f, 1.44f, 0.075f}; return true;
+    case StreetPropKind::Newsboxes: lo = {-0.75f, 0.0f, -0.2f}; hi = {0.75f, 1.08f, 0.2f}; return true;
+    case StreetPropKind::Mailbox: lo = {-0.25f, 0.0f, -0.25f}; hi = {0.25f, 1.38f, 0.25f}; return true;
+    case StreetPropKind::BikeRack: lo = {-1.23f, 0.0f, -0.03f}; hi = {1.23f, 0.95f, 0.03f}; return true;
+    default: return false;
+    }
+}
+
+struct DressingCache {
+    std::mutex lock;
+    const World* world = nullptr;
+    int bx = INT32_MIN, bz = INT32_MIN;
+    std::vector<StreetProp> props; // the 3 x 3 blocks round (bx, bz)
+};
+} // namespace
+
+float streetDressingSweep(const World& world, const glm::vec3& from, const glm::vec3& to, float radius)
+{
+    static DressingCache cache;
+    std::lock_guard<std::mutex> guard(cache.lock);
+    const int bx = world.blockX(from.x), bz = world.blockZ(from.z);
+    if (cache.world != &world || cache.bx != bx || cache.bz != bz) {
+        cache.world = &world;
+        cache.bx = bx;
+        cache.bz = bz;
+        cache.props.clear();
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                streetPropsForBlock(world, bx + dx, bz + dz, cache.props);
+    }
+    const glm::vec3 d = to - from;
+    float best = 1.0f;
+    for (const StreetProp& p : cache.props) {
+        glm::vec3 lo, hi;
+        if (!dressingBox(p.kind, lo, hi) || streetPropKnocked(p))
+            continue;
+        if (std::abs(std::sin(p.yaw)) > 0.7f) { // turned a quarter: swap the sides (as streetPropCollider does)
+            std::swap(lo.x, lo.z);
+            std::swap(hi.x, hi.z);
+        }
+        lo += p.position - glm::vec3(radius);
+        hi += p.position + glm::vec3(radius);
+        // Ray against the grown box (slabs).
+        float t0 = 0.0f, t1 = 1.0f;
+        bool inside = true, miss = false;
+        for (int a = 0; a < 3 && !miss; ++a) {
+            inside = inside && from[a] > lo[a] && from[a] < hi[a];
+            if (std::abs(d[a]) < 1e-6f) {
+                miss = from[a] < lo[a] || from[a] > hi[a];
+                continue;
+            }
+            float ta = (lo[a] - from[a]) / d[a], tb = (hi[a] - from[a]) / d[a];
+            if (ta > tb)
+                std::swap(ta, tb);
+            t0 = std::max(t0, ta);
+            t1 = std::min(t1, tb);
+            miss = t0 > t1;
+        }
+        if (!miss && !inside)
+            best = std::min(best, t0);
+    }
+    return best;
+}
+
 void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out)
 {
     const WorldSettings& s = world.settings();
@@ -265,6 +435,7 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
     if (b.kind != BlockKind::Urban && b.kind != BlockKind::Park)
         return; // sidewalk furniture only round city blocks
     const float k = s.kerbHeight;
+    const size_t firstOnSidewalk = out.size();
     // Each sidewalk edge: start corner, direction along it, direction out to the road.
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -345,6 +516,76 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
             out.push_back({StreetPropKind::Pallets, e.start + e.dir * t - e.out * (wallIn - 0.7f), faceRoad + dress.range(-0.2f, 0.2f)});
         }
     }
+    // Springfield's own stop signs; then, in any town's past year, only what that year had. (Dropped at the
+    // end, so what stays stands where it always has.)
+    if (world.springfield())
+        springfield::stopSignsForBlock(world, b, bx, bz, out);
+    if (world.settings().year != 0) { // any town in a past year
+        for (size_t i = firstOnSidewalk; i < out.size(); ++i)
+            if (!world.springfield() && out[i].kind == StreetPropKind::StopSign && springfield::streetPropInYear(StreetPropKind::StopSignYellow, s.year))
+                out[i].kind = StreetPropKind::StopSignYellow; // the yellow sign of 1924-1954
+        out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
+                                 [&](const StreetProp& p) {
+                                     // The gaslight city had no litter baskets, kerbside benches or street letter boxes yet.
+                                     const bool gaslight = s.year < kElectricStreetLights &&
+                                                           (p.kind == StreetPropKind::TrashCan || p.kind == StreetPropKind::Bench ||
+                                                            p.kind == StreetPropKind::Mailbox);
+                                     // Nor did old Shy Town have the slatted green steel basket before the 1940s: its
+                                     // corners had the street-cleaning department's refuse boxes (StealthView.cpp).
+                                     const bool basket = !world.springfield() && p.kind == StreetPropKind::TrashCan && s.year < 1940;
+                                     return gaslight || basket || !springfield::streetPropInYear(p.kind, s.year);
+                                 }),
+                  out.end());
+    }
+    // Nothing stands in the way out of a Collection car's garage or yard (buildings/Collection.h).
+    if (world.settings().year == 0)
+        out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
+                                 [&](const StreetProp& p) { return buildings::collectionKeepsClear(world, {p.position.x, p.position.z}, 0.4f, false); }),
+                  out.end());
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition)
+{
+    using redline::photometry::Fixture;
+    // Hash of the lamp's spot (lamps don't move): stable choice and seed.
+    const int ix = int(std::floor(lampPosition.x * 2.0f)), iz = int(std::floor(lampPosition.z * 2.0f));
+    unsigned h = unsigned(ix) * 73856093u ^ unsigned(iz) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    const float u = float(h & 0xffffu) / 65535.0f;
+    const float v = float((h >> 16) & 0xffffu) / 65535.0f;
+    const District* d = world.districtAt({lampPosition.x, lampPosition.z});
+    // The time travel game's past: incandescent globes, then mercury, then sodium.
+    if (world.settings().year != 0) { // any town in a past year
+        const int year = world.settings().year;
+        if (year < kElectricStreetLights)
+            return {Fixture::GasFlatFlame, false, h};
+        return {year < 1960 ? Fixture::IncandescentPostTop : year < 1980 ? Fixture::MercuryVapour175W : Fixture::HpsPostTop70W, false, h};
+    }
+    Fixture f;
+    if (!d)
+        f = u < 0.7f ? Fixture::HpsPostTop70W : Fixture::LedPostTop4000K;
+    else
+        switch (d->kind) {
+        case DistrictKind::Downtown: f = u < 0.72f ? Fixture::LedPostTop4000K : Fixture::CeramicMetalHalide; break;
+        case DistrictKind::Midrise: f = u < 0.55f ? Fixture::LedPostTop3000K : Fixture::HpsPostTop70W; break;
+        case DistrictKind::Neighbour:
+            f = u < 0.80f ? Fixture::HpsPostTop70W : u < 0.97f ? Fixture::LedPostTop3000K : Fixture::MercuryVapour175W;
+            break;
+        case DistrictKind::Bungalow: f = u < 0.85f ? Fixture::HpsPostTop70W : Fixture::LedPostTop3000K; break;
+        case DistrictKind::Industrial:
+            f = u < 0.60f ? Fixture::HpsPostTop70W : u < 0.85f ? Fixture::MercuryVapour175W : Fixture::LowPressureSodium90W;
+            break;
+        default: f = Fixture::HpsPostTop70W; break;
+        }
+    // About one sodium lamp in 70 is at the end of its life and cycles.
+    const bool sodium = f == Fixture::HpsPostTop70W;
+    return {f, sodium && v < 0.014f, h};
 }
 
 } // namespace sandbox

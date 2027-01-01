@@ -54,6 +54,67 @@ uint64_t mix64(uint64_t h, uint64_t v)
 
 } // namespace
 
+void appendFloe(redline::MeshData& d, glm::vec2 local, float top, float radius, float thick, float yaw, float tilt, float axisYaw,
+                float rot, uint32_t seed)
+{
+    // The outline: a broken plate, 5-8 straight-ish sides of uneven length.
+    const int sides = 5 + int(hash2(int(seed), 3, 0xF10Eu) % 4u);
+    glm::vec2 ring[8];
+    for (int k = 0; k < sides; ++k) {
+        const float a = yaw + (float(k) + 0.6f * (unitHash(int(seed), k, 0xF10Fu) - 0.5f)) * (6.2831853f / float(sides));
+        const float r = radius * (0.7f + 0.45f * unitHash(int(seed), k, 0xF110u));
+        ring[k] = glm::vec2(std::cos(a), std::sin(a)) * r;
+    }
+    // Tipped about the axis: up on one side, down on the other.
+    const glm::vec3 axis(std::cos(axisYaw), 0.0f, std::sin(axisYaw));
+    const float c = std::cos(tilt), sn = std::sin(tilt);
+    auto turn = [&](glm::vec3 v) { return v * c + glm::cross(axis, v) * sn + axis * glm::dot(axis, v) * (1.0f - c); };
+    const glm::vec3 centre(local.x, top, local.y);
+    const glm::vec3 up = glm::normalize(turn({0.0f, 1.0f, 0.0f}));
+    // Colour: r snow, g white, b rot (the ice shader's channels); the top crusted white in patches.
+    const float crust = unitHash(int(seed), 9, 0xF111u);
+    // (Break-up ice is dirty: grey, silted from the river bed and the banks, candled.)
+    const glm::vec3 col(crust > 0.75f ? 0.25f : 0.0f, 0.18f + 0.3f * crust, std::min(1.0f, rot + 0.15f));
+    const glm::vec3 side(0.0f, 0.5f, rot * 0.6f); // the broken edge: white, granular
+    auto vert = [&](glm::vec3 p, glm::vec3 n, glm::vec3 cl) {
+        redline::Vertex v;
+        v.position = p;
+        v.normal = n;
+        v.color = cl;
+        v.material = kIceMaterial;
+        v.uv = glm::vec2(thick, 2.0f);
+        v.layer = -1.0f;
+        d.vertices.push_back(v);
+        d.bounds.include(d.origin + p);
+        return uint32_t(d.vertices.size() - 1);
+    };
+    const uint32_t mid = vert(centre, up, col);
+    uint32_t topV[8], lowV[8];
+    for (int k = 0; k < sides; ++k) {
+        const glm::vec3 o = turn(glm::vec3(ring[k].x, 0.0f, ring[k].y));
+        topV[k] = vert(centre + o, up, col);
+    }
+    for (int k = 0; k < sides; ++k) {
+        const int k1 = (k + 1) % sides;
+        d.indices.insert(d.indices.end(), {mid, topV[k1], topV[k]});
+    }
+    // The sides: down through the slab's thickness (and on below the water, unseen).
+    for (int k = 0; k < sides; ++k) {
+        const int k1 = (k + 1) % sides;
+        const glm::vec3 a = centre + turn(glm::vec3(ring[k].x, 0.0f, ring[k].y));
+        const glm::vec3 b = centre + turn(glm::vec3(ring[k1].x, 0.0f, ring[k1].y));
+        const glm::vec3 n = glm::normalize(glm::cross(b - a, up));
+        const uint32_t a0 = vert(a, n, side), b0 = vert(b, n, side);
+        const uint32_t a1 = vert(a - up * thick, n, side), b1 = vert(b - up * thick, n, side);
+        if (glm::dot(n, glm::vec3(a.x + b.x, 0.0f, a.z + b.z) * 0.5f - glm::vec3(centre.x, 0.0f, centre.z)) >= 0.0f)
+            d.indices.insert(d.indices.end(), {a0, b0, b1, a0, b1, a1});
+        else
+            d.indices.insert(d.indices.end(), {a0, b1, b0, a0, a1, b1});
+        lowV[k] = a1;
+    }
+    (void)lowV;
+}
+
 void buildIceChunk(const LakeIce& ice, glm::vec2 origin, float size, float step, bool pancakes, bool topOnly, IceChunkMesh& out)
 {
     out = IceChunkMesh{};
@@ -214,6 +275,22 @@ void buildIceChunk(const LakeIce& ice, glm::vec2 origin, float size, float step,
                     const IceHere h = ice.at(p);
                     if (h.thickness > 0.0f || h.brash < 0.03f)
                         continue;
+                    if (h.river) {
+                        // Spring S9: river floes. Running ones are drawn moving
+                        // (LakeIceView::drawFloes); a jam's heap stands here,
+                        // slabs rafted and tipped on each other, metres high.
+                        if (!h.jammed || unitHash(gx, gz, 0xCA30u) > std::min(h.pile / 0.25f, 1.0f))
+                            continue;
+                        ++made;
+                        const float pile = std::min(h.pile, 4.0f);
+                        const uint32_t seed = hash2(gx, gz, 0xCA31u);
+                        const float r = 1.0f + 1.8f * unitHash(gx, gz, 0xCA32u);
+                        const float heap = pile * 0.55f * unitHash(gx, gz, 0xCA33u);
+                        const float tilt = std::min(0.15f + 0.22f * pile, 1.0f) * unitHash(gx, gz, 0xCA34u);
+                        appendFloe(d, p - origin, still + 0.04f + heap, r, std::clamp(0.12f + 0.1f * pile, 0.12f, 0.45f),
+                                   6.28f * unitHash(gx, gz, 0xCA35u), tilt, 6.28f * unitHash(gx, gz, 0xCA36u), h.rot, seed);
+                        continue;
+                    }
                     if (unitHash(gx, gz, 0xCA20u) > h.brash * 1.15f)
                         continue;
                     ++made;

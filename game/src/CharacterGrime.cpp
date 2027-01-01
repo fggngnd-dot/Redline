@@ -1,5 +1,7 @@
 #include "CharacterGrime.h"
 
+#include <redline/Parallel.h>
+
 #include <redline/physics/Humanoid.h>
 
 #include <glm/common.hpp>
@@ -190,17 +192,19 @@ void CharacterGrime::wick(float dt)
     const size_t n = m_wet.size();
     std::vector<float> next(m_wet);
     const float k = std::min(1.0f, dt * 0.35f);
-    for (size_t i = 0; i < n; ++i) {
-        const auto& nb = m_neighbours[i];
-        if (nb.empty())
-            continue;
-        float s = 0.0f;
-        for (uint32_t o : nb)
-            s += m_wet[o];
-        const float avg = s / float(nb.size());
-        // Wet cloth pulls water from wetter cloth (never pushes it uphill: a little bias down).
-        next[i] = m_wet[i] + (avg - m_wet[i]) * k;
-    }
+    redline::parallelFor(n, 2048, [&](size_t first, size_t last, size_t) {
+        for (size_t i = first; i < last; ++i) {
+            const auto& nb = m_neighbours[i];
+            if (nb.empty())
+                continue;
+            float s = 0.0f;
+            for (uint32_t o : nb)
+                s += m_wet[o];
+            const float avg = s / float(nb.size());
+            // Wet cloth pulls water from wetter cloth (never pushes it uphill: a little bias down).
+            next[i] = m_wet[i] + (avg - m_wet[i]) * k;
+        }
+    });
     m_wet.swap(next);
 }
 
@@ -220,74 +224,91 @@ void CharacterGrime::step(const GrimeInputs& in, const std::vector<redline::Vert
         targetSweat *= 0.5f;
     m_sweat += (targetSweat - m_sweat) * std::min(1.0f, dt / (targetSweat > m_sweat ? 22.0f : 160.0f));
 
-    const bool posed = skinned.size() == n;
+    // Posed: the skinned body, or its first part (the light body, BodyLod.h: only those are stepped;
+    // the rest take their grime from them when the full body is drawn again, inherit()).
+    const bool posed = !skinned.empty();
+    const size_t live = posed ? std::min(n, skinned.size()) : n;
     const glm::vec3 fall = glm::normalize(glm::vec3(in.wind.x / 9.0f, -1.0f, in.wind.z / 9.0f));
     const float rain = std::max(in.rainRate, 0.0f);
     const float wind = glm::length(in.wind);
     float dryRate = std::clamp(0.3f + (in.temperature - 5.0f) / 15.0f, 0.08f, 2.5f) * (1.0f + 0.12f * wind) * (1.0f + in.sun);
-    for (size_t i = 0; i < n; ++i) {
-        const Kind k = Kind(m_kind[i]);
-        if (k == Eye || k == Other)
-            continue;
-        float exposure = 0.0f;
-        float y = 1e9f;
-        if (posed) {
-            const redline::Vertex& v = skinned[i];
-            y = v.position.y + anchor.y;
-            const float facing = sat(-glm::dot(v.normal, fall) * 1.15f);
-            exposure = facing;
-            if (m_height[i] < 0.16f && in.groundWet > 0.1f) // splashes off the ground
-                exposure = std::max(exposure, 0.3f * (1.0f - m_height[i] / 0.16f) * in.groundWet);
-        } else {
-            exposure = 0.0f; // in a car or hiding: dry
-        }
-        float& w = m_wet[i];
-        // Rain soaks in.
-        if (rain > 0.0f && exposure > 0.0f)
-            w = std::min(1.0f, w + dt * (rain / 6.0f) * exposure / kSoak[k]);
-        // In the water: soaked to the waterline, rinsed off.
-        const bool under = posed && y < in.waterLevel;
-        if (under) {
-            w = 1.0f;
-            m_dirt[i] *= std::exp(-dt / 4.0f);
-            if (k == Skin || k == Hair)
-                m_blood[i] *= std::exp(-dt / 6.0f);
-            else
-                m_blood[i] = std::max(m_blood[i] * std::exp(-dt / 25.0f), m_bloodPeak[i] * 0.35f);
-        } else {
-            // Drying (not while the rain keeps it topped up).
-            const float shelter = 1.0f - std::min(1.0f, rain * exposure);
-            w = std::max(0.0f, w - dt * dryRate * shelter / kDry[k]);
-            // Rain rinses skin.
-            if (rain > 0.0f && exposure > 0.0f && (k == Skin || k == Hair)) {
-                const float rinse = std::exp(-dt * rain / 8.0f * exposure / 90.0f);
-                m_dirt[i] *= rinse;
-                m_blood[i] *= rinse;
+    // Every vertex on its own (it only touches its own entries): in pieces on the worker pool.
+    // Its vertices a slice at a time (setSlices): each slice steps by the time since its last turn.
+    // Wetting, drying and dirt change over seconds, so a few frames' wait is never seen.
+    const size_t slices = size_t(std::clamp(m_slices, 1, int(m_sliceDt.size())));
+    for (size_t k = 0; k < slices; ++k)
+        m_sliceDt[k] += dt;
+    const size_t slice = m_slice++ % slices;
+    const float vdt = m_sliceDt[slice];
+    m_sliceDt[slice] = 0.0f;
+    const size_t from = live * slice / slices, to = live * (slice + 1) / slices;
+    redline::parallelFor(to - from, 2048, [&](size_t first, size_t last, size_t) {
+        first += from;
+        last += from;
+        for (size_t i = first; i < last; ++i) {
+            const Kind k = Kind(m_kind[i]);
+            if (k == Eye || k == Other)
+                continue;
+            float exposure = 0.0f;
+            float y = 1e9f;
+            if (posed) {
+                const redline::Vertex& v = skinned[i];
+                y = v.position.y + anchor.y;
+                const float facing = sat(-glm::dot(v.normal, fall) * 1.15f);
+                exposure = facing;
+                if (m_height[i] < 0.16f && in.groundWet > 0.1f) // splashes off the ground
+                    exposure = std::max(exposure, 0.3f * (1.0f - m_height[i] / 0.16f) * in.groundWet);
+            } else {
+                exposure = 0.0f; // in a car or hiding: dry
             }
-        }
-        // The ground: lying on it, or splashing through it.
-        if (posed && in.groundY > -1e8f) {
-            const float above = y - in.groundY;
-            float pick = 0.0f;
-            if (in.lying)
-                pick = (1.0f - smooth(0.02f, 0.08f, above)) * dt * 2.5f;
-            if (m_height[i] < 0.13f && in.speed > 0.5f)
-                pick = std::max(pick, dt * in.speed * 0.0025f * (1.0f - m_height[i] / 0.13f) * (0.3f + in.groundWet));
-            const float amount = pick * in.groundDirt * (0.6f + 0.8f * in.groundWet);
-            if (amount > 0.0f) {
-                const glm::vec3 tint = glm::mix(in.groundTint, in.groundTint * 0.55f + glm::vec3(0.02f, 0.015f, 0.01f), in.groundWet);
-                const float d0 = m_dirt[i];
-                const float add = std::min(amount, (in.lying ? 0.95f : 0.6f) - d0);
-                if (add > 0.0f) {
-                    m_dirt[i] = d0 + add;
-                    m_dirtTint[i] = glm::mix(m_dirtTint[i], tint, add / std::max(m_dirt[i], 1e-4f));
+            float& w = m_wet[i];
+            // Rain soaks in.
+            if (rain > 0.0f && exposure > 0.0f)
+                w = std::min(1.0f, w + vdt * (rain / 6.0f) * exposure / kSoak[k]);
+            // In the water: soaked to the waterline, rinsed off.
+            const bool under = posed && y < in.waterLevel;
+            if (under) {
+                w = 1.0f;
+                m_dirt[i] *= std::exp(-vdt / 4.0f);
+                if (k == Skin || k == Hair)
+                    m_blood[i] *= std::exp(-vdt / 6.0f);
+                else
+                    m_blood[i] = std::max(m_blood[i] * std::exp(-vdt / 25.0f), m_bloodPeak[i] * 0.35f);
+            } else {
+                // Drying (not while the rain keeps it topped up).
+                const float shelter = 1.0f - std::min(1.0f, rain * exposure);
+                w = std::max(0.0f, w - vdt * dryRate * shelter / kDry[k]);
+                // Rain rinses skin.
+                if (rain > 0.0f && exposure > 0.0f && (k == Skin || k == Hair)) {
+                    const float rinse = std::exp(-vdt * rain / 8.0f * exposure / 90.0f);
+                    m_dirt[i] *= rinse;
+                    m_blood[i] *= rinse;
                 }
-                if (in.lying && in.groundWet > 0.0f)
-                    w = std::max(w, (1.0f - smooth(0.02f, 0.08f, above)) * in.groundWet * 0.8f);
             }
+            // The ground: lying on it, or splashing through it.
+            if (posed && in.groundY > -1e8f) {
+                const float above = y - in.groundY;
+                float pick = 0.0f;
+                if (in.lying)
+                    pick = (1.0f - smooth(0.02f, 0.08f, above)) * vdt * 2.5f;
+                if (m_height[i] < 0.13f && in.speed > 0.5f)
+                    pick = std::max(pick, vdt * in.speed * 0.0025f * (1.0f - m_height[i] / 0.13f) * (0.3f + in.groundWet));
+                const float amount = pick * in.groundDirt * (0.6f + 0.8f * in.groundWet);
+                if (amount > 0.0f) {
+                    const glm::vec3 tint = glm::mix(in.groundTint, in.groundTint * 0.55f + glm::vec3(0.02f, 0.015f, 0.01f), in.groundWet);
+                    const float d0 = m_dirt[i];
+                    const float add = std::min(amount, (in.lying ? 0.95f : 0.6f) - d0);
+                    if (add > 0.0f) {
+                        m_dirt[i] = d0 + add;
+                        m_dirtTint[i] = glm::mix(m_dirtTint[i], tint, add / std::max(m_dirt[i], 1e-4f));
+                    }
+                    if (in.lying && in.groundWet > 0.0f)
+                        w = std::max(w, (1.0f - smooth(0.02f, 0.08f, above)) * in.groundWet * 0.8f);
+                }
+            }
+            m_bloodAge[i] += vdt;
         }
-        m_bloodAge[i] += dt;
-    }
+    });
     m_wickTimer += dt;
     if (m_wickTimer > 0.25f) {
         wick(m_wickTimer);
@@ -331,13 +352,13 @@ void CharacterGrime::hit(const glm::vec3& worldPoint, float severity, bool bulle
                          const glm::vec3& anchor)
 {
     const size_t n = m_kind.size();
-    if (n == 0 || skinned.size() != n)
+    if (n == 0 || skinned.empty() || skinned.size() > n)
         return;
-    // The nearest surface to the hit (a jacket before the skin under it).
+    // The nearest surface to the hit (a jacket before the skin under it), of the vertices posed.
     const glm::vec3 p = worldPoint - anchor;
     size_t best = n;
     float bestD = 0.25f * 0.25f;
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < skinned.size(); ++i) {
         if (m_kind[i] == Eye || m_kind[i] == Other || m_kind[i] == Hair)
             continue;
         const glm::vec3 d = skinned[i].position - p;
@@ -408,34 +429,54 @@ float CharacterGrime::shownWet(size_t i) const
 void CharacterGrime::paint(std::vector<redline::Vertex>& vertices) const
 {
     const size_t n = std::min(vertices.size(), m_kind.size());
-    for (size_t i = 0; i < n; ++i) {
-        redline::Vertex& v = vertices[i];
-        const Kind k = Kind(m_kind[i]);
-        if (k == Other)
+    redline::parallelFor(n, 2048, [&](size_t first, size_t last, size_t) {
+        for (size_t i = first; i < last; ++i) {
+            redline::Vertex& v = vertices[i];
+            const Kind k = Kind(m_kind[i]);
+            if (k == Other)
+                continue;
+            if (k == Eye) {
+                v.material = redline::withOwnWetness(v.material, 0.0f);
+                continue;
+            }
+            glm::vec3 c = v.color;
+            if (m_dirt[i] > 0.002f) {
+                // Dirt sits on top: on pale things it shows as its own colour, on dark ones as dust.
+                const float a = m_dirt[i] * (k == Hair ? 0.35f : 0.8f);
+                c = glm::mix(c, m_dirtTint[i] * (k == Skin ? 1.15f : 1.0f), a);
+            }
+            if (m_red[i] > 0.002f)
+                c = glm::mix(c, c * glm::vec3(1.18f, 0.78f, 0.78f), m_red[i] * 0.8f);
+            if (m_bruise[i] > 0.002f)
+                c = glm::mix(c, c * glm::vec3(0.55f, 0.36f, 0.6f), m_bruise[i] * 0.75f);
+            if (m_blood[i] > 0.002f) {
+                const float fresh = 1.0f - smooth(40.0f, 300.0f, m_bloodAge[i]);
+                const glm::vec3 col = glm::mix(kDryBlood, kFreshBlood, fresh);
+                c = glm::mix(c, col, m_blood[i] * (k == Hair ? 0.7f : 0.93f));
+            }
+            if (m_hole[i] > 0.002f)
+                c = glm::mix(c, glm::vec3(0.06f, 0.0f, 0.005f), m_hole[i]);
+            v.color = c;
+            v.material = redline::withOwnWetness(v.material, shownWet(i));
+        }
+    });
+}
+
+void CharacterGrime::inherit(const std::vector<uint32_t>& nearest, size_t from)
+{
+    const size_t n = std::min(m_kind.size(), nearest.size());
+    for (size_t i = from; i < n; ++i) {
+        const uint32_t j = nearest[i];
+        if (j >= from)
             continue;
-        if (k == Eye) {
-            v.material = redline::withOwnWetness(v.material, 0.0f);
-            continue;
-        }
-        glm::vec3 c = v.color;
-        if (m_dirt[i] > 0.002f) {
-            // Dirt sits on top: on pale things it shows as its own colour, on dark ones as dust.
-            const float a = m_dirt[i] * (k == Hair ? 0.35f : 0.8f);
-            c = glm::mix(c, m_dirtTint[i] * (k == Skin ? 1.15f : 1.0f), a);
-        }
-        if (m_red[i] > 0.002f)
-            c = glm::mix(c, c * glm::vec3(1.18f, 0.78f, 0.78f), m_red[i] * 0.8f);
-        if (m_bruise[i] > 0.002f)
-            c = glm::mix(c, c * glm::vec3(0.55f, 0.36f, 0.6f), m_bruise[i] * 0.75f);
-        if (m_blood[i] > 0.002f) {
-            const float fresh = 1.0f - smooth(40.0f, 300.0f, m_bloodAge[i]);
-            const glm::vec3 col = glm::mix(kDryBlood, kFreshBlood, fresh);
-            c = glm::mix(c, col, m_blood[i] * (k == Hair ? 0.7f : 0.93f));
-        }
-        if (m_hole[i] > 0.002f)
-            c = glm::mix(c, glm::vec3(0.06f, 0.0f, 0.005f), m_hole[i]);
-        v.color = c;
-        v.material = redline::withOwnWetness(v.material, shownWet(i));
+        m_wet[i] = m_wet[j];
+        m_dirt[i] = m_dirt[j];
+        m_dirtTint[i] = m_dirtTint[j];
+        m_blood[i] = std::max(m_blood[i], m_blood[j]);
+        m_bloodPeak[i] = std::max(m_bloodPeak[i], m_bloodPeak[j]);
+        m_bloodAge[i] = m_bloodAge[j];
+        m_bruise[i] = std::max(m_bruise[i], m_bruise[j]);
+        m_red[i] = std::max(m_red[i], m_red[j]);
     }
 }
 

@@ -31,8 +31,8 @@ struct BrandLook {
 BrandLook look(Brand b)
 {
     switch (b) {
-    case Brand::Shill: return {{0.96f, 0.80f, 0.06f}, {0.80f, 0.08f, 0.05f}};
-    case Brand::Speedweigh: return {{0.78f, 0.06f, 0.07f}, {0.92f, 0.92f, 0.90f}};
+    case Brand::Northstar: return {{0.96f, 0.80f, 0.06f}, {0.80f, 0.08f, 0.05f}};
+    case Brand::RapidFuel: return {{0.78f, 0.06f, 0.07f}, {0.92f, 0.92f, 0.90f}};
     case Brand::BigProfits: return {{0.05f, 0.45f, 0.20f}, {0.98f, 0.82f, 0.10f}};
     default: return {{0.08f, 0.22f, 0.62f}, {0.90f, 0.90f, 0.88f}};
     }
@@ -67,11 +67,11 @@ void beam(MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, float width, 
 
 Brand brandOf(const std::string& name)
 {
-    if (name.rfind("Shill", 0) == 0)
-        return Brand::Shill;
-    if (name.rfind("Speedweigh", 0) == 0)
-        return Brand::Speedweigh;
-    if (name.rfind("Big Profits", 0) == 0)
+    if (name.rfind("Northstar", 0) == 0)
+        return Brand::Northstar;
+    if (name.rfind("Rapid Fuel", 0) == 0)
+        return Brand::RapidFuel;
+    if (name.rfind("Prairie Fuel", 0) == 0)
         return Brand::BigProfits;
     return Brand::Other;
 }
@@ -79,9 +79,9 @@ Brand brandOf(const std::string& name)
 const char* brandName(Brand b)
 {
     switch (b) {
-    case Brand::Shill: return "Shill";
-    case Brand::Speedweigh: return "Speedweigh";
-    case Brand::BigProfits: return "Big Profits";
+    case Brand::Northstar: return "Northstar";
+    case Brand::RapidFuel: return "Rapid Fuel";
+    case Brand::BigProfits: return "Prairie Fuel";
     default: return "Fuel";
     }
 }

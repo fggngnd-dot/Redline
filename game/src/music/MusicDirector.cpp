@@ -157,8 +157,8 @@ std::vector<std::string> MusicDirector::update(const MusicInput& in, float dt)
         const bool radio = in.inCar && in.radioOn;
         if (m_pieceLeft > 0.0f) {
             m_pieceLeft -= dt;
-            if (radio)
-                m_pieceLeft = 0.0f; // the radio came on: the piece bows out
+            if (radio || !explorePieces)
+                m_pieceLeft = 0.0f; // the radio came on (or exploring music was turned off): the piece bows out
             // A storm rolling in (or clearing) turns the piece toward it.
             const std::string now = exploreCue(in);
             if ((now == "squall") != (m_exploreCue == "squall"))
@@ -172,7 +172,7 @@ std::vector<std::string> MusicDirector::update(const MusicInput& in, float dt)
             m_quiet += dt;
             if (m_gap < 0.0f)
                 m_gap = firstQuiet;
-            if (!radio && m_quiet >= m_gap) {
+            if (explorePieces && !radio && m_quiet >= m_gap) {
                 m_pieceLeft = pieceSeconds * (0.8f + 0.4f * random01());
                 m_exploreCue = exploreCue(in);
             }

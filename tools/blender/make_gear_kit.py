@@ -512,7 +512,7 @@ def duffel():
 
 @item("headphones")
 def headphones():
-    # Boze QuietRiot over-ears. Origin = between the eyes (worn); band over the crown.
+    # Hushline Pro over-ears. Origin = between the eyes (worn); band over the crown.
     parts = []
     for s in (+1, -1):
         x = s * 0.083
@@ -631,7 +631,7 @@ def mask_clown():
 
 @item("metaldetector")
 def metaldetector():
-    # Garrot DeepDiver: an S-shaft with arm cuff, a pistol grip under a sealed control
+    # Fathom DeepDiver: an S-shaft with arm cuff, a pistol grip under a sealed control
     # box (display, buttons), a 28 x 18 cm elliptical double-D coil on a yoke, the cable
     # spiralling down the shaft. Grip at the origin; the coil leads (-Y) and down.
     parts = []
@@ -777,7 +777,7 @@ def jammer():
 
 @item("camera")
 def camera():
-    # Canin EOZ R: a mirrorless body, a deep right-hand grip, the viewfinder hump,
+    # Lumora R: a mirrorless body, a deep right-hand grip, the viewfinder hump,
     # top dials, and a 24-105 mm zoom with ribbed zoom and focus rings and a hood.
     # Origin = the grip; the lens points forward (-Y).
     parts = []
@@ -805,7 +805,7 @@ def camera():
 
 @item("fishingrod")
 def fishingrod():
-    # Shakesfear Ugly Stik: a 2.1 m two-piece spinning rod, clear-tipped, EVA and cork
+    # Tackleline Classic: a 2.1 m two-piece spinning rod, clear-tipped, EVA and cork
     # handle, a 3000-size spinning reel under the rod, guides that shrink toward the tip.
     # Origin = the hand round the reel seat; the rod runs forward (-Y).
     parts = []

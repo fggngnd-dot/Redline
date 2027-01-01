@@ -1,0 +1,99 @@
+# Gig job: a ParcelRun block (Teo's phone > ParcelRun, or pause menu > JOBS).
+#
+# Like the real thing: pick up at the delivery station, then a route of
+# stops in order. At each one Teo pulls up, gets out, walks the parcel to the
+# door and the app takes a photo of it on the porch. The app pays the block
+# (gigs/GigBoard.h): a flat rate by the number of stops and the miles, plus
+# weather pay; packages thrown about on hard corners cost stars. Every run a
+# new station lot and five new doors, each a short hop from the last.
+
+mission amazoom_route
+title "ParcelRun block"
+kind job
+app "ParcelRun"
+giver "ParcelRun"
+blurb "Five doors, five porch photos, no excuses."
+requires done.out
+repeatable
+
+cast app "ParcelRun" voice 3
+cast teo "Teo" voice 1
+cast neighbour random voice random
+
+marker station random parking from teo within 250 1400 kerb
+marker stop1 random home from station within 300 900 kerb
+marker stop2 random home from stop1 within 150 600 kerb
+marker stop3 random home from stop2 within 150 600 kerb
+marker stop4 random home from stop3 within 150 600 kerb
+marker stop5 random home from stop4 within 150 600 kerb
+marker porch1 near stop1 0 5
+marker porch2 near stop2 0 5
+marker porch3 near stop3 0 5
+marker porch4 near stop4 0 5
+marker porch5 near stop5 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Block accepted. Head to the delivery station at {station}."
+objective "Pick up your route at the ParcelRun station ({station})"
+reach station in_car 10 stop
+say app phone "Scan complete: 5 packages. First stop, {stop1}."
+wait 1.5
+timer 420 "Finish the block"
+fail_if late "The block ran out. Undelivered packages go back to the station."
+
+objective "Stop 1 of 5: park at {stop1}"
+reach stop1 in_car 12 stop
+objective "Stop 1 of 5: take the package to the door"
+reach porch1 on_foot 3
+say app phone "Photo taken. Delivered: stop 1 of 5."
+objective "Stop 2 of 5: drive to {stop2}"
+enter any
+reach stop2 in_car 12 stop
+objective "Stop 2 of 5: take the package to the door"
+reach porch2 on_foot 3
+roll dog 4
+if roll.dog == 1
+  say teo "Easy, buddy. Easy. I'm just leaving the box."
+  say app phone "Note from customer: dog in yard, friendly. Mostly."
+end
+say app phone "Photo taken. Delivered: stop 2 of 5."
+objective "Stop 3 of 5: drive to {stop3}"
+enter any
+reach stop3 in_car 12 stop
+objective "Stop 3 of 5: take the package to the door"
+reach porch3 on_foot 3
+roll porch 3
+if roll.porch == 1
+  actor neighbour random at porch3 0
+  say neighbour "Is that for 2B? I'll take it for her. Promise."
+  choice handover "Hand it to the neighbour?" 8 2
+    option give "Hand it over"
+    option keep "Leave it at the door"
+  if choice.handover == give
+    say teo "Here. Make sure she gets it."
+    set gig.mood -1       # "Never arrived" says the review
+  else
+    say teo "Rules are rules. Photo on the porch."
+    say neighbour "Wow. Okay."
+  end
+end
+say app phone "Photo taken. Delivered: stop 3 of 5."
+objective "Stop 4 of 5: drive to {stop4}"
+enter any
+reach stop4 in_car 12 stop
+objective "Stop 4 of 5: take the package to the door"
+reach porch4 on_foot 3
+say app phone "Photo taken. Delivered: stop 4 of 5."
+objective "Stop 5 of 5: drive to {stop5}"
+enter any
+reach stop5 in_car 12 stop
+objective "Stop 5 of 5: take the package to the door"
+reach porch5 on_foot 3
+timer stop
+clear_fail late
+say app phone "Photo taken. Block complete. Nice work out there."
+wait_talk
+pass

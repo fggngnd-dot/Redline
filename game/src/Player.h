@@ -13,14 +13,17 @@
 #include "gear/GearPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
+#include "water/BoatDeck.h"
 #include "water/Swimmer.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
 #include <vector>
 
 #include <array>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -40,7 +43,7 @@ struct PlayerInput {
 
 class Player {
 public:
-    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming };
+    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming, Climbing };
 
     Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
            float yaw);
@@ -55,6 +58,8 @@ public:
     void knockDown(const glm::vec3& push);
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
+    // Lying there: get up as soon as he's still enough (as the get-up key does), e.g. once he's out from under someone.
+    void getUpSoon() { m_wantsUp = true; }
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
@@ -84,6 +89,10 @@ public:
     // Stealth (stealth/). Crouched: slower, lower, quieter and harder to see.
     bool crouched() const { return m_crouched && m_state == State::OnFoot; }
     void setCrouched(bool c) { m_crouched = c; }
+    // Head room where he walks (inside an RV or a double-decker lower than he is tall, vehicles/WalkIn.h): his
+    // walking capsule shrinks to fit and he stoops, walking, until there's room to straighten up. 0 = all he likes.
+    void setHeadroom(float metres) { m_headroom = metres; }
+    bool stooping() const { return m_stoop > 0.01f; }
     // Hiding (in a dumpster): the body is out of sight and the walking
     // capsule waits out of the way until you climb out at `feet`.
     void hide(const glm::vec3& spot, float yaw);
@@ -97,11 +106,19 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // The same for a seat with nothing to hold (an aircraft's passenger seats): hands rest on the thighs.
+    void sitInAsPassenger(const glm::vec3& hips, const glm::quat& rotation);
+    // The same, in a given pose (at the wheel: vehicles/Occupants::driving).
+    void sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose);
+    // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
+    // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
+    void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
+    float hipHeight() const; // the pelvis joint's height above the feet standing at rest (m)
     // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
     // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
-    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
+    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity, bool easeFromPose = false); // ease: from the pose he's in (stepped out), over 0.3 s
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
 
@@ -115,6 +132,8 @@ public:
         glm::vec3 handL{0.0f}, handR{0.0f}, footL{0.0f}, footR{0.0f};
         float crouch = 0.2f;
         float standing = 0.0f;
+        float hipTip = 0.0f;  // radians the pelvis rolls forward too (a sport rider leans from the hips, not only the back)
+        float upright = 0.0f; // 1 = stood bolt upright on a scooter's deck (the body hardly tips toward the bars)
         float lookYaw = 0.0f; // the head turned toward where the camera looks (radians, relative to the bike)
     };
     void rideBike(const BikeRide& ride);
@@ -140,10 +159,35 @@ public:
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones() const { return m_bones; }
     glm::vec3 feet() const;
     glm::vec3 velocity() const;
+    float jogging() const { return m_jogging; } // 0..1: running with empty hands (they close loosely)
     float yaw() const { return m_yaw; }
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
+    JPH::BodyID groundBody() const { return m_controller.groundBody(); }
+    // Standing on something that turns (a boat's deck): turn with it.
+    void turnWith(float yawChange) { m_yaw += yawChange; }
+    // Carried along by what he stands in (an aircraft's cabin, set onto the aircraft every step): moved by
+    // `move` (world to world, the aircraft's own move this step), turned by `yaw`. On foot only.
+    void carry(const glm::mat4& move, float yaw);
+    // Bodies the walking capsule passes through (an aircraft's outer hull while he's in its cabin).
+    void ignoreBodies(std::vector<JPH::BodyID> bodies) { m_controller.setIgnored(std::move(bodies)); }
+    const std::vector<JPH::BodyID>& ignoredBodies() const { return m_controller.ignored(); }
+    JPH::BodyID innerBody() const { return m_controller.innerBody(); }
+    // His walking capsule's radius (narrower down an aircraft's aisle, his shoulders turned in).
+    bool setWalkRadius(float r) { return m_controller.setRadius(r); }
+    float walkRadius() const { return m_controller.radius(); }
+    float normalWalkRadius() const { return m_controller.settings().radius; }
+    // Boats B1: climbing aboard from the water at a grip on the gunwale (motion/ClimbAboard.h, ~3.2 s).
+    // The game keeps `climbFrame` (the boat's hull frame to world) up to date every step.
+    void climbAboard(const water::BoatGrip& grip, const glm::mat4& deckToWorld);
+    bool climbing() const { return m_state == State::Climbing; }
+    float climbTime() const { return m_climbTime; }
+    const water::BoatGrip& climbGrip() const { return m_climbGrip; }
+    glm::mat4 climbFrame{1.0f};
+    glm::vec3 climbFrameVelocity{0.0f}; // the deck where he steps onto it (world)
+    // Standing at `feet` on something already moving at `velocity` (a boat's deck).
+    void teleportMoving(const glm::vec3& feet, float yaw, const glm::vec3& velocity);
     const LocomotionState& locomotion() const { return m_loco; } // stride phase (footsteps)
 
     // What's in the player's hands and whether they're aiming (set by the
@@ -161,6 +205,8 @@ public:
     // Teo's phone (phone/Phone.h), set by the game each frame: how far it's up
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
     float phoneRaise = 0.0f;
+    float sayStress = 0.0f; // 0..1: on a word he leans on (a small nod)
+    bool saying = false; // speaking a recorded line to somebody in front of him: hands moving, eyes on them (set each frame)
     bool phoneAtEar = false;
     // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
     // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
@@ -202,11 +248,12 @@ private:
     void stepRagdoll(const PlayerInput& input, float dt);
     void stepGettingUp(float dt);
     void stepSwimming(const PlayerInput& input, float dt);
+    void stepClimbing(float dt);
     void startRagdoll(const glm::vec3& velocity);
     void startStagger();
     void recoverFromStagger();
     void startGettingUp();
-    void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
+    void placeSeated(const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose* pose = nullptr);
 
     redline::physics::PhysicsWorld& m_world;
     const redline::physics::HumanoidRig& m_rig;
@@ -220,15 +267,38 @@ private:
     int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
+    // Foot locks (stepOnFoot): a foot that comes down stays where it landed until the stride lifts it, the leg
+    // bent to reach it, so the feet don't skate over the ground when the stride and his speed disagree
+    // (setting off, stopping, turning, between walk and run). weight eases the lock in and out.
+    struct FootLock {
+        bool on = false;
+        glm::vec3 at{0.0f};
+        float weight = 0.0f;
+    };
+    std::array<FootLock, 2> m_footLock{};
+    void lockFeet(float dt);
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
+    glm::vec3 m_carried{0.0f};        // the ground's speed when he last stood on it (kept in the air)
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground
     float m_stillTime = 0.0f;         // ragdoll: how long it has lain still
     float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
     bool m_wantsUp = false;
     bool m_crouched = false;
+    float m_headroom = 0.0f; // setHeadroom
+    float m_stoop = 0.0f;
+    // 0 upright .. 1 bent as low as a low inside makes him (eased)
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
+    float m_atEase = 0.0f; // 0..1: standing relaxed, limbs hanging straighter than the captured idles
+    float m_nod = 0.0f;      // eased `sayStress`
+    float m_say = 0.0f;      // 0..1: eased `saying`
+    float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
+    float m_jogging = 0.0f;  // 0..1: running with empty hands
+    float m_turnSpeed = 0.0f; // rad/s: how fast he is coming round to the way he's going
+    float m_turnLeft = 0.0f;  // radians still to go (his head leads)
+    bool m_settling = false;  // let go of the stick: the stride settles into a stand
+    redline::anim::PoseInertializer m_settle;
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out
@@ -247,6 +317,8 @@ private:
 
     water::Swimmer m_swim;
     bool m_diving = false;
+    water::BoatGrip m_climbGrip;
+    float m_climbTime = 0.0f;
     static constexpr float kChestAboveFeet = 1.35f; // the walking capsule's feet hang this far under the swimmer's chest
 };
 

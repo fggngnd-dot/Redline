@@ -295,6 +295,8 @@ void hudDie(redline::OverlayCanvas& hud, glm::vec2 at, float size, int n, float 
 
 } // namespace
 
+redline::MeshData barDieMesh() { return dieMesh(); }
+
 void registerDiceArt(redline::TextureLibrary& library)
 {
     redline::Font tall, serif;

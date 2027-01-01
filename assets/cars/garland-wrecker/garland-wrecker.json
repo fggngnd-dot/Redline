@@ -1,0 +1,192 @@
+{
+ "id": "garland-wrecker",
+ "name": "Wrecker",
+ "maker": "Garland",
+ "year": 1946,
+ "slug": "garland-wrecker",
+ "length": 5.74,
+ "width": 2.0,
+ "height": 2.1,
+ "wheelbase": 3.4000000000000004,
+ "frontOverhang": 0.96,
+ "frontTrack": 1.58,
+ "rearTrack": 1.64,
+ "wheelRadius": 0.455,
+ "rearWheelRadius": 0.455,
+ "rimRadius": 0.255,
+ "tyreWidth": 0.2,
+ "rearTyreWidth": 0.2,
+ "clearance": 0.26,
+ "box": [
+  [
+   -1.0154,
+   0.2481,
+   -3.5973
+  ],
+  [
+   1.0154,
+   2.5881,
+   2.9034
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  1.02,
+  0.17
+ ],
+ "steeringWheel": [
+  0.38,
+  1.38,
+  0.5
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.8421266947066771,
+    0.6,
+    0.8314768210516269
+   ],
+   "axis": [
+    -0.13794014696151086,
+    -0.9196009797434057,
+    -0.36784039189736234
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    1.3231197154174146,
+    0.9590363679094582
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    1.38,
+    0.5
+   ],
+   "axis": [
+    0.0,
+    0.7193398003386511,
+    -0.6946583704589973
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.886634352682644,
+   1.83
+  ],
+  "exhaust": [
+   0.0,
+   0.36,
+   1.36
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5600000000000002,
+    2.6614434719085693
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5600000000000002,
+    2.6614437103271484
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.28,
+    1.235
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.28,
+    1.235
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.86,
+    0.28,
+    -0.8150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.86,
+    0.28,
+    -0.8150000000000002
+   ]
+  },
+  {
+   "name": "winch",
+   "at": [
+    0.0,
+    1.1,
+    -3.4800000000000004
+   ]
+  },
+  {
+   "name": "boom_tip",
+   "at": [
+    0.0,
+    2.42,
+    -3.4600000000000004
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 323003,
+   "glass": 16272,
+   "engine": 10712,
+   "exhaust": 4176,
+   "door_left": 31158,
+   "door_right": 31265,
+   "glass_door_left": 4356,
+   "glass_door_right": 4356,
+   "hood": 37988,
+   "steering": 3192,
+   "wheel_front": 33785,
+   "wheel_rear": 33785,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58282,
+   "glass": 12304,
+   "far": 3973,
+   "wheel_front": 4314,
+   "wheel_front_far": 697,
+   "wheel_rear": 4314,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 607362,
+ "movingParts": 16
+}

@@ -28,7 +28,7 @@ cast crew "Wrecking foreman" voice 4
 
 marker club place "11th Ward Regulars Club" kerb
 marker gusspot near club 0 5
-marker store place "Ace in the Hole Hardware" kerb
+marker store place "Bridgehill Hardware" kerb
 marker counter near store 0 5
 marker crewspot near store -14 4
 marker nextdoor near store -18 12
@@ -39,14 +39,14 @@ cutscene "Bridgehill. The 11th Ward Regulars Club."
 actor gus 17 at gusspot 180
 say gus "Teo Marisol. Four years, never said a name. In this ward we call that character."
 say teo "And what do you call this?"
-say gus "A job interview. Walt Dabrowski, Ace in the Hole Hardware. Last man on his block who won't sell. Nice offer, fair offer."
+say gus "A job interview. Walt Dabrowski, Bridgehill Hardware. Last man on his block who won't sell. Nice offer, fair offer."
 if pop.homeless == 1
   say gus "I heard about your father's building. Terrible. The Ashby boys are animals. Work for me and nobody touches a Marisol again."
 end
 say gus "Go change his mind. However you like. The Combine pays its people."
 wait_talk
 cutscene end
-objective "Drive to Ace in the Hole Hardware"
+objective "Drive to Bridgehill Hardware"
 enter any
 checkpoint drive
 reach store in_car 14 stop

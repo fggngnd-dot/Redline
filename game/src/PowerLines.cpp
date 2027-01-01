@@ -2,6 +2,7 @@
 #include "GroundMeshes.h"
 #include "Random.h"
 #include "ShyTown.h"
+#include "weather/Felled.h"
 
 #include <algorithm>
 #include <cmath>
@@ -186,9 +187,14 @@ void strip(MeshBuilder& mb, const World& w, RoadKind kind, glm::vec2 corner, boo
         // Out in the country, check the pole isn't standing in a river or the lake.
         if (kind == RoadKind::Country && s.base.y < 0.4f)
             continue;
-        pole(mb, s, rng, far, forCollision);
+        const uint64_t id = hashOf(seed, 0x701e, k);
+        const bool down = anyFelled() && felled(FelledKind::Pole, id);
+        if (!down) // a pole a storm brought down is drawn lying where it fell (weather/StormDamageView)
+            pole(mb, s, rng, far, forCollision);
         if (far || forCollision)
             continue;
+        if (anyFelled() && felled(FelledKind::Span, id))
+            continue; // its wires are down
         if (k == 1 && !nextHasPoles)
             continue; // the line ends here
         const PoleSpot n = spotAt(a + kPoleSpacing);
@@ -205,7 +211,8 @@ void strip(MeshBuilder& mb, const World& w, RoadKind kind, glm::vec2 corner, boo
 
 // The poles of one strip, without building anything (the same spots, lean and
 // transformer drums as strip() and pole() make).
-void stripSites(const World& w, RoadKind kind, glm::vec2 corner, bool alongX, float acrossOff, uint64_t seed, std::vector<PoleSite>& out)
+void stripSites(const World& w, RoadKind kind, glm::vec2 corner, bool alongX, float acrossOff, uint64_t seed, bool nextHasPoles,
+                uint64_t nextSeed, bool prevHasPoles, uint64_t prevSeed, std::vector<PoleSite>& out)
 {
     const float rw = w.roadWidth();
     const glm::vec3 along = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
@@ -228,11 +235,68 @@ void stripSites(const World& w, RoadKind kind, glm::vec2 corner, bool alongX, fl
         s.along = along;
         s.toRoad = alongX ? glm::vec2(0.0f, toRoadSign) : glm::vec2(toRoadSign, 0.0f);
         s.street = kind == RoadKind::Street;
+        // The span on to the next pole (as strip() hangs it).
+        if (k == 0 || nextHasPoles) {
+            const float an = a + kPoleSpacing;
+            const glm::vec2 pn = alongX ? glm::vec2(corner.x + an, corner.y + acrossOff) : glm::vec2(corner.x + acrossOff, corner.y + an);
+            const glm::vec3 nb{pn.x, groundFor(w, kind, pn), pn.y};
+            if (!(kind == RoadKind::Country && nb.y < 0.4f)) {
+                s.hasNext = true;
+                s.nextId = k == 0 ? hashOf(seed, 0x701e, 1) : hashOf(nextSeed, 0x701e, 0);
+                s.nextBase = nb;
+                Random nr(k == 0 ? hashOf(seed, 3, 1) : hashOf(nextSeed, 3, 0));
+                const glm::vec3 nlean(nr.range(-0.06f, 0.06f), 0.0f, nr.range(-0.06f, 0.06f));
+                s.nextTop = nb + glm::vec3(0.0f, kPoleHeight, 0.0f) + nlean;
+            }
+        }
+        // The span coming in from the pole before.
+        if (k == 1) {
+            const glm::vec2 pp = alongX ? glm::vec2(corner.x + a - kPoleSpacing, corner.y + acrossOff)
+                                        : glm::vec2(corner.x + acrossOff, corner.y + a - kPoleSpacing);
+            if (!(kind == RoadKind::Country && groundFor(w, kind, pp) < 0.4f)) {
+                s.hasPrev = true;
+                s.prevId = hashOf(seed, 0x701e, 0);
+            }
+        } else if (prevHasPoles) {
+            const glm::vec2 pp = alongX ? glm::vec2(corner.x + a - kPoleSpacing, corner.y + acrossOff)
+                                        : glm::vec2(corner.x + acrossOff, corner.y + a - kPoleSpacing);
+            if (!(kind == RoadKind::Country && groundFor(w, kind, pp) < 0.4f)) {
+                s.hasPrev = true;
+                s.prevId = hashOf(prevSeed, 0x701e, 1);
+            }
+        }
         out.push_back(s);
     }
 }
 
+uint64_t blockPoleSeed(const World& w, int bx, int bz)
+{
+    return hashOf(w.settings().seed, 0x9013, legacyBlock(bx), legacyBlock(bz));
+}
+
+// Does the X strip at (bx, bz) carry on into the one at (bx + 1, bz) (same side of the road)?
+bool continuesX(const World& w, int bx, int bz)
+{
+    if (!polesX(w, bx, bz) || !polesX(w, bx + 1, bz))
+        return false;
+    const float off = acrossOffset(w, w.roadX(bx, bz), w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx, bz - 1) == BlockKind::Urban);
+    return acrossOffset(w, w.roadX(bx + 1, bz), w.blockKind(bx + 1, bz) == BlockKind::Urban, w.blockKind(bx + 1, bz - 1) == BlockKind::Urban) == off;
+}
+
+bool continuesZ(const World& w, int bx, int bz)
+{
+    if (!polesZ(w, bx, bz) || !polesZ(w, bx, bz + 1))
+        return false;
+    const float off = acrossOffset(w, w.roadZ(bx, bz), w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx - 1, bz) == BlockKind::Urban);
+    return acrossOffset(w, w.roadZ(bx, bz + 1), w.blockKind(bx, bz + 1) == BlockKind::Urban, w.blockKind(bx - 1, bz + 1) == BlockKind::Urban) == off;
+}
+
 } // namespace
+
+void poleAttachPoints(const glm::vec3& base, const glm::vec3& along, glm::vec3 out[4])
+{
+    attachPoints(PoleSpot{base, along}, out);
+}
 
 void polesForBlock(const World& w, int bx, int bz, std::vector<PoleSite>& out)
 {
@@ -240,16 +304,19 @@ void polesForBlock(const World& w, int bx, int bz, std::vector<PoleSite>& out)
     if (bx < 1 || bz < 1 || bx >= n - 1 || bz >= n - 1 || w.blockKind(bx, bz) == BlockKind::Landmark)
         return;
     const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
-    const uint64_t seed = hashOf(w.settings().seed, 0x9013, legacyBlock(bx), legacyBlock(bz));
+    const uint64_t seed = blockPoleSeed(w, bx, bz);
     if (polesX(w, bx, bz)) {
         const RoadKind kind = w.roadX(bx, bz);
         const float off = acrossOffset(w, kind, w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx, bz - 1) == BlockKind::Urban);
-        stripSites(w, kind, c, true, off, hashOf(seed, 1), out);
+        // (bx - 1 is never below 0 here: polesForBlock starts at block 1)
+        stripSites(w, kind, c, true, off, hashOf(seed, 1), continuesX(w, bx, bz), hashOf(blockPoleSeed(w, bx + 1, bz), 1),
+                   continuesX(w, bx - 1, bz), hashOf(blockPoleSeed(w, bx - 1, bz), 1), out);
     }
     if (polesZ(w, bx, bz)) {
         const RoadKind kind = w.roadZ(bx, bz);
         const float off = acrossOffset(w, kind, w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx - 1, bz) == BlockKind::Urban);
-        stripSites(w, kind, c, false, off, hashOf(seed, 2), out);
+        stripSites(w, kind, c, false, off, hashOf(seed, 2), continuesZ(w, bx, bz), hashOf(blockPoleSeed(w, bx, bz + 1), 2),
+                   continuesZ(w, bx, bz - 1), hashOf(blockPoleSeed(w, bx, bz - 1), 2), out);
     }
 }
 

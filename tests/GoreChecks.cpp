@@ -17,6 +17,10 @@
 #include "World.h"
 #include "damage/Scene.h"
 #include "damage/Wounds.h"
+#include "ClothSim.h"
+#include "HumanBody.h"
+#include "HumanDetail.h"
+#include "gore/BodyGore.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
 #include "motion/ActiveRagdoll.h"
@@ -35,6 +39,23 @@ using namespace redline::physics;
 using R = HitOutcome::Reaction;
 
 namespace {
+
+// A person's dice from a number (splitmix64): the shooting scenes give their lines seeds of their own.
+uint32_t mixSeed(uint64_t x)
+{
+    x += 0x9E3779B97F4A7C15ull;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    return uint32_t(x ^ (x >> 31));
+}
+
+// The double tap: lines of six, and the share still up a second later that it must land in.
+// The double tap is judged over 80 lines of six (480 people, about a minute). The limits come from 1,200 people on
+// this spot (GORE_SAMPLE=200, 12-28): 85.8% still up a second later, a line's count spreading by 0.84 of six, so an
+// average over 80 lines spreads by about 1.6 points; the band is that average +-4.5 of those spreads, both on the
+// shut-schools build and with REDLINE_NO_SHUT_SCHOOLS=1.
+constexpr int kDoubleTapLines = 80;
+constexpr double kDoubleTapUpMin = 0.78, kDoubleTapUpMax = 0.93;
 
 int g_failures = 0;
 
@@ -304,8 +325,19 @@ int main()
     // body rocks them, they clutch it and run; the bad ones drop a few
     // seconds later; two or three quick hits put most of them down.
     std::printf("Shot with a handgun:\n");
-    auto lineUp = [&](float dx, int count) {
-        sim.dropPlayerAt(sim.player().feet().x + dx, sim.player().feet().z + 40.0f, sim.player().yaw());
+    // Every line stands on the same dry street (the one the movement checks walk), the last line taken away first.
+    // It used to be wherever Teo had got to, 70 to 200 m further on each time: by the double tap that was the lake's
+    // shallows at Navel Pier (Teo 1.6 m under the waterline), where people wading stay up far more often. And
+    // `luck` is the line's own dice: who gets which wound and how they take it is drawn from each person's seed,
+    // which came from their id, so anything that spawned one more or one fewer person anywhere in town before this
+    // (a crossing guard, a school bus) dealt a different hand here (PR 381: 11 of 12 up after a double tap against
+    // main's 8, on the same spot, every run).
+    std::vector<uint32_t> lined;
+    auto lineUp = [&](int count, uint64_t luck) {
+        for (uint32_t id : lined)
+            sim.pedestrians().remove(id);
+        lined.clear();
+        sim.dropPlayerAt(-64.0f, -50.0f, 3.14159265f);
         for (int i = 0; i < 60; ++i)
             sim.update(idle, Simulation::kStep);
         std::vector<uint32_t> ids;
@@ -321,11 +353,13 @@ int main()
             if (Pedestrian* p = peds.find(id)) {
                 p->stationed = false;
                 p->keep = true;
+                p->seed = mixSeed(luck * 1000003ull + uint64_t(i));
             }
             ids.push_back(id);
         }
         for (int i = 0; i < 30; ++i)
             sim.update(idle, Simulation::kStep);
+        lined = ids;
         return ids;
     };
     auto fireAt = [&](uint32_t id, int bone, glm::vec3 local, float energy, float push) {
@@ -358,7 +392,7 @@ int main()
         const glm::vec3 points[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
                                     {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
         for (int g = 0; g < 3; ++g) {
-            const std::vector<uint32_t> ids = lineUp(70.0f + 40.0f * float(g), 6);
+            const std::vector<uint32_t> ids = lineUp(6, 0x51070ull + uint64_t(g));
             std::vector<bool> willFade(ids.size(), false);
             for (size_t i = 0; i < ids.size(); ++i) {
                 fireAt(ids[i], (i + size_t(g)) % 3 == 2 ? Spine : Chest, points[(i + size_t(g) * 2) % 6], 1.0f, 22.0f);
@@ -391,28 +425,44 @@ int main()
         check(fading >= 1 && fadingDown == fading, "the ones hit in the heart or lungs went down a few seconds later", fadingDown);
     }
     {
-        // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once.
+        // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once. Judged over many lines of
+        // six with dice of their own (see lineUp), on one spot, so that a change elsewhere in town can't deal a
+        // luckier or unluckier hand: one line of twelve swung between 6 and 11 still standing on luck alone.
         const glm::vec3 first[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
                                    {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
-        int up = 0, total = 0;
-        for (int g = 0; g < 2; ++g) {
-            const std::vector<uint32_t> ids = lineUp(160.0f + 30.0f * float(g), 6);
-            for (int k = 0; k < 2; ++k) {
-                for (size_t i = 0; i < ids.size(); ++i)
-                    fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
-                stepFor(0.3f);
+        auto doubleTap = [&](int groups, uint64_t luck0, bool print) {
+            int up = 0, total = 0;
+            for (int g = 0; g < groups; ++g) {
+                const std::vector<uint32_t> ids = lineUp(6, luck0 + uint64_t(g));
+                for (int k = 0; k < 2; ++k) {
+                    for (size_t i = 0; i < ids.size(); ++i)
+                        fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
+                    stepFor(0.3f);
+                }
+                stepFor(0.7f);
+                int upHere = 0;
+                for (uint32_t id : ids)
+                    upHere += isUp(id) ? 1 : 0;
+                if (print || std::getenv("GORE_LINES"))
+                    std::printf("    line %d: %d of 6 up (Teo at %.1f %.1f %.1f)\n", g, upHere, double(sim.player().feet().x), double(sim.player().feet().y),
+                                double(sim.player().feet().z));
+                up += upHere;
+                total += int(ids.size());
             }
-            stepFor(0.7f);
-            for (uint32_t id : ids)
-                up += isUp(id) ? 1 : 0;
-            total += int(ids.size());
+            return std::pair<int, int>(up, total);
+        };
+        if (const char* n = std::getenv("GORE_SAMPLE")) { // (how the share standing spreads over many lines)
+            const auto [up, total] = doubleTap(std::atoi(n), 0x5A3B1Eull, true);
+            std::printf("    sample: %d of %d up (%.1f%%)\n", up, total, 100.0 * up / std::max(total, 1));
         }
-        std::printf("    double tap: %d of %d still on their feet a second later\n", up, total);
-        check(up >= 2 && up <= total - 3, "a double tap drops some and leaves others reeling", up);
+        const auto [up, total] = doubleTap(kDoubleTapLines, 0xD0B1E7A9ull, false);
+        const double share = double(up) / double(std::max(total, 1));
+        std::printf("    double tap: %d of %d still on their feet a second later (%.0f%%)\n", up, total, 100.0 * share);
+        check(share >= kDoubleTapUpMin && share <= kDoubleTapUpMax, "a double tap drops some and leaves others reeling (share up)", share);
     }
     {
         // Three rounds in a second: most go down.
-        const std::vector<uint32_t> ids = lineUp(200.0f, 6);
+        const std::vector<uint32_t> ids = lineUp(6, 0x3A0F5ull);
         for (int k = 0; k < 3; ++k) {
             for (size_t i = 0; i < ids.size(); ++i)
                 fireAt(ids[i], Chest, {0.04f * float(int(i) - 2), 0.06f + 0.03f * float(k), 0.12f}, 1.0f, 22.0f);
@@ -431,7 +481,8 @@ int main()
     // most of the time and never be pinned on the ground.
     std::printf("Teo under police fire:\n");
     {
-        sim.dropPlayerAt(sim.player().feet().x - 300.0f, sim.player().feet().z - 120.0f, sim.player().yaw());
+        // (Where this has always run: it was 300 m back from wherever the shooting lines had got to.)
+        sim.dropPlayerAt(1402.5f, -249.1f, sim.player().yaw());
         for (int i = 0; i < 90; ++i)
             sim.update(idle, Simulation::kStep);
         Player& teo = sim.player();
@@ -464,6 +515,104 @@ int main()
         check(staggers <= 6, "most hits only made him flinch", staggers);
         check(onFeet / t > 0.75f, "he stayed on his feet (able to shoot back or run) most of the time", onFeet / t * 100.0f);
         check(longestDown < 4.0f, "and was never pinned down by the hits", longestDown);
+    }
+
+
+    std::printf("A limb comes off a dressed body cleanly (moving clothes included):\n");
+    {
+        // Teo in jeans, a tee and a bomber, with the moving-clothes bones baked
+        // in as the crowd has them. Cut off the left shin and the right forearm,
+        // move those pieces a metre and a half away and skin it: no triangle
+        // that is kept may stretch (the 12-23 tower playtest showed sleeves and
+        // jeans drawn as long tubes from the body to the flying limb).
+        redline::TextureLibrary lib;
+        registerHumanTextures(lib); // (the garments' fabric layers: without them nothing is worn)
+        redline::SkinnedMeshData body;
+        ClothRig clothRig;
+        ClothBones clothBones;
+        std::string error;
+        bool loaded = false, baked = false;
+        // The first of Shy Town's people whose clothes move (most do).
+        for (size_t i = 0; i < pedLooks().size() && !baked; ++i) {
+            body = {};
+            const redline::physics::HumanoidRig rig(1.60f + 0.07f * float(pedLooks()[i].rig), 72.0f);
+            loaded = loadHumanBody(rig, pedLooks()[i].look, body, &error, nullptr, nullptr, &clothRig);
+            baked = loaded && bakeClothBones(clothRig, body, clothBones);
+        }
+        if (!loaded)
+            std::printf("    %s\n", error.c_str());
+        check(loaded && baked, "dressed body loads with moving-clothes bones", double(clothBones.bones.size()));
+        if (loaded && baked) {
+            Pedestrian p;
+            p.wounds.severed = uint16_t((1u << ShinL) | (1u << ForeArmR));
+            const redline::Bounds& bb = body.bindPose.bounds;
+            const float tall = bb.max.y - bb.min.y;
+            const glm::vec3 away(tall * 0.85f, tall * 0.2f, 0.0f); // ~1.5 m in a 1.8 m body's units
+            auto pose = [&](const redline::SkinnedMeshData& skin) {
+                std::vector<glm::mat4> m(skin.inverseBind.size());
+                for (size_t b = 0; b < m.size(); ++b) {
+                    m[b] = glm::inverse(skin.inverseBind[b]);
+                    if (b < size_t(redline::anim::kSkeletonBones)) {
+                        const int c = redline::anim::coreBoneOf(int(b));
+                        if (damage::isBelow(c, ShinL) || damage::isBelow(c, ForeArmR))
+                            m[b] = glm::translate(glm::mat4(1.0f), away) * m[b];
+                    }
+                }
+                for (const ClothBones::Bone& cb : clothBones.bones)
+                    m[cb.index] = m[cb.base]; // the clothes at rest ride their body bones
+                return m;
+            };
+            auto worstStretch = [&](const redline::SkinnedMeshData& skin, int& moved) {
+                std::vector<redline::Vertex> v;
+                redline::Bounds bounds;
+                redline::skinVertices(skin, pose(skin), v, bounds);
+                float worst = 0.0f;
+                const auto& idx = skin.bindPose.indices;
+                const auto& rest = skin.bindPose.vertices;
+                for (size_t t = 0; t + 2 < idx.size(); t += 3)
+                    for (int e = 0; e < 3; ++e) {
+                        const uint32_t a = idx[t + size_t(e)], b = idx[t + size_t((e + 1) % 3)];
+                        const float grow = glm::length(v[a].position - v[b].position) - glm::length(rest[a].position - rest[b].position);
+                        worst = std::max(worst, grow);
+                    }
+                moved = 0;
+                for (size_t i = 0; i < v.size(); ++i)
+                    moved += glm::length(v[i].position - rest[i].position) > glm::length(away) * 0.5f ? 1 : 0;
+                return worst / tall * 1.8f; // metres on a 1.8 m person
+            };
+            redline::SkinnedMeshData cut;
+            gore::BodyGore::cutBody(p, body, &clothBones, cut);
+            int moved = 0;
+            const float stretch = worstStretch(cut, moved);
+            check(stretch < 0.03f, "no kept triangle stretches more than 3 cm (metres)", stretch);
+            check(moved > 200, "the shin and forearm (with their sleeve and jeans) did come away (vertices)", moved);
+            check(cut.bindPose.indices.size() < body.bindPose.indices.size(), "triangles across the cuts were removed",
+                  double(body.bindPose.indices.size() - cut.bindPose.indices.size()) / 3.0);
+            // One limb, then a second: the same cut skin is re-cut in place, so
+            // the crowd must see the key change and make its mesh again (on the
+            // tower floor it kept the first cut's triangles: long stretched tubes).
+            gore::BodyGore bg;
+            Pedestrian q;
+            q.wounds.severed = uint16_t(1u << ShinL);
+            const redline::SkinnedMeshData* first = &bg.skinFor(q, body, true, &clothBones);
+            const size_t firstTris = first->bindPose.indices.size();
+            const uint32_t firstKey = gore::BodyGore::cutKey(q);
+            const std::vector<uint32_t> firstIndices = first->bindPose.indices;
+            q.wounds.severed = p.wounds.severed;
+            const redline::SkinnedMeshData* second = &bg.skinFor(q, body, true, &clothBones);
+            check(second == first && second->bindPose.indices.size() < firstTris && gore::BodyGore::cutKey(q) != firstKey,
+                  "a second limb re-cuts the skin with fewer triangles and a new cut key (triangles)",
+                  double(firstTris - second->bindPose.indices.size()) / 3.0);
+            int movedTwice = 0;
+            check(worstStretch(*second, movedTwice) < 0.03f && movedTwice == moved, "and that re-cut skin is as clean as one cut at once",
+                  movedTwice);
+            redline::SkinnedMeshData stale = *second;
+            stale.bindPose.indices = firstIndices; // what the crowd drew before: the first cut's triangles
+            int movedStale = 0;
+            const float staleStretch = worstStretch(stale, movedStale);
+            std::printf("    (drawn with the first cut's triangles, as before the fix: worst stretch %.2f m)\n", double(staleStretch));
+            check(staleStretch > 0.5f, "which is what stretched the arm on the tower floor", staleStretch);
+        }
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All checks passed");

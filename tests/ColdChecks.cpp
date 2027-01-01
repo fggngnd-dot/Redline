@@ -21,6 +21,7 @@
 #include "Pedestrians.h"
 #include "Simulation.h"
 #include "World.h"
+#include "city/OpenHydrants.h"
 #include "weather/BodyCold.h"
 #include "weather/Breath.h"
 #include "weather/WeatherSystem.h"
@@ -86,6 +87,7 @@ ColdState expose(ColdInput in, float minutes, ColdState s = {})
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash still shows the section it was in
     std::printf("Breath you can see\n");
     {
         check(saturationVapour(0.0f) > 4.7f && saturationVapour(0.0f) < 5.0f, "saturation at 0 C is ~4.85 g/m^3",
@@ -150,6 +152,13 @@ int main()
         const int shortsSummer = count(DressTier::Warm, [](const CharacterLook& c) { return c.shorts; });
         const int shortsWinter = count(DressTier::Cold, [](const CharacterLook& c) { return c.shorts; });
         check(shortsSummer > 0 && shortsWinter == 0, "shorts in summer, none in the cold", shortsSummer);
+        // Summer S10: a muggy heat wave.
+        check(dressTierFor(32.0f) == DressTier::Hot, "a 32 C heat index is a heat-wave day", double(int(dressTierFor(32.0f))));
+        const int shortsHot = count(DressTier::Hot, [](const CharacterLook& c) { return c.shorts; });
+        const int jacketsHot = count(DressTier::Hot, [](const CharacterLook& c) { return c.wearsJacket; });
+        const int jacketsWarm = count(DressTier::Warm, [](const CharacterLook& c) { return c.wearsJacket; });
+        check(shortsHot > shortsSummer && shortsHot >= kCivilianLooks / 3, "in the heat, shorts everywhere", shortsHot);
+        check(jacketsHot < jacketsWarm / 2 + 1, "and the jackets come off", jacketsHot);
         const int coats = count(DressTier::Bitter, [](const CharacterLook& c) { return c.coatLength > 0.0f; });
         const int hats = count(DressTier::Bitter, [](const CharacterLook& c) { return c.hat > 0; });
         const int gloves = count(DressTier::Bitter, [](const CharacterLook& c) { return c.gloves; });
@@ -165,7 +174,8 @@ int main()
         for (size_t i = 0; i < a.size(); ++i)
             same = same && a[i].look.coatLength == b[i].look.coatLength && a[i].look.hat == b[i].look.hat;
         check(same, "the same people pick the same coats every time", same ? 1.0 : 0.0);
-        const PedLook& cop = dressedLooks(DressTier::Bitter)[size_t(responderLook(ResponderLook::OfficerMale))];
+        const std::vector<PedLook> bitterLooks = dressedLooks(DressTier::Bitter); // kept: a reference into a temporary dangles
+        const PedLook& cop = bitterLooks[size_t(responderLook(ResponderLook::OfficerMale))];
         check(cop.look.coatClosed && cop.look.gloves, "officers get the winter issue: closed coat and gloves", cop.look.gloves);
     }
 
@@ -210,6 +220,67 @@ int main()
         const float wcA = windChillC(-30.0f, 8.0f * 1.4f);
         const ColdState nip = expose(arctic, frostbiteMinutes(wcA) * 1.05f);
         check(nip.frost >= 1.0f, "bitter wind chill: frostnip on bare skin in the tables' time", nip.frost);
+    }
+
+    std::printf("Heat (summer S10)\n");
+    {
+        check(maxEvaporation(35.0f, 0.75f, 1.0f) < 0.5f * maxEvaporation(35.0f, 0.2f, 1.0f),
+              "sweat dries far slower in humid air", maxEvaporation(35.0f, 0.75f, 1.0f));
+        ColdInput muggy;
+        muggy.airC = 35.0f;
+        muggy.humidity = 0.6f;
+        muggy.windMs = 1.0f;
+        muggy.speed = 1.4f;
+        muggy.sun = 1.0f;
+        muggy.clo = 0.5f;
+        const ColdState walked = expose(muggy, 120.0f);
+        std::printf("    two hours' walk at 35 C, 60%%, full sun: core +%.2f K, sweat %.2f\n", double(walked.heat), double(walked.sweat));
+        check(walked.heat > 1.0f && walked.heat < 2.5f, "two hours' walk in a muggy 35 C sun: heat exhaustion, not yet stroke", walked.heat);
+        ColdInput run = muggy;
+        run.speed = 3.2f;
+        check(expose(run, 45.0f).heat > 1.0f, "running in it gets him there in 45 minutes", expose(run, 45.0f).heat);
+        check(walked.sweat > 0.8f && walked.chill == 0.0f, "drenched in sweat", walked.sweat);
+        ColdInput dry = muggy;
+        dry.humidity = 0.15f;
+        dry.sun = 0.15f;
+        check(expose(dry, 60.0f).heat < 0.3f, "the same heat dry and in the shade: he copes", expose(dry, 60.0f).heat);
+        ColdInput warmDay = muggy;
+        warmDay.airC = 26.0f;
+        warmDay.humidity = 0.5f;
+        check(expose(warmDay, 60.0f).heat < 0.3f, "a 26 C summer day: fine", expose(warmDay, 60.0f).heat);
+        ColdInput car = muggy;
+        car.inCar = true;
+        const ColdState cooled = expose(car, 30.0f, walked);
+        check(cooled.heat < walked.heat - 0.5f, "half an hour in an air-conditioned car brings him down", cooled.heat);
+    }
+
+    std::printf("Open hydrants (summer S10)\n");
+    {
+        WorldSettings settings;
+        auto world = std::make_shared<const World>(settings);
+        check(city::OpenHydrants::openOdds(26.0f) == 0.0f && city::OpenHydrants::openOdds(38.0f) > 0.3f,
+              "nobody opens hydrants on a mild day; plenty do in a heat wave", city::OpenHydrants::openOdds(38.0f));
+        auto openAt = [&](glm::vec3 p, float heat) {
+            city::OpenHydrants h(world);
+            int most = 0;
+            for (float hour = 11.0f; hour < 22.0f; hour += 0.25f) {
+                h.step(double(hour), heat, p);
+                most = std::max(most, int(h.open().size()));
+            }
+            return most;
+        };
+        const int hot = openAt({-64.0f, 0.0f, -50.0f}, 38.0f), mild = openAt({-64.0f, 0.0f, -50.0f}, 25.0f);
+        const int downtown = openAt({1012.0f, 0.0f, -530.0f}, 38.0f);
+        std::printf("    two-flat streets in a heat wave: %d open at once; mild %d; downtown %d\n", hot, mild, downtown);
+        check(hot >= 3, "a heat wave opens the two-flat streets' hydrants", hot);
+        check(mild == 0, "not on a mild day", mild);
+        check(downtown <= hot / 3, "hardly any downtown", downtown);
+        city::OpenHydrants h(world);
+        h.step(15.0, 38.0f, {-64.0f, 0.0f, -50.0f});
+        bool kerbward = !h.open().empty();
+        for (const city::OpenHydrant& o : h.open())
+            kerbward = kerbward && std::abs(glm::length(o.out) - 1.0f) < 1e-3f;
+        check(kerbward || h.open().empty(), "each outlet faces the street", kerbward ? 1.0 : 0.0);
     }
 
     std::printf("In the game\n");

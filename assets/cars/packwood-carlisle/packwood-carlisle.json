@@ -1,0 +1,193 @@
+{
+ "id": "packwood-carlisle",
+ "name": "Carlisle",
+ "maker": "Packwood",
+ "year": 1940,
+ "slug": "packwood-carlisle",
+ "length": 5.3,
+ "width": 1.96,
+ "height": 1.66,
+ "wheelbase": 3.4,
+ "frontOverhang": 0.8,
+ "frontTrack": 1.5,
+ "rearTrack": 1.54,
+ "wheelRadius": 0.38,
+ "rearWheelRadius": 0.38,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.18,
+ "rearTyreWidth": 0.18,
+ "clearance": 0.21,
+ "box": [
+  [
+   -0.9456,
+   0.202,
+   -2.6429
+  ],
+  [
+   0.9456,
+   1.6598,
+   2.6831
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.8,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.36,
+  1.1,
+  -0.06
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    0.0,
+    1.16,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 60
+  },
+  "door_front": {
+   "pivot": [
+    0.7798635160488709,
+    0.6,
+    0.3514525794623651
+   ],
+   "axis": [
+    -0.07407407407407408,
+    -0.925925925925926,
+    -0.37037037037037046
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8550340621805957,
+    0.6,
+    -1.091841316346461
+   ],
+   "axis": [
+    -0.14834045293024462,
+    0.9889363528682975,
+    0.0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    1.1,
+    -0.06
+   ],
+   "axis": [
+    0.0,
+    0.5877852522924731,
+    -0.8090169943749475
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7480000000000001,
+   1.3499999999999999
+  ],
+  "exhaust": [
+   0.0,
+   0.31,
+   1.2999999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5100000000000001,
+    0.7697458267211914
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5100000000000001,
+    0.7697458267211914
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.84,
+    0.22999999999999998,
+    1.2499999999999998
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.84,
+    0.22999999999999998,
+    1.2499999999999998
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.84,
+    0.22999999999999998,
+    -0.95
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.84,
+    0.22999999999999998,
+    -0.95
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 334259,
+   "glass": 17008,
+   "engine": 12269,
+   "exhaust": 4176,
+   "hood": 4166,
+   "door_front_left": 22387,
+   "door_front_right": 22393,
+   "door_rear_left": 20646,
+   "door_rear_right": 20543,
+   "glass_door_front_left": 3924,
+   "glass_door_front_right": 3924,
+   "glass_door_rear_left": 3828,
+   "glass_door_rear_right": 3828,
+   "steering": 2792,
+   "wheel_front": 38252,
+   "wheel_rear": 38252,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58780,
+   "glass": 14272,
+   "far": 4029,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 634895,
+ "movingParts": 20
+}

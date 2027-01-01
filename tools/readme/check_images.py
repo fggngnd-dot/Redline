@@ -5,7 +5,8 @@ The README and docs only show frames the game draws (or renders of our own
 Blender/procedural work). Never a frame of vvslov's reference footage, a shot
 from another game, a photo we have no rights to, or an AI-generated image.
 
-  1. Pictures shown by README.md and docs/*.md live in docs/screenshots/ (no
+  1. Pictures shown by README.md, docs/*.md and the wiki's source
+     (docs/wiki/*.md) live in docs/screenshots/ (no
      pictures pulled in from other sites).
   2. docs/screenshots/latest/*.jpg are drawn by the README shots job: each
      carries its "Redline engine render" stamp and is named by a shot list.
@@ -55,7 +56,8 @@ def sha256(p):
 def main():
     problems = []
     # 1. What the pages show.
-    pages = [os.path.join(REPO, 'README.md')] + sorted(glob.glob(os.path.join(REPO, 'docs', '*.md')))
+    pages = ([os.path.join(REPO, 'README.md')] + sorted(glob.glob(os.path.join(REPO, 'docs', '*.md'))) +
+             sorted(glob.glob(os.path.join(REPO, 'docs', 'wiki', '*.md'))))  # the wiki's source (tools/wiki)
     for page in pages:
         text = open(page, encoding='utf-8').read()
         for m in REF_RE.finditer(text):

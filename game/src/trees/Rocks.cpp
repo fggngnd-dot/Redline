@@ -603,7 +603,7 @@ void RockField::buildLibrary()
         for (int v = 0; v < kRockVariants; ++v)
             for (int l = 0; l < kRockLods; ++l)
                 m_rocks[size_t((k * kRockVariants + v) * kRockLods + l)] =
-                    std::make_shared<redline::Mesh>(rockData(RockKind(k), v, l));
+                    std::shared_ptr<redline::Mesh>(new redline::Mesh(rockData(RockKind(k), v, l)));
     m_built = true;
 }
 
@@ -612,8 +612,14 @@ void RockField::update(const World& world, const glm::vec3& view, int budget)
     if (!m_built)
         buildLibrary();
     const glm::vec2 v(view.x, view.z);
+    // Crags and cliffs are seen from afar (along the ground, as before); the
+    // boulders and scree count the camera's height too, so from a plane the
+    // ones below aren't worked out or listed.
+    m_lift = std::max(0.0f, view.y - world.groundHeight(v) - 30.0f);
     const float reach = kCragRange + 40.0f;
     const float nearReach = kBoulderRange + 40.0f;
+    if (m_flat.size() > 50000)
+        m_flat.clear();
     const float pitch = world.pitch();
     const int last = world.blocksPerSide() - 1;
     const int bx0 = std::max(world.blockX(v.x - reach), 0), bx1 = std::min(world.blockX(v.x + reach), last);
@@ -626,8 +632,14 @@ void RockField::update(const World& world, const glm::vec3& view, int budget)
             if (d > reach || m_blocks.count(blockKey(bx, bz)))
                 continue;
             // Out past the boulders only the mountains' crags show.
-            if (d > nearReach && world.island().mountainAmount(lo + glm::vec2(pitch * 0.5f)) < 0.2f)
-                continue;
+            if (slant(d) > nearReach) {
+                const uint64_t k = blockKey(bx, bz);
+                auto f = m_flat.find(k); // (remembered: the noise isn't asked again every frame)
+                if (f == m_flat.end())
+                    f = m_flat.emplace(k, world.island().mountainAmount(lo + glm::vec2(pitch * 0.5f)) < 0.2f).first;
+                if (f->second)
+                    continue;
+            }
             missing.push_back({d, {bx, bz}});
         }
     std::sort(missing.begin(), missing.end());
@@ -670,11 +682,11 @@ void RockField::update(const World& world, const glm::vec3& view, int budget)
         b->cliffTried[level] = true;
         const MeshData md = cliffFaces(world, world.planBlock(b->bx, b->bz), level == 0 ? 2.0f : 4.0f, b->cliffOrigin[level]);
         if (!md.indices.empty())
-            b->cliff[level] = std::make_shared<redline::Mesh>(md);
+            b->cliff[level] = std::shared_ptr<redline::Mesh>(new redline::Mesh(md));
     }
     for (auto it = m_blocks.begin(); it != m_blocks.end();) {
         const float d = blockDistance(it->second.lo, it->second.hi, v);
-        if (d > reach + 150.0f || (d > nearReach + 150.0f && !it->second.mountain))
+        if (d > reach + 150.0f || (slant(d) > nearReach + 150.0f && !it->second.mountain))
             it = m_blocks.erase(it);
         else
             ++it;
@@ -691,7 +703,7 @@ void RockField::draw(const glm::vec3& view, std::vector<redline::MeshInstance>& 
     for (const auto& [k, b] : m_blocks) {
         m_stats.rocks += b.spots.size();
         const float bd = blockDistance(b.lo, b.hi, v);
-        if (bd > kCragRange || (!b.mountain && bd > kBoulderRange))
+        if (bd > kCragRange || (!b.mountain && slant(bd) > kBoulderRange))
             continue;
         // The cliff faces: the fine skin up close, the coarse one beyond (or
         // while the fine one is still being built).
@@ -704,7 +716,8 @@ void RockField::draw(const glm::vec3& view, std::vector<redline::MeshInstance>& 
             }
         }
         for (const RockSpot& s : b.spots) {
-            const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
+            const float d = s.kind == RockKind::Crag ? glm::length(glm::vec2(s.base.x, s.base.z) - v)
+                                                     : slant(glm::length(glm::vec2(s.base.x, s.base.z) - v));
             float range = kCragRange;
             if (s.kind == RockKind::Scree)
                 range = std::min(kScreeRange * (0.6f + s.size), kScreeRange);

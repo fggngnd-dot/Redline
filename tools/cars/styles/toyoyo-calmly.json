@@ -1,5 +1,5 @@
 {
-  "_about": "Toyoyo Calmly: the plain family sedan. Soft lines, a wide mesh grille, lamps swept back over the fenders.",
+  "_about": "Hoshida Serene: the plain family sedan. Soft lines, a wide mesh grille, lamps swept back over the fenders.",
   "charLine": 0.6, "charSharp": 0.55,
   "head": {"x": 0.7, "y": 0.075, "rx": 0.23, "ry": 0.04, "p": 3.0, "sweep": 0.03, "taper": 0.4, "projectors": 2, "drl": "brow"},
   "grille": {"rx": 0.38, "top": 0.07, "bottom": 0.17, "p": 3.5, "pattern": "mesh", "chromeSurround": true},

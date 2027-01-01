@@ -1,0 +1,36 @@
+# Lo-Fi on the Lakeshore: written by tools/music/songs/southside/lofi_lakeshore.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Lo-Fi on the Lakeshore"
+artist = "Bedroom Budget Beats"
+station = "southside"
+energy = 1
+
+[master]
+room = "room"
+room_level = 0.45
+loudness = -15.0
+
+[track."Drum Machine"]
+program = "@minipops_kit"
+gain = 0.0
+room = 0.1
+compress = [-22.0, 3.0]
+eq = [["lowpass", 8000, 0, 0.7]]
+
+[track."Keys"]
+program = "@polaris_gentlekeys"
+gain = -3.0
+room = 0.2
+width = 1.2
+eq = [["lowpass", 6000, 0, 0.7]]
+
+[track."Bass"]
+program = "@vsco_contrabass_pizz"
+gain = -2.0
+eq = [["lowpass", 1200, 0, 0.7]]
+
+[track."Vibes"]
+program = "@vcsl_vibes"
+gain = -6.0
+pan = -0.25
+room = 0.35

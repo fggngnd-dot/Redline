@@ -1,4 +1,6 @@
+#include "ShyTown.h"
 #include "RoadNetwork.h"
+#include "../springfield/Springfield.h"
 #include "LandRouter.h"
 #include "../Random.h"
 #include "../Streets.h"
@@ -138,6 +140,16 @@ bool segmentsCross(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, glm::vec2
     return true;
 }
 
+// Kaskaw Coast Highway's way round the airport, world metres, north to
+// south-west: off the Saltmarsh hills, down the fill east of 09C's end, past
+// the cargo city's gate, along the south shore and round the South Terminal.
+const glm::vec2 kAirportShoreRoad[] = {
+    {4775.0f, 3865.0f}, {4980.0f, 4060.0f}, {5110.0f, 4250.0f}, {5115.0f, 4440.0f}, {5000.0f, 4615.0f},
+    {4700.0f, 4630.0f}, {4460.0f, 4680.0f}, {4430.0f, 4900.0f}, {4430.0f, 5080.0f}, {4310.0f, 5270.0f},
+    {4000.0f, 5280.0f}, {3700.0f, 5275.0f}, {3480.0f, 5380.0f}, {3450.0f, 5580.0f}, {3150.0f, 5610.0f},
+    {2700.0f, 5610.0f}, {2380.0f, 5660.0f}, {2350.0f, 5900.0f}, {2150.0f, 5975.0f},
+};
+
 // The coast road: about 350 m in from the ocean shore all round the island.
 // Short gaps (a river mouth, the break in the Saltmarsh crescent) are bridged;
 // the one open end is at the Kaskaw Narrows, where the North Shore Tollway's
@@ -156,7 +168,10 @@ std::vector<glm::vec2> coastLine(const World& w)
         float landAt = -1.0f;
         for (float r = w.sizeMetres() * 0.5f - 90.0f; r > 2000.0f; r -= 20.0f) {
             const glm::vec2 p = dir * r;
-            const bool land = island.heightAt(p) > 0.5f && !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
+            // (The Neverglades count as land: the sawgrass lies at the water's
+            // level, and the road crosses it on fill.)
+            const bool land = (island.heightAt(p) > 0.5f || (island.shoreDistance(p) > 0.0f && island.glades(p).wet > 0.3f)) &&
+                              !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
             if (landAt < 0.0f && land)
                 landAt = r;
             if (landAt > 0.0f && (landAt - r >= 350.0f || !land)) {
@@ -209,7 +224,26 @@ std::vector<glm::vec2> coastLine(const World& w)
     std::vector<glm::vec2> smooth = out;
     for (size_t i = 1; i + 1 < out.size(); ++i)
         smooth[i] = out[i] * 0.5f + (out[i - 1] + out[i + 1]) * 0.25f;
-    return smooth;
+    // Never across the airfield: round Kaskaw International the road keeps
+    // to the fill between the pad's fence and the sea (map milestone 10),
+    // passing the cargo city's gate; the points that would fall on or near
+    // the pad give way to that line.
+    std::vector<glm::vec2> outAround;
+    bool detoured = false;
+    for (size_t i = 0; i < smooth.size(); ++i) {
+        if (airportPadDistance(smooth[i].x, smooth[i].y) > 300.0f) {
+            outAround.push_back(smooth[i]);
+            continue;
+        }
+        if (!detoured) {
+            for (const glm::vec2& q : kAirportShoreRoad)
+                outAround.push_back(q);
+            detoured = true;
+        }
+    }
+    // The line runs south round the airport: drop any point it left behind
+    // between the detour's ends (the coast points close to its last one).
+    return detoured ? outAround : smooth;
 }
 
 } // namespace
@@ -246,7 +280,35 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     // mountains takes a moment), the railroad alongside; then in plan order.
     std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
     std::vector<std::future<std::vector<Route>>> jobs;
-    for (const RouteSpec& spec : plan())
+    if (const springfield::Map* town = world.springfield())
+        for (const springfield::Freeway& f : town->freeways()) {
+            RouteSpec spec;
+            spec.name = f.name;
+            spec.shortName = f.shield;
+            spec.kind = RouteKind::Expressway;
+            spec.lanesEachWay = f.lanesEachWay;
+            spec.designSpeedKmh = 110.0f;
+            spec.cityForm = RouteForm::AtGrade;
+            spec.median = "grass";
+            for (const glm::vec2& p : f.points)
+                spec.metres.push_back(world.settlements().front().centre + p);
+            m_plan.push_back(std::move(spec));
+        }
+    // Shy Town in a past year has only the roads built by then (ShyTown.h).
+    const int year = world.settings().year;
+    auto builtBy = [year](RouteKind k) {
+        switch (k) {
+        case RouteKind::Expressway: return shytown::expresswaysIn(year);
+        case RouteKind::Tollway: return shytown::tollwaysIn(year);
+        case RouteKind::Parkway: return shytown::parkwayIn(year);
+        default: return shytown::highwaysIn(year);
+        }
+    };
+    if (!world.springfield())
+        m_plan = plan();
+    if (!world.springfield() && year != 0)
+        m_plan.erase(std::remove_if(m_plan.begin(), m_plan.end(), [&](const RouteSpec& s) { return !builtBy(s.kind); }), m_plan.end());
+    for (const RouteSpec& spec : m_plan)
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);
@@ -267,6 +329,8 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 
 void RoadNetwork::buildRail()
 {
+    if (m_world.springfield())
+        return; // (the Frisco comes with its own plan)
     // The intercity line around the island, then the El (and its subways).
     for (const RailSpec& spec : railPlan()) {
         RouteSpec rs;
@@ -317,7 +381,7 @@ void RoadNetwork::buildRail()
             continue;
         RailLine line;
         line.name = el.name;
-        line.operatorName = "Constantly Tardy Authority";
+        line.operatorName = "Shy Town Transit Authority";
         line.intercity = false;
         line.track = std::move(built.front());
         // Up on the El's steel, except the Crimson and Blue Lines, which go
@@ -722,7 +786,7 @@ std::vector<glm::vec2> RoadNetwork::followLand(const std::vector<glm::vec2>& pts
         // (Only the coast road's points, worked out from the shore, may be
         // let go so; a planned route's points are its towns and stations.)
         size_t runEnd = i + 1;
-        if (route.spec.map.empty() && route.spec.isles.empty()) {
+        if (route.spec.map.empty() && route.spec.isles.empty() && route.spec.metres.empty()) {
             float along = glm::distance(pts[i], pts[i + 1]);
             while (runEnd + 1 < pts.size() && along + glm::distance(pts[runEnd], pts[runEnd + 1]) <= 7000.0f &&
                    slices(pts[runEnd], pts[runEnd + 1])) {
@@ -844,14 +908,22 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         pts.push_back(shytown::toWorld(m, m_world.origin()));
     for (const glm::vec2& q : spec.isles)
         pts.push_back(shytown::growState(q));
+    pts.insert(pts.end(), spec.metres.begin(), spec.metres.end());
     if (pts.size() < 2)
         return;
     // Out in the hills a two-lane highway or the railroad takes the land as
     // it lies: wherever the straight line between two of the plan's points
     // would slice into a hillside, the road finds its way along the valleys,
     // over the saddles and up the slopes by switchbacks instead.
-    if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f))
+    if (spec.kind == RouteKind::Highway || (spec.kind == RouteKind::Rail && spec.designSpeedKmh >= 60.0f)) {
         pts = followLand(pts, route);
+        // Points a few metres apart would make a kink no curve can round: merge them.
+        for (size_t i = 1; i + 1 < pts.size();)
+            if (glm::distance(pts[i], pts[i - 1]) < 20.0f)
+                pts.erase(pts.begin() + long(i));
+            else
+                ++i;
+    }
 
     // Straights joined by circular curves: at each corner the curve is as wide
     // as the design speed wants, or as wide as half of each straight allows.
@@ -1201,6 +1273,17 @@ StreetClass RoadNetwork::lineClass(int line, bool lineAlongX, int along) const
         k = std::abs(k);
         return k % 8 == 0 ? StreetClass::Mile : k % 4 == 0 ? StreetClass::HalfMile : StreetClass::Side;
     };
+    if (const springfield::Map* town = m_world.springfield()) {
+        const int k = std::abs(line - springfield::kSquareLine);
+        if ((lineAlongX ? town->streetX(along, line) : town->streetZ(line, along)) == 1)
+            return StreetClass::Mile;
+        // The city's arterials: Commercial, Division, Grand, Sunshine, Battlefield, Republic; National, Campbell and the rest.
+        static const int alongX[] = {-23, -20, -17, 0, 12, 14, 29, 31, 54, 55, 77, 79}, alongZ[] = {-43, -35, -14, -2, 0, 13, 15, 18, 42};
+        const int l = line - springfield::kSquareLine;
+        const bool main = lineAlongX ? std::find(std::begin(alongX), std::end(alongX), l) != std::end(alongX)
+                                     : std::find(std::begin(alongZ), std::end(alongZ), l) != std::end(alongZ);
+        return main ? StreetClass::HalfMile : k <= 2 ? StreetClass::HalfMile : StreetClass::Side;
+    }
     if (m_world.districtAt(mid) != nullptr)
         return byOffset(line - (lineAlongX ? kZeroLineZ : kZeroLineX));
     if (const Settlement* town = m_world.settlementAt(mid)) {

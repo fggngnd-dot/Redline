@@ -17,7 +17,7 @@ const std::vector<ActionInfo>& actions()
         {"walk", "Walk", in::key(Key::LeftAlt), in::kNone, in::kNone, "On foot and driving"},
         {"crouch", "Crouch / sneak (toggle)", in::key(Key::LeftControl), in::kNone, in::pad(in::PadB), "On foot and driving"},
         {"jump", "Jump / Handbrake", in::key(Key::Space), in::kNone, in::pad(in::PadA), "On foot and driving"},
-        {"enter", "Enter / exit vehicle, take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
+        {"enter", "Enter / exit vehicle (rolling: brakes to a stop, then out; again: jump), take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
         {"horn", "Horn / Greet on foot (with Sprint: antagonize)", in::key(Key::H), in::kNone, in::pad(in::PadLS), "On foot and driving"},
         {"phone", "Phone: take out (Backspace on its home screen puts it away)", in::key(Key::Up), in::kNone, in::pad(in::PadUp), "On foot and driving"},
         {"lights", "Headlights", in::key(Key::L), in::kNone, in::pad(in::PadRight), "On foot and driving"},
@@ -33,6 +33,7 @@ const std::vector<ActionInfo>& actions()
         {"holster", "Holster weapon / Feint (fists up)", in::key(Key::X), in::kNone, in::pad(in::PadDown), "Weapons"},
         {"gear_wheel", "Equipment wheel (hold): binoculars, flashlight, masks, tools", in::key(Key::J), in::kNone, in::kNone, "Weapons"},
         {"minimap_3d", "Minimap: flat / 3D buildings", in::key(Key::Comma), in::kNone, in::kNone, "On foot and driving"},
+        {"quicksave", "Quicksave (Shift + it twice: load the quicksave)", in::key(Key::F11), in::kNone, in::kNone, "On foot and driving"},
         {"cinematic_cam", "Cinematic camera while driving (hold)", in::key(Key::N), in::kNone, in::kNone, "On foot and driving"},
         {"sense", "Hunter's eye (hold)", in::key(Key::C), in::kNone, in::pad(in::PadRS), "Weapons"},
         {"fly", "Fly camera", in::key(Key::V), in::kNone, in::pad(in::PadBack), "Testing"},
@@ -40,6 +41,14 @@ const std::vector<ActionInfo>& actions()
         {"blast", "Set off a blast", in::key(Key::B), in::kNone, in::kNone, "Testing"},
         {"dummies", "Range dummies", in::key(Key::T), in::kNone, in::kNone, "Testing"},
         {"ammo", "Refill ammo", in::key(Key::Y), in::kNone, in::kNone, "Testing"},
+        {"radio", "Car radio: next station (tap) / station wheel (hold)", in::key(Key::U), in::kNone, in::kNone, "On foot and driving"},
+        // In vehicles (vehicles/VehicleInput.h). Their own action codes (kVehicleActionBase + n), so
+        // the same key can kick on foot and signal in a car. The gamepad's vehicle layout is fixed:
+        // D-pad left/right signals (hold left: the vehicle menu), B lights / high beams / duck.
+        {"signal_left", "Turn signal left (tap again: off; a quick tap: lane change)", in::key(Key::Z), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 0},
+        {"signal_right", "Turn signal right", in::key(Key::C), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 1},
+        {"hazards", "Hazard lights", 46 /* . */, in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 2},
+        {"duck", "Duck behind the wheel (hold)", in::key(Key::LeftControl), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 3},
     };
     return list;
 }
@@ -49,7 +58,7 @@ std::vector<redline::InputBinding> defaultBindings()
     std::vector<redline::InputBinding> out;
     for (const ActionInfo& a : actions()) {
         redline::InputBinding b;
-        b.action = a.key;
+        b.action = a.code >= 0 ? a.code : a.key;
         b.keys[0] = a.key;
         b.keys[1] = a.alt;
         b.pad = a.pad;
@@ -90,14 +99,35 @@ std::vector<redline::InputBinding> leftHandedBindings()
     return out;
 }
 
+bool usedOnFoot(const ActionInfo& a) { return std::string(a.group) != "In vehicles"; }
+
+bool usedInVehicles(const ActionInfo& a)
+{
+    // Actions that only ever do anything on foot (kick, hunter's eye...).
+    static const char* const footOnly[] = {"walk", "crouch", "kick", "fight_style", "sense", "prop", "emote_wheel"};
+    for (const char* id : footOnly)
+        if (std::string(a.id) == id)
+            return false;
+    return true;
+}
+
 std::string clashes(const std::vector<redline::InputBinding>& bindings, size_t self, int code)
 {
     if (code < 0)
         return {};
     std::string out;
-    for (size_t i = 0; i < bindings.size() && i < actions().size(); ++i) {
+    const auto& list = actions();
+    for (size_t i = 0; i < bindings.size() && i < list.size(); ++i) {
         if (i == self)
             continue;
+        // Keys only clash where both actions are used: Z kicks on foot and signals left in a car.
+        if (self < list.size()) {
+            const ActionInfo& a = list[self];
+            const ActionInfo& b = list[i];
+            const bool together = (usedOnFoot(a) && usedOnFoot(b)) || (usedInVehicles(a) && usedInVehicles(b));
+            if (!together)
+                continue;
+        }
         const redline::InputBinding& b = bindings[i];
         if (b.keys[0] == code || b.keys[1] == code || b.pad == code)
             out += (out.empty() ? "" : ", ") + std::string(actions()[i].label);

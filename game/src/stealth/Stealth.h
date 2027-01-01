@@ -82,7 +82,7 @@ struct Camera {
     float sweep = 0.7f;     // radians either side
     float period = 9.0f;    // seconds for a full sweep there and back
     float range = 24.0f;
-    std::string where;      // "outside Chased Bank HQ"
+    std::string where;      // "outside Union Lake Bank HQ"
     float current = 0.0f;   // where it's pointing now (yaw)
     bool powered = true;
 };

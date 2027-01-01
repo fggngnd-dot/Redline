@@ -20,7 +20,11 @@
 
 #include "HumanBody.h"
 
+#include <array>
 #include <cstdint>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/mat4x4.hpp>
 #include <redline/Mesh.h>
 #include <redline/Skinning.h>
@@ -28,12 +32,15 @@
 
 namespace sandbox {
 
+struct MouthShape;
+
 struct FaceInputs {
     float effort = 0.0f; // 0 rest .. 1 flat-out sprint
     float pain = 0.0f;   // 0 .. 1 just hit
     float anger = 0.0f;  // 0 .. 1 fighting / aiming
     float fear = 0.0f;   // 0 .. 1 hunted
     float talk = 0.0f;   // 0 .. 1 talking
+    const MouthShape* line = nullptr; // saying a recorded line: the mouth it makes right now (VoiceFace.h); `talk` is made up without one
     float smile = 0.0f;  // 0 .. 1 a real smile (a selfie): cheeks up, eyes narrowed
     bool out = false;    // knocked out or dead: eyes closed, jaw slack
     bool noBlink = false; // hold the eyes still (screenshots)
@@ -48,6 +55,21 @@ struct FaceState {
     float breath = 0.0f;           // breathing phase
     float pain = 0.0f;             // held pain (fades)
     uint32_t seed = 1;
+    float lidsDown = 0.0f;         // 0..1: the upper lids following eyes that look down (applyGaze)
+};
+
+// Eyes that look: each holds a point in the world while the head moves under it, then jumps (a saccade) to the next,
+// a little ahead of where the head is turning, so the eyes lead and the head follows.
+struct GazeState {
+    bool started = false;
+    std::array<std::vector<uint32_t>, 2> ball; // the eyeballs' vertices, left and right
+    std::array<glm::vec3, 2> centre{};         // where each turns, in the bind pose
+    glm::vec3 lastForward{0.0f, 0.0f, 1.0f};
+    glm::vec3 turning{0.0f};                   // how fast the head's forward is moving (per second, smoothed)
+    glm::vec3 held{0.0f, 0.0f, 1.0f};          // the direction being looked in (world)
+    glm::vec2 eye{0.0f};                       // yaw and pitch in the head, as shown (radians)
+    float next = 0.0f;                         // seconds to the next glance
+    uint32_t glances = 0;
 };
 
 // Works out every unit's weight for this frame.
@@ -56,5 +78,9 @@ void updateFace(FaceState& state, const FaceRig& rig, const FaceInputs& in, floa
 // Adds the weighted offsets to skinned vertices (as skinVertices wrote them).
 void applyFace(const FaceRig& rig, const FaceState& state, const redline::SkinnedMeshData& skin,
                const std::vector<glm::mat4>& boneMatrices, std::vector<redline::Vertex>& skinned);
+
+// Turns the eyeballs (after applyFace). `still`: eyes front (knocked out, held faces).
+void applyGaze(GazeState& gaze, FaceState& face, const redline::SkinnedMeshData& skin, const std::vector<glm::mat4>& boneMatrices,
+               bool still, float dt, std::vector<redline::Vertex>& skinned);
 
 } // namespace sandbox

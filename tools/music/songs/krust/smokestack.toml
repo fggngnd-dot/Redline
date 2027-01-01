@@ -1,0 +1,54 @@
+# Smokestack Sunday: written by tools/music/songs/krust/smokestack.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Smokestack Sunday"
+artist = "Gary & the Rivets"
+station = "krust"
+energy = 2
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -14.5
+
+[track."Drums"]
+program = "karoryfer.big-rusty-drums/Programs/01-full.sfz"
+cc = { 4 = 0 }
+gain = 0.0
+room = 0.15
+compress = [-20.0, 3.0]
+
+[track."Bass"]
+program = "karoryfer.pastabass/spaghetti.sfz"
+gain = -2.0
+compress = [-18.0, 3.0]
+
+[track."Rhythm L"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 7.0
+tone = 3600
+gain = -5.0
+pan = -0.75
+room = 0.1
+
+[track."Rhythm R"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 7.5
+tone = 3400
+gain = -6.0
+pan = 0.75
+room = 0.1
+transpose = 0
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -10.0
+pan = 0.2
+room = 0.2
+
+[track."Lead"]
+program = "karoryfer.black-and-green-guitars/Programs/07-black_twang.sfz"
+amp = 12.0
+tone = 3800
+gain = -3.5
+pan = 0.1
+room = 0.3

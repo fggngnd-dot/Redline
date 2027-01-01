@@ -12,12 +12,14 @@
 #include "Island.h"
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
+#include "springfield/Changes.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -26,15 +28,31 @@
 
 namespace sandbox {
 
+namespace airport {
+class Airport;
+}
 namespace coast {
 class Coast;
 }
 namespace roads {
 class RoadNetwork;
 }
+namespace springfield {
+class Map;
+}
+
+// Which map the world is: the crime game's island, or the time travel game's town (springfield/Springfield.h).
+enum class Town : uint8_t { ShyTown, Springfield };
 
 struct WorldSettings {
+    static WorldSettings springfield(uint64_t seed, int year, const springfield::Changes& changed = {}); // its own size of block and map
+    // Tells apart worlds that caches keep things for: the map, the seed, the year and what was changed.
+    std::pair<uint64_t, int> key() const { return {seed ^ changed.mark(), year + int(town) * 100000}; }
+
     uint64_t seed = 1987;
+    Town town = Town::ShyTown;
+    int year = 0;              // 0 = today. An earlier year leaves out what wasn't built yet (time travel)
+    springfield::Changes changed; // Springfield: what the player did to it in earlier years
     int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
@@ -80,6 +98,12 @@ enum class RoadKind : uint8_t {
 enum class ShopKind { None, CornerStore, Diner, Clothing };
 
 // One building plot inside a city block.
+// The kinds of house Springfield built (springfield/Houses.h); None: the engine's own houses.
+enum class Home : uint8_t { None, TPlan, Foursquare, Bungalow, SlabRock, Minimal, Ranch, Suburban };
+// The buildings round Springfield's square that are drawn as they really are (springfield/Square.h).
+enum class Front : uint8_t { None, Heers, HeersAnnex, BakerBlock, Landers, Nathan, StateSavings, QueenCity, Electric, Reps, Holland, Dixie, Weaver,
+                             WalkOver, LeviWolfe, Newberry, Woolworth, ShirtShop, Modern };
+
 struct Lot {
     float x0, z0, x1, z1;  // footprint (world metres)
     uint64_t seed;         // its own random stream
@@ -90,6 +114,24 @@ struct Lot {
     bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
     bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
     bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
+    int maxFloors = 0;     // the year's limit on its height (0 = none)
+    bool masonry = false;  // before glass curtain walls
+    Home home = Home::None; // Springfield's houses
+    int16_t built = 0, year = 0; // the year it was built, and the year it is now (0 = today)
+    bool garageInside = false; // in the front of the house
+    bool driveRight = false;   // its drive is on the right, seen from the street
+    Front front = Front::None; // one of the square's own buildings
+    bool springfield = false;  // in Springfield (its own shops of the year)
+    uint8_t open = 0;          // sides on the square, besides those on the block's edge (bit = as facing)
+    springfield::BootShop bootShop = springfield::BootShop::AsBuilt; // Front::WalkOver: what became of it
+};
+
+// A detached garage in a back yard, at the end of its drive.
+struct Shed {
+    float x0, z0, x1, z1;
+    int facing = 0; // its door: as Lot::facing
+    uint64_t seed = 0;
+    Home home = Home::None; // its house's kind
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along
@@ -126,6 +168,31 @@ struct FuelSite {
     float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
 };
 
+// A school the city shut (schools/ShutSchools.h): grade and high schools stand empty, boarded and
+// chained, since the school money went missing and the families left. The children's museum too.
+enum class ShutKind : uint8_t { HighSchool, Museum };
+struct SchoolSite {
+    std::string name;
+    ShutKind kind = ShutKind::HighSchool;
+    bool main = false;      // the biggest, most detailed one (Steinhaus High): the empty lot and the dumped bus are here
+    glm::vec2 want{0.0f};   // where the map draft puts it
+    PlaceSite plot;         // the block's lots it took
+    glm::vec2 centre{0.0f}; // the grounds' middle
+    glm::vec2 half{0.0f};   // half size in its own frame (x along the street, y back from it; +y is the street side)
+    float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
+};
+
+// A scrapyard or junkyard (schools/ShutSchools.h draws them): stacks of crushed cars, wrecks, the
+// city's old school buses rusting in rows.
+struct ScrapSite {
+    std::string name;
+    glm::vec2 want{0.0f};
+    PlaceSite plot;
+    glm::vec2 centre{0.0f};
+    glm::vec2 half{0.0f};
+    float yaw = 0.0f;
+};
+
 // The island towns with a look of their own (coast/CoastHouses.h).
 enum class CoastTown : uint8_t { None, Deadbolt, KittySquawk, DamFine };
 
@@ -144,6 +211,11 @@ struct BlockPlan {
     std::vector<Lot> vacant;
     LandmarkId landmark = LandmarkId::None;
     CoastTown coastTown = CoastTown::None; // an island town: its own houses
+    // Springfield's blocks: car parks (x0, z0, x1, z1), house drives and yards, and yard trees (x, z).
+    std::vector<glm::vec4> parking, drives, yards;
+    std::vector<glm::vec2> yardTrees;
+    std::vector<Shed> sheds;
+    glm::vec4 plaza{0.0f}; // this block's corner of the square, paved (x0, z0, x1, z1)
 };
 
 // Where a landmark stands: the blocks it covers (inclusive) and the ground they make up.
@@ -227,7 +299,7 @@ public:
     float bridgeDeckX(int bx, int lineZ) const;
     float bridgeDeckZ(int lineX, int bz) const;
 
-    // The El (Constantly Tardy Authority) runs above these road strips.
+    // The El (Shy Town Transit Authority) runs above these road strips.
     bool elX(int bx, int lineZ) const;
     bool elZ(int lineX, int bz) const;
     bool elAt(int lineX, int lineZ) const; // over this intersection
@@ -267,15 +339,33 @@ public:
     const roads::RoadNetwork& roads() const { return *m_roads; }
     // Sea cliffs, arches, the sea cave, lighthouses and piers (coast/CoastFeatures.h).
     const coast::Coast& coast() const { return *m_coast; }
+    // Kaskaw International Airport (airport/Airport.h).
+    const airport::Airport& airport() const { return *m_airport; }
+    // On the airport's pad (or within `margin` metres of it).
+    static bool airportAt(glm::vec2 p, float margin = 60.0f);
 
     const std::vector<County>& counties() const { return m_counties; }
     const std::vector<Settlement>& settlements() const { return m_settlements; }
     const std::vector<LandmarkPlacement>& landmarks() const { return m_landmarks; }
+    // Ground dug out below the lake's level: the expressway trenches (roads), and landmarks with
+    // basements (Sentinel Tower's food hall and Skydeck museum, 10 m down). No water there: the
+    // water plane has holes and the moving lake isn't drawn near one.
+    bool dugBelowSea(glm::vec2 p) const;
+    bool dugNear(glm::vec2 p, float radius) const;
     int countyAt(glm::vec2 p) const;
     // The settlement you're in, or nullptr out in the country.
     const Settlement* settlementAt(glm::vec2 p) const;
-    // Shy Town's district at a point, or nullptr.
+    // The city's district at a point, or nullptr.
     const District* districtAt(glm::vec2 p) const;
+    const std::vector<District>& districts() const; // the city's (Shy Town's or Springfield's)
+    // Where a spot on the Shy Town map draft is in this world. In Springfield the draft's places gather
+    // round the square, at about the distances they have from The Ring.
+    glm::vec2 fromDraft(glm::vec2 map) const;
+    // Springfield's map, nullptr in Shy Town's world.
+    const springfield::Map* springfield() const { return m_springfield.get(); }
+    // The street on a grid line, by the block it runs along.
+    std::string streetNameX(int lineZ, int bx) const;
+    std::string streetNameZ(int lineX, int bz) const;
 
     // Where each hand-built place stands (indexed by PlaceId; invalid if no plot fitted).
     const PlaceSite& placeSite(PlaceId id) const { return m_sites[size_t(int(id))]; }
@@ -284,6 +374,9 @@ public:
     const std::vector<UtilitySite>& utilitySites() const { return m_utility; }
     // The gas stations.
     const std::vector<FuelSite>& fuelSites() const { return m_fuel; }
+    // The shut schools and the scrapyards (schools/).
+    const std::vector<SchoolSite>& schoolSites() const { return m_schools; }
+    const std::vector<ScrapSite>& scrapSites() const { return m_scrap; }
 
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
@@ -310,6 +403,8 @@ private:
     const BlockInfo* info(int bx, int bz) const;
     const Strip* stripX(int bx, int lineZ) const;
     const Strip* stripZ(int lineX, int bz) const;
+    void foundKaskaw();
+    void foundSpringfield();
     void classifyBlocks();
     void layRoads();
     void layEl();
@@ -317,6 +412,7 @@ private:
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
     CoastTown coastTownAt(glm::vec2 p) const;
+    void townLots(BlockPlan& b) const; // Springfield: what each cell of the block's grid turns out as
     bool lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const;
     void findPlaceSites();
     PlaceSite bestPlot(glm::vec2 want, float minWidth, float maxWidth, float minDepth, float maxDepth,
@@ -332,6 +428,7 @@ private:
     mutable std::shared_ptr<const std::vector<FacadeWound>> m_wounds;
     mutable std::atomic<int> m_woundCount{0};
     glm::vec2 m_origin{0.0f};
+    std::unique_ptr<springfield::Map> m_springfield;
     std::unique_ptr<Island> m_island;
     std::vector<County> m_counties;
     std::vector<Settlement> m_settlements;
@@ -343,8 +440,11 @@ private:
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;
+    std::vector<SchoolSite> m_schools;
+    std::vector<ScrapSite> m_scrap;
     std::unique_ptr<roads::RoadNetwork> m_roads;
     std::unique_ptr<coast::Coast> m_coast;
+    std::unique_ptr<airport::Airport> m_airport;
 };
 
 } // namespace sandbox

@@ -18,6 +18,9 @@
 //   start jail 6                      where it starts: a marker and the trigger radius (metres)
 //   repeatable                        side jobs that can be played again
 //   app "DoorDosh"                    a gig job: offered on Teo's phone (pause menu > JOBS), not by a start marker
+//   board "Brandt Bail Bonds"         the start marker opens a board of rolled runs (skip files) to pick from
+//   word car "the car"                {car} in the text, unless a board's run (gigs/) gives its own
+//   weight 0.2                        a gig job's share of the app's offers (default 1; rare riders 0.1-0.3)
 //
 //   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 older man, 1 Teo, 2 Roz, 3 another
 //                                     woman, 4 deeper young man, 5 old man, 6 lighter woman)
@@ -68,6 +71,7 @@
 //   lose_cops                         waits: until the wanted level is gone
 //   choice teller "The teller hit the alarm!" 10 1   waits: a timed choice (seconds, the option picked if time runs out)
 //     option shoot "Shoot her"        options, in order (1, 2, 3...); the flag choice.<mission>.<name> = 1, 2, 3...
+//   cash skip.fee                     ... or the amount in a story flag (a skip's bond fee)
 //   set loyalty.roz 50 / add loyalty.roz -10 / add standing.combine 5
 //   cash 2500                         reward (negative: a cost)
 //   log "Out: took the teller hostage"   the run summary
@@ -77,6 +81,7 @@
 //   fail_if far getaway 120 "You left the crew behind."  / fail_if actor_dead roz "Roz died."
 //   timer 150 "Deliver it"            a countdown on screen (`timer stop` hides it); with
 //   fail_if late "The food went cold."    ... the mission fails when it runs out
+//                                     `timer stop` leaves timer.left (whole seconds, 0 = ran out)
 //   cash_left 2                       reward: 2 per whole second left on the timer (tips)
 //   roll mood 3                       a dice roll: roll.mood is 1, 2 or 3 (for random variety)
 //   flee skip                         a cast member runs from Teo (gives up after a while, winded)
@@ -95,6 +100,24 @@
 //                                     spotted (spotted.sedan == 1 once Teo has looked at it for a moment)
 //   ram sedan                         waits: Teo rams it (it stops following; rammed.sedan == 1)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
+//   car target $repo.model at spot paint $repo.paint   ... the model and paint from story flags
+//   car truck tow at yard 90          ... `tow` as the model: Calder Road Towing's rollback (or any model number)
+//   car van icecream at lot           ... `icecream`: a Mister Melty soft-serve step van
+//   car rig plow at yard 90           ... `plow`: a Snow Command plow-spreader (the snow route job)
+//   car guest sports at curb          ... `sports`: the quickest everyday car there is (a valet's temptation)
+//   damage guest valet.dent           sets a flag to how banged up a car is (0 new .. 100 wrecked)
+//   hit mark 600                      waits: a contract (gigs J6). No marker, no glow: Teo finds them by the
+//                                     brief. A gun out and aimed near them, or shots, and they run; far enough
+//                                     and they're gone. After 600 s they leave anyway. hit.mark == 1 dead,
+//                                     3 dead and it looks like an accident (a car, a fall), 2 got away
+//   plow truck 8                      waits: Teo plows 8 street faces in that truck (a Snow Command
+//                                     plow-spreader; city/CityServices playerPlow drops the blade on snow)
+//   sell truck 12                     waits: Teo's sold 12 from a Mister Melty truck (parked at a kerb, the
+//                                     window open: the line forms on its own). ice.sold, ice.cash = takings
+//   winch target truck                waits: Teo backs the rollback up to a car, stops, and it's winched onto the deck
+//   unload truck at lot 90            the car on the deck is set down, parked at a marker (heading)
+//   escort skip                       a caught cast member walks at Teo's shoulder, cuffed, until put in a car
+//   vanish fare                       a cast member is simply gone (out of the car, off the street): ghosts
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
 //                                     caught.<cast> == dead inside this mission)
@@ -142,7 +165,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Vanish, Escort, Winch, Unload, Damage, Hit, Plow, Sell, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,
@@ -172,6 +195,9 @@ struct Mission {
     int act = 0;
     bool repeatable = false;
     std::string app; // gig jobs: the phone app that offers it
+    std::string board; // a board of jobs at the start marker (gigs/Bounty.h): walking up opens it, a pick starts a run
+    std::map<std::string, std::string> words; // `word car "the car"`: {car} when no rolled run gives one
+    float weight = 1.0f; // gig jobs: how often it's offered next to the app's others (0.1 = rare)
     std::string startMarker;
     float startRadius = 5.0f;
     std::vector<CastMember> cast;

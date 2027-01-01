@@ -29,6 +29,7 @@
 // seconds each), so a game day passes in 48 real minutes.
 
 #include "body/Consumables.h"
+#include "body/Workouts.h"
 
 #include <array>
 #include <cstdint>
@@ -122,6 +123,9 @@ struct Activity {
     bool firedShot = false;   // pulled the trigger this step
     int wantedStars = 0;
     bool ragdoll = false;     // knocked down
+    bool swimming = false;    // in the water, swimming
+    bool cycling = false;     // pedalling a bike
+    int blowsLanded = 0;      // fight hits that landed this step (strength training)
 };
 
 // How the body changes the game right now.
@@ -228,6 +232,9 @@ public:
     std::string takeCollapse();
     // Things to tell the player ("You feel sick...").
     std::vector<std::string> takeMessages();
+    // Cardio and strength training (body/Workouts.h); its notes are the HUD's workout toasts.
+    Workouts& workouts() { return m_workouts; }
+    const Workouts& workouts() const { return m_workouts; }
 
     // --- Saving ---
     void save(std::ostream& out) const;          // "body ..." lines
@@ -261,6 +268,7 @@ private:
         float nextCraving = 2.0f; // game hours until the next craving message
     };
     void gameHours(const Activity& a, float h, bool asleep);
+    void applyTraining(); // the workouts' fitness gains and losses
     void addInjury(InjuryKind k, float severity, bool left);
     void addScar(BodySpot spot, ScarKind kind);
     void say(const std::string& s);
@@ -298,6 +306,7 @@ private:
     float m_healthChange = 0.0f;
     std::string m_collapse;
     std::vector<std::string> m_messages;
+    Workouts m_workouts;
     uint64_t m_rng;
 };
 

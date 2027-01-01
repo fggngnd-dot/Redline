@@ -3,6 +3,7 @@
 #include "Foliage.h"
 
 #include "GroundMeshes.h"
+#include "Island.h"
 #include "Random.h"
 #include "Signs.h"
 #include "Surfaces.h"
@@ -103,6 +104,30 @@ float padBase(const World& w, glm::vec2 centre, float yaw, glm::vec2 half)
 
 // ---------------------------------------------------------------------------
 
+float approachClearing(const World& world, glm::vec2 p)
+{
+    float best = 0.0f;
+    float jitter = -1.0f; // (worked out only near a fan)
+    for (const AirportRunwayLine& r : kAirportRunways)
+        for (int end = 0; end < 2; ++end) {
+            const float d = end ? p.x - r.x1 : r.x0 - p.x;
+            if (d <= 0.0f || d > 3300.0f)
+                continue;
+            const float side = std::abs(p.y - r.z) - (150.0f + 0.15f * d);
+            if (side > 160.0f)
+                continue;
+            if (jitter < 0.0f) {
+                const uint64_t seed = world.settings().seed;
+                jitter = noise2(p / 70.0f, seed + 77) * 0.7f + noise2(p / 23.0f, seed + 78) * 0.3f;
+            }
+            // The edge wanders 40-150 m out from the fan; the far end fades out past 3 km.
+            const float edge = 40.0f + 110.0f * jitter;
+            const float c = (1.0f - smooth(edge - 50.0f, edge, side)) * (1.0f - smooth(3000.0f, 3300.0f, d));
+            best = std::max(best, c);
+        }
+    return best;
+}
+
 float forestCover(const World& world, glm::vec2 p)
 {
     const uint64_t seed = world.settings().seed;
@@ -120,6 +145,7 @@ float forestCover(const World& world, glm::vec2 p)
     cover *= 1.0f - smooth(430.0f, 600.0f, h);
     if (world.density(p) > 0.05f)
         cover *= 0.3f;
+    cover *= 1.0f - approachClearing(world, p); // mown under the runway approaches
     return std::clamp(cover, 0.0f, 1.0f);
 }
 
@@ -219,7 +245,7 @@ void WildCountry::placeStore(const World& w)
     const glm::vec2 lo = w.blockMin(bestX, bestZ), mid = lo + glm::vec2(w.settings().blockSize * 0.5f);
     // Face the road.
     const float yaws[4] = {kPi, 0.0f, -kPi * 0.5f, kPi * 0.5f};
-    Poi store{PoiKind::OutdoorStore, mid, yaws[bestSide], "Bass Ackwards Outdoor World", 34.0f};
+    Poi store{PoiKind::OutdoorStore, mid, yaws[bestSide], "Ironback Outdoor World", 34.0f};
     // The building stands toward the back of the block, its parking lot toward the road.
     const glm::vec2 front(std::sin(store.yaw), std::cos(store.yaw));
     store.position = mid - front * 8.0f;
@@ -529,7 +555,7 @@ void buildStore(MeshBuilder& mb, const World& w, const Poi& poi, bool far)
     mb.quad({-9.3f, 3.35f, z1 + 3.6f}, {9.3f, 3.35f, z1 + 3.6f}, {9.3f, 4.3f, z1}, {-9.3f, 4.3f, z1}, kGreenRoof, Material::Plain);
     mb.quad({9.3f, 3.33f, z1 + 3.6f}, {-9.3f, 3.33f, z1 + 3.6f}, {-9.3f, 4.28f, z1}, {9.3f, 4.28f, z1}, kGreenRoof * 0.6f, Material::Plain);
     // The sign over the porch, and windows either side.
-    if (const SignRef* s = signNamed("BASS ACKWARDS OUTDOOR WORLD"))
+    if (const SignRef* s = signNamed("IRONBACK OUTDOOR WORLD"))
         wallSign(mb, {0.0f, 6.6f, z1 + 0.32f}, {0, 0, 1}, 1.15f, *s, 13.0f);
     if (!far)
         for (float x : {-11.5f, -6.0f, 6.0f, 11.5f})

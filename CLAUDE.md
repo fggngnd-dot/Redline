@@ -14,3 +14,11 @@ Only the game's own renders (or renders of our own Blender/procedural work)
 go on the README or in `docs/`. Never a frame of the GTA reference footage or
 any other game, a photo we don't own, or an AI-generated image.
 `tools/readme/check_images.py` enforces this on every pull request.
+
+## The wiki stays current too
+
+The GitHub wiki is built from `docs/wiki/*.md` (plus pages generated from the
+code) by the Wiki workflow on every push to `main`. When your change alters
+something a wiki page describes (a key, a system, a rule, a build step),
+update that page in the same pull request. Never edit the wiki on the website:
+the next run overwrites it. Guide: [docs/wiki/README.md](docs/wiki/README.md).

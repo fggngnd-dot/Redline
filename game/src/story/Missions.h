@@ -77,6 +77,31 @@ struct ChoiceView {
     int defaultOption = 0; // 1.. (0: none)
 };
 
+// One run of a mission rolled ahead of time: where its random markers landed,
+// the strangers' names and voices. The phone's gig offers show a run before
+// Teo takes it (gigs/GigBoard.h), then start exactly that run.
+struct RolledRun {
+    std::string mission;
+    std::vector<Marker> markers; // every marker, resolved
+    std::map<std::string, std::string> names;
+    std::map<std::string, int> voices;
+    std::map<std::string, int> looks; // cast -> pedestrian look (a skip file's photo); absent: random
+    std::map<std::string, int> flags; // story flags set when the run starts (skip.fee, skip.where...)
+    std::map<std::string, std::string> words; // extra {words} for the text ({charge}, {bond}...)
+    const Marker* marker(const std::string& id) const
+    {
+        for (const Marker& m : markers)
+            if (m.id == id)
+                return &m;
+        return nullptr;
+    }
+    std::string name(const std::string& castId) const
+    {
+        const auto it = names.find(castId);
+        return it == names.end() ? std::string() : it->second;
+    }
+};
+
 class MissionSystem {
 public:
     explicit MissionSystem(const World& world);
@@ -93,6 +118,12 @@ public:
 
     // Starts a mission now (the dev menu, "new story"). False if there's no such mission.
     bool start(Simulation& sim, StoryState& story, const std::string& id);
+    // Starts a run rolled ahead of time by preview() (a gig offer Teo took): the
+    // same places, names and voices.
+    bool start(Simulation& sim, StoryState& story, const RolledRun& run);
+    // Rolls a run of a mission without starting it (random places from where Teo
+    // is now, names, voices). False if there's no such mission.
+    bool preview(Simulation& sim, const std::string& id, RolledRun& out);
     // Dev menu, --mission: puts Teo at a mission's start marker first (if it has one).
     void goToStart(Simulation& sim, const std::string& id) const;
     // Drops the mission in progress (everything it spawned goes, the story's flags go back).
@@ -114,6 +145,12 @@ public:
     std::function<void()> autosave;         // after a mission is passed
     // True while the voice is still saying the current line (dialogue waits for it).
     std::function<bool()> speaking;
+    // A mission ended: passed, or given up / dropped (`passed` false). Gig jobs
+    // settle their pay and rating here (gigs/GigBoard.h).
+    std::function<void(const Mission&, bool passed)> finished;
+    // A mission with a `board` (gigs/Bounty.h): Teo walked up to it. The board shows its runs; a
+    // pick calls start(sim, story, run). Without this hook a board mission never starts by itself.
+    std::function<void(const Mission&)> openBoard;
 
     // --- State, for the HUD ---
     bool active() const { return m_mission >= 0; }
@@ -142,6 +179,7 @@ public:
     const std::string& hint() const { return m_hint; }
     // A countdown ("Deliver it  1:42"); timerLeft() < 0: none.
     float timerLeft() const { return m_timerOn ? m_timerLeft : -1.0f; }
+    float timerTotal() const { return m_timerTotal; } // what the countdown started at
     const std::string& timerLabel() const { return m_timerLabel; }
     // A cast member's name this run (strangers get a new one each time).
     std::string castName(const std::string& id) const;
@@ -189,6 +227,8 @@ private:
 
     void resolveMarkers(Mission& m);
     void rollRandom(Simulation& sim, Mission& m); // random markers, names and voices for this run
+    void rollRandom(Simulation& sim, Mission& m, std::map<std::string, std::string>& names, std::map<std::string, int>& voices);
+    const RolledRun* m_pinned = nullptr; // begin(): use this run instead of rolling one
     Car* jobCar(Simulation& sim, const std::string& name); // a mission car, or "any": the car Teo drives
     void begin(Simulation& sim, StoryState& story, int index);
     void run(Simulation& sim, StoryState& story, const MissionInput& in, float dt);
@@ -221,15 +261,24 @@ private:
     std::mt19937 m_rng{0x5eed1e5u};
     std::map<std::string, std::string> m_castNames; // this run's names (random cast)
     std::map<std::string, int> m_castVoices;
+    std::map<std::string, int> m_castLooks;          // pinned looks (a skip file's photo)
+    std::map<std::string, std::string> m_words;      // a pinned run's extra {words}
+    std::vector<std::string> m_pinnedFlags;          // flags the last pinned run set (cleared when the next run starts)
     std::set<std::string> m_borrowed; // "cars" that are really Teo's own (pickup ... any): never removed
     uint32_t m_lastCar = 0;           // the car Teo drove last
     bool m_timerOn = false;
     float m_timerLeft = 0.0f;
+    float m_timerTotal = 1.0f;
     std::string m_timerLabel;
 
     int m_mission = -1;
     int m_pc = 0;
     float m_stepTime = 0.0f; // seconds on this step
+    float m_winch = 0.0f;
+    int m_plowBase = -1;     // (and a `sell`'s: sold when it started)
+    int m_takingsBase = 0;
+    float m_autoMoved = -1e9f;
+    std::set<uint64_t> m_autoFaces; // the autopilot's plowed faces (or blocks sold on)     // a `plow` under way: Teo's plowed faces when it started    // a `winch` under way: seconds of winching so far
     int m_phase = 0;         // a waiting step's own progress
     bool m_failed = false, m_passed = false;
     float m_endTime = 0.0f;

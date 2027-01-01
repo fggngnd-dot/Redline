@@ -18,7 +18,7 @@
 namespace sandbox::wild {
 
 enum class PoiKind {
-    OutdoorStore, // Bass Ackwards Outdoor World: buy guns and licences, sell pelts
+    OutdoorStore, // Ironback Outdoor World: buy guns and licences, sell pelts
     Trailhead,    // a gravel lot and a board at the bottom of a trail
     HuntingStand, // a ladder stand at a wood's edge
     Cabin,        // an old hunting cabin by a lake
@@ -82,6 +82,9 @@ const WildCountry& wildCountry(const World& world);
 
 // How thick the woods are here: 0 open fields .. 1 deep forest.
 float forestCover(const World& world, glm::vec2 p);
+// How far p is cleared for a runway's approach: 1 inside the approach fan (mown grass, scrub), easing
+// to 0 over an uneven band 40-150 m outside it, where the woods step down and thin out.
+float approachClearing(const World& world, glm::vec2 p);
 
 // The extra things on a country block: bushes, ferns, rocks and fallen logs
 // (not when building collision: you walk through the undergrowth), trail

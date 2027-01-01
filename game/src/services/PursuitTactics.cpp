@@ -451,7 +451,7 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             m_block.active = true;
             m_block.at = p;
             m_block.units.clear();
-            m_block.spikes = !army;
+            m_block.spikes = !army && hasSpikesInYear();
             m_block.army = army;
             m_block.orderedAt = time;
             m_block.awaySince = -1.0f;
@@ -643,7 +643,7 @@ bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, c
 {
     const glm::vec2 fwd = player.car ? forwardOf(player.car->current.rotation) : glm::vec2(player.aimDirection.x, player.aimDirection.z);
     const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), fwd * 10.0f, blocks);
-    if (!p.found || m_block.active)
+    if (!p.found || m_block.active || policeOnFoot()) // (no cars to block a street with before 1881)
         return false;
     m_block.active = true;
     m_block.staged = true;
@@ -698,9 +698,13 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     CrewState& cs = m_crew[p->id];
     const glm::vec3 carAt = player.car->current.position;
     const glm::quat rot = player.car->current.rotation;
-    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest) { // (newly sent to the door)
+    // Newly sent to the door: start over only for a new stop (the car somewhere else),
+    // not when another job took this officer away for a moment. (Starting over each
+    // time kept an officer held 1.5 m off the door from ever getting the longer reach.)
+    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest && glm::length(xz(carAt) - xz(cs.doorCar)) > 3.0f) {
         cs.doorFor = 0.0f;
         cs.slot = 0;
+        cs.doorCar = carAt;
     }
     // The driver's door, or the passenger's if the driver's side can't be reached (the
     // car spun up against a wall, a parked car or a squad car).
@@ -730,11 +734,11 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     const float fromDoor = glm::length(xz(p->position) - xz(door));
     // Held up close to the car for a while (the door's against something, or the car's
     // in the way of the walk round): reaching in from a little further off will do.
-    const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    const float reach = 1.3f + std::clamp((cs.doorFor - 14.0f) * 0.1f, 0.0f, 1.2f);
+    // (Reaching the door doesn't reset the wait: an officer held right at the edge
+    // of reach, flickering in and out of it, would otherwise never get the longer reach.)
     const bool atDoor = fromDoor < reach;
-    if (atDoor) {
-        cs.doorFor = 0.0f;
-    } else if ((cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
+    if (!atDoor && (cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
         cs.slot = cs.slot == 1 ? 0 : 1; // try the other side
         redline::log::info(std::string("Police: can't get to the ") + (cs.slot == 1 ? "driver's" : "passenger's") + " door (" +
                            std::to_string(int(fromDoor * 10.0f) / 10.0f).substr(0, 4) + " m off), trying the other side");

@@ -1,4 +1,5 @@
 #include "Census.h"
+#include "Changes.h"
 
 #include "../Pedestrians.h"
 #include "../Random.h"
@@ -191,7 +192,8 @@ Core coreOf(const BlockCensus& b, int bx, int bz, int unit)
         c.age = std::clamp(headAge + me.range(-5, 5), 18, 95);
         c.female = me.chance(0.85f) ? !headFemale : headFemale;
     } else if (headAge >= 26 && headAge <= 54) {
-        c.age = std::max(0, headAge - me.range(22, 38));
+        // A grown son or daughter still at home, or a younger sibling or cousin: Redline has no children (vvslov's rule).
+        c.age = std::max(18, headAge - me.range(18, 30));
         c.female = me.chance(0.5f);
     } else {
         c.age = headAge >= 65 ? me.range(30, 55) : me.range(66, 90); // a grown child, or a grandparent
@@ -276,7 +278,7 @@ void Census::buildBlocks()
             }
             b.kind = popDistrict(w, c);
             if (const District* d = w.districtAt(c)) {
-                const auto& all = shytown::districts();
+                const auto& all = w.districts();
                 for (size_t i = 0; i < all.size(); ++i)
                     if (&all[i] == d)
                         b.district = int8_t(i);
@@ -551,6 +553,14 @@ bool Census::nearest(int bx, int bz, uint16_t amenity, int radius, uint64_t seed
 }
 
 Resident Census::resident(ResidentId id) const
+{
+    Resident r = baseResident(id);
+    if (m_changes && r.id != kNobody)
+        m_changes->apply(*this, r);
+    return r;
+}
+
+Resident Census::baseResident(ResidentId id) const
 {
     Resident r;
     if (!valid(id))

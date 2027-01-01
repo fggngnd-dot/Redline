@@ -7,6 +7,8 @@
 #include "gear/Gear.h"
 
 #include <array>
+#include <cstdint>
+#include <unordered_set>
 #include <string>
 #include <vector>
 
@@ -73,6 +75,10 @@ public:
     void recharge(GearId id) { state(id).charge = 1.0f; }
     void refill(GearId id, int n);
 
+    // The metal detector's finds already dug up (by BuriedFind::uid), so they stay gone.
+    const std::unordered_set<uint64_t>& dug() const { return m_dug; }
+    void markDug(uint64_t uid) { m_dug.insert(uid); }
+
     std::vector<WheelEntry> wheelEntries() const;
     std::string statusText(GearId id) const;
 
@@ -92,6 +98,7 @@ private:
     GearId m_held = GearId::Count;
     MaskKind m_mask = MaskKind::Balaclava;
     uint32_t m_masks = 0;
+    std::unordered_set<uint64_t> m_dug;
 };
 
 } // namespace sandbox::gear

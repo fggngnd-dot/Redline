@@ -1,4 +1,5 @@
 #pragma once
+#include <thread>
 #include <glm/vec2.hpp>
 #include <string>
 #include <vector>
@@ -79,6 +80,8 @@ struct WindowSettings {
     // true: the window gets an OpenGL 3.3 context. false: a bare window that
     // Direct3D 12 draws into.
     bool openGL = true;
+    // false: never shown and never takes focus. For automatic pictures and timing.
+    bool visible = true;
 };
 
 // An operating-system window (with an OpenGL 3.3 context, if asked for),
@@ -164,14 +167,26 @@ public:
     // Seconds since the window opened.
     double time() const;
 
+    // While the game starts, before the renderer can draw anything: answer
+    // the window's messages (so Windows never calls it "not responding") and,
+    // on Windows, keep a plain REDLINE splash painted in it. Cheap to call
+    // often (from any thread: only the window's own does anything), and it
+    // does something at most every 100 ms. The first endFrame()
+    // takes the splash down.
+    void keepAnswering();
+
 private:
     static void onScroll(GLFWwindow* w, double dx, double dy);
     static void onFocus(GLFWwindow* w, int focused);
     void pollInput();
 
     void updateBindings();
+    void paintSplash();
 
     GLFWwindow* m_window = nullptr;
+    bool m_splash = true;
+    double m_lastAnswer = 0.0;
+    std::thread::id m_thread = std::this_thread::get_id(); // the one that may pump the window's messages
     WindowMode m_mode = WindowMode::Windowed;
     glm::ivec2 m_windowedPos{100, 100}, m_windowedSize{1600, 900};
     std::vector<InputBinding> m_bindings;
@@ -192,6 +207,7 @@ private:
     bool m_rumbling = false;
     bool m_vsync = true;
     bool m_openGL = true;
+    bool m_visible = true;
     bool m_cursorCaptured = false;
     bool m_focused = true;
     bool m_focusLost = false, m_focusLostAccum = false;

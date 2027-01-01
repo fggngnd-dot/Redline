@@ -1,5 +1,5 @@
 #pragma once
-// The buildings with lifts and walkable floors (Wheelie's Tower, Marina Pity):
+// The buildings with lifts and walkable floors (Sentinel Tower, Marina Towers):
 // one place for the game to find them all.
 
 #include "buildings/WheeliesTower.h"

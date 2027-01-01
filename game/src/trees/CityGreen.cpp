@@ -309,6 +309,8 @@ void cityTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
 {
     const float k = w.settings().kerbHeight;
     auto keep = [&](const TreeSpot& s) {
+        if (s.base.y + s.height > airportApproachSurface(s.base.x, s.base.z))
+            return; // cleared under a runway's approach
         if (!isFelled(b.bx, b.bz, s.index))
             out.push_back(s);
     };

@@ -134,9 +134,11 @@ public:
     static constexpr float kRatingSteel = 7200.0f, kRatingConcrete = 10800.0f;
     static constexpr float kStandpipeSetup = 600.0f; // seconds of crews on scene before water reaches an upper floor
 
+    // Seconds of full fire the frame over this zone takes before it gives way.
+    float rating(const TowerZone& z) const;
+
 private:
     void setStage(int zone, FireStage stage);
-    float rating(const TowerZone& z) const;
 
     uint64_t m_lot = 0;
     int m_bx = 0, m_bz = 0;

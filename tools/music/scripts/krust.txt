@@ -1,0 +1,54 @@
+# K-RUST Rust Belt Rock 93.7 FM. DJ: Vince "Feedback" Kowalczyk, ex-roadie, half deaf, all heart.
+cast = Vince "Feedback" Kowalczyk, man, gravelly, loud, talks like he is over an amp
+sting = karoryfer.black-and-green-guitars/Programs/07-black_twang.sfz 40 47 52 55
+
+== id
+K-RUST. Ninety-three seven. Rust Belt Rock.
+== id
+Ninety-three point seven, K-RUST. We put the steel in steel town.
+== id
+This is K-RUST. If it ain't loud, it ain't ours.
+== id
+K-RUST, ninety-three seven. Built in Kaskaw. Rusting proudly.
+
+== link general
+That's right, it's Vince Feedback Kowalczyk. I'm half deaf from thirty years of roadie work, so if you call in, yell.
+== link general
+I toured with a band once, no names, they had a drummer who only ate gas station hot dogs. Six months. Man had the rhythm of a god.
+== link general
+Shout out to the guys at the Ironworks pulling a double. Your foreman's listening, so act busy.
+== link general
+They say rock is dead. Buddy, rock ain't dead. It's on second shift. Leave a message.
+== link general
+Coming up, guitars that sound like a forklift falling down a stairwell. In a good way.
+== link general
+Call the K-RUST rock line and tell me your worst concert story. Last guy got hit with a folding chair. He's our new intern.
+== link general
+Reminder, the Krust-Fest parking lot opens Saturday at the old stockyards. Bring earplugs. Or don't. I didn't.
+== link general
+Some kid asked me what a cassette was. I handed him one. He tried to swipe it. We're doomed.
+== link general
+If your car's making a funny noise right now, that's just the bass. Unless it's not. Pull over.
+
+== link time:morning
+Morning, rustheads. Coffee black, music loud, boss mad. Perfect day.
+== link time:day
+Lunch break at the plant. Got your sandwich, got your K-RUST. Life is good.
+== link time:evening
+Clocking out. The best four words in the English language. Okay, two words. You get it.
+== link time:night
+Late night, K-RUST. The amps are warm and the neighbors are calling the cops. Let's earn it.
+
+== link weather:rain
+Rain on the windshield. Wipers keeping time. Turn it up so you can't hear 'em.
+== link weather:snow
+Snow's falling on the Rust Belt. Salt trucks are out. Your undercarriage is crying. So is mine.
+== link weather:storm
+Thunder out there. Mother Nature's opening for us tonight. Tough act. We'll top it.
+== link weather:fog
+Fog on the river. Can't see the smokestacks. Can still smell 'em though.
+
+== link intro:smokestack
+Gary and the Rivets.
+== link intro:overtime
+Forklift Certified. Overtime. Crank it.

@@ -328,9 +328,9 @@ void Record::fled(float time)
     crime(1, time);
 }
 
-int Record::booked(int charges)
+int Record::booked(int charges, int base)
 {
-    const int bail = 500 + std::max(0, charges) + m_owed;
+    const int bail = base + std::max(0, charges) + m_owed;
     m_owed = 0;
     m_unpaid = 0;
     m_warrant.clear();

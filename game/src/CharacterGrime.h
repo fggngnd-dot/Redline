@@ -32,6 +32,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <array>
 #include <vector>
 
 namespace sandbox {
@@ -64,6 +65,10 @@ public:
     // (same order as the bind pose), at `anchor` in the world; may be empty
     // (in a car, hidden): only drying and cooling down then.
     void step(const GrimeInputs& in, const std::vector<redline::Vertex>& skinned, const glm::vec3& anchor);
+    // Step the vertices in this many turns (1: all every step; at most 8): cheaper for a body drawn
+    // every frame, where the slow changes don't need every frame.
+    void setSlices(int slices) { m_slices = slices; }
+    int slices() const { return m_slices; }
 
     // A hit at `worldPoint`. `bullet`: a wound that bleeds (and a hole); else a
     // blow: reddens, then bruises (and bleeds a little if hard).
@@ -74,6 +79,9 @@ public:
     void paint(std::vector<redline::Vertex>& vertices) const;
 
     // Washed and changed (a shower, the hospital): everything off. Stains too.
+    // The light body (BodyLod.h) stepped only vertices [0, from): give each of the rest the
+    // grime of its nearest one of those (nearest[i]), before the full body is drawn again.
+    void inherit(const std::vector<uint32_t>& nearest, size_t from);
     void clean();
     // For screenshots and checks: soaks (0..1), sweats (0..1), dirties (0..1) him at once.
     void force(float wet, float sweat, float dirt, const glm::vec3& dirtTint = {0.3f, 0.24f, 0.17f});
@@ -112,6 +120,9 @@ private:
     std::vector<Wound> m_wounds;
     float m_heat = 0.0f, m_sweat = 0.0f;
     float m_wickTimer = 0.0f;
+    int m_slices = 1;
+    uint32_t m_slice = 0;
+    std::array<float, 8> m_sliceDt{};
 };
 
 } // namespace sandbox

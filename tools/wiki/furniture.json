@@ -1,0 +1,1908 @@
+{
+ "pieces": [
+  {
+   "key": "bed_leather_curve",
+   "name": "Curved leather bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 3200,
+   "size_m": [
+    2.052,
+    2.404,
+    0.875
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "style": "Italian modern",
+   "design": "one-piece curved leather shell bed, queen mattress"
+  },
+  {
+   "key": "bed_hotel_white",
+   "name": "Hotel double bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 1100,
+   "size_m": [
+    1.82,
+    2.146,
+    1.088
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "style": "contemporary hotel",
+   "design": "hotel queen on a split box base, mattress 153 x 203 cm"
+  },
+  {
+   "key": "headboard_hotel_wall",
+   "name": "Hotel headboard wall panel",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 1350,
+   "size_m": [
+    3.1,
+    0.361,
+    1.24
+   ],
+   "seats": 0,
+   "moving": "2 drawers",
+   "colours": 5,
+   "style": "contemporary hotel",
+   "design": "contract hotel headboard wall with floating bedsides"
+  },
+  {
+   "key": "bed_kid_rail",
+   "name": "Kid's bed with guard rail",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 340,
+   "size_m": [
+    1.009,
+    1.874,
+    0.814
+   ],
+   "seats": 1,
+   "moving": "2 drawers",
+   "colours": 5,
+   "style": "modern kid's room",
+   "design": "child bed 90 x 180 cm with guard rail and drawers"
+  },
+  {
+   "key": "bed_oak_low",
+   "name": "Low oak platform bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 1190,
+   "size_m": [
+    2.1,
+    2.361,
+    0.777
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "japandi",
+   "design": "low platform bed with butterfly keys and slatted back, queen mattress"
+  },
+  {
+   "key": "bed_mahogany_fourposter",
+   "name": "Mahogany four-poster",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 4800,
+   "size_m": [
+    1.906,
+    2.236,
+    2.32
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "traditional English / Victorian",
+   "design": "Georgian-pattern reeded four-poster, queen mattress"
+  },
+  {
+   "key": "bed_floor_mattress",
+   "name": "Mattress on the floor",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 20,
+   "size_m": [
+    1.847,
+    2.064,
+    0.468
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "style": "squat / run-down",
+   "design": "old button-tufted twin mattress on cardboard"
+  },
+  {
+   "key": "bed_motel_spread",
+   "name": "Motel bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 240,
+   "size_m": [
+    1.751,
+    2.264,
+    1.082
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 3,
+   "style": "roadside motel, early 1990s",
+   "design": "full mattress 137 x 190 cm on a steel roll-away frame"
+  },
+  {
+   "key": "bed_iron_single",
+   "name": "Old iron single bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 180,
+   "size_m": [
+    1.194,
+    2.026,
+    1.095
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "style": "institutional / run-down",
+   "design": "early 20th century iron institutional beds, single mattress 95 x 190 cm"
+  },
+  {
+   "key": "bed_bunk_pine",
+   "name": "Pine bunk bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 520,
+   "size_m": [
+    1.371,
+    2.062,
+    1.68
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "style": "children's / hostel",
+   "design": "bolted pine bunk, two 90 x 190 cm mattresses"
+  },
+  {
+   "key": "bed_single_plain",
+   "name": "Plain single bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 210,
+   "size_m": [
+    1.232,
+    2.075,
+    0.906
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "style": "everyday",
+   "design": "simple slatted single, mattress 97 x 190 cm"
+  },
+  {
+   "key": "bed_race_car",
+   "name": "Race car bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 640,
+   "size_m": [
+    1.238,
+    2.749,
+    0.913
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "child's room",
+   "design": "1960s racer shapes, no real make"
+  },
+  {
+   "key": "bed_rattan_hoop",
+   "name": "Rattan bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 760,
+   "size_m": [
+    1.737,
+    2.201,
+    1.34
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "style": "1970s bohemian",
+   "design": "bent rattan sun headboard, queen mattress"
+  },
+  {
+   "key": "bed_round_velvet",
+   "name": "Round velvet bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 2900,
+   "size_m": [
+    2.742,
+    2.556,
+    1.007
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 6,
+   "style": "1970s bachelor pad",
+   "design": "round bed, 2.2 m across"
+  },
+  {
+   "key": "bed_canopy_steel",
+   "name": "Steel canopy bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 1350,
+   "size_m": [
+    1.854,
+    2.188,
+    2.065
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "industrial / boho",
+   "design": "welded square-tube canopy frame, queen mattress"
+  },
+  {
+   "key": "bed_velvet_wing",
+   "name": "Tufted velvet wing bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 2600,
+   "size_m": [
+    2.42,
+    2.436,
+    1.429
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "glam / Hollywood regency",
+   "design": "tufted wingback bed, king mattress 193 x 203 cm"
+  },
+  {
+   "key": "bed_brass_victorian",
+   "name": "Victorian brass bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 980,
+   "size_m": [
+    1.781,
+    2.127,
+    1.352
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "Victorian brass",
+   "design": "late 19th century brass bedsteads, double mattress 137 x 191 cm"
+  },
+  {
+   "key": "bed_walnut_channel",
+   "name": "Walnut channel bed",
+   "room": "Bedroom",
+   "group": "Beds",
+   "price": 1450,
+   "size_m": [
+    2.019,
+    2.376,
+    1.1
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "style": "mid-century",
+   "design": "queen mattress 153 x 203 cm, leg-and-rail frame, slatted base with centre beam"
+  },
+  {
+   "key": "chest_blanket_painted",
+   "name": "Painted blanket chest",
+   "room": "Bedroom",
+   "group": "Chests and trunks",
+   "price": 290,
+   "size_m": [
+    1.186,
+    0.557,
+    0.517
+   ],
+   "seats": 2,
+   "moving": "lid",
+   "colours": 5,
+   "style": "farmhouse",
+   "design": "panelled blanket chest with candle till"
+  },
+  {
+   "key": "chest_campaign_teak",
+   "name": "Teak campaign chest",
+   "room": "Bedroom",
+   "group": "Chests and trunks",
+   "price": 1150,
+   "size_m": [
+    0.957,
+    0.473,
+    1.119
+   ],
+   "seats": 0,
+   "moving": "5 drawers",
+   "colours": 4,
+   "style": "campaign / colonial officer",
+   "design": "two-part 19th century campaign chest"
+  },
+  {
+   "key": "toychest_shapes",
+   "name": "Toy chest",
+   "room": "Bedroom",
+   "group": "Chests and trunks",
+   "price": 140,
+   "size_m": [
+    0.912,
+    0.478,
+    0.52
+   ],
+   "seats": 1,
+   "moving": "lid",
+   "colours": 4,
+   "style": "modern kid's room",
+   "design": "plywood toy chest with painted shapes"
+  },
+  {
+   "key": "dresser_tallboy_teak",
+   "name": "Danish teak tallboy",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 980,
+   "size_m": [
+    0.862,
+    0.458,
+    1.24
+   ],
+   "seats": 0,
+   "moving": "6 drawers",
+   "colours": 5,
+   "style": "Danish modern",
+   "design": "1960s tallboys with lipped drawers"
+  },
+  {
+   "key": "dresser_bombe_french",
+   "name": "French bombe chest",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 3900,
+   "size_m": [
+    1.209,
+    0.623,
+    0.88
+   ],
+   "seats": 0,
+   "moving": "2 drawers",
+   "colours": 5,
+   "style": "Louis XV",
+   "design": "after 18th century French commodes"
+  },
+  {
+   "key": "dresser_lacquer_wave",
+   "name": "Lacquer wave dresser",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 1650,
+   "size_m": [
+    1.312,
+    0.489,
+    0.86
+   ],
+   "seats": 0,
+   "moving": "5 drawers",
+   "colours": 6,
+   "style": "1980s glam",
+   "design": "serpentine lacquer dresser"
+  },
+  {
+   "key": "dresser_low_clay",
+   "name": "Low modern chest of drawers",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 690,
+   "size_m": [
+    1.6,
+    0.46,
+    0.66
+   ],
+   "seats": 0,
+   "moving": "6 drawers",
+   "colours": 5,
+   "style": "contemporary",
+   "design": "low six-drawer chest"
+  },
+  {
+   "key": "dresser_walnut_six",
+   "name": "Walnut dresser with mirror",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 1280,
+   "size_m": [
+    1.52,
+    0.514,
+    1.54
+   ],
+   "seats": 0,
+   "moving": "6 drawers, mirror",
+   "colours": 4,
+   "style": "mid-century",
+   "design": "six dovetailed drawers graduated in height, mirror tilts on brass pivots"
+  },
+  {
+   "key": "dresser_flatpack_worn",
+   "name": "Worn flat-pack drawers",
+   "room": "Bedroom",
+   "group": "Dressers and chests of drawers",
+   "price": 35,
+   "size_m": [
+    0.81,
+    0.507,
+    0.98
+   ],
+   "seats": 0,
+   "moving": "4 drawers",
+   "colours": 5,
+   "style": "cheap apartment, worn",
+   "design": "flat-pack melamine drawers"
+  },
+  {
+   "key": "mirror_arch_leaning",
+   "name": "Arched floor mirror",
+   "room": "Bedroom",
+   "group": "Mirrors",
+   "price": 290,
+   "size_m": [
+    0.839,
+    0.579,
+    1.854
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 5,
+   "style": "modern",
+   "design": "arched floor mirror"
+  },
+  {
+   "key": "mirror_cheval_oval",
+   "name": "Oval standing mirror",
+   "room": "Bedroom",
+   "group": "Mirrors",
+   "price": 340,
+   "size_m": [
+    0.768,
+    0.56,
+    1.686
+   ],
+   "seats": 0,
+   "moving": "mirror",
+   "colours": 4,
+   "style": "Victorian",
+   "design": "cheval glass"
+  },
+  {
+   "key": "mirror_wall_sunburst",
+   "name": "Sunburst wall mirror",
+   "room": "Bedroom",
+   "group": "Mirrors",
+   "price": 180,
+   "size_m": [
+    0.921,
+    0.041,
+    0.933
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 5,
+   "style": "mid-century / Hollywood regency",
+   "design": "gilt sunburst mirrors"
+  },
+  {
+   "key": "nightstand_farmhouse_cream",
+   "name": "Farmhouse bedside table",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 210,
+   "size_m": [
+    0.512,
+    0.435,
+    0.661
+   ],
+   "seats": 0,
+   "moving": "drawer",
+   "colours": 5,
+   "style": "farmhouse",
+   "design": "turned-leg painted table"
+  },
+  {
+   "key": "nightstand_fluted_drum",
+   "name": "Fluted drum nightstand",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 410,
+   "size_m": [
+    0.502,
+    0.502,
+    0.516
+   ],
+   "seats": 0,
+   "moving": "door",
+   "colours": 3,
+   "style": "Italian modern",
+   "design": "staved barrel cabinet with a hidden curved door"
+  },
+  {
+   "key": "nightstand_motel_laminate",
+   "name": "Motel nightstand",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 45,
+   "size_m": [
+    0.546,
+    0.445,
+    0.561
+   ],
+   "seats": 0,
+   "moving": "drawer",
+   "colours": 4,
+   "style": "roadside motel, 1980s-90s",
+   "design": "contract motel casegoods"
+  },
+  {
+   "key": "nightstand_crate_stack",
+   "name": "Stacked crate nightstand",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 15,
+   "size_m": [
+    0.514,
+    0.381,
+    0.672
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 4,
+   "style": "makeshift / squat",
+   "design": "wooden fruit crates"
+  },
+  {
+   "key": "nightstand_locker_steel",
+   "name": "Steel locker nightstand",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 190,
+   "size_m": [
+    0.425,
+    0.426,
+    0.62
+   ],
+   "seats": 0,
+   "moving": "door",
+   "colours": 6,
+   "style": "industrial loft",
+   "design": "hospital and works lockers"
+  },
+  {
+   "key": "nightstand_walnut_waterfall",
+   "name": "Walnut nightstand",
+   "room": "Bedroom",
+   "group": "Nightstands",
+   "price": 320,
+   "size_m": [
+    0.5,
+    0.432,
+    0.56
+   ],
+   "seats": 0,
+   "moving": "2 drawers",
+   "colours": 4,
+   "style": "mid-century",
+   "design": "dovetailed drawer boxes, web frames, 2 mm drawer reveals"
+  },
+  {
+   "key": "chair_kid_ash",
+   "name": "Kid's chair",
+   "room": "Bedroom",
+   "group": "Seats",
+   "price": 55,
+   "size_m": [
+    0.33,
+    0.348,
+    0.578
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "style": "modern kid's room",
+   "design": "small bentwood-back chair"
+  },
+  {
+   "key": "bench_storage_tufted",
+   "name": "Tufted storage bench",
+   "room": "Bedroom",
+   "group": "Seats",
+   "price": 420,
+   "size_m": [
+    1.3,
+    0.464,
+    0.505
+   ],
+   "seats": 2,
+   "moving": "lid",
+   "colours": 5,
+   "style": "contemporary",
+   "design": "upholstered storage bench"
+  },
+  {
+   "key": "stool_velvet_drum",
+   "name": "Velvet drum stool",
+   "room": "Bedroom",
+   "group": "Seats",
+   "price": 260,
+   "size_m": [
+    0.446,
+    0.446,
+    0.456
+   ],
+   "seats": 1,
+   "moving": "swivel seat",
+   "colours": 5,
+   "style": "Art Deco",
+   "design": "companion to vanity_deco_moon"
+  },
+  {
+   "key": "rack_luggage_strap",
+   "name": "Folding luggage rack",
+   "room": "Bedroom",
+   "group": "Travel",
+   "price": 85,
+   "size_m": [
+    0.64,
+    0.466,
+    0.519
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 5,
+   "style": "classic hotel",
+   "design": "folding X-frame luggage rack"
+  },
+  {
+   "key": "suitcase_ribbed",
+   "name": "Hard-shell suitcase",
+   "room": "Bedroom",
+   "group": "Travel",
+   "price": 130,
+   "size_m": [
+    0.629,
+    0.428,
+    0.221
+   ],
+   "seats": 0,
+   "moving": "lid",
+   "colours": 5,
+   "style": "contemporary travel",
+   "design": "ribbed hard-shell case, unbranded"
+  },
+  {
+   "key": "vanity_bulb_glam",
+   "name": "Bulb mirror vanity",
+   "room": "Bedroom",
+   "group": "Vanities and desks",
+   "price": 890,
+   "size_m": [
+    1.2,
+    0.502,
+    1.52
+   ],
+   "seats": 0,
+   "moving": "4 drawers",
+   "colours": 5,
+   "style": "dressing room / glam",
+   "design": "theatre make-up mirrors"
+  },
+  {
+   "key": "desk_hotel_minibar",
+   "name": "Hotel desk with minibar",
+   "room": "Bedroom",
+   "group": "Vanities and desks",
+   "price": 780,
+   "size_m": [
+    1.42,
+    0.596,
+    0.853
+   ],
+   "seats": 0,
+   "moving": "door, drawer",
+   "colours": 4,
+   "style": "contemporary hotel",
+   "design": "contract hotel desk with minibar"
+  },
+  {
+   "key": "desk_kid_paper",
+   "name": "Kid's drawing desk",
+   "room": "Bedroom",
+   "group": "Vanities and desks",
+   "price": 160,
+   "size_m": [
+    0.92,
+    0.54,
+    0.736
+   ],
+   "seats": 0,
+   "moving": "drawer",
+   "colours": 5,
+   "style": "modern kid's room",
+   "design": "paper-roll drawing desk"
+  },
+  {
+   "key": "vanity_deco_moon",
+   "name": "Moon mirror vanity",
+   "room": "Bedroom",
+   "group": "Vanities and desks",
+   "price": 1950,
+   "size_m": [
+    1.324,
+    0.484,
+    1.542
+   ],
+   "seats": 0,
+   "moving": "7 drawers",
+   "colours": 4,
+   "style": "Art Deco",
+   "design": "twin-pedestal dressing table, seven dovetailed drawers"
+  },
+  {
+   "key": "armoire_cherry_crown",
+   "name": "Cherry armoire",
+   "room": "Bedroom",
+   "group": "Wardrobes and clothes rails",
+   "price": 2100,
+   "size_m": [
+    1.28,
+    0.722,
+    2.066
+   ],
+   "seats": 0,
+   "moving": "2 doors, drawer",
+   "colours": 4,
+   "style": "traditional English",
+   "design": "frame-and-panel armoire, three butt hinges a side, ogee bracket feet"
+  },
+  {
+   "key": "wardrobe_mirror_white",
+   "name": "Mirrored wardrobe",
+   "room": "Bedroom",
+   "group": "Wardrobes and clothes rails",
+   "price": 690,
+   "size_m": [
+    1.588,
+    0.636,
+    2.143
+   ],
+   "seats": 0,
+   "moving": "3 doors, 3 drawers",
+   "colours": 5,
+   "style": "modern apartment",
+   "design": "three-door mirrored wardrobe"
+  },
+  {
+   "key": "rail_clothes_pipe",
+   "name": "Pipe clothes rail",
+   "room": "Bedroom",
+   "group": "Wardrobes and clothes rails",
+   "price": 160,
+   "size_m": [
+    1.3,
+    0.566,
+    1.652
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 4,
+   "style": "industrial loft",
+   "design": "plumbing-pipe garment rail"
+  },
+  {
+   "key": "wardrobe_oak_sliding",
+   "name": "Sliding oak wardrobe",
+   "room": "Bedroom",
+   "group": "Wardrobes and clothes rails",
+   "price": 1750,
+   "size_m": [
+    1.8,
+    0.64,
+    2.16
+   ],
+   "seats": 0,
+   "moving": "2 doors, 3 drawers",
+   "colours": 4,
+   "style": "Scandinavian modern",
+   "design": "two-door sliding wardrobe on a double track"
+  },
+  {
+   "key": "wardrobe_canvas_zip",
+   "name": "Zip-up canvas wardrobe",
+   "room": "Bedroom",
+   "group": "Wardrobes and clothes rails",
+   "price": 40,
+   "size_m": [
+    1.038,
+    0.557,
+    1.665
+   ],
+   "seats": 0,
+   "moving": "",
+   "colours": 5,
+   "style": "student / cheap rental",
+   "design": "zip-up fabric wardrobe"
+  },
+  {
+   "key": "cedar_adirondack_chair",
+   "name": "Adirondack chair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 190,
+   "size_m": [
+    0.77,
+    1.01,
+    1.01
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 16,
+   "design": "traditional slatted garden chair plans"
+  },
+  {
+   "key": "carved_gilt_armchair",
+   "name": "Carved gilt armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 2100,
+   "size_m": [
+    0.74,
+    0.7,
+    1.18
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 17,
+   "design": "own carving after French and Italian baroque armchairs"
+  },
+  {
+   "key": "fan_back_rattan_armchair",
+   "name": "Fan-back rattan armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 420,
+   "size_m": [
+    0.79,
+    0.77,
+    1.15
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 3,
+   "mass_kg": 7.5,
+   "design": "bent rattan armchair construction, wrapped joints"
+  },
+  {
+   "key": "hooded_egg_chair",
+   "name": "Hooded egg chair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 1950,
+   "size_m": [
+    0.88,
+    0.83,
+    1.19
+   ],
+   "seats": 1,
+   "moving": "swivel seat",
+   "colours": 5,
+   "mass_kg": 24,
+   "design": "own shell after late-1950s high-back swivel shells"
+  },
+  {
+   "key": "hotel_lounge_armchair",
+   "name": "Hotel lounge armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 480,
+   "size_m": [
+    0.78,
+    0.84,
+    0.89
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 24,
+   "design": "hotel lounge armchairs in general"
+  },
+  {
+   "key": "ladderback_rush_chair",
+   "name": "Ladder-back rush armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 175,
+   "size_m": [
+    0.56,
+    0.58,
+    1.1
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 4.6,
+   "design": "country ladder-back chairs with rush seats"
+  },
+  {
+   "key": "loop_sling_armchair",
+   "name": "Loop sling armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 890,
+   "size_m": [
+    0.74,
+    0.83,
+    0.85
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 17,
+   "design": "own design after tubular-steel sling chairs of the 1920s to 1970s"
+  },
+  {
+   "key": "nailhead_wingback_chair",
+   "name": "Nailhead wingback",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 1150,
+   "size_m": [
+    0.82,
+    0.86,
+    1.14
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 31,
+   "design": "English wing chair construction, 18th century pattern"
+  },
+  {
+   "key": "oak_rail_armchair",
+   "name": "Oak-rail armchair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 560,
+   "size_m": [
+    0.9,
+    0.97,
+    0.9
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 6,
+   "mass_kg": 29,
+   "design": "contemporary fabric sofas in general, own proportions"
+  },
+  {
+   "key": "paddle_arm_lounge_chair",
+   "name": "Paddle-arm lounge chair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 720,
+   "size_m": [
+    0.8,
+    0.92,
+    0.92
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 14,
+   "design": "own design after Danish and American 1950s-60s wood-frame easy chairs"
+  },
+  {
+   "key": "porch_rocking_chair",
+   "name": "Porch rocking chair",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 230,
+   "size_m": [
+    0.67,
+    0.96,
+    1.15
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 9,
+   "design": "American porch rocker construction"
+  },
+  {
+   "key": "worn_leather_recliner",
+   "name": "Worn leather recliner",
+   "room": "Seating",
+   "group": "Armchairs and loungers",
+   "price": 180,
+   "size_m": [
+    0.97,
+    0.97,
+    1.04
+   ],
+   "seats": 1,
+   "moving": "footrest, lever, recline back",
+   "colours": 1,
+   "mass_kg": 41,
+   "design": "rocker recliner construction: hinged back, linked footrest and side lever, after published recliner linkage patents"
+  },
+  {
+   "key": "airport_tandem_bench",
+   "name": "Airport tandem bench",
+   "room": "Seating",
+   "group": "Benches",
+   "price": 980,
+   "size_m": [
+    2.39,
+    0.61,
+    0.87
+   ],
+   "seats": 4,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 74,
+   "design": "airport beam seating"
+  },
+  {
+   "key": "cast_iron_park_bench",
+   "name": "Cast-iron park bench",
+   "room": "Seating",
+   "group": "Benches",
+   "price": 520,
+   "size_m": [
+    1.55,
+    0.74,
+    0.86
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 3,
+   "mass_kg": 46,
+   "design": "Victorian cast-iron park benches, own scrollwork"
+  },
+  {
+   "key": "garage_truck_bench",
+   "name": "Garage truck bench",
+   "room": "Seating",
+   "group": "Benches",
+   "price": 90,
+   "size_m": [
+    1.4,
+    0.72,
+    0.88
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 38,
+   "design": "1960s and 1970s pickup truck bench seats"
+  },
+  {
+   "key": "oak_church_pew",
+   "name": "Oak church pew",
+   "room": "Seating",
+   "group": "Benches",
+   "price": 480,
+   "size_m": [
+    1.8,
+    0.55,
+    1.01
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 3,
+   "mass_kg": 54,
+   "design": "Victorian parish church pews"
+  },
+  {
+   "key": "barrel_swivel_chair",
+   "name": "Barrel swivel chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 640,
+   "size_m": [
+    0.87,
+    0.81,
+    0.76
+   ],
+   "seats": 1,
+   "moving": "swivel seat",
+   "colours": 4,
+   "mass_kg": 27,
+   "design": "1970s barrel swivel chairs"
+  },
+  {
+   "key": "bentwood_bistro_chair",
+   "name": "Bentwood bistro chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 140,
+   "size_m": [
+    0.43,
+    0.55,
+    0.93
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 3.6,
+   "design": "19th century steam-bent cafe chair construction"
+  },
+  {
+   "key": "boardroom_swivel_chair",
+   "name": "Boardroom swivel chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 620,
+   "size_m": [
+    0.68,
+    0.72,
+    1.03
+   ],
+   "seats": 1,
+   "moving": "recline back, swivel seat",
+   "colours": 5,
+   "mass_kg": 19,
+   "design": "boardroom chairs in general"
+  },
+  {
+   "key": "bolstered_gaming_chair",
+   "name": "Bolstered gaming chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 340,
+   "size_m": [
+    0.74,
+    0.78,
+    1.3
+   ],
+   "seats": 1,
+   "moving": "recline back, swivel seat",
+   "colours": 4,
+   "mass_kg": 21,
+   "design": "racing-shell gaming chairs in general"
+  },
+  {
+   "key": "cantilever_leather_chair",
+   "name": "Cantilever leather chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 390,
+   "size_m": [
+    0.48,
+    0.6,
+    0.88
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 7,
+   "design": "own closed-loop design in the tubular-steel tradition"
+  },
+  {
+   "key": "canvas_camp_chair",
+   "name": "Canvas camp chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 35,
+   "size_m": [
+    0.74,
+    0.6,
+    0.92
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 3.4,
+   "design": "quad-fold camping chairs"
+  },
+  {
+   "key": "classroom_ply_chair",
+   "name": "Classroom chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 30,
+   "size_m": [
+    0.44,
+    0.52,
+    0.81
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 5.2,
+   "design": "1960s classroom chairs"
+  },
+  {
+   "key": "crescent_ply_cafe_chair",
+   "name": "Crescent cafe chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 135,
+   "size_m": [
+    0.48,
+    0.46,
+    0.84
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 4.9,
+   "design": "bent plywood cafe chairs in general"
+  },
+  {
+   "key": "crescent_ply_high_top_chair",
+   "name": "Crescent high-top chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 175,
+   "size_m": [
+    0.48,
+    0.46,
+    1.14
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 7.5,
+   "design": "bent plywood cafe chairs in general"
+  },
+  {
+   "key": "canvas_director_chair",
+   "name": "Director's chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 75,
+   "size_m": [
+    0.59,
+    0.5,
+    0.88
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 5,
+   "design": "folding film-set chairs"
+  },
+  {
+   "key": "enamel_barber_chair",
+   "name": "Enamel barber chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 1450,
+   "size_m": [
+    0.72,
+    1.04,
+    1.22
+   ],
+   "seats": 1,
+   "moving": "recline back, swivel seat",
+   "colours": 4,
+   "mass_kg": 88,
+   "design": "1930s to 1950s enamelled barber chairs, own casting shapes"
+  },
+  {
+   "key": "mesh_task_chair",
+   "name": "Mesh task chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 260,
+   "size_m": [
+    0.7,
+    0.7,
+    1.07
+   ],
+   "seats": 1,
+   "moving": "recline back, swivel seat",
+   "colours": 1,
+   "mass_kg": 15,
+   "design": "generic synchro-tilt task chair: 630 mm five-star base, 55 mm twin-wheel casters, class-4 gas lift"
+  },
+  {
+   "key": "motel_clamshell_chair",
+   "name": "Motel clamshell chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 65,
+   "size_m": [
+    0.74,
+    0.66,
+    0.89
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 9,
+   "design": "1950s American pressed-steel lawn chairs"
+  },
+  {
+   "key": "moulded_shell_chair",
+   "name": "Moulded shell chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 175,
+   "size_m": [
+    0.56,
+    0.53,
+    0.78
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 5.1,
+   "design": "own design"
+  },
+  {
+   "key": "oil_drum_tub_chair",
+   "name": "Oil drum chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 210,
+   "size_m": [
+    0.6,
+    0.6,
+    0.82
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 17,
+   "design": "55 gallon steel drums, 57 cm across"
+  },
+  {
+   "key": "stacking_garden_chair",
+   "name": "Plastic garden chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 12,
+   "size_m": [
+    0.6,
+    0.65,
+    0.85
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 2.4,
+   "design": "injection-moulded stacking garden chairs"
+  },
+  {
+   "key": "pub_high_top_chair",
+   "name": "Pub high-top chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 190,
+   "size_m": [
+    0.44,
+    0.51,
+    1.11
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 8.4,
+   "design": "pub counter chairs in general"
+  },
+  {
+   "key": "salvaged_coupe_seat",
+   "name": "Salvaged coupe seat",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 260,
+   "size_m": [
+    0.6,
+    0.74,
+    0.97
+   ],
+   "seats": 1,
+   "moving": "recline back",
+   "colours": 4,
+   "mass_kg": 26,
+   "design": "pleated vinyl bucket seats of 1960s coupes in general"
+  },
+  {
+   "key": "slatted_terrace_chair",
+   "name": "Slatted terrace chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 80,
+   "size_m": [
+    0.41,
+    0.48,
+    0.84
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 5.1,
+   "design": "slatted terrace chairs in general"
+  },
+  {
+   "key": "stacking_banquet_chair",
+   "name": "Stacking banquet chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 55,
+   "size_m": [
+    0.43,
+    0.54,
+    0.95
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 5.8,
+   "design": "stacking banquet chairs in general"
+  },
+  {
+   "key": "steel_folding_chair",
+   "name": "Steel folding chair",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 25,
+   "size_m": [
+    0.47,
+    0.53,
+    0.82
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 4.8,
+   "design": "pressed-steel folding chairs"
+  },
+  {
+   "key": "tip_up_cinema_row",
+   "name": "Tip-up cinema row",
+   "room": "Seating",
+   "group": "Chairs",
+   "price": 520,
+   "size_m": [
+    1.74,
+    0.64,
+    0.91
+   ],
+   "seats": 3,
+   "moving": "3 seats",
+   "colours": 4,
+   "mass_kg": 62,
+   "design": "mid-century tip-up cinema seating"
+  },
+  {
+   "key": "buttoned_storage_ottoman",
+   "name": "Buttoned storage ottoman",
+   "room": "Seating",
+   "group": "Ottomans, poufs and bean bags",
+   "price": 290,
+   "size_m": [
+    0.75,
+    0.76,
+    0.47
+   ],
+   "seats": 1,
+   "moving": "lid",
+   "colours": 4,
+   "mass_kg": 12,
+   "design": "deep-buttoned storage ottomans"
+  },
+  {
+   "key": "slumped_bean_bag",
+   "name": "Corduroy bean bag",
+   "room": "Seating",
+   "group": "Ottomans, poufs and bean bags",
+   "price": 85,
+   "size_m": [
+    1.01,
+    0.93,
+    0.72
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 5,
+   "design": "six-gore bean bag pattern"
+  },
+  {
+   "key": "camelback_scroll_sofa",
+   "name": "Camelback scroll sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1950,
+   "size_m": [
+    2.19,
+    0.94,
+    0.92
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 58,
+   "design": "eighteenth-century camelback sofas in general"
+  },
+  {
+   "key": "chesterfield_sofa",
+   "name": "Chesterfield sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 2400,
+   "size_m": [
+    2.23,
+    0.99,
+    0.77
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 1,
+   "mass_kg": 78,
+   "design": "English Chesterfield construction: published dimensions and upholstery references"
+  },
+  {
+   "key": "chrome_cradle_leather_sofa",
+   "name": "Chrome cradle leather sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1450,
+   "size_m": [
+    2.02,
+    0.86,
+    0.87
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 58,
+   "design": "own design after 1980s chrome-tube leather sofas"
+  },
+  {
+   "key": "crescent_boucle_sofa",
+   "name": "Crescent boucle sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 2850,
+   "size_m": [
+    2.71,
+    1.22,
+    0.85
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 68,
+   "design": "own design after 1970s curved boucle sofas"
+  },
+  {
+   "key": "curved_velvet_tuxedo_sofa",
+   "name": "Curved velvet tuxedo sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 2600,
+   "size_m": [
+    2.47,
+    1.09,
+    0.88
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 66,
+   "design": "tuxedo sofas in general, own curve and tufting"
+  },
+  {
+   "key": "fainting_chaise_longue",
+   "name": "Fainting chaise longue",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1250,
+   "size_m": [
+    2.02,
+    0.79,
+    0.91
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 34,
+   "design": "nineteenth-century fainting couches, own lines"
+  },
+  {
+   "key": "feather_sectional",
+   "name": "Feather sectional",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 3200,
+   "size_m": [
+    3.19,
+    1.77,
+    0.93
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 112,
+   "design": "own design after slip-covered feather sectionals"
+  },
+  {
+   "key": "low_platform_sofa",
+   "name": "Low platform sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1350,
+   "size_m": [
+    2.55,
+    0.92,
+    0.79
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 3,
+   "mass_kg": 46,
+   "design": "own design after low Japanese and Scandinavian platform seating"
+  },
+  {
+   "key": "modular_corduroy_pit",
+   "name": "Modular corduroy pit",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 3400,
+   "size_m": [
+    2.65,
+    1.79,
+    0.86
+   ],
+   "seats": 6,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 140,
+   "design": "1970s conversation pits, own modules"
+  },
+  {
+   "key": "oak_rail_fabric_sofa",
+   "name": "Oak-rail fabric sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1250,
+   "size_m": [
+    2.21,
+    0.97,
+    0.91
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 6,
+   "mass_kg": 62,
+   "design": "contemporary fabric sofas in general, own proportions"
+  },
+  {
+   "key": "oak_rail_loveseat",
+   "name": "Oak-rail loveseat",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 920,
+   "size_m": [
+    1.58,
+    0.97,
+    0.9
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 6,
+   "mass_kg": 47,
+   "design": "contemporary fabric sofas in general, own proportions"
+  },
+  {
+   "key": "pull_out_sleeper_sofa",
+   "name": "Pull-out sleeper sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1500,
+   "size_m": [
+    2.25,
+    0.98,
+    0.91
+   ],
+   "seats": 2,
+   "moving": "drawer bed",
+   "colours": 4,
+   "mass_kg": 88,
+   "design": "trundle sofa beds in general"
+  },
+  {
+   "key": "rec_room_plaid_couch",
+   "name": "Rec-room plaid couch",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 240,
+   "size_m": [
+    2.09,
+    0.94,
+    0.9
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 52,
+   "design": "1970s North American exposed-oak plaid couches"
+  },
+  {
+   "key": "saddlebag_leather_sofa",
+   "name": "Saddlebag leather sofa",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 3100,
+   "size_m": [
+    2.26,
+    0.99,
+    0.77
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 62,
+   "design": "own design, from saddlery"
+  },
+  {
+   "key": "scallop_velvet_loveseat",
+   "name": "Scallop velvet loveseat",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1680,
+   "size_m": [
+    1.63,
+    0.94,
+    0.9
+   ],
+   "seats": 2,
+   "moving": "",
+   "colours": 5,
+   "mass_kg": 39,
+   "design": "own design after 1920s-30s shell-back sofas"
+  },
+  {
+   "key": "slatted_pine_futon",
+   "name": "Slatted pine futon",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 420,
+   "size_m": [
+    2.08,
+    0.94,
+    1.01
+   ],
+   "seats": 3,
+   "moving": "recline back",
+   "colours": 4,
+   "mass_kg": 48,
+   "design": "slatted folding futon frames in general"
+  },
+  {
+   "key": "steel_cradle_daybed",
+   "name": "Steel-cradle daybed",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 1900,
+   "size_m": [
+    0.77,
+    1.92,
+    0.72
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 41,
+   "design": "own design"
+  },
+  {
+   "key": "thrift_store_couch",
+   "name": "Thrift-store couch",
+   "room": "Seating",
+   "group": "Sofas",
+   "price": 60,
+   "size_m": [
+    2.25,
+    0.96,
+    0.91
+   ],
+   "seats": 3,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 55,
+   "design": "ordinary 1970s-80s American couch, badly aged"
+  },
+  {
+   "key": "channel_back_bar_stool",
+   "name": "Channel-back bar stool",
+   "room": "Seating",
+   "group": "Stools",
+   "price": 280,
+   "size_m": [
+    0.5,
+    0.49,
+    0.99
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 8,
+   "design": "contemporary upholstered bar stools"
+  },
+  {
+   "key": "diner_counter_stool",
+   "name": "Diner counter stool",
+   "room": "Seating",
+   "group": "Stools",
+   "price": 160,
+   "size_m": [
+    0.41,
+    0.41,
+    0.75
+   ],
+   "seats": 1,
+   "moving": "swivel seat",
+   "colours": 4,
+   "mass_kg": 13,
+   "design": "1950s American diner counter stools"
+  },
+  {
+   "key": "tire_stack_stool",
+   "name": "Tire stack stool",
+   "room": "Seating",
+   "group": "Stools",
+   "price": 95,
+   "size_m": [
+    0.6,
+    0.6,
+    0.51
+   ],
+   "seats": 1,
+   "moving": "",
+   "colours": 4,
+   "mass_kg": 24,
+   "design": "worn road tires, own tread pattern"
+  },
+  {
+   "key": "tractor_seat_stool",
+   "name": "Tractor-seat stool",
+   "room": "Seating",
+   "group": "Stools",
+   "price": 110,
+   "size_m": [
+    0.45,
+    0.41,
+    0.72
+   ],
+   "seats": 1,
+   "moving": "swivel seat",
+   "colours": 4,
+   "mass_kg": 9,
+   "design": "pressed-steel implement seats"
+  }
+ ]
+}

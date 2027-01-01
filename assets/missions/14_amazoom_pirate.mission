@@ -1,0 +1,107 @@
+# Gig job: a ParcelRun block with gates and a porch pirate.
+#
+# Three stops: a walk-up with a buzzer gate (the code's in the app notes, or
+# it isn't, and Teo buzzes every unit), a house, and a block where somebody
+# has been taking packages off porches. This time Teo sees it happen. Chase
+# them down and get it back, or let it go and mark it delivered (the photo
+# says delivered; the customer says otherwise).
+
+mission amazoom_pirate
+title "ParcelRun: porch pirates"
+kind job
+app "ParcelRun"
+giver "ParcelRun"
+blurb "Three doors, one buzzer gate, one thief."
+requires done.out
+repeatable
+weight 0.5
+
+cast app "ParcelRun" voice 3
+cast teo "Teo" voice 1
+cast buzzer random voice random
+cast pirate random voice random
+
+marker station random parking from teo within 250 1400 kerb
+marker stop1 random home type "Apartment" from station within 300 1500 kerb
+marker stop2 random home from stop1 within 150 700 kerb
+marker stop3 random home from stop2 within 150 700 kerb
+marker gate1 near stop1 0 5
+marker porch2 near stop2 0 5
+marker porch3 near stop3 0 5
+marker lurk near stop3 -18 6
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Block accepted. Head to the delivery station at {station}."
+objective "Pick up your route at the ParcelRun station ({station})"
+reach station in_car 10 stop
+say app phone "Scan complete: 3 packages. First stop, {stop1}."
+wait 1.5
+timer 360 "Finish the block"
+fail_if late "The block ran out. Undelivered packages go back to the station."
+
+objective "Stop 1 of 3: park at {stop1}"
+reach stop1 in_car 12 stop
+objective "Stop 1 of 3: get through the gate"
+reach gate1 on_foot 3
+roll code 2
+if roll.code == 1
+  say app phone "Access notes: gate code 4-0-1-7, then pound."
+  say teo "Four, oh, one, seven... pound. And we're in."
+else
+  say app phone "Access notes: none."
+  say teo "Great. Buzz them all, then."
+  wait 3
+  say buzzer phone "WHAT."
+  say teo "ParcelRun."
+  say buzzer phone "I didn't order anything."
+  wait_talk
+  wait 2
+  say buzzer phone "...Fine. Come up."
+end
+wait_talk
+say app phone "Photo taken. Delivered: stop 1 of 3."
+
+objective "Stop 2 of 3: drive to {stop2}"
+enter any
+reach stop2 in_car 12 stop
+objective "Stop 2 of 3: take the package to the door"
+reach porch2 on_foot 3
+say app phone "Photo taken. Delivered: stop 2 of 3. Heads up: package thefts reported near stop 3."
+
+objective "Stop 3 of 3: drive to {stop3}"
+enter any
+reach stop3 in_car 12 stop
+objective "Stop 3 of 3: take the package to the door"
+reach porch3 on_foot 3
+say app phone "Photo taken. Delivered: stop 3 of 3."
+wait 2
+actor pirate random at lurk 0
+say teo "Hey. HEY! That's not yours!"
+flee pirate
+wait_talk
+choice chase "Somebody just grabbed the package off the porch." 6 1
+  option chase "Chase them down"
+  option let "Not my problem"
+if choice.chase == chase
+  objective "Get the package back"
+  catch pirate
+  timer stop
+  clear_fail late
+  say teo "I'll take that. Nice try."
+  say app phone "Block complete. A customer left you a note: THANK YOU FOR CHASING THAT GUY."
+  set gig.mood 2
+  set gig.cash_tip 20
+  log "ParcelRun: chased down a porch pirate and put the package back."
+else
+  timer stop
+  clear_fail late
+  say teo "Photo says delivered. Photo doesn't lie."
+  wait_talk
+  say app phone "Block complete. One package reported missing."
+  set gig.mood -1
+end
+wait_talk
+pass

@@ -59,6 +59,7 @@ const ActivityInfo kInfo[int(A::Count)] = {
     {"selling StreetWiser", {"wave", "idle", nullptr}, P::Magazine, false, false, true},
     {"reporting live", {"talk", "talk_b", "talk_c"}, P::Microphone, false, false, false},
     {"shooting video", {"phone_call", nullptr}, P::NewsCamera, true, false, false},
+    {"crossing guard", {"idle_still", "idle", nullptr}, P::StopPaddle, false, false, true},
 };
 
 uint32_t mix32(uint32_t x)

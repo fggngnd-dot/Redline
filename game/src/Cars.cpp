@@ -1,11 +1,24 @@
 #include "Cars.h"
+#include "buildings/Collection.h"
+
+#include "CarPacks.h"
+#include "OneOffCars.h"
+#include "PeriodTraffic.h"
+
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+
+#include <cstdlib>
 #include "Random.h"
+#include "springfield/Square.h"
 #include "vehicles/softbody/CrashSystem.h"
 
 #include <redline/Log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -60,7 +73,17 @@ int pickModel(Random& rng)
 namespace {
 ParkingFilter g_parkingFilter = nullptr;
 const void* g_parkingContext = nullptr;
+bool g_parkedShown = true;
 } // namespace
+
+void setParkedCarsShown(bool shown) { g_parkedShown = shown; }
+static std::atomic<float> g_clearX{0.0f}, g_clearZ{0.0f}, g_clearRadius{0.0f};
+void keepKerbClear(const glm::vec3& at, float radius)
+{
+    g_clearX = at.x;
+    g_clearZ = at.z;
+    g_clearRadius = radius;
+}
 
 void setParkingFilter(ParkingFilter filter, const void* context)
 {
@@ -68,7 +91,27 @@ void setParkingFilter(ParkingFilter filter, const void* context)
     g_parkingContext = context;
 }
 
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any);
+} // namespace
+
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    const WorldSettings& s = world.settings();
+    // Nobody in town owned a motor car before about 1900: the kerbs stay clear. Old Shy Town's kerbs
+    // have their own period cars (PeriodTraffic.h).
+    if (!g_parkedShown || (s.year > 0 && s.year < 1900) || periodStreetLife(world))
+        return;
+    kerbSlots(world, bx, bz, out, false);
+}
+
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    kerbSlots(world, bx, bz, out, true);
+}
+
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any)
 {
     const WorldSettings& s = world.settings();
     const float rw = world.roadWidth(), pitch = world.pitch();
@@ -104,7 +147,17 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                 const float across = centre + c + rng.range(-0.12f, 0.12f);
                 slot.position = alongX ? glm::vec3(along, 0.0f, across) : glm::vec3(across, 0.0f, along);
                 slot.yaw = yaw + rng.range(-0.03f, 0.03f);
-                slot.model = pickModel(rng);
+                slot.model = world.springfield() ? periodCarModel(s.year, rng.range(0.0f, 1.0f)) : pickModel(rng);
+                if (slot.model < 0)
+                    continue; // before the game's first car
+                if (!world.springfield()) // now and then a supercar at the kerb in the wealthy districts
+                    if (const int ex = exoticModelAt(world, {slot.position.x, slot.position.z}, rng.range(0.0f, 1.0f), 1.0f / 150.0f); ex >= 0)
+                        slot.model = ex;
+                // Now and then a quad, the trike or the side-by-side (Shy Town's summer street riders), picked by the
+                // spot itself so the kerb's other cars keep their draw.
+                if (!world.springfield())
+                    if (const int ps = powersportModelAt(slot.position); ps >= 0)
+                        slot.model = ps;
                 slot.paint = rng.next();
                 // Keep the kerb clear in front of the hand-built places (driveways, entrances).
                 bool blocked = false;
@@ -125,7 +178,11 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                     slot.faceBz = bz;
                     slot.faceSide = c > 0.0f ? 2 : 3;
                 }
-                if (g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
+                if (const float r = g_clearRadius; !any && r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
+                    continue;
+                if (!any && buildings::collectionKeepsClear(world, {slot.position.x, slot.position.z}, 2.6f))
+                    continue; // a Collection car's kerb, or the way out of its garage or yard (buildings/Collection.h)
+                if (!any && g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
             }
@@ -134,7 +191,42 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
         road(true, 0);
     if (world.roadAlongZ(bx, bz))
         road(false, 1);
+    // Where a landmark of Springfield's square was knocked down, the lot that took its place, about two thirds full.
+    if (!world.springfield() || !springfield::onSquare(bx, bz))
+        return;
+    const BlockPlan plan = world.planBlock(bx, bz);
+    for (const Lot& lot : plan.lots) {
+        if (!lot.utility)
+            continue;
+        const bool alongX = lot.x1 - lot.x0 >= lot.z1 - lot.z0; // the stalls as WorldMeshes paints them
+        const float u0 = (alongX ? lot.x0 : lot.z0) + 1.0f, u1 = (alongX ? lot.x1 : lot.z1) - 1.0f;
+        const float v0 = (alongX ? lot.z0 : lot.x0) + 0.6f, v1 = (alongX ? lot.z1 : lot.x1) - 0.6f;
+        const bool boothHigh = lot.facing == (alongX ? 3 : 1); // the attendant's booth is at the square's end
+        Random rng(hashOf(lot.seed, 0xCA2));
+        int index = 0;
+        for (float u = u0; u + 2.7f < u1; u += 2.7f)
+            for (int row = 0; row < 2; ++row, ++index) {
+                const bool taken = rng.chance(0.64f), noseIn = rng.chance(0.8f);
+                const float off = rng.range(-0.15f, 0.15f), deep = rng.range(-0.25f, 0.25f), turn = rng.range(-0.035f, 0.035f), pick = rng.unit();
+                const uint32_t paint = rng.next();
+                if (!taken || v1 - v0 <= 11.5f + 5.5f * float(row) || (row == 0 && (boothHigh ? u + 2.7f > u1 - 4.4f : index < 4)))
+                    continue;
+                ParkedSlot slot;
+                slot.id = hashOf(lot.seed, 79, index) | 1u;
+                const float across = (row == 0 ? v0 + 2.75f : v1 - 2.75f) + deep, along = u + 1.4f + off;
+                slot.position = alongX ? glm::vec3(along, s.kerbHeight, across) : glm::vec3(across, s.kerbHeight, along);
+                const bool low = (row == 0) == noseIn; // nose toward the low side
+                slot.yaw = (alongX ? (low ? kPi : 0.0f) : (low ? -kPi * 0.5f : kPi * 0.5f)) + turn;
+                slot.model = periodCarModel(s.year, pick);
+                slot.paint = paint;
+                slot.faceBx = bx;
+                slot.faceBz = bz;
+                if (slot.model >= 0)
+                    out.push_back(slot);
+            }
+    }
 }
+} // namespace
 
 redline::physics::HumanoidPose seatedPose()
 {
@@ -155,6 +247,39 @@ redline::physics::HumanoidPose seatedPose()
     return p;
 }
 
+redline::physics::HumanoidPose passengerSeatedPose()
+{
+    HumanoidPose p = seatedPose();
+    const glm::vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+    // Upper arms hang a little forward, forearms along the thighs: the palms land on top of each thigh about
+    // a third of the way to the knee (worked from the rig's joints: the palm 0-1 cm above the thigh's top,
+    // 12 cm out from the middle, wrists apart). The forearms turn the palms down onto the legs.
+    p.local[UpperArmL] = glm::angleAxis(glm::radians(-20.0f), X);
+    p.local[UpperArmR] = glm::angleAxis(glm::radians(-20.0f), X);
+    p.local[ForeArmL] = glm::angleAxis(glm::radians(-24.0f), X) * glm::angleAxis(glm::radians(-12.0f), Z) *
+                        glm::angleAxis(glm::radians(-80.0f), Y);
+    p.local[ForeArmR] = glm::angleAxis(glm::radians(-24.0f), X) * glm::angleAxis(glm::radians(12.0f), Z) *
+                        glm::angleAxis(glm::radians(80.0f), Y);
+    return p;
+}
+
+namespace {
+// Smooth 3D value noise (0..1) for burn patterns: patches with soft edges, not a grid of cells.
+float burnHash(const glm::vec3& c)
+{
+    return std::fmod(std::abs(std::sin(glm::dot(c, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
+}
+float burnNoise(const glm::vec3& p)
+{
+    const glm::vec3 i = glm::floor(p), f = p - i;
+    const glm::vec3 u = f * f * (3.0f - 2.0f * f);
+    auto h = [&](float x, float y, float z) { return burnHash(i + glm::vec3(x, y, z)); };
+    const float a = glm::mix(glm::mix(h(0, 0, 0), h(1, 0, 0), u.x), glm::mix(h(0, 1, 0), h(1, 1, 0), u.x), u.y);
+    const float b = glm::mix(glm::mix(h(0, 0, 1), h(1, 0, 1), u.x), glm::mix(h(0, 1, 1), h(1, 1, 1), u.x), u.y);
+    return glm::mix(a, b, u.z);
+}
+} // namespace
+
 void applyDents(const redline::MeshData& original, const std::vector<Dent>& dents, redline::MeshData& out)
 {
     out.vertices = original.vertices;
@@ -162,14 +287,19 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
         out.indices = original.indices;
     out.origin = original.origin;
     out.bounds = original.bounds;
+    float gutted = 0.0f;
+    for (const Dent& d : dents)
+        gutted = std::max(gutted, d.gutted);
     for (redline::Vertex& v : out.vertices) {
         glm::vec3 offset(0.0f), tilt(0.0f);
-        float worst = 0.0f;
+        float worst = 0.0f, burnt = gutted > 0.0f ? 0.5f + 0.5f * gutted : 0.0f;
         bool shattered = false;
         for (const Dent& d : dents) {
             const glm::vec3 r = v.position - d.point;
             const float dist = glm::length(r);
             shattered |= dist < d.shatter;
+            if (dist < d.scorch)
+                burnt = std::max(burnt, 1.0f - dist / d.scorch);
             if (dist >= d.radius)
                 continue;
             const float f = 1.0f - dist / d.radius;
@@ -179,14 +309,73 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                 tilt -= r / dist * (2.0f * d.depth * f / d.radius);
             worst = std::max(worst, d.depth * f);
         }
-        if (worst <= 0.0f && !shattered)
+        if (worst <= 0.0f && !shattered && burnt <= 0.0f)
             continue;
-        if (worst > 0.0f) {
+        if (worst > 0.0f && std::isfinite(offset.x + offset.y + offset.z)) { // (never a NaN corner: see addDent)
             v.position += offset;
-            v.normal = glm::normalize(v.normal + tilt * 1.5f);
+            // (a hard dent can tilt a normal right round to nothing: a NaN there lit the panel
+            // NaN, and DLSS and bloom spread it into black boxes round the car, 12-26 playtest)
+            const glm::vec3 n = v.normal + tilt * 1.5f;
+            if (glm::dot(n, n) > 1e-12f)
+                v.normal = glm::normalize(n);
         }
         const auto mat = redline::Material(int(v.material + 0.5f));
-        if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
+        if (burnt > 0.0f) {
+            // Fire: a ragged edge (patches catch before the paint round them), blistered dark
+            // brown paint behind it, then soot black, flaked to grey ash and bare rusting steel
+            // where it burnt longest. A patch per few centimetres, not per vertex.
+            const glm::vec3 cell = glm::floor(v.position * 9.0f);
+            const float n = std::fmod(std::abs(std::sin(glm::dot(cell, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
+            const float edge = burnt + 0.16f * (n - 0.5f);
+            if (edge > 0.12f) {
+                if (mat == redline::Material::CarGlass) {
+                    shattered = true;
+                } else if (mat != redline::Material::Lamp) {
+                    glm::vec3 c = glm::mix(glm::vec3(0.16f, 0.1f, 0.06f), glm::vec3(0.075f, 0.05f, 0.035f), std::min(1.0f, (edge - 0.12f) * 5.0f)); // blistered brown
+                    if (edge > 0.4f)
+                        c = glm::mix(c, glm::vec3(0.03f, 0.028f, 0.026f), std::min(1.0f, (edge - 0.4f) * 6.0f)); // soot
+                    if (edge > 0.85f && n > 0.8f)
+                        c = glm::vec3(0.17f, 0.165f, 0.16f); // ash, where it burnt longest
+                    else if (edge > 0.8f && n < 0.15f)
+                        c = glm::vec3(0.2f, 0.085f, 0.04f); // the steel underneath, rusting
+                    if (gutted > 0.3f) {
+                        // Burnt out: the paint gone to grey-white ash and orange-brown rust in big
+                        // drifts, soot left in the creases and low down.
+                        const float m = burnNoise(v.position * 2.2f) * 0.65f + burnNoise(v.position * 7.0f + 3.1f) * 0.35f;
+                        const float k = std::min(1.0f, (gutted - 0.3f) * 2.0f);
+                        const glm::vec3 ash(0.36f, 0.34f, 0.31f), rust(0.25f, 0.115f, 0.05f), soot(0.05f, 0.045f, 0.04f);
+                        glm::vec3 shell = glm::mix(ash, rust, glm::smoothstep(0.38f, 0.52f, m)); // ash drifts, rust between
+                        shell = glm::mix(shell, soot, glm::smoothstep(0.66f, 0.78f, m));        // soot left in places
+                        shell *= 0.85f + 0.3f * burnNoise(v.position * 19.0f);
+                        c = glm::mix(c, shell, k * (v.normal.y < -0.3f ? 0.4f : 1.0f));
+                    }
+                    if (mat == redline::Material::Paint && edge < 0.32f && gutted <= 0.3f) {
+                        // The first scorch: still the car's own paint (tinted), going dark brown.
+                        // The switch to fixed colours below then falls inside dark paint, where it
+                        // doesn't show as a line.
+                        v.color *= glm::mix(glm::vec3(1.0f), glm::vec3(0.3f, 0.2f, 0.13f), glm::smoothstep(0.12f, 0.32f, edge));
+                    } else if (mat == redline::Material::Paint) {
+                        v.color = c;
+                        // Still paint, so the burn doesn't cut the body into triangles of two
+                        // materials (a material is one per triangle: that left pale, jagged
+                        // islands of untouched paint in the soot). uv.x -1: a fixed colour the
+                        // car's paint doesn't tint; uv.y -1: a dull satin coat, no clear-coat shine.
+                        v.uv = glm::vec2(-1.0f, -1.0f);
+                    } else {
+                        v.color = c;
+                        v.material = float(redline::Material::Plain);
+                        v.uv = glm::vec2(0.0f);
+                        v.layer = -1.0f;
+                    }
+                }
+                if (mat == redline::Material::Lamp)
+                    shattered = true;
+            }
+        }
+        if (mat == redline::Material::CarGlass && gutted > 0.5f) {
+            v.material = float(redline::Material::Plain); // the glass gone: an open, burnt-black hole
+            v.color = {0.02f, 0.018f, 0.017f};
+        } else if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
             v.material = float(redline::Material::Plain); // shattered safety glass: milky and crazed
             v.color = {0.42f, 0.45f, 0.47f};
         } else if (mat == redline::Material::Lamp && (worst > 0.03f || shattered)) {
@@ -196,10 +385,20 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
     }
 }
 
+namespace {
+// A standing trailer's kingpin plate: about an inch over the highest fifth wheel, as a driver cranks the legs
+// so the plate slides in under it. kStandLift: what the sand shoes already lift its nose (CarModels.cpp).
+constexpr float kStandAbovePlate = 0.06f;
+constexpr float kStandLift = 0.04f;
+} // namespace
+
 CarSystem::CarSystem(PhysicsWorld& physics, const std::vector<CarModelData>& models)
     : m_physics(physics), m_models(models)
 {
     m_crash = std::make_unique<softbody::CrashSystem>(physics, models);
+    for (const CarModelData& md : models)
+        if (!md.physics.trailer && md.coupling.z != 0.0f)
+            m_highestPlate = std::max(m_highestPlate, md.coupling.y);
 }
 
 CarSystem::~CarSystem()
@@ -213,16 +412,66 @@ void CarSystem::clear()
     if (m_crash)
         m_crash->finish(m_cars);
     m_cars.clear();
+    for (LoadHeap& h : m_heaps)
+        if (!h.body.IsInvalid())
+            m_physics.removeAndDestroy(h.body);
+    m_heaps.clear();
     m_slots.clear();
     m_slotCar.clear();
+    m_passing.clear();
     m_crashes.clear();
     m_remembered.active = false;
     lastCarId = 0;
 }
 
+vehicles::Capabilities carCapabilities(const CarDesign& d)
+{
+    using namespace vehicles;
+    Capabilities c = kHasEngine | kHeadlights | kHighBeams | kSignals | kWindows | kHood | kInteriorLight | kLocks | kCruise |
+                     kParkingBrake;
+    c |= d.bed ? kTailgate : kTrunk;
+    if (d.sound == EngineSound::Electric)
+        c |= kElectric;
+    if (d.convertible)
+        c |= kConvertible;
+    if (d.nitrous)
+        c |= kNitrous;
+    const Livery service = serviceOf(d);
+    if (service == Livery::Police || service == Livery::Ambulance || service == Livery::FireEngine)
+        c |= kSiren;
+    else if (cityLivery(d.livery))
+        c |= kBeacons;
+    if (heavyLivery(d.livery))
+        c |= kAirHorn;
+    if (d.livery == Livery::TowTruck)
+        c = (c & ~kTrunk & ~kTailgate) | kTowFlatbed | kWinch;
+    // Box bodies, buses and the army's trucks have no trunk lid to pop (their doors are their own).
+    if (d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::Garbage ||
+        d.livery == Livery::Mixer || d.livery == Livery::SchoolBus || armyLivery(d.livery) || d.livery == Livery::Coroner ||
+        d.livery == Livery::Mail || d.livery == Livery::AnimalControl || d.livery == Livery::SnowPlow || d.livery == Livery::Sweeper)
+        c &= ~(kTrunk | kTailgate);
+    // A quad, the trike or the side-by-side: no windows, hood, dome light, locks or trunk lid. The touring trike
+    // keeps its trunk, signals and cruise control; the quads and the side-by-side have none of those.
+    if (d.powersport) {
+        c &= ~(kWindows | kHood | kInteriorLight | kLocks | kTrunk | kTailgate);
+        if (d.frontTrack < 0.1f)
+            c |= kTrunk;
+        else
+            c &= ~(kSignals | kCruise);
+    }
+    return c;
+}
+
+vehicles::VehicleControls carControls(const CarDesign& d)
+{
+    return vehicles::VehicleControls(vehicles::VehicleClass::Car, carCapabilities(d), d.twoDoors ? 2 : 4, d.roofSeconds);
+}
+
 Car::~Car()
 {
     // The coupling joins this car's body to the other one's: undo it while both still exist.
+    if (towing)
+        towing->joint.reset();
     if (hitch)
         hitch->joint.reset();
 }
@@ -235,8 +484,10 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     const CarModelData& rm = m_models[size_t(trailerModel)];
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     // The trailer's kingpin over the tractor's fifth wheel, the two lined up.
-    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, tm.coupling.y, tm.coupling.z);
-    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, tm.coupling.z - rm.coupling.z);
+    // (A pickup's ball or bed hitch for a caravan: towPoint.)
+    const glm::vec3 plateAt = towPoint(tm, rm);
+    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, plateAt.y, plateAt.z);
+    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, plateAt.z - rm.coupling.z);
     Car* tractor = spawn(tractorModel, paint, position, yaw);
     Car* trailer = spawn(trailerModel, paint / 5u, trailerAt, yaw);
     if (!tractor || !trailer)
@@ -244,11 +495,21 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     auto hitch = std::make_shared<Hitch>();
     hitch->tractor = tractor->id;
     hitch->trailer = trailer->id;
+    trailer->vehicle->lowerLandingGear(false); // on the road, wound up
     hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor->vehicle, *trailer->vehicle, kingpin);
     tractor->hitch = hitch;
     trailer->hitch = hitch;
     if (rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
         trailer->slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    // A train: each further cart behind the last, its drawbar's eye on the last one's tail pin.
+    Car* last = trailer;
+    for (int k = 1; k < rm.train && rm.rearPin.z != 0.0f; ++k) {
+        const glm::vec3 at = last->current.position + rot * glm::vec3(0.0f, 0.0f, rm.rearPin.z - rm.coupling.z);
+        Car* next = spawn(trailerModel, paint / 5u + uint32_t(k), at, yaw);
+        if (!next || !couple(*last, *next))
+            break;
+        last = next;
+    }
     return tractor;
 }
 
@@ -259,7 +520,114 @@ void CarSystem::uncouple(Car& car)
     // Wind the landing gear down first, as a driver does before pulling out from under it.
     if (Car* trailer = byId(car.hitch->trailer); trailer && trailer->vehicle)
         trailer->vehicle->lowerLandingGear(true);
+    if (car.hitch->coupled())
+        m_letGo.push_back({car.hitch->tractor, car.hitch->trailer});
     car.hitch->joint.reset();
+}
+
+bool CarSystem::couple(Car& tractor, Car& trailer)
+{
+    // (A cart in a train pulls the next by its tail pin: that coupling is its `towing`, its `hitch` the one ahead.)
+    const bool cart = tractor.isTrailer();
+    const std::shared_ptr<Hitch>& busy = cart ? tractor.towing : tractor.hitch;
+    if (!tractor.vehicle || !trailer.vehicle || (busy && busy->coupled()) || (trailer.hitch && trailer.hitch->coupled()))
+        return false;
+    const CarModelData& tm = m_models[size_t(tractor.model)];
+    const CarModelData& rm = m_models[size_t(trailer.model)];
+    if ((tm.physics.trailer && tm.rearPin.z == 0.0f) || !rm.physics.trailer)
+        return false;
+    // Wherever they let each other through for the backing in, the joint's group takes over now.
+    for (size_t i = 0; i < m_passing.size(); ++i)
+        if (m_passing[i].first == tractor.id || m_passing[i].second == trailer.id) {
+            Car* a = byId(m_passing[i].first);
+            Car* b = byId(m_passing[i].second);
+            if (a && b && a->vehicle && b->vehicle)
+                redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, false);
+            m_passing.erase(m_passing.begin() + std::ptrdiff_t(i--));
+        }
+    // The jaws close on the kingpin over the plate: the joint at the tractor's plate, where the trailer is now.
+    const glm::vec3 plate = tractor.current.position + tractor.current.rotation * towPoint(tm, rm);
+    auto hitch = std::make_shared<Hitch>();
+    hitch->tractor = tractor.id;
+    hitch->trailer = trailer.id;
+    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor.vehicle, *trailer.vehicle, plate);
+    (cart ? tractor.towing : tractor.hitch) = hitch;
+    trailer.hitch = hitch;
+    trailer.vehicle->lowerLandingGear(false); // the driver winds the legs up and pulls away
+    if (!trailer.slosh && rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
+        trailer.slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    return true;
+}
+
+void CarSystem::stepCoupling()
+{
+    // A tractor backing under a standing trailer, the way a driver does it: lined up behind it (within
+    // about 20 degrees and half a metre either side), the plate a little under the trailer's kingpin
+    // plate. From the moment its tail reaches the trailer's nose the two let each other through; the
+    // jaws lock when the kingpin is over the plate's slot, rolling back at walking pace or less.
+    std::vector<std::pair<uint32_t, uint32_t>> passing;
+    for (auto& t : m_cars) {
+        if (!t->vehicle || (t->hitch && t->hitch->coupled()))
+            continue;
+        const CarModelData& tm = m_models[size_t(t->model)];
+        // (A pickup backs onto a caravan's coupler with its ball, or under a fifth wheel's pin box: towPoint.)
+        const bool pickup = carCatalogue()[size_t(t->model)].vehicleClass == VehicleClass::Pickup;
+        if (tm.physics.trailer || (tm.coupling.z == 0.0f && !pickup))
+            continue;
+        const glm::vec3 tFwd = t->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        for (auto& r : m_cars) {
+            if (!r->vehicle || r.get() == t.get() || (r->hitch && r->hitch->coupled()))
+                continue;
+            const CarModelData& rm = m_models[size_t(r->model)];
+            if (!rm.physics.trailer || rm.coupling.z == 0.0f || (pickup && tm.coupling.z == 0.0f && rm.hitch == 0) ||
+                (tm.coupling.z != 0.0f && rm.hitch != 0))
+                continue;
+            const glm::vec3 at = towPoint(tm, rm);
+            const glm::vec3 plate = t->current.position + t->current.rotation * at;
+            // How far behind the plate the tractor's tail reaches (its frame: half its length back from the middle).
+            const float tailBehind = at.z + tm.halfExtents.z;
+            if (glm::length(plate - r->current.position) > rm.halfExtents.z + tailBehind + 4.0f)
+                continue;
+            const glm::vec3 rFwd = r->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            if (glm::dot(tFwd, rFwd) < 0.94f)
+                continue;
+            // The plate in the trailer's frame: ahead of the kingpin (+) or past it (-), off its line, below it (+).
+            const glm::vec3 q = glm::inverse(r->current.rotation) * (plate - r->current.position);
+            const float ahead = q.z - rm.coupling.z, off = q.x - rm.coupling.x, under = rm.coupling.y - q.y;
+            // (The tail meets the trailer's nose, which overhangs the kingpin, before it's under the kingpin.)
+            const float noseAhead = std::max(rm.halfExtents.z + rm.center.z - rm.coupling.z, 0.0f);
+            if (std::abs(off) > 0.5f || ahead < -0.6f || ahead > tailBehind + noseAhead + 0.6f || under < -0.12f || under > 0.4f)
+                continue;
+            passing.push_back({t->id, r->id});
+            const glm::vec3 rel = t->vehicle->state().velocity - r->vehicle->state().velocity;
+            const bool letGo = std::find(m_letGo.begin(), m_letGo.end(), passing.back()) != m_letGo.end();
+            if (!letGo && std::abs(ahead) < 0.08f && std::abs(off) < 0.3f && glm::length(rel) < 2.5f) {
+                couple(*t, *r);
+                passing.pop_back();
+                break;
+            }
+        }
+    }
+    // A pair just let go of couples again only once it has parted (driven off, then backed on again).
+    m_letGo.erase(std::remove_if(m_letGo.begin(), m_letGo.end(),
+                                 [&](const std::pair<uint32_t, uint32_t>& p) { return std::find(passing.begin(), passing.end(), p) == passing.end(); }),
+                  m_letGo.end());
+    // New pairs let each other through; pairs that drove apart (or coupled) find each other again.
+    for (const auto& p : passing)
+        if (std::find(m_passing.begin(), m_passing.end(), p) == m_passing.end()) {
+            Car* a = byId(p.first);
+            Car* b = byId(p.second);
+            redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, true);
+        }
+    for (const auto& p : m_passing)
+        if (std::find(passing.begin(), passing.end(), p) == passing.end()) {
+            Car* a = byId(p.first);
+            Car* b = byId(p.second);
+            const bool joined = a && a->hitch && a->hitch->coupled();
+            if (a && b && a->vehicle && b->vehicle && !joined)
+                redline::physics::letPassUnder(m_physics, *a->vehicle, *b->vehicle, false);
+        }
+    m_passing = std::move(passing);
 }
 
 Car* CarSystem::coupledTo(const Car& car)
@@ -281,6 +649,7 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
 {
     if (model < 0 || model >= int(m_models.size()))
         return nullptr;
+    carpacks::loadNow(model); // (a supercar picked straight out: a dev spawn, a car show, a save)
     auto car = std::make_unique<Car>();
     car->id = m_nextId++;
     car->model = model;
@@ -294,13 +663,53 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         h ^= h >> 13;
         const float u = float(h & 0xffffu) / 65535.0f;
         car->dirt = u < 0.15f ? 0.0f : std::min(1.0f, 0.12f + 0.75f * u * u);
+        // How old and worn: the city's cars are a mix (US cars average ~12 years on the road), a fleet is
+        // kept up, and nobody lets a supercar rust.
+        h ^= h >> 7;
+        h *= 3266489917u;
+        h ^= h >> 16;
+        const float v = float(h & 0xffffu) / 65535.0f;
+        const CarDesign& d = carCatalogue()[size_t(model)];
+        car->age = v < 0.3f ? 0 : v < 0.65f ? 1 : v < 0.88f ? 2 : 3;
+        if (d.scissorDoors)
+            car->age = 0;
+        else if (d.livery != Livery::None)
+            car->age = std::min(car->age, 1);
+        // vvslov's new line: a recent car is clean to lightly used (at most sun-faded and chipped, never rusty or
+        // caked); only the old ones (model year before 1990) keep the city's full spread.
+        if (d.piecePack && (d.year == 0 || d.year >= 1990)) {
+            car->age = std::min(car->age, 1);
+            car->dirt = std::min(car->dirt, 0.3f);
+        }
+        // vvslov's heavy trucks are fleet-kept: road dust, but their chrome and polished tanks clean and
+        // smooth (age 1's pitting reads as white specks on big bright metal).
+        if (m_models[size_t(model)].heavy)
+            car->age = 0;
+        // The Collection's cars are kept: washed, waxed, not a speck of rust.
+        if (d.oneOff) {
+            car->age = 0;
+            car->dirt = 0.0f;
+        }
     }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
-    car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
+    const CarModelData& md = m_models[size_t(model)];
+    if (md.physics.trailer && md.physics.landingGearReach > 0.0f) {
+        // A trailer stands on its landing gear, cranked so its kingpin plate waits just above the highest
+        // fifth wheel (vvslov 12-26: wound up, its nose sat on the legs' stubs, too low for any tractor).
+        redline::physics::VehicleSettings s = md.physics;
+        // (A caravan's jack holds its coupler where it's built, just over its pickup's ball: towPoint.)
+        if (!md.hitch)
+            s.landingGearReach += std::max(0.0f, m_highestPlate + kStandAbovePlate - (md.coupling.y + kStandLift));
+        car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
+        car->vehicle->lowerLandingGear(true);
+    } else {
+        car->vehicle = std::make_unique<Vehicle>(m_physics, md.physics, position, rot);
+    }
     car->current = car->previous = {position, rot};
     car->wheels = car->previousWheels = car->vehicle->wheels();
     car->spawnPosition = position;
+    car->controls = carControls(carCatalogue()[size_t(model)]);
     if (slot) {
         m_slots.insert(slot);
         m_slotCar[slot] = car->id;
@@ -319,6 +728,8 @@ void CarSystem::remove(Car* car)
             return;
         }
 }
+
+void CarSystem::setView(const glm::vec3& position, const glm::vec3& forward) { m_crash->setView(position, forward); }
 
 void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 {
@@ -365,9 +776,11 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     // wreck furthest from the player is tidied away (never a car someone is
     // in, a traffic or mission car, or your own last car). Without this a
     // pile-up heap kept growing until the game ran at 2 fps.
+    // A wreck in view never vanishes: the furthest out of sight goes, and only past kHardMaxWrecks
+    // (all of them in view) the furthest of all.
     for (;;) {
-        size_t worst = m_cars.size();
-        float worstD = -1.0f;
+        size_t worst = m_cars.size(), worstSeen = m_cars.size();
+        float worstD = -1.0f, worstSeenD = -1.0f;
         int wrecks = 0;
         for (size_t i = 0; i < m_cars.size(); ++i) {
             const Car& c = *m_cars[i];
@@ -376,13 +789,23 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
                 continue;
             ++wrecks;
             const float d = glm::length(c.current.position - centre);
-            if (d > worstD) {
+            if (m_crash->inSight(c.current.position)) {
+                if (d > worstSeenD) {
+                    worstSeenD = d;
+                    worstSeen = i;
+                }
+            } else if (d > worstD) {
                 worstD = d;
                 worst = i;
             }
         }
-        if (wrecks <= kMaxWrecks || worst >= m_cars.size())
+        if (wrecks <= kMaxWrecks)
             break;
+        if (worst >= m_cars.size()) {
+            if (wrecks <= kHardMaxWrecks || worstSeen >= m_cars.size())
+                break;
+            worst = worstSeen;
+        }
         Car& c = *m_cars[worst];
         if (c.slot)
             m_slotCar.erase(c.slot);
@@ -396,7 +819,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     }
 
     // Spawn the parked cars that have come into range (checked a few times a second).
-    if (--m_scanCountdown > 0)
+    if (!parkedCars || --m_scanCountdown > 0)
         return;
     m_scanCountdown = 15;
     const float reach = kPhysicsRange, pitch = world.pitch();
@@ -438,11 +861,345 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         }
 }
 
+std::string& heavyWorkOverride()
+{
+    static std::string list;
+    return list;
+}
+
+// Where a job control sits in a model's list (-1: it has none of that name).
+static int workIndex(const CarModelData& md, const char* name)
+{
+    for (size_t k = 0; k < md.workNames.size() && k < 8; ++k)
+        if (md.workNames[k] == name)
+            return int(k);
+    return -1;
+}
+
+void CarSystem::stepWork(Car& c, float dt)
+{
+    const CarModelData& md = m_models[size_t(c.model)];
+    if (!md.heavy || !c.vehicle)
+        return;
+    const auto& vs = c.vehicle->state();
+    // The fan on the crank's pulley (about 1.2 times engine speed); the shafts at the wheels' speed through the
+    // axle ratio. Wrapped, so they never run out of float.
+    if (c.controls.engineRunning())
+        c.engineTurn = std::fmod(c.engineTurn + vs.rpm / 60.0f * 360.0f * 1.2f * dt, 360.0f);
+    const float wheelRad = vs.forwardSpeed / std::max(md.physics.wheelRadius, 0.2f);
+    c.driveTurn = std::fmod(c.driveTurn + glm::degrees(wheelRad) * md.physics.finalDrive * dt + 360.0f, 360.0f);
+    c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 360.0f, 360.0f);
+    // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
+    static const char* env = std::getenv("REDLINE_HEAVY_WORK");
+    const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
+    for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k) {
+        const std::string& name = md.workNames[k];
+        float target = c.workTarget[k], rate = 1.0f / 3.0f;
+        if (name == "landing") {
+            // The legs stand the trailer up whenever it's off the fifth wheel; about six seconds of cranking.
+            target = c.isTrailer() && c.hitch->coupled() && !c.vehicle->landingGearDown() ? 0.0f : 1.0f;
+            if (!c.hitch)
+                target = 1.0f;
+            rate = 1.0f / 6.0f;
+        } else if (name == "fifth") {
+            // The plate rocks on its trunnions to sit flat under the trailer: its nose-up pitch against the tractor's.
+            target = 0.0f;
+            if (Car* t = c.hitch && c.hitch->coupled() && !c.isTrailer() ? byId(c.hitch->trailer) : nullptr) {
+                const glm::quat rel = glm::conjugate(c.current.rotation) * t->current.rotation;
+                const glm::vec3 f = rel * glm::vec3(0.0f, 0.0f, 1.0f);
+                float degrees = 9.0f;
+                for (const PiecePart& p : md.parts)
+                    if (p.driver == PieceDriver::Work && p.which == int(k))
+                        degrees = std::max(p.degrees, 1.0f);
+                target = std::clamp(glm::degrees(std::atan2(f.y, f.z)) / degrees, -1.0f, 1.0f);
+            }
+            rate = 4.0f;
+        } else if (name == "hoist") {
+            // A dump body: up while its trunk switch is on (the lever in the cab), once the tarp is rolled off.
+            const auto job = c.jobs.find(name);
+            target = job != c.jobs.end() ? job->second : c.controls.trunk() > 0.5f ? 1.0f : 0.0f;
+            if (const int t = workIndex(md, "tarp"); t >= 0 && c.work[size_t(t)] > 0.05f)
+                target = std::min(target, c.work[k]);
+            rate = 1.0f / 14.0f; // (about fourteen seconds to full tip on a tandem's hoist)
+        } else if (name == "tarp") {
+            // Over the load whenever it's carrying one and the body is down (the law on gravel); off to tip.
+            const int h = workIndex(md, "hoist"), f = workIndex(md, "fill");
+            const auto fj = c.jobs.find("fill");
+            const bool loaded = f < 0 || (fj != c.jobs.end() ? fj->second > 0.1f : !c.dumped);
+            const auto job = c.jobs.find("hoist");
+            const bool wanted = job != c.jobs.end() ? job->second > 0.01f : c.controls.trunk() > 0.5f;
+            const bool tipping = h >= 0 && (wanted || c.work[size_t(h)] > 0.01f);
+            target = loaded && !tipping ? 1.0f : 0.0f;
+            rate = 1.0f / 8.0f;
+        } else if (name == "chute") {
+            // A mixer's chute: unfolded, swung to the kerb and lowered while its trunk switch is on (or its crew pours).
+            target = c.controls.trunk() > 0.5f ? 1.0f : 0.0f;
+            rate = 1.0f / 10.0f;
+        } else if (name == "drum") {
+            // The drum (its turn, 0..1 wrapped): ~3 rpm carrying, ~12 rpm backwards to pour down the chute.
+            const int ch = workIndex(md, "chute");
+            const bool pouring = ch >= 0 && c.work[size_t(ch)] > 0.95f;
+            const auto job = c.jobs.find("drum_rpm");
+            const float rpm = job != c.jobs.end() ? job->second : pouring ? -12.0f : c.controls.engineRunning() ? 3.0f : 0.0f;
+            c.work[k] = c.work[k] + rpm / 60.0f * dt;
+            c.work[k] -= std::floor(c.work[k]);
+            continue;
+        } else if (name.rfind("spin_", 0) == 0) {
+            // Brooms, augers, a spinner, a winch drum, a siren's rotor (their turn, 0..1 wrapped): as fast as the
+            // crew runs them (revolutions a minute; a still's --heavy-work sets the turn itself).
+            const auto job = c.jobs.find(name);
+            const float rpm = job != c.jobs.end() ? job->second : 0.0f;
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ',')) {
+                    c.work[k] = std::strtof(list.c_str() + at + name.size() + 1, nullptr);
+                    continue;
+                }
+            }
+            c.work[k] = c.work[k] + rpm / 60.0f * dt;
+            c.work[k] -= std::floor(c.work[k]);
+            continue;
+        } else if (name == "lift") {
+            // A pusher axle: down under a load, up when it's empty (and the tyres spared).
+            const int f = workIndex(md, "fill");
+            target = f >= 0 && c.work[size_t(f)] < 0.25f ? 1.0f : 0.0f;
+            rate = 1.0f / 4.0f;
+        } else if (name == "fill") {
+            // The load: out over the tail once the body's well up, and the truck's that much lighter.
+            if (const int h = workIndex(md, "hoist"); h >= 0 && c.work[size_t(h)] > 0.7f && c.workStarted)
+                c.dumped = true; // (a new truck comes loaded, whatever its body's doing)
+            target = c.dumped ? 0.0f : 1.0f;
+            rate = 1.0f / 15.0f; // (a tandem's load of stone runs out in about fifteen seconds once it breaks loose)
+            if (const int ch = workIndex(md, "chute"); ch >= 0) {
+                // A mixer: the drum empties down the chute, eight yards in about three minutes.
+                target = !c.workStarted ? 1.0f : c.work[size_t(ch)] > 0.95f ? 0.0f : c.work[k];
+                rate = 1.0f / 180.0f;
+            }
+        }
+        if (const auto it = c.jobs.find(name); it != c.jobs.end() && name != "hoist") {
+            target = it->second;
+            rate = std::max(rate, 1.0f / 3.0f);
+        }
+        if (name == "outriggers" || name == "boom" || name == "slew" || name == "reach") {
+            // A crane, in a safe order: beams out and jacks down before the boom leaves its rest, the boom up
+            // past 27 degrees before it swings (over the cab), sections in and the turret home before it comes
+            // down, and the boom down before the legs come up. Its trunk switch sets it to work; a crew drives it.
+            const auto job = c.jobs.find(name);
+            const bool wanted = c.jobs.count("outriggers") ? c.jobs["outriggers"] > 0.5f : c.controls.trunk() > 0.5f;
+            auto at = [&](const char* n) { const int i = workIndex(md, n); return i >= 0 ? c.work[size_t(i)] : 0.0f; };
+            target = job != c.jobs.end() ? job->second : 0.0f;
+            rate = 1.0f / 8.0f;
+            if (name == "outriggers") {
+                target = wanted || at("boom") > 0.01f ? 1.0f : 0.0f;
+                rate = 1.0f / 6.0f;
+            } else if (name == "boom") {
+                if (job == c.jobs.end())
+                    target = wanted ? 0.53f : 0.0f;
+                if (at("outriggers") < 0.98f)
+                    target = 0.0f;
+                if (target < c.work[k] && (std::abs(at("slew")) > 0.01f || at("reach") > 0.01f))
+                    target = c.work[k];
+                rate = 1.0f / 12.0f;
+            } else if (name == "slew") {
+                if (job != c.jobs.end() && !wanted)
+                    target = 0.0f;
+                if (at("boom") < 27.0f / 76.0f || at("reach") > 0.05f && job == c.jobs.end())
+                    target = c.work[k];
+                rate = 1.0f / 20.0f; // (a turn in twenty seconds)
+            } else {
+                if (job == c.jobs.end())
+                    target = wanted && std::abs(at("slew")) < 0.01f ? 0.3f : 0.0f;
+                if (at("boom") < 0.1f)
+                    target = 0.0f;
+                rate = 1.0f / 10.0f;
+            }
+        }
+        if (fixed) {
+            const std::string list = fixed;
+            const size_t at = list.find(name + "=");
+            if (at != std::string::npos && (at == 0 || list[at - 1] == ',')) {
+                target = std::strtof(list.c_str() + at + name.size() + 1, nullptr);
+                rate = 1000.0f; // (a still: there at once)
+            }
+        }
+        if (name == "pack")
+            rate = 1000.0f; // (a garbage truck's packing cycle: its crew runs the stroke, 1 is back at rest like 0)
+        c.work[k] += std::clamp(target - c.work[k], -rate * dt, rate * dt);
+        if (!c.workStarted)
+            c.work[k] = target; // (a new truck: as it is, not winding there)
+    }
+    // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
+    // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
+    if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {
+        const float down = md.kneel * c.work[size_t(kn)];
+        if (std::abs(down - c.kneeled) > 0.002f || (down == 0.0f && c.kneeled != 0.0f)) {
+            c.vehicle->setWheelAlignment(1, glm::vec3(0.0f, down, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.vehicle->setWheelAlignment(0, glm::vec3(0.0f, down * 0.35f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.kneeled = down;
+        }
+    }
+    // What left the body this step goes out over the tail (or down the chute) and onto the road.
+    c.pourRate = 0.0f;
+    if (const int f = workIndex(md, "fill"); f >= 0) {
+        const float fill = c.work[size_t(f)];
+        if (c.workStarted && c.lastFill > fill + 1e-6f && dt > 0.0f)
+            pour(c, (c.lastFill - fill) * carCatalogue()[size_t(c.model)].pourVolume, dt);
+        c.lastFill = fill;
+    }
+    c.workStarted = true;
+    // A body's load gone (or put in): the physics carries what's in it, in steps of a quarter.
+    if (const int f = workIndex(md, "fill"); f >= 0) {
+        const CarDesign& d = carCatalogue()[size_t(c.model)];
+        const float fill = std::round(c.work[size_t(f)] * 4.0f) / 4.0f;
+        if (d.cargoMass > 0.0f && std::abs(fill - c.loadCarried) > 0.01f) {
+            const float empty = d.physics.mass - d.cargoMass, load = d.cargoMass * fill, mass = empty + load;
+            c.vehicle->setLoad(mass, (empty * d.emptyComHeight + load * d.loadComHeight) / mass,
+                               (empty * d.emptyComForward + load * d.loadComForward) / mass);
+            c.loadCarried = fill;
+        }
+    }
+}
+
+// A cone of loose stone stands at its angle of repose (crushed stone about 37 degrees); wet concrete (a 4 in slump)
+// spreads out about 12 cm deep, a little more as it piles.
+float LoadHeap::radius() const
+{
+    if (kind == 2)
+        return std::sqrt(std::max(volume, 0.0f) / (3.14159265f * 0.12f)) * 0.9f + 0.1f;
+    return std::cbrt(3.0f * std::max(volume, 0.0f) / (3.14159265f * 0.754f));
+}
+
+float LoadHeap::height() const
+{
+    return kind == 2 ? 0.12f : radius() * 0.754f; // (tan 37)
+}
+
+void CarSystem::pour(Car& c, float volume, float dt)
+{
+    const CarModelData& md = m_models[size_t(c.model)];
+    const CarDesign& d = carCatalogue()[size_t(c.model)];
+    if (d.pourKind == 0 || volume <= 0.0f)
+        return;
+    OneOffPose pose;
+    for (size_t k = 0; k < pose.work.size(); ++k)
+        pose.work[k] = c.work[k];
+    std::vector<glm::mat3> turn;
+    std::vector<glm::vec3> shift;
+    posePieces(md, pose, turn, shift);
+    auto pieceIndex = [&](const std::string& n) {
+        for (size_t i = 0; i < md.parts.size(); ++i)
+            if (md.parts[i].name == n)
+                return int(i);
+        return -1;
+    };
+    const int p = pieceIndex(d.pourPiece);
+    if (p < 0 || size_t(p) >= turn.size())
+        return;
+    const glm::quat rot = c.current.rotation;
+    auto world = [&](int piece, const glm::vec3& at) { return c.current.position + rot * (turn[size_t(piece)] * at + shift[size_t(piece)]); };
+    const glm::vec3 local = turn[size_t(p)] * d.pourPoint + shift[size_t(p)];
+    c.pourAt = c.current.position + rot * local;
+    c.pourRate = volume / dt;
+    if (d.pourKind == 1) {
+        // Off the end of the floor, down its slope: a body at 35-49 degrees lets it go at about a metre a second.
+        const glm::vec3 slope = turn[size_t(p)] * glm::vec3(0.0f, 0.0f, -1.0f);
+        c.pourVelocity = rot * (slope * 1.2f);
+    } else {
+        // Down the chute: from the drum's mouth, over the chute's hinges, off its lip at walking pace.
+        const int c1 = pieceIndex("chute_1"), c2 = pieceIndex("chute_2");
+        c.pourPath[0] = c1 >= 0 ? world(c1, md.parts[size_t(c1)].pivot) : c.pourAt;
+        c.pourPath[1] = c2 >= 0 ? world(c2, md.parts[size_t(c2)].pivot) : c.pourAt;
+        // (The lip: the chute's far end as handed over, unfolded straight on from the first length. The second
+        // length is modelled folded back over the first, so its own pose would put the lip at the hinge.)
+        if (c2 >= 0) {
+            const glm::vec3 run = c.pourPath[1] - c.pourPath[0];
+            const float reach = glm::length(d.pourPoint - md.parts[size_t(c2)].pivot);
+            if (glm::length(run) > 1e-3f)
+                c.pourAt = c.pourPath[1] + glm::normalize(run) * reach;
+        }
+        c.pourPath[2] = c.pourAt;
+        const glm::vec3 run = c.pourPath[2] - c.pourPath[1];
+        c.pourVelocity = glm::length(run) > 1e-3f ? glm::normalize(run) * 1.0f : glm::vec3(0.0f);
+    }
+    // Where it lands: below the lip, the heap leaning away from the truck (it builds out behind as it runs).
+    const glm::vec3 back = rot * glm::vec3(0.0f, 0.0f, -1.0f);
+    const glm::vec3 below(c.pourAt.x, c.current.position.y, c.pourAt.z);
+    for (LoadHeap& h : m_heaps)
+        if (h.kind == d.pourKind && glm::length(glm::vec2(h.at.x - below.x, h.at.z - below.z)) < std::max(h.radius() * 1.3f, 1.6f)) {
+            h.volume += volume;
+            h.age = 0.0f;
+            return;
+        }
+    LoadHeap h;
+    h.kind = d.pourKind;
+    h.volume = volume;
+    h.at = below + back * (d.pourKind == 1 ? 1.5f : 0.3f);
+    if (m_heaps.size() >= 12) {
+        if (!m_heaps.front().body.IsInvalid())
+            m_physics.removeAndDestroy(m_heaps.front().body);
+        m_heaps.erase(m_heaps.begin());
+    }
+    m_heaps.push_back(h);
+}
+
+void CarSystem::stepHeaps(float dt)
+{
+    for (LoadHeap& h : m_heaps)
+        h.age += dt;
+    for (auto it = m_heaps.begin(); it != m_heaps.end();)
+        if (it->age > LoadHeap::kStays) {
+            if (!it->body.IsInvalid())
+                m_physics.removeAndDestroy(it->body);
+            it = m_heaps.erase(it);
+        } else
+            ++it;
+    // A stone heap is solid: a cone (its foot a little inside the drawn one's rough edge). Made once it has grown a
+    // fifth past its last body, and not while it still touches the truck that's tipping it (it would shove it).
+    for (LoadHeap& h : m_heaps) {
+        if (h.kind != 1 || h.volume < 0.05f || h.volume < h.bodyVolume * 1.2f)
+            continue;
+        const float r = h.radius(), height = h.height();
+        bool clear = true;
+        for (const auto& c : m_cars) {
+            const float reach = m_models[size_t(c->model)].halfExtents.z + 0.5f;
+            if (glm::length(glm::vec2(c->current.position.x - h.at.x, c->current.position.z - h.at.z)) < reach + r)
+                for (float t : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
+                    const glm::vec3 q = c->current.position + c->current.rotation * glm::vec3(0.0f, 0.0f, t * (reach - 0.5f));
+                    if (glm::length(glm::vec2(q.x - h.at.x, q.z - h.at.z)) < r + m_models[size_t(c->model)].halfExtents.x)
+                        clear = false;
+                }
+        }
+        if (!clear && h.age < 0.5f)
+            continue; // (still pouring onto it, against the truck: wait)
+        if (!clear)
+            continue;
+        JPH::Array<JPH::Vec3> points;
+        for (int i = 0; i < 12; ++i) {
+            const float a = float(i) * 6.2831853f / 12.0f;
+            points.push_back(JPH::Vec3(std::cos(a) * r * 0.92f, 0.0f, std::sin(a) * r * 0.92f));
+            points.push_back(JPH::Vec3(std::cos(a) * r * 0.35f, height * 0.62f, std::sin(a) * r * 0.35f));
+        }
+        points.push_back(JPH::Vec3(0.0f, height * 0.95f, 0.0f));
+        const auto shape = JPH::ConvexHullShapeSettings(points, 0.02f).Create();
+        if (shape.HasError())
+            continue;
+        if (!h.body.IsInvalid())
+            m_physics.removeAndDestroy(h.body);
+        h.body = m_physics.addStatic(shape.Get(), h.at);
+        h.bodyVolume = h.volume;
+    }
+}
+
 void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
 {
+    ++m_stepCount;
+    stepHeaps(dt);
+    stepCoupling();
     for (auto& c : m_cars) {
         c->previous = c->current;
         c->previousWheels = c->wheels;
+        stepWork(*c, dt);
         const bool player = c.get() == driven;
         if (player)
             c->aiDriving = false;
@@ -451,24 +1208,68 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
             c->aiDriving = false;
             c->driven = false;
             if (Car* t = byId(c->hitch->tractor))
-                c->vehicle->tow(*t->vehicle, dt);
+                c->vehicle->tow(*t->vehicle, dt); // (a cart on a drawbar turns its front axle as it's pulled)
             else
                 c->vehicle->park();
             if (c->slosh)
                 c->slosh->update(m_physics, c->vehicle->body(), dt);
-            c->headlights = false;
+            c->headlights = false; // (its lamps are on the tractor's circuit: main.cpp's draw)
             continue;
         }
         c->driven = player || c->aiDriving;
         if (c->slosh)
             c->slosh->update(m_physics, c->vehicle->body(), dt);
-        if (player)
-            c->vehicle->drive(input, dt);
-        else if (c->aiDriving)
+        vehicles::VehicleControls& vc = c->controls;
+        if (c->aiDriving && !vc.engineRunning())
+            vc.setRunning(true); // traffic drives with its engine on
+        const auto& vs = c->vehicle->state();
+        if (player || c->aiDriving || vc.engineRunning() || vc.hazards() || vc.signal() != 0) {
+            // The switches: motors, the flasher, the engine catching, the automatic headlights.
+            vehicles::ControlStepInput ci;
+            ci.dt = dt;
+            ci.speed = vs.forwardSpeed;
+            ci.steer = player ? input.steer : c->aiInput.steer;
+            ci.reversing = vs.reversing;
+            ci.driverIn = c->driven;
+            ci.playerDriving = player;
+            ci.ambientLight = m_daylight;
+            ci.heavyRain = m_heavyRain;
+            ci.covered = covered && (player || c->aiDriving) ? covered(c->current.position) : false;
+            ci.engineHealth = 1.0f - std::clamp(c->damage, 0.0f, 1.0f);
+            ci.seed = c->id * 7919u + uint32_t(m_stepCount);
+            vc.step(ci);
+        }
+        if (player) {
+            // The engine must be running to drive: no power otherwise (the car still rolls and steers).
+            DriverInput in = input;
+            // Pressing the throttle in a car that's switched off turns the key (as in a push-button car
+            // with the foot on the pedal): it cranks, catches, then drives. A stalled one needs the key again.
+            if (vc.engine() == vehicles::EngineState::Off && input.throttle > 0.3f && vc.has(vehicles::kHasEngine)) {
+                vc.command(vehicles::Command::EngineStart);
+            }
+            if (!vc.engineRunning()) {
+                in.throttle = 0.0f;
+                in.noPower = true; // nor backwards on the brake key (vvslov 12-26: it reversed before the engine caught)
+            }
+            // Cruise control holds the speed until the brake (or a crash) cancels it.
+            if (vc.cruiseSpeed() > 0.0f) {
+                if (in.brake > 0.05f || in.handbrake)
+                    vc.cancelCruise();
+                else if (in.throttle < 0.05f)
+                    in.throttle = std::clamp((vc.cruiseSpeed() - vs.forwardSpeed) * 0.35f + 0.18f, 0.0f, 1.0f);
+            }
+            c->vehicle->drive(in, dt);
+        } else if (c->aiDriving)
             c->vehicle->drive(c->aiInput, dt);
         else
             c->vehicle->park();
-        c->headlights = c->driven && m_night;
+        // Headlights: the player's (and a car left running) follow its switch, traffic switches on at dusk.
+        if (player || (!c->aiDriving && vc.engineRunning()))
+            c->headlights = vc.headlightsOn();
+        else if (!c->aiDriving && vc.lightMode() == vehicles::LightMode::On)
+            c->headlights = true; // switched on and left parked: lit, engine or not (VehicleControls)
+        else
+            c->headlights = c->driven && m_night;
     }
 }
 
@@ -550,7 +1351,10 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
     const glm::quat inv = glm::inverse(car.current.rotation);
     Dent d;
     d.point = inv * (worldPoint - car.current.position);
-    d.direction = glm::normalize(inv * worldDirection);
+    const glm::vec3 dir = inv * worldDirection;
+    if (!(glm::dot(dir, dir) > 1e-12f) || !std::isfinite(d.point.x + d.point.y + d.point.z))
+        return; // no direction (or a bad contact): a NaN dent would poison every vertex near it
+    d.direction = glm::normalize(dir);
     d.depth = std::clamp(0.009f * (speed - 2.0f), 0.004f, 0.17f);
     d.radius = std::clamp(0.3f + 0.035f * speed, 0.3f, 0.85f);
     if (speed > 4.0f) { // the soft-body crash does the big shapes: this is just the local crease
@@ -561,7 +1365,9 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
         if (glm::length(e.point - d.point) < 0.25f) {
             e.depth = std::min(std::max(e.depth, d.depth) + 0.3f * std::min(e.depth, d.depth), 0.22f);
             e.radius = std::max(e.radius, d.radius);
-            e.direction = glm::normalize(e.direction + d.direction);
+            const glm::vec3 both = e.direction + d.direction; // (two opposite hits cancel out: keep the first)
+            if (glm::dot(both, both) > 1e-6f)
+                e.direction = glm::normalize(both);
             d.depth = 0.0f;
             break;
         }
@@ -585,7 +1391,7 @@ Car* CarSystem::nearest(const glm::vec3& point, float reach)
     for (auto& c : m_cars) {
         // Distance to the car's footprint, not its centre (a pickup is 6 m long).
         const CarDesign& d = carCatalogue()[size_t(c->model)];
-        if (trailerLivery(d.livery))
+        if (trailerLivery(d.livery) || d.physics.trailer)
             continue; // nothing to get into
 
         const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);
@@ -621,6 +1427,79 @@ std::vector<CrashEvent> CarSystem::takeCrashes()
     std::vector<CrashEvent> out;
     out.swap(m_crashes);
     return out;
+}
+
+int powersportModelAt(const glm::vec3& at)
+{
+    static const std::vector<int> models = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].powersport && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (models.empty())
+        return -1;
+    // One kerb spot in ~250 (a hash of where it is, metre by metre).
+    uint32_t h = uint32_t(int32_t(std::floor(at.x))) * 73856093u ^ uint32_t(int32_t(std::floor(at.z))) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    if (h % 250u != 0u)
+        return -1;
+    return models[(h / 250u) % models.size()];
+}
+
+int commercialModelAt(float u, float chance)
+{
+    if (u >= chance)
+        return -1;
+    static const std::vector<int> vans = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].commercial && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (vans.empty())
+        return -1;
+    const int m = vans[std::min(size_t(u / chance * float(vans.size())), vans.size() - 1)];
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
+}
+
+int exoticModelAt(const World& world, glm::vec2 p, float u, float chance)
+{
+    if (u >= chance)
+        return -1;
+    const District* d = world.districtAt(p);
+    if (!d)
+        return -1;
+    static const char* const wealthy[] = {"mile", "ring", "gold", "linden", "beverly"};
+    if (std::none_of(std::begin(wealthy), std::end(wealthy), [&](const char* id) { return std::strcmp(id, d->id) == 0; }))
+        return -1;
+    static const std::vector<int> exotics = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].exotic && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (exotics.empty())
+        return -1;
+    const int m = exotics[std::min(size_t(u / chance * float(exotics.size())), exotics.size() - 1)];
+    // Its light copy is read on a worker the first time one is picked; until it is in, an everyday car stands in.
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
 }
 
 } // namespace sandbox

@@ -13,7 +13,7 @@ using redline::audio::OneShotVoice;
 using redline::audio::SoundBank;
 
 // --- The menu theme -----------------------------------------------------------
-// A recorded guitar loop, faded in and out, and muffled behind the pause menu
+// A recorded hip-hop loop, faded in and out, and muffled behind the pause menu
 // (as if heard through a wall).
 class MenuMusic final : public redline::audio::Voice {
 public:

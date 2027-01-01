@@ -67,9 +67,16 @@ SeaTarget seaTarget(glm::vec2 wind, float referenceFetch, float severity)
     return t;
 }
 
+namespace {
+thread_local std::uint64_t t_waveSums = 0;
+}
+
+std::uint64_t waveSums() { return t_waveSums; }
+
 glm::vec3 displacement(const Surface& s, glm::vec2 xz, float exposure, float ahead, glm::vec3* normal, float* crest,
                        float detail)
 {
+    ++t_waveSums;
     const float e = std::clamp(exposure, 0.0f, 1.0f);
     // Circular orbits (true deep-water waves) until the crests would loop:
     // then the sideways motion is shared out so the sum of k * h stays under Q.
@@ -129,6 +136,7 @@ glm::vec3 orbitalVelocity(const Surface& s, glm::vec2 xz, float exposure, float 
     const float side = slope > s.steepness ? s.steepness / slope : 1.0f;
     const glm::vec2 rel = x - s.origin;
     glm::vec3 v(0.0f);
+    ++t_waveSums;
     for (int i = 0; i < s.count; ++i) {
         const Wave& w = s.waves[size_t(i)];
         const glm::vec2 d(std::cos(w.angle), std::sin(w.angle));

@@ -1,9 +1,9 @@
 #pragma once
-// The cast's voices on missions: each line of dialogue spoken out loud by
-// the same offline neural voices as the police radio (Piper; Windows' own
-// voices or espeak-ng without it), one voice per character, with a light
-// phone-line filter for calls. AI voices are fine for dialogue (vvslov's
-// rule: every *sound effect* must be a real recording; voices may be TTS).
+// The cast's voices on missions: each line of dialogue played from the
+// cast's recorded takes (SpeechEngine), one voice per character, with a light
+// phone-line filter for calls. No synthetic voices (vvslov, 12-20: AI
+// generation only as a last resort): until lines are recorded, dialogue
+// shows as subtitles only.
 //
 // Lines are made on a worker thread. A mission's lines can be made ahead of
 // time (prefetch) so a conversation doesn't wait on the voice.

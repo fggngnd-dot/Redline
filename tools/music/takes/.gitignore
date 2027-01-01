@@ -1,0 +1,4 @@
+# Raw voice takes stay on the recording machine; the built MP3s are committed.
+*.wav
+*.flac
+*.aif*

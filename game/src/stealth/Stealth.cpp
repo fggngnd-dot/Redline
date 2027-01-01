@@ -1,4 +1,5 @@
 #include "stealth/Stealth.h"
+#include "springfield/StreetDressing.h"
 
 #include "Player.h"
 #include "Random.h"
@@ -115,6 +116,8 @@ void Stealth::clear(redline::physics::PhysicsWorld& physics)
             physics.removeAndDestroy(d.body);
     m_dumpsters.clear();
     m_watchers.clear();
+    m_cameras.clear(); // another town, or another year's: placed again
+    m_camerasPlaced = false;
     m_alerts.clear();
     m_placedAround = glm::vec3(1e9f);
     m_hiddenIn = -1;
@@ -181,6 +184,8 @@ void Stealth::placeAround(const World& world, const glm::vec3& player, redline::
 {
     // Security cameras: once (they're few). Outside each hand-built place
     // (the bank gets two), and one on each substation's control house.
+    if (!m_camerasPlaced && world.settings().year != 0 && world.settings().year < 1980)
+        m_camerasPlaced = true; // nobody was filming the street yet
     if (!m_camerasPlaced) {
         m_camerasPlaced = true;
         for (const PlaceSite& s : world.placeSites()) {
@@ -229,10 +234,11 @@ void Stealth::placeAround(const World& world, const glm::vec3& player, redline::
         m_placedAround = player;
         std::vector<Dumpster> wanted;
         const int cbx = world.blockX(player.x), cbz = world.blockZ(player.z);
+        const bool hadDumpsters = springfield::streetPropInYear(StreetPropKind::Dumpster, world.settings().year);
         const float sw = world.settings().sidewalkWidth, k = world.settings().kerbHeight;
         for (int bz = cbz - 2; bz <= cbz + 2; ++bz)
             for (int bx = cbx - 2; bx <= cbx + 2; ++bx) {
-                if (world.blockKind(bx, bz) != BlockKind::Urban)
+                if (world.blockKind(bx, bz) != BlockKind::Urban || !hadDumpsters)
                     continue;
                 const BlockPlan plan = world.planBlock(bx, bz);
                 int slot = 0;

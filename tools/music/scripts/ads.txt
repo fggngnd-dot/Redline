@@ -1,0 +1,104 @@
+# Ad breaks shared by every music station. Every product and company here is made up.
+cast.F1 = woman, dry, sarcastic
+cast.F2 = woman, bright announcer
+cast.F3 = woman, warm, sensible
+cast.F4 = woman, soft, breathy
+cast.F5 = woman, younger, upbeat
+cast.F6 = woman, cheerful
+cast.F7 = woman, British, prim
+cast.M1 = man, big friendly announcer
+cast.M2 = man, deadpan
+cast.M3 = man, deep, fast-talking lawyer
+cast.M4 = man, quick disclaimer voice
+cast.M5 = man, goofy, high energy
+cast.M6 = man, plain everyday guy
+cast.M7 = man, gruff
+cast.M8 = man, old and jolly
+cast.M9 = man, British, posh
+
+== ad dyngus_mattress | bed=polkadots/kielbasa_waltz | tag=general
+M1: Is your mattress older than your car?
+F1: Older than my marriage.
+M1: Then come on down to Sleep-o-Rama, Shy Town's largest mattress warehouse. We have mattresses. We have box springs. We have a guy named Rick who will lie down on any bed you choose and tell you it's great.
+M5: It's great.
+M1: Sleep-o-Rama. Off the Crook County Skyway, exit twelve. If you see the giant inflatable sheep, you've gone too far.
+
+== ad bean_bros_coffee | bed=lakefront/marina_bossa | tag=general
+F2: Mornings are hard.
+M2: Mornings are very hard.
+F2: That's why Bean Brothers brews every cup with twice the beans and half the questions. Our new Triple Shot Shift Worker has enough caffeine to restart a stalled El train.
+M2: Side effects may include productivity, eye twitching, and finally answering your emails.
+F2: Bean Brothers. Wake up and smell the overdraft.
+
+== ad lawyer_hammer | bed=krust/smokestack | tag=general
+M3: Injured? Arrested? Arrested while injured? Call Gus Hammerstein, attorney at law. I've gotten people off for jaywalking, joyriding and joy-jaywalking.
+M3: One client stole a forklift. Not guilty. The forklift testified.
+M3: Call one eight hundred, Gus Wins. That's one eight hundred, G, U, S, W, I, N, S. Gus Hammerstein. When you're guilty, but you'd rather not be.
+M4: Gus Hammerstein is not responsible for verdicts.
+
+== ad deep_dish_dan | bed=deepdish/piano_pier | tag=general
+M5: Deep Dish Dan's pizza. Now with a crust so deep, we had to hire a lifeguard.
+F3: Every pie weighs as much as a newborn baby and takes as long to deliver.
+M5: Order the Shy Town Sinker, eight pounds of cheese, sausage and civic pride. Finish it in an hour and your picture goes on the wall. Your real picture. The before and the after.
+F3: Deep Dish Dan's. You'll need a fork, a knife, and a nap.
+
+== ad scamtrak | bed=wprt/divertimento_traffic | tag=general
+F7: Scamtrak. The relaxing way to see Kaskaw.
+F7: Sit back as our trains glide past the cornfields, the Ironback Mountains and the same cornfields again.
+M9: Mind the delays. Delays are part of the journey. Some say they are the journey.
+F7: Scamtrak. We'll get you there. Eventually. Guaranteed, or your patience back.
+
+== ad gyms_iron_grit | bed=southside/overdue | tag=general
+M7: Tired of looking like a sandwich? Become the sandwich's worst nightmare at Iron Grit Gym.
+M7: Our trainers will yell at you for free. For an extra fee, they'll yell at your family.
+M6: I lost thirty pounds in a month!
+M7: That's because he left his wallet in the locker room. Iron Grit. No pain, no gain, no refunds.
+
+== ad redline_customs | bed=krust/overtime | tag=general
+M4: Is your ride slow, quiet and boring? Bring it to Redline Customs.
+M4: We'll lower it, raise it, paint it, wrap it, put neon under it and a sound system in it that'll register on the earthquake center in Misery.
+M5: Ask about our no-questions-asked paint job. We mean no questions.
+M4: Redline Customs. Your car, but worse for the neighbors.
+
+== ad grandmas_pierogi | bed=polkadots/oberek_stan | tag=general
+F1: Grandma Bozena's frozen pierogi. Handmade by Grandma Bozena.
+M8: She's ninety-four.
+F1: She's very fast. Potato and cheese, sauerkraut and mushroom, and new, jalapeño kielbasa, for the adventurous grandchild.
+M8: She doesn't approve of the jalapeño one.
+F1: Grandma Bozena's pierogi. In your grocer's freezer, next to the guilt.
+
+== ad shytown_lottery | bed=lakefront/velvet_rope | tag=general
+M2: The Kaskaw State Lottery presents Scratch-n-Regret.
+F5: Win up to a thousand dollars a week, for life. Or until we run out. Whichever comes first.
+M2: Play Scratch-n-Regret today. Somebody's got to win. Statistically, it's a guy in Fairhaven named Doug.
+F5: Must be eighteen. Must be lucky. The odds are on the back, in very small print, for a reason.
+
+== ad crooked_auto | bed=kaskaw/truck_payment | tag=general
+M6: Crook County Auto Mall is having a sale so big, our manager has been crying since Tuesday.
+M6: No credit? Bad credit? Credit you got from your cousin? You're approved.
+M5: Wait, am I approved?
+M6: Everybody's approved! Zero down, zero sense, ninety-six months. Crook County Auto Mall. Drive it home today, pay for it until twenty-sixty.
+
+== ad cloud_nine_vapes | bed=deepdish/afterhours | tag=general
+F4: Cloud Nine Mattress Firm and Vape Lounge. Shy Town's only mattress store that is also a vape lounge.
+M2: Why?
+F4: Because we had two leases and one sign.
+M2: Try our new mattress, the Fog Bank. It smells like blueberries.
+F4: Cloud Nine. You can't sleep. But you can lie down.
+
+== ad sheriff_recruit | bed=krust/lake_effect | tag=general
+M1: The Crook County Sheriff's office is hiring. Do you like cars? Do you like donuts? Do you like cars that are near donuts?
+M1: Join a proud tradition of public service, overtime and paperwork. So much paperwork.
+F1: Recruits must be twenty-one, pass a fitness test, and not be on any of the posters in our lobby.
+M1: Crook County Sheriff. We're the good guys. Most days.
+
+== ad zoo_linkin_bark | bed=pachanga/cumbia_lago | tag=general
+F6: Spend a day at the Linkin' Bark Zoo. Free admission, three hundred animals, and one very judgmental goat.
+M5: Don't make eye contact with the goat.
+F6: New this summer, the reptile house, now with ninety percent fewer escapes. Linkin' Bark Zoo. On the lakefront, always open, never boring.
+
+== ad phone_provider | bed=southside/lofi_lakeshore | tag=general
+F2: Tired of your phone company? Switch to Signal Bars Wireless.
+M4: We have the most bars in Kaskaw. We counted them. Some are real bars. We're in a few right now.
+F2: Unlimited talk, unlimited text, and unlimited reasons to call us back.
+M4: Signal Bars Wireless. Hello? Hello? We'll call you back.

@@ -22,6 +22,7 @@ namespace sandbox {
 struct HairWeather {
     glm::vec3 wind{0.0f}; // metres per second where the head is
     float wetness = 0.0f; // 0 dry .. 1 soaked (rain)
+    glm::vec3 airMoving{0.0f}; // m/s: the air round him travels too (a car's cabin): its speed. `wind` is then on top of it
 };
 
 struct HairState {
@@ -29,6 +30,7 @@ struct HairState {
     glm::vec3 headPos{0.0f}, headVel{0.0f};
     float mess = 0.0f;  // 0 neat .. 1 a mess (eases off over a few minutes)
     float wet = 0.0f;   // follows the weather, dries slowly
+    float time = 0.0f;  // seconds simulated: the gusts' clock
     bool started = false;
 };
 

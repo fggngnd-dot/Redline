@@ -18,7 +18,7 @@ enum class ArtId : int {
     LabelLazys, LabelDoritnos, LabelCheatos, LabelPringgles, LabelSnackers, LabelMMmm, LabelKitKot, LabelTwinkles,
     LabelColada, LabelPepsy, LabelDooom, LabelPepperoni, LabelRedBully, LabelAquafinal, LabelGatoraid, LabelMonstrous,
     LabelCereal, LabelDetergent, LabelMotorOil, LabelBread,
-    // Chased Bank
+    // Union Lake Bank
     ChasedLogo, BankPosterLoans, BankPosterChecking, Teller1, Teller2, Teller3, Teller4, StaffOnly, VaultSign,
     DepositBoxes, CashBand, CashTop,
     // Homes

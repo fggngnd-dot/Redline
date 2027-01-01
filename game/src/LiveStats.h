@@ -23,6 +23,14 @@
 
 namespace sandbox {
 
+// The video memory breakdown, one log line: what the card holds (and what Windows moved out to system RAM),
+// the meshes by kind (redline::MeshKind: car bodies near and far, full-detail cars, boats, aircraft, world chunks,
+// people...), textures, render targets and ray tracing, and the rest (DLSS, the driver, the swap chain, buffers
+// not counted). `topKinds` mesh kinds are named; the rest are summed as "the rest".
+std::string videoMemoryBreakdown(const redline::RenderStats& rs, size_t topKinds = 14);
+// The mesh kinds alone, short, for the live stats (the biggest few, "kind=MB;...").
+std::string meshKindsShort(size_t topKinds = 6);
+
 // What the game knows about this second, beyond the renderer's stats.
 struct LiveWorldStats {
     size_t chunks = 0;
@@ -40,6 +48,23 @@ struct LiveWorldStats {
     float stressSeconds = 0.0f;
     uint32_t meshesUploaded = 0; // meshes put on the GPU during this second (first-use work)
     float uploadMegabytes = 0.0f;
+    // World streaming (WorldStreamer): chunks near you with nothing drawn now,
+    // frames that had any (since start), the worst main-thread upload this
+    // second, layers waiting for their copy, the chunk cache, the detailed
+    // level's reach (1 = full; less under video memory pressure), speed.
+    size_t streamHoles = 0;
+    size_t streamHoleFrames = 0;
+    float streamUploadWorstMs = 0.0f;
+    size_t streamWaitingCopies = 0;
+    float streamCacheMB = 0.0f;
+    float streamDetailScale = 1.0f;
+    float speedKmh = 0.0f;
+    // See-through effects (fx/EffectBudget.h) in the last frame: puffs drawn
+    // and left out, and the screens of overdraw kept (budget 5).
+    size_t effectPuffs = 0;
+    size_t effectDropped = 0;
+    float effectScreens = 0.0f;
+    float effectDetail = 1.0f; // share of smoke puffs and flame cards drawn (fewer when over budget)
 };
 
 class LiveStats {

@@ -352,7 +352,8 @@ void BodyView::drawHud(const Simulation& sim, const BodyShops& shops, int cash, 
             m_hud.shadowedText(s.text, {x, y}, 22.0f * u, severityColour(s.severity));
             y += 25.0f * u;
         }
-        m_hud.shadowedText(body.clockText(), {x, y + 2.0f * u}, 19.0f * u, Rgba::white(0.7f));
+        if (!quiet) // (the time car has its own clock)
+            m_hud.shadowedText(body.clockText(), {x, y + 2.0f * u}, 19.0f * u, Rgba::white(0.7f));
     }
 
     // --- Toasts: what just happened to your body (bottom middle, above the prompts).

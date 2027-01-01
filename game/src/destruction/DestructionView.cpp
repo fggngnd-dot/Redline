@@ -1,5 +1,6 @@
 #include "destruction/DestructionView.h"
 #include "destruction/Facades.h"
+#include "fx/SmokeColumn.h"
 #include "Surfaces.h"
 #include <cstdio>
 #include <cstdlib>
@@ -12,7 +13,9 @@
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <map>
 #include <set>
+#include <tuple>
 
 namespace sandbox::destruction {
 
@@ -96,7 +99,7 @@ MeshData DestructionView::chunkMesh(const Structure& s, const std::vector<int>& 
 }
 
 void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity,
-                           StructMat mat)
+                           StructMat mat, const glm::vec3& dust)
 {
     if (m_puffs.size() >= kMaxPuffs) {
         // The oldest goes (it's the faintest).
@@ -113,6 +116,8 @@ void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float
     p.life = life;
     p.opacity = opacity;
     p.colour = int(mat);
+    p.dust = dust;
+    p.turn = float(m_seed % 628u) * 0.01f;
     m_puffs.push_back(p);
 }
 
@@ -131,7 +136,7 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             break;
         case DestructionEvent::Kind::Smash:
             for (int i = 0; i < 2; ++i)
-                puff(e.position + jitter(0.3f), jitter(1.5f), 0.8f, 0.9f, 5.0f, 0.5f, e.mat);
+                puff(e.position + jitter(0.3f), jitter(1.5f), 0.8f, 0.9f, 5.0f, 0.5f, e.mat, e.dust);
             break;
         case DestructionEvent::Kind::Land: {
             const int n = std::clamp(int(e.size / 600.0f), 1, 6);
@@ -295,6 +300,11 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
                     // Up the wall, leaning out and with the wind.
                     glm::vec3 axis = glm::normalize(up + (roof ? glm::vec3(0.0f) : outDir * 0.45f) + glm::vec3(wind2.x, 0.0f, wind2.y) * 0.04f);
                     const glm::vec3 a = glm::normalize(glm::cross(axis, side));
+                    // Baked flames where they're loaded (as the car fires), leaning out of the window.
+                    if (fx::drawFireCard(roof ? fx::FireSim::Engine : fx::FireSim::Licks, base - outDir * (roof ? 0.0f : 0.2f),
+                                         h / (2.0f * fx::fireSimWidth(roof ? fx::FireSim::Engine : fx::FireSim::Licks)) * 1.3f,
+                                         k * 6.1f + rs * 3.0f, i % 2 == 1, axis - up, 0.92f, 2.4f, viewPos, time, out))
+                        continue;
                     const glm::mat3 m(side * wdt, axis * h, a * wdt * 0.7f);
                     out.push_back({m_flame.get(), m, base});
                     out.push_back({m_flameCore.get(), m * 0.75f, base});
@@ -323,7 +333,24 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
         // pouring out the window tops, black and heavy once it's going.
         const bool black = r.stage == FireStage::FullyDeveloped || (r.stage == FireStage::Growth && burn > 0.15f);
         const float thick = r.stage == FireStage::Incipient ? 0.25f : black ? 0.6f + 0.6f * burn : 0.45f;
-        for (size_t v = 0; v < vents.size() && puffBudget > 0; ++v) {
+        if (fx::smokeColumnReady()) {
+            // A column from each vent (fx/SmokeColumn): out of the window top and up the wall,
+            // black and lit orange at its foot by the flames once it's going.
+            for (size_t v = 0; v < vents.size() && puffBudget > 0; ++v, puffBudget -= 7) {
+                const bool roof = vents[v].out.y > 0.5f;
+                const glm::vec3 outDir = roof ? glm::vec3(0.0f) : vents[v].out;
+                fx::SmokeColumn col;
+                col.base = ventAt(vents[v]) + outDir * 0.5f + glm::vec3(0.0f, roof ? 0.4f : vents[v].size.y * 0.2f, 0.0f);
+                col.width = roof ? 2.2f : std::max(0.9f, vents[v].size.x * 0.7f);
+                col.thickness = std::min(1.0f, thick);
+                col.glow = burn > 0.25f && (r.windowsOut || roof) ? burn : 0.0f;
+                col.black = black;
+                col.segments = black ? 10 : 6;
+                col.seed = rs + float(v) * 1.7f;
+                fx::drawSmokeColumn(col, viewPos, glm::vec3(wind2.x, 0.0f, wind2.y), time, out);
+            }
+        }
+        for (size_t v = 0; v < vents.size() && puffBudget > 0 && !fx::smokeColumnReady(); ++v) {
             const int puffs = black ? 10 : 5;
             for (int i = 0; i < puffs && puffBudget > 0; ++i, --puffBudget) {
                 const float life = black ? 14.0f : 9.0f;
@@ -337,7 +364,7 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
                 const float opacity = (black ? 0.95f : 0.55f) * (1.0f - age * age) * std::min(1.0f, age * 5.0f);
                 if (opacity < 0.02f)
                     continue;
-                out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
+                out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 2, 0, 288)});
             }
         }
     };
@@ -427,7 +454,7 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
         if (moving || system.facades().version() != m_facadeVersion) {
             m_facadeVersion = system.facades().version();
             redline::MeshData md;
-            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * 24;
+            const bool same = m_facadeDebris && m_facadeDebris->vertexCount() == debris.size() * kDebrisVertices;
             if (!debris.empty()) {
                 debrisMesh(debris, same ? m_facadeDebrisOrigin : debris.front().position, md);
                 m_facadeDebrisOrigin = md.origin;
@@ -499,6 +526,50 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
         it = bodies.count(it->first) ? std::next(it) : m_pieceMeshes.erase(it);
 
     // Dust: fades in fast, out slowly; thinner when you're inside it (so it never blinds).
+    if (std::vector<redline::SmokeVolume>* vols = fx::smokeVolumeSink()) {
+        // As ray-marched volumes (smoke round 8): the puffs gathered into one cloud per 6 m cell (the
+        // renderer marches only the nearest few volumes), each in its material's colour.
+        struct Cell { glm::vec3 sum{0.0f}, colour{0.0f}, lo{1e9f}, hi{-1e9f}; float w = 0.0f, a = 0.0f; };
+        std::map<std::tuple<int, int, int>, Cell> cells;
+        for (const Puff& p : m_puffs) {
+            const float t = p.age / p.life;
+            float a = p.opacity * std::min(1.0f, p.age * 4.0f) * (1.0f - t) * (1.0f - t);
+            const float dv = glm::length(viewPos - p.position);
+            if (dv < p.size * 0.8f)
+                a *= std::max(0.15f, dv / (p.size * 0.8f)); // (thinner round the camera, as the puffs were: it never blinds)
+            if (a < 0.01f || dv > 400.0f)
+                continue;
+            const glm::ivec3 k = glm::ivec3(glm::floor(p.position / 6.0f));
+            Cell& c = cells[{k.x, k.y, k.z}];
+            const float w = a * p.size;
+            c.sum += p.position * w;
+            c.colour += glm::pow(glm::max(p.dust.x >= 0.0f ? p.dust : materialInfo(StructMat(p.colour)).dust, glm::vec3(0.0f)), glm::vec3(2.2f)) * w;
+            c.lo = glm::min(c.lo, p.position - p.size * 0.8f);
+            c.hi = glm::max(c.hi, p.position + p.size * 0.8f);
+            c.w += w;
+            c.a = std::max(c.a, a);
+        }
+        std::vector<redline::SmokeVolume> dust;
+        for (const auto& [key, c] : cells) {
+            redline::SmokeVolume v;
+            const glm::vec3 half = (c.hi - c.lo) * 0.5f;
+            v.centre = c.sum / c.w;
+            v.radius = std::max(std::max(half.x, half.z), 0.5f);
+            v.stretch = std::clamp(half.y / v.radius, 0.4f, 1.6f);
+            v.albedo = c.colour / c.w;
+            v.density = 0.55f * c.a;
+            v.seed = float((std::get<0>(key) * 73 + std::get<1>(key) * 19 + std::get<2>(key) * 151) & 255) * 0.37f;
+            dust.push_back(v);
+        }
+        // The thickest few (blasts and fire columns need room in the renderer's sixteen too).
+        std::sort(dust.begin(), dust.end(), [](const redline::SmokeVolume& a, const redline::SmokeVolume& b) {
+            return a.density * a.radius > b.density * b.radius;
+        });
+        if (dust.size() > 6)
+            dust.resize(6);
+        vols->insert(vols->end(), dust.begin(), dust.end());
+        return;
+    }
     for (const Puff& p : m_puffs) {
         const float t = p.age / p.life;
         float a = p.opacity * std::min(1.0f, p.age * 4.0f) * (1.0f - t) * (1.0f - t);
@@ -507,7 +578,14 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
             a *= std::max(0.15f, d / (p.size * 0.8f));
         if (a < 0.01f)
             continue;
-        out.push_back({m_dust[size_t(p.colour)].get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(a, 0, 0, 288)});
+        // As soft, torn puffs of the smoke's own kind, in the colour of what it came from (drawn as
+        // lit balls, a facade's dust was bright white cotton with hard edges by the wall).
+        const glm::vec3 colour = p.dust.x >= 0.0f ? p.dust : materialInfo(StructMat(p.colour)).dust;
+        if (const redline::Mesh* card = fx::smokePuffCardTinted(colour)) {
+            fx::pushSmokePuff(card, p.position, p.size * 0.9f, std::min(1.0f, a * 1.3f), p.turn, 0.0f, viewPos, out);
+            continue;
+        }
+        out.push_back({m_dust[size_t(p.colour)].get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(a, 1, 0, 288)});
     }
 }
 

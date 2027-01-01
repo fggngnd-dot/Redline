@@ -76,6 +76,7 @@ struct DestructionEvent {
     glm::vec3 position{0.0f};
     float size = 1.0f;  // kg for Land/Smash, metres for Collapse
     StructMat mat = StructMat::Brick;
+    glm::vec3 dust{-1.0f}; // its dust's colour (sRGB) when it isn't the material's: a facade's own brick or stone
 };
 
 // A falling piece (a dynamic body): one chunk or a whole island of them.

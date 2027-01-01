@@ -1,4 +1,5 @@
 #include "story/MissionView.h"
+#include "ui/Captions.h"
 
 #include <cmath>
 #include <cstdio>
@@ -159,8 +160,12 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
         c.setFont(m_text);
         c.shadowedText(ms.hint(), {W * 0.5f, bottom + 40.0f * u}, 28.0f * u, kGood.withAlpha(0.9f), TextAlign::Center);
     }
-    // Subtitles, above the objective.
-    if (subtitles)
+    // Subtitles, above the objective: in the shared stack when there is one.
+    if (captions) {
+        captions->bottomLimit = lineY - 4.0f * u;
+        if (const SpokenLine* l = ms.line())
+            captions->subtitle(upper(l->who) + (l->phone ? " (PHONE)" : ""), l->text, 0.35f, speakerColour(l->voice));
+    } else if (subtitles)
         if (const SpokenLine* l = ms.line()) {
             c.setFont(m_text);
             const std::string who = upper(l->who) + (l->phone ? " (PHONE)" : "") + ":  ";

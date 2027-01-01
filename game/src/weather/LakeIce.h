@@ -62,6 +62,10 @@ struct IceHere {
     float water = 4.0f;     // C at the surface
     bool fresh = true;
     bool river = false;
+    // Spring S9: rivers. The floes here (m, equivalent thickness: past ~0.4
+    // they're heaped and rafted) and whether they're jammed (still).
+    float pile = 0.0f;
+    bool jammed = false;
     bool solid() const { return thickness > 0.004f; }
     // 0..1: how much of the surface is iced over (the waves die under it).
     float cover() const;
@@ -158,6 +162,40 @@ public:
     // can and returns the resisting force (N) the ice puts on it.
     float shove(glm::vec2 bow, glm::vec2 velocity, float beam, float dt);
 
+    // ---- Spring S9: the rivers' break-up ----
+    // In the thaw the melt raises the rivers (the freshet): the rising,
+    // quickening water lifts the rotting sheet off its banks and breaks it into
+    // floes that run downstream, grinding, and ram the sheet below; where it
+    // still holds (a bend, a bridge, the mouth into the lake ice) they jam,
+    // pile metres thick and back the river up over its banks until the jam
+    // lets go. Flow is m/s; `freshet` the mm of meltwater and rain the ground is
+    // shedding (the weather's storage).
+    struct RiverIce {
+        glm::vec2 centre{0.0f};
+        glm::vec2 down{0.0f, 1.0f}; // the way the river runs here
+        float floes = 0.0f;         // m of broken ice (equivalent thickness; > ~0.4 piled)
+        float speed = 0.0f;         // m/s the floes are moving (0: jammed or none)
+        bool jammed = false;
+    };
+    // The river cells with floes on them within `radius` of p.
+    void riverIceNear(glm::vec2 p, float radius, std::vector<RiverIce>& out) const;
+    struct Jam {
+        glm::vec2 pos{0.0f};
+        float pile = 0.0f; // m of ice heaped at its toe
+        int length = 0;    // cells of piled ice behind it
+    };
+    const std::vector<Jam>& jams() const { return m_jams; }
+    // How far (m) a jam downstream backs the river up at p (0 if none, or not by a river).
+    float jamRise(glm::vec2 p) const;
+    float riverFlow() const { return m_flow; }    // m/s, the rivers' current now
+    float freshet() const { return m_freshet; }   // mm the ground is shedding
+    // Screenshots and the dev menu (--ice-run): the rivers broken up now, floes
+    // `floes` m thick running, jams heaped at their mouths against the lake ice.
+    // Returns where the jams' toes are.
+    std::vector<glm::vec2> breakUp(float floes);
+    // Tests: hold the freshet at this (mm), or < 0 to follow the weather.
+    float holdFreshet = -1.0f;
+
     // The fishing camps out on the ice now (rechecked as the ice changes).
     const std::vector<IceCamp>& camps() const { return m_camps; }
     // Where the shore needs a warning sign: shore points next to ice, every few
@@ -207,18 +245,40 @@ public:
     static void physics(CellState& c, float dt, float air, float wind, float snowRate, float sun);
     static float sunOnWater(float dayOfYear); // W/m2 absorbed, daily mean
 
+    // True while a weather step is part-way through the sheet (it runs over kSlices frames).
+    bool passUnderway() const { return m_slice >= 0; }
+
 private:
     struct Cell {
         float tw = 8.0f, h = 0.0f, snow = 0.0f, white = 0.0f, brash = 0.0f, rot = 0.0f, shelf = 0.0f;
         float depth = 10.0f, basal = 2.0f, open = 0.0f;
         uint8_t kind = 0; // 0 land, 1 lake, 2 sea, 3 river
         bool shore = false;
+        bool jam = false;    // river: floes piled against what's below (S9)
+        int down = -1;       // river: the cell the water runs on into (-1 none)
     };
+    std::vector<int> m_riverCells;  // river cells, mouth first
+    std::vector<Jam> m_jams;
+    std::vector<float> m_riverWas; // per river cell: the heap last drawn
+    float m_flow = 0.35f, m_freshet = 0.0f;
+    void buildRivers();
+    void stepRivers(float dtw);
     int index(glm::vec2 p) const;
     void ensureBuilt();
     void build();
     void stepCells(float dtw, const WeatherSystem& wx, float dayOfYear, float cold, bool useWeather, float wind,
                    float snowRate);
+    // stepCells in pieces: snapshot the sheet, run a range of m_waterCells, then stamp the tiles.
+    struct CellPass { float dtw = 0.0f, day = 0.0f, cold = 0.0f, wind = 0.0f, snow = 0.0f; bool useWeather = true; };
+    void beginCells();
+    // tileChange/changed: where the tiles' change adds up (null: the ice's own m_tileChange and m_changed).
+    void cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange = nullptr, float* changed = nullptr);
+    void finishCells();
+    void finishStep(float dtw);
+    // A weather step's cells run over kSlices frames (one ~9 ms pass every 2 s was a hitch).
+    static constexpr int kSlices = 8;
+    int m_slice = -1; // the next slice of a pass under way (-1: none)
+    CellPass m_pass;
     void drift(float dtw, glm::vec2 wind);
     void sampleAir(const WeatherSystem& wx);
     float cellThickness(int ix, int iz) const;

@@ -131,16 +131,22 @@ void DevMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int te
     c.setFont(textFont);
     c.text("~ close   Q / E tab   R reset", {top.x + w - 22.0f * s, top.y + 46.0f * s}, 17.0f * s, theme::muted(0.8f),
            redline::TextAlign::Right);
-    // Tabs.
-    float x = top.x + 22.0f * s;
-    const float ty = top.y + 92.0f * s;
+    // Tabs: as many rows as they need, so every tab stays inside the panel however many there are.
+    const float left = top.x + 22.0f * s, right = top.x + w - 16.0f * s;
+    const float tabSize = 21.0f * s, rowH = 34.0f * s;
+    float x = left;
+    float ty = top.y + 92.0f * s;
     c.setFont(theme::kTitleFont);
     for (size_t i = 0; i < m_categories.size(); ++i) {
-        const float tw = c.textWidth(m_categories[i].name, 24.0f * s);
+        const float tw = c.textWidth(m_categories[i].name, tabSize);
+        if (x > left && x + tw > right) { // the next row
+            x = left;
+            ty += rowH;
+        }
         if (i == m_tab)
-            c.rect({x - 6.0f * s, ty - 24.0f * s}, {tw + 12.0f * s, 32.0f * s}, theme::gold(0.9f));
-        c.text(m_categories[i].name, {x, ty}, 24.0f * s, i == m_tab ? Rgba::black() : theme::text(0.75f));
-        x += tw + 22.0f * s;
+            c.rect({x - 6.0f * s, ty - 22.0f * s}, {tw + 12.0f * s, 30.0f * s}, theme::gold(0.9f));
+        c.text(m_categories[i].name, {x, ty}, tabSize, i == m_tab ? Rgba::black() : theme::text(0.75f));
+        x += tw + 20.0f * s;
     }
     // The list.
     const float listTop = ty + 22.0f * s;

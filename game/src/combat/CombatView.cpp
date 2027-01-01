@@ -160,8 +160,15 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
         m_wheelOpen = false;
         return in;
     }
+    // The weapon grid (hud/WeaponGrid) runs the selection itself: while it's
+    // up nothing fires or aims.
+    if (externalWheel) {
+        m_wheelOpen = gridOpen;
+        if (gridOpen)
+            return in;
+    }
     // The weapon wheel: hold Tab, move the mouse toward a weapon, let go.
-    if (window.isKeyDown(Key::Tab)) {
+    if (!externalWheel && window.isKeyDown(Key::Tab)) {
         if (!m_wheelOpen) {
             m_wheelOpen = true;
             m_wheelCursor = glm::vec2(0.0f);
@@ -182,7 +189,7 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
             in.select = m_wheelHover;
         return in;
     }
-    if (m_wheelOpen) {
+    if (m_wheelOpen && !externalWheel) {
         m_wheelOpen = false;
         if (m_wheelHover >= 0)
             in.select = m_wheelHover;
@@ -230,10 +237,23 @@ void CombatView::burst(const glm::vec3& p, const glm::vec3& n, const glm::vec3& 
     }
 }
 
+int CombatView::smokeColour(const glm::vec3& colour)
+{
+    for (size_t i = 0; i < m_smokeMeshes.size(); ++i)
+        if (glm::length(m_smokeMeshes[i].colour - colour) < 0.02f)
+            return int(i);
+    if (m_smokeMeshes.size() >= 16)
+        return 0;
+    m_smokeMeshes.push_back({colour, nullptr});
+    return int(m_smokeMeshes.size() - 1);
+}
+
 void CombatView::puff(const glm::vec3& p, const glm::vec3& n, int count, const glm::vec3& color, float size, float life)
 {
+    const int smoke = smokeColour(color);
     for (int i = 0; i < count && m_particles.size() < kMaxParticles; ++i) {
         Particle q;
+        q.smoke = smoke;
         q.position = p + n * 0.03f + randomDir() * 0.03f;
         q.velocity = (n * (0.4f + 0.9f * random()) + randomDir() * 0.35f) * 1.2f;
         q.color = color * (0.85f + 0.3f * random());
@@ -251,23 +271,78 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
     const float speed = glm::length(carVelocity);
     if (water <= 0.01f || speed < 3.0f || dt <= 0.0f)
         return;
-    // ~1.3 puffs per (m/s) per second at full water: a car at 70 km/h on a
-    // flooded road leaves a short grey plume behind each wheel.
-    float n = speed * water * 1.3f * dt;
+    // A wet road thrown up by a tyre (12-24 playtest: these were drawn as huge
+    // grey squares). Two parts, as on real roads: a fine mist that hangs in the
+    // air behind the wheel, faint (you see the road through it) and thicker the
+    // faster and wetter; and droplets flung off the tread in short streaks
+    // that fall back within a metre or two.
     const glm::vec3 back = -carVelocity / speed;
+    const int mist = smokeColour(glm::vec3(0.74f, 0.77f, 0.78f));
+    float n = speed * water * 0.9f * dt;
     while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
         if (n < 1.0f && random() > n)
             break;
         n -= 1.0f;
         Particle q;
-        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.1f, 0.0f) + randomDir() * 0.12f;
-        q.velocity = carVelocity * 0.35f + glm::vec3(0.0f, 1.0f + 1.6f * random(), 0.0f) + back * (0.5f + 0.06f * speed) + randomDir() * 0.7f;
-        q.color = glm::vec3(0.62f, 0.66f, 0.66f) * (0.85f + 0.3f * random());
-        q.size = 0.12f + 0.1f * random();
-        q.grow = 0.9f + 0.03f * speed;
-        q.maxLife = 0.6f + 0.7f * random();
-        q.gravity = 2.5f; // fine droplets: fall slowly, hang as mist
-        q.drag = 2.2f;
+        q.smoke = mist;
+        q.opacity = std::clamp(0.08f + 0.004f * speed, 0.08f, 0.22f) * (0.6f + 0.6f * water);
+        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.1f;
+        q.velocity = carVelocity * 0.45f + glm::vec3(0.0f, 0.5f + 0.8f * random(), 0.0f) + back * (0.4f + 0.04f * speed) + randomDir() * 0.5f;
+        q.color = glm::vec3(0.74f, 0.77f, 0.78f);
+        q.size = 0.08f + 0.06f * random();
+        q.grow = 0.45f + 0.012f * speed;
+        q.maxLife = 0.7f + 0.7f * random();
+        q.gravity = 0.4f; // the finest droplets hang as mist
+        q.drag = 2.6f;
+        m_particles.push_back(q);
+    }
+    float d = speed * water * 3.0f * dt;
+    while (d > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (d < 1.0f && random() > d)
+            break;
+        d -= 1.0f;
+        Particle q;
+        q.position = contact + back * 0.3f + glm::vec3(0.0f, 0.06f, 0.0f) + randomDir() * 0.08f;
+        q.velocity = carVelocity * 0.6f + glm::vec3(0.0f, 1.2f + 1.8f * random(), 0.0f) + back * (0.6f + 0.05f * speed) + randomDir() * 0.9f;
+        q.color = glm::vec3(0.78f, 0.82f, 0.84f) * (0.9f + 0.15f * random());
+        q.size = 0.004f + 0.004f * random();
+        q.stretch = 0.025f; // a drop: the streak it makes
+        q.maxLife = 0.35f + 0.35f * random();
+        q.gravity = 9.81f;
+        q.drag = 1.2f;
+        q.floor = contact.y;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::tyreSmoke(const glm::vec3& contact, const glm::vec3& carVelocity, float slip, float dt)
+{
+    if (slip < 4.0f || dt <= 0.0f)
+        return;
+    // Rubber heated past ~200 C by a tread scrubbing the road gives off a pale
+    // blue-grey smoke: from a few wisps in a hard brake to a cloud that hangs
+    // and rolls round the car in a long burnout.
+    const float hard = std::clamp((slip - 4.0f) / 16.0f, 0.0f, 1.0f);
+    const int smoke = smokeColour(glm::vec3(0.80f, 0.81f, 0.83f));
+    // Left behind along the slide as a trail that hangs, spreads and drifts (not carried along with
+    // the car: that piled it into one hard blob at the wheel). Each puff starts somewhere along the
+    // stretch of road the tyre covered this frame, so the trail has no gaps at speed.
+    float n = (14.0f + 50.0f * hard) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.smoke = smoke;
+        q.opacity = 0.07f + 0.15f * hard;
+        q.position = contact - carVelocity * (dt * random()) + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.18f;
+        q.velocity = carVelocity * 0.06f + glm::vec3(0.0f, 0.25f + 0.35f * random(), 0.0f) + randomDir() * (0.35f + 0.5f * hard);
+        q.color = glm::vec3(0.80f, 0.81f, 0.83f);
+        q.size = 0.18f + 0.12f * random();
+        q.grow = 0.35f + 0.4f * hard; // (metres a second: a puff a metre or three across by the time it fades)
+        q.maxLife = 2.5f + 2.5f * random() + 2.5f * hard;
+        q.gravity = -0.12f; // warm: it lifts a little as it spreads
+        q.drag = 2.4f;
         m_particles.push_back(q);
     }
 }
@@ -302,7 +377,8 @@ void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVeloci
                      glm::vec3(0.0f, 1.2f + 2.2f * random() + 0.25f * slip, 0.0f) + randomDir() * 0.6f;
         const float grime = random();
         q.color = glm::mix(glm::vec3(0.70f, 0.70f, 0.68f), glm::vec3(0.52f, 0.48f, 0.42f), grime) * (0.9f + 0.2f * random());
-        q.size = 0.012f + 0.028f * random() * random(); // mostly spatter, the odd clump
+        q.size = 0.008f + 0.016f * random() * random(); // mostly spatter, the odd clump
+        q.stretch = 0.012f; // drawn as the streak each lump makes, not a square
         q.grow = 0.0f;
         q.maxLife = 0.5f + 0.5f * random();
         q.gravity = 9.81f; // water and ice: it falls like it weighs something
@@ -323,9 +399,17 @@ void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVeloci
         q.velocity = carVelocity * 0.4f + back * fling * (0.4f + 0.5f * random()) +
                      glm::vec3(0.0f, 0.6f + 1.4f * random(), 0.0f) + randomDir() * 0.8f;
         q.color = glm::vec3(0.93f, 0.95f, 0.98f) * (0.9f + 0.1f * random());
-        // (Drawn as small solid specks until the renderer has soft sprites.)
-        q.size = 0.01f + 0.022f * random();
-        q.grow = 0.01f;
+        // Mostly a soft, faint powder cloud; one in four a fleck you can pick out.
+        if (random() < 0.75f) {
+            q.smoke = smokeColour(glm::vec3(0.94f, 0.96f, 0.99f));
+            q.opacity = 0.14f + 0.12f * std::clamp(slip / 10.0f, 0.0f, 1.0f);
+            q.size = 0.06f + 0.06f * random();
+            q.grow = 0.35f;
+        } else {
+            q.size = 0.004f + 0.006f * random();
+            q.stretch = 0.01f;
+            q.grow = 0.0f;
+        }
         q.maxLife = 0.6f + 0.8f * random();
         q.gravity = 1.6f; // powder: falls slowly, mostly blown along
         q.drag = 2.6f;
@@ -396,6 +480,101 @@ void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
         q.drag = core ? 0.2f : mist ? 2.2f : 0.9f;
         q.floor = stub.y + 0.02f;
         m_particles.push_back(q);
+    }
+}
+
+void CombatView::manholeSurge(const glm::vec3& hole, float strength, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // A column h high leaves at sqrt(2 g h): 0.3 m at 2.4 m/s, 1.5 m at 5.4 m/s. Wide
+    // and lumpy (the lid's gone, the water comes up the whole 60 cm hole), brown with
+    // what it's carried up, falling back on the water round it.
+    const float h = 0.25f + 1.3f * std::clamp(strength, 0.0f, 1.0f);
+    const float v0 = std::sqrt(2.0f * 9.81f * h);
+    float n = (120.0f + 260.0f * strength) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const glm::vec3 side = randomDir();
+        const glm::vec2 s2 = glm::normalize(glm::vec2(side.x, side.z) + glm::vec2(1e-4f, 0.0f));
+        const float r = 0.28f * std::sqrt(random());
+        Particle q;
+        q.position = hole + glm::vec3(s2.x * r, 0.02f, s2.y * r);
+        q.velocity = glm::vec3(s2.x, 0.0f, s2.y) * (0.4f + 1.4f * random() * (r / 0.28f)) + glm::vec3(0.0f, v0 * (0.55f + 0.45f * random()), 0.0f);
+        q.color = glm::mix(glm::vec3(0.36f, 0.30f, 0.22f), glm::vec3(0.70f, 0.70f, 0.66f), 0.35f * random());
+        q.size = 0.02f + 0.03f * random();
+        q.grow = 0.04f;
+        q.stretch = 0.03f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 9.81f;
+        q.drag = 0.6f;
+        q.floor = hole.y;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::hydrantOpen(const glm::vec3& base, const glm::vec3& out, bool sprayCap, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // The side outlet sits ~0.45 m up. Wide open on a 4-5 bar main the water
+    // leaves at ~12-15 m/s once the hose threads and the cap's chain have
+    // broken it up, a rope of water bending down to hit the road 6-9 m out and
+    // splash on across it; a spray cap (a slotted disc) turns it into a wide,
+    // upward fan of small drops at ~7 m/s.
+    const glm::vec3 side(-out.z, 0.0f, out.x);
+    const glm::vec3 nozzle = base + glm::vec3(0.0f, 0.45f, 0.0f) + out * 0.18f;
+    float n = (sprayCap ? 260.0f : 380.0f) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = nozzle + randomDir() * 0.03f;
+        if (sprayCap) {
+            const float fan = (random() - 0.5f) * 2.1f; // ~120 degrees wide
+            const glm::vec3 dir = glm::normalize(out * std::cos(fan) + side * std::sin(fan) + glm::vec3(0.0f, 0.55f + 0.35f * random(), 0.0f));
+            q.velocity = dir * (5.5f + 2.5f * random());
+            q.size = 0.008f + 0.01f * random();
+            q.stretch = 0.03f;
+            q.drag = 1.1f;
+        } else {
+            const bool core = random() < 0.6f;
+            const glm::vec3 wob = randomDir() * (core ? 0.25f : 1.4f);
+            q.velocity = out * (core ? 12.0f + 1.5f * random() : 7.0f + 5.0f * random()) + glm::vec3(0.0f, 1.4f, 0.0f) + wob;
+            q.size = core ? 0.022f + 0.016f * random() : 0.012f + 0.014f * random();
+            q.stretch = 0.05f;
+            q.drag = core ? 0.25f : 0.9f;
+        }
+        q.color = glm::vec3(0.82f, 0.86f, 0.89f) * (0.9f + 0.12f * random());
+        q.grow = 0.02f;
+        q.maxLife = 1.4f + 0.6f * random();
+        q.gravity = 9.81f;
+        q.floor = base.y + 0.02f;
+        m_particles.push_back(q);
+    }
+    // Where the jet comes down: water sheeting and bouncing off the road.
+    if (!sprayCap) {
+        float m = 90.0f * dt;
+        while (m > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+            if (m < 1.0f && random() > m)
+                break;
+            m -= 1.0f;
+            Particle q;
+            q.position = base + out * (6.5f + 2.5f * random()) + side * (random() - 0.5f) * 1.2f + glm::vec3(0.0f, 0.03f, 0.0f);
+            q.velocity = out * (2.0f + 3.0f * random()) + side * (random() - 0.5f) * 3.0f + glm::vec3(0.0f, 1.0f + 1.5f * random(), 0.0f);
+            q.color = glm::vec3(0.84f, 0.88f, 0.9f);
+            q.size = 0.012f + 0.012f * random();
+            q.stretch = 0.02f;
+            q.grow = 0.02f;
+            q.maxLife = 0.6f + 0.5f * random();
+            q.gravity = 9.81f;
+            q.drag = 0.9f;
+            q.floor = base.y;
+            m_particles.push_back(q);
+        }
     }
 }
 
@@ -574,25 +753,40 @@ void CombatView::rebuildDecals()
 void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
 {
     if (s.weapon == WeaponId::Rocket && !s.swing && !s.dry) {
-        // The launch: a flash at the muzzle, and the back-blast, a cone of
-        // flame and grey smoke out of the venturi for metres behind.
-        const glm::vec3 back = glm::length(s.end - s.muzzle) > 0.1f ? glm::normalize(s.end - s.muzzle) : glm::vec3(0, 0, -1);
-        const glm::vec3 venturi = s.muzzle + back * 1.0f;
-        burst(s.muzzle, -back, -back, 10, 9.0f, {1.0f, 0.72f, 0.35f}, 0.05f, 0.12f, true, 0.0f, 0.0f, 0.0f);
-        burst(venturi, back, back, 26, 22.0f, {1.0f, 0.62f, 0.25f}, 0.09f, 0.16f, true, 0.0f, 0.0f, 0.2f);
-        for (int i = 0; i < 18 && m_particles.size() < kMaxParticles; ++i) {
+        // The launch. The rocket leaves the muzzle; the back-blast comes out of the venturi a metre
+        // behind it, at the back of the tube. (12-29 playtest: the blast's smoke was solid grey
+        // squares that grew several metres across, thrown back over the shoulder onto the camera.)
+        // (A rocket's ShotEvent::end is 1.2 m BEHIND the muzzle, where the back-blast goes.)
+        const glm::vec3 fwd = glm::length(s.end - s.muzzle) > 0.1f ? glm::normalize(s.muzzle - s.end) : glm::vec3(0, 0, -1);
+        const glm::vec3 venturi = s.muzzle - fwd * 1.02f;
+        // A short flash out of the muzzle, and a short cone of flame out of the venturi.
+        burst(s.muzzle + fwd * 0.1f, fwd, fwd, 4, 6.0f, {1.0f, 0.72f, 0.35f}, 0.015f, 0.06f, true, 0.02f, 0.0f, 0.0f);
+        burst(venturi, -fwd, -fwd, 8, 5.0f, {1.0f, 0.62f, 0.25f}, 0.03f, 0.07f, true, 0.015f, 0.0f, 0.15f);
+        // The back-blast smoke: soft grey-tan wisps thrown back in a widening cone a few metres long,
+        // that slow, spread and hang for several seconds. A little thinner close to the tube, where
+        // the hot gas is still clear, and kicked-up dust where the cone meets the ground.
+        const int blast = smokeColour(glm::vec3(0.66f, 0.64f, 0.60f));
+        for (int i = 0; i < 22 && m_particles.size() < kMaxParticles; ++i) {
+            const float along = random();
             Particle q;
-            q.position = venturi + back * (0.3f + 3.5f * random()) + randomDir() * 0.25f;
-            q.velocity = back * (2.0f + 6.0f * random()) + randomDir() * 1.2f;
-            q.color = glm::vec3(0.62f + 0.12f * random());
-            q.size = 0.25f + 0.25f * random();
-            q.grow = 0.9f;
-            q.maxLife = 2.5f + 2.0f * random();
-            q.gravity = -0.2f;
-            q.drag = 1.6f;
+            q.smoke = blast;
+            q.opacity = 0.18f + 0.22f * along;
+            q.position = venturi - fwd * (0.2f + 3.0f * along) + randomDir() * (0.1f + 0.5f * along);
+            q.velocity = -fwd * (1.5f + 5.0f * random()) + randomDir() * (0.6f + 1.2f * along);
+            q.color = glm::vec3(0.66f, 0.64f, 0.60f);
+            q.size = 0.2f + 0.3f * along;
+            q.grow = 0.5f + 0.4f * random();
+            q.maxLife = 2.5f + 2.5f * random();
+            q.gravity = -0.15f;
+            q.drag = 1.8f;
             m_particles.push_back(q);
         }
-        m_flash = 0.06f;
+        if (!s.fromCar && sim.player().state() == Player::State::OnFoot && sim.player().onGround()) {
+            const glm::vec3 feet = sim.player().feet();
+            puff(glm::vec3(venturi.x - fwd.x * 1.5f, feet.y + 0.1f, venturi.z - fwd.z * 1.5f), glm::vec3(0, 1, 0), 6,
+                 glm::vec3(0.55f, 0.52f, 0.47f), 0.3f, 3.0f);
+        }
+        m_flash = 0.05f;
         m_flashBigNow = true;
         m_flashFromCar = false;
         return;
@@ -607,7 +801,12 @@ void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
     m_flashFromCar = s.fromCar;
     m_flashCarPos = s.muzzle;
     m_flashCarDir = glm::normalize(s.end - s.muzzle);
-    puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, 2, glm::vec3(0.55f, 0.55f, 0.56f), 0.03f, 0.6f);
+    // One wisp per shot (a shotgun's pellets each come through here).
+    if (m_time - m_lastMuzzlePuff > 0.05f) {
+        puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, s.weapon == WeaponId::Shotgun ? 3 : 2, glm::vec3(0.62f, 0.62f, 0.63f),
+             s.weapon == WeaponId::Shotgun ? 0.045f : 0.03f, 0.8f);
+        m_lastMuzzlePuff = m_time;
+    }
     // A tracer streak racing out to where it landed.
     const glm::vec3 d = s.end - s.muzzle;
     const float dist = glm::length(d);
@@ -788,17 +987,22 @@ void CombatView::ordnanceEffects(const Combat& combat, float dt)
         if (burning)
             burst(o.position - dir * 0.5f, -dir, -dir, 2, 6.0f, {1.0f, 0.7f, 0.3f}, 0.05f, 0.06f, true, 0.0f, 0.0f, 0.0f);
         m_trailCarry[i] += len;
-        const float every = burning ? 1.6f : 3.0f;
+        // A soft grey trail (was solid squares): thick and close-spaced while the motor burns, which
+        // reads as one line of smoke, thinner after; it spreads, drifts up and hangs for a few seconds.
+        const float every = burning ? 0.9f : 2.0f;
+        const int trail = smokeColour(glm::vec3(0.74f, 0.73f, 0.71f));
         while (m_trailCarry[i] >= every && m_particles.size() + 50 < kMaxParticles) {
             m_trailCarry[i] -= every;
             Particle q;
-            q.position = o.position - dir * (0.5f + m_trailCarry[i]) + randomDir() * 0.06f;
-            q.velocity = randomDir() * 0.5f - dir * 1.5f;
-            q.color = glm::vec3(burning ? 0.78f : 0.7f) * (0.9f + 0.15f * random());
-            q.size = 0.12f;
-            q.grow = 0.35f;
-            q.maxLife = 2.6f + 1.2f * random();
-            q.gravity = -0.12f;
+            q.smoke = trail;
+            q.opacity = burning ? 0.45f : 0.25f;
+            q.position = o.position - dir * (0.5f + m_trailCarry[i]) + randomDir() * 0.05f;
+            q.velocity = randomDir() * 0.4f - dir * 1.0f;
+            q.color = glm::vec3(0.74f, 0.73f, 0.71f);
+            q.size = 0.14f;
+            q.grow = 0.3f + 0.1f * random();
+            q.maxLife = 3.0f + 1.5f * random();
+            q.gravity = -0.1f;
             q.drag = 1.2f;
             m_particles.push_back(q);
         }
@@ -865,10 +1069,36 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         out.push_back({m_flashSmall.get(), basis(m_flashCarDir, glm::vec3(0, 1, 0)), m_flashCarPos});
     }
 
-    // A rocket loaded in the launcher.
-    if (combat.current() == WeaponId::Rocket && combat.magazine(WeaponId::Rocket) > 0 && !combat.reloading() &&
+    // A rocket loaded in the launcher (from the moment it is pushed home in a reload).
+    const float reloadAt = combat.reloading() ? combat.reloadProgress() : 1.0f;
+    if (combat.current() == WeaponId::Rocket && (combat.reloading() ? reloadAt >= 0.66f : combat.magazine(WeaponId::Rocket) > 0) &&
         weaponTransform(sim, blend, gunPos, gunRot))
         out.push_back({m_rocketMesh.get(), gunRot, gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle});
+    // Reloading it: the next rocket in the left hand (WeaponPose's launcher reload), from the pouch at his back
+    // to the muzzle. Carried in the palm, then brought onto the bore line a rocket's length out and slid home
+    // along it (on the palm alone it sat a hand's width off the bore and never went in: 12-31 PC check).
+    if (combat.current() == WeaponId::Rocket && combat.reloading() && reloadAt > 0.3f && reloadAt < 0.66f &&
+        weaponTransform(sim, blend, gunPos, gunRot)) {
+        const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
+        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::vec3 inHand = palm + gunRot * glm::vec3(0.0f, 0.03f, -0.08f);
+        const glm::vec3 bore = gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle;
+        const glm::vec3 out1 = bore + gunRot * glm::vec3(0.0f, 0.0f, 0.24f);
+        const auto smooth01 = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+        glm::vec3 at = inHand;
+        if (reloadAt >= 0.56f)
+            at = glm::mix(out1, bore, smooth01((reloadAt - 0.56f) / 0.1f));
+        else if (reloadAt >= 0.46f)
+            at = glm::mix(inHand, out1, smooth01((reloadAt - 0.46f) / 0.1f));
+        // Drawn from the pouch nose up along his back, turned onto the tube's line as it comes round (along the
+        // tube all the way, it stuck out a metre behind him at the pouch).
+        const glm::vec3 side = gunRot[0];
+        const glm::mat3 noseUp(side, glm::normalize(glm::cross(glm::vec3(0, 1, 0), side)), glm::vec3(0, 1, 0));
+        const float turn = smooth01((reloadAt - 0.36f) / 0.14f);
+        const glm::quat q = glm::slerp(glm::quat_cast(noseUp), glm::quat_cast(gunRot), turn);
+        // (nose up, held by the middle: the hand is at its warhead's base, the motor below it)
+        out.push_back({m_rocketMesh.get(), glm::mat3_cast(q), at + glm::vec3(0.0f, 0.35f * (1.0f - turn), 0.0f)});
+    }
     // Grenades in the air and on the ground, charges stuck to walls and
     // cars, rockets in flight.
     for (const Ordnance& o : combat.ordnance()) {
@@ -876,7 +1106,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
             continue;
         const glm::vec3 p = (o.stuck || o.resting) ? o.position : glm::mix(o.previous, o.position, blend);
         if (o.kind == WeaponId::Rocket) {
-            const glm::vec3 v = glm::length(o.velocity) > 0.1f ? o.velocity : glm::vec3(0, 0, 1);
+            const glm::vec3 v = glm::length(o.velocity) > 0.1f ? o.velocity : o.heading;
             out.push_back({m_rocketMesh.get(), basis(glm::normalize(v), glm::vec3(0, 1, 0)), p});
             continue;
         }
@@ -999,11 +1229,37 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         const glm::vec3 up = glm::cross(right, fwd);
         std::vector<redline::Vertex>& verts = m_particleData.vertices;
         redline::Bounds bounds;
-        size_t q = 0;
+        size_t q = 0, puffs = 0;
         for (const Particle& p : m_particles) {
             if (q >= kMaxParticles)
                 break;
+            if (p.smoke >= 0 && size_t(p.smoke) < m_smokeMeshes.size()) {
+                // A soft wisp: thickest just after it leaves, thinning as it spreads.
+                if (puffs >= kMaxSmokePuffs || glm::length(p.position - viewPos) > 60.0f)
+                    continue;
+                SmokeColour& sc = m_smokeMeshes[size_t(p.smoke)];
+                if (!sc.mesh) {
+                    redline::MeshBuilder mb;
+                    mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.9f, 1.0f}, sc.colour, Material::Plain, 10, 7);
+                    sc.mesh = std::make_unique<redline::Mesh>(mb.data());
+                }
+                const float k = p.life / p.maxLife;
+                // Thinned as the camera gets into it, so one puff by the lens can't paint the screen grey.
+                const float clear = glm::length(p.position - viewPos) - p.size * 1.6f;
+                const float near = std::clamp((clear + 0.2f) / 1.5f, 0.0f, 1.0f);
+                const float opacity = p.opacity * (1.0f - k) * (1.0f - k) * std::min(1.0f, p.life * 25.0f + 0.3f) * near;
+                if (opacity < 0.004f)
+                    continue;
+                // The square's half-width was its size; a wisp is densest in the middle, so a bit wider.
+                out.push_back({sc.mesh.get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(opacity, 1.0f, 0.0f, 32.0f + 256.0f)});
+                ++puffs;
+                continue;
+            }
             const glm::vec3 c = p.position - viewPos;
+            // A spark or flame right by the lens would be drawn as one huge solid square or bar (the
+            // launcher's back-blast flame goes back over the shoulder, toward the camera): skip it.
+            if (glm::length(c) < (p.glow ? 1.6f : 0.35f) + p.size * 2.0f + p.stretch * glm::length(p.velocity))
+                continue;
             glm::vec3 a, b;
             const float speed = glm::length(p.velocity);
             if (p.stretch > 0.0f && speed > 0.5f) {
@@ -1154,7 +1410,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
             m_hud.shadowedText(mag, {right - wSpare - 10.0f * s, base}, 58.0f * s, magCol, TextAlign::Right);
         }
-        m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
+        if (!quiet || w.cls != WeaponClass::None)
+            m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
                            TextAlign::Right);
         if (combat.reloading()) {
             const float bw = 200.0f * s, bh = 5.0f * s;
@@ -1173,8 +1430,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
         }
     }
 
-    // --- Weapon wheel ---
-    if (m_wheelOpen) {
+    // --- Weapon wheel (the old ring, when the grid isn't in charge) ---
+    if (m_wheelOpen && !externalWheel) {
         const float r0 = 105.0f * s, r1 = 290.0f * s;
         m_hud.disc(centre, r1 + 18.0f * s, Rgba::black(0.35f));
         const float segAngle = 2.0f * kPi / float(kWeaponCount);
@@ -1229,7 +1486,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     // --- Controls, for the first moments ---
     if (m_hintTime < 20.0f && onFoot && !m_wheelOpen) {
         const float a = std::min(1.0f, (20.0f - m_hintTime) / 3.0f) * 0.8f;
-        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPON WHEEL    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
+        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPONS    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
                            {40.0f * s, float(size.y) - 40.0f * s}, 20.0f * s, Rgba::white(a));
     }
 }

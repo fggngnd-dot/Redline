@@ -40,7 +40,7 @@
       "occluded": 278.0,
       "probe_triangles": 648038,
       "renderer": "OpenGL",
-      "shadow_triangles": 4150623,
+      "shadow_triangles": 5582463,
       "stutter_share": 0.0,
       "submitted": 3969.0,
       "triangles": 1241924,
@@ -132,10 +132,10 @@
       "occluded": 1221.7,
       "probe_triangles": 620890,
       "renderer": "OpenGL",
-      "shadow_triangles": 8674525,
+      "shadow_triangles": 8228458,
       "stutter_share": 0.0,
-      "submitted": 5343.6,
-      "triangles": 2410202,
+      "submitted": 4717.0,
+      "triangles": 2471264,
       "upload_mb": 0.0,
       "upscaler": "TAA 1600x900 -> 1600x900"
     }

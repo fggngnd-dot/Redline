@@ -34,6 +34,7 @@ GripPair gripsForProp(Prop prop, bool leftHanded)
     case Prop::HotDog: case Prop::Magazine: hand = Grip::Cup; break;
     case Prop::Microphone: hand = Grip::Handle; break;
     case Prop::NewsCamera: hand = Grip::Handle; break;
+    case Prop::StopPaddle: hand = Grip::Handle; break;
     default: break;
     }
     if (leftHanded) {
@@ -111,6 +112,8 @@ GripPair gripsFor(const Pedestrian& p)
         default: break;
         }
     }
+    if (p.pointing > 0.4f)
+        return {Grip::Relaxed, Grip::Point};
     const Prop held = PedestrianSystem::heldProp(p);
     if (held != Prop::None) {
         const bool activityProp = p.activity != Activity::None && held == activityInfo(p.activity).prop;
@@ -126,6 +129,7 @@ GripPair gripsFor(const Pedestrian& p)
     case Activity::Wave: case Activity::Talk: case Activity::Argue: return {Grip::Relaxed, Grip::Open};
     case Activity::Exercise: case Activity::Stretch: return {Grip::Open, Grip::Open};
     case Activity::Dance: return {Grip::Spread, Grip::Point};
+    case Activity::PhoneCall: return mirrored(p.activity, uint32_t(p.seed)) ? GripPair{Grip::PhoneEar, Grip::Relaxed} : GripPair{Grip::Relaxed, Grip::PhoneEar}; // a booth's receiver
     default: break;
     }
     return g;

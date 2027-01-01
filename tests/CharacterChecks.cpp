@@ -3,15 +3,24 @@
 // skeleton as the runtime body.
 
 #include "CharacterMeshes.h"
+#include "Pedestrians.h"
+#include <map>
+#include <tuple>
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "VoiceFace.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "HairStrands.h"
 #include "HumanDetail.h"
+#include "SkinDetail.h"
+#include <glm/gtc/packing.hpp>
 #include "Tattoos.h"
 #include "CharacterGrime.h"
+#include "BodyLod.h"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <cstdlib>
+#include <algorithm>
 
 #include <redline/Mesh.h>
 #include <redline/Textures.h>
@@ -22,6 +31,8 @@
 #include <redline/anim/MotionClip.h>
 
 #include <algorithm>
+#include <functional>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -40,8 +51,267 @@ void check(bool ok, const char* what, double value)
 
 } // namespace
 
+// The jacket's folds rise where the cloth is bunched up and nowhere else, and cost little.
+void foldChecks()
+{
+    using namespace sandbox;
+    std::vector<redline::Vertex> cloth; // half a metre of jacket, a vertex every 6 mm, one texture to 1.15 m
+    for (int y = 0; y < 84; ++y)
+        for (int x = 0; x < 84; ++x) {
+            redline::Vertex v;
+            v.position = {0.006f * float(x), 0.006f * float(y), 0.0f};
+            v.normal = {0.0f, 0.0f, 1.0f};
+            v.uv = {v.position.x / 1.15f, v.position.y / 1.15f};
+            v.material = float(redline::Material::Plain);
+            cloth.push_back(v);
+        }
+    ClothRig rig;
+    findFolds(cloth, 0, uint32_t(cloth.size()), rig);
+    check(rig.creased.size() == cloth.size(), "every part of a jacket can crease (vertices)", double(rig.creased.size()));
+    auto most = [&](const std::vector<redline::Vertex>& at) {
+        float top = -1.0f;
+        for (const redline::Vertex& v : at) top = std::max(top, redline::skindetail::decode(v.material).strain);
+        return top;
+    };
+    std::vector<redline::Vertex> flat = cloth, bent = cloth;
+    updateFolds(rig, flat);
+    for (redline::Vertex& v : bent) v.position.y *= 0.85f;
+    updateFolds(rig, bent);
+    check(std::abs(most(flat)) < 0.03f, "a jacket hanging straight has no folds", most(flat));
+    check(most(bent) > 0.7f, "squashed by 15% it folds deeply", most(bent));
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int k = 0; k < 200; ++k) updateFolds(rig, bent);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 200.0 * 45529.0 / double(cloth.size());
+    check(ms < 1.0, "folds for a whole jacket of Teo's size (ms a frame)", ms);
+}
+
+// The light body for the play camera (BodyLod.h): its vertices come first, and every rig still points at the
+// same places on him after the reorder.
+void lightBodyChecks()
+{
+    using namespace sandbox;
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    CharacterLook look;
+    look.pack = "teo2";
+    look.strands = 40000;
+    const redline::physics::HumanoidRig rig;
+    redline::SkinnedMeshData body, strands;
+    HairRig hair;
+    ClothRig cloth;
+    FaceRig face;
+    std::string error;
+    if (!loadHumanBody(rig, look, body, &error, nullptr, &hair, &cloth, &face, &strands)) {
+        check(false, "Teo's sculpted body loads for the light body", 0.0);
+        std::printf("%s\n", error.c_str());
+        return;
+    }
+    const std::vector<redline::Vertex> before = body.bindPose.vertices;
+    const ClothRig clothBefore = cloth;
+    const FaceRig faceBefore = face;
+    const BodyLod lod = makeBodyLod(body, &cloth, &face, rig.height(), 0.25f, 0.002f);
+    check(lod.valid(), "a light body is made", double(lod.vertices));
+    const size_t tris = body.bindPose.indices.size() / 3, light = lod.skin.bindPose.indices.size() / 3;
+    check(light * 2 < tris, "it has under half the triangles (light / full)", double(light) / double(std::max<size_t>(tris, 1)));
+    bool inside = true;
+    for (const uint32_t i : lod.skin.bindPose.indices)
+        inside = inside && i < lod.vertices;
+    check(inside, "its triangles use only the first vertices", double(lod.vertices));
+    bool same = body.bindPose.vertices.size() == before.size();
+    for (size_t k = 0; same && k < lod.vertices; ++k)
+        same = lod.skin.bindPose.vertices[k].position == body.bindPose.vertices[k].position;
+    check(same, "they are the full body's own vertices", double(lod.vertices));
+    size_t eyesOut = 0;
+    for (size_t k = lod.vertices; k < body.bindPose.vertices.size(); ++k)
+        eyesOut += int(body.bindPose.vertices[k].material + 0.5f) == int(redline::Material::Eye);
+    check(eyesOut == 0, "every vertex of his eyes is in it (left out)", double(eyesOut));
+    // The rigs follow the reorder: each entry points at a vertex where the old one was.
+    size_t moved = 0;
+    for (size_t u = 0; u < face.units.size(); ++u)
+        for (size_t i = 0; i < face.units[u].offsets.size(); ++i)
+            moved += body.bindPose.vertices[face.units[u].offsets[i].first].position !=
+                     before[faceBefore.units[u].offsets[i].first].position;
+    for (size_t i = 0; i < cloth.vertices.size(); ++i)
+        moved += body.bindPose.vertices[cloth.vertices[i].vertex].position != before[clothBefore.vertices[i].vertex].position;
+    for (size_t i = 0; i < cloth.patches.size(); ++i)
+        moved += body.bindPose.vertices[cloth.patches[i].a].position != before[clothBefore.patches[i].a].position;
+    check(moved == 0, "the face and cloth rigs point at the same places after the reorder (wrong)", double(moved));
+    size_t patchesOut = 0;
+    for (const ClothRig::Patch& p : cloth.patches)
+        patchesOut += p.a >= lod.vertices || p.b >= lod.vertices;
+    check(patchesOut == 0, "every fold patch is in the light body (left out)", double(patchesOut));
+    bool near = lod.nearest.size() == body.bindPose.vertices.size();
+    for (size_t k = 0; near && k < lod.nearest.size(); ++k)
+        near = lod.nearest[k] < lod.vertices && (k >= lod.vertices || lod.nearest[k] == k);
+    check(near, "each vertex left out has a nearest one kept", double(lod.nearest.size()));
+    // The grime carries over: a vertex left out takes its nearest kept one's.
+    CharacterGrime grime;
+    grime.bind(body);
+    grime.force(1.0f, 0.0f, 0.0f);
+    std::vector<redline::Vertex> lightPosed(lod.skin.bindPose.vertices);
+    grime.step(GrimeInputs{1.0f, 0.0f, glm::vec3(0.0f), 30.0f, 0.0f, -1e9f, 0.0f}, lightPosed, glm::vec3(0.0f));
+    grime.inherit(lod.nearest, lod.vertices);
+    std::vector<redline::Vertex> painted = body.bindPose.vertices;
+    grime.paint(painted);
+    size_t differs = 0;
+    for (size_t k = lod.vertices; k < painted.size(); ++k)
+        differs += std::abs(redline::ownWetness(painted[k].material) - redline::ownWetness(painted[lod.nearest[k]].material)) > 1e-4f &&
+                   int(painted[k].material + 0.5f) == int(painted[lod.nearest[k]].material + 0.5f) &&
+                   painted[k].layer == painted[lod.nearest[k]].layer; // (the same cloth soaks the same)
+    // (A few may soak differently from their neighbour: a seam between two kinds of cloth.)
+    check(differs * 1000 < painted.size() - lod.vertices, "the full body comes back as wet as the light one was (differ)", double(differs));
+    // Light hair: a tenth of the strands, each ten times as wide.
+    const redline::SkinnedMeshData few = lightStrands(strands, 10);
+    const double share = double(few.bindPose.indices.size()) / double(std::max<size_t>(strands.bindPose.indices.size(), 1));
+    check(share > 0.08 && share < 0.12, "light hair keeps a tenth of the strand triangles", share);
+    float widest = 0.0f, widestFew = 0.0f;
+    for (const redline::Vertex& v : strands.bindPose.vertices)
+        widest = std::max(widest, std::abs(v.uv.x));
+    for (const redline::Vertex& v : few.bindPose.vertices)
+        widestFew = std::max(widestFew, std::abs(v.uv.x));
+    check(std::abs(widestFew - 10.0f * widest) < 1e-3f * widest * 10.0f, "and each is ten times as wide", double(widestFew / std::max(widest, 1e-6f)));
+}
+
+// Teo's hair in motion (vvslov's 12-26 playtest: it "needs to flow", it stood still whatever he did):
+// how far the hair's tips swing off where the head carries them, jogging, turning, in the wind, at rest.
+struct HairSwing {
+    float mean = 0.0f, peak = 0.0f; // mm: over the guides, the largest swing each had (mean of them, and the most)
+    float lift = 0.0f;               // mm: how far the strands stand off the head past where they lie at rest (the 99th percentile, worst moment)
+    float spread = 0.0f;             // mm: how far neighbouring strands' tips part from each other past rest (99th percentile): a fringe split into teeth
+};
+HairSwing swingOf(const sandbox::HairRig& rig, const redline::SkinnedMeshData& skin, float seconds,
+                  const std::function<void(float, glm::vec3&, float&, glm::vec3&)>& motion, const glm::vec3& air = glm::vec3(0.0f),
+                  bool measureLift = true)
+{
+    using namespace sandbox;
+    HairState st;
+    std::vector<glm::mat4> bones(skin.inverseBind.size(), glm::mat4(1.0f));
+    const int first = firstHairBone(skin);
+    std::vector<float> most(size_t(rig.guides), 0.0f);
+    float liftMost = 0.0f, spreadMost = 0.0f;
+    const float dt = 1.0f / 60.0f;
+    for (int i = 0; i < int(seconds / dt); ++i) {
+        const float t = float(i) * dt;
+        glm::vec3 head(0.0f, 1.6f, 0.0f), wind(0.0f);
+        float yaw = 0.0f;
+        motion(t, head, yaw, wind);
+        const glm::quat q = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+        std::fill(bones.begin(), bones.end(), glm::mat4(1.0f));
+        for (int b = 0; b < redline::physics::BoneCount; ++b)
+            bones[size_t(b)] = glm::translate(glm::mat4(1.0f), head + glm::vec3(0.0f, -0.6f, 0.0f)) * glm::mat4_cast(q);
+        bones[size_t(redline::physics::Head)] = glm::translate(glm::mat4(1.0f), head) * glm::mat4_cast(q);
+        HairWeather w;
+        w.wind = wind;
+        w.airMoving = air;
+        updateHair(st, rig, skin, bones, glm::vec3(0.0f), dt, w, 7, nullptr);
+        if (t < 1.0f)
+            continue; // (settling in)
+        if (measureLift && i % 6 == 0) {
+            // The strands themselves, skinned as the game does, against the same head with the guides at rest.
+            std::vector<glm::mat4> rest = bones;
+            for (int g = 0; g < rig.guides; ++g)
+                rest[size_t(first + g)] = bones[size_t(redline::physics::Head)];
+            std::vector<redline::Vertex> now, still;
+            redline::Bounds bb;
+            redline::skinVertices(skin, bones, now, bb);
+            redline::skinVertices(skin, rest, still, bb);
+            const glm::mat4 toModel = glm::inverse(bones[size_t(redline::physics::Head)] * skin.inverseBind[size_t(redline::physics::Head)]);
+            const float mmPer = glm::length(glm::vec3(skin.inverseBind[size_t(redline::physics::Head)][0])) * 1000.0f;
+            std::vector<float> lifts, parts;
+            lifts.reserve(now.size() / 4);
+            glm::vec3 lastNow(0.0f), lastStill(0.0f);
+            for (size_t v = 0; v < now.size(); v += 2) {
+                if (skin.bindPose.vertices[v].uv.y < 0.5f)
+                    continue; // (the outer half of each strand)
+                const glm::vec3 a = glm::vec3(toModel * glm::vec4(now[v].position, 1.0f)), b = glm::vec3(toModel * glm::vec4(still[v].position, 1.0f));
+                lifts.push_back((glm::length(a - rig.headCentre) - glm::length(b - rig.headCentre)) * mmPer);
+                if (skin.bindPose.vertices[v].uv.y > 0.97f) { // a tip: against the strand before it (its neighbour on the scalp)
+                    parts.push_back(std::max(0.0f, glm::length(a - lastNow) - glm::length(b - lastStill)) * mmPer);
+                    lastNow = a;
+                    lastStill = b;
+                }
+            }
+            auto p99 = [](std::vector<float>& x) {
+                if (x.empty())
+                    return 0.0f;
+                std::nth_element(x.begin(), x.begin() + std::ptrdiff_t(x.size() * 99 / 100), x.end());
+                return x[x.size() * 99 / 100];
+            };
+            liftMost = std::max(liftMost, p99(lifts));
+            spreadMost = std::max(spreadMost, p99(parts));
+        }
+        const glm::mat3 h(bones[size_t(redline::physics::Head)]);
+        for (int g = 0; g < rig.guides; ++g) {
+            glm::mat3 m(bones[size_t(first + g)]);
+            const glm::quat rel = glm::quat_cast(glm::transpose(h) * m);
+            const float angle = 2.0f * std::acos(std::clamp(std::abs(rel.w), 0.0f, 1.0f));
+            most[size_t(g)] = std::max(most[size_t(g)], angle * rig.length * 1000.0f);
+        }
+    }
+    HairSwing r;
+    r.lift = liftMost;
+    r.spread = spreadMost;
+    for (float m : most) {
+        r.mean += m / float(std::max(rig.guides, 1));
+        r.peak = std::max(r.peak, m);
+    }
+    return r;
+}
+
+void hairMotionChecks()
+{
+    using namespace sandbox;
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    CharacterLook look;
+    look.pack = "teo2";
+    look.strands = 40000;
+    const redline::physics::HumanoidRig rig;
+    redline::SkinnedMeshData body, strands;
+    HairRig hair;
+    ClothRig cloth;
+    FaceRig face;
+    std::string error;
+    if (!loadHumanBody(rig, look, body, &error, nullptr, &hair, &cloth, &face, &strands) || !hair.valid()) {
+        check(false, "Teo's sculpted body loads with moving hair", 0.0);
+        return;
+    }
+    std::printf("  (hair: %d guides, %.0f mm long, loose %.2f)\n", hair.guides, hair.length * 1000.0f, hair.loose);
+    const HairSwing still = swingOf(hair, strands, 3.0f, [](float, glm::vec3&, float&, glm::vec3&) {});
+    const HairSwing jog = swingOf(hair, strands, 4.0f, [](float t, glm::vec3& p, float&, glm::vec3&) {
+        p.z = -3.0f * t;
+        p.y += 0.035f * std::sin(6.2831853f * 2.8f * t);
+    });
+    const HairSwing turn = swingOf(hair, strands, 3.0f, [](float t, glm::vec3&, float& yaw, glm::vec3&) {
+        yaw = 1.5707963f * std::clamp((t - 1.5f) / 0.35f, 0.0f, 1.0f);
+    });
+    const HairSwing breeze = swingOf(hair, strands, 4.0f, [](float, glm::vec3&, float&, glm::vec3& w) { w = {6.0f, 0.0f, 0.0f}; });
+    const HairSwing window = swingOf(hair, strands, 4.0f, [](float, glm::vec3&, float&, glm::vec3& w) { w = {0.0f, 0.0f, 12.0f}; });
+    // At the wheel at 20 m/s, windows up: the cabin's air rides along with him, so the hair lies as it does
+    // standing still.
+    const HairSwing cabin = swingOf(
+        hair, strands, 4.0f, [](float t, glm::vec3& p, float&, glm::vec3&) { p.z = -20.0f * t; }, glm::vec3(0.0f, 0.0f, -20.0f));
+    std::printf("  (at the wheel at 20 m/s, still cabin air: %.1f/%.1f mm)\n", cabin.mean, cabin.peak);
+    check(cabin.peak < 1.5f, "at the wheel, windows up, the car's speed doesn't blow it back (mm)", cabin.peak);
+    std::printf("  (hair swing mm, mean/peak: still %.1f/%.1f jog %.1f/%.1f turn %.1f/%.1f wind 6 m/s %.1f/%.1f 12 m/s %.1f/%.1f)\n", still.mean,
+                still.peak, jog.mean, jog.peak, turn.mean, turn.peak, breeze.mean, breeze.peak, window.mean, window.peak);
+    std::printf("  (strands standing off the head / tips parting, mm p99: still %.1f/%.1f jog %.1f/%.1f turn %.1f/%.1f wind 6 %.1f/%.1f 12 %.1f/%.1f)\n",
+                still.lift, still.spread, jog.lift, jog.spread, turn.lift, turn.spread, breeze.lift, breeze.spread, window.lift, window.spread);
+    check(still.peak < 1.5f, "Teo's hair: at rest it lies still (mm of swing)", still.peak);
+    check(jog.mean > 3.0f && jog.peak < 14.0f, "jogging, it bounces with his steps (mm, mean)", jog.mean);
+    check(jog.lift < 8.0f, "jogging, the ends slide over his head, they don't stand up off it (mm, p99; it was 15)", jog.lift);
+    check(breeze.lift < 6.0f && window.lift < 0.5f * hair.length * 1000.0f, "in the wind it lifts some, not on end (mm, p99 at 12 m/s)", window.lift);
+    check(turn.mean > 0.11f * hair.length * 1000.0f && turn.peak < 30.0f, "turning his head fast, it swings after him (mm, mean; over a ninth of its length)", turn.mean);
+    check(breeze.mean > 2.5f, "in a 6 m/s breeze it stirs (mm, mean)", breeze.mean);
+    check(window.mean > breeze.mean * 1.5f && window.peak < 30.0f, "in a 12 m/s wind (a car window down) it blows about, more (mm, mean)",
+          window.mean);
+}
+
 int main()
 {
+    foldChecks();
+    lightBodyChecks();
+    hairMotionChecks();
     using namespace sandbox;
     redline::TextureLibrary lib;
     registerHumanTextures(lib);
@@ -251,6 +521,25 @@ int main()
         }
     }
 
+    // --- A recorded line on the face: the mouth each sound needs, when it is made ---
+    {
+        SpeechTrack line; // "my foot, too", as tools/voice/mouths.py would write it
+        check(line.parse("# my foot, too\n0.000 0.100 pau 0.00\n0.100 0.200 m 0.40\n0.200 0.400 ay 1.00\n0.400 0.500 f 0.20\n0.500 0.600 uh 0.60\n"
+                         "0.600 0.660 t 0.20\n0.660 0.900 uw 0.90\n0.900 1.200 pau 0.00\n") && line.sounds.size() == 8, "a .mouth file reads back", double(line.sounds.size()));
+        const MouthShape m = line.at(0.15f), ay = line.at(0.30f), f = line.at(0.45f), t = line.at(0.63f), uw = line.at(0.78f), after = line.at(1.15f);
+        check(m.open < 0.01f && m.part < 0.01f && m.press > 0.2f, "m: the lips are shut", m.open);
+        check(ay.open > 0.45f, "ay: the jaw is well open", ay.open);
+        check(f.tuck > 0.95f && f.open < 0.2f, "f: the lower lip is under the teeth", f.tuck);
+        check(uw.purse > 0.6f && uw.open < ay.open * 0.6f, "oo: small and round", uw.purse);
+        check(t.purse > 0.3f, "the t before an oo is round already", t.purse);
+        check(after.open < 0.05f && after.purse < 0.05f, "and it closes when he's done", after.open + after.purse);
+        float jump = 0.0f;
+        for (float s = 0.0f; s < 1.2f; s += 1.0f / 60.0f)
+            jump = std::max(jump, std::abs(line.at(s + 1.0f / 60.0f).open - line.at(s).open));
+        check(jump < 0.30f, "the jaw never snaps in one frame", jump);
+        check(TeoVoice::slotOf("I can't argue, and you know that.") == "i_cant_argue_and_you_know_that", "a line finds its take by its words", 1.0);
+    }
+
     // --- C4: skin and eyes shade as themselves ---
     {
         int skin = 0, eyes = 0;
@@ -271,7 +560,7 @@ int main()
 
     // --- C5: the groom (tools/characters/build_groom.py) ---
     {
-        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 60000,
+        check(teo->hairLayer >= 0 && teo->hairTriangles.size() > 20000 && teo->hairTriangles.size() < 90000,
               "Teo's groom loads: hair cards and their strand atlas (triangles)", double(teo->hairTriangles.size()));
         int brows = 0;
         for (const HairCardVertex& h : teo->hair)
@@ -471,6 +760,147 @@ int main()
         check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
     }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
+    // ---- C7: Shy Town's people (tools/characters/build_people.py) ----
+    {
+        std::printf("-- C7 people --\n");
+        const auto& looks = pedLooks();
+        std::set<std::string> bodies;
+        int dressed = 0, women = 0, older = 0;
+        for (int i = 0; i < kCivilianLooks && size_t(i) < looks.size(); ++i) {
+            const CharacterLook& l = looks[size_t(i)].look;
+            if (!l.body.empty()) bodies.insert(l.body[0].first);
+            dressed += (l.wardrobe == "teo" || l.wardrobe == "street") && (l.outfit.size() >= 3 || l.shorts) ? 1 : 0;
+            if (l.shorts) std::printf("   in shorts (painted until C8): look %d\n", i);
+            women += looks[size_t(i)].female ? 1 : 0;
+            older += looks[size_t(i)].older ? 1 : 0;
+        }
+        check(kCivilianLooks >= 40 && bodies.size() >= 40, "40 people, each their own body and face", double(bodies.size()));
+        check(women >= 15 && women <= 25 && older >= 4, "women and men, young and older", women * 100.0 + older);
+        check(dressed == kCivilianLooks, "everyone wears real garments (shorts: painted until C8)", dressed);
+
+        std::set<int> garmentLayers;
+        for (const Garment& g : teo->garments) garmentLayers.insert(g.layer);
+        if (const CharacterPack* street = characterPack("street"))
+            for (const Garment& g : street->garments) garmentLayers.insert(g.layer);
+        // 98th percentile distance (dm) from a garment vertex to the nearest bare-body
+        // vertex (loose hems and an open jacket's fronts hang off; grid of 0.5 dm cells).
+        auto fitOf = [&](const redline::SkinnedMeshData& bareBody, const redline::SkinnedMeshData& dressedBody) {
+            std::map<std::tuple<int, int, int>, std::vector<glm::vec3>> grid;
+            auto cell = [](const glm::vec3& p) { return std::make_tuple(int(std::floor(p.x * 2)), int(std::floor(p.y * 2)), int(std::floor(p.z * 2))); };
+            for (const redline::Vertex& v : bareBody.bindPose.vertices) grid[cell(v.position)].push_back(v.position);
+            std::vector<float> d;
+            for (const redline::Vertex& v : dressedBody.bindPose.vertices) {
+                if (!garmentLayers.count(int(std::lround(v.layer)))) continue;
+                float best = 1e9f;
+                auto [cx, cy, cz] = cell(v.position);
+                for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) for (int dz = -1; dz <= 1; ++dz) {
+                    auto it = grid.find({cx + dx, cy + dy, cz + dz});
+                    if (it == grid.end()) continue;
+                    for (const glm::vec3& q : it->second) best = std::min(best, glm::length(q - v.position));
+                }
+                d.push_back(std::min(best, 1.5f));
+            }
+            if (d.empty()) return -1.0f;
+            std::sort(d.begin(), d.end());
+            return d[d.size() * 98 / 100];
+        };
+        const float teoFitDm = okDressed ? fitOf(packBody, dressedBody) : 0.5f;
+        std::printf("   Teo in his own clothes: %.1f cm\n", teoFitDm * 10.0f);
+        // The heaviest and the slightest-looking: refit garments hug each one's own body.
+        float worst = 0.0f;
+        int checkedPeople = 0;
+        for (int i = 0; i < kCivilianLooks && checkedPeople < 6; ++i) {
+            const PedLook& pl = looks[size_t(i)];
+            if (i % 7 != 0 || pl.look.outfit.empty()) continue; // (shorts: painted until C8)
+            ++checkedPeople;
+            redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
+            CharacterLook bare = pl.look;
+            bare.outfit.clear();
+            // Cloth only: a shoe's sole and lining stand off the bare foot by design, and with
+            // the street wardrobe's lighter tops they'd be more than 2% of the vertices.
+            CharacterLook cloth = pl.look;
+            cloth.outfit.erase(std::remove(cloth.outfit.begin(), cloth.outfit.end(), std::string("trainers")), cloth.outfit.end());
+            redline::SkinnedMeshData bareBody, dressedBody;
+            const bool ok = loadHumanBody(prig, bare, bareBody, &error) && loadHumanBody(prig, cloth, dressedBody, &error);
+            if (!ok) { check(false, "a person loads bare and dressed", 0.0); continue; }
+            const float fit = fitOf(bareBody, dressedBody);
+            if (fit < 0.0f) { check(false, "a dressed person has garment vertices", 0.0); continue; }
+            std::string worn;
+            for (const std::string& o : pl.look.outfit) worn += " " + o;
+            std::printf("   %s: %.1f cm (%s)\n", pl.look.body[0].first.c_str(), fit * 10.0f, worn.c_str());
+            worst = std::max(worst, fit);
+        }
+        check(checkedPeople >= 5, "people checked dressed", checkedPeople);
+        check(worst < teoFitDm + 0.2f, "refitted garments sit on each body as Teo's sit on his (98% of vertices, cm)", worst * 10.0);
+    }
+
+    // ---- C10: everyone's clothes move (ClothSim.h guides as GPU skin bones) ----
+    {
+        std::printf("-- C10 crowd cloth --\n");
+        const auto& looks = pedLooks();
+        int baked = 0, tried = 0;
+        float worstRest = 0.0f, worstStand = 0.0f, bestSwing = 0.0f, worstSwing = 0.0f;
+        for (int i = 0; i < kCivilianLooks && tried < 4; ++i) {
+            const PedLook& pl = looks[size_t(i)];
+            if (i % 5 != 0 || pl.look.outfit.empty()) continue;
+            ++tried;
+            redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
+            redline::SkinnedMeshData body;
+            redline::SkinnedMeshData lightHair;
+            HairRig hair;
+            ClothRig cloth;
+            if (!loadHumanBody(prig, pl.look, body, &error, &lightHair, &hair, &cloth)) { check(false, "a dressed person loads", 0.0); continue; }
+            const redline::SkinnedMeshData plain = body;
+            ClothBones bones;
+            if (!bakeClothBones(cloth, body, bones)) continue;
+            ++baked;
+            // At rest the cloth bones sit on their body bones: nothing moves.
+            const glm::vec3 anchor = prig.restJoint(redline::physics::Pelvis);
+            std::vector<glm::mat4> m(redline::physics::BoneCount);
+            for (int b = 0; b < redline::physics::BoneCount; ++b)
+                m[size_t(b)] = glm::translate(glm::mat4(1.0f), prig.restJoint(b) - anchor);
+            restHair(body, m, nullptr);
+            std::vector<glm::mat4> plainM(m.begin(), m.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+            ClothState st;
+            poseClothBones(st, cloth, bones, body, m, anchor, 0.0f, {}, false);
+            std::vector<redline::Vertex> a, b, c;
+            redline::Bounds bb;
+            redline::skinVertices(plain, plainM, a, bb);
+            redline::skinVertices(body, m, b, bb);
+            // Standing: loose vertices keep only their two strongest body bones (the
+            // other two slots go to the cloth bones), so they may sit a little off.
+            for (size_t v = 0; v < a.size() && v < b.size(); ++v)
+                worstStand = std::max(worstStand, glm::length(a[v].position - b[v].position));
+            {
+                // In the bind pose every bone's skin matrix is the same: nothing may move at all.
+                std::vector<glm::mat4> bind(body.inverseBind.size());
+                for (size_t k = 0; k < bind.size(); ++k) bind[k] = glm::inverse(body.inverseBind[k]);
+                std::vector<glm::mat4> plainBind(bind.begin(), bind.begin() + std::ptrdiff_t(plain.inverseBind.size()));
+                ClothState still;
+                poseClothBones(still, cloth, bones, body, bind, glm::vec3(0.0f), 0.0f, {}, false);
+                std::vector<redline::Vertex> pa, pb;
+                redline::skinVertices(plain, plainBind, pa, bb);
+                redline::skinVertices(body, bind, pb, bb);
+                for (size_t v = 0; v < pa.size() && v < pb.size(); ++v)
+                    worstRest = std::max(worstRest, glm::length(pa[v].position - pb[v].position));
+            }
+            // A strong wind (12 m/s) for two seconds: the loose parts blow about, within reason.
+            for (int k = 0; k < 120; ++k)
+                poseClothBones(st, cloth, bones, body, m, anchor, 1.0f / 60.0f, {glm::vec3(12.0f, 0.0f, 0.0f), 0.0f}, true);
+            redline::skinVertices(body, m, c, bb);
+            float swing = 0.0f;
+            for (size_t v = 0; v < b.size() && v < c.size(); ++v)
+                swing = std::max(swing, glm::length(c[v].position - b[v].position));
+            std::printf("   %s: %d cloth bones, swings %.1f cm in the wind\n", pl.look.body[0].first.c_str(), int(bones.bones.size()), swing * 100.0f);
+            bestSwing = std::max(bestSwing, swing);
+            worstSwing = std::max(worstSwing, swing);
+        }
+        check(baked >= 3, "dressed people get cloth bones", baked);
+        check(worstRest < 0.001f, "in the bind pose the cloth bones move nothing (model units)", worstRest);
+        check(worstStand < 0.03f, "standing still, the loose parts sit where the CPU skinning puts them (m)", worstStand);
+        check(bestSwing > 0.02f && worstSwing < 0.35f, "in a strong wind their clothes blow about, within reason (m)", worstSwing);
+    }
+
     // ---- The neck: no clip lays the head on a shoulder ----
     {
         std::printf("-- head on the neck --\n");
@@ -493,8 +923,182 @@ int main()
         }
         std::printf("   worst tilt in %s, worst jump in %s\n", tiltClip.c_str(), jumpClip.c_str());
         check(loaded > 20, "motion clips load", loaded);
-        check(glm::degrees(worstTilt) <= 18.5f, "no clip tilts the head ear-to-shoulder past 18 degrees", glm::degrees(worstTilt));
+        check(glm::degrees(worstTilt) <= 9.5f, "no clip tilts the head ear-to-shoulder past 9 degrees", glm::degrees(worstTilt));
         check(glm::degrees(worstJump) < 40.0f, "no clip flips the head (over 40 degrees in a frame)", glm::degrees(worstJump));
+    }
+
+    // vvslov's Heroine (from the GemProject): her own body, hair mesh and clothes.
+    std::printf("-- Heroine pack\n");
+    {
+        const CharacterPack* her = characterPack("heroine");
+        check(her != nullptr && her->valid(), "the Heroine's pack is found and registered", her ? 1.0 : 0.0);
+        if (her) {
+            check(her->garments.size() == 4, "her four garments (jeans, crop top, hoodie, boots)", double(her->garments.size()));
+            check(her->hairShell && her->hairTriangles.size() > 4000, "her hair is her own mesh (triangles)", double(her->hairTriangles.size()));
+            check(her->hairColour.has_value(), "her groom carries its colour", her->hairColour ? 1.0 : 0.0);
+            CharacterLook look;
+            look.pack = "heroine";
+            for (const Garment& g : her->garments)
+                look.outfit.push_back(g.name);
+            redline::SkinnedMeshData body, light;
+            std::string err;
+            const bool ok = loadHumanBody(rig, look, body, &err, &light);
+            check(ok, "she loads, dressed", ok ? 1.0 : 0.0);
+            if (ok) {
+                int hair = 0, hairLight = 0;
+                for (const redline::Vertex& v : body.bindPose.vertices)
+                    hair += int(v.material + 0.5f) == int(redline::Material::Strands);
+                for (const redline::Vertex& v : light.bindPose.vertices)
+                    hairLight += int(v.material + 0.5f) == int(redline::Material::Strands);
+                const float h = body.bindPose.bounds.max.y - body.bindPose.bounds.min.y;
+                check(h > 16.0f && h < 20.0f, "a whole standing woman (dm, hair included)", h);
+                check(hair > 1500, "her hair mesh is drawn up close (vertices)", hair);
+                check(hairLight > 1500, "and whole on the distant copy (a shell isn't thinned)", hairLight);
+            } else {
+                std::printf("%s\n", err.c_str());
+            }
+        }
+    }
+
+    // ---- HF1: wrinkle maps, blood flow, thin skin ------------------------------
+    {
+        std::printf("-- skin detail (wrinkles, blood flow, thin skin)\n");
+        // Strain, flush and own wetness all ride in the material's (negative) fraction.
+        int bad = 0;
+        for (float mat : {float(redline::Material::Skin), float(redline::Material::Plain), 29.0f})
+            for (float wet : {-1.0f, 0.0f, 0.35f, 1.0f})
+                for (float strain : {-1.0f, -0.4f, 0.0f, 0.5f, 1.0f})
+                    for (float flush : {0.0f, 0.6f, 1.0f}) {
+                        float m = redline::withSkinDetail(mat, strain, flush);
+                        if (wet >= 0.0f)
+                            m = redline::withOwnWetness(m, wet);
+                        const redline::skindetail::Fields f = redline::skindetail::decode(m);
+                        bad += int(m + 0.5f) != int(mat) || !redline::skindetail::has(m) ||
+                               std::abs(f.strain - strain) > 0.02f || std::abs(f.flush - flush) > 0.04f ||
+                               (wet < 0.0f ? redline::ownWetness(m) >= 0.0f : std::abs(redline::ownWetness(m) - wet) > 0.01f);
+                    }
+        check(bad == 0, "skin detail packs strain, flush and own wetness into the material (misses)", bad);
+        // The GPU vertex's colour.w, decoded the way both vertex shaders do it.
+        redline::Vertex sv;
+        sv.material = redline::withSkinDetail(float(redline::Material::Skin), -0.5f, 0.4f);
+        redline::GpuVertex g;
+        redline::packVertices(&sv, 1, &g);
+        const float w = glm::unpackHalf1x16(g.color[3]);
+        const float q = std::round((w - 2.0f) * 512.0f);
+        const float shaderStrain = (std::floor(q / 16.0f) - 31.0f) / 31.0f, shaderFlush = std::fmod(q, 16.0f) / 15.0f;
+        redline::Vertex plain;
+        plain.material = float(redline::Material::Skin);
+        redline::packVertices(&plain, 1, &g);
+        check(std::abs(shaderStrain + 0.5f) < 0.02f && std::abs(shaderFlush - 0.4f) < 0.04f && glm::unpackHalf1x16(g.color[3]) == 1.0f,
+              "the shaders read the same strain and flush back (and plain skin reads none)", shaderStrain);
+
+        // Every skin layer of the pack got its detail twin, baked at start-up.
+        check(hasSkinDetail(teo->faceLayer) && hasSkinDetail(teo->bodyLayer), "Teo's face and body have a detail layer",
+              hasSkinDetail(teo->faceLayer) ? 1.0 : 0.0);
+        redline::SkinnedMeshData body;
+        FaceRig face;
+        std::string err;
+        loadHumanBody(rig, packLook, body, &err, nullptr, nullptr, nullptr, &face);
+        check(face.detailVertices.size() > 3000, "his skin reads the detail layer (vertices)", double(face.detailVertices.size()));
+        // Frowning squeezes the skin between the brows; raising them squeezes the forehead.
+        auto squeezed = [&](const char* unit) {
+            const int u = face.find(unit);
+            int n = 0;
+            if (u >= 0)
+                for (const auto& [v, st] : face.units[size_t(u)].strain)
+                    n += st > 0.45f;
+            return n;
+        };
+        check(squeezed("eyebrows-left-down") > 10, "a frown creases the brow (vertices)", squeezed("eyebrows-left-down"));
+        check(squeezed("eyebrows-left-up") > 10, "raised brows crease the forehead (vertices)", squeezed("eyebrows-left-up"));
+        check(squeezed("mouth-corner-puller") > 10, "a smile folds the cheek (vertices)", squeezed("mouth-corner-puller"));
+        // Expressions only touch the strain: the material stays skin.
+        FaceState held;
+        held.weight.assign(face.units.size(), 0.0f);
+        held.weight[size_t(std::max(face.find("eyebrows-left-down"), 0))] = 1.0f;
+        std::vector<redline::Vertex> skinned = body.bindPose.vertices;
+        applySkinDetail(face, held, 0.5f, skinned);
+        int creased = 0, notSkin = 0;
+        for (uint32_t v : face.detailVertices) {
+            creased += redline::skindetail::decode(skinned[v].material).strain > 0.3f;
+            notSkin += int(skinned[v].material + 0.5f) != int(redline::Material::Skin);
+        }
+        check(creased > 10 && notSkin == 0, "a held frown reaches the vertices, which stay skin (creased)", creased);
+    }
+    // The street wardrobe (people rebuild P1): garments for Shy Town's people, no skin of its own.
+    std::printf("-- Street wardrobe\n");
+    {
+        const CharacterPack* street = characterPack("street");
+        check(street != nullptr && !street->valid(), "the street wardrobe is registered, wardrobe only", street ? 1.0 : 0.0);
+        if (street) {
+            std::set<std::string> names;
+            for (const Garment& g : street->garments)
+                names.insert(g.name);
+            const char* want[] = {"tee", "longsleeve", "shirt", "sweatshirt", "bomber", "jeans", "chinos", "shorts", "trainers"};
+            int found = 0;
+            for (const char* w : want)
+                found += int(names.count(w));
+            check(found == 9, "it has every garment the people pick from", found);
+            CharacterLook look;
+            look.body = {{"caucasian-female-young", 1.0f}};
+            look.female = true;
+            look.wardrobe = "street";
+            look.outfit = {"shirt", "shorts", "trainers"};
+            redline::SkinnedMeshData body;
+            std::string err;
+            const bool ok = loadHumanBody(rig, look, body, &err);
+            check(ok, "a woman's body wears its shirt and shorts", ok ? 1.0 : 0.0);
+            look.pack = "street"; // as a body it isn't one: the runtime body
+            redline::SkinnedMeshData plain;
+            check(loadHumanBody(rig, look, plain, &err), "a wardrobe-only pack named as the body falls back safely", 1.0);
+        }
+    }
+
+    // ---- HF6: strand hair ---------------------------------------------------
+    std::printf("-- strand hair\n");
+    {
+        CharacterLook look;
+        look.pack = "heroine";
+        look.groom = true;
+        if (const CharacterPack* her = characterPack("heroine"); her && her->hairColour)
+            look.hair = *her->hairColour;
+        look.strands = 20000;
+        redline::SkinnedMeshData body, strands;
+        std::string err;
+        const bool ok = loadHumanBody(rig, look, body, &err, nullptr, nullptr, nullptr, nullptr, &strands);
+        check(ok, "the Heroine loads with strand hair", ok ? 1.0 : 0.0);
+        if (ok) {
+            const size_t verts = strands.bindPose.vertices.size();
+            check(verts > 200000, "thousands of strands are grown through her groom (vertices)", double(verts));
+            check(strands.weights.size() == verts && strands.inverseBind.size() == body.inverseBind.size(),
+                  "they share her skeleton and hair guides (GPU skinned)", double(strands.inverseBind.size()));
+            // Each strand: a ribbon, two vertices a point, uv.x the side (x its width), uv.y root (0) to tip (1).
+            int badSide = 0, badLayer = 0, roots = 0, tips = 0;
+            for (const redline::Vertex& v : strands.bindPose.vertices) {
+                badSide += std::abs(std::abs(v.uv.x) - 1.0f) > 1e-4f;
+                badLayer += v.layer != kStrandLayer || int(v.material + 0.5f) != int(redline::Material::Strands);
+                roots += v.uv.y == 0.0f;
+                tips += v.uv.y == 1.0f;
+            }
+            check(badSide == 0 && badLayer == 0, "every vertex is a strand ribbon's (misses)", badSide + badLayer);
+            check(roots == tips && roots > 20000, "each strand runs root to tip (roots)", roots);
+            // The strands stay on her head: within her hair's reach of the crown.
+            const redline::Bounds& b = strands.bindPose.bounds;
+            const float span = b.max.y - b.min.y;
+            check(span > 2.0f && span < 6.0f, "the strands hang a bob's length (dm)", span);
+            // Lashes and brows grow as hairs in her body mesh (they blink with the lids).
+            int faceHairs = 0;
+            for (const redline::Vertex& v : body.bindPose.vertices)
+                faceHairs += v.layer == kStrandLayer;
+            check(faceHairs > 3000, "her lashes and brows are strands too (vertices)", faceHairs);
+        } else {
+            std::printf("%s\n", err.c_str());
+        }
+        // A look without strands keeps its groom alone (people on the street).
+        look.strands = 0;
+        redline::SkinnedMeshData plain, none;
+        loadHumanBody(rig, look, plain, &err, nullptr, nullptr, nullptr, nullptr, &none);
+        check(none.bindPose.vertices.empty(), "no strands unless asked for (vertices)", double(none.bindPose.vertices.size()));
     }
 
     return g_failed ? 1 : 0;

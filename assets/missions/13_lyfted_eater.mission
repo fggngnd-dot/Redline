@@ -1,0 +1,55 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# A rider eating a whole meal in the back. Hard braking and something goes
+# over (gig.spills): a cleaning fee, and an apology, or a fight about it.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_eater
+title "The snacker"
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A rider with a family-size bag of hot fries and a large drink."
+requires done.out
+repeatable
+weight 0.8
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random food from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random home from pickup within 700 2000 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, outside {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Hey, is it cool if I eat back here? It's just a little snack."
+say teo "How little?"
+say fare "Family size. And a large drink. Super large. It's fine. I'm careful."
+objective "Take {fare} to {dest}"
+wait_talk
+reach dest in_car 10 stop
+if gig.spills > 0
+  say fare "Okay, so. About the drink. That was the brakes, man. That was a you thing."
+  say teo "It's always a me thing."
+  set gig.fee 25
+  log "RideLine: a rider spilled a super large soda in the back. Cleaning fee charged."
+else
+  say fare "See? Not a crumb. Okay, a few crumbs. Bonus crumbs, on the house."
+  set gig.mood 1
+end
+drop fare any at dest_door
+wait_talk
+pass

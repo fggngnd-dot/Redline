@@ -1,0 +1,52 @@
+# Polka Dots 1450 AM. DJ: Uncle Stan Wisniewski, eighty-two, has hosted since the Eisenhower years, never misses a birthday.
+cast = Uncle Stan Wisniewski, man, eighty-two, cheerful, a little wobbly
+sting = @vsco_trumpet 60 64 67 72
+
+== id
+Polka Dots. Fourteen fifty A M. Happy music for happy people.
+== id
+Fourteen fifty, Polka Dots. Strap on your accordion.
+== id
+This is Polka Dots, fourteen fifty on your A M dial. Where every day is a wedding.
+== id
+Polka Dots, fourteen fifty A M. Proudly polka since the invention of the polka.
+
+== link general
+Hello, hello, it's your Uncle Stan. If you're new here, welcome. If you're not new here, you're probably my cousin.
+== link general
+Happy birthday to Helen Nowicki, ninety-one today. Helen, I'm coming to the party. Save me a pierogi. Save me six.
+== link general
+Remember, folks, the Friday fish fry at Saint Stan's hall. All you can eat. The record is fourteen plates. That was me. Nineteen sixty-eight.
+== link general
+A young fella asked me, Uncle Stan, is polka still cool? Son, polka was never cool. It's warm. Warm is better.
+== link general
+My wife always said I talk too much on the radio. She was right. Here's a song instead.
+== link general
+Shout out to the Dingus Day committee. Keep those squirt guns ready. You know what you did last year.
+== link general
+I've been playing this accordion for seventy years. It's older than half the buildings downtown. Sounds better too.
+== link general
+Here's one for all the dancers at the Falcon Lodge tonight. Watch your hips. Watch your neighbor's hips. Everybody watch hips.
+
+== link time:morning
+Good morning, sunshine. The kielbasa's on the griddle and the oberek's on the radio.
+== link time:day
+Good afternoon, everybody. Time for lunch. Time for a waltz. Time for both at once.
+== link time:evening
+Evening, folks. The dance hall's warming up. Get your good shoes on.
+== link time:night
+It's late, so Uncle Stan's going to play a slow one. Then a fast one. I can't help myself.
+
+== link weather:rain
+Raining out there. Good day for a dumpling. Every day is a good day for a dumpling.
+== link weather:snow
+Snow! Just like the old country. Bundle up. Wear the hat your grandma made. Yes, that one.
+== link weather:storm
+Big storm out there. Stay inside and polka in the basement. That's what basements are for.
+== link weather:fog
+Foggy morning. Can't see the church steeple. But you can still hear the bells. And the tuba.
+
+== link intro:pierogi_pileup
+Stosh Kapusta and the Concertina Kings.
+== link intro:kielbasa_waltz
+Wanda and the Dingus Day Five.

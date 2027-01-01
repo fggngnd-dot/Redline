@@ -2,7 +2,7 @@
 // Hunting: the calendar and its seasons, the licence, skinning what you
 // shoot and what the pelt is worth (a clean shot with the right gun makes
 // a perfect pelt; a car or a shotgun to a deer makes a poor one), selling
-// at Bass Ackwards Outdoor World and buying rifles, bows and ammo there,
+// at Ironback Outdoor World and buying rifles, bows and ammo there,
 // poaching and the game warden, the hunter's eye for reading tracks, and
 // the legendary animals.
 //
@@ -11,6 +11,7 @@
 #include "wildlife/Wildlife.h"
 
 #include <array>
+#include <iosfwd>
 #include <cstdint>
 #include <deque>
 #include <glm/vec3.hpp>
@@ -85,6 +86,7 @@ public:
     void setCash(int dollars) { m_cash = dollars; } // one wallet: the game keeps this in step with PlaceSystem's
     bool licence() const { return m_licence; }
     void giveLicence() { m_licence = true; }
+    void takeLicence() { m_licence = false; } // (a load from a save made before it was bought)
     const std::vector<Pelt>& pelts() const { return m_pelts; }
 
     // Health (animals bite).
@@ -94,6 +96,10 @@ public:
 
     // The calendar.
     GameDate date() const;
+    // The calendar the rest of the game keeps (the season clock, which a
+    // past year can fix to its own date): the HUD, the phone and the hunting
+    // seasons follow it. 0..365 (0 = January 1st); -1 = the hunting clock's own.
+    void setCalendarDay(float dayOfYear) { m_calendarDay = dayOfYear; }
     // Is it legal to hunt this right now (with a licence)? `why` gets a reason if not.
     bool inSeason(wildlife::SpeciesId species, std::string* why = nullptr) const;
     std::string seasonsToday() const; // "Deer, elk, bear open"
@@ -128,7 +134,14 @@ public:
 
     void say(const std::string& text, bool important = false);
 
+    // Save lines (save/GameSave.cpp "hunting" section): pelts carried, kills
+    // by species, legendary animals taken and known. "hunt ..." lines.
+    void save(std::ostream& out) const;
+    bool loadLine(const std::string& line);
+    void clearProgress(); // a new game's hunter (the licence is the player section's)
+
 private:
+    float m_calendarDay = -1.0f; // setCalendarDay
     void skinning(const HuntingInput& in, const HuntingContext& ctx, float dt);
     void store(const HuntingInput& in, const HuntingContext& ctx);
     void buy(int index, const HuntingContext& ctx);

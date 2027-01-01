@@ -1,0 +1,60 @@
+# Blue Line Blues 88.5 FM. DJ: "Deacon" Ray Mudwater, sixty-odd, played every bar on the South Side.
+cast = Deacon Ray Mudwater, man in his sixties, low, slow, warm, a smile in it
+sting = karoryfer.black-and-green-guitars/Programs/04-green_twang.sfz 40 47 50 56 59 64
+
+== id
+Blue Line Blues. Eighty-eight point five. Shy Town's home of the blues.
+== id
+You're riding the Blue Line. Eighty-eight five. All blues, all night, no transfers.
+== id
+Eighty-eight point five, Blue Line Blues. If it hurts, we play it.
+== id
+This is Blue Line Blues. Twelve bars at a time, since before your daddy was born.
+
+== link general
+That's the Deacon. Ray Mudwater, sitting in the dark with you. Got my coffee, got my records. Let's go.
+== link general
+Folks ask me, Deacon, why's the blues always sad? I say, child, it ain't sad. It's honest. Ain't nothing sadder than a lie.
+== link general
+I been playing records on this station since the El was steam powered. Don't check that. Just trust me.
+== link general
+Somebody called the request line asking for something happy. I put 'em on hold. They still holding. Bless 'em.
+== link general
+If you're stuck in traffic on the Crook County Skyway right now, roll that window down. Let the whole block hear it.
+== link general
+My first guitar cost me four dollars and a fistfight. Best money I ever spent. The fight, I could have skipped.
+== link general
+Shout out to the night shift at the rail yard. And to the fella who keeps stealing copper off the third rail. Son, that thing is live.
+== link general
+They tore down the old Junk Street market. Put up a parking garage. Ain't no blues in a parking garage. Well. Maybe level four.
+== link general
+I got a letter here says, Deacon, my woman left and took the dog. Brother, that ain't a letter. That's a song. Send me the chorus.
+== link general
+Coming up, more slide guitar than a playground in July. Stay with me.
+
+== link time:morning
+Morning, Shy Town. If you're hearing this, you either got up early or you never went to bed. Either way, you're family.
+== link time:morning
+Sun's coming up over Lake Kaskaw. The Deacon is going to bed soon. But not before one more.
+== link time:day
+Afternoon on the Blue Line. Somebody at the bank downtown is listening to this on one earbud. I see you.
+== link time:evening
+Evening coming on. Lights going up on Wheelie's Tower. Lights going down in my living room. Let's get comfortable.
+== link time:night
+It's late. The bars are emptying out and the coffee's getting thin. This is when the real blues comes out.
+== link time:night
+Two in the morning. Only cops, cabbies and the Deacon still awake. And you. Mostly you.
+
+== link weather:rain
+Rain on the windshield and a slow one on the radio. Shy Town, you couldn't have planned it better.
+== link weather:snow
+Snow coming down on the South Side. Drive slow, love hard, and keep this station on.
+== link weather:storm
+Storm out there, rattling the windows. My granddaddy called this guitar weather. Strings go flat, the soul goes sharp.
+== link weather:fog
+Fog so thick on the lakefront you can't see your own regrets. Good. Leave 'em out there.
+
+== link intro:slow_train
+Slow train coming. Odessa Pruitt. Hard Luck herself.
+== link intro:night_shift
+Rusty Hinge and the Third Shift.

@@ -79,6 +79,9 @@ struct Cell {
     // thunderstorm life cycle, cumulus stage, mature, dissipating.
     float strength() const;
     bool line() const { return kind == CellKind::LakeBand || kind == CellKind::Front || kind == CellKind::SquallLine; }
+    // A supercell's main updraft: on its rear flank, right of its motion, under the rain-free base
+    // and wall cloud. Where its tornado forms; the heavy rain and hail fall ahead and left of it.
+    glm::vec2 updraft() const;
 };
 
 // The weather at one place.
@@ -89,11 +92,16 @@ struct WeatherHere {
     float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
     float rainRate = 0.0f;    // mm/h of RAIN at the ground (liquid only: snow is snowRate)
     float snowRate = 0.0f;    // mm/h of SNOW, as melted water (1 mm/h ~ 1-1.5 cm/h of fresh snow)
+    float hail = 0.0f;        // mm: the biggest hailstones falling here (0 none; 19+ dents cars, 44+ golf balls break windscreens)
     float snowFraction = 0.0f;// 0..1: how much of what falls here is snow (sleet in between)
     float temperature = 20.0f;// C, the air at head height
     float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
     float tornadic = 0.0f;    // 0..1: under a strong supercell (the green-tinted sky before a tornado)
     float fog = 0.0f;         // 0..1: fog (1 = ~150 m of sight)
+    // Summer S10: the air's moisture. Dew point (C) from Shy Town's normals,
+    // the air mass and the lake; relative humidity (0..1) from it and the air.
+    float dewPoint = 5.0f;
+    float humidity = 0.65f;
     glm::vec3 wind{0.0f};     // m/s, with gusts and storm outflow
     float gustFront = 0.0f;   // 0..1: inside a storm's gust front (a sudden, violent wind shift)
     float lightningRate = 0.0f; // flashes per minute from storms overhead
@@ -115,6 +123,11 @@ struct GroundWater {
     float puddles = 0.0f; // 0 none .. 1 every low spot full
     float film = 0.0f;    // mm of water running over the road surface (the Gallaway film)
     float storage = 0.0f; // mm of rain held in the ground and drains (floods past ~20 mm)
+    // Wetness W5: how the water dries, by an evaporation model (Penman 1948) rather than a timer.
+    float porous = 0.0f;  // 0..1: water soaked into brick, concrete, wood and soil (darkest longest, dries in patches)
+    float glass = 0.0f;   // 0..1: drops standing on glass and car paint (rain, dew; evaporate after)
+    float humid = 0.7f;   // 0..1: the air's relative humidity here (near 1 in rain and fog, lowest on sunny afternoons)
+    float evap = 0.0f;    // mm/h: how fast open water dries here now (0 in rain; ~0.6 on a hot sunny breezy day)
     // Winter (S1): the snowpack on open ground and roofs, and what is on the roads.
     float snowWater = 0.0f;   // mm of water held in the snowpack (snow water equivalent)
     float snowDepth = 0.0f;   // m of snow on open ground
@@ -123,7 +136,23 @@ struct GroundWater {
     float slush = 0.0f;       // mm of grey slush on the road (salted or melting snow)
     float ice = 0.0f;         // 0..1 of the road glazed with ice (melt and slush that froze again: black ice)
     float salt = 0.0f;        // 0..1 salt on the road (spreaders; washes off over a day)
+    // Winter S7: hoar frost (clear, still, freezing nights: the ground radiates
+    // its heat to the sky and drops below the frost point) and frozen puddles.
+    float frost = 0.0f;       // 0..1 frost on grass, roofs and benches
+    float puddleIce = 0.0f;   // 0..1 of the puddles frozen over
+    // Spring S9: the frost in the soil (0 thawed .. 1 frozen ~0.6 m down, Shy
+    // Town's design frost depth: it grows on cold nights without snow over it,
+    // thaws from the top in March) and mud season: water from the melt and
+    // the rain that can't soak away through the frozen layer below.
+    float soilFrost = 0.0f;
+    float soilThaw = 0.0f;    // the thawed top over it (same units): mud season is a thawed top on frozen ground
+    float mud = 0.0f;         // 0 firm .. 1 a quagmire (unpaved ground, lawns, fields, verges)
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
+    // Autumn S11: fallen leaves on the ground (0 bare .. 1 every lawn, verge and
+    // gutter covered) and how fresh their colour is (1 just fallen gold and red,
+    // 0 brown and matted). Raked, bagged and swept in the city; left to rot in the woods.
+    float leaves = 0.0f;
+    float leafFresh = 0.0f;
     float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
     float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
                               // the plows (S4) measure what's come down since their last pass by it
@@ -170,6 +199,8 @@ public:
     void step(float dt, float hourOfDay, glm::vec3 focus);
 
     WeatherHere at(glm::vec3 p) const;
+    // Hail everywhere of this size (mm) for tests and the dev menu; < 0 = the storms decide.
+    float hailOverride = -1.0f;
     // Shorthands for other systems (destruction's storm damage, NPCs, audio).
     float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }
@@ -181,6 +212,9 @@ public:
 
     // Lightning that flashed during the last step() (ground strikes and in-cloud).
     const std::vector<Flash>& lightningStrikes() const { return m_newFlashes; }
+    // A ground flash at p (dev menu, flags, checks): it comes out of the next step like any other
+    // (thunder, the strike's target and damage), strength 0.5..1.5.
+    void forceGroundFlash(glm::vec3 p, float strength = 1.0f);
     // How bright the lightning is right now, seen from `eye` (0 .. ~1.5):
     // flickers over a fraction of a second after each flash, fades with distance.
     float flashAt(glm::vec3 eye) const;
@@ -212,11 +246,46 @@ public:
     float temperatureAt(glm::vec3 p) const;
     // The normal daily mean (C) for a day of the year (no weather, no place).
     static float normalTemperature(float dayOfYear);
+    // Summer S10: Shy Town's normal mean dew point (C) for the day (Chicago:
+    // ~-9 C in January, ~17 C in July), and Lake Kaskaw's surface temperature
+    // off the city (C: ~1-2 C in late winter, ~22 C in late August).
+    static float normalDewPoint(float dayOfYear);
+    static float lakeSurfaceTemperature(float dayOfYear);
+    // Relative humidity (0..1) of air at `t` C with dew point `dew` C (Magnus).
+    static float relativeHumidity(float t, float dew);
+    // The heat index (C, "feels like" in the shade): the NWS's Rothfusz
+    // regression (Steadman's apparent temperature) above ~27 C, the air below.
+    static float heatIndex(float t, float rh);
     // The snow and the roads here (winter S1).
     SnowHere snowAt(glm::vec3 p) const;
     // Height (m) above which the ground stays white this time of year (the
     // Ironbacks' snow line), never above the old summer snowcaps (~580 m).
     float snowLine() const;
+    // Winter S7: how green the grass is (0 dormant straw .. 1 lush): it follows
+    // the last fortnight's warmth (Kaskaw's lawns green up in April, brown off
+    // after the hard freezes of late November).
+    float grassGreen() const;
+    // Spring S9: one step of a tile's soil frost and mud (air C, 0..1 city,
+    // seconds, sun 0..1, mm of melt or rain reaching the ground).
+    static void stepSoil(GroundWater& g, float T, float urban, float dtw, float sun, float waterMM);
+    // Spring S9: freeze-thaw cycles (a day whose high is above 0 C and low
+    // below) over the last few weeks, weighted to the recent ones (e-folding
+    // 20 days), from the date's normal and this spell's anomaly. Water in the
+    // road's cracks freezes, swells 9% and pries the asphalt apart: Shy Town
+    // sees ~10-12 in a weighted window from Jan to Mar, ~8 in April.
+    float freezeThawCycles() const;
+    // How hard pothole season is biting (0 none .. 1 the March bloom): the
+    // cycles, and the thaw that lets the loosened asphalt break out under tyres.
+    float potholeSeason() const;
+    static float freezeThawCyclesOn(float dayOfYear, float anomaly);
+    static float potholeSeasonOn(float dayOfYear, float anomaly);
+    // The worst pothole season of the last months, faded over ~3 (new games:
+    // the patches the spring has left on the streets).
+    float patchSeasonGuess() const;
+    // The odds that today is a freeze-thaw day (0..1), for a mean (C) and half-swing (C).
+    static float freezeThawOdds(float mean, float swing);
+    // One step of a tile's hoar frost and puddle ice (sunUp 0 night .. 1 noon sun).
+    static void stepFrost(GroundWater& g, const WeatherHere& w, float dtw, float sunUp);
     // Puts snow on the ground everywhere cold enough, as if `depth` metres had
     // fallen and the city had been out plowing and salting (screenshots,
     // --snow, the dev menu). 0 clears it.
@@ -225,25 +294,59 @@ public:
     // unsalted, as if the storm had just ended before the crews got round
     // (screenshots of the plows, --road-snow, tests).
     void setRoadSnow(float mm);
+    // The night's hoar frost and puddle ice as they would stand at `hour` after
+    // the last ten hours of today's weather (a new game, screenshots, a time
+    // skip). `puddles` >= 0 first leaves that much standing water on every tile
+    // (meltwater for a frozen-puddle shot: --puddles); `frost` >= 0 then sets the
+    // hoar frost everywhere outright (screenshots: --frost).
+    void settleFrost(float hour, float puddles = -1.0f, float frost = -1.0f);
+    // Spring S9: the frost in the soil and the mud on top as the season would
+    // have them today (a new game, screenshots); `mud` >= 0 sets it outright (--mud).
+    void settleSoil(float mud = -1.0f);
+    // Autumn S11: the leaves on the ground as the season would have them today;
+    // `leaves` >= 0 sets the cover outright (--leaves).
+    void settleLeaves(float leaves = -1.0f);
+    // Share of the broadleaf canopy in leaf on a day (0 bare .. 1 full summer
+    // leaf): Shy Town's leaf-out in late April-May, the drop from about 10 Oct to
+    // mid November, a warm autumn holding it a few days longer.
+    static float canopyShareOn(float dayOfYear, float anomaly);
+    // Leaves still on the trees now (wind strips them early in a gale).
+    float leavesOnTrees() const { return m_leafOn; }
+    // How hard they're coming down now, 0..1 (1 = a windy day at the peak of the drop).
+    float leafFall() const { return m_leafFall; }
+    // How much of a tile's ground lies under broadleaf trees (street trees, yards, woods).
+    static float leafCoverFor(float urban);
+    float leafCoverAt(glm::vec2 p) const { return leafCoverFor(urbanAt(p)); }
+    static void stepLeaves(GroundWater& g, float T, float urban, float dtw, float dropped, float wind, float rainMM);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
     void setRegime(Regime r, bool instant);
     // A storm right here (dev menu "Storm on me", --storm-here): a mature cell over `p`.
     void spawnStorm(glm::vec2 p, CellKind kind = CellKind::Thunderstorm, float severity = 0.8f);
+    // A mature supercell placed so its updraft (where tornadoes form) is over p, moving with motion
+    // (or the steering wind if that's zero); returns its motion.
+    glm::vec2 spawnSupercellOver(glm::vec2 p, float severity = 0.95f, glm::vec2 motion = glm::vec2(0.0f));
     // Set the ground's water to what the current rain would leave after a
     // while (screenshots, a storm placed by hand, a loaded mission start).
     void settleGround();
+    // Wetness W5 (tests, screenshots, --drying H): as if a heavy shower ended
+    // `hours` ago (game hours, ending at hourNow) and everything has been
+    // drying since under the weather here now: puddles part-gone, damp rims,
+    // brick and soil still dark, a few drops left on the glass.
+    void dryAfterRain(float hours, float hourNow);
     // Run the weather forward (skip time): `seconds` of weather time, coarse steps.
     void advance(float seconds, float hourOfDay, glm::vec3 focus);
 
     float timeScale = 8.0f;
+    const Geography& geography() const { return m_geo; }
     bool frozen = false; // tests and screenshots: the weather holds still
 
     // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId> <day> <anomaly>",
     // "wsnow <tile> <snowWater> <snowDepth> <fresh> <roadSnow> <slush> <ice> <salt> <berm>" (snowy tiles only),
     // "wcell <id> <kind> <x> <z> <vx> <vz> <ax> <az> <radius> <length> <peak> <severity> <age> <life> <flashes owed>",
-    // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only).
+    // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only),
+    // "wsoil <tile> <soilFrost> <mud> <soilThaw>" (spring S9).
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
 
@@ -262,6 +365,7 @@ private:
     void stepLightning(float dt);
     void stepGround(float dt, float hour);
     void stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun);
+    void stepDrying(GroundWater& g, const WeatherHere& w, float sunUp, float dtw, float mm);
     void stepAnomaly(float dtw);
     float urbanAt(glm::vec2 p) const;
     float coldFactor(float temperature) const;
@@ -270,6 +374,7 @@ private:
     glm::vec2 prevailingWind() const;          // regime's steady wind (m/s)
     void cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore, float cold, float lakeBoost) const;
     float dryTemperature(glm::vec3 p, float cloudCover) const;
+    float airMassTemperature(float cloudCover) const; // the date, the hour, the anomaly and the regime (no place)
     bool inLake(glm::vec2 p) const;
     float shore(glm::vec2 p) const;
     float mountains(glm::vec2 p) const;
@@ -286,6 +391,8 @@ private:
     int m_month = 7;
     float m_day = 196.0f;   // 15 July
     float m_anomaly = 0.0f; // C
+    float m_leafOn = 1.0f;   // autumn S11: share of the broadleaf leaves still on the trees
+    float m_leafFall = 0.0f; // 0..1 how hard they are falling now
     float m_push = 0.0f;    // C, fading
     uint32_t m_nextId = 1;
     float m_spawnDebt = 0.0f;
@@ -293,12 +400,20 @@ private:
     std::vector<Cell> m_cells;
     std::vector<Flash> m_flashes;    // the last ~2 minutes (for thunder and flicker)
     std::vector<Flash> m_newFlashes; // this step
+    std::vector<Flash> m_forcedFlashes; // forceGroundFlash: out with the next step
     std::vector<GroundWater> m_ground;
 };
 
 // Water above the road's texture (mm) in rain of `rainRate` mm/h on a
 // two-lane road (Gallaway, 7.3 m drainage path, 2% cross slope, 1 mm texture).
 float roadFilmDepth(float rainRate);
+// Wetness W5: how fast open water evaporates (mm/h), Penman (1948), from the
+// air temperature (C), relative humidity (0..1), wind (m/s), sunshine on the
+// ground (W/m2) and cloud cover (longwave loss to the sky).
+float evaporationRate(float tempC, float humid, float wind, float sunWm2, float cloudCover);
+// The sun's power on level ground (W/m2) from its height (0..1, sin of the
+// elevation-ish) and the cloud cover (Kasten & Czeplak 1980).
+float sunIrradiance(float sunUp, float cloudCover);
 // How far you can see in rain alone (m): sigma = 0.16 R^0.74 per km (Shipley
 // et al. 1974), visibility = 3 / sigma. Infinite when dry.
 float rainVisibility(float rainRate);

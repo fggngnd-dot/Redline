@@ -366,6 +366,81 @@ void CityServices::stepSnowPlow(const World& w, const CityInput& in, Crew& c, Tr
         nextFace(true);
 }
 
+void CityServices::playerPlow(const World& w, const CityInput& in, float dt)
+{
+    m_playerBlade = false;
+    const Car* car = in.onFoot ? nullptr : in.playerCar;
+    if (!car || !m_weather || car->model < 0 || size_t(car->model) >= carCatalogue().size() ||
+        carCatalogue()[size_t(car->model)].livery != Livery::SnowPlow) {
+        m_playerFace = 0;
+        return;
+    }
+    const CarDesign& d = carCatalogue()[size_t(car->model)];
+    const glm::vec3 f3 = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    glm::vec2 fwd(f3.x, f3.z);
+    if (glm::length(fwd) < 0.1f)
+        return;
+    fwd = glm::normalize(fwd);
+    const glm::vec2 pos(car->current.position.x, car->current.position.z);
+    const glm::vec2 bladeAt = pos + fwd * (d.length * 0.5f + 1.05f);
+    const float speed = dt > 0.0f ? glm::length(car->current.position - car->previous.position) / dt : 0.0f;
+    Face f;
+    if (speed < 0.5f || !faceAt(w, bladeAt, f, w.roadWidth() * 0.5f + 0.3f)) {
+        m_playerFace = 0;
+        if (in.tracks)
+            in.tracks->tyreLifted(0xB1ADE000u);
+        return;
+    }
+    const FaceGeometry geo = faceGeometry(w, f);
+    // Only driving with the traffic down the face: backing up or across it the blade's up.
+    if (glm::dot(fwd, geo.drive) < 0.6f) {
+        m_playerFace = 0;
+        return;
+    }
+    const weather::GroundWater& tile = m_weather->groundAt(faceMid3(geo));
+    FaceWinter& fw = m_faceWinter[faceKey(f)];
+    float lane = tile.roadSnow;
+    if (fw.plowedFallen >= 0.0f)
+        lane = std::min(lane, std::max(0.0f, tile.fallen - fw.plowedFallen) * 0.85f);
+    const float along = std::clamp(glm::dot(bladeAt - geo.from, geo.drive), 0.0f, geo.length());
+    const uint64_t key = faceKey(f);
+    if (key != m_playerFace) { // a new face: the blade comes down at the corner
+        m_playerFace = key;
+        m_playerFaceFrom = m_playerFaceTo = along;
+        if (lane > 0.3f) {
+            fw.berm += lane * kBermShare;
+            fw.plowedFallen = tile.fallen;
+            fw.plowedTo = std::max(0.0f, along);
+            fw.plowedAt = m_clock;
+        }
+        fw.saltedAt = m_clock;
+        fw.saltedTo = std::max(0.0f, along);
+    }
+    m_playerBlade = fw.plowedFallen >= 0.0f;
+    const float before = m_playerFaceTo - m_playerFaceFrom;
+    m_playerFaceTo = std::max(m_playerFaceTo, along);
+    fw.plowedTo = std::max(fw.plowedTo, along);
+    fw.saltedTo = std::max(fw.saltedTo, along);
+    if (m_playerBlade)
+        m_playerPlowMetres += speed * dt;
+    const float done = m_playerFaceTo - m_playerFaceFrom;
+    if (before < geo.length() * 0.6f && done >= geo.length() * 0.6f)
+        ++m_playerFaces;
+    if (in.tracks) {
+        weather::TrackGround ground;
+        ground.snow = true;
+        const weather::GroundWater& gw = m_weather->groundAt(car->current.position);
+        ground.slush = gw.slush > 0.5f;
+        ground.fresh = gw.fresh;
+        const glm::vec3 fwd3(fwd.x, 0.0f, fwd.y);
+        auto onRoad = [&](glm::vec2 p) { return glm::vec3(p.x, streets::roadHeight(w, p), p.y); };
+        in.tracks->strip(0xB1ADE000u, onRoad(bladeAt), glm::vec3(0, 1, 0), fwd3, kBladeWidth, weather::TrackKind::Plowed,
+                         ground, in.time);
+        in.tracks->strip(0xB1ADE001u, onRoad(pos - fwd * (d.length * 0.5f + 2.2f)), glm::vec3(0, 1, 0), fwd3,
+                         kSaltHalf * 2.0f, weather::TrackKind::Salt, ground, in.time);
+    }
+}
+
 void CityServices::snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic)
 {
     if (!in.weather || m_plowModel < 0)

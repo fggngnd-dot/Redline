@@ -136,7 +136,7 @@ void triggerAndGuard(MeshBuilder& mb, float y, float zFront, float zBack, const 
     metal(mb, t, 0.3f);
 }
 
-// --- Glockenspiel G19 (pistol) ---------------------------------------------
+// --- P19 Pistol (pistol) ---------------------------------------------
 WeaponModel buildPistol()
 {
     MeshBuilder mb;
@@ -183,7 +183,7 @@ WeaponModel buildPistol()
     return m;
 }
 
-// --- Uzi Does It (SMG) -------------------------------------------------------
+// --- Micro SMG (SMG) -------------------------------------------------------
 WeaponModel buildSmg()
 {
     MeshBuilder mb;
@@ -232,7 +232,7 @@ WeaponModel buildSmg()
     return m;
 }
 
-// --- Kalashni-Cough AK (rifle) ----------------------------------------------
+// --- Assault Rifle (rifle) ----------------------------------------------
 WeaponModel buildRifle()
 {
     MeshBuilder mb;
@@ -318,7 +318,7 @@ WeaponModel buildRifle()
     return m;
 }
 
-// --- Mossbird 500 (pump shotgun) --------------------------------------------
+// --- Pump Shotgun (pump shotgun) --------------------------------------------
 WeaponModel buildShotgun()
 {
     MeshBuilder mb;
@@ -367,7 +367,7 @@ WeaponModel buildShotgun()
     return m;
 }
 
-// --- Loserville Slugger (bat) -------------------------------------------------
+// --- Ash Bat (bat) -------------------------------------------------
 WeaponModel buildBat()
 {
     MeshBuilder mb;
@@ -390,7 +390,7 @@ WeaponModel buildBat()
     return m;
 }
 
-// --- Stiletto-Lite (knife) ----------------------------------------------------
+// --- Switchblade (knife) ----------------------------------------------------
 WeaponModel buildKnife()
 {
     MeshBuilder mb;
@@ -423,7 +423,7 @@ WeaponModel buildKnife()
     return m;
 }
 
-// --- Wimpchester Model 70 (.30-06 bolt-action hunting rifle, 4-12x scope) ----
+// --- Hunting Rifle (.30-06 bolt-action hunting rifle, 4-12x scope) ----
 WeaponModel buildHuntingRifle()
 {
     MeshBuilder mb;
@@ -596,7 +596,7 @@ WeaponModel buildBow()
     return m;
 }
 
-// --- Pine-Apple M67 (frag grenade: 64 mm steel sphere, fuse on top) ----------
+// --- Frag Grenade (frag grenade: 64 mm steel sphere, fuse on top) ----------
 // Held in the palm: the body's centre at the grip, the fuse up (+Y).
 WeaponModel buildGrenade()
 {
@@ -638,7 +638,7 @@ WeaponModel buildGrenade()
     return m;
 }
 
-// --- Stick-Em-Up C4 (two blocks of plastic explosive, taped, radio detonator)
+// --- C4 Charge (two blocks of plastic explosive, taped, radio detonator)
 WeaponModel buildSticky()
 {
     MeshBuilder mb;
@@ -665,7 +665,7 @@ WeaponModel buildSticky()
     return m;
 }
 
-// --- Rocket Pocket RPG (a 40 mm launch tube on the shoulder) ----------------
+// --- Rocket Launcher (a 40 mm launch tube on the shoulder) ----------------
 // Origin at the rear (trigger) grip; the tube runs above it, the venturi
 // flares out behind the shoulder, the warhead (drawn on its own, see
 // buildRocketMesh) sits in the muzzle when loaded.

@@ -1,0 +1,53 @@
+# La Pachanga 103.5 FM. DJ: Paco "El Volumen" Ruiz, loud, warm, speaks Spanish with a little English.
+cast = Paco "El Volumen" Ruiz, man, loud and warm, Spanish with a little English
+lang = es
+sting = @vcsl_latin 64 66 75
+
+== id
+¡La Pachanga! Ciento tres punto cinco. ¡La que suena en todo Shy Town!
+== id
+Ciento tres cinco, La Pachanga. Salsa, cumbia y bolero, sin parar.
+== id
+Estás escuchando La Pachanga. Si no bailas, por lo menos mueve la cabeza.
+== id
+La Pachanga, ciento tres punto cinco. Desde Pilsen Chico para todo Kaskaw.
+
+== link general
+¡Buenas, buenas! Aquí Paco, El Volumen, Ruiz. ¡Súbele, mi gente!
+== link general
+Mi abuela dice que esta estación está muy fuerte. Abuela, se llama El Volumen por algo.
+== link general
+Un saludo a todos los que trabajan en la cocina esta noche. Ustedes son los verdaderos artistas.
+== link general
+Si estás en el tráfico en la autopista, no te preocupes. Con esta música, el tráfico es una fiesta.
+== link general
+Me llamó un señor para pedir una cumbia. Le dije, señor, aquí todo es cumbia. Hasta las noticias.
+== link general
+Este fin de semana, festival en el parque del muelle. Comida, música y mi tío bailando como si tuviera veinte años. No los tiene.
+== link general
+Mi gente, recuerden. La salsa no se escucha. Se siente.
+== link general
+Ahí viene más sabor. No cambies de estación, que te veo.
+
+== link time:morning
+¡Buenos días, Shy Town! El café está listo y la conga también.
+== link time:day
+Buenas tardes, mi gente. Hace calor, pero aquí hace más.
+== link time:evening
+Ya cae la noche en el lago. Es hora de ponerse los zapatos de bailar.
+== link time:night
+Es tarde, pero la fiesta no tiene reloj. Seguimos.
+
+== link weather:rain
+Está lloviendo, pero no importa. Bailando no te mojas. Bueno, sí te mojas, pero con estilo.
+== link weather:snow
+¡Nieve en Shy Town! Qué frío. Con esta música, nos calentamos todos.
+== link weather:storm
+Hay tormenta afuera. Quédense en casa, pongan La Pachanga y bailen en la cocina.
+== link weather:fog
+Niebla en el lago. No se ve nada. Pero se oye todo. ¡Súbele!
+
+== link intro:salsa_puente
+¡Orquesta Aguacero!
+== link intro:cumbia_lago
+Los Primos del Muelle. ¡Cumbia!

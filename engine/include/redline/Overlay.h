@@ -43,6 +43,9 @@ public:
     // canvases that baked only it can share the image). Returns its number
     // for setFont(), or -1 (missing file, or no room left).
     int addFont(const std::string& path, const std::vector<float>& sizes);
+    // The same, baking only the letters in `only` (the rest draw as nothing):
+    // a big display face for a few words (the death screen's brush lettering).
+    int addFont(const std::string& path, const std::vector<float>& sizes, const std::string& only);
     // Bakes a font again in the same place (same sizes): to swap the text face
     // at run time. False if it doesn't fit there.
     bool replaceFont(int font, const std::string& path);
@@ -94,7 +97,7 @@ public:
     float capHeight(float pixelHeight) const; // how tall capital letters are
 
 private:
-    static constexpr uint32_t kImageWidth = 1024, kImageHeight = 1024;
+    static constexpr uint32_t kImageWidth = 1024, kImageHeight = 1280; // (1280: room for a display face under the menu fonts)
     struct Glyph {
         glm::vec2 uv0{0.0f}, uv1{0.0f}; // the cell in the image
         float advance = 0.0f;           // pixels at the baked size
@@ -107,9 +110,11 @@ private:
         std::vector<BakedSize> sizes;
         int top = 0, bottom = 0; // rows of the image it takes
         std::string path;
+        std::string only; // baked letters only (empty: all of them)
     };
     const BakedSize& pick(float pixelHeight) const;
-    bool bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit);
+    bool bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit,
+              const std::string& only = {});
 
     std::vector<uint8_t> m_image;
     std::vector<OverlayVertex>* m_out = nullptr;

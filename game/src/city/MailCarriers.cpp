@@ -1,4 +1,4 @@
-// The U.S. Postal Disservice's letter carriers (city/CityServices.h).
+// The U.S. Mail's letter carriers (city/CityServices.h).
 //
 // Modelled on a city "park and loop" route: the carrier drives the delivery
 // truck to a block, parks at the kerb, walks the loop house to house with the

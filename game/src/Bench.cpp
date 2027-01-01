@@ -1,6 +1,7 @@
 #include "Bench.h"
 
 #include <redline/Log.h>
+#include <redline/Mesh.h>
 #include <redline/Profiler.h>
 #include "LiveStats.h"
 
@@ -55,6 +56,16 @@ void Bench::uploads(uint32_t meshes, uint64_t bytes)
     m_uploadedBytes += bytes;
 }
 
+void Bench::streaming(size_t holes, float uploadMs)
+{
+    if (!active() || !m_measuring)
+        return;
+    if (holes > 0)
+        ++m_holeFrames;
+    m_holesMax = std::max(m_holesMax, holes);
+    m_uploadWorstMs = std::max(m_uploadWorstMs, uploadMs);
+}
+
 void Bench::frame(const redline::RenderStats& stats, size_t submitted)
 {
     if (!active() || !m_measuring)
@@ -80,6 +91,10 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_probeFaces += double(stats.probeFaces);
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
+    m_vramSystem = std::max(m_vramSystem, stats.gpuSystemMemoryMB);
+    m_vramTotal = std::max(m_vramTotal, stats.gpuMemoryMB + stats.gpuSystemMemoryMB);
+    m_meshMB = std::max(m_meshMB, float(double(redline::liveMeshBytes()) / (1024.0 * 1024.0)));
+    m_copyWaits = stats.copyWaits;
     ++m_samples;
     if (stats.renderWidth > 0) {
         char u[96];
@@ -197,6 +212,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     std::snprintf(line, sizeof line, "First-use work while measuring: %llu meshes uploaded (%.1f MB)\n",
                   static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
     out += line;
+    std::snprintf(line, sizeof line, "Streaming: %zu frames with holes near the camera (at most %zu chunks), worst chunk upload %.2f ms%s\n",
+                  m_holeFrames, m_holesMax, double(m_uploadWorstMs), m_copyWaits ? ", GPU waited on a copy" : "");
+    out += line;
     if (!m_hitches.empty()) {
         std::vector<Hitch> worst = m_hitches;
         std::sort(worst.begin(), worst.end(), [](const Hitch& a, const Hitch& b) { return a.ms > b.ms; });
@@ -239,10 +257,17 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
                      over(33.4f), over(50.0f), over(100.0f), stutterShare);
         std::fprintf(f, "  \"meshes_uploaded\": %llu,\n  \"upload_mb\": %.2f,\n",
                      static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
+        std::fprintf(f, "  \"stream_hole_frames\": %zu,\n  \"stream_holes_max\": %zu,\n  \"stream_upload_worst_ms\": %.3f,\n  \"copy_waits\": %llu,\n",
+                     m_holeFrames, m_holesMax, double(m_uploadWorstMs), static_cast<unsigned long long>(m_copyWaits));
         std::fprintf(f, "  \"submitted\": %.1f,\n  \"drawn\": %.1f,\n  \"culled\": %.1f,\n  \"draw_calls\": %.1f,\n  \"batches\": %.1f,\n",
                      m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s);
         std::fprintf(f, "  \"triangles\": %.0f,\n  \"shadow_triangles\": %.0f,\n  \"occluded\": %.1f,\n  \"probe_triangles\": %.0f,\n",
                      m_triangles / s, m_shadowTriangles / s, m_occluded / s, m_probeTriangles / s);
+        // Memory peaks (tools/perf/check_perf.py holds them to tools/perf/memory_budget.json): meshes counted by
+        // the engine on any renderer; the card's own numbers on Direct3D 12 (on the card, and what Windows moved
+        // out to system RAM when the card was full).
+        std::fprintf(f, "  \"mesh_mb\": %.1f,\n  \"vram_system_mb\": %.1f,\n  \"vram_total_mb\": %.1f,\n",
+                     double(m_meshMB), double(m_vramSystem), double(m_vramTotal));
         std::fprintf(f, "  \"vram_mb\": %.1f,\n  \"gpu_ms_avg\": %.3f,\n  \"cpu_ms\": {",
                      double(m_vram), m_gpuSamples ? m_gpuFrame / double(m_gpuSamples) : 0.0);
         bool first = true;

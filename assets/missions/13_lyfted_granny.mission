@@ -1,0 +1,63 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# Two-Wheel Mabel (30_mabel) books a RideLine, and it's Teo who turns up.
+# She drove getaway for the Kessick crews in '79; she sets Teo a time to beat,
+# critiques his lines, and tips in advice (and cash) if he drives like he
+# means it. Only once Teo has met her (stranger.mabel).
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_granny
+title "Mabel needs a ride"
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "Two-Wheel Mabel, late for bingo, and you're her driver."
+requires done.out and stranger.mabel == 1
+repeatable
+weight 0.5
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare "Mabel" voice 2
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random shop from pickup within 900 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare 23 at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Well, well. The Marisol boy. Driving for an app now? Ozzie said you'd gone straight."
+say teo "Trying to."
+say fare "{dest}, dear. Bingo starts soon, and I don't like to wait."
+wait_talk
+timer route dest 0.9 "Get her to bingo"
+objective "Take {fare} to {dest}"
+wait 8
+say fare "You brake too early, dear. In seventy-nine I took the Kessick River bridge on two wheels with a trunk full of payroll."
+say teo "I remember. You told me."
+say fare "I'm telling you again. Left here. Trust me."
+wait_talk
+reach dest in_car 10 stop
+timer stop
+drop fare any at dest_door
+if timer.left > 0
+  say fare "Not bad. Not bad at all. Here. Buy yourself a car with a real engine."
+  set gig.mood 2
+  set gig.cash_tip 50
+else
+  say fare "I'd have made it in half that. With the police behind me."
+  set gig.mood -1
+end
+wait_talk
+pass

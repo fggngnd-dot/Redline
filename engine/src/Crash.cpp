@@ -310,7 +310,46 @@ DWORD WINAPI writeCrash(void* param)
     // The minidump: threads, stacks, modules and the memory they point at.
     std::string dumpLine;
     const fs::path dumpPath = fs::path(g_folder) / (name + ".dmp");
-    HANDLE file = CreateFileW(dumpPath.wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // First from a helper process (this exe started again with --crash-dump-helper):
+    // Microsoft's advice, because MiniDumpWriteDump from inside the crashed process
+    // suspends its other threads and can deadlock on a lock one of them holds (a CI
+    // run hung 20 minutes in it). In here only if the helper can't.
+    bool helped = false;
+    {
+        wchar_t exe[MAX_PATH] = {};
+        if (GetModuleFileNameW(nullptr, exe, MAX_PATH) > 0) {
+            wchar_t args[96];
+            std::swprintf(args, 96, L" --crash-dump-helper %lu %lu %llx ", static_cast<unsigned long>(GetCurrentProcessId()),
+                          static_cast<unsigned long>(job.threadId),
+                          static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(job.ep)));
+            std::wstring cmd = L"\"" + std::wstring(exe) + L"\"" + args + L"\"" + dumpPath.wstring() + L"\"";
+            STARTUPINFOW si{};
+            si.cb = sizeof si;
+            PROCESS_INFORMATION pi{};
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
+                               nullptr, &si, &pi)) {
+                DWORD code = 1;
+                if (WaitForSingleObject(pi.hProcess, 120000) == WAIT_OBJECT_0)
+                    GetExitCodeProcess(pi.hProcess, &code);
+                else
+                    TerminateProcess(pi.hProcess, 1);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                std::error_code sizeError;
+                if ((code == 0 || code == 2) && fs::file_size(dumpPath, sizeError) > 0 && !sizeError) {
+                    helped = true;
+                    dumpLine = "Dump:  " + dumpPath.string() +
+                               (code == 2 ? " (lean: the full dump failed in the helper)" : "") + "\n";
+                }
+            }
+        }
+    }
+    HANDLE file = helped ? INVALID_HANDLE_VALUE
+                         : CreateFileW(dumpPath.wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (helped)
+        prune("crash-", ".dmp", 5);
     if (file != INVALID_HANDLE_VALUE) {
         MINIDUMP_EXCEPTION_INFORMATION mei{};
         mei.ThreadId = job.threadId;
@@ -517,6 +556,52 @@ void onTerminate()
 }
 
 } // namespace
+
+#ifdef _WIN32
+int runDumpHelper(int argc, char** argv)
+{
+    if (argc < 6 || std::strcmp(argv[1], "--crash-dump-helper") != 0)
+        return -1;
+    // Silent and on its own: no crash handlers here (a crash in the helper can't start
+    // another), and no Windows error dialog if it does crash. It opens no window (no
+    // console: CREATE_NO_WINDOW), loads nothing of the game, and ends as soon as the
+    // dump is written or can't be (the parent kills it after 2 minutes anyway).
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    const DWORD pid = static_cast<DWORD>(std::strtoul(argv[2], nullptr, 10));
+    const DWORD tid = static_cast<DWORD>(std::strtoul(argv[3], nullptr, 10));
+    const auto ep = static_cast<uintptr_t>(std::strtoull(argv[4], nullptr, 16));
+    HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, FALSE, pid);
+    if (!process)
+        return 1;
+    HANDLE file = CreateFileW(fs::path(argv[5]).wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        CloseHandle(process);
+        return 1;
+    }
+    MINIDUMP_EXCEPTION_INFORMATION mei{};
+    mei.ThreadId = tid;
+    mei.ExceptionPointers = reinterpret_cast<PEXCEPTION_POINTERS>(ep); // an address in the crashed process
+    mei.ClientPointers = TRUE;
+    const auto full = MINIDUMP_TYPE(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithDataSegs | MiniDumpWithThreadInfo |
+                                    MiniDumpWithUnloadedModules | MiniDumpWithHandleData | MiniDumpWithProcessThreadData);
+    int result = 0;
+    if (!MiniDumpWriteDump(process, pid, file, full, ep ? &mei : nullptr, nullptr, nullptr)) {
+        // Its other threads still run and can change what the full dump follows (ERROR_PARTIAL_COPY).
+        SetFilePointer(file, 0, nullptr, FILE_BEGIN);
+        SetEndOfFile(file);
+        result = MiniDumpWriteDump(process, pid, file, MINIDUMP_TYPE(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules),
+                                   ep ? &mei : nullptr, nullptr, nullptr)
+                     ? 2
+                     : 1;
+    }
+    CloseHandle(file);
+    CloseHandle(process);
+    return result;
+}
+#else
+int runDumpHelper(int, char**) { return -1; }
+#endif
 
 void install(const std::string& folder, bool dialog)
 {

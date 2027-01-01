@@ -7,7 +7,7 @@
 //     longitudinal = 0:0  0.08:1.15  0.25:1.05  1:0.95   # slip ratio : grip
 //     lateral      = 0:0  5:1.12  12:1  30:0.82  90:0.75 # slip angle (degrees) : grip
 //
-//     [car Toyoyo Camree]
+//     [car Hoshida Camree]
 //     tyre = street
 //     mass = 1560
 //     engine_torque = 250

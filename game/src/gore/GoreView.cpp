@@ -341,6 +341,14 @@ void GoreView::onEvent(Simulation& sim, const damage::BloodEvent& e)
     }
 }
 
+namespace {
+// A pool's drawn radius for `volume` ml: a 1.6 mm film, at most 1.7 m across.
+float poolRadius(float volume)
+{
+    return std::min(1.7f, std::sqrt(volume * 1e-6f / 0.0016f / kPi) * (goreLevel() == GoreLevel::Reduced ? 0.75f : 1.0f));
+}
+} // namespace
+
 void GoreView::feedPool(Simulation& sim, uint32_t key, const glm::vec3& at, float ml)
 {
     if (ml <= 0.0f)
@@ -364,15 +372,17 @@ void GoreView::feedPool(Simulation& sim, uint32_t key, const glm::vec3& at, floa
     }
     pool->volume += ml;
     pool->lastFed = m_time;
-    const float r = std::sqrt(pool->volume * 1e-6f / 0.0016f / kPi) * (goreLevel() == GoreLevel::Reduced ? 0.75f : 1.0f);
-    if (r > pool->drawn * 1.04f + 0.008f)
+    // Same radius as buildPool, capped the same way: uncapped, a pool past the
+    // cap looked bigger than its mesh on every feed and was rebuilt (a new mesh,
+    // ~100 ray casts) every frame while its body bled (41-44 new meshes a frame
+    // after a big fight in vvslov's playtest).
+    if (poolRadius(pool->volume) > pool->drawn * 1.04f + 0.008f)
         buildPool(sim, *pool);
 }
 
 void GoreView::buildPool(Simulation& sim, Pool& pool)
 {
-    const float r = std::min(1.7f, std::sqrt(pool.volume * 1e-6f / 0.0016f / kPi) *
-                                       (goreLevel() == GoreLevel::Reduced ? 0.75f : 1.0f));
+    const float r = poolRadius(pool.volume);
     pool.drawn = r;
     const int k = 32;
     const float rings[] = {0.33f, 0.66f, 1.0f};

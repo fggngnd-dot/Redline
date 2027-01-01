@@ -72,6 +72,7 @@ struct RouteSpec {
     // state's layout before it grew; growState() moves them). For roads out
     // on the keys and barrier islands, which sit off the map's grid.
     std::vector<glm::vec2> isles;
+    std::vector<glm::vec2> metres = {}; // or simply in world metres (Springfield's)
 };
 
 struct RouteSample {
@@ -153,7 +154,7 @@ struct Station {
 // Reserved in the plan for now; trains run in a later milestone.
 struct RailLine {
     std::string name;
-    std::string operatorName; // "Scamtrak" or "Constantly Tardy Authority"
+    std::string operatorName; // "Scamtrak" or "Shy Town Transit Authority"
     bool intercity = false;
     Route track;
     std::vector<Station> stations;
@@ -264,6 +265,7 @@ private:
     StreetClass lineClass(int line, bool lineAlongX, int along) const;
 
     const World& m_world;
+    std::vector<RouteSpec> m_plan; // this world's own plan, when it isn't Kaskaw's
     std::vector<Route> m_routes;
     std::vector<Interchange> m_interchanges;
     std::vector<RailLine> m_rail;

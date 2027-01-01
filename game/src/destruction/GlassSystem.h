@@ -29,6 +29,7 @@
 
 namespace sandbox {
 class World;
+struct Lot;
 }
 
 namespace sandbox::destruction {
@@ -58,6 +59,8 @@ struct GlassBreak {
     float area = 0.0f;                 // m² of glass
 };
 
+struct PanePrefetch;
+
 class GlassSystem {
 public:
     explicit GlassSystem(std::shared_ptr<const World> world);
@@ -75,6 +78,14 @@ public:
     // ~0.4 m off its plane), at once. `from` is where it came from (for the
     // shards and the sound). Returns the panes broken.
     int strike(const glm::vec3& point, float radius, const glm::vec3& from);
+    // Every pane windowPanes() gives has a painted room behind it (interior
+    // mapping), not a real one: broken, it just vanishes and shows nothing.
+    // So these panes don't break, from bullets, cars or blasts (vvslov, Sunday
+    // night playtest 12-21). Windows with real rooms behind them (hand-built
+    // places) are glass of their own and still break. Blown-out bays
+    // (setGone, Facades.h) still go: they rebuild the bay as a real hole.
+    // On for the destruction checks that test the glass model itself.
+    static inline bool fakeRoomsBreak = false;
     // Moves shock fronts on (within a time budget), and patches things up
     // out of sight of `viewer`.
     void step(float dt, const glm::vec3& viewer);
@@ -87,6 +98,10 @@ public:
     std::vector<GlassBreak> takeBreaks();
     int brokenPanes() const;
     bool busy() const { return !m_fronts.empty(); }
+    // The game turns this on: a blast's panes are built on a worker ahead of
+    // the shock front, so the frame never waits on a tower's mesh. Off (tests,
+    // headless runs), they are built in the step, the same every run.
+    void buildInBackground(bool on) { m_background = on; }
 
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
@@ -110,11 +125,19 @@ private:
         struct Target {
             float distance;
             int bx, bz, lot;
+            uint64_t seed;
         };
         std::vector<Target> targets; // nearest first
         size_t next = 0;
+        // Building a lot's panes means building its whole near-city mesh
+        // (~0.5 ms, up to ~9 ms for a tall tower; several times that on a busy
+        // machine), so a worker builds them ahead of the front, nearest first,
+        // and the step only breaks glass that is ready.
+        std::shared_ptr<PanePrefetch> prefetch;
     };
     LotGlass* lotGlass(int bx, int bz, int lot);
+    LotGlass* addLot(int bx, int bz, int lot, const Lot& l, std::vector<WindowPane> panes);
+    static void cancel(std::deque<Front>& fronts);
     void breakLot(LotGlass& g, const glm::vec3& centre, float tntKg);
     void evict();
 
@@ -123,6 +146,7 @@ private:
     std::deque<Front> m_fronts;
     std::vector<GlassBreak> m_breaks;
     float m_clock = 0.0f;
+    bool m_background = false;
 };
 
 } // namespace sandbox::destruction

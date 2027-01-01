@@ -8,8 +8,10 @@
 
 #include "Pedestrians.h"
 #include "gore/BodyGore.h"
+#include "ClothSim.h"
 #include "HairSim.h"
 
+#include <functional>
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -28,17 +30,25 @@ public:
     bool load(const PedestrianSystem& people, DressTier tier = DressTier::Mild);
     bool loaded() const { return !m_looks.empty(); }
     DressTier tier() const { return m_tier; }
+    int year() const { return m_year; } // the dressYear() they were built for
 
     // Adds an instance for everyone in view. `blend`: how far between the
     // last two simulation steps this frame is.
     void draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
               std::vector<redline::MeshInstance>& out);
+    // Set by the game: true for a place that can't be seen this frame (the portals: indoors, the
+    // street when no window shows it). Those people aren't posed, skinned or drawn.
+    std::function<bool(const glm::vec3&)> hidden;
 
     // The weather for everyone's hair: set each frame (seconds of game clock,
     // 0..1 rain). The wind comes from windAt() where each person stands.
     float hairClock = 0.0f;
     float hairWetness = 0.0f;
     float hairDistance = 45.0f;
+    // Clothes (C10): jacket fronts, hems and jeans swing and blow about this
+    // close (ClothSim.h guides as skin bones); further out they ride the body.
+    float clothDistance = 45.0f;
+    bool clothSim = true;
     const glm::vec3* hairWind = nullptr; // if set: this wind everywhere instead (--wind) // hair is simulated this close; further, it just follows the head
 
     // Wounds drawn on the bodies (blood, holes, severed limbs); null for none.
@@ -67,9 +77,12 @@ public:
 
 private:
     DressTier m_tier = DressTier::Mild;
+    int m_year = 0;
     struct Look {
         redline::SkinnedMeshData full, light;
         HairRig hair; // the guides both bodies' hair is bound to
+        ClothRig cloth;         // the loose parts of their garments
+        ClothBones clothBones;  // ...as skin bones of both bodies
         std::unique_ptr<redline::Mesh> fullGpu, lightGpu; // shared GPU-skinned copies (made on first use)
     };
     struct Slot {
@@ -78,15 +91,18 @@ private:
         bool seen = false;
         bool still = false; // lying still: skinned once, kept
         const redline::SkinnedMeshData* skin = nullptr; // what the mesh was made from
+        uint32_t cutKey = 0; // ...and which limbs were off then (BodyGore::cutKey)
         uint64_t goreStamp = 0;
         HairState hair;
         float hairClock = -1.0f;
+        ClothState cloth;
     };
     std::vector<Look> m_looks;
     std::unordered_map<uint32_t, Slot> m_slots;
     std::vector<std::unique_ptr<redline::Mesh>> m_lineup;
     std::vector<glm::vec3> m_lineupAt;
     std::vector<HairState> m_lineupHair;
+    std::vector<ClothState> m_lineupCloth;
     float m_lineupClock = -1.0f;
     std::vector<redline::Vertex> m_vertices;
     std::vector<glm::mat4> m_bones;

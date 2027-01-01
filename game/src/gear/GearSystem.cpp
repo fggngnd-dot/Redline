@@ -3,6 +3,7 @@
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <glm/geometric.hpp>
 
@@ -305,12 +306,104 @@ void GearSystem::stepHeld(const GearInput& in, const GearWorld& w, float dt)
     }
     case GearId::Count:
         break;
+    case GearId::MetalDetector:
+        stepDetector(in, w, dt);
+        break;
+    case GearId::FishingRod:
+        break; // casting, the strike and the fight are hunting's fishing (W8)
     default:
         if (in.usePressed && able) {
             const GearInfo& g = gearInfo(held);
             say(std::string(g.name) + ": " + g.blurb, 3.0f);
         }
         break;
+    }
+}
+
+void GearSystem::stepDetector(const GearInput& in, const GearWorld& w, float dt)
+{
+    m_reading = {};
+    m_coilGround = Ground::None;
+    const bool able = w.onFoot && w.canUse;
+    if (!able || !w.ground) {
+        m_dig = -1.0f;
+        return;
+    }
+    if (!m_kit.usable(GearId::MetalDetector)) {
+        if (in.usePressed) {
+            emit(GearSound::Empty, w.eye);
+            say("Detector battery dead");
+        }
+        m_dig = -1.0f;
+        return;
+    }
+    m_kit.drain(GearId::MetalDetector, dt);
+    // What's buried in the cells round the coil (each cell's ground decides what it holds).
+    const glm::vec2 coil{w.coil.x, w.coil.z};
+    float groundY = 0.0f;
+    m_coilGround = w.ground(coil, groundY);
+    m_near.clear();
+    const int cx = int(std::floor(coil.x / kFindCell)), cz = int(std::floor(coil.y / kFindCell));
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            float h = 0.0f;
+            const glm::vec2 centre{(float(cx + dx) + 0.5f) * kFindCell, (float(cz + dz) + 0.5f) * kFindCell};
+            const Ground g = w.ground(centre, h);
+            // The lake bed is for divers and waders: the coil has to be down there.
+            if ((g == Ground::LakeBed || g == Ground::RiverBed) && w.coil.y > h + 1.2f)
+                continue;
+            findsInCell(cx + dx, cz + dz, g, w.seed, m_near);
+        }
+    if (m_coilGround != Ground::None)
+        m_reading = readCoil(m_near, coil, w.coil.y - groundY, m_kit.dug());
+    // The tone: a beep as the coil crosses a target (iron is shown but kept quiet).
+    if (m_reading.signal > 0.15f && m_lastSignal <= 0.15f && !m_reading.iron)
+        emit(GearSound::DetectTone, w.coil, toneForId(m_reading.targetId), 0.4f + 0.6f * m_reading.signal);
+    m_lastSignal = m_reading.signal;
+
+    // Digging: hold use over a strong signal.
+    if (in.use && (m_dig >= 0.0f || m_reading.signal > 0.45f)) {
+        if (m_dig < 0.0f) {
+            m_dig = 0.0f;
+            m_digUid = m_reading.uid;
+            m_digSound = 0.0f;
+        }
+        const BuriedFind* target = nullptr;
+        for (const BuriedFind& f : m_near)
+            if (f.uid == m_digUid)
+                target = &f;
+        if (!target) {
+            m_dig = -1.0f;
+            return;
+        }
+        const bool sand = m_coilGround == Ground::Sand || m_coilGround == Ground::LakeBed;
+        const float seconds = (sand ? 2.5f : 4.0f) + target->depth * 15.0f;
+        m_dig += dt / seconds;
+        m_digSound -= dt;
+        if (m_digSound <= 0.0f) {
+            emit(sand ? GearSound::DigSand : GearSound::DigSoil, w.coil);
+            m_digSound = 0.75f;
+        }
+        if (m_dig >= 1.0f) {
+            const FindKind& k = findKinds()[size_t(target->kind)];
+            m_kit.markDug(target->uid);
+            if (k.value > 0) {
+                say(std::string("Found: ") + k.name + " ($" + std::to_string(k.value) + ")", 3.0f);
+                if (w.found)
+                    w.found(k.name, k.value);
+            } else if (std::string(k.key) == "handgun") {
+                say("A rusted handgun. Someone threw this away for a reason.", 3.5f);
+                if (w.found)
+                    w.found(k.name, 0);
+            } else {
+                std::string what = k.name;
+                what[0] = char(std::tolower(static_cast<unsigned char>(what[0])));
+                say("Just a " + what, 2.0f);
+            }
+            m_dig = -1.0f;
+        }
+    } else {
+        m_dig = -1.0f;
     }
 }
 

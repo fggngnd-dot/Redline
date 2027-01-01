@@ -1,0 +1,47 @@
+# Cumbia del Lago: written by tools/music/songs/pachanga/cumbia_lago.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Cumbia del Lago"
+artist = "Los Primos del Muelle"
+station = "pachanga"
+energy = 2
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.5
+
+[track."Percussion"]
+program = "@vcsl_latin"
+gain = -2.0
+room = 0.2
+width = 1.4
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/01-kit-sticks.sfz"
+cc = { 4 = 0 }
+gain = -6.0
+room = 0.15
+
+[track."Bass"]
+program = "karoryfer.black-and-blue-basses/Programs/04-babyblue_warm.sfz"
+gain = -2.0
+
+[track."Guitar"]
+program = "karoryfer.black-and-green-guitars/Programs/05-green_staccato.sfz"
+amp = 1.6
+tone = 4500
+gain = -7.0
+pan = -0.4
+room = 0.2
+
+[track."Clarinet"]
+program = "@vsco_clarinet"
+gain = -2.0
+pan = 0.15
+room = 0.3
+
+[track."Organ"]
+program = "@jupiter4_mellow_organ"
+gain = -14.0
+pan = 0.4
+room = 0.4

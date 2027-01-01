@@ -61,10 +61,17 @@ const char* placeShortName(PlaceId id)
     switch (id) {
     case PlaceId::PortlysBeef: return "Portly's";
     case PlaceId::SevenElevated: return "7-Elevated";
-    case PlaceId::ChasedBankHQ: return "Chased Bank";
+    case PlaceId::ChasedBankHQ: return "Union Lake Bank";
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
     case PlaceId::PoliceHQ: return "the 1st District";
+    case PlaceId::PackersTavern: return "Packers Tavern";
+    case PlaceId::KessickYard: return "Kessick Yard";
+    case PlaceId::CheckPoint: return "Check Point";
+    case PlaceId::BogeyBay: return "Bogey Bay";
+    case PlaceId::SweetSpot: return "Sweet Spot";
+    case PlaceId::LeadFoot: return "Lead Foot";
+    case PlaceId::Grindhouse: return "the Grindhouse";
     default: return "here";
     }
 }
@@ -216,7 +223,7 @@ void PlaceSystem::updateStaff(Simulation& sim, PlaceState& p, float distance)
         for (size_t s = 0; s < p.design.staff.size(); ++s) {
             const StaffPost& post = p.design.staff[s];
             const bool out = s < p.staffOutAt.size() && p.staffOutAt[s] >= 0.0f;
-            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look));
+            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look, post.seat));
         }
         p.staffHere = true;
     } else if (p.staffHere && distance > 140.0f) {
@@ -525,6 +532,16 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         }
         break;
     case SpotKind::GarageBay: break;
+    case SpotKind::PoolTable: // (activities/: the bar games prompt for themselves)
+    case SpotKind::Dartboard: break;
+    case SpotKind::Shuffleboard: break;
+    case SpotKind::BarDice: break;
+    case SpotKind::Cornhole: break;
+    case SpotKind::ChessTable: break;
+    case SpotKind::MiniGolf: break;
+    case SpotKind::BattingCage: break;
+    case SpotKind::KartTrack: break;
+    case SpotKind::SkatePark: break;
     case SpotKind::RadioRack:
         if (p.rackWreckedAt >= 0.0f) {
             m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";
@@ -563,6 +580,8 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 p.cars.erase(p.cars.begin() + std::ptrdiff_t(i));
                 changed = true;
                 continue;
+            } else {
+                sc.damage = car->damage; // shot or rammed where it stands: kept that way
             }
         }
         ++i;
@@ -571,8 +590,10 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
     if (distance < 100.0f)
         for (StoredCar& sc : p.cars)
             if (!sc.carId)
-                if (Car* car = cars.spawn(sc.model, sc.paint, sc.position + glm::vec3(0, 0.15f, 0), sc.yaw))
+                if (Car* car = cars.spawn(sc.model, sc.paint, sc.position + glm::vec3(0, 0.15f, 0), sc.yaw)) {
                     sc.carId = car->id;
+                    car->damage = sc.damage;
+                }
     // A car left standing in an empty bay is now kept.
     if (distance < 60.0f) {
         const Car* driving = sim.playerCar();
@@ -600,6 +621,7 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 sc.paint = c->paintPick;
                 sc.position = at;
                 sc.yaw = std::atan2(fwd.x, fwd.z);
+                sc.damage = c->damage;
                 sc.carId = c->id;
                 p.cars.push_back(sc);
                 changed = true;
@@ -736,6 +758,15 @@ void PlaceSystem::litRooms(const glm::vec3& around, float reach, std::vector<red
         out.push_back(r.second);
 }
 
+bool PlaceSystem::inRoom(const glm::vec3& p) const
+{
+    for (const PlaceState& s : m_places)
+        for (const redline::Bounds& b : s.design.rooms)
+            if (p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z && p.y >= b.min.y - 0.3f && p.y <= b.max.y)
+                return true;
+    return false;
+}
+
 void PlaceSystem::teleport(Simulation& sim, int index)
 {
     if (index < 0 || index >= kPlaceCount || m_places[size_t(index)].design.id == PlaceId::None || sim.playerCar())
@@ -778,7 +809,7 @@ void PlaceSystem::writeLines(std::ostream& f) const
               << ft.position.z << " " << ft.yaw << "\n";
         for (const StoredCar& c : p.cars)
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
-              << c.position.y << " " << c.position.z << " " << c.yaw << "\n";
+              << c.position.y << " " << c.position.z << " " << c.yaw << " " << c.damage << "\n";
     }
 }
 
@@ -848,8 +879,12 @@ bool PlaceSystem::readLine(const std::string& line)
     }
     if (what == "car") {
         StoredCar c;
-        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw))
+        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw)) {
+            if (!(s >> c.damage)) // saves before the damage was kept
+                c.damage = 0.0f;
+            c.damage = std::clamp(c.damage, 0.0f, 1.0f);
             m_places[size_t(i)].cars.push_back(c);
+        }
         return true;
     }
     return false;

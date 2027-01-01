@@ -195,6 +195,64 @@ glm::vec3 SeaSampler::velocity(glm::vec2 xz)
     return water.velocityAt(xz, 0.0f, false) + w;
 }
 
+void SeaPatch::build(glm::vec2 centre, glm::vec2 forward, float halfLength, float halfWidth, int maxPoints)
+{
+    const float l = glm::length(forward);
+    along = l > 1e-4f ? forward / l : glm::vec2(0.0f, 1.0f);
+    across = {along.y, -along.x};
+    spacing = std::max(0.5f, std::sqrt(4.0f * halfLength * halfWidth / float(std::max(maxPoints, 4))));
+    nu = int(std::ceil(2.0f * halfLength / spacing)) + 1;
+    nv = int(std::ceil(2.0f * halfWidth / spacing)) + 1;
+    origin = centre - along * (0.5f * spacing * float(nu - 1)) - across * (0.5f * spacing * float(nv - 1));
+    heights.resize(size_t(nu) * size_t(nv));
+    flows.resize(heights.size());
+    for (int i = 0; i < nu; ++i)
+        for (int j = 0; j < nv; ++j) {
+            const glm::vec2 p = origin + along * (spacing * float(i)) + across * (spacing * float(j));
+            heights[size_t(i) * size_t(nv) + size_t(j)] = base.height(p);
+            flows[size_t(i) * size_t(nv) + size_t(j)] = base.velocity(p);
+        }
+}
+
+bool SeaPatch::cell(glm::vec2 xz, int& i, int& j, float& fu, float& fv) const
+{
+    const glm::vec2 r = xz - origin;
+    const float u = glm::dot(r, along) / spacing, v = glm::dot(r, across) / spacing;
+    if (nu < 2 || nv < 2 || !(u >= 0.0f && v >= 0.0f && u <= float(nu - 1) && v <= float(nv - 1)))
+        return false;
+    i = std::min(int(u), nu - 2);
+    j = std::min(int(v), nv - 2);
+    fu = u - float(i);
+    fv = v - float(j);
+    return true;
+}
+
+float SeaPatch::height(glm::vec2 xz)
+{
+    int i, j;
+    float fu, fv;
+    if (!cell(xz, i, j, fu, fv))
+        return base.height(xz);
+    const float* r0 = &heights[size_t(i) * size_t(nv)];
+    const float* r1 = r0 + nv;
+    const float a = r0[j] + (r0[j + 1] - r0[j]) * fv;
+    const float b = r1[j] + (r1[j + 1] - r1[j]) * fv;
+    return a + (b - a) * fu;
+}
+
+glm::vec3 SeaPatch::velocity(glm::vec2 xz)
+{
+    int i, j;
+    float fu, fv;
+    if (!cell(xz, i, j, fu, fv))
+        return base.velocity(xz);
+    const glm::vec3* r0 = &flows[size_t(i) * size_t(nv)];
+    const glm::vec3* r1 = r0 + nv;
+    const glm::vec3 a = r0[j] + (r0[j + 1] - r0[j]) * fv;
+    const glm::vec3 b = r1[j] + (r1[j + 1] - r1[j]) * fv;
+    return a + (b - a) * fu;
+}
+
 HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler& water, const HydroTuning& tuning,
                        HydroMemory& memory, float dt)
 {

@@ -104,6 +104,7 @@ void GameMusic::update(const Simulation& sim, bool paused, float dt)
     }
     in.storyCue = storyCue;
     in.storyLevel = storyLevel;
+    m_director.explorePieces = explorePieces;
     std::vector<std::string> stingers = m_director.update(in, paused ? 0.0f : dt);
     for (std::string& s : m_storyStingers)
         stingers.push_back(std::move(s));

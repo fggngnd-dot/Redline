@@ -7,7 +7,7 @@ change and redistribute, with no credit required. We credit the makers anyway, w
 The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;
 each font's licence (OFL.txt) is downloaded next to it.
 
-They are not stored in this repository: CMake downloads them (about 273 MB) into
+They are not stored in this repository: CMake downloads them (about 298 MB) into
 `out/build/<preset>/bin/assets` the first time you configure, from copies pinned to exact commits and
 checked against SHA-256 sums. Poly Haven files come from the
 [zuujis-cc0](https://github.com/zuujis-cc0) GitHub mirrors of [Poly Haven](https://polyhaven.com)
@@ -54,6 +54,17 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | poly_wool_herringbone | [Poly Haven](https://polyhaven.com/a/poly_wool_herringbone) | CC0 |
 | Texture | bark_brown_02 | [Poly Haven](https://polyhaven.com/a/bark_brown_02) | CC0 |
 | Texture | pine_bark | [Poly Haven](https://polyhaven.com/a/pine_bark) | CC0 |
+| Texture | weathered_plank_siding | [Poly Haven](https://polyhaven.com/a/weathered_plank_siding) | CC0 |
+| Texture | weathered_planks | [Poly Haven](https://polyhaven.com/a/weathered_planks) | CC0 |
+| Texture | cobblestone_pavement | [Poly Haven](https://polyhaven.com/a/cobblestone_pavement) | CC0 |
+| Texture | leather_white | [Poly Haven](https://polyhaven.com/a/leather_white) | CC0 |
+| Texture | fabric_leather_02 | [Poly Haven](https://polyhaven.com/a/fabric_leather_02) | CC0 |
+| Texture | scuba_suede | [Poly Haven](https://polyhaven.com/a/scuba_suede) | CC0 |
+| Texture | dirty_carpet | [Poly Haven](https://polyhaven.com/a/dirty_carpet) | CC0 |
+| Texture | leather_red_03 | [Poly Haven](https://polyhaven.com/a/leather_red_03) | CC0 |
+| Texture | brown_mud_dry | [Poly Haven](https://polyhaven.com/a/brown_mud_dry) | CC0 |
+| Texture | brown_mud_03 | [Poly Haven](https://polyhaven.com/a/brown_mud_03) | CC0 |
+| Texture | sandstone_blocks_05 | [Poly Haven](https://polyhaven.com/a/sandstone_blocks_05) | CC0 |
 | Model | fire_hydrant | [Poly Haven](https://polyhaven.com/a/fire_hydrant) | CC0 |
 | Model | street_lamp_01 | [Poly Haven](https://polyhaven.com/a/street_lamp_01) | CC0 |
 | Model | street_lamp_02 | [Poly Haven](https://polyhaven.com/a/street_lamp_02) | CC0 |
@@ -105,6 +116,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Model | wooden_display_shelves_01 | [Poly Haven](https://polyhaven.com/a/wooden_display_shelves_01) | CC0 |
 | Model | plastic_crate_01 | [Poly Haven](https://polyhaven.com/a/plastic_crate_01) | CC0 |
 | Model | metal_toolbox | [Poly Haven](https://polyhaven.com/a/metal_toolbox) | CC0 |
+| Font | Oswald by Vernon Adams | [googlefonts/OswaldFont](https://github.com/googlefonts/OswaldFont) | SIL Open Font License 1.1 |
 | Font | Anton by Vernon Adams | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Archivo Black by Omnibus-Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
@@ -112,24 +124,26 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Permanent Marker by Font Diner | [Google Fonts](https://fonts.google.com) | Apache License 2.0 |
+| Font | UnifrakturCook by j. 'mach' wust | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT Bold by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT Italic by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif Bold by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif Italic by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
 | Character packs (assets/characters) | Shape targets (face, body, ears), the 34 facial expression units, region masks and the unwrapped-face UV layout used to build Teo in Blender (tools/characters) | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) | CC0 (assets; the plugin code is GPL and is not shipped) |
 | Font | Cinzel by Natanael Gama, UnifrakturMaguntia by j. 'mach' wust, Herr Von Muellerhoff by Sudtipos (banknote and certificate lettering in assets/models/valuables; fetched by tools/valuables/make_valuables_art.py, not shipped as fonts) | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Banknote portraits (assets/models/valuables/paper.png) | The MakeHuman / MPFB base head (CC0) from vvslov's GemProject, re-dressed and rendered as clay in Blender, then line-engraved (tools/valuables/render_portraits.py); the founders are made up | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) via vvslov's GemProject | CC0 |
 | Gems (assets/models/valuables/gems.*) | 509 gem cuts, colours and facts made by vvslov for GemProject (converted by tools/gems/convert_gems.py) | vvslov | Own work |
-| Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather) painted into Teo's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
-
-## Police radio voices
-
-Downloaded by `cmake/Voices.cmake` into `bin/assets/voices` (about 330 MB), pinned and checked against SHA-256 sums.
-The game runs Piper as a separate program; nothing of it is linked into the game.
-
-| What | Source | Licence |
-|---|---|---|
-| Piper 2023.11.14-2 (text-to-speech program) | [rhasspy/piper](https://github.com/rhasspy/piper) | MIT (it ships espeak-ng, GPL-3.0, as its own program files) |
-| Voice en_US-ljspeech-high (dispatcher) | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | Public domain dataset |
-| Voices en_US-john-medium, en_US-kristin-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LibriVox](https://librivox.org) recordings | Public domain dataset |
-| Voice en_US-bryce-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Public domain dataset |
+| Sentinel museum letters and prints (assets/models/sentinel, assets/textures/sentinel) | SHY TOWN letters modelled in Blender in its built-in font (tools/blender/make_sentinel_letters.py); the prints, panorama, Wacker lounge print and letter photos are frames Redline itself rendered of Shy Town (tools/sentinel/make_museum_prints.py) | Redline | Own work |
+| Heavy trucks and trailers (assets/cars/: freightlurker-roadhog-590, great-drain-everlast-53-dry-van, heil-mary-petrolia-9200-tanker, fontainebleh-revoltin-48-flatbed, mack-n-cheese-granite-dump, mcneilus-bueller-bridgemaster-mixer, mani-tex-mex-40124-boom-truck, am-general-ly-hum-drum-troop-carrier, lenco-motive-barecat-armoured-car, internationale-strongbox, internationale-durastir-chip-dump, fraud-f-650-sump-thing-pump-truck, fraud-f-750-utility) | Modelled in Blender from Python scripts by vvslov for Redline (redline-heavy handoff), converted by tools/cars/newset/heavy.py | vvslov | Own work |
+| Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather, bi_stretch nylon twill, stretch_poplin cotton for shirts, chinos and shorts) painted into Teo's and the street wardrobe's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
+| Heroine (assets/characters/heroine) | vvslov's own Heroine, built by vvslov in MakeHuman/MPFB for the GemProject; her body is the MakeHuman base mesh with macro targets, refitted by tools/characters/import_fbx.py | vvslov; [MakeHuman](http://www.makehumancommunity.org) | vvslov's own work; MakeHuman assets CC0 |
+| Heroine's hooded sweat jacket (assets/characters/heroine/hoodie.garment, wardrobe_hoodie_*) | "elvs hooded sweat jacket1" mesh and textures | Elvaerwyn, [MakeHuman community assets](http://www.makehumancommunity.org) | CC BY (credit: Elvaerwyn) |
+| Heroine's tight jeans and sleeveless crop top (tight_jeans.garment, crop_top.garment, wardrobe_jeans_*, wardrobe_croptop_*) | "female tight jeans" and "sleeveless crop top" meshes and textures | punkduck, [MakeHuman community assets](http://www.makehumancommunity.org) | CC BY (credit: punkduck) |
+| Heroine's ankle boots and blunt bob hair (ankle_boots.garment, wardrobe_boots_*, heroine.hair, hair_*) | "ankle boots female" and "blunt bob" meshes and textures | MargaretToigo, [MakeHuman community assets](http://www.makehumancommunity.org) | CC0 |
 
 ## Motion capture
 

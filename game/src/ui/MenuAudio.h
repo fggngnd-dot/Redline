@@ -1,8 +1,10 @@
 #pragma once
 // The front end's sound, all real recordings like the rest of Redline's audio:
 //   * the logo sting: a real engine starting and revving, then a heavy metal hit
-//   * the menu theme: a slide-guitar blues riff played on an acoustic guitar,
-//     looping (music volume): Shy Town is a blues town
+//   * the menu theme: a boom-bap hip-hop loop (64 s of "Corner Store
+//     Philosophy", Redline's own song on real drum, bass, piano, vibes and
+//     violin recordings), looping (music volume). The only music on the title:
+//     the score stays out until play starts.
 //   * interface clicks: real switches and levers (interface volume)
 
 #include <redline/Audio.h>

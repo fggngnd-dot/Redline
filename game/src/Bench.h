@@ -26,6 +26,9 @@ public:
     void hitch(float ms, const std::string& cause);
     // Meshes uploaded to the GPU during a measured frame (first-use work).
     void uploads(uint32_t meshes, uint64_t bytes);
+    // World streaming during a measured frame: chunks near the camera with
+    // nothing drawn, and the main thread's time handing chunks to the GPU.
+    void streaming(size_t holes, float uploadMs);
     // Writes the report (also to the log). Safe to call when not active.
     void finish(const std::string& apiName, const std::string& gpuName);
 
@@ -41,9 +44,13 @@ private:
     std::vector<Hitch> m_hitches;
     double m_elapsedMs = 0.0;
     uint64_t m_uploadedMeshes = 0, m_uploadedBytes = 0;
+    size_t m_holeFrames = 0, m_holesMax = 0;
+    float m_uploadWorstMs = 0.0f;
+    uint64_t m_copyWaits = 0;
     double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0, m_occluded = 0, m_occludedTriangles = 0, m_occluders = 0, m_probeTriangles = 0, m_probeFaces = 0, m_clusterTriangles = 0, m_clusterShadowTriangles = 0, m_clusterRanges = 0, m_gpuClusterMeshes = 0, m_gpuClustersEarly = 0, m_gpuClustersLate = 0, m_gpuClustersTested = 0, m_gpuClusterTriangles = 0;
     size_t m_samples = 0;
     float m_vram = 0.0f;
+    float m_vramSystem = 0.0f, m_vramTotal = 0.0f, m_meshMB = 0.0f; // peaks
     uint64_t m_framesShown = 0; // frames on screen, generated ones too (0 = the renderer doesn't count them)
     std::string m_upscaler; // last frame's: "DLSS Quality 1707x960 -> 2560x1440", "TAA 1920x1080"...
     // GPU pass times (Direct3D 12): sum and worst per pass, in first-seen order.

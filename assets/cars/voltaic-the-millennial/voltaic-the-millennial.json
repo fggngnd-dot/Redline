@@ -1,0 +1,173 @@
+{
+ "id": "millennial",
+ "name": "The Millennial",
+ "maker": "Voltaic",
+ "year": 2000,
+ "slug": "voltaic-the-millennial",
+ "length": 4.24,
+ "width": 1.78,
+ "height": 1.43,
+ "wheelbase": 2.86,
+ "frontOverhang": 0.66,
+ "frontTrack": 1.5,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.345,
+ "rearWheelRadius": 0.345,
+ "rimRadius": 0.252,
+ "tyreWidth": 0.205,
+ "rearTyreWidth": 0.205,
+ "clearance": 0.14,
+ "box": [
+  [
+   -0.9919,
+   0.1499,
+   -2.1549
+  ],
+  [
+   0.9919,
+   1.43,
+   2.1478
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.54,
+  -0.02
+ ],
+ "steeringWheel": [
+  0.36,
+  0.915,
+  0.3
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9058286713660378,
+    0.6,
+    1.0275523697808815
+   ],
+   "axis": [
+    0.28734788556634544,
+    -0.9578262852211514,
+    -0.0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.907323447843523,
+    0.6,
+    -1.0400232962340974
+   ],
+   "axis": [
+    -0.2822162605150792,
+    0.9407208683835974,
+    0.18814417367671948
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    0.915,
+    0.3
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5397352537722907,
+   1.57
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.26,
+    2.0333926677703857
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.26,
+    2.033392906188965
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.16,
+    0.895
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.16,
+    0.895
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.75,
+    0.16,
+    -0.835
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.75,
+    0.16,
+    -0.835
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 400442,
+   "glass": 36510,
+   "engine": 1680,
+   "door_front_left": 33574,
+   "door_front_right": 33425,
+   "door_rear_left": 29664,
+   "door_rear_right": 29725,
+   "glass_door_front_left": 6640,
+   "glass_door_front_right": 6640,
+   "glass_door_rear_left": 12096,
+   "glass_door_rear_right": 12096,
+   "steering": 2769,
+   "wheel_front": 37816,
+   "wheel_rear": 37816,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 58534,
+   "glass": 22244,
+   "far": 3867,
+   "wheel_front": 6118,
+   "wheel_front_far": 697,
+   "wheel_rear": 6118,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 769261,
+ "movingParts": 18
+}

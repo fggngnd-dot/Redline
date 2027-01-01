@@ -56,6 +56,7 @@ constexpr float kRocketTop = 290.0f;      // m/s once the sustainer has burned
 constexpr float kRocketBoostAfter = 0.09f; // s: the sustainer lights ~11 m out
 constexpr float kRocketBurn = 0.5f;       // s of sustainer burn
 constexpr float kRocketLife = 4.4f;       // s: self-destructs around 920 m
+constexpr float kRocketArm = 5.0f;        // m: the fuze arms this far from the tube (closer, a hit is a dud)
 
 } // namespace
 
@@ -325,7 +326,9 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     const bool firearm = usesAmmo(m_current) && !isThrown(m_current);
     m_hold.style = w.hold;
     m_hold.muzzle = w.muzzle;
-    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f)
+    // (An empty launcher stays on the shoulder until its reload takes it down: between the shot and the
+    // reload it stood on end at his hip for a moment, 12-31 PC check.)
+    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f || (m_current == WeaponId::Rocket && magazine(WeaponId::Rocket) == 0 && spare(WeaponId::Rocket) > 0))
                             : (m_aimHeld && (m_current == WeaponId::Fists || isThrown(m_current)));
     if (m_switch > 0.0f)
         m_hold.aiming = false;
@@ -766,16 +769,22 @@ void Combat::launch(WeaponId kind, const glm::vec3& from, const glm::vec3& veloc
 {
     Ordnance o;
     o.kind = kind;
-    o.position = o.previous = from;
+    o.position = o.previous = o.from = from;
     o.velocity = velocity;
+    if (glm::length(velocity) > 1e-3f)
+        o.heading = glm::normalize(velocity);
     const glm::vec3 side = glm::cross(velocity, glm::vec3(0.0f, 1.0f, 0.0f));
     o.spinAxis = glm::length(side) > 1e-3f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
     // An M67's fuse: 4 to 5.5 s after the lever flies off.
     o.fuse = 4.0f + 0.8f * randomUnit();
     m_ordnance.push_back(o);
-    // Too many charges about (a sandbox spree): the oldest goes off.
-    if (m_ordnance.size() > 48)
-        detonate(m_ordnance.front(), m_ordnance.front().position);
+    // Too many charges about (a sandbox spree): the oldest goes off (a dud is just cleared away).
+    if (m_ordnance.size() > 48) {
+        if (m_ordnance.front().dud)
+            m_ordnance.front().age = -1.0f;
+        else
+            detonate(m_ordnance.front(), m_ordnance.front().position);
+    }
 }
 
 void Combat::throwHeld(Player& player)
@@ -847,7 +856,12 @@ void Combat::stepOrdnance(float dt)
             detonate(o, o.position + glm::vec3(0.0f, 0.08f, 0.0f));
             continue;
         }
-        if (o.kind == WeaponId::Rocket && o.age >= kRocketLife) {
+        if (o.kind == WeaponId::Rocket && o.dud) {
+            if (o.age >= 120.0f) {
+                o.age = -1.0f; // a dud lying about is cleared away after two minutes
+                continue;
+            }
+        } else if (o.kind == WeaponId::Rocket && o.age >= kRocketLife) {
             detonate(o, o.position); // the self-destruct
             continue;
         }
@@ -875,7 +889,7 @@ void Combat::stepOrdnance(float dt)
             continue;
         // Flight.
         if (o.kind == WeaponId::Rocket) {
-            if (o.age > kRocketBoostAfter && o.motor < kRocketBurn) {
+            if (!o.dud && o.age > kRocketBoostAfter && o.motor < kRocketBurn) {
                 o.motor += dt;
                 const float speed = glm::length(o.velocity);
                 if (speed < kRocketTop)
@@ -892,15 +906,32 @@ void Combat::stepOrdnance(float dt)
         if (len < 1e-5f)
             continue;
         const glm::vec3 dir = step / len;
+        if (o.kind == WeaponId::Rocket && len > 1e-3f)
+            o.heading = dir;
         const Hit h = traceBullet(o.position, dir, len + 0.05f);
         if (!h.hit) {
             o.position += step;
             continue;
         }
-        if (o.kind == WeaponId::Rocket) {
-            // Contact fuse: goes off against whatever it meets (a person, a car, a wall).
-            detonate(o, h.point - dir * 0.15f);
-            continue;
+        if (o.kind == WeaponId::Rocket && !o.dud) {
+            // Contact fuze: goes off against whatever it meets (a person, a car, a wall), once armed. Like
+            // a real PG-7-style round, it arms a few metres from the tube so the shooter isn't caught in
+            // his own blast; a hit closer than that is a dud: it bounces off and falls, the motor dead.
+            if (glm::length(h.point - o.from) >= kRocketArm) {
+                detonate(o, h.point - dir * 0.15f);
+                continue;
+            }
+            o.dud = true;
+            o.motor = kRocketBurn;
+            // Still 2.2 kg of steel at up to ~120 m/s: a person it meets takes a heavy blunt blow and is
+            // knocked down (a car is dented), with no blast.
+            const float speed = glm::length(o.velocity);
+            if (speed > 15.0f) {
+                WeaponInfo blow = weaponInfo(WeaponId::Bat);
+                blow.damage = 70.0f * std::min(1.0f, speed / kRocketLaunch);
+                blow.push = 2.2f * speed * 0.5f;
+                applyHit(h, dir, blow, WeaponId::Bat, true);
+            }
         }
         const bool person = h.dummy != SIZE_MAX || h.person != 0;
         if (o.kind == WeaponId::Sticky && !person) {

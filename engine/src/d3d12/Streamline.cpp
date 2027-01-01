@@ -159,6 +159,7 @@ struct State {
     bool frameBegun = false;         // beginFrame() ran and renderStart() hasn't yet
     bool constantsSet = false;       // setConstants() ran for this token
     std::string lastError;  // logged once each
+    bool warnedVram = false; // eWarnOutOfVRAM logged once
     // Frame Generation + Reflex.
     bool fgSupported = false, fgLoaded = false, reflex = false, pcl = false;
     int fgMax = 1;            // most frames per rendered frame (2 = 2x)
@@ -325,8 +326,12 @@ void start(ID3D12Device* device, IDXGIAdapter1* adapter, std::string& status)
     // Manual hooking: Streamline only sees what we hand it (the device, the
     // swap chain's factory); every other call goes straight to Direct3D.
     // Over-the-air updates: the NVIDIA driver may bring a newer DLSS model.
+    // Frame-based tagging: we tag with slSetTagForFrame (per frame token), which
+    // Streamline refuses with eErrorInvalidIntegration unless this flag is set
+    // (vvslov's RTX 5060 Ti fell back to TAA the first time DLSS tagged its images).
     pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking |
-                 sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins;
+                 sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins |
+                 sl::PreferenceFlags::eUseFrameBasedResourceTagging;
     pref.featuresToLoad = features;
     pref.numFeaturesToLoad = uint32_t(std::size(features));
     pref.engine = sl::EngineType::eCustom;
@@ -581,6 +586,16 @@ bool evaluate(const FrameInputs& in, std::string& error)
     o.useAutoExposure = in.exposure.resource ? sl::Boolean::eFalse : sl::Boolean::eTrue;
     // Presets left at default: NVIDIA's current recommended model per mode
     // (transformer K/M/L as of 310.x), updated by the driver over the air.
+    // REDLINE_DLSS_PRESET=J, K, L or M picks one for every mode, to compare on a
+    // real card (L: sharper and steadier than K, but slower).
+    if (const char* p = std::getenv("REDLINE_DLSS_PRESET"); p && *p) {
+        const char c = char(*p & ~0x20);
+        if (c >= 'J' && c <= 'M') {
+            const auto preset = sl::DLSSPreset(uint32_t(sl::DLSSPreset::ePresetJ) + uint32_t(c - 'J'));
+            o.dlaaPreset = o.qualityPreset = o.balancedPreset = o.performancePreset = o.ultraPerformancePreset =
+                o.ultraQualityPreset = preset;
+        }
+    }
     sl::Result r = a.setOptions(viewport, o);
     if (r != sl::Result::eOk)
         return failed("DLSS options", r, error);
@@ -608,6 +623,17 @@ bool evaluate(const FrameInputs& in, std::string& error)
 
     const sl::BaseStructure* inputs[] = {&viewport};
     r = a.evaluateFeature(sl::kFeatureDLSS, *g.token, inputs, 1, cmd);
+    if (r == sl::Result::eWarnOutOfVRAM) {
+        // Only a warning: DLSS ran and wrote its picture. Streamline adds it after
+        // a successful evaluate whenever DXGI's budget for this process reads
+        // used up (it can dip while the window is in the background). Falling back
+        // to TAA here threw DLSS away for the session on vvslov's RTX 5060 Ti.
+        if (!g.warnedVram) {
+            log::warn("DLSS: Streamline says the video memory budget is used up (DLSS still ran)");
+            g.warnedVram = true;
+        }
+        r = sl::Result::eOk;
+    }
     if (r != sl::Result::eOk)
         return failed("DLSS evaluate", r, error);
     g.lastError.clear();

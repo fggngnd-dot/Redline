@@ -21,6 +21,7 @@ struct Rung {
     const MotionClip* clip = nullptr;
     float speed = 0.0f;
     float stride = 0.0f;
+    float floor = 0.0f; // runs: how far over the ground the capture's lowest footfall is on our rig
 };
 
 struct Ladders {
@@ -34,6 +35,8 @@ MotionLibrary& lib()
     static MotionLibrary library;
     return library;
 }
+
+float lowestSole(const HumanoidPose& p);
 
 const Ladders& ladders()
 {
@@ -123,6 +126,17 @@ const Ladders& ladders()
                 if (x.clip && x.clip->name == "jog")
                     x = r;
         }
+        for (auto& gait : l.gait)
+            for (auto& ladder : gait)
+                for (Rung& r : ladder) {
+                    r.floor = 1.0f;
+                    HumanoidPose p;
+                    for (int k = 0; k < 32; ++k) {
+                        r.clip->samplePhase(float(k) / 32.0f, p);
+                        r.floor = std::min(r.floor, lowestSole(p));
+                    }
+                    r.floor = std::clamp(r.floor, 0.0f, 0.14f);
+                }
         for (const char* s : {"idle", "idle_b", "idle_still", "idle_wait", "idle_wait_b", "idle_shift", "idle_bus"})
             if (const MotionClip* c = m.find(s))
                 l.idles.push_back(c);
@@ -157,6 +171,50 @@ void blendInto(HumanoidPose& a, const HumanoidPose& b, float t)
         a.local[i] = glm::normalize(glm::slerp(a.local[i], q, t));
     }
     a.pelvisOffset = glm::mix(a.pelvisOffset, b.pelvisOffset, t);
+}
+
+// Our rig's legs: how high the hips stand, thigh and shin, and ankle to sole (Humanoid.cpp's kBones).
+constexpr float kHipHeight = 0.955f, kThigh = 0.438f, kShin = 0.443f, kSole = kHipHeight - 0.006f - kThigh - kShin;
+
+// How high over the ground the lowest heel or ball of a foot is.
+float lowestSole(const HumanoidPose& p)
+{
+    using namespace redline::physics;
+    float low = 1.0f;
+    for (const int thigh : {int(ThighL), int(ThighR)}) {
+        const glm::quat hip = p.local[Pelvis] * p.local[size_t(thigh)], shin = hip * p.local[size_t(thigh + 1)], foot = shin * p.local[size_t(thigh + 2)];
+        const glm::vec3 ankle = p.local[Pelvis] * glm::vec3(thigh == ThighL ? 0.112f : -0.112f, -0.006f, -0.011f) + hip * glm::vec3(0.0f, -kThigh, 0.0f) + shin * glm::vec3(0.0f, -kShin, 0.0f);
+        for (const float z : {-0.06f, 0.12f})
+            low = std::min(low, kHipHeight + p.pelvisOffset.y + (ankle + foot * glm::vec3(0.0f, -kSole, z)).y);
+    }
+    return low;
+}
+
+// The captures were of people with longer legs than our rig's: played as they are, everybody hovers some 5 cm over
+// the ground with knees about 13 degrees too bent. `ground` 0..1 puts the lowest heel or ball of a foot on it;
+// `tall` 0..1 eases the bend off while a leg is near straight (a leg swinging through keeps its own), the ankle
+// staying on its line from the hip and the foot at its angle to the ground.
+void onTheGround(HumanoidPose& p, float ground, float tall)
+{
+    using namespace redline::physics;
+    const glm::vec3 thighDown(0.0f, -kThigh, 0.0f), shinDown(0.0f, -kShin, 0.0f);
+    const glm::quat level(1.0f, 0.0f, 0.0f, 0.0f);
+    for (const int thigh : {int(ThighL), int(ThighR)}) {
+        glm::quat& T = p.local[size_t(thigh)];
+        glm::quat& S = p.local[size_t(thigh + 1)];
+        glm::quat& F = p.local[size_t(thigh + 2)];
+        const float bend = 2.0f * std::acos(std::min(1.0f, std::abs(S.w)));
+        if (tall > 0.01f && bend > 1e-3f) {
+            const float off = glm::radians(13.0f) * tall * (1.0f - smooth01((bend - glm::radians(32.0f)) / glm::radians(28.0f)));
+            const float want = std::max(std::min(bend, glm::radians(3.0f)), bend - off);
+            const glm::quat flat = T * S * F, straighter = glm::slerp(level, S.w < 0.0f ? -S : S, want / bend);
+            const glm::vec3 before = glm::normalize(T * (thighDown + S * shinDown)), after = glm::normalize(T * (thighDown + straighter * shinDown));
+            T = glm::normalize(glm::quat(after, before) * T);
+            S = glm::normalize(straighter);
+            F = glm::normalize(glm::inverse(T * S) * flat);
+        }
+    }
+    p.pelvisOffset.y -= std::clamp(lowestSole(p), -0.08f, 0.14f) * ground;
 }
 
 // Which rungs a speed falls between, and how far (below the first: idle -> first).
@@ -205,7 +263,7 @@ bool available()
     return !ladders().idles.empty() && !ladders().gait[0][0].empty();
 }
 
-bool idle(float time, uint32_t seed, HumanoidPose& out)
+static bool rawIdle(float time, uint32_t seed, HumanoidPose& out)
 {
     const Ladders& l = ladders();
     if (l.idles.empty())
@@ -216,12 +274,21 @@ bool idle(float time, uint32_t seed, HumanoidPose& out)
     return true;
 }
 
+bool idle(float time, uint32_t seed, HumanoidPose& out)
+{
+    if (!rawIdle(time, seed, out))
+        return false;
+    onTheGround(out, 1.0f, 1.0f);
+    return true;
+}
+
 bool talking(float time, uint32_t seed, HumanoidPose& out)
 {
     const Ladders& l = ladders();
     if (l.talks.empty())
         return idle(time, seed, out);
     l.talks[seed % l.talks.size()]->sample(time + float(seed % 53u) * 0.41f, out);
+    onTheGround(out, 1.0f, 1.0f);
     return true;
 }
 
@@ -248,19 +315,24 @@ bool locomotion(Gait gait, float speed, float phase01, float time, uint32_t seed
     const auto& ladder = ladderFor(gait, seed);
     const Pick p = pick(ladder, speed);
     phase01 -= std::floor(phase01);
+    // Running has its moments in the air, and a crouch, a limp or an old or tired walk its bent knees.
+    const bool crouching = gait == Gait::Crouch || gait == Gait::Sneak;
+    const bool bent = crouching || gait == Gait::Old || gait == Gait::Heavy || gait == Gait::Drunk || gait == Gait::HurtLeg || gait == Gait::HurtLegLeft || gait == Gait::HurtBelly || gait == Gait::Scared;
+    const float walking = 1.0f - smooth01(speed - 2.2f);
     if (p.lo < 0) {
         const bool crouched = gait == Gait::Crouch || gait == Gait::Sneak;
         if (crouched) {
             // Holding still crouched: the first frame of the sneak, gently breathing.
             ladder.front().clip->samplePhase(0.25f, out);
         } else {
-            idle(time, seed, out);
+            rawIdle(time, seed, out);
         }
         if (p.t > 0.0f) {
             HumanoidPose moving;
             ladder.front().clip->samplePhase(phase01, moving);
             blendInto(out, moving, p.t);
         }
+        onTheGround(out, walking, bent ? 0.0f : walking);
         return true;
     }
     ladder[size_t(p.lo)].clip->samplePhase(phase01, out);
@@ -268,6 +340,13 @@ bool locomotion(Gait gait, float speed, float phase01, float time, uint32_t seed
         HumanoidPose b;
         ladder[size_t(p.hi)].clip->samplePhase(phase01, b);
         blendInto(out, b, p.t);
+    }
+    onTheGround(out, walking, bent ? 0.0f : walking);
+    // A run keeps its moments in the air: the whole of it comes down until its footfalls land.
+    out.pelvisOffset.y -= glm::mix(ladder[size_t(p.lo)].floor, ladder[size_t(p.hi)].floor, p.t) * (1.0f - walking);
+    if (walking < 1.0f) {
+        const float over = lowestSole(out); // one footfall of a capture can be a couple of centimetres higher than the other
+        out.pelvisOffset.y -= over * (1.0f - smooth01(over / 0.06f)) * (1.0f - walking);
     }
     return true;
 }

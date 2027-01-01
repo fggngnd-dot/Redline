@@ -84,9 +84,10 @@ RoadGrip roadGrip(const RoadGripInput& in)
         r.onIce = blackIcePatch(in.position, r.ice);
         if (r.onIce)
             grip = std::min(grip, iceFriction(t));
-        // Hydroplaning: standing water from ~80 km/h, slush lower and sooner.
+        // Hydroplaning: standing water from ~80 km/h, deep slush from ~65 km/h (it builds a wedge
+        // in front of the tyre sooner than water does, but a town-speed drive through it doesn't).
         const float water = smoothstep(1.5f, 5.0f, g.film) * smoothstep(19.0f, 28.0f, v);
-        const float slushPlane = 0.6f * smoothstep(0.5f, 3.0f, g.slush) * smoothstep(14.0f, 22.0f, v);
+        const float slushPlane = 0.6f * smoothstep(0.5f, 3.0f, g.slush) * smoothstep(18.0f, 26.0f, v);
         r.planing = std::max(water, slushPlane);
         grip *= 1.0f - 0.85f * r.planing;
     } else if (in.kind == Ground::LakeIce) {

@@ -17,6 +17,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <array>
+#include <map>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -90,6 +92,8 @@ struct HairCardVertex {
 struct CharacterPack {
     std::string name;
     std::string target;           // path under assets/, for the body's shape
+    std::string bodyFile;         // or a mesh of his own (OwnBody.h), path under assets/, and
+    std::map<std::string, int> ownLayers; // the texture layer of each of its parts ("skin:face", "cloth:tee", "eye")
     float headMinY = 5.0f;        // UV islands whose centre (base mesh, decimetres) is above this are the head;
     glm::vec4 headUV{0, 0, 1, 1}; // the head island's UV box (u0, v0, u1, v1)
     int tiles = 2;
@@ -103,6 +107,9 @@ struct CharacterPack {
     std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
     std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
     std::vector<std::array<uint32_t, 3>> hairTriangles;
+    bool hairShell = false;
+    float age = 25.0f; // years ("age" in the .char; skin detail scales fold depth by it)
+    std::optional<glm::vec3> hairColour; // the groom's own colour ("haircolour" in the .char), when it has one       // the hair is one mesh (imported, e.g. from MakeHuman), not cards in root pairs
     int hairLayer = -1;                      // its strand atlas
     const Garment* garment(const std::string& n) const
     {
@@ -111,7 +118,7 @@ struct CharacterPack {
                 return &g;
         return nullptr;
     }
-    bool valid() const { return bodyLayer >= 0 && int(headLayers.size()) == tiles && (faceUV.empty() || faceLayer >= 0); }
+    bool valid() const { return !bodyFile.empty() || (bodyLayer >= 0 && int(headLayers.size()) == tiles && (faceUV.empty() || faceLayer >= 0)); }
 };
 // The pack called `name` if it was found and registered, else null.
 const CharacterPack* characterPack(const std::string& name);

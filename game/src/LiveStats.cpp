@@ -1,6 +1,7 @@
 #include "LiveStats.h"
 
 #include <redline/Log.h>
+#include <redline/Mesh.h>
 #include <redline/Profiler.h>
 #include <redline/Textures.h>
 
@@ -12,6 +13,8 @@
 
 namespace fs = std::filesystem;
 
+#include <redline/Mesh.h>
+
 namespace sandbox {
 
 namespace {
@@ -21,7 +24,12 @@ constexpr const char* kHeader =
     "gpu_ms,gpu_passes,draw_calls,instanced_batches,triangles,shadow_triangles,meshes_drawn,meshes_culled,"
     "meshes_occluded,probe_triangles,vram_mb,vram_budget_mb,chunks,chunk_mb,people,cars,cars_physics,"
     "physics_bodies,physics_active,player_x,player_y,player_z,camera_x,camera_y,camera_z,heading_deg,in_car,"
-    "stress_test,stress_s,hitches_33ms,hitches_50ms,hitches_100ms,meshes_uploaded,upload_mb";
+    "stress_test,stress_s,hitches_33ms,hitches_50ms,hitches_100ms,meshes_uploaded,upload_mb,"
+    "stream_holes,stream_hole_frames,stream_upload_worst_ms,stream_waiting_copies,stream_cache_mb,stream_detail_scale,"
+    "speed_kmh,geometry_heap_mb,geometry_used_mb,staging_mb,copies_in_flight,copy_waits,record_ms,command_lists,async_compute,"
+    "vram_in_system_ram_mb,geometry_dedicated_mb,meshes_drawn_after_free,"
+    "effect_puffs,effect_dropped,effect_screens,effect_detail,"
+    "vram_meshes_mb,vram_textures_mb,vram_targets_mb,vram_raytracing_mb,vram_mesh_kinds";
 
 // Text in a CSV cell: quoted, inner quotes doubled.
 std::string csvText(const std::string& s)
@@ -166,7 +174,9 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  "%.2f,%s,%zu,%zu,%zu,%zu,%zu,%zu,"
                  "%zu,%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
                  "%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%d,"
-                 "%s,%.1f,%d,%d,%d,%u,%.1f\n",
+                 "%s,%.1f,%d,%d,%d,%u,%.1f,"
+                 "%zu,%zu,%.2f,%zu,%.0f,%.2f,%.0f,%.0f,%.0f,%.0f,%u,%llu,%.2f,%u,%d,%.0f,%.0f,%llu,%zu,%zu,%.2f,%.2f,"
+                 "%.0f,%.0f,%.0f,%.0f,%s\n",
                  t, wallClock().c_str(), double(fps), double(avg), double(percentile(f, 0.5f)),
                  double(percentile(f, 0.95f)), double(percentile(f, 0.99f)), double(f.empty() ? 0.0f : f.back()), f.size(),
                  double(sim), double(stream), double(drawList), double(render), double(present), double(gpuWait), csvText(sections).c_str(),
@@ -176,8 +186,67 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  w.activeBodies, double(w.player.x), double(w.player.y), double(w.player.z), double(w.camera.x),
                  double(w.camera.y), double(w.camera.z), double(w.headingDeg), w.inCar ? 1 : 0,
                  csvText(w.stressTest).c_str(), double(w.stressSeconds), over(33.4f), over(50.0f), over(100.0f),
-                 w.meshesUploaded, double(w.uploadMegabytes));
+                 w.meshesUploaded, double(w.uploadMegabytes), w.streamHoles, w.streamHoleFrames,
+                 double(w.streamUploadWorstMs), w.streamWaitingCopies, double(w.streamCacheMB), double(w.streamDetailScale),
+                 double(w.speedKmh), double(rs.streamHeapMB), double(rs.streamUsedMB), double(rs.stagingMB), rs.copiesInFlight,
+                 static_cast<unsigned long long>(rs.copyWaits), double(rs.recordMs), rs.commandLists, rs.asyncCompute ? 1 : 0,
+                 double(rs.gpuSystemMemoryMB), double(rs.streamDedicatedMB),
+                 static_cast<unsigned long long>(redline::meshesDrawnAfterFree()), w.effectPuffs, w.effectDropped,
+                 double(w.effectScreens), double(w.effectDetail), double(redline::liveMeshBytes()) / (1024.0 * 1024.0),
+                 double(rs.textureMB), double(rs.targetMB), double(rs.rayTracingMB), csvText(meshKindsShort()).c_str());
     std::fflush(m_file);
+}
+
+namespace {
+double mb(size_t bytes) { return double(bytes) / (1024.0 * 1024.0); }
+} // namespace
+
+std::string videoMemoryBreakdown(const redline::RenderStats& rs, size_t topKinds)
+{
+    const std::vector<redline::MeshKindBytes> kinds = redline::meshBytesByKind();
+    size_t meshBytes = 0;
+    for (const auto& k : kinds)
+        meshBytes += k.bytes;
+    char head[600];
+    const double counted = mb(meshBytes) + double(rs.textureMB) + double(rs.targetMB) + double(rs.rayTracingMB);
+    const double total = double(rs.gpuMemoryMB) + double(rs.gpuSystemMemoryMB);
+    std::snprintf(head, sizeof head,
+                  "Video memory: %.0f MB on the card + %.0f MB moved out to system RAM (budget %.0f MB). Meshes %.0f MB, "
+                  "textures %.0f, render targets %.0f, ray tracing %.0f, the rest %.0f (DLSS, driver, geometry heaps' "
+                  "free space, buffers). Geometry heaps %.0f MB reserved, %.0f used; upload staging %.0f. Meshes by kind:",
+                  double(rs.gpuMemoryMB), double(rs.gpuSystemMemoryMB), double(rs.gpuBudgetMB), mb(meshBytes),
+                  double(rs.textureMB), double(rs.targetMB), double(rs.rayTracingMB), std::max(0.0, total - counted),
+                  double(rs.streamHeapMB), double(rs.streamUsedMB), double(rs.stagingMB));
+    std::string out = head;
+    size_t rest = 0, restMeshes = 0;
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        if (i >= topKinds) {
+            rest += kinds[i].bytes;
+            restMeshes += kinds[i].meshes;
+            continue;
+        }
+        char part[200];
+        std::snprintf(part, sizeof part, "%s %s %.0f MB (%zu)", i ? ";" : "", kinds[i].kind, mb(kinds[i].bytes), kinds[i].meshes);
+        out += part;
+    }
+    if (rest > 0) {
+        char part[96];
+        std::snprintf(part, sizeof part, "; the rest %.0f MB (%zu)", mb(rest), restMeshes);
+        out += part;
+    }
+    return out;
+}
+
+std::string meshKindsShort(size_t topKinds)
+{
+    const std::vector<redline::MeshKindBytes> kinds = redline::meshBytesByKind();
+    std::string out;
+    for (size_t i = 0; i < kinds.size() && i < topKinds; ++i) {
+        char part[160];
+        std::snprintf(part, sizeof part, "%s%s=%.0f", i ? ";" : "", kinds[i].kind, mb(kinds[i].bytes));
+        out += part;
+    }
+    return out;
 }
 
 } // namespace sandbox

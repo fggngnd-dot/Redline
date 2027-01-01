@@ -21,7 +21,7 @@ namespace sandbox::power {
 
 namespace {
 
-// ComEdy's line truck (the Halt-Tek bucket truck the city's line crews drive), else the F-1500 pickup.
+// ComEdy's line truck (the Halt-Tek bucket truck the city's line crews drive), else the G-1500 pickup.
 int truckModel()
 {
     const int m = carModelWithLivery(Livery::Utility);
@@ -55,8 +55,8 @@ PowerGrid::PowerGrid(const World& world) : m_world(world)
         s.index = int(i);
         s.def = &defs[i];
         s.site = &sites[i];
-        const glm::vec2 a = shytown::toWorld(defs[i].areaMin, world.origin());
-        const glm::vec2 b = shytown::toWorld(defs[i].areaMax, world.origin());
+        const glm::vec2 a = world.fromDraft(defs[i].areaMin);
+        const glm::vec2 b = world.fromDraft(defs[i].areaMax);
         s.areaMin = glm::min(a, b);
         s.areaMax = glm::max(a, b);
         m_stations.push_back(s);
@@ -114,6 +114,9 @@ float PowerGrid::power(glm::vec2 p) const
             continue;
         dark = std::max(dark, level(s, m_time));
     }
+    for (const BlackoutZone& z : m_lineOutages)
+        if (p.x >= z.min.x && p.y >= z.min.y && p.x <= z.max.x && p.y <= z.max.y)
+            dark = std::max(dark, z.level);
     return 1.0f - dark;
 }
 
@@ -134,6 +137,9 @@ void PowerGrid::blackoutZones(glm::vec2 near, size_t max, std::vector<BlackoutZo
             continue;
         out.push_back({s.areaMin, s.areaMax, l});
     }
+    for (const BlackoutZone& z : m_lineOutages)
+        if (z.level > 0.001f)
+            out.push_back(z);
     auto distance = [&](const BlackoutZone& z) {
         const glm::vec2 c = glm::clamp(near, z.min, z.max);
         return glm::length(c - near);
@@ -212,8 +218,8 @@ void PowerGrid::advanceSequence(int index, float time)
             m_unit0 = true;
             e.kind = PowerEvent::Kind::Unit0Unsealed;
             e.text = "Kaskaw Point: a seal that was never on any blueprint has opened. Unit 0 is awake.";
-            e.position = glm::vec3(shytown::toWorld(kReactorMap, m_world.origin()).x, 0.0f,
-                                   shytown::toWorld(kReactorMap, m_world.origin()).y);
+            e.position = glm::vec3(m_world.fromDraft(kReactorMap).x, 0.0f,
+                                   m_world.fromDraft(kReactorMap).y);
         }
     } else {
         if (m_sequence == 0)

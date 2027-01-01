@@ -32,7 +32,7 @@ struct LootItem {
     Pose pose;
     std::vector<Pose> links; // chains: every link
     int body = -1;           // in LootPhysics, while it's near
-    std::string where;       // who it belongs to ("Chased Bank HQ vault"), for crime
+    std::string where;       // who it belongs to ("Union Lake Bank HQ vault"), for crime
     std::string key;         // set by whoever placed it: once taken, saved, so it isn't put back
     bool alive = true;
 };

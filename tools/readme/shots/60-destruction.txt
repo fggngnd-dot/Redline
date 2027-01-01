@@ -1,11 +1,18 @@
 @section Fire and destruction
 walk-up-on-fire | A walk-up on fire at night | --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000
 gas-station-fire | A gas station fire at night | --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1
-car-bomb-corner | A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out | --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20
-el-span-down | An El bent knocked out: the spans either side lie across the street | --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25
-walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4
-cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
-unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500
-street-crater | A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off | --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25
-facade-blast | A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street | --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25
+car-bomb-corner | A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out | --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20 --hour 12.5
+el-span-down | An El bent knocked out: the spans either side lie across the street | --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25 --hour 12.5
+walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4 --hour 12.5
+cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3 --hour 12.5
+unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500 --hour 12.5
+street-crater | A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off | --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25 --hour 12.5
+facade-blast | A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street | --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25 --hour 12.5
 tower-fire | Night: a fire climbing a brick loft block floor by floor, flames out of the windows, the 3-11 alarm going out | --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60
+skyscraper-collapse | A 35-storey glass tower five seconds after its columns gave way a third of the way up: the floors above crushing down through it, dust at its foot | --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5 --hour 12.5
+car-fire | A car fire close up: flames from Blender fire simulations running yellow to orange into a column of black smoke, the air shimmering over it | --drive 0 --car-fire-at 30 --car-fire-age 31 --enter-at 60 --time 0 --camera 996.5 1.5 -528.8 334 8 --fly-at 190 --warmup 200 | at=208
+car-fires-night | Night: a row of parked cars on fire, each smoke column lit orange from below and leaning with the wind | --drive 0 --car-fire-at 30 --car-fires 6 --car-fire-age 70 --enter-at 60 --time 3 --camera 1010 32 -522 292 -40 --fly-at 190 --warmup 200 | at=206
+car-fire-shell | What's left after a car burns out: ash, rust and soot, the glass gone | --drive 0 --car-fire-at 30 --car-fire-age 150 --car-fire-out --enter-at 60 --time 0 --camera 996.5 1.5 -528.8 334 8 --fly-at 190 --warmup 200 | at=208
+dev-room-car-fires | Four cars alight in the dev showroom: each fire's black smoke one torn, billowing column climbing to the roof | --vehicle-showroom sports-cars --car-fire-at 20 --car-fires 4 --car-fire-age 60 --fly-at 30 --camera 3499 162 565 0 10 | at=160
+street-blast-fireball | A car bomb in a Shy Town street a third of a second in: one rolling, torn fireball, hot orange folded with soot, ray-marched as a real volume | --player-at 970 -529 274 --charge 10 --blast-ahead 20 --blast-at 200 | at=220
+street-blast-smoke | A car bomb a second in: torn soot rolling up the street, the last of the fire glowing through it, no cards or outlines | --blast-spot 978 -532 --charge 10 --blast-at 200 --camera 987 2.5 -531 284 8 | at=260

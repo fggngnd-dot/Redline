@@ -35,6 +35,8 @@ enum class Deed : uint8_t {
     SawCrime,    // saw him do something
     SawKilling,  // saw him kill someone
     KinKilled,   // he killed someone of theirs (they heard; they know what he wore)
+    KinHurt,     // he hurt or robbed someone of theirs (living city L7: family and close friends)
+    FriendKilled, // he killed a friend of theirs, a workmate, a neighbour
     Count
 };
 const char* deedName(Deed d);
@@ -65,6 +67,11 @@ struct PersonMemory {
     bool told = false;       // has passed on what happened (gossip, life/../Social.h)
     bool grudge = false;     // wants to settle it with him personally
     uint32_t outfit = 0;     // what he wore when they last saw him (outfitHash)
+    // Revenge (living city L7, memory/Revenge.h): how many times they've come after him, and when last.
+    uint8_t revengeTries = 0;
+    double revengeAt = -1e9;
+    ResidentId lost = 0;     // the person close to them he killed or hurt (0: it was them)
+    uint8_t lostTie = 0;     // how they were close (memory/Ties.h TieKind)
     std::vector<Impression> deeds; // the few that stuck (newest last, at most kMaxDeeds)
     static constexpr size_t kMaxDeeds = 8;
 

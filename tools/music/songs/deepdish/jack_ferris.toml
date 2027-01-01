@@ -1,0 +1,40 @@
+# Jack the Ferris Wheel: written by tools/music/songs/deepdish/jack_ferris.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Jack the Ferris Wheel"
+artist = "DJ Pier Pressure"
+station = "deepdish"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.35
+loudness = -13.5
+
+[track."Kick"]
+program = "karoryfer.big-rusty-drums/Programs/03-kick.sfz"
+gain = 1.0
+compress = [-20.0, 4.0]
+eq = [["highpass", 35, 0, 0.7], ["lowshelf", 70, 6.0, 0.7], ["peak", 400, -6.0, 1.0]]
+
+[track."Drum Machine"]
+program = "@rd6_kit"
+gain = -10.0
+eq = [["highshelf", 6000, -7.0, 0.7], ["lowpass", 13000, 0, 0.7]]
+room = 0.1
+
+[track."Bass"]
+program = "@juno6_pulse_bass"
+gain = -1.5
+compress = [-18.0, 3.0]
+
+[track."Organ"]
+program = "@jupiter4_mellow_organ"
+gain = -4.0
+room = 0.2
+width = 1.2
+
+[track."Percussion"]
+program = "@vcsl_latin"
+gain = -9.0
+room = 0.15
+width = 1.4

@@ -45,8 +45,12 @@ public:
 
     // Once per frame. dt: game seconds (0 while paused: the score sinks back, quieter and darker).
     void update(const Simulation& sim, bool paused, float dt);
+    // Back to no mood at all (the title screen): nothing carries over into play.
+    void reset() { m_director = music::MusicDirector{}; m_storyStingers.clear(); }
     // The settings' "Score during play" switch.
     bool enabled = true;
+    // Pieces while just exploring (settings "audio.explore_music", off by default).
+    bool explorePieces = false;
     // The car radio is playing (it carries calm driving; the score takes over from three stars).
     bool radioOn = false;
     // A mission's music: a cue at an intensity ("" none: the director decides), and its stingers.

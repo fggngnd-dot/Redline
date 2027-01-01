@@ -7,7 +7,7 @@
 //   * a rifle shot to the chest kills a deer (a ragdoll), and the hunting
 //     code counts it;
 //   * holding E over the carcass skins it into a pelt;
-//   * at Bass Ackwards' counter the pelt sells for cash, and a licence and a
+//   * at Ironback Outdoor's counter the pelt sells for cash, and a licence and a
 //     bow can be bought;
 //   * walking into Old Ironjaw's country brings out the legendary bear;
 //   * every one of the 53 species builds a sound body (both levels of
@@ -186,7 +186,7 @@ int main()
         std::printf("    pelt: %s, $%d%s\n", sim.hunting().pelts()[0].name().c_str(), sim.hunting().pelts()[0].value,
                     sim.hunting().pelts()[0].poached ? " (poached: no licence)" : "");
 
-    // Bass Ackwards: talk to Earl, sell, buy a licence and a bow.
+    // Ironback Outdoor: talk to Earl, sell, buy a licence and a bow.
     std::printf("At the counter:\n");
     const glm::vec3 counter = wc.storeCounter();
     const glm::vec2 front(std::sin(store->yaw), std::cos(store->yaw));

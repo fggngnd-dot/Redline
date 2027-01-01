@@ -1,4 +1,5 @@
 #include "ShyTown.h"
+#include "Random.h"
 
 namespace sandbox::shytown {
 
@@ -60,27 +61,107 @@ const std::vector<District>& districts()
     return list;
 }
 
+int landmarkYear(LandmarkId id)
+{
+    // Tallest buildings: en.wikipedia.org/wiki/List_of_tallest_buildings_in_Chicago. Museums, ballparks,
+    // the library, Cloud Gate: en.wikipedia.org/wiki/Timeline_of_Chicago_history. The pier:
+    // wttw.com/navypier/timeline.
+    switch (id) {
+    case LandmarkId::WheeliesTower: return 1974;      // Willis (Sears) Tower
+    case LandmarkId::HandcuffTower: return 1969;      // John Hancock Center
+    case LandmarkId::WrigglyBuilding: return 1922;    // Wrigley Building (the city's tallest from 1922)
+    case LandmarkId::TribulationTower: return 1925;   // Tribune Tower
+    case LandmarkId::WashingtomeLibrary: return 1991; // Harold Washington Library
+    case LandmarkId::TheLegume: return 2006;          // Cloud Gate
+    case LandmarkId::CourtlandFountain: return 1927;  // Buckingham Fountain
+    case LandmarkId::NavelPier: return 1916;          // Municipal (Navy) Pier; its wheel is really 1995
+    case LandmarkId::FieldMuseum: return 1921;
+    case LandmarkId::SheddingAquarium: return 1930;
+    case LandmarkId::AddledPlanetarium: return 1930;
+    case LandmarkId::WrigglyField: return 1914;       // Weeghman Park, now Wrigley Field
+    case LandmarkId::ShoulderField: return 1924;      // Soldier Field
+    // Drawn like Byron or Braidwood, dated as Illinois's first, Dresden 1 (en.wikipedia.org/wiki/Dresden_Generating_Station).
+    case LandmarkId::KaskawPoint: return 1960;
+    case LandmarkId::MarinaPity: return 1964;         // Marina City
+    default: return 0;
+    }
+}
+
+// Shy Town's past years follow its real model's:
+// - The L: the South Side Rapid Transit opened in 1892.
+// - Expressways: the Edens opened December 20, 1951, the first; the tollways
+//   in 1958. The lakefront drive was a boulevard through the parks from the
+//   1880s (the Outer Drive, 1937, only widened it). State roads were paved from
+//   the 1918 bond issue on. (Chicago Public Library, "Connecting Chicago for
+//   over 70 years: expressways"; Encyclopedia of Chicago, "Expressways".)
+// - Heights: none of the 1871 city stood over six or seven storeys (brick and
+//   stone downtown, wood everywhere else). In 1893 the city set a 130 ft limit
+//   (10-12 storeys), then moved it between 200 and 260 ft; from 1923 zoning
+//   let a building rise past that cornice in an occupied tower of limited
+//   volume, stepped back, which gave the 1920s towers of 30-40 storeys.
+//   (Skyscraper Museum, "Chicago Jumbos and Super Jumbos"; Chicago Detours,
+//   "1920s towers of downtown Chicago".) From 1930 main's rule in World.cpp
+//   takes over (World::planBlock).
+bool elIn(int year) { return year == 0 || year >= 1892; }
+bool expresswaysIn(int year) { return year == 0 || year >= 1951; }
+bool tollwaysIn(int year) { return year == 0 || year >= 1958; }
+bool parkwayIn(int year) { return year == 0 || year >= 1880; }
+bool highwaysIn(int year) { return year == 0 || year >= 1918; }
+bool setbacksIn(int year) { return year >= 1923 && year < 1957; }
+// In 1871 "more than two-thirds of the structures" were entirely wood (balloon-frame
+// cottages, shops and sheds under tar or shingle roofs), with brick and stone blocks
+// downtown; "all of the city's sidewalks and many roads" were wood too. The rebuilt city
+// was held to brick and stone (Wikipedia, "Great Chicago Fire"; National Geographic
+// Education, "Chicago Fire of 1871 and the Great Rebuilding").
+bool woodenCity(int year) { return year != 0 && year < 1872; }
+
+bool woodenLot(int year, uint64_t lotSeed, float density)
+{
+    // By district: the business core south of the river was brick, stone and cast iron, four and five
+    // storeys (Lake Street's wholesale blocks, the "marble fronts" of State Street); frame shops and cottages
+    // crowded in around it and filled the outer wards.
+    const float wood = density >= 0.85f ? 0.04f : density >= 0.7f ? 0.15f : density >= 0.55f ? 0.5f : 0.9f;
+    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(wood);
+}
+
+bool businessCore(int year, float density) { return woodenCity(year) && density >= 0.7f; }
+
+int heightLimitFloors(int year, uint64_t seed)
+{
+    if (year == 0 || year >= 1930)
+        return 0;
+    Random rng(hashOf(seed, 1893));
+    if (year < 1885)
+        return rng.chance(0.06f) ? 6 + rng.range(0, 1) : 3 + rng.range(0, 2); // the odd hotel or business block of six or seven
+    if (year < 1893)
+        return rng.chance(0.1f) ? 12 + rng.range(0, 4) : 6 + rng.range(0, 4); // the first skyscrapers
+    if (year < 1923)
+        return 10 + rng.range(0, 6);
+    // Over the cornice line (about 22 storeys) only on a few lots: a tower.
+    return rng.chance(0.08f) ? 30 + rng.range(0, 10) : 0;
+}
+
 const std::vector<LandmarkSite>& landmarks()
 {
     // Centres from the map draft where it places them; sizes are true to the
     // real buildings they parody where a block allows.
     static const std::vector<LandmarkSite> list = {
-        {LandmarkId::WheeliesTower, "Wheelie's Tower", {577, 625}, {130, 130}},
-        {LandmarkId::HandcuffTower, "John Handcuff Tower", {713, 490}, {60, 60}},
-        {LandmarkId::WrigglyBuilding, "Wriggly Building", {745, 553}, {60, 60}},
-        {LandmarkId::TribulationTower, "Tribulation Tower", {761, 553}, {60, 60}},
-        {LandmarkId::WashingtomeLibrary, "Harold Washingtome Library", {649, 649}, {60, 60}},
-        {LandmarkId::TheLegume, "The Legume", {777, 601}, {60, 60}},
+        {LandmarkId::WheeliesTower, "Sentinel Tower", {577, 625}, {130, 130}},
+        {LandmarkId::HandcuffTower, "Streeter Tower", {713, 490}, {60, 60}},
+        {LandmarkId::WrigglyBuilding, "Clocktower Building", {745, 553}, {60, 60}},
+        {LandmarkId::TribulationTower, "Herald Tower", {761, 553}, {60, 60}},
+        {LandmarkId::WashingtomeLibrary, "Shy Town Central Library", {649, 649}, {60, 60}},
+        {LandmarkId::TheLegume, "The Mirror", {777, 601}, {60, 60}},
         {LandmarkId::CourtlandFountain, "Courtland Fountain", {793, 649}, {60, 60}},
         {LandmarkId::NavelPier, "Navel Pier", {857, 585}, {470, 60}},
-        {LandmarkId::FieldMuseum, "Field Museum of Natural Hysteria", {777, 729}, {60, 60}},
-        {LandmarkId::SheddingAquarium, "Shedding Aquarium", {825, 713}, {60, 60}},
-        {LandmarkId::AddledPlanetarium, "Addled Planetarium", {841, 729}, {60, 60}},
-        {LandmarkId::WrigglyField, "Wriggly Field", {601, 257}, {130, 130}},
-        {LandmarkId::ShoulderField, "Shoulder Field", {785, 769}, {130, 130}},
+        {LandmarkId::FieldMuseum, "Shy Town Museum of Natural History", {777, 729}, {60, 60}},
+        {LandmarkId::SheddingAquarium, "Lakefront Aquarium", {825, 713}, {60, 60}},
+        {LandmarkId::AddledPlanetarium, "Shy Town Planetarium", {841, 729}, {60, 60}},
+        {LandmarkId::WrigglyField, "Lakeview Field", {601, 257}, {130, 130}},
+        {LandmarkId::ShoulderField, "Lakefront Stadium", {785, 769}, {130, 130}},
         // Out on the shore east of the city: ~650 x 520 m inside its fence, like Byron or Braidwood.
         // North bank of the Kessick, one block east of the Crimson Line subway (x 704): two blocks.
-        {LandmarkId::MarinaPity, "Marina Pity", {721, 553}, {130, 60}},
+        {LandmarkId::MarinaPity, "Marina Towers", {721, 553}, {130, 60}},
         {LandmarkId::KaskawPoint, "Kaskaw Point Nuclear Generating Station", {1790, 880}, {650, 520}},
     };
     return list;

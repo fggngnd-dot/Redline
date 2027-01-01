@@ -7,6 +7,7 @@
 #include <glm/vec2.hpp>
 #include <redline/Textures.h>
 #include <string>
+#include <vector>
 
 namespace sandbox {
 
@@ -25,12 +26,25 @@ struct SignRef {
     const char* name = "";
 };
 
+// One of a period's own shops (springfield/ShopSigns.h), lettered with the rest.
+struct ShopBrand {
+    const char* name;
+    uint32_t bg, fg;     // 0xRRGGBB, sRGB
+    int face;            // 0 bold, 1 wide, 2 script, 3 serif, 4 tall
+};
+// Adds shops to letter. Call before registerSigns(). (The crime game has none.)
+void addShopBrands(const std::vector<ShopBrand>& shops);
+
 // Letters every sign and adds the sheets to the texture library. Call once
 // at startup, before the texture library is built.
 void registerSigns(redline::TextureLibrary& library);
 
 // A brand for a shop of this kind, picked by a seed (same seed, same brand).
-const SignRef& signFor(SignKind kind, uint64_t seed);
+// A past year (0 = today) picks from that year's own shops: painted names of the
+// trade and the owner, no chains.
+const SignRef& signFor(SignKind kind, uint64_t seed, int year = 0);
+// The name signFor letters for a past year's shop (nullptr: the year has none of its own).
+const char* periodShopName(SignKind kind, uint64_t seed, int year);
 // A named sign (landmarks, the El): nullptr if there's no such sign.
 const SignRef* signNamed(const std::string& name);
 

@@ -16,6 +16,7 @@
 #include <chrono>
 #include "ShyTown.h"
 #include "World.h"
+#include "airport/Airport.h"
 #include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
 
@@ -434,6 +435,126 @@ int main()
                 spread = hi - lo;
             }
         check(spread > 1.0f, "a town's edge wanders with the land (height spread, m)", spread);
+    }
+
+
+    std::printf("The Neverglades and Kaskaw International (map milestone 8)\n");
+    {
+        // The swamp: a big wet area of sawgrass with open sloughs (below the
+        // water line, so they hold water), tree islands and cypress domes,
+        // mangroves along its coast, and the town dry in the middle of it.
+        int wet = 0, slough = 0, sloughWater = 0, hammock = 0, cypress = 0, mangrove = 0, keys = 0;
+        for (float z = 4600.0f; z < 10000.0f; z += 25.0f)
+            for (float x = -9900.0f; x < 5800.0f; x += 25.0f) {
+                const glm::vec2 p{x, z};
+                if (is.shoreDistance(p) < 0.0f) {
+                    // The Thousand-ish Islands: mangrove keys standing out of
+                    // the bay off the south-west lobe, more than 400 m out.
+                    if (x < -5000.0f && is.shoreDistance(p) < -400.0f && is.heightAt(p) > kWaterLevel &&
+                        is.glades(p).mangrove > 0.5f)
+                        ++keys;
+                    continue;
+                }
+                const Island::Glades g = is.glades(p);
+                if (g.wet < 0.5f)
+                    continue;
+                ++wet;
+                if (g.slough > 0.8f && g.wet > 0.95f && !world.roads().onCorridor(p, 40.0f)) {
+                    ++slough;
+                    sloughWater += is.heightAt(p) < kWaterLevel;
+                }
+                hammock += g.hammock > 0.5f;
+                cypress += g.cypress > 0.5f;
+                mangrove += g.mangrove > 0.5f;
+            }
+        const double km2 = double(wet) * 25.0 * 25.0 / 1e6;
+        std::printf("    %.1f km2 of glades: %d slough, %d hammock, %d cypress, %d mangrove samples\n", km2, slough,
+                    hammock, cypress, mangrove);
+        check(km2 > 18.0, "the Neverglades are vast (km2 of swamp on land)", km2);
+        check(double(keys) * 625.0 / 1e6 > 1.5, "the Thousand-ish Islands stretch off the lobe (km2 of mangrove keys)",
+              double(keys) * 625.0 / 1e6);
+        check(slough > 0 && sloughWater > slough * 9 / 10, "the sloughs hold water (share below the water line)",
+              slough ? double(sloughWater) / slough : 0.0);
+        check(hammock > 50 && cypress > 10 && mangrove > 100, "tree islands, cypress domes and mangroves all show up",
+              hammock + cypress + mangrove);
+        for (const Settlement& t : world.settlements())
+            if (t.name == "Pike's Landing")
+                check(is.heightAt(t.centre) > kWaterLevel + 0.5f && is.glades(t.centre).wet < 0.2f,
+                      "Pike's Landing stands dry in the glades (m above water)", is.heightAt(t.centre) - kWaterLevel);
+        // The airport's pad is level fill, everywhere away from roads.
+        // Dry ground, not swamp, and on land (the fill out over the bay grew the shore).
+        float worst = 0.0f, swamp = 0.0f;
+        int padCells = 0, wetCells = 0;
+        for (float z = 3305.0f; z < 5850.0f; z += 20.0f)
+            for (float x = 595.0f; x < 4980.0f; x += 20.0f) {
+                if (airportPadDistance(x, z) >= 0.0f)
+                    continue;
+                ++padCells;
+                wetCells += is.shoreDistance({x, z}) < 0.0f;
+                if (airportPadDistance(x, z) < -5.0f) {
+                    swamp = std::max(swamp, is.glades({x, z}).wet);
+                    if (!world.roads().onCorridor({x, z}, 30.0f))
+                        worst = std::max(worst, std::abs(is.heightAt({x, z}) - 0.6f));
+                }
+            }
+        check(worst < 0.05f, "Kaskaw International's pad is level (worst metres off)", worst);
+        check(swamp < 0.05f && wetCells == 0, "the pad is dry land, no swamp or sea on it (worst wet)", swamp + wetCells);
+        const double padKm2 = double(padCells) * 400.0 / 1e6;
+        check(padKm2 > 8.0, "the airport covers a major hub's ground (km2 of pad)", padKm2);
+        int padBlocks = 0, otherBlocks = 0;
+        for (int bz = 0; bz < world.blocksPerSide(); ++bz)
+            for (int bx = 0; bx < world.blocksPerSide(); ++bx) {
+                const glm::vec2 c = world.blockMin(bx, bz) + glm::vec2(world.settings().blockSize * 0.5f);
+                if (World::airportAt(c, 0.0f))
+                    (world.blockKind(bx, bz) == BlockKind::Corridor ? padBlocks : otherBlocks)++;
+            }
+        check(padBlocks > 600 && otherBlocks == 0, "every block on the pad is the airport's", padBlocks);
+        const airport::Airport& kia = world.airport();
+        float longest = 0.0f;
+        for (const airport::Runway& r : kia.runways())
+            longest = std::max(longest, glm::distance(r.west, r.east));
+        check(kia.runways().size() == 4 && longest > 3950.0f, "four runways, the longest Miami-length (m)", longest);
+        check(kia.gates().size() >= 130, "Miami International's count of gates", double(kia.gates().size()));
+        // Off every runway end, nothing pokes up through the 1 in 50 approach surface out to 3 km
+        // (a 14 m ridge 400 m short of 27R once stood in the Solstice's glide path).
+        {
+            float worst = -1e9f;
+            for (const airport::Runway& r : kia.runways())
+                for (int end = 0; end < 2; ++end) {
+                    const glm::vec2 th = end ? r.east : r.west;
+                    const float out = end ? 1.0f : -1.0f;
+                    for (float d = 25.0f; d <= 3000.0f; d += 25.0f)
+                        for (float side = -150.0f; side <= 150.0f; side += 50.0f) {
+                            const glm::vec2 q{th.x + out * d, th.y + side};
+                            worst = std::max(worst, is.heightAt(q) - (0.6f + 0.02f * d));
+                        }
+                }
+            check(worst < 0.5f, "every runway's approach is clear of the ground (worst metres above the 1:50 surface)", worst);
+        }
+        // Every gate, hangar and runway entry reachable on the taxi graph.
+        std::vector<int> seen(kia.taxiNodes().size(), 0);
+        std::vector<int> todo{0};
+        seen[0] = 1;
+        while (!todo.empty()) {
+            const int u = todo.back();
+            todo.pop_back();
+            for (const airport::TaxiEdge& e : kia.taxiEdges()) {
+                const int v = e.a == u ? e.b : e.b == u ? e.a : -1;
+                if (v >= 0 && !seen[size_t(v)]) {
+                    seen[size_t(v)] = 1;
+                    todo.push_back(v);
+                }
+            }
+        }
+        int unreached = 0;
+        for (int v : seen)
+            unreached += !v;
+        check(unreached == 0 && kia.holdPoints().size() == 41, "the taxi graph reaches every gate and runway", unreached);
+        int landmarks = 0;
+        for (const coast::Feature& f : world.coast().features())
+            landmarks += f.kind == coast::FeatureKind::AirboatDock || f.kind == coast::FeatureKind::LookoutTower ||
+                         f.kind == coast::FeatureKind::MissileSite;
+        check(landmarks == 3, "the lookout, the airboat dock and the old missile site are placed", landmarks);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll island checks passed\n", g_failures);

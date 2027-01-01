@@ -1,0 +1,54 @@
+# Job: a snow route for Kowal Towing (gigs J6).
+#
+# On a big snow the city's own Snow Command can't get to every side street, so
+# the ward office hires in: tow outfits put blades on their trucks and plow by
+# the block. Kowal Towing are Hook & Crook's rivals and they'd rather not ask,
+# but when it snows they need every driver they can get.
+#
+# Offered only when there's real snow lying on the streets (gig.road_snow, tenths
+# of a mm of water: 25 is about an inch of snow, when the city's blades come down).
+# Teo takes a plow-spreader out and works any snowy blocks he likes: the blade
+# drops when he drives a lane with snow on it, and the street really is plowed
+# (city/CityServices playerPlow: the lane, the ridges at the kerb, the salt).
+# Paid by the block, with a bonus for a heavy storm.
+
+mission snow_route
+title "Snow route"
+kind job
+giver "Kowal Towing"
+blurb "Blade's on the truck. Streets are yours."
+requires done.out and gig.road_snow >= 25
+repeatable
+start office 4
+
+cast walt "Walt Kowal" voice 5
+cast teo "Teo" voice 1
+
+marker yard place "Kowal Towing" kerb
+marker office near yard 0 6
+marker rigspot near yard 14 -2
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+
+say walt "Hook & Crook's boy. In my yard. Must be some snow."
+say teo "Heard you're paying by the block."
+say walt "Ward office is. Thirty-five a block, side streets, both sides. Blade comes down by itself when there's snow under it."
+say walt "Watch the dibs chairs. Folks get ugly if you plow 'em in. And don't do Hook & Crook's street. Let 'em dig."
+wait_talk
+car rig plow at rigspot
+objective "Get in the plow"
+enter rig
+checkpoint rig
+objective "Plow 8 snowy blocks"
+plow rig 8
+say walt phone "Ward office says you did eight. Not bad for a repo man. Bring the truck back whenever."
+cash 280
+if gig.road_snow >= 60
+  say walt phone "And they're calling it a storm, so there's a storm rate. Don't get used to it."
+  cash 120
+end
+log "Snow route: 8 blocks plowed for Kowal Towing."
+add standing.kowal 1
+wait_talk
+pass

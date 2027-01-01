@@ -260,6 +260,11 @@ int main()
               d.quiet());
         run(d, in, 200.0f);
         check(d.intensity() == Intensity::Out && d.pieceLeft() <= 0.0f, "and bows out after a couple of minutes", d.pieceLeft());
+        MusicDirector off;
+        off.explorePieces = false; // the game's default (12-20 playtest)
+        run(off, in, 400.0f);
+        check(off.cue().empty() && off.intensity() == Intensity::Out, "exploring music off: no piece however long you walk round",
+              off.quiet());
         MusicDirector night;
         MusicInput dark;
         dark.daylight = 0.0f;
