@@ -20,6 +20,7 @@
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
 #include "fuel/FuelSystem.h"
+#include "fire/FireHeat.h"
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
@@ -554,6 +555,12 @@ public:
     std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
+    // kW/m² of radiant heat at p from every fire: fuel pools, jets and fireballs, burning cars and buildings.
+    // `skipCar`: leave that burning car's own flames out (what it does to itself is its fire's business).
+    float fireHeatAt(const glm::vec3& p, uint32_t skipCar = 0) const;
+    const fire::FireHeat& fireHeat() const { return m_fireHeat; }
+    // Lamps burst by the heat since the last call (car id, 2 front / 3 back): for the pop and its little burst.
+    std::vector<std::pair<uint32_t, int>> takeLampPops() { std::vector<std::pair<uint32_t, int>> o; o.swap(m_lampPops); return o; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
     // Dev menu / --pump-fire: knock over the nearest pump with its valve failed and light it. Station or -1.
     int setNearestPumpOnFire(float reach);
@@ -927,6 +934,13 @@ private:
     std::vector<std::pair<uint32_t, int>> m_fuelFireIds; // services' fire id -> station
     std::vector<uint32_t> m_fuelCarsLit;                 // cars a burning spill already set alight
     void stepFuel(const std::vector<CrashEvent>& crashes);
+    // Radiant heat from every fire (fire/FireHeat.h): cars near a fire char on the side facing it and in the end
+    // catch; Teo and the people round it take the heat (stepFireHeat, each step).
+    fire::FireHeat m_fireHeat;
+    fire::HeatExposure m_heatSoak;
+    float m_heatSoakTimer = 0.0f;
+    std::vector<std::pair<uint32_t, int>> m_lampPops; // (car, face 2 front / 3 back): lamps the heat burst this step
+    void stepFireHeat();
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     weather::CloudSky m_clouds;
