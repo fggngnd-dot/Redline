@@ -84,6 +84,9 @@ struct OneOffPose {
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
     // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
     const std::vector<float>* use = nullptr;
+    // Its hooks (PieceDriver::Dangle, by `which`): the way each hangs from its pivot, a unit vector in the car's
+    // frame (Car::sway; null or short: plumb down the car's own frame).
+    const std::vector<glm::vec3>* sway = nullptr;
 };
 
 // Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]

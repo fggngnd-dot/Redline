@@ -2,13 +2,13 @@
 # <file> <sha256> <bytes>, one vehicle a line; this file: the set machines. Fetched by cmake/VehiclePacks.cmake into
 # bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
 vehicle-grizzard-at60-de227524.zip de227524f6d6cb469f46cdb2b5e77ee22c25971034315a3c45b1e3c5b94110da 7537242
-vehicle-grizzard-b3-d541ae06.zip d541ae06955585c40d576f80017fdb55579b70408c581966fc81cf6174f60b92 7711118
+vehicle-grizzard-b3-c6966d35.zip c6966d35184deac2343a56f97f434678e19a6b29a69c5449b94c4f0a7e11e030 7674102
 vehicle-grizzard-colossus-4fb01d7b.zip 4fb01d7b81f3a45c0b3967f9488c2923233ad929f532cb4c9d564dae3fdc2615 6104538
 vehicle-grizzard-f50-7f7d9346.zip 7f7d93466de1b452511bf5d82f3826c383c0a99f61fd2135afec6acb070e2d25 4623435
 vehicle-grizzard-g14-fd624ebe.zip fd624ebedbaaaae99dbc99847c3db2ecb50dc008f4307ae9b85be7533b4dc7c0 7870389
 vehicle-grizzard-gx33-c4fc43c3.zip c4fc43c30defcef94961ac36e80a0b1711970ee518b6e63cf1a9c58090a21411 8137937
 vehicle-grizzard-highlegs-af1e39d7.zip af1e39d73a2660bbd4d8da8437b0ccb9d5f6f51bf853252498b555f995e41d9b 8296338
-vehicle-grizzard-l90-76baf287.zip 76baf2873afaa4c3dd6fe9a56208664932c18a2bce3ab560ac353873af10c5c5 7415842
+vehicle-grizzard-l90-773aeb87.zip 773aeb877259edc268d26897796a95d1882f983dc728bda4d12501faa9d617a7 7396740
 vehicle-grizzard-ox-f005fb4d.zip f005fb4df53901ede781d4f33257878e58880ee86b7d6e6ca87fedfc9905c532 9060234
 vehicle-grizzard-r12-536a884c.zip 536a884ce48bd84ce3918200a46b2c698723fe34994c5969a98584af23f83ba3 4718146
 vehicle-grizzard-timberjaw-8-8529182f.zip 8529182f023e4e33f6a5ca3dfb783d46bcd9757eb68d52cfdb5892e655f71f18 6720661

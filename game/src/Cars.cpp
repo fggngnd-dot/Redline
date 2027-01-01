@@ -4,6 +4,7 @@
 #include "CarPacks.h"
 #include "OneOffCars.h"
 #include "PeriodTraffic.h"
+#include "Weather.h"
 
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 
@@ -893,7 +894,9 @@ void CarSystem::stepWork(Car& c, float dt)
         c.engineTurn = std::fmod(c.engineTurn + vs.rpm / 60.0f * 360.0f * 1.2f * dt, 360.0f);
     const float wheelRad = vs.forwardSpeed / std::max(md.physics.wheelRadius, 0.2f);
     c.driveTurn = std::fmod(c.driveTurn + glm::degrees(wheelRad) * md.physics.finalDrive * dt + 360.0f, 360.0f);
-    c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 360.0f, 360.0f);
+    // (wrapped only every hundred turns: a track's shoes and rollers run at their own ratios to it, and any wrap shows
+    // as a jump of theirs)
+    c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 36000.0f, 36000.0f);
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
@@ -1135,6 +1138,88 @@ void CarSystem::stepWork(Car& c, float dt)
     }
 }
 
+// A hook on its rope: a weight on a line that only pulls (it swings, and slackens if it's pushed up), in the
+// wind, bumping off whatever it meets (the ground, a wall, its own machine, a car driving into it, which shoves
+// it along). Its top is wherever the pose has carried the rope's end (the boom tip), so it swings when the
+// machine drives, turns, or moves its boom.
+void CarSystem::stepSway(Car& c, float dt)
+{
+    const CarModelData& md = m_models[size_t(c.model)];
+    if (md.dangles <= 0 || md.parts.empty() || dt <= 0.0f)
+        return;
+    OneOffPose pose;
+    for (size_t k = 0; k < pose.work.size(); ++k)
+        pose.work[k] = c.work[k];
+    pose.steer = c.wheels[0].steerAngle;
+    std::vector<glm::mat3> turn;
+    std::vector<glm::vec3> shift;
+    posePieces(md, pose, turn, shift);
+    const size_t n = size_t(md.dangles);
+    const bool fresh = c.swayAt.size() != n;
+    if (fresh) {
+        c.swayAt.assign(n, glm::vec3(0.0f));
+        c.swayWas.assign(n, glm::vec3(0.0f));
+        c.sway.assign(n, glm::vec3(0.0f, -1.0f, 0.0f));
+    }
+    const glm::vec3 pos = c.current.position;
+    const glm::quat rot = c.current.rotation;
+    const float time = float(m_stepCount) * dt;
+    for (size_t i = 0; i < md.parts.size(); ++i) {
+        const PiecePart& q = md.parts[i];
+        if (q.driver != PieceDriver::Dangle || q.which < 0 || size_t(q.which) >= n || i >= turn.size())
+            continue;
+        const size_t k = size_t(q.which);
+        const float rope = glm::length(q.hang - q.pivot);
+        if (rope < 1e-3f)
+            continue;
+        const glm::vec3 top = pos + rot * (turn[i] * q.pivot + shift[i]); // (its own turn keeps its pivot put)
+        glm::vec3& at = c.swayAt[k];
+        glm::vec3& was = c.swayWas[k];
+        if (fresh || glm::length(at - top) > rope * 3.0f + 5.0f) {
+            at = was = top + glm::vec3(0.0f, -rope, 0.0f); // (a new car, or one moved bodily: hanging still)
+        }
+        // Gravity, and the wind dragging it toward the air's own speed (a block of about half a tonne: slow).
+        const glm::vec3 v = (at - was) / dt;
+        const glm::vec3 wind = windAt(at, time);
+        const glm::vec3 accel = glm::vec3(0.0f, -9.81f, 0.0f) + 0.06f * (wind - v);
+        glm::vec3 next = at + (at - was) * 0.9985f + accel * (dt * dt);
+        // The rope: no longer than it is (it doesn't stretch; it slackens).
+        glm::vec3 d = next - top;
+        if (glm::length(d) > rope)
+            next = top + glm::normalize(d) * rope;
+        // What it meets on the way, or along its rope (a car come into it): it stops at the surface, and rebounds a
+        // little off it, carried along by whatever was moving into it.
+        glm::vec3 newWas = at;
+        auto bump = [&](const redline::physics::RayHit& hit) {
+            const glm::vec3 nrm = glm::dot(hit.normal, hit.normal) > 1e-6f ? glm::normalize(hit.normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+            glm::vec3 vel = (next - at) / dt;
+            glm::vec3 push(0.0f);
+            if (!hit.body.IsInvalid())
+                push = toGlm(m_physics.bodies().GetLinearVelocity(hit.body));
+            const float into = glm::dot(vel - push, nrm);
+            if (into < 0.0f)
+                vel -= 1.25f * into * nrm;
+            next = hit.point + nrm * 0.12f;
+            newWas = next - vel * dt;
+        };
+        const redline::physics::RayHit move = m_physics.castBullet(at, next);
+        if (move.hit && move.fraction > 1e-4f)
+            bump(move);
+        else {
+            const redline::physics::RayHit line = m_physics.castBullet(top, next);
+            if (line.hit && line.fraction > 0.05f && line.fraction < 0.999f)
+                bump(line);
+        }
+        d = next - top;
+        if (glm::length(d) > rope)
+            next = top + glm::normalize(d) * rope;
+        was = newWas;
+        at = next;
+        const glm::vec3 hang = glm::conjugate(rot) * (at - top);
+        c.sway[k] = glm::length(hang) > 1e-4f ? glm::normalize(hang) : glm::vec3(0.0f, -1.0f, 0.0f);
+    }
+}
+
 // A cone of loose stone stands at its angle of repose (crushed stone about 37 degrees); wet concrete (a 4 in slump)
 // spreads out about 12 cm deep, a little more as it piles.
 float LoadHeap::radius() const
@@ -1274,6 +1359,7 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
         c->previous = c->current;
         c->previousWheels = c->wheels;
         stepWork(*c, dt);
+        stepSway(*c, dt);
         const bool player = c.get() == driven;
         if (player)
             c->aiDriving = false;

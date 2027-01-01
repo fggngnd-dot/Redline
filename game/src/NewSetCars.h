@@ -43,6 +43,7 @@ struct NewSetSpec {
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
     std::vector<std::string> workNames; // the job controls its Work pieces follow
+    int dangles = 0;                    // its hooks on ropes (PieceDriver::Dangle)
     // Quads, trikes and side-by-sides (tools/cars/newset/small.py): which pairs have a knuckle or upright to draw
     // as their brake (`brakes F R`; a quad's solid rear axle has none, a trike's fork and swingarm carry theirs).
     bool frontBrakes = true, rearBrakes = true;

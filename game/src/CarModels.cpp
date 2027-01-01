@@ -5230,6 +5230,7 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
                         out.seatPiece = int(k);
                 out.workNames = spec.workNames;
+                out.dangles = spec.dangles;
                 for (const std::string& w : out.workNames)
                     out.levers = out.levers || w.rfind("arm_", 0) == 0;
                 out.leverNames = spec.leverNames;

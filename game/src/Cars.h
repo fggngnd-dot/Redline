@@ -167,6 +167,10 @@ struct Car {
     // A walk-in vehicle's pieces that open by hand (vehicles/WalkIn.h, its plan's uses): how far each is open
     // (0..1) and where it's going.
     std::vector<float> use, useTarget;
+    // Its hooks on their ropes (CarModelData::dangles): where each one's weight is (world) this step and the one
+    // before (they swing as the machine moves, in the wind, and when something knocks them), and the way each hangs
+    // from its pivot in the car's frame (OneOffPose::sway).
+    std::vector<glm::vec3> swayAt, swayWas, sway;
 };
 
 // What a truck tipped or poured on the road: a heap of stone (a cone at its angle of repose, solid: cars climb it
@@ -235,6 +239,7 @@ public:
     // A heavy truck's or trailer's job pieces, once a step: landing legs down when it stands alone, the fifth
     // wheel rocking with the trailer, the rest easing to their targets.
     void stepWork(Car& car, float dt);
+    void stepSway(Car& car, float dt); // its hooks swinging on their ropes
     // The other half of a rig: the trailer behind a tractor, the tractor in front of a trailer (null: none).
     Car* coupledTo(const Car& car);
     void remove(Car* car);

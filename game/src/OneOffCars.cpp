@@ -451,6 +451,23 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
     case PieceDriver::Work: {
         // (A fifth wheel rocks both ways: its control runs -1..1.)
         const float v = std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, -1.0f, 1.0f);
+        // (Two levers together: bilinear in the grid.)
+        if (q.gridControl >= 0 && q.gridControl < 8 && q.gridX.size() >= 2 && q.gridY.size() >= 2 && q.gridV.size() == q.gridX.size() * q.gridY.size()) {
+            auto cell = [](const std::vector<float>& g, float x, size_t& i, float& f) {
+                x = std::clamp(x, g.front(), g.back());
+                i = std::min(size_t(std::upper_bound(g.begin(), g.end(), x) - g.begin()), g.size() - 1);
+                i = std::max<size_t>(i, 1) - 1;
+                f = (x - g[i]) / std::max(g[i + 1] - g[i], 1e-6f);
+            };
+            size_t ix, iy;
+            float fx, fy;
+            cell(q.gridX, v, ix, fx);
+            cell(q.gridY, pose.work[size_t(q.gridControl)], iy, fy);
+            const size_t w = q.gridX.size();
+            const float a = glm::mix(q.gridV[iy * w + ix], q.gridV[iy * w + ix + 1], fx);
+            const float b = glm::mix(q.gridV[(iy + 1) * w + ix], q.gridV[(iy + 1) * w + ix + 1], fx);
+            return q.degrees * glm::mix(a, b, fy);
+        }
         // (A machine's lever runs -1..1 through its own table: the boom down to up, not the same both ways.)
         if (!q.table.empty() && q.table.front().x < 0.0f)
             return q.degrees * tableAt(q.table, v);
@@ -458,8 +475,12 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
     }
     case PieceDriver::Use:
         return q.degrees * share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
-    case PieceDriver::Spin:
-        return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
+    case PieceDriver::Spin: {
+        // (its degrees: turns for each turn of what it spins with; a crawler's sprocket, idlers and rollers each at
+        // their own size's speed so the track runs over them without slipping)
+        const float turn = q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn;
+        return std::fmod(turn * (q.degrees > 0.0f ? q.degrees : 1.0f), 360.0f);
+    }
     case PieceDriver::Crank: return q.degrees * crankShare(q, pose);
     case PieceDriver::Beam: {
         // A trailing arm: its pair of wheels risen d metres at its reach r turns it atan(d / r).
@@ -533,6 +554,103 @@ static glm::vec3 pathAt(const std::vector<glm::vec3>& path, float s)
     return path.back();
 }
 
+// The least turn that takes unit direction a onto unit direction b.
+static glm::mat3 leastTurn(const glm::vec3& a, const glm::vec3& b)
+{
+    const float d = glm::dot(a, b);
+    if (d > 0.99999f)
+        return glm::mat3(1.0f);
+    if (d < -0.99999f) {
+        // (half a turn about any axis square to a)
+        glm::vec3 side = std::abs(a.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+        side = glm::normalize(side - a * glm::dot(side, a));
+        return glm::mat3_cast(glm::angleAxis(3.14159265f, side));
+    }
+    return glm::mat3_cast(glm::normalize(glm::quat(1.0f + d, glm::cross(a, b))));
+}
+
+glm::vec2 TreadLoop::point(float s, glm::vec2* along) const
+{
+    const size_t n = path.size();
+    if (n < 2 || at.size() != n + 1 || at.back() <= 0.0f) {
+        if (along)
+            *along = glm::vec2(0.0f, 1.0f);
+        return n ? path[0] : glm::vec2(0.0f);
+    }
+    const float loop = at.back();
+    s = std::fmod(s, loop);
+    if (s < 0.0f)
+        s += loop;
+    const size_t k = size_t(std::upper_bound(at.begin(), at.end(), s) - at.begin()) - 1;
+    const size_t i = std::min(k, n - 1), j = (i + 1) % n;
+    const float len = std::max(at[i + 1] - at[i], 1e-6f), f = (s - at[i]) / len;
+    if (along) {
+        // The run of this stretch, blended with the next one's over its second half (the last one's over its
+        // first), so a shoe rounds a wheel instead of snapping from one stretch to the next.
+        auto run = [&](size_t a) {
+            const glm::vec2 d = path[(a + 1) % n] - path[a];
+            const float l = glm::length(d);
+            return l > 1e-6f ? d / l : glm::vec2(0.0f, 1.0f);
+        };
+        const glm::vec2 here = run(i);
+        const glm::vec2 other = f >= 0.5f ? run(j) : run((i + n - 1) % n);
+        const glm::vec2 b = glm::mix(here, other, f >= 0.5f ? (f - 0.5f) : (0.5f - f));
+        *along = glm::length(b) > 1e-6f ? glm::normalize(b) : here;
+    }
+    return glm::mix(path[i], path[j], f);
+}
+
+void hoseBend(const glm::vec3& a, const glm::vec3& aOut, const glm::vec3& b, const glm::vec3& bOut, float length,
+              const glm::vec3& down, int segments, std::vector<glm::vec3>& points)
+{
+    segments = std::max(segments, 1);
+    points.assign(size_t(segments) + 1, a);
+    // A cubic from end to end: out along each fitting's way out by h, and down by half as much (it hangs).
+    auto at = [&](float h, float t) {
+        const glm::vec3 p1 = a + aOut * h + down * (0.5f * h), p2 = b + bOut * h + down * (0.5f * h);
+        const float u = 1.0f - t;
+        return u * u * u * a + 3.0f * u * u * t * p1 + 3.0f * u * t * t * p2 + t * t * t * b;
+    };
+    constexpr int kSteps = 32;
+    auto run = [&](float h) {
+        float len = 0.0f;
+        glm::vec3 was = a;
+        for (int k = 1; k <= kSteps; ++k) {
+            const glm::vec3 p = at(h, float(k) / kSteps);
+            len += glm::length(p - was);
+            was = p;
+        }
+        return len;
+    };
+    float h = 0.0f;
+    if (glm::length(b - a) < length * 0.999f) {
+        // Just far out that its length is taken up (a longer bow is a longer hose).
+        float lo = 0.0f, hi = length;
+        for (int it = 0; it < 20; ++it) {
+            const float mid = 0.5f * (lo + hi);
+            (run(mid) < length ? lo : hi) = mid;
+        }
+        h = 0.5f * (lo + hi);
+    }
+    // The segments' ends, equal lengths along it.
+    std::array<glm::vec3, kSteps + 1> p;
+    std::array<float, kSteps + 1> d{};
+    p[0] = a;
+    for (int k = 1; k <= kSteps; ++k) {
+        p[size_t(k)] = at(h, float(k) / kSteps);
+        d[size_t(k)] = d[size_t(k - 1)] + glm::length(p[size_t(k)] - p[size_t(k - 1)]);
+    }
+    size_t j = 0;
+    for (int s = 0; s <= segments; ++s) {
+        const float want = d.back() * float(s) / float(segments);
+        while (j + 1 < kSteps && d[j + 1] < want)
+            ++j;
+        const float span = std::max(d[j + 1] - d[j], 1e-6f);
+        points[size_t(s)] = glm::mix(p[j], p[j + 1], std::clamp((want - d[j]) / span, 0.0f, 1.0f));
+    }
+    points.back() = b;
+}
+
 void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<glm::mat3>& partTurn, std::vector<glm::vec3>& partShift)
 {
     const size_t n = data.parts.size();
@@ -575,6 +693,58 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
                 if (d > -0.9999f)
                     turn = glm::mat3_cast(glm::normalize(glm::quat(1.0f + d, glm::cross(a, b))));
             }
+        } else if (q.driver == PieceDriver::Reach && q.reachMine >= 0 && size_t(q.reachMine) < n && q.reachOther >= 0 && size_t(q.reachOther) < n) {
+            // Turned about its axis until its pin stands the length from the other pin: that pin where its parent
+            // has carried it, seen from this piece's parent; this pin goes round a circle about the axis.
+            const PiecePart& o = data.parts[size_t(q.reachOther)];
+            glm::mat3 otherTurn(1.0f);
+            glm::vec3 otherShift(0.0f);
+            if (o.parent >= 0 && size_t(o.parent) < n && size_t(o.parent) != i) {
+                place(size_t(o.parent));
+                otherTurn = partTurn[size_t(o.parent)];
+                otherShift = partShift[size_t(o.parent)];
+            }
+            const glm::vec3 other = glm::transpose(parentTurn) * (otherTurn * o.pivot + otherShift - parentShift);
+            const float v = q.reachControl >= 0 && q.reachControl < 8 ? std::clamp(pose.work[size_t(q.reachControl)], -1.0f, 1.0f) : -1.0f;
+            const float want = q.reachControl >= 0 ? tableAt(q.reachTable, v) : (q.reachTable.empty() ? 0.0f : q.reachTable.front().y);
+            const glm::vec3 ax = glm::normalize(q.axis);
+            const glm::vec3 arm = data.parts[size_t(q.reachMine)].pivot - q.pivot;
+            const glm::vec3 centre = q.pivot + ax * glm::dot(arm, ax), across = arm - ax * glm::dot(arm, ax);
+            const float r = glm::length(across);
+            if (r > 1e-4f && want > 0.0f) {
+                const glm::vec3 u = across / r, w = glm::cross(ax, u), d = centre - other;
+                // |centre + r (u cos t + w sin t) - other|^2 = want^2: A cos t + B sin t = K
+                const float A = 2.0f * r * glm::dot(d, u), B = 2.0f * r * glm::dot(d, w);
+                const float K = want * want - glm::dot(d, d) - r * r;
+                const float R = std::sqrt(A * A + B * B);
+                if (R > 1e-6f) {
+                    const float base = std::atan2(B, A), spread = std::acos(std::clamp(K / R, -1.0f, 1.0f));
+                    auto wrap = [](float t) { return std::remainder(t, 6.28318531f); };
+                    const float t1 = wrap(base + spread), t2 = wrap(base - spread);
+                    // (the one nearer its rest: the linkage doesn't flip over)
+                    turn = glm::mat3_cast(glm::angleAxis(std::abs(t1) <= std::abs(t2) ? t1 : t2, ax));
+                }
+            }
+        } else if (q.driver == PieceDriver::Dangle) {
+            // Hanging the way the sway says (car frame), seen from its parent: turned the least way from how it
+            // hangs at rest, about its pivot (where its rope comes down from).
+            glm::vec3 dir(0.0f, -1.0f, 0.0f);
+            if (pose.sway && q.which >= 0 && size_t(q.which) < pose.sway->size() && glm::dot((*pose.sway)[size_t(q.which)], (*pose.sway)[size_t(q.which)]) > 1e-6f)
+                dir = glm::normalize((*pose.sway)[size_t(q.which)]);
+            const glm::vec3 rest = q.hang - q.pivot;
+            if (glm::length(rest) > 1e-4f)
+                turn = leastTurn(glm::normalize(rest), glm::normalize(glm::transpose(parentTurn) * dir));
+        } else if (q.driver == PieceDriver::Tread && q.tread) {
+            // Round its loop with the drive: moved to its place further round and turned as the loop runs there
+            // (about +x: a track runs in the car's height and length).
+            glm::vec2 was, now;
+            const glm::vec2 from = q.tread->point(q.treadAt, &was);
+            const glm::vec2 to = q.tread->point(q.treadAt + pose.wheelTurn * q.tread->perDegree, &now);
+            const float a = std::atan2(-now.x, now.y) - std::atan2(-was.x, was.y);
+            turn = glm::mat3_cast(glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)));
+            // (p -> turn (p - F) + T: turned about where it sat on the loop, F, and carried to where it is now, T)
+            const glm::vec3 F(q.pivot.x, from.x, from.y), T(q.pivot.x, to.x, to.y);
+            shift = turn * (q.pivot - F) + T - q.pivot;
         } else if (q.driver == PieceDriver::Level) {
             // The car's up, seen from its parent's frame, flattened across its axis: turned back to it.
             const glm::vec3 ax = glm::normalize(q.axis);
@@ -627,6 +797,46 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
     };
     for (size_t i = 0; i < n; ++i)
         place(i);
+    // Ropes and hoses, once everything they're fixed to is placed: each segment stretched from one point of the
+    // line to the next (a rope straight end to end, a hose along its bend).
+    std::vector<glm::vec3> bend;
+    const PieceLine* last = nullptr;
+    for (size_t i = 0; i < n; ++i) {
+        const PiecePart& q = data.parts[i];
+        if (q.driver != PieceDriver::Strap || !q.line)
+            continue;
+        const PieceLine& L = *q.line;
+        if (&L != last) {
+            last = &L;
+            auto end = [&](int piece, const glm::vec3& at, const glm::vec3& out, glm::vec3& way) {
+                if (piece < 0 || size_t(piece) >= n) {
+                    way = out;
+                    return at;
+                }
+                way = partTurn[size_t(piece)] * out;
+                return partTurn[size_t(piece)] * at + partShift[size_t(piece)];
+            };
+            glm::vec3 aOut, bOut;
+            const glm::vec3 a = end(L.from, L.fromAt, L.fromOut, aOut), b = end(L.to, L.toAt, L.toOut, bOut);
+            if (L.hose())
+                hoseBend(a, aOut, b, bOut, L.length, glm::vec3(0.0f, -1.0f, 0.0f), L.segments, bend);
+            else {
+                bend.resize(size_t(std::max(L.segments, 1)) + 1);
+                for (size_t k = 0; k < bend.size(); ++k)
+                    bend[k] = glm::mix(a, b, float(k) / float(bend.size() - 1));
+            }
+        }
+        const size_t k = size_t(std::clamp(q.lineSeg, 0, int(bend.size()) - 2));
+        const glm::vec3 run = bend[k + 1] - bend[k];
+        const float len = glm::length(run), rest = std::max(q.slide, 1e-4f);
+        const glm::vec3 u = glm::length(q.axis) > 1e-6f ? glm::normalize(q.axis) : glm::vec3(0.0f, 0.0f, 1.0f);
+        if (len < 1e-5f)
+            continue;
+        const glm::mat3 grow = glm::mat3(1.0f) + (len / rest - 1.0f) * glm::outerProduct(u, u);
+        const glm::mat3 t = leastTurn(u, run / len) * grow;
+        partTurn[i] = t;
+        partShift[i] = bend[k] - t * q.pivot;
+    }
 }
 
 // --- The full-detail cars, streamed ---

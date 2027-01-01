@@ -389,6 +389,32 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     and its skis bite. On bare road the skis skate, so it turns about half as hard on the same lock, the track's slide
     rails drag, and it's held to 35 km/h (`bareSpeed`). `RedlineDrivingChecks` rides it flat out and through a turn
     on each.
+  - **Linkages, hoses, ropes, hooks and tracks** (vvslov's first machine critique, 2027-01-01: no clipping, rams
+    that never come out of their barrels, hoses that bend and stretch and are fixed at both ends, hooks and ropes
+    with physics, tracks that turn). A machine's `.parts` can have these, on top of its `piece` lines:
+    - `reach PIECE MINE OTHER CONTROL x len ...`: a rocker or bellcrank (`PieceDriver::Reach`) turns about its
+      axis until its pin `MINE` stands the table's length from pin `OTHER`, so a link between them keeps its
+      length. `CONTROL` `-` is always the first length.
+    - `grid PIECE CONTROL nx ny xs... ys... degrees...`: a Work piece whose angle comes from two levers, its own and
+      `CONTROL`'s (a loader's bucket held level as its arm rises, a backhoe's bucket that can't curl into the boom
+      with the stick folded in).
+    - `line NAME FROM fx fy fz TO tx ty tz LENGTH SEGMENTS [ox oy oz ix iy iz]`: a rope (straight end to end) or,
+      with the ways out of its two fittings, a hose (`PieceDriver::Strap`). Its segments are pieces `NAME_0`...
+      laid along its bend at rest. Each frame they're stretched from one point of its bend to the next, so it stays
+      on both fittings, bows and sags while it has slack and pulls straight when it hasn't (`hoseBend`).
+    - `dangle PIECE hx hy hz`: a hook or block (`PieceDriver::Dangle`) hanging from its pivot, its weight at `h`.
+      The game swings it as a pendulum in the world (`CarSystem::stepSway`): gravity, the wind (`windAt`), the
+      machine's own moves, and bullets that hit it (`Car::sway`).
+    - `loop NAME METRES_PER_DEGREE y z ...` and `tread PIECE LOOP AT`: a crawler's track as a loop of (height,
+      forward) points, and each shoe `AT` metres round it, running round with the drive (`PieceDriver::Tread`).
+    `tools/cars/newset/rig.py` writes these into a machine's packs (`RIGS`, per machine): the self-levelling
+    loader linkages (B3, L90), the backhoe bucket's four-bar (B3), rams' barrels lengthened to their stroke
+    (`ram_fit`), baked hoses cut out and made `line` hoses (`hose`), the B3's tie rod from knuckle to knuckle and
+    the L90's front frame lengthened 45 cm ahead of its hitch so its towers clear the cab at its 30 degree lock.
+    `tools/cars/newset/sweep_machine.py SLUG` checks a machine: every lever over its range, the steering lock to
+    lock and the hood and doors, with each ram's rod kept 3 cm in its barrel and any two pieces that cross each
+    other more than 8 mm away from their joints. `pose_view.py` draws a pack in a pose for a look.
+    `RedlineLinkageChecks` checks the joints on small made-up machines.
   - **Walking inside a machine**: the Longnight (its two bunks, in by the back door), the Selene (its cabin and bunk,
     in by the side hatch), the snow coach (its benches, stooped under a 1.64 m roof) and the M-Half's open troop bay
     (its benches, in by the back door) have walk-in plans like the RVs'. `tools/cars/walkin.py` takes a cabin's

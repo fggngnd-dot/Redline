@@ -40,6 +40,12 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     }
     if (word == "level")
         return PieceDriver::Level;
+    if (word == "strap")
+        return PieceDriver::Strap;
+    if (word == "dangle")
+        return PieceDriver::Dangle;
+    if (word == "tread")
+        return PieceDriver::Tread;
     if (word == "crank")
         return PieceDriver::Crank;
     if (word.rfind("aim:", 0) == 0)
@@ -200,6 +206,17 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
+    // Linkages, ropes and hoses, hooks and track shoes (machine.py), tied to their pieces once all are read.
+    struct Reach { std::string mine, other, control; std::vector<glm::vec2> table; };
+    std::map<std::string, Reach> reaches;
+    struct Grid { std::string control; std::vector<float> x, y, v; };
+    std::map<std::string, Grid> grids;
+    struct Line { std::string from, to; std::shared_ptr<PieceLine> line; };
+    std::map<std::string, Line> lines;
+    std::map<std::string, glm::vec3> hangs;
+    std::vector<std::string> hangOrder;
+    std::map<std::string, std::shared_ptr<TreadLoop>> loops;
+    std::map<std::string, std::pair<std::string, float>> treads;
     std::string line;
     while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#')
@@ -329,6 +346,75 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
                 for (size_t k = 0; k + 3 < v.size(); k += 4)
                     rows.emplace_back(v[k], v[k + 1], v[k + 2], v[k + 3]);
             }
+        } else if (key == "reach") {
+            // reach PIECE MINE OTHER CONTROL  x0 L0 x1 L1 ...: PIECE turns so pin MINE stands L(control) from pin
+            // OTHER (CONTROL "-": always L0, a link).
+            std::string name;
+            Reach r;
+            in >> name >> r.mine >> r.other >> r.control;
+            glm::vec2 t;
+            while (in >> t.x >> t.y)
+                r.table.push_back(t);
+            reaches[name] = std::move(r);
+        } else if (key == "grid") {
+            // grid PIECE CONTROL2 NX NY  x.. y.. v..: a Work piece's degrees over its own control and CONTROL2's.
+            std::string name;
+            Grid g;
+            size_t nx = 0, ny = 0;
+            in >> name >> g.control >> nx >> ny;
+            g.x.resize(nx);
+            g.y.resize(ny);
+            g.v.resize(nx * ny);
+            for (float& f : g.x)
+                in >> f;
+            for (float& f : g.y)
+                in >> f;
+            for (float& f : g.v)
+                in >> f;
+            if (in || in.eof())
+                grids[name] = std::move(g);
+        } else if (key == "line") {
+            // line NAME FROM fx fy fz TO tx ty tz LENGTH SEGMENTS [ox oy oz ix iy iz]: a rope (straight) or a hose
+            // (its ways out of each fitting given); its segments are pieces NAME_0.. (NAME alone for one).
+            std::string name;
+            Line l;
+            l.line = std::make_shared<PieceLine>();
+            in >> name >> l.from;
+            l.line->fromAt = read3(in);
+            in >> l.to;
+            l.line->toAt = read3(in);
+            in >> l.line->length >> l.line->segments;
+            glm::vec3 o = read3(in), i = read3(in);
+            if (in && glm::length(o) > 1e-6f && glm::length(i) > 1e-6f) {
+                l.line->fromOut = glm::normalize(o);
+                l.line->toOut = glm::normalize(i);
+            }
+            l.line->segments = std::max(l.line->segments, 1);
+            lines[name] = std::move(l);
+        } else if (key == "dangle") {
+            // dangle PIECE hx hy hz: a hook hanging from its pivot, its weight at h (car frame at rest).
+            std::string name;
+            in >> name;
+            hangs[name] = read3(in);
+            hangOrder.push_back(name);
+        } else if (key == "loop") {
+            // loop NAME METRES_PER_DEGREE  y z  y z ...: a crawler's track, round (height, forward).
+            std::string name;
+            auto t = std::make_shared<TreadLoop>();
+            in >> name >> t->perDegree;
+            glm::vec2 q;
+            while (in >> q.x >> q.y)
+                t->path.push_back(q);
+            t->at.assign(1, 0.0f);
+            for (size_t k = 0; k < t->path.size(); ++k)
+                t->at.push_back(t->at.back() + glm::length(t->path[(k + 1) % t->path.size()] - t->path[k]));
+            loops[name] = std::move(t);
+        } else if (key == "tread") {
+            // tread PIECE LOOP AT: a track shoe, AT metres round its loop at rest.
+            std::string name, loop;
+            float at = 0.0f;
+            in >> name >> loop >> at;
+            treads[name] = {loop, at};
         } else if (key == "stretch") {
             // stretch NAME CONTROL cx cy cz dx dy dz  c0 s0 c1 s1 ...: a tarp, a heap of load (from its centre).
             std::string name;
@@ -376,6 +462,64 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (size_t i = 0; i < out.parts.size(); ++i)
         if (out.parts[i].driver == PieceDriver::Aim && (aims[i].empty() || out.parts[i].which == int(i) || out.parts[aims[i].empty() ? i : size_t(out.parts[i].which)].name != aims[i]))
             out.parts[i].driver = PieceDriver::Fixed; // (no partner by that name: it stays put)
+    auto partIndex = [&](const std::string& name) {
+        for (size_t k = 0; k < out.parts.size(); ++k)
+            if (out.parts[k].name == name)
+                return int(k);
+        return -1;
+    };
+    for (const auto& [name, r] : reaches) {
+        const int i = partIndex(name), mine = partIndex(r.mine), other = partIndex(r.other);
+        if (i < 0 || mine < 0 || other < 0)
+            continue;
+        PiecePart& p = out.parts[size_t(i)];
+        p.driver = PieceDriver::Reach;
+        p.reachMine = mine;
+        p.reachOther = other;
+        p.reachTable = r.table;
+        p.reachControl = -1;
+        if (r.control != "-") {
+            int which = 0;
+            driverOf("work:" + r.control, which, out.workNames);
+            p.reachControl = which;
+        }
+    }
+    for (const auto& [name, g] : grids)
+        if (const int i = partIndex(name); i >= 0 && out.parts[size_t(i)].driver == PieceDriver::Work) {
+            int which = 0;
+            driverOf("work:" + g.control, which, out.workNames);
+            out.parts[size_t(i)].gridControl = which;
+            out.parts[size_t(i)].gridX = g.x;
+            out.parts[size_t(i)].gridY = g.y;
+            out.parts[size_t(i)].gridV = g.v;
+        }
+    for (auto& [name, l] : lines) {
+        l.line->from = l.from == "-" ? -1 : partIndex(l.from);
+        l.line->to = l.to == "-" ? -1 : partIndex(l.to);
+        const std::shared_ptr<const PieceLine> shared = l.line;
+        for (int k = 0; k < l.line->segments; ++k) {
+            const int i = partIndex(l.line->segments == 1 ? name : name + "_" + std::to_string(k));
+            if (i < 0)
+                continue;
+            out.parts[size_t(i)].driver = PieceDriver::Strap;
+            out.parts[size_t(i)].line = shared;
+            out.parts[size_t(i)].lineSeg = k;
+        }
+    }
+    for (size_t k = 0; k < hangOrder.size(); ++k)
+        if (const int i = partIndex(hangOrder[k]); i >= 0) {
+            out.parts[size_t(i)].driver = PieceDriver::Dangle;
+            out.parts[size_t(i)].hang = hangs[hangOrder[k]];
+            out.parts[size_t(i)].which = int(k);
+        }
+    out.dangles = int(hangOrder.size());
+    for (const auto& [name, t] : treads)
+        if (const int i = partIndex(name); i >= 0)
+            if (const auto it = loops.find(t.first); it != loops.end() && it->second->path.size() >= 2) {
+                out.parts[size_t(i)].driver = PieceDriver::Tread;
+                out.parts[size_t(i)].tread = it->second;
+                out.parts[size_t(i)].treadAt = t.second;
+            }
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
