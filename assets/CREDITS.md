@@ -28,6 +28,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | tarred_gravel | [Poly Haven](https://polyhaven.com/a/tarred_gravel) | CC0 |
 | Texture | leafy_grass | [Poly Haven](https://polyhaven.com/a/leafy_grass) | CC0 |
 | Texture | floor_tiles_06 | [Poly Haven](https://polyhaven.com/a/floor_tiles_06) | CC0 |
+| Texture | burned_ground_01 (diffuse; pine needles cleaned out by `tools/characters/char_soot.py`, kept in the repo as `textures/fire/char_soot.png`: the soot and char on burnt people) | [Poly Haven](https://polyhaven.com/a/burned_ground_01) (Rob Tuytel) | CC0 |
 | Texture | linoleum_brown | [Poly Haven](https://polyhaven.com/a/linoleum_brown) | CC0 |
 | Texture | ceiling_interior | [Poly Haven](https://polyhaven.com/a/ceiling_interior) | CC0 |
 | Texture | dark_wood | [Poly Haven](https://polyhaven.com/a/dark_wood) | CC0 |

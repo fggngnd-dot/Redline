@@ -35,6 +35,18 @@
 - **A grenade held ready.** Aiming a grenade or a charge, Teo holds it up by his ear, a little in front of the
   shoulder; the arm draws back only in the throw itself, 14 cm behind the shoulder (`combat/WeaponPose.cpp`;
   `REDLINE_OLD_THROW_HOLD=1`: held in the wound-up key the whole time, as before).
+- **People and fire.** Each person takes the fire heat where they stand (`Simulation::fireHeatAt`, handed to
+  `PedestrianSystem::heat` twice a second). Past about 1.2 kW/m² facing it they put a forearm up over their face
+  and turn their head from it; past 1.7 they back off; past 2.5 (pain within seconds) they run from it. Their
+  clothes heat toward catching past 18 kW/m² (about 14 s at 25, 5 s at 45) and catch at once in the flames, or
+  in a car's fuel-tank fireball. Alight, they run with their arms beating at the flames for a few seconds, go
+  down and roll (which smothers it sooner); the flames on them are the game's baked Blender fire flipbooks, with
+  a warm light. The burn goes by the thermal dose (q^4/3 t): past about 350 they are hurt and stay down, past
+  1700 it kills them. What it did shows as char and soot on the side that faced the fire, taken from a CC0
+  photo (`assets/textures/fire/char_soot.png`, Poly Haven's Burned Ground 01, cleaned by
+  `tools/characters/char_soot.py`). Firefighters in their gear take a fire's heat at arm's length.
+  `REDLINE_OLD_FIRE_PEOPLE=1`: as before (only thrown down past 45 kW/m²); `REDLINE_SET_ALIGHT="frame n"` sets
+  the n people nearest Teo alight, for pictures.
 - **Dead in a blown-up car.** When a car blows up (`CarCrash::exploded`), the people in it die where they sit:
   slumped against the seat, the chin on the chest, the hands fallen off the wheel (`Occupants::deadInSeat`;
   `REDLINE_OLD_SEATED_DEAD=1`: they kept driving).

@@ -1,6 +1,7 @@
 #include "Pedestrians.h"
 #include "HumanDetail.h"
 #include <redline/Textures.h>
+#include <redline/Log.h>
 
 #include "timetravel/PeriodClothes.h"
 #include "PeriodTraffic.h"
@@ -2037,6 +2038,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         if (p.state == S::Carried || p.hidden)
             continue; // placed by whoever carries them (or out of sight in a vehicle)
         stepWounds(w, p, dt);
+        stepBurning(w, p, dt);
         Random rng(hashOf(p.seed, uint64_t(time * 4.0f)));
         const glm::vec2 pos{p.position.x, p.position.z};
 
@@ -2944,6 +2946,41 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     if (heldProp(p) == motion::Prop::Umbrella)
         holdUmbrella(pose, p.loco.time);
+    if ((p.shield > 0.01f || p.flail > 0.01f) && onFoot(p.state)) {
+        const glm::vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+        auto ease = [](float k) { return k * k * (3.0f - 2.0f * k); };
+        if (p.shield > 0.01f) {
+            // Too hot: the forearm up across the face on the fire's side, the head turned and ducked from it.
+            const glm::vec3 fwd{std::sin(p.yaw), 0.0f, std::cos(p.yaw)}, left{std::cos(p.yaw), 0.0f, -std::sin(p.yaw)};
+            const float side = glm::dot(p.heatFrom, left); // + the fire on their left
+            const bool useLeft = side > 0.0f;
+            const float s = useLeft ? 1.0f : -1.0f; // (Z: + brings the left arm in, - the right)
+            const int up = useLeft ? int(UpperArmL) : int(UpperArmR), fore = useLeft ? int(ForeArmL) : int(ForeArmR);
+            HumanoidPose sh = pose;
+            sh.local[size_t(up)] = glm::angleAxis(glm::radians(-105.0f), X) * glm::angleAxis(glm::radians(28.0f * s), Z);
+            sh.local[size_t(fore)] = glm::angleAxis(glm::radians(-105.0f), X) * glm::angleAxis(glm::radians(10.0f * s), Z);
+            const float turn = std::clamp(-side * 0.6f, -0.5f, 0.5f) * (glm::dot(p.heatFrom, fwd) > -0.25f ? 1.0f : 0.0f);
+            sh.local[size_t(Head)] = glm::angleAxis(turn, Y) * glm::angleAxis(glm::radians(14.0f), X) * pose.local[size_t(Head)];
+            const float k = ease(std::clamp(p.shield, 0.0f, 1.0f));
+            for (int b : {up, fore, int(Head)})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], sh.local[size_t(b)], k);
+        }
+        if (p.flail > 0.01f) {
+            // Alight: both arms thrashing, beating at the flames, the body twisting.
+            const float t = p.loco.time * 6.5f + float(p.id);
+            HumanoidPose fl = pose;
+            const float a = std::sin(t), b = std::sin(t * 1.3f + 1.7f);
+            fl.local[UpperArmL] = glm::angleAxis(glm::radians(-70.0f - 45.0f * a), X) * glm::angleAxis(glm::radians(-30.0f + 25.0f * b), Z);
+            fl.local[UpperArmR] = glm::angleAxis(glm::radians(-70.0f + 45.0f * b), X) * glm::angleAxis(glm::radians(30.0f + 25.0f * a), Z);
+            fl.local[ForeArmL] = glm::angleAxis(glm::radians(-75.0f - 35.0f * b), X);
+            fl.local[ForeArmR] = glm::angleAxis(glm::radians(-75.0f - 35.0f * a), X);
+            fl.local[Chest] = glm::angleAxis(glm::radians(14.0f * std::sin(t * 0.7f)), Y) * pose.local[Chest];
+            fl.local[Head] = glm::angleAxis(glm::radians(-12.0f + 10.0f * b), X) * glm::angleAxis(glm::radians(20.0f * a), Y) * pose.local[Head];
+            const float k = ease(std::clamp(p.flail, 0.0f, 1.0f));
+            for (int bone : {int(UpperArmL), int(UpperArmR), int(ForeArmL), int(ForeArmR), int(Chest), int(Head)})
+                pose.local[size_t(bone)] = glm::slerp(pose.local[size_t(bone)], fl.local[size_t(bone)], k);
+        }
+    }
     if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {
         fight::Stance st = p.stance;
         st.moving = p.loco.speed > 0.5f;
@@ -3065,6 +3102,172 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             p.bones[size_t(b)].position = glm::mix(p.blendFrom[size_t(b)].position, p.bones[size_t(b)].position, w);
             p.bones[size_t(b)].rotation = glm::slerp(p.blendFrom[size_t(b)].rotation, p.bones[size_t(b)].rotation, w);
         }
+    }
+}
+
+// ---- Fire: heat on people, catching fire, burning (Simulation::stepFireHeat hands each person the heat) ----
+//
+// Radiant heat on skin (SFPE handbook; Stoll & Chianta): ~1 kW/m² is a hot summer sun, 1.7-2.5 pain within
+// 10-30 s, 5 pain in ~5 s, 10 blisters in ~5 s, 20-30 sets clothing smouldering then alight, a flame's own ~70-120
+// lights it at once. Burns go by the thermal dose, q^(4/3) t in (kW/m²)^4/3 s: ~100 first degree, ~300 second,
+// ~1000-2000 third degree and often fatal. Clothes alight give ~30-60 kW/m² back onto the body under them.
+namespace {
+constexpr float kHeatNotice = 1.2f;  // kW/m²: they feel it and put an arm up against it
+constexpr float kHeatBack = 1.7f;    // ...and move back from it
+constexpr float kHeatRun = 2.5f;     // pain: they run from it
+constexpr float kClothesSmoulder = 18.0f; // kW/m²: past this their clothes heat toward catching
+constexpr float kInFlames = 70.0f;   // kW/m²: in the flame itself (FireHeat::kInFlame is 90)
+constexpr float kOwnFlames = 38.0f;  // kW/m² their own burning clothes give the body under them
+constexpr float kDoseChar = 150.0f;  // dose where blackening starts to show
+constexpr float kDoseHurt = 350.0f;  // past this they're hurt (go down once the flames are out)
+constexpr float kDoseDead = 1700.0f; // past this the burns kill them
+float doseRate(float q) { return q > 1.0f ? std::pow(q, 4.0f / 3.0f) : 0.0f; }
+float unitOf(uint64_t seed) { return Random(seed).unit(); }
+} // namespace
+
+void PedestrianSystem::heat(Pedestrian& p, float q, const glm::vec3& from, float dt)
+{
+    static const bool oldFire = std::getenv("REDLINE_OLD_FIRE_PEOPLE") != nullptr;
+    if (oldFire)
+        return;
+    p.heatAge = 0.0f;
+    p.heatQ = q;
+    glm::vec3 level(from.x, 0.0f, from.z);
+    p.heatFrom = glm::length(level) > 0.2f ? glm::normalize(level) : glm::vec3(0.0f);
+    if (p.wounds.dead && p.burning <= 0.0f && q < kClothesSmoulder)
+        return;
+    // Turnout gear: firefighters take a fire's heat at arm's length (it's their job to stand in it).
+    const bool gear = p.role == Pedestrian::Role::Firefighter;
+    const float onSkin = gear ? std::max(0.0f, q - 12.0f) * 0.25f : q;
+    if (onSkin > 1.0f) {
+        p.heatDose += doseRate(onSkin) * dt;
+        // The side facing the fire takes it (in their body frame: +z front, +x their left).
+        if (glm::length(p.heatFrom) > 0.5f) {
+            const glm::vec3 fwd{std::sin(p.yaw), 0.0f, std::cos(p.yaw)}, left{std::cos(p.yaw), 0.0f, -std::sin(p.yaw)};
+            const glm::vec3 body{glm::dot(p.heatFrom, left), 0.0f, glm::dot(p.heatFrom, fwd)};
+            p.charFrom = glm::length(p.charFrom) < 0.01f ? body : glm::normalize(p.charFrom * 0.8f + body * 0.2f + glm::vec3(1e-4f));
+        }
+    }
+    // Clothes heating up: a long soak in a fierce heat, or at once in the flames.
+    const float catchAt = gear ? 60.0f : kClothesSmoulder;
+    if (p.burning <= 0.0f) {
+        if (q >= (gear ? 120.0f : kInFlames))
+            p.igniting += dt * 2.5f;
+        else if (q > catchAt)
+            p.igniting += dt * (q - catchAt + 3.0f) / 140.0f; // (25 kW/m²: ~14 s; 45: ~5 s)
+        else
+            p.igniting = std::max(0.0f, p.igniting - dt * 0.08f);
+        if (p.igniting >= 1.0f)
+            setAlight(p, 9.0f + 7.0f * unitOf(p.seed ^ 0xF1AE));
+    }
+}
+
+void PedestrianSystem::setAlight(Pedestrian& p, float seconds)
+{
+    if (std::getenv("REDLINE_OLD_FIRE_PEOPLE"))
+        return; // (as before: nobody caught fire)
+    if (p.burning <= 0.0f) {
+        p.burning = 1e-3f;
+        redline::log::info("People: " + std::to_string(p.id) + " caught fire");
+    }
+    p.burnLeft = std::max(p.burnLeft, seconds);
+    p.igniting = 0.0f;
+}
+
+int PedestrianSystem::burningCount() const
+{
+    int n = 0;
+    for (const auto& p : m_people)
+        n += p->burning > 0.0f ? 1 : 0;
+    return n;
+}
+
+void PedestrianSystem::stepBurning(const World& w, Pedestrian& p, float dt)
+{
+    using S = Pedestrian::State;
+    static const bool oldFire = std::getenv("REDLINE_OLD_FIRE_PEOPLE") != nullptr;
+    p.heatAge += dt;
+    if (p.heatAge > 1.2f)
+        p.heatQ = 0.0f;
+    const bool upright = onFoot(p.state) && p.state != S::Seated;
+    const glm::vec3 fwd{std::sin(p.yaw), 0.0f, std::cos(p.yaw)};
+    const bool facingIt = glm::length(p.heatFrom) > 0.5f && glm::dot(fwd, p.heatFrom) > -0.25f;
+    float shieldWant = 0.0f, flailWant = 0.0f;
+    if (p.burning > 0.0f) {
+        // Alight: the clothes burn onto them, they run and beat at the flames, then go down and roll.
+        p.burning += dt;
+        p.burnLeft -= dt * (upright ? 1.0f : 1.6f); // (down and rolling smothers it)
+        p.heatDose += doseRate(kOwnFlames) * dt;
+        if (upright && !oldFire) {
+            flailWant = 1.0f;
+            if (p.state != S::Fleeing) {
+                endActivity(p, true);
+                p.state = S::Fleeing;
+                p.stateTime = 0.0f;
+                p.threat = p.position - fwd * 4.0f;
+                chooseNext(w, p, &p.threat);
+            }
+            p.fear = 1.0f;
+            p.calmIn = std::max(p.calmIn, 4.0f);
+            p.sinceScare = 0.0f;
+            // A few seconds of running before they drop (some at once, some keep going).
+            const float runFor = 1.6f + 3.2f * unitOf(p.seed ^ 0xB0B);
+            if (p.burning > runFor) {
+                const glm::vec3 push = fwd * 2.2f + glm::vec3(0.0f, 0.4f, 0.0f);
+                knockDown(p, push, std::clamp(p.heatDose / kDoseDead, 0.4f, 1.0f));
+                if (p.active)
+                    p.active->setStayDown(std::max(2.5f, p.burnLeft + 1.5f));
+            }
+        } else if (!upright && p.ragdoll && p.ragdoll->active() && !p.wounds.dead) {
+            // Rolling: a shove to one side and back, about once a second.
+            const float t = p.burning * 0.9f;
+            if (std::fmod(t, 1.0f) < dt * 0.9f) {
+                const glm::vec3 side{std::cos(p.yaw), 0.0f, -std::sin(p.yaw)};
+                const float dir = std::fmod(std::floor(t), 2.0f) < 1.0f ? 1.0f : -1.0f;
+                for (int b : {int(Chest), int(Pelvis), int(UpperArmL), int(UpperArmR)})
+                    p.ragdoll->addImpulse(b, side * (dir * 1.6f * p.ragdoll->rig().boneMass(b)) + glm::vec3(0.0f, 0.5f, 0.0f) * p.ragdoll->rig().boneMass(b));
+            }
+        }
+        if (p.burnLeft <= 0.0f) {
+            p.burning = 0.0f;
+            p.burnLeft = 0.0f;
+            redline::log::info("People: " + std::to_string(p.id) + "'s flames went out (dose " + std::to_string(int(p.heatDose)) + ")");
+        }
+    } else if (upright && !oldFire && !p.wounds.dead && p.role == Pedestrian::Role::Civilian && !p.stationed &&
+               p.state != S::Fighting && p.state != S::HandsUp) {
+        // Near a fire: an arm up against it and back off; run once it hurts.
+        if (p.heatQ > kHeatNotice && facingIt)
+            shieldWant = std::clamp((p.heatQ - kHeatNotice) / 1.5f, 0.35f, 1.0f);
+        if (p.heatQ > kHeatBack && glm::length(p.heatFrom) > 0.5f && (p.state != S::Fleeing || p.fear < 0.5f)) {
+            endActivity(p, true);
+            const bool hurts = p.heatQ > kHeatRun;
+            if (p.state != S::Fleeing)
+                redline::log::info("People: " + std::to_string(p.id) + (hurts ? " runs from" : " backs off from") + " the heat (" +
+                                   std::to_string(p.heatQ).substr(0, 4) + " kW/m2)");
+            p.state = S::Fleeing;
+            p.stateTime = 0.0f;
+            p.threat = p.position + p.heatFrom * 6.0f;
+            p.fear = std::max(p.fear, hurts ? 0.85f : 0.45f);
+            p.calmIn = std::max(p.calmIn, hurts ? 5.0f : 2.5f);
+            p.sinceScare = 0.0f;
+            chooseNext(w, p, &p.threat);
+        }
+    }
+    p.shield += std::clamp(shieldWant - p.shield, -dt / 0.5f, dt / 0.3f);
+    p.flail += std::clamp(flailWant - p.flail, -dt / 0.6f, dt / 0.25f);
+    // What the heat has done: blackened, hurt, killed.
+    p.charred = std::max(p.charred, std::clamp((p.heatDose - kDoseChar) / (kDoseDead - kDoseChar), 0.0f, 1.0f));
+    if (p.burning <= 0.0f && p.heatDose > kDoseHurt && !p.wounds.dead) {
+        p.injury = std::max(p.injury, std::clamp((p.heatDose - kDoseHurt) / (kDoseDead - kDoseHurt), 0.0f, 1.0f));
+        if (upright && p.heatDose > 2.0f * kDoseHurt)
+            knockDown(p, glm::vec3(0.0f, 0.2f, 0.0f), p.injury);
+    }
+    if (p.heatDose > kDoseDead && !p.wounds.dead) {
+        p.wounds.dead = true;
+        p.injury = 1.0f;
+        if (upright)
+            knockDown(p, fwd * 1.5f, 1.0f);
+        redline::log::info("People: " + std::to_string(p.id) + " burned to death (dose " + std::to_string(int(p.heatDose)) + ")");
     }
 }
 

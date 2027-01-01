@@ -292,6 +292,19 @@ struct Pedestrian {
 
     // Wounds (damage/Wounds.h): where they're hurt, bleeding, alive or dead.
     damage::BodyDamage wounds;
+    // Fire (PedestrianSystem::heat, from Simulation's fire heat): the radiant heat on them, what it has done
+    // to them, and their clothes alight.
+    float heatQ = 0.0f;           // kW/m² on them now
+    glm::vec3 heatFrom{0.0f};     // which way it comes from (unit, level; 0: all round)
+    float heatDose = 0.0f;        // thermal dose taken, (kW/m²)^4/3 s: ~100 reddens, ~300 blisters, ~1500+ kills
+    float igniting = 0.0f;        // 0..1 their clothes heating toward catching
+    float burning = 0.0f;         // seconds on fire (0: not alight)
+    float burnLeft = 0.0f;        // seconds until the flames on them go out
+    float charred = 0.0f;         // 0..1 how much of them is blackened (CrowdMeshes draws it, from a photo char map)
+    glm::vec3 charFrom{0.0f};     // the side that took it (body frame: +z their front, +x their left; 0: all round)
+    float shield = 0.0f;          // 0..1 an arm up over the face against the heat (eased, in pose)
+    float flail = 0.0f;           // 0..1 arms beating at the flames (eased, in pose)
+    float heatAge = 9.0f;         // seconds since heat() last told them (stale: no heat on them)
     float stagger = 0.0f;          // seconds left of being knocked back by a hit
     glm::vec2 staggerPush{0.0f};   // how fast (m/s) at the start
     float staggerSide = 0.0f, staggerBack = 0.0f; // the hit came from the left (+) / front (+)
@@ -535,6 +548,15 @@ public:
     // True if it killed them (or they were already dead).
     bool wound(Pedestrian& p, int bone, damage::Cause cause, float energy, const glm::vec3& impulse, const glm::vec3& point,
                damage::Organ forceOrgan = damage::Organ::None, int forceReaction = -1);
+    // Radiant heat on someone (Simulation::stepFireHeat, every `dt` seconds): `q` kW/m², coming from `from`
+    // (unit; 0 when it comes from all round). They shield their face and back off from it, run from it when it
+    // hurts, and their clothes catch from a long hot soak or in the flames (then they run, beat at them and go
+    // down). Lying people only take the dose. (Fire/heat numbers: SFPE handbook; fire/FireHeat.h.)
+    void heat(Pedestrian& p, float q, const glm::vec3& from, float dt);
+    // Sets someone alight (a fireball, a burning spill under them): their clothes burn for `seconds`.
+    void setAlight(Pedestrian& p, float seconds);
+    // People alight now (for the flames drawn on them and their light).
+    int burningCount() const;
     // An explosion: everyone within `radius` thrown, burnt, torn apart near the middle.
     void blast(const glm::vec3& centre, float radius, float strength);
     // Everyday life (Ambient.cpp). `hour` (0..24) changes what people get up
@@ -703,6 +725,7 @@ private:
                      const glm::vec3& dir, damage::Cause cause);
     void applySevers(Pedestrian& p, const glm::vec3& impulse, int bone);
     void stepWounds(const World& world, Pedestrian& p, float dt);
+    void stepBurning(const World& world, Pedestrian& p, float dt);
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     int m_wentInside = 0;

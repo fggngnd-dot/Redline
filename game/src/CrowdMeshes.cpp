@@ -13,6 +13,8 @@
 
 #include <cstdlib>
 #include <redline/Log.h>
+#include <redline/Image.h>
+#include <redline/Textures.h>
 #include <redline/anim/Skeleton.h>
 
 #include <algorithm>
@@ -115,6 +117,62 @@ std::string lookKey(const PedLook& l)
                   int(c.boots), int(c.female), int(c.stubble), int(c.groom), c.strands})
         k += std::to_string(x) + ",";
     return k;
+}
+} // namespace
+
+namespace {
+// Burnt people (PedestrianSystem::stepBurning: Pedestrian::charred): blackened where the heat reached them, the soot
+// and char taken from a photo (assets/textures/fire/char_soot.png: Poly Haven "Burned Ground 01", CC0, its pine
+// needles cleaned out by tools/characters/char_soot.py), laid over the body by a box projection of its rest shape,
+// worst on the side that faced the fire. Nothing here is a painted-in-code colour: the char is the photo's.
+struct CharMap {
+    redline::image::Rgba img;
+    bool tried = false;
+    glm::vec3 at(float u, float v) const
+    {
+        const float fu = (u - std::floor(u)) * float(img.width), fv = (v - std::floor(v)) * float(img.height);
+        const uint32_t x = std::min(uint32_t(fu), img.width - 1), y = std::min(uint32_t(fv), img.height - 1);
+        const uint8_t* px = &img.pixels[(size_t(y) * img.width + x) * 4];
+        auto lin = [](uint8_t c) { const float f = float(c) / 255.0f; return f * f; }; // (about linear)
+        return {lin(px[0]), lin(px[1]), lin(px[2])};
+    }
+};
+const CharMap& charMap()
+{
+    static CharMap m;
+    if (!m.tried) {
+        m.tried = true;
+        m.img = redline::image::read(redline::assetPath("textures/fire/char_soot.png"));
+        if (m.img.empty())
+            redline::log::warn("People: no char map (textures/fire/char_soot.png): burnt people drawn unburnt");
+    }
+    return m;
+}
+
+void paintChar(const Pedestrian& p, const redline::SkinnedMeshData& skin, std::vector<redline::Vertex>& vertices)
+{
+    const CharMap& map = charMap();
+    if (map.img.empty() || p.charred <= 0.01f)
+        return;
+    const size_t n = std::min(vertices.size(), skin.bindPose.vertices.size());
+    const glm::vec3 from = p.charFrom;
+    const bool sided = glm::length(from) > 0.3f;
+    constexpr float kTile = 0.55f; // metres of body per repeat of the photo
+    for (size_t i = 0; i < n; ++i) {
+        const redline::Vertex& rest = skin.bindPose.vertices[i];
+        const glm::vec3 q = rest.position / kTile, nrm = glm::abs(rest.normal);
+        const glm::vec3 wgt = nrm * nrm * nrm * nrm / std::max(1e-4f, nrm.x * nrm.x * nrm.x * nrm.x + nrm.y * nrm.y * nrm.y * nrm.y + nrm.z * nrm.z * nrm.z * nrm.z);
+        const glm::vec3 c = map.at(q.z, q.y) * wgt.x + map.at(q.x, q.y + 0.37f) * wgt.z + map.at(q.x + 0.61f, q.z) * wgt.y;
+        // Where it shows first: the photo's own darkest ash, then spreading over the rest as they burn.
+        const float dark = std::clamp(1.0f - (c.r + c.g + c.b) / 3.0f / 0.16f, 0.0f, 1.0f);
+        const float facing = sided ? 0.35f + 0.65f * std::max(0.0f, glm::dot(rest.normal, from)) : 0.75f;
+        const float reach = p.charred * 1.6f * facing;
+        const float a = std::clamp((reach - (1.0f - dark) * 0.9f) / 0.35f, 0.0f, 1.0f);
+        if (a <= 0.0f)
+            continue;
+        redline::Vertex& v = vertices[i];
+        v.color = glm::mix(v.color, v.color * c * 1.8f, a); // (the photo's char and soot, dimming what is there)
+    }
 }
 } // namespace
 
@@ -679,7 +737,8 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             const BoneTransform head = at(Head);
             out.push_back(lensInstance(*worn.lensGpu, glm::translate(glm::mat4(1.0f), head.position - anchor) * glm::mat4_cast(head.rotation), anchor));
         }
-        if (!wounded && bonePalette && gpuSkinning) {
+        const int charStamp = p.charred > 0.01f ? 1 + int(p.charred * 40.0f) : 0;
+        if (!wounded && !charStamp && bonePalette && gpuSkinning) {
             // GPU skinning: the look's shared mesh, bent by this person's bones.
             Look& shared = m_looks[size_t(p.look) % m_looks.size()];
             std::unique_ptr<redline::Mesh>& gpuMesh = farOff ? shared.farGpu : !detailed ? shared.lightGpu : close ? shared.fullGpu : shared.midGpu;
@@ -741,6 +800,8 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         }
         if (slot.goreStamp != goreStamp)
             slot.still = false; // the blood has spread: paint it again
+        if (slot.charStamp != charStamp)
+            slot.still = false; // burnt some more
         // Skin the body around the pelvis (small numbers keep it precise far from the origin).
         const glm::vec3 anchor = at(Pelvis).position;
         if (!(lyingStill && slot.still)) {
@@ -757,9 +818,12 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const float ground = std::min({p.bones[Pelvis].position.y, p.bones[Chest].position.y, p.bones[Head].position.y}) - 0.13f;
                 gore->paint(p, people.rigOf(p), skin, detailed, anchor, ground, m_vertices);
             }
+            if (charStamp)
+                paintChar(p, skin, m_vertices);
             slot.mesh->updateVertices(m_vertices, bounds);
             slot.still = lyingStill;
             slot.goreStamp = goreStamp;
+            slot.charStamp = charStamp;
         }
         out.push_back({slot.mesh.get(), glm::mat3(1.0f), anchor});
     }

@@ -527,6 +527,8 @@ add_library(RedlineGame STATIC
     src/fuel/Forecourt.cpp
     src/fuel/Forecourt.h
     src/fuel/FuelSystem.cpp
+    src/fire/FireHeat.cpp
+    src/fire/BurningPeople.cpp
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h

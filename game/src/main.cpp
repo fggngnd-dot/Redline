@@ -207,6 +207,7 @@
 #include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
+#include "fire/BurningPeople.h"
 #include "city/CityAudio.h"
 #include "city/CityView.h"
 #include "dice/DiceAudio.h"
@@ -618,6 +619,7 @@ bool writeRadioDemo(const std::string& path)
 //   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
+//   --set-alight F N           at frame F the N people nearest Teo catch fire, walked into view past him (pictures)
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -1063,6 +1065,8 @@ struct Options {
     long carFireAt = -1;
     int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
     float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
+    long setAlightAt = -1;    // --set-alight F N: at frame F the N people nearest Teo catch fire, walked into view past him
+    int setAlightN = 1;
     bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
@@ -2023,6 +2027,9 @@ Options parseOptions(int argc, char** argv)
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--car-fires") && i + 1 < argc) {
             o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
+        } else if (!std::strcmp(argv[i], "--set-alight") && i + 2 < argc) {
+            o.setAlightAt = std::strtol(argv[++i], nullptr, 10);
+            o.setAlightN = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 8);
         } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
             o.carFireAge = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--car-fire-out")) {
@@ -3860,6 +3867,7 @@ int run(int argc, char** argv, bool timeTravel)
     };
     hookMissions();
     sandbox::ServiceView serviceView;
+    sandbox::BurningPeopleView burningPeopleView; // flames on people alight (fire/BurningPeople.h)
     serviceView.drawSubtitles = false; // (the shared subtitle stack has them)
     serviceView.banners = false;       // (the death screen says it, in our own words)
     sandbox::city::CityView cityView;
@@ -9965,6 +9973,30 @@ int run(int argc, char** argv, bool timeTravel)
             lapStart = now;
         };
 
+        // (Testing people burning: REDLINE_SET_ALIGHT="frame n [place]" sets the n people nearest Teo alight at that frame.)
+        if (static const char* alightAt = std::getenv("REDLINE_SET_ALIGHT"); alightAt || opt.setAlightAt >= 0) {
+            long at = opt.setAlightAt;
+            int n = opt.setAlightN, place = 1;
+            if ((!alightAt || std::sscanf(alightAt, "%ld %d %d", &at, &n, &place) >= 1) && frame == at) {
+                std::vector<std::pair<float, sandbox::Pedestrian*>> near;
+                for (const auto& p : sim.pedestrians().people())
+                    if (!p->hidden && p->role == sandbox::Pedestrian::Role::Civilian)
+                        near.push_back({glm::length(p->position - sim.player().feet()), p.get()});
+                std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+                // (place 1: walked into view first, a few metres past Teo from the camera, side by side)
+                glm::vec3 away = sim.player().feet() - viewPos;
+                away.y = 0.0f;
+                away = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec3(0.0f, 0.0f, 1.0f);
+                for (int k = 0; k < n && k < int(near.size()); ++k) {
+                    sandbox::Pedestrian& who = *near[size_t(k)].second;
+                    if (place) {
+                        const glm::vec3 side(away.z, 0.0f, -away.x);
+                        who.position = sim.player().feet() + away * 3.5f + side * (1.6f * float(k) - 0.8f * float(n - 1));
+                    }
+                    sim.pedestrians().setAlight(who, 14.0f);
+                }
+            }
+        }
         // (Testing the redress: REDLINE_REDRESS_AT="frame tier" dresses the crowd for that tier at that frame.)
         if (static const char* redressAt = std::getenv("REDLINE_REDRESS_AT"); redressAt && crowd.loaded()) {
             long at = -1;
@@ -11395,6 +11427,7 @@ int run(int argc, char** argv, bool timeTravel)
         serviceView.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
+        burningPeopleView.draw(sim.pedestrians(), blend, viewPos, float(sim.time()), sim.weather().at(viewPos).wind, instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);

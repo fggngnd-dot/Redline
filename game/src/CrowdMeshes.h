@@ -127,6 +127,7 @@ private:
         const redline::SkinnedMeshData* skin = nullptr; // what the mesh was made from
         uint32_t cutKey = 0; // ...and which limbs were off then (BodyGore::cutKey)
         uint64_t goreStamp = 0;
+        int charStamp = 0; // how charred they were when last painted (CrowdMeshes.cpp paintChar)
         HairState hair;
         float hairClock = -1.0f;
         ClothState cloth;

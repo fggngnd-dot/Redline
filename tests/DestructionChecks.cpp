@@ -2938,6 +2938,180 @@ int main()
         }
     }
 
+    {
+        std::printf("Fire heat (fire/FireHeat.h):\n");
+        // A car fully alight, a second car parked side by side 1.2 m from it, a third 14 m off.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f};
+        bool have = false;
+        for (int r = 0; r < nb / 2 && !have; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !have; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !have; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 20.0f, w.roadWidth() * 0.5f - 4.5f);
+                        have = true;
+                    }
+                }
+        if (have) {
+            Simulation hs(world);
+            hs.trafficEnabled = true;
+            hs.pedestriansEnabled = false;
+            hs.dropPlayerAt(street.x - 60.0f, street.y, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                hs.update(idle, Simulation::kStep);
+            Car* burner = hs.spawnCar(0, 0x808080u, {street.x, groundAt(w, street) + 0.4f, street.y}, 1.5708f);
+            // (Heading +x: the car's side faces z. Its neighbour alongside, a car's width + 1.2 m over.)
+            const float beside = burner ? 2.0f * hs.carModels()[size_t(burner->model)].halfExtents.x + 1.2f : 3.0f;
+            Car* next = hs.spawnCar(0, 0x808080u, {street.x, groundAt(w, street) + 0.4f, street.y + beside}, 1.5708f);
+            Car* far = hs.spawnCar(0, 0x808080u, {street.x + 14.0f, groundAt(w, street) + 0.4f, street.y}, 1.5708f);
+            check(burner && next && far, "three cars parked", burner && next && far ? 1.0 : 0.0);
+            if (burner && next && far) {
+                const uint32_t nextId = next->id, farId = far->id;
+                for (int i = 0; i < 30; ++i)
+                    hs.update(idle, Simulation::kStep);
+                hs.services().igniteCar(*burner, 0.0f);
+                hs.services().ageCarFires(110.0f, false); // fully alight, past the blast (a burning shell)
+                auto scorchOf = [&](uint32_t id) {
+                    float r = 0.0f;
+                    for (const auto& c : hs.cars().cars())
+                        if (c->id == id)
+                            for (const Dent& d : c->dents)
+                                r = std::max(r, d.scorch);
+                    return r;
+                };
+                const glm::vec3 side = next->current.position + glm::vec3(0.0f, 0.7f, -beside * 0.5f + 0.6f);
+                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f;
+                for (int i = 0; i < 120 * 60; ++i) {
+                    hs.update(idle, Simulation::kStep);
+                    const float t = float(i + 1) * Simulation::kStep;
+                    if (i == 60)
+                        qSide = hs.fireHeatAt(side);
+                    if (charredAt < 0.0f && scorchOf(nextId) > 0.0f)
+                        charredAt = t;
+                    if (caughtAt < 0.0f && hs.services().hasFire(nextId))
+                        caughtAt = t;
+                    if (caughtAt > 0.0f)
+                        break;
+                }
+                const float farHeat = hs.fireHeatAt(far->current.position + glm::vec3(0.0f, 0.7f, 0.0f));
+                std::printf("    (cars %u burning, %u beside, %u off)\n", burner->id, nextId, farId);
+                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, caught at %.1f s; far car scorch %.2f\n",
+                            qSide, farHeat, charredAt, caughtAt, scorchOf(farId));
+                check(qSide > 20.0f && qSide < 100.0f, "a burning car heats the side of the next car over to 20-100 kW/m2", qSide);
+                check(farHeat < 5.0f, "and one 14 m off under 5", farHeat);
+                check(charredAt > 5.0f && charredAt < 60.0f, "the next car's paint chars on the side facing the fire", charredAt);
+                check(caughtAt > charredAt && caughtAt < 120.0f, "and in the end it catches", caughtAt);
+                check(scorchOf(farId) <= 0.0f, "the car 14 m off is untouched", scorchOf(farId));
+            }
+        }
+    }
+
+    {
+        std::printf("People and fire (Pedestrians heat/stepBurning):\n");
+        // A car fully alight in the street; four people walking by it: one right at its side (in the flames), one
+        // 3 m off, one 6 m, one 16 m.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f};
+        bool have = false;
+        for (int r = 0; r < nb / 2 && !have; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !have; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !have; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 20.0f, w.roadWidth() * 0.5f - 4.5f);
+                        have = true;
+                    }
+                }
+        if (have) {
+            Simulation ps(world);
+            ps.trafficEnabled = false;
+            ps.pedestriansEnabled = true;
+            ps.dropPlayerAt(street.x - 60.0f, street.y, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                ps.update(idle, Simulation::kStep);
+            Car* burner = ps.spawnCar(0, 0x808080u, {street.x, groundAt(w, street) + 0.4f, street.y}, 1.5708f);
+            check(burner != nullptr, "a car to set alight", burner ? 1.0 : 0.0);
+            if (burner) {
+                for (int i = 0; i < 30; ++i)
+                    ps.update(idle, Simulation::kStep);
+                ps.services().igniteCar(*burner, 0.0f);
+                ps.services().ageCarFires(110.0f, false); // fully alight, past the blast
+                const float half = ps.carModels()[size_t(burner->model)].halfExtents.x;
+                const glm::vec2 c{burner->current.position.x, burner->current.position.z};
+                const float off[5] = {half + 0.25f, half + 3.0f, half + 6.0f, half + 16.0f, half + 0.3f};
+                uint32_t id[5] = {};
+                for (int k = 0; k < 5; ++k) // (beside it, facing along it: walking past; the last one knocked down there)
+                    id[k] = ps.pedestrians().spawnResident(w, 0, k % 8, c + glm::vec2(k == 4 ? 1.0f : 0.0f, k == 4 ? -off[k] : off[k]), 1.5708f, false).id;
+                if (Pedestrian* down = ps.pedestrians().find(id[4]))
+                    ps.pedestrians().injure(*down, glm::vec3(0.0f), 0.9f); // (hurt: stays down beside it)
+                // And one set alight out on the pavement, 25 m off (a fireball caught them).
+                const uint32_t lit = ps.pedestrians().spawnResident(w, 0, 5, c + glm::vec2(25.0f, 8.0f), 0.0f, false).id;
+                if (Pedestrian* p = ps.pedestrians().find(lit))
+                    ps.pedestrians().setAlight(*p, 12.0f);
+                bool caught0 = false, fled0 = false, fled3 = false, caught3 = false, caughtDown = false, litRan = false, litFell = false, litOut = false;
+                float q[5] = {}, start3 = 0.0f, end3 = 0.0f, dose0 = 0.0f, char16 = 0.0f, charDown = 0.0f, litChar = 0.0f, litFlail = 0.0f;
+                for (int i = 0; i < 20 * 60; ++i) {
+                    ps.update(idle, Simulation::kStep);
+                    for (int k = 0; k < 5; ++k) {
+                        const Pedestrian* p = ps.pedestrians().find(id[k]);
+                        if (!p)
+                            continue;
+                        if (i == 40)
+                            q[k] = p->heatQ;
+                        const float d = glm::length(glm::vec2(p->position.x, p->position.z) - c);
+                        if (k == 0) {
+                            caught0 |= p->burning > 0.0f;
+                            fled0 |= p->state == Pedestrian::State::Fleeing;
+                            dose0 = p->heatDose;
+                        } else if (k == 1) {
+                            if (i == 0)
+                                start3 = d;
+                            end3 = i < 8 * 60 ? d : end3;
+                            fled3 |= p->state == Pedestrian::State::Fleeing;
+                            caught3 |= p->burning > 0.0f;
+                        } else if (k == 3) {
+                            char16 = std::max(char16, p->charred + p->burning);
+                        } else if (k == 4) {
+                            caughtDown |= p->burning > 0.0f;
+                            charDown = p->charred;
+                        }
+                    }
+                    if (const Pedestrian* p = ps.pedestrians().find(lit)) {
+                        const bool up = p->state == Pedestrian::State::Fleeing;
+                        litRan |= up && p->burning > 0.0f && glm::length(glm::vec2(p->velocity)) > 2.0f;
+                        litFlail = std::max(litFlail, p->flail);
+                        litFell |= litRan && (p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down);
+                        litOut |= litFell && p->burning <= 0.0f;
+                        litChar = p->charred;
+                    }
+                }
+                std::printf("    heat on them %.1f / %.1f / %.1f / %.2f kW/m2 (lying beside it %.1f); passing at its side: ran %d, caught %d, dose %.0f;"
+                            " 3 m off: ran %d (%.1f m -> %.1f m), caught %d; lying beside it: caught %d, charred %.2f;"
+                            " set alight: ran %d flailing %.2f, fell %d, flames out %d, charred %.2f\n",
+                            q[0], q[1], q[2], q[3], q[4], int(fled0), int(caught0), dose0, int(fled3), start3, end3, int(caught3), int(caughtDown),
+                            charDown, int(litRan), litFlail, int(litFell), int(litOut), litChar);
+                check(fled0 && !caught0 && dose0 < 350.0f, "walking right past a car fire, they run from it before their clothes catch (dose)", dose0);
+                check(fled3 && end3 > start3 + 3.0f, "someone 3 m off runs from the heat", end3 - start3);
+                check(!caught3, "...without catching fire", double(caught3));
+                check(q[3] < 1.0f && char16 <= 0.0f, "someone 16 m off feels next to nothing (kW/m2)", q[3]);
+                check(caughtDown, "someone lying hurt beside it catches fire", double(caughtDown));
+                check(charDown > 0.3f, "...and is blackened", charDown);
+                check(litRan && litFlail > 0.8f, "someone set alight runs, beating at the flames", litFlail);
+                check(litFell && litOut, "...then goes down, and the flames go out", double(litFell && litOut));
+                check(litChar > 0.2f, "...blackened by it", litChar);
+            }
+        }
+    }
+
     reactorChecks(world);
     constructionChecks(world, house);
     heroChecks(world);
