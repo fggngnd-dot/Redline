@@ -30,8 +30,8 @@ std::string StepTimes::line() const
 std::string CityCounts::line() const
 {
     char buf[200];
-    std::snprintf(buf, sizeof buf, "traffic %d physics + %d ghosts, %d people, player at (%.1f, %.1f, %.1f)", trafficPhysics,
-                  trafficGhosts, people, playerFeet.x, playerFeet.y, playerFeet.z);
+    std::snprintf(buf, sizeof buf, "%d player(s), traffic %d physics + %d ghosts, %d people, first player at (%.1f, %.1f, %.1f)",
+                  players, trafficPhysics, trafficGhosts, people, playerFeet.x, playerFeet.y, playerFeet.z);
     return buf;
 }
 
@@ -75,6 +75,7 @@ CityCounts HeadlessCity::counts() const
     c.trafficGhosts = ts.ghosts;
     c.people = m_sim->pedestrians().stats().total;
     c.playerFeet = m_sim->player().feet();
+    c.players = int(m_sim->playerCount());
     return c;
 }
 

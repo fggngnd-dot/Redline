@@ -209,6 +209,21 @@ public:
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
     Player& player() { return *m_player; }
+
+    // Redline Online (N0): more people in the city besides player() (the one
+    // the game's systems follow for now). Each is a whole Player body that walks,
+    // runs, jumps and ragdolls with its own input; collision loads round every one
+    // of them. Police, traffic, combat and the rest still look only at player():
+    // later N0/N1 PRs widen them one at a time. Ids start at 1 and aren't reused.
+    uint32_t addPlayer(const glm::vec3& feet, float yaw);
+    bool removePlayer(uint32_t id);
+    // What this player does from the next step on (kept until changed).
+    bool setPlayerInput(uint32_t id, const PlayerInput& input);
+    const Player* otherPlayer(uint32_t id) const;
+    Player* otherPlayer(uint32_t id);
+    std::vector<uint32_t> otherPlayerIds() const;
+    // Everyone in the city: player() and the others.
+    size_t playerCount() const { return 1 + m_others.size(); }
     const Player& player() const { return *m_player; }
     const std::array<Moving, redline::physics::BoneCount>& playerBones() const { return m_playerBones; }
 
@@ -1107,6 +1122,15 @@ private:
     std::unique_ptr<redline::physics::CollisionStreamer> m_collision;
     JPH::BodyID m_safetyFloor;
     std::unique_ptr<Player> m_player;
+    struct OtherPlayer {
+        uint32_t id = 0;
+        std::unique_ptr<Player> body;
+        PlayerInput input;
+    };
+    std::vector<OtherPlayer> m_others; // (after m_physics: their bodies go first)
+    uint32_t m_nextPlayerId = 1;
+    void stepOtherPlayers();
+    void afterOtherPlayers();
     std::vector<CarModelData> m_carModels;
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<CarFences> m_carFences; // walkers stop at the drawn bodywork (vehicles/CarFences.h)

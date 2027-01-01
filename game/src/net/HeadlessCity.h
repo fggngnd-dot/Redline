@@ -22,7 +22,7 @@ struct HeadlessCityOptions {
     // Every run plays out the same (collision built in step with the game,
     // not on background threads). Netcode relies on this; tests turn it on.
     bool deterministic = true;
-    // Where the first player stands (x, z on the ground). NaN = the world's spawn.
+    // Where the first player stands (x, z on the ground), unless spawnAtWorldStart.
     float spawnX = 0.0f, spawnZ = 0.0f;
     bool spawnAtWorldStart = true;
 };
@@ -37,7 +37,7 @@ struct StepTimes {
 
 // A snapshot of what's in the city right now (for logs and checks).
 struct CityCounts {
-    int trafficPhysics = 0, trafficGhosts = 0, people = 0;
+    int players = 1, trafficPhysics = 0, trafficGhosts = 0, people = 0;
     glm::vec3 playerFeet{0.0f};
     std::string line() const;
 };

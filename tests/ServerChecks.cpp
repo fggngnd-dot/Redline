@@ -5,6 +5,9 @@
 //   * two cities built with the same seed and fed the same inputs end up in
 //     the same place (the player to the millimetre, the same traffic and
 //     people counts): what netcode's prediction and replays rely on;
+//   * more players join: each walks on its own input on ground loaded round
+//     them (one 400 m away, where nothing was loaded), and a run with three
+//     players is as repeatable as a run with one;
 //   * it prints what one city step costs (the server CPU that sets hosting cost).
 //
 // Run RedlineServerChecks; it prints what happened and returns non-zero if
@@ -87,6 +90,47 @@ int main()
     check(ca.trafficPhysics == cb.trafficPhysics && ca.trafficGhosts == cb.trafficGhosts, "both runs have the same traffic",
           std::abs((ca.trafficPhysics + ca.trafficGhosts) - (cb.trafficPhysics + cb.trafficGhosts)));
     check(ca.people == cb.people, "both runs have the same people", std::abs(ca.people - cb.people));
+
+    std::printf("More players in the city (Redline Online):\n");
+    const auto crowd = [&](glm::vec3* far, glm::vec3* farStart, size_t* count) {
+        net::HeadlessCity city(options);
+        Simulation& sim = city.sim();
+        const glm::vec3 home = sim.player().feet();
+        const uint32_t near = sim.addPlayer(home + glm::vec3(3.0f, 0.0f, 0.0f), 0.0f);
+        const uint32_t away = sim.addPlayer(home + glm::vec3(400.0f, 1.0f, 0.0f), 1.57f);
+        city.run(120); // let both settle on their ground
+        *farStart = sim.otherPlayer(away)->feet();
+        PlayerInput walk;
+        walk.move = {0.0f, 1.0f};
+        walk.cameraYaw = 1.57f;
+        sim.setPlayerInput(away, walk);
+        PlayerInput jog = walk;
+        jog.cameraYaw = 3.14f;
+        jog.sprint = true;
+        sim.setPlayerInput(near, jog);
+        for (uint64_t s2 = 0; s2 < 600; ++s2)
+            city.step(walkInput(s2));
+        *far = sim.otherPlayer(away)->feet();
+        *count = sim.playerCount();
+        const bool removed = sim.removePlayer(near) && sim.otherPlayer(near) == nullptr && sim.playerCount() == 2;
+        city.run(10);
+        std::printf("  %s; far player from (%.1f, %.1f, %.1f) to (%.1f, %.1f, %.1f)\n", city.counts().line().c_str(), farStart->x,
+                    farStart->y, farStart->z, far->x, far->y, far->z);
+        std::printf("  Step cost with three players: %s\n", city.times().line().c_str());
+        return removed;
+    };
+    glm::vec3 farA{0.0f}, farStartA{0.0f}, farB{0.0f}, farStartB{0.0f};
+    size_t countA = 0, countB = 0;
+    const bool removedA = crowd(&farA, &farStartA, &countA);
+    crowd(&farB, &farStartB, &countB);
+    check(countA == 3, "three players in the city", double(countA));
+    const float farWalk = glm::distance(glm::vec2(farA.x, farA.z), glm::vec2(farStartA.x, farStartA.z));
+    check(farWalk > 20.0f, "the player 400 m away walks on their own input", farWalk);
+    check(std::isfinite(farA.y) && farA.y > -5.0f && std::fabs(farA.y - farStartA.y) < 3.0f,
+          "... on ground loaded round them (not the safety floor)", farA.y - farStartA.y);
+    check(removedA, "a player who leaves is gone", removedA ? 1 : 0);
+    const float farApart = glm::distance(farA, farB);
+    check(farApart < 0.001f, "two runs with three players end the same", farApart);
 
     if (g_failures)
         std::printf("%d check(s) FAILED\n", g_failures);

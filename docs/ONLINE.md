@@ -16,6 +16,8 @@ what one city costs the server's CPU.
     RedlineServer --report 5       a report every 5 s of game time
     RedlineServer --seed 42        another city seed
     RedlineServer --at X Z         the first player stands at (X, Z)
+    RedlineServer --players 48     48 players: the first plus 47 bots walking loops
+    RedlineServer --spread 300     bots start up to 300 m from the first player
 
 In Visual Studio pick `RedlineServer.exe` as the startup item. Each report line gives step
 times (avg, p50, p95, p99, worst) against the 16.67 ms budget of one 60 Hz tick, the traffic and
@@ -25,6 +27,18 @@ people counts, and "late ticks" (times the server fell more than 5 ticks behind)
 times every step. `RedlineServerChecks` checks that a headless city has traffic and people,
 that the player stays on the ground, and that two runs with the same seed and inputs end in
 the same place (what prediction and replays in N1 rely on).
+
+## More than one player
+
+`Simulation::addPlayer(feet, yaw)` puts another whole `Player` body in the city; `setPlayerInput`,
+`otherPlayer`, `otherPlayerIds`, `removePlayer` and `playerCount` go with it. Each one walks, runs,
+jumps and ragdolls on its own input, and collision loads round every one of them. Everything else
+(police, traffic, people, combat, cars, the HUD) still follows `player()` only; the next N0 PRs widen
+those one system at a time.
+
+Measured in the cloud (Linux, no asset or vehicle packs): 48 players, 47 of them bots, cost about
+2.3 ms a step against the 16.67 ms tick. Traffic and people only fill round the first player so far,
+so this is not yet the real load test (that is N5).
 
 ## Rules for new code from now on
 
