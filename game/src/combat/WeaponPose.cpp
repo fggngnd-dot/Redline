@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
@@ -217,19 +218,32 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     case HoldStyle::Throw: {
         // Overhand: wound up behind the shoulder, over the top, released out
         // in front at about head height, then the follow-through down across.
-        static const std::array<Key, 5> kThrow = {{
+        // Held ready, it's up by the ear, a little in front of the shoulder; the arm only goes back, and not far (14 cm
+        // behind the shoulder), in the throw itself. (New Year playtest: held ready in the cocked-back key, the arm was
+        // wrenched far behind him the whole time he aimed. REDLINE_OLD_THROW_HOLD=1: as before.)
+        static const bool oldHold = std::getenv("REDLINE_OLD_THROW_HOLD") != nullptr;
+        static const std::array<Key, 5> kThrowOld = {{
             {0.00f, {0.03f, -0.22f, 0.06f}, {0.0f, 0.3f, 1.0f}},
             {0.30f, {0.06f, 0.14f, -0.22f}, {0.0f, 0.9f, -0.4f}}, // cocked back
             {0.52f, {-0.03f, 0.18f, 0.34f}, {0.0f, 0.4f, 1.0f}},  // let go
             {0.75f, {-0.16f, -0.22f, 0.42f}, {-0.3f, -0.5f, 1.0f}}, // follow through
             {1.00f, {0.03f, -0.45f, 0.12f}, {0.0f, -0.2f, 1.0f}},
         }};
+        const Key ready{0.0f, {0.04f, 0.10f, 0.07f}, {0.0f, 0.55f, 1.0f}};
+        static const std::array<Key, 5> kThrowNew = {{
+            {0.00f, ready.grip, ready.axis},
+            {0.30f, {0.05f, 0.15f, -0.14f}, {0.0f, 0.9f, -0.3f}}, // drawn back
+            {0.52f, {-0.03f, 0.18f, 0.34f}, {0.0f, 0.4f, 1.0f}},  // let go
+            {0.75f, {-0.16f, -0.22f, 0.42f}, {-0.3f, -0.5f, 1.0f}}, // follow through
+            {1.00f, {0.03f, -0.45f, 0.12f}, {0.0f, -0.2f, 1.0f}},
+        }};
+        const std::array<Key, 5>& kThrow = oldHold ? kThrowOld : kThrowNew;
         glm::vec3 rel;
         if (swinging) {
             sampleKeys(kThrow, hold.swing, rel, axis);
         } else if (raised) {
-            rel = kThrow[1].grip; // holding it cocked, ready
-            axis = glm::normalize(kThrow[1].axis);
+            rel = oldHold ? kThrow[1].grip : ready.grip; // holding it ready
+            axis = glm::normalize(oldHold ? kThrow[1].axis : ready.axis);
         } else {
             rel = {0.03f, -0.5f, 0.1f}; // down by the hip
             axis = glm::normalize(glm::vec3(0.0f, -0.3f, 1.0f));

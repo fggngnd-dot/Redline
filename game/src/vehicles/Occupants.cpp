@@ -13,6 +13,7 @@
 #include "Cars.h"
 #include "Pedestrians.h"
 #include "vehicles/SeatFit.h"
+#include "vehicles/softbody/CrashSystem.h"
 
 using namespace redline::physics;
 
@@ -409,6 +410,23 @@ float Occupants::fitSeat(const HumanoidRig& rig, HumanoidPose& pose, const CarMo
     return std::max(over, 0.0f);
 }
 
+HumanoidPose Occupants::deadInSeat(uint64_t seed)
+{
+    HumanoidPose p = seatedPose();
+    const glm::vec3 X{1, 0, 0}, Z{0, 0, 1};
+    // Dead weight in the seat: the back against it, the chest and head fallen forward and to one side (chin on the
+    // chest), the arms hanging, the hands down by the thighs or the seat.
+    const float side = unit(seed ^ 0xDEAD) < 0.5f ? -1.0f : 1.0f;
+    p.local[Spine] = glm::angleAxis(glm::radians(-6.0f), X) * glm::angleAxis(glm::radians(5.0f * side), Z);
+    p.local[Chest] = glm::angleAxis(glm::radians(14.0f + 8.0f * unit(seed ^ 0x11)), X) * glm::angleAxis(glm::radians(6.0f * side), Z);
+    p.local[Head] = glm::angleAxis(glm::radians(38.0f + 12.0f * unit(seed ^ 0x22)), X) * glm::angleAxis(glm::radians(24.0f * side), Z);
+    p.local[UpperArmL] = glm::angleAxis(glm::radians(-6.0f), X) * glm::angleAxis(glm::radians(-4.0f), Z);
+    p.local[UpperArmR] = glm::angleAxis(glm::radians(-6.0f), X) * glm::angleAxis(glm::radians(4.0f), Z);
+    p.local[ForeArmL] = glm::angleAxis(glm::radians(-28.0f), X) * glm::angleAxis(glm::radians(-6.0f), Z);
+    p.local[ForeArmR] = glm::angleAxis(glm::radians(-28.0f), X) * glm::angleAxis(glm::radians(6.0f), Z);
+    return p;
+}
+
 HumanoidPose Occupants::riding(uint64_t seed, float look)
 {
     HumanoidPose p = seatedPose();
@@ -508,11 +526,19 @@ void Occupants::update(CarSystem& cars, PedestrianSystem& people, const std::vec
                 continue;
             }
             const uint64_t pseed = mix(uint64_t(c.id) * 0x9E3779B97F4A7C15ull) + uint64_t(s);
-            const HumanoidPose pose = s == 0 ? driving(steer, ride.look)
+            // The car blown up round them: dead where they sit, slumped, hands fallen off the wheel (New Year playtest:
+            // the driver of a burning wreck sat up, hands together on the wheel, as if nothing had happened).
+            // REDLINE_OLD_SEATED_DEAD=1: as they were.
+            static const bool oldDead = std::getenv("REDLINE_OLD_SEATED_DEAD") != nullptr;
+            const bool killed = !oldDead && c.crash && c.crash->exploded;
+            if (killed && !p->wounds.dead)
+                p->wounds.dead = true;
+            const HumanoidPose pose = killed ? deadInSeat(pseed)
+                                    : s == 0 ? driving(steer, ride.look)
                                              : riding(pseed, 0.5f * ride.look + 0.6f * (unit(pseed ^ 0x51) - 0.5f));
             HumanoidPose held = pose;
             fitSeat(people.rigOf(*p), held, m, s);
-            if (s == 0)
+            if (s == 0 && !killed)
                 gripWheel(people.rigOf(*p), held, m, m.seats[0], steer);
             people.seat(*p, c.current.position + c.current.rotation * m.seats[size_t(s)], c.current.rotation, held);
         }

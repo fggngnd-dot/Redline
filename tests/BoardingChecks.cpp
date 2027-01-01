@@ -281,6 +281,35 @@ int main()
         }
         std::printf("  Seats the cars thread redraws so he fits (lower, laid back, or nearer the wheel):\n%s", seatsToRedraw.c_str());
         std::printf("  Drivers lifted the full 12 cm off the cushion, or over a seat top read higher than a cushion stands:\n%s", liftedNames.c_str());
+        {
+            // Dead at the wheel of a blown-up car (New Year playtest): slumped, the hands off the rim, the chin down.
+            float nearestRim = 1e9f, chin = 0.0f;
+            int dead = 0;
+            for (size_t i = 0; i < cat.size() && i < sim.carModels().size() && dead < 20; ++i) {
+                const CarModelData& md = sim.carModels()[i];
+                if (md.astride.on || md.seats.empty() || !seatFitOf(md, 0).measured)
+                    continue;
+                glm::vec3 pivot, axis;
+                float deg = 0.0f;
+                if (!Occupants::steeringOf(md, pivot, axis, deg))
+                    continue;
+                phys::HumanoidPose pose = Occupants::deadInSeat(uint64_t(i) * 7919u);
+                Occupants::fitSeat(rig, pose, md, 0);
+                std::array<phys::BoneTransform, phys::BoneCount> w{};
+                rig.poseToWorld(pose, md.driverSeat - rig.restJoint(phys::Pelvis), glm::quat(1, 0, 0, 0), w);
+                for (int b : {int(phys::ForeArmL), int(phys::ForeArmR)}) {
+                    const glm::vec3 hand = w[size_t(b)].position + w[size_t(b)].rotation * glm::vec3(0.0f, -0.27f * rig.scale(), 0.0f);
+                    nearestRim = std::min(nearestRim, std::abs(glm::length(hand - pivot) - 0.18f));
+                }
+                const glm::vec3 fwd = w[size_t(phys::Head)].rotation * glm::vec3(0, 0, 1);
+                chin += fwd.y;
+                ++dead;
+            }
+            chin /= float(std::max(dead, 1));
+            std::printf("    %d drivers dead at the wheel: nearest hand %.2f m off the rim, face pointing %.2f down\n", dead, double(nearestRim), double(-chin));
+            check(dead > 0 && nearestRim > 0.06f, "dead at the wheel, the hands have fallen off the rim (m, nearest)", nearestRim);
+            check(dead > 0 && chin < -0.35f, "...and the chin is down on the chest (the face's forward, y)", chin);
+        }
         if (!std::getenv("REDLINE_OLD_SEAT_TOP"))
             check(topTooHigh == 0, "the seat under the driver is read off the cushion, not the wheel rim over his thighs (seats)", float(topTooHigh));
         std::printf("  %d modelled steering wheels; %d cabins measured, %d too low for a 1.78 m driver upright, %d reclined seats, %d wheels out of "

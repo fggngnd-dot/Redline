@@ -32,6 +32,17 @@
   it down at their side when shoved. The gun turns into the carry where it is in the world, not with his dropping
   forearm, and stays within 20 degrees of level while he's thrown (a launcher used to tip up 30 degrees as he went
   back). (`REDLINE_OLD_STAGGER_ARMS=1`: the old way; `REDLINE_OLD_STAGGER_TUBE=1`: only the tube as before.)
+- **A grenade held ready.** Aiming a grenade or a charge, Teo holds it up by his ear, a little in front of the
+  shoulder; the arm draws back only in the throw itself, 14 cm behind the shoulder (`combat/WeaponPose.cpp`;
+  `REDLINE_OLD_THROW_HOLD=1`: held in the wound-up key the whole time, as before).
+- **Dead in a blown-up car.** When a car blows up (`CarCrash::exploded`), the people in it die where they sit:
+  slumped against the seat, the chin on the chest, the hands fallen off the wheel (`Occupants::deadInSeat`;
+  `REDLINE_OLD_SEATED_DEAD=1`: they kept driving).
+- **New clothes for the weather without a freeze.** When the weather turns and the crowd dresses up or down, only
+  the looks whose clothes change are built again, one at a time on a worker thread, and each is swapped in when
+  it's ready; the frame never waits (it used to rebuild all 89 on the frame: a 6 s freeze every time the tier
+  flipped). `REDLINE_OLD_REDRESS=1`: the old way; `REDLINE_REDRESS_AT="frame tier"` redresses at that frame for
+  tests (a tier below 0: the furthest from what they wear).
 - **Teo running into people.** Walking into someone is a shoulder bump: they stagger a step and catch
   themselves. Jogging into them is a real stagger that can put them down. Flat out, they're knocked off
   their feet. A body on the ground is pushed and rolled by his shins and feet at his pace, never

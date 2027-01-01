@@ -39,6 +39,8 @@ public:
 
     // The poses. `steer`: the wheel's turn (-1..1, + = right, as DriverInput); `look`: head turned (radians, + = left).
     static redline::physics::HumanoidPose driving(float steer, float look);
+    // Dead in the seat (the car blown up round them): slumped, chin on the chest, arms hanging.
+    static redline::physics::HumanoidPose deadInSeat(uint64_t seed);
     static redline::physics::HumanoidPose riding(uint64_t seed, float look);
     // The driving pose's hands put on the model's own steering wheel (its "steering" piece: the rim round the column
     // at 10 and 2, turning with it), for a body of `rig` with its hips at `hips` (car frame). No steering piece:

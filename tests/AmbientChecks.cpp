@@ -702,12 +702,14 @@ int main()
         s8.pedestrians().hour = 12.5f;
         run(s8, 2.0f);
         const glm::vec3 me = s8.player().feet();
-        for (int k : {0, 0, 1, 1, 2, 5})
+        for (int k : {0, 0, 1, 1, 2, 5, 0, 1, 2, 5, 0, 1}) // (a dozen groups: enough people that one or two either way don't decide it)
             s8.pedestrians().spawnSceneAt(*world, k, me);
         run(s8, 2.0f);
         using R = ShockReaction;
         const auto calm = [&] { int n = 0; for (Shock k : {Shock::CarFire, Shock::DeadBody, Shock::Injured, Shock::Crash})
-                                    for (R r : {R::Comment, R::Film, R::Approach}) n += s8.pedestrians().shockReactions(k, r); return n; };
+                                    for (R r : {R::Film, R::Approach}) n += s8.pedestrians().shockReactions(k, r); return n; };
+        // (Comment isn't counted as stopping: there what they say is frightened, "Oh my God" or "Somebody help them!",
+        // checked below against the casual lines.)
         const auto away = [&] { int n = 0; for (Shock k : {Shock::CarFire, Shock::DeadBody, Shock::Injured, Shock::Crash})
                                     for (R r : {R::Flee, R::BackAway}) n += s8.pedestrians().shockReactions(k, r); return n; };
         const int calm0 = calm(), away0 = away();
@@ -730,10 +732,14 @@ int main()
                 casual += said[i] == c;
         }
         const int calmN = calm() - calm0, awayN = away() - away0;
-        std::printf("    %d stopped to remark, film or go over; %d got away or stood back; %d lines said, %d repeated, %d casual\n",
+        if (std::getenv("HELL_DEBUG"))
+            for (Shock k : {Shock::CarFire, Shock::DeadBody, Shock::Injured, Shock::Crash})
+                for (R r : {R::Comment, R::Film, R::Approach, R::Flee, R::BackAway, R::Watch})
+                    std::printf("      shock %d reaction %d: %d\n", int(k), int(r), s8.pedestrians().shockReactions(k, r));
+        std::printf("    %d stopped to film or go over; %d got away or stood back; %d lines said, %d repeated, %d casual\n",
                     calmN, awayN, int(said.size()), repeats, casual);
         if (!std::getenv("REDLINE_OLD_CROWD_TALK")) {
-            check(awayN > 2 * calmN, "in a street gone to hell, people get away or stand back (more than twice those who stop)", awayN);
+            check(awayN > 4 * calmN, "in a street gone to hell, people get away or stand back (more than four times those who stop to film or go over)", awayN);
             check(repeats == 0, "nobody says the same words twice in half a minute", repeats);
             check(casual == 0, "no casual remarks among the bodies and fires", casual);
         }

@@ -19,6 +19,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -384,9 +385,14 @@ static void dyeGarments(const std::string& path, BodyFile& body)
 
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
 {
+    // (Guarded: the crowd redresses on a worker thread, CrowdMeshes::load.)
     static std::map<std::string, std::shared_ptr<const BodyFile>> cache;
-    if (auto it = cache.find(path); it != cache.end())
-        return it->second;
+    static std::mutex guard;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        if (auto it = cache.find(path); it != cache.end())
+            return it->second;
+    }
     std::ifstream f(redline::assetPath(path), std::ios::binary);
     auto body = std::make_shared<BodyFile>();
     char magic[4] = {};
@@ -499,7 +505,10 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
             settleScalp(h);
             groomScalp(h);
         }
-    cache[path] = body;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        cache[path] = body;
+    }
     return body;
 }
 
@@ -533,6 +542,11 @@ constexpr float kStrandHalfWidth = 0.11f; // mm: what |uv.x| = 1 draws (D3D12Sha
 } // namespace
 
 namespace {
+std::mutex& lensGuard()
+{
+    static std::mutex m;
+    return m;
+}
 std::map<std::string, redline::MeshData>& lensStore()
 {
     static std::map<std::string, redline::MeshData> store;
@@ -542,6 +556,7 @@ std::map<std::string, redline::MeshData>& lensStore()
 
 const redline::MeshData* ownLenses(const std::string& pack)
 {
+    std::lock_guard<std::mutex> g(lensGuard());
     const auto it = lensStore().find(pack);
     return it == lensStore().end() || it->second.indices.empty() ? nullptr : &it->second;
 }
@@ -716,7 +731,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         v.normal = glm::normalize(glm::mat3(out.inverseBind[Head]) * v.normal);
         lenses.bounds.include(v.position);
     }
-    lensStore()[pack.name] = std::move(lenses);
+    {
+        std::lock_guard<std::mutex> g(lensGuard());
+        lensStore()[pack.name] = std::move(lenses);
+    }
     if (faceRig)
         for (size_t u = 0; u < file->expressions.size(); ++u)
             for (const auto& [i, by] : file->expressions[u].skin)

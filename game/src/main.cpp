@@ -9965,6 +9965,17 @@ int run(int argc, char** argv, bool timeTravel)
             lapStart = now;
         };
 
+        // (Testing the redress: REDLINE_REDRESS_AT="frame tier" dresses the crowd for that tier at that frame.)
+        if (static const char* redressAt = std::getenv("REDLINE_REDRESS_AT"); redressAt && crowd.loaded()) {
+            long at = -1;
+            int tierNo = 0;
+            if (std::sscanf(redressAt, "%ld %d", &at, &tierNo) == 2 && frame == at) {
+                redline::log::info("People dress for the weather (REDLINE_REDRESS_AT): tier " + std::to_string(tierNo));
+                // (a tier below 0: the one furthest from what they wear now)
+                const int now = int(crowd.tier());
+                crowd.load(sim.pedestrians(), sandbox::DressTier(tierNo < 0 ? (now >= 3 ? 0 : 5) : std::clamp(tierNo, 0, 5)));
+            }
+        }
         // A new day: the crowd dresses for it (winter S6).
         sandbox::setDressYear(world.world->settings().year); // and for its year
         if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
