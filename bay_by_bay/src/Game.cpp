@@ -46,10 +46,7 @@ Game::Game(redline::Window& window, redline::Renderer& renderer, const SignSheet
     std::vector<Lot::Size> sizes;
     for (const Model& m : fleet.models())
         sizes.push_back({m.group, {m.half.x, m.half.z}});
-    std::vector<bool> always;
-    for (const Group& g : groups())
-        always.push_back(g.always);
-    m_lot.build(sizes, always);
+    m_lot.build(sizes);
     m_world = std::make_unique<redline::physics::PhysicsWorld>();
     m_bikes = std::make_unique<sandbox::bikes::BikeSystem>(*m_world);
     buildWorld();
@@ -356,10 +353,7 @@ void Game::frame(float dt)
                 const Car& car = m_cars[size_t(m_looking)];
                 if (car.bay >= 0)
                     note("That one is home already", kGood);
-                else if (!open(car.section)) {
-                    note("Locked: " + std::string(groups()[size_t(section(car).group)].name) + " opens at " + std::to_string(section(car).opensAt) + " parked", kBad);
-                    play("ui/error", 0.4f);
-                } else
+                else
                     enter(m_looking);
             }
         }
@@ -694,7 +688,6 @@ void Game::park(int i, int bay, bool byHand)
     c.bay = bay;
     b.car = i;
     ++s.parked;
-    const int openBefore = int(std::count_if(m_lot.sections.begin(), m_lot.sections.end(), [&](const Section& x) { return x.opensAt <= m_parked; }));
     ++m_parked;
     m_focus = c.section;
     int won = 1 + (neat ? 1 : 0);
@@ -707,12 +700,6 @@ void Game::park(int i, int bay, bool byHand)
         play("ui/sting_hit", 0.5f);
     }
     m_points += won;
-    int k = 0;
-    for (const Section& x : m_lot.sections)
-        if (x.opensAt <= m_parked && ++k > openBefore) {
-            note(std::string(groups()[size_t(x.group)].name) + " is open now", kPlain);
-            play("doors/roller_start", 0.5f);
-        }
     if (m_parked == parkedGoal()) {
         setPanel(Panel::Won);
         play("ui/sting_rev", 0.7f);
@@ -728,7 +715,7 @@ int Game::nearestUnparked(int sec, const vec3& from) const
     float d = 1e9f;
     for (size_t i = 0; i < m_cars.size(); ++i) {
         const Car& c = m_cars[i];
-        if (c.bay >= 0 || int(i) == m_driving || (sec >= 0 ? c.section != sec : !open(c.section)))
+        if (c.bay >= 0 || int(i) == m_driving || (sec >= 0 && c.section != sec))
             continue;
         if (const float e = glm::distance(c.at, from); e < d)
             d = e, best = int(i);
@@ -768,7 +755,7 @@ void Game::highlight()
         return note("Highlight is an upgrade: press Tab", kPlain);
     if (m_glowIn > 0)
         return;
-    int s = m_mode == Mode::Walk && m_looking >= 0 && open(m_cars[size_t(m_looking)].section) ? m_cars[size_t(m_looking)].section : m_focus;
+    int s = m_mode == Mode::Walk && m_looking >= 0 ? m_cars[size_t(m_looking)].section : m_focus;
     if (s < 0 || m_lot.sections[size_t(s)].done()) {
         const int i = nearestUnparked(-1, m_eye);
         if (i < 0)
@@ -967,8 +954,6 @@ bool Game::command(const std::string& line)
                 Car& c = m_cars[i];
                 if (c.section != int(sec) || c.bay >= 0 || int(i) == m_driving || parkedGoal() - m_parked <= leaveOut)
                     continue;
-                if (!open(c.section))
-                    redline::log::error("bay: section still locked when it was needed");
                 for (int b : section(c).bays)
                     if (m_lot.bays[size_t(b)].car < 0) {
                         const Box& y = m_lot.bays[size_t(b)].box;
@@ -1175,6 +1160,31 @@ bool Game::command(const std::string& line)
             }
         }
         say("crashtest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad, tyres mended " + std::to_string(popped));
+    } else if (w == "lineup") { // twelve of them side by side, at one level of detail: `lineup page level`
+        int page = 0;
+        s >> page >> m_fleet.forceLevel;
+        std::vector<int> order;
+        for (int i = 0; i < int(m_cars.size()); ++i)
+            order.push_back(i);
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return model(m_cars[size_t(a)]).half.z < model(m_cars[size_t(b)]).half.z; });
+        std::string names;
+        m_lineup = 0;
+        for (int k = 0; k < int(order.size()); ++k) {
+            Car& c = m_cars[size_t(order[size_t(k)])];
+            unsolid(order[size_t(k)]);
+            c.at = {9000, 0, 9000};
+            if (k / 12 == page) {
+                m_lineup = std::max(m_lineup, model(c).half.z * 2 + 0.8f);
+                names += " " + model(c).slug;
+            }
+        }
+        for (int k = page * 12; k < std::min(int(order.size()), page * 12 + 12); ++k) {
+            Car& c = m_cars[size_t(order[size_t(k)])];
+            c.at = vec3(2000, 0, 2000) + vec3((1.5f - float(k % 4)) * m_lineup, 0, (1.0f - float(k % 12 / 4)) * m_lineup * 1.25f);
+            c.yaw = 2.4f;
+        }
+        m_hide |= 4 | 8;
+        say("lineup" + names);
     } else if (w == "hide") {
         s >> m_hide;
         m_renderer.dlssMode = m_hide & 16 ? 0 : m_renderer.dlssMode;
@@ -1190,7 +1200,7 @@ bool Game::command(const std::string& line)
         }
     } else if (w == "list") {
         for (const Section& x : m_lot.sections) {
-            std::string t = std::string(groups()[size_t(x.group)].name) + " (" + std::to_string(x.total) + ", opens at " + std::to_string(x.opensAt) + "):";
+            std::string t = std::string(groups()[size_t(x.group)].name) + " (" + std::to_string(x.total) + "):";
             for (const Car& c : m_cars)
                 if (&section(c) == &x)
                     t += " " + model(c).slug;

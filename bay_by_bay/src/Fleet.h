@@ -26,7 +26,6 @@ struct Group {
     const char* name;
     const char* line; // the smaller line under it on the sign
     glm::vec3 color;  // sRGB
-    bool always = false; // open from the start
 };
 const std::vector<Group>& groups();
 
@@ -41,7 +40,7 @@ struct Model {
     glm::vec3 half{1.0f}; // half width, height, length of the body box
     glm::vec4 paint{1.0f};
     JPH::RefConst<JPH::Shape> shape; // standing still, it is solid
-    std::shared_ptr<redline::Mesh> body, glass, mid, far, wheel[2], wheelFar[2], shadow, glow;
+    std::shared_ptr<redline::Mesh> body, glass, mid, far, wheel[2], wheelFar[2];
     struct Piece {
         int level;
         std::shared_ptr<redline::Mesh> mesh;
@@ -51,8 +50,6 @@ struct Model {
     std::vector<Piece> pieces;
     const sandbox::CarDesign& design() const { return sandbox::carCatalogue()[size_t(catalogue)]; }
 };
-
-enum class Look { Normal, Shadow, Glow };
 
 class Fleet {
 public:
@@ -66,10 +63,12 @@ public:
     std::vector<Model>& models() { return m_models; } // (in catalogue order, once loaded)
     int find(const std::string& slug) const;
 
-    void draw(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn, Look look, int lights,
+    void draw(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn, int lights,
               const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr) const;
     void drawBike(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn,
                   const sandbox::bikes::BikePackPose& pose, int lights, const glm::vec3& eye) const;
+
+    int forceLevel = 0; // for tests: 1..3, this detail whatever the distance
 
 private:
     void work();

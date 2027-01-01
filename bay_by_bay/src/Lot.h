@@ -30,7 +30,6 @@ struct Bay {
 struct Section {
     int group = 0;
     int total = 0, parked = 0;
-    int opensAt = 0; // how many vehicles must be parked before it opens (0: from the start)
     std::vector<int> bays;
     Box block;       // all of it
     bool narrow = false; // motorbikes: slim bays
@@ -39,13 +38,13 @@ struct Section {
 };
 
 struct Lot {
-    std::vector<Section> sections; // in the order they open
+    std::vector<Section> sections;
     std::vector<Bay> bays;
     glm::vec2 half{100.0f}; // the fence
     glm::vec2 start{0.0f};  // where you walk in
     // sizes[i]: a vehicle's group, half width and half length.
     struct Size { int group; glm::vec2 half; };
-    void build(const std::vector<Size>& sizes, const std::vector<bool>& always); // always[group]: open from the start
+    void build(const std::vector<Size>& sizes);
     // A place in the mess for a vehicle clear of `taken`. False if there is no room.
     bool scatter(std::mt19937& rng, int section, const glm::vec2& half, const std::vector<Box>& taken, Box& out) const;
     int sectionOfGroup(int group) const;

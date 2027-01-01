@@ -330,6 +330,11 @@ void Game::camera(const Controls& c, float dt)
             fov = 62 + std::min(8.0f, std::abs(v) * 0.4f);
         }
     }
+    if (m_lineup > 0) {
+        to = {2000, 0, 2000};
+        at = to + vec3(0, 0.45f, -1) * (m_lineup * 7.0f);
+        fov = m_fov = 20;
+    }
     m_fov += (fov - m_fov) * std::min(1.0f, dt * 6);
     m_eye = at;
     m_size = vec2(m_window.framebufferSize());
@@ -415,13 +420,26 @@ void Game::draw(float dt)
         const Car& c = m_cars[size_t(i)];
         const Model& m = model(c);
         const bool driven = i == m_driving;
-        const Look look = c.bay < 0 && !open(c.section) ? Look::Shadow : m_glowLeft > 0 && c.section == m_glowSection && c.bay < 0 && !driven && glm::distance(c.at, m_eye) > m.half.z + 7 ? Look::Glow : Look::Normal;
+        const bool glow = m_glowLeft > 0 && c.section == m_glowSection && c.bay < 0 && !driven && glm::distance(c.at, m_eye) > 3;
+        if (glow) // a bright green frame on the ground round it
+            for (float e : {-1.0f, 1.0f}) {
+                const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(c.yaw, vec3(0, 1, 0)));
+                const float x = m.half.x + 0.35f, z = m.half.z + 0.35f;
+                redline::MeshInstance edge;
+                edge.mesh = m_barMesh[2].get();
+                edge.rotation = turn * glm::mat3(2 * x, 0, 0, 0, 3, 0, 0, 0, 3);
+                edge.position = c.at + turn * vec3(0, 0, e * z);
+                m_instances.push_back(edge);
+                edge.rotation = turn * glm::mat3(0, 0, -2 * z, 0, 3, 0, 3, 0, 0);
+                edge.position = c.at + turn * vec3(e * x, 0, 0);
+                m_instances.push_back(edge);
+            }
         if (driven && (m_vehicle || m_bike)) {
             const Motion s = motion();
             if (m_bike)
                 drawRidden(m, night);
             else
-                m_fleet.draw(m_instances, m, s.at, s.turn, look, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
+                m_fleet.draw(m_instances, m, s.at, s.turn, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
             if (night)
                 for (float e : {-0.7f, 0.7f}) {
                     if (m_bike && e < 0)
@@ -437,7 +455,7 @@ void Game::draw(float dt)
                     m_renderer.localLights.push_back(l);
                 }
         } else
-            m_fleet.draw(m_instances, m, c.at, glm::angleAxis(c.yaw, vec3(0, 1, 0)), look, 0, m_eye);
+            m_fleet.draw(m_instances, m, c.at, glm::angleAxis(c.yaw, vec3(0, 1, 0)), 0, m_eye);
         near.push_back({glm::distance(c.at, m_eye), i});
     }
     const size_t shades = std::min<size_t>(24, near.size());

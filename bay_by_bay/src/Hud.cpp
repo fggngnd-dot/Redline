@@ -78,8 +78,7 @@ void Game::hud()
             const Car& c = m_cars[size_t(i)];
             const Section& s = section(c);
             const Group& g = groups()[size_t(s.group)];
-            const bool shut = c.bay < 0 && !open(c.section);
-            const std::string name = shut ? "?" : model(c).name;
+            const std::string name = model(c).name;
             d.setFont(0);
             const float wide = std::max(300 * u, d.textWidth(name, 30 * u) + 36 * u);
             d.rect({W - 24 * u - wide, 22 * u}, {wide, 104 * u}, kDark);
@@ -89,8 +88,8 @@ void Game::hud()
             d.setFont(0);
             d.text(std::to_string(s.parked) + " / " + std::to_string(s.total), {W - 38 * u, 48 * u}, 22 * u, kWhite, TextAlign::Right);
             d.text(name, {W - 24 * u - wide + 14 * u, 88 * u}, 30 * u, kWhite);
-            d.text(c.bay >= 0 ? "Parked" : shut ? "Opens at " + std::to_string(s.opensAt) + " parked" : "Needs parking", {W - 24 * u - wide + 14 * u, 114 * u}, 20 * u,
-                   c.bay >= 0 ? kGreen : shut ? kRed : kYellow);
+            d.text(c.bay >= 0 ? "Parked" : "Needs parking", {W - 24 * u - wide + 14 * u, 114 * u}, 20 * u,
+                   c.bay >= 0 ? kGreen : kYellow);
         }
     }
 
@@ -152,7 +151,7 @@ void Game::hud()
             d.disc(m_size * 0.5f, 2.2f * u, kWhite);
             if (m_looking >= 0) {
                 const Car& c = m_cars[size_t(m_looking)];
-                if (c.bay < 0 && open(c.section))
+                if (c.bay < 0)
                     prompt("E", model(c).bike >= 0 ? "Ride" : "Drive", kWhite);
             }
         } else if (m_mode == Mode::Drive) {
@@ -260,13 +259,13 @@ void Game::mapPanel()
         box(y, of(groups()[size_t(m_lot.sections[size_t(b.section)].group)].color, b.car >= 0 ? 0.35f : 0.55f));
     }
     for (const Car& c : m_cars)
-        box(boxOf(c), c.bay >= 0 ? kGreen : !open(c.section) ? Rgba{0, 0, 0, 1} : of(glm::mix(groups()[size_t(section(c).group)].color, vec3(1), 0.35f)));
+        box(boxOf(c), c.bay >= 0 ? kGreen : of(glm::mix(groups()[size_t(section(c).group)].color, vec3(1), 0.35f)));
     d.setFont(0);
     for (size_t i = 0; i < m_lot.sections.size(); ++i) {
         const Section& s = m_lot.sections[i];
         const vec2 p = to({s.block.at.x, s.block.at.y + s.block.half.y});
-        d.shadowedText(std::string(groups()[size_t(s.group)].name) + "  " + (open(int(i)) ? std::to_string(s.parked) + "/" + std::to_string(s.total) : "at " + std::to_string(s.opensAt)),
-                       p - vec2(0, 5 * u), 17 * u, s.done() ? kGreen : open(int(i)) ? kWhite : kSoft, TextAlign::Center);
+        d.shadowedText(std::string(groups()[size_t(s.group)].name) + "  " + std::to_string(s.parked) + "/" + std::to_string(s.total),
+                       p - vec2(0, 5 * u), 17 * u, s.done() ? kGreen : kWhite, TextAlign::Center);
     }
     const vec2 me = m_mode == Mode::Walk ? vec2(m_eye.x, m_eye.z) : vec2(m_cars[size_t(m_driving)].at.x, m_cars[size_t(m_driving)].at.z);
     const vec2 f{-std::sin(m_yaw), -std::cos(m_yaw)}, n{-f.y, f.x}, q = to(me);
@@ -274,7 +273,7 @@ void Game::mapPanel()
     d.setFont(m_bold);
     d.text("THE LOT", {40 * u, 56 * u}, 40 * u, kWhite);
     d.setFont(0);
-    d.text("Green is parked, black is locked (\"at 50\": opens when 50 are parked), the yellow arrow is you.   M closes this", {m_size.x - 40 * u, 52 * u}, 21 * u, kSoft, TextAlign::Right);
+    d.text("Green is parked, the colors match the sections, the yellow arrow is you.   M closes this", {m_size.x - 40 * u, 52 * u}, 21 * u, kSoft, TextAlign::Right);
 }
 
 void Game::menuPanel()

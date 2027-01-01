@@ -23,7 +23,7 @@ bool overlap(const Box& a, const Box& b, float gap)
     return true;
 }
 
-void Lot::build(const std::vector<Size>& sizes, const std::vector<bool>& always)
+void Lot::build(const std::vector<Size>& sizes)
 {
     constexpr float kMedian = 2.4f, kAisle = 15.0f, kCross = 15.0f, kWidth = 190.0f, kEdge = 20.0f;
     sections.clear();
@@ -46,14 +46,6 @@ void Lot::build(const std::vector<Size>& sizes, const std::vector<bool>& always)
         s.narrow = big.x < 1.25f;
         sections.push_back(s);
         baySize.push_back({s.narrow ? big.x + 0.85f : std::max(big.x + 1.15f, 2.6f), big.y + 1.3f});
-    }
-    // The first four are open; each later one opens when two thirds of everything before it is parked.
-    int before = 0;
-    for (size_t i = 0; i < sections.size(); ++i) {
-        if (always[size_t(sections[i].group)])
-            continue; // (and the others don't wait for it)
-        sections[i].opensAt = i < 4 ? 0 : int(std::lround(before * 0.66));
-        before += sections[i].total;
     }
     // Blocks on shelves: the deepest first, so a shelf wastes little.
     std::vector<size_t> order(sections.size());
@@ -126,7 +118,6 @@ int Lot::bayAt(const vec2& p) const
 bool Lot::scatter(std::mt19937& rng, int section, const vec2& size, const std::vector<Box>& taken, Box& out) const
 {
     std::uniform_real_distribution<float> u(-1.0f, 1.0f);
-    const bool locked = sections[size_t(section)].opensAt > 0;
     for (int go = 0; go < 4000; ++go) {
         Box b;
         b.half = size;
@@ -135,12 +126,11 @@ bool Lot::scatter(std::mt19937& rng, int section, const vec2& size, const std::v
         b.at = {u(rng) * (half.x - reach), u(rng) * (half.y - reach)};
         if (glm::length(b.at - start) < reach + 7.0f)
             continue;
-        // Never already in its own block; and a locked one never on bays that open before it does (it
-        // couldn't be moved off them). Early tries keep off everyone's bays, so the aisles fill first.
+        // Never already in its own block. Early tries keep off everyone's bays, so the aisles fill first.
         bool bad = false;
         for (size_t s = 0; s < sections.size() && !bad; ++s) {
             const Section& o = sections[s];
-            const bool keepOff = int(s) == section || (locked && o.opensAt <= sections[size_t(section)].opensAt) || go < 25;
+            const bool keepOff = int(s) == section || go < 25;
             bad = overlap(b, keepOff ? o.block : o.median, 0.6f);
         }
         const float gap = go < 1500 ? 1.9f : 1.2f;

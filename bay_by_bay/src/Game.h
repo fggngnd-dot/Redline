@@ -61,7 +61,6 @@ private:
 
     Model& model(const Car& c) { return m_fleet.models()[size_t(c.model)]; }
     Section& section(const Car& c) { return m_lot.sections[size_t(c.section)]; }
-    bool open(int section) const { return m_lot.sections[size_t(section)].opensAt <= m_parked || m_lot.sections[size_t(section)].parked > 0; }
     Box boxOf(const Car& c) const;
     int parkedGoal() const { return int(m_cars.size()); }
 
@@ -154,6 +153,7 @@ private:
     double m_time = 0, m_played = 0;
     float m_saveIn = 30;
     int m_clock = 0;
+    float m_lineup = 0; // for tests: how far apart the vehicles on show stand
     int m_hide = 0; // for tests: parts of the picture left out
     float m_fall = 0;
     bool m_wantJump = false;

@@ -22,7 +22,6 @@ using glm::vec3;
 using redline::Mesh;
 using sandbox::VehicleClass;
 
-// In the order they open.
 enum { Everyday, Muscle, Tuners, Trucks, Quads, StreetBikes, Cruisers, DirtBikes, EuroSports, Classics, Luxury, Supercars, Vans, Emergency, Hypercars, CityCrew, Heavy, Collection };
 
 const std::vector<Group>& groups()
@@ -32,10 +31,10 @@ const std::vector<Group>& groups()
         {"MUSCLE", "BIG ENGINES, WIDE HOODS", {0.80f, 0.23f, 0.18f}},
         {"TUNERS", "KAZEHARA, MINATO & FRIENDS", {0.55f, 0.27f, 0.68f}},
         {"PICKUPS & 4X4", "BEDS, WINCHES, MUD", {0.58f, 0.38f, 0.16f}},
-        {"ATVS & TRIKES", "QUADS, SIDE-BY-SIDES, 3 WHEELS", {0.45f, 0.62f, 0.14f}, true},
-        {"STREET BIKES", "SUPERBIKES, NAKEDS & TOURERS", {0.90f, 0.30f, 0.10f}, true},
-        {"CRUISERS", "BOBBERS, CHOPPERS & BAGGERS", {0.36f, 0.16f, 0.14f}, true},
-        {"DIRT & SCOOTERS", "MOTOCROSS, ENDURO, TWIST-AND-GO", {0.66f, 0.50f, 0.28f}, true},
+        {"ATVS & TRIKES", "QUADS, SIDE-BY-SIDES, 3 WHEELS", {0.45f, 0.62f, 0.14f}},
+        {"STREET BIKES", "SUPERBIKES, NAKEDS & TOURERS", {0.90f, 0.30f, 0.10f}},
+        {"CRUISERS", "BOBBERS, CHOPPERS & BAGGERS", {0.36f, 0.16f, 0.14f}},
+        {"DIRT & SCOOTERS", "MOTOCROSS, ENDURO, TWIST-AND-GO", {0.66f, 0.50f, 0.28f}},
         {"SPORTS", "COUPES & TRACK CARS", {0.93f, 0.50f, 0.10f}},
         {"CLASSICS", "OLD GOLD", {0.12f, 0.52f, 0.47f}},
         {"LUXURY", "LIMOUSINES & GRAND SALOONS", {0.20f, 0.24f, 0.42f}},
@@ -105,21 +104,6 @@ const char* engineName(sandbox::EngineSound s)
 std::shared_ptr<Mesh> up(const redline::MeshData& d)
 {
     return d.empty() ? nullptr : std::shared_ptr<Mesh>(new Mesh(d));
-}
-
-// The same outline in one flat colour: a locked vehicle's black shape, a highlighted one's glow.
-redline::MeshData flat(const redline::MeshData& from, const vec3& color, redline::Material material)
-{
-    redline::MeshData d = from;
-    for (redline::Vertex& v : d.vertices) {
-        v.color = color;
-        v.material = float(material);
-        v.uv = {0.0f, 0.0f};
-        const float l = glm::length(v.normal);
-        v.normal = l > 0.5f && l < 2.0f ? v.normal / l : vec3(0, 1, 0);
-        v.layer = -1.0f;
-    }
-    return d;
 }
 
 } // namespace
@@ -244,7 +228,7 @@ void Fleet::readBike(Model& m)
     m.group = groupOfBike(d);
     m.electric = d.engine == sandbox::bikes::EngineLayout::Electric;
     m.paint = glm::vec4(glm::max(glm::pow(glm::max(d.frameColour, vec3(0.0f)), vec3(2.2f)), vec3(0.002f)), 0.0f);
-    // Its farthest model in one piece (wheels put on their axles), for its size and its flat shapes.
+    // Its farthest model in one piece (wheels put on their axles), for its size.
     const auto* info = sandbox::bikes::bikePackInfo(d);
     vec3 lo(1e9f), hi(-1e9f);
     for (const auto& [name, mesh] : sandbox::bikes::readBikePack(d.pack, false)) {
@@ -280,8 +264,6 @@ void Fleet::finish(Model& m)
     m.wheelFar[0] = up(d.wheelFar);
     m.wheel[1] = up(d.wheelRear);
     m.wheelFar[1] = up(d.wheelRearFar);
-    m.shadow = up(flat(d.bodyFar, vec3(0.012f), redline::Material::Plain));
-    m.glow = up(flat(d.bodyFar, vec3(0.10f, 0.95f, 0.35f), redline::Material::Emissive));
     if (m.bike >= 0) {
         d.bodyFar = redline::MeshData{};
         std::vector<redline::MeshInstance> none; // (asking to draw it is what reads it in)
@@ -340,10 +322,10 @@ int Fleet::find(const std::string& slug) const
     return -1;
 }
 
-void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn, Look look, int lights,
+void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn, int lights,
                  const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels) const
 {
-    if (m.bike >= 0 && look == Look::Normal) {
+    if (m.bike >= 0) {
         sandbox::bikes::BikePackPose stood;
         stood.standDown = true;
         return drawBike(out, m, at, turn, stood, lights, eye);
@@ -351,7 +333,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
     const auto& md = m.data;
     const float dist = std::max(0.0f, glm::length(at - eye) - std::max(0.0f, m.half.z - 2.5f));
     const glm::mat3 r = glm::mat3_cast(turn);
-    const int level = dist < 14.0f ? 1 : dist < 70.0f && m.mid ? 2 : 3;
+    const int level = forceLevel ? forceLevel : dist < 24.0f || !m.mid ? 1 : 2; // (never the farthest model: on many it is torn)
     auto add = [&](const Mesh* mesh, const glm::mat3& rot, const vec3& pos, const glm::vec4& params) -> redline::MeshInstance* {
         if (!mesh)
             return nullptr;
@@ -363,24 +345,18 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
         out.push_back(i);
         return &out.back();
     };
-    if (look != Look::Normal) {
-        add((look == Look::Shadow ? m.shadow : m.glow).get(), r, at, glm::vec4(0.0f));
-        if (look == Look::Glow) // (the windows and trim keep the glow from hiding which car it is)
-            add(level == 1 ? m.glass.get() : nullptr, r, at, {0, 0, 0, 32});
-    } else {
-        const glm::vec4 params(vec3(m.paint), m.paint.w + float(lights));
-        const Mesh* body = (level == 1 && m.body ? m.body : level <= 2 && m.mid ? m.mid : m.far).get();
-        if (auto* i = add(body, r, at, params); i && level == 1) {
-            i->shadowMesh = (m.mid ? m.mid : m.far).get(); // (the modelled cabin is hidden in the shell)
-            i->shadowMeshEverywhere = m.mid != nullptr;
-        }
-        if (level == 1)
-            add(m.glass.get(), r, at, {0, 0, 0, 32});
-        for (const auto& p : m.pieces)
-            if (p.level == (body == m.body.get() ? 1 : body == m.mid.get() ? 2 : 3))
-                add(p.mesh.get(), r * p.turn, at + r * p.shift, params);
+    const glm::vec4 params(vec3(m.paint), m.paint.w + float(lights));
+    const Mesh* body = (level == 1 && m.body ? m.body : level <= 2 && m.mid ? m.mid : m.far).get();
+    if (auto* i = add(body, r, at, params); i && level == 1) {
+        i->shadowMesh = (m.mid ? m.mid : m.far).get(); // (the modelled cabin is hidden in the shell)
+        i->shadowMeshEverywhere = m.mid != nullptr;
     }
-    if (dist > 220.0f || m.bike >= 0)
+    if (level == 1)
+        add(m.glass.get(), r, at, {0, 0, 0, 32});
+    for (const auto& p : m.pieces)
+        if (p.level == (body == m.body.get() ? 1 : body == m.mid.get() ? 2 : 3))
+            add(p.mesh.get(), r * p.turn, at + r * p.shift, params);
+    if (dist > 220.0f)
         return;
     const auto& ps = md.physics;
     const vec3 along = turn * vec3(0, 0, 1);
@@ -426,7 +402,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
 void Fleet::drawBike(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn,
                      const sandbox::bikes::BikePackPose& pose, int lights, const vec3& eye) const
 {
-    m_bikes.draw(out, m.bike, at, turn, pose, glm::vec4(vec3(m.paint), float(lights)), glm::length(at - eye));
+    m_bikes.draw(out, m.bike, at, turn, pose, glm::vec4(vec3(m.paint), float(lights)), forceLevel ? (forceLevel == 1 ? 5.0f : forceLevel == 2 ? 60.0f : 150.0f) : glm::length(at - eye));
 }
 
 } // namespace bay
