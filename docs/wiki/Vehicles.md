@@ -86,6 +86,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
   windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
   which took the shader's kick scuffs in jagged pale patches).
+  The fifth batch covers the city's work trucks: the Xpeditious rear packer, Overhand 28 front loader,
+  Sidewinder 28 recycling truck, Workstir patcher, Snowstir 7400 plow, G-650 rollback, Skyline 107 ladder truck,
+  Econo-Lie kennel van and G-750 bucket truck (built on today's light packs; versions on the far-body zips wait in
+  Redline-Vehicles for the far-body loader). New spec
+  key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
+  the work cabs that cut the card's pale strip into a sawtooth).
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
