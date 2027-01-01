@@ -308,6 +308,9 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             const float softSag = 9.81f / ((2.0f * kPi * softHz) * (2.0f * kPi * softHz));
             axleMin = std::clamp(minLength + (softSag - sag), minLength, restLength - 0.01f);
         }
+        // The arch's own room (less 1 cm): the stop comes down to it, never to less than 2 cm of bump.
+        if (const float room = front ? s.frontBumpRoom : s.rearBumpRoom; room > 0.0f)
+            axleMin = std::max(axleMin, restLength - std::max(room - 0.01f, 0.02f));
         const float track = front ? s.frontTrack : s.rearTrack;
         const float radius = !front && s.rearWheelRadius > 0.0f ? s.rearWheelRadius : s.wheelRadius;
         const float width = !front && s.rearWheelWidth > 0.0f ? s.rearWheelWidth : s.wheelWidth;

@@ -709,7 +709,22 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
         car->vehicle->lowerLandingGear(true);
     } else {
-        car->vehicle = std::make_unique<Vehicle>(m_physics, md.physics, position, rot);
+        // Its bump stops at the inside of its arches (archRoom), measured once per model and pack version: from
+        // the near body once it is in, the far one until then.
+        auto& arch = m_archRoom[model];
+        const bool nearBody = !md.body.empty();
+        if (arch.version != md.packVersion || (nearBody && !arch.fromNear) || !arch.measured) {
+            arch.room = archRoom(nearBody ? md.body : md.bodyFar, md.physics);
+            arch.version = md.packVersion;
+            arch.fromNear = nearBody;
+            arch.measured = true;
+        }
+        redline::physics::VehicleSettings s = md.physics;
+        if (s.frontBumpRoom <= 0.0f)
+            s.frontBumpRoom = arch.room.x;
+        if (s.rearBumpRoom <= 0.0f)
+            s.rearBumpRoom = arch.room.y;
+        car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
     }
     car->current = car->previous = {position, rot};
     car->wheels = car->previousWheels = car->vehicle->wheels();

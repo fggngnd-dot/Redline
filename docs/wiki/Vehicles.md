@@ -481,6 +481,22 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   (`game/src/vehicles/Wipers.h`).
 - **Nose lift** (`lift_front`, `lift_rear`, `lift_kmh`): low supercars raise their body 3.5 to 4.5 cm
   below 50 km/h, slowly, as the real ones do for kerbs and speed bumps, and lower it again above.
+- **Bump stops at the arch** (`archRoom`, `VehicleSettings::frontBumpRoom` / `rearBumpRoom`): every car's
+  tyres are measured against its own body when it spawns (the body over the tyre's width, above its top at
+  rest), and the bump stop comes down to that room less 1 cm (never under 2 cm of bump), so a kerb or a
+  pothole's far edge pushes a wheel up into its arch and no further. `RedlineDrivingChecks` prints each car's
+  room beside its travel; a car with only a few millimetres is a pack whose arch is too tight for its wheels.
+- **Springs, dampers and struts** in a pack (`spring_FL`, `coil_FL`, `shock_FL`, `damper_FL`, `strut_FL`, an
+  optional `_1`, `_2` after: driver `wheel:spring_FL` and so on, `PieceDriver::Spring`): the pivot is the top
+  mount and stays on the body, `pivot + axis * reach` is the bottom mount, which rides on that corner's
+  `wheel:arm` (or rises with the wheel by `slide`, the motion ratio, with no arm); the piece turns onto the
+  line between them and is squeezed or stretched along it, so the coil closes up over a bump and the damper
+  keeps joining arm and body. `convert.py` writes them from `moving` entries with `pivot` (top) and
+  `bottom`.
+- **Headlight beams** start at each car's own headlamp lenses, and the tail and reversing glow at its own
+  tail and reversing lamps (`findLampSpots`: the lit lamp faces of its body, Lamp kinds 0 and 5 at the nose,
+  1 and 7 and 2 at the back). A body with no lit lamp faces keeps the old spots its body box gives.
+  `RedlineDrivingChecks` checks every Blender-built car has a headlamp a side at its nose.
 - **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at
   full bump, full lock or hanging. `extra_droop` lets a wheel hang past the spring's free length
   (positive) or stops it short on a droop strap (negative) where the arch is tight.

@@ -63,6 +63,10 @@ struct VehicleSettings {
     // instead of leaving it (a low car's front wheels were in the air for a sixth of a second after a
     // parking-lot bump at 10 km/h).
     float extraDroop = 0.0f;
+    // How far each axle's tyres can rise from rest before they meet the inside of their arches (m; measured from the
+    // body: sandbox::archRoom). The bump stop comes down to it, so a kerb or a pothole's far edge pushes a wheel up
+    // into its arch and no further, never through the fender (vvslov 01-01). 0 = the travel's own.
+    float frontBumpRoom = 0.0f, rearBumpRoom = 0.0f;
     float rideHeight = 0.10f;             // how far the springs sit compressed at rest
     float frontSpringHz = 1.45f, rearSpringHz = 1.55f; // stiffness, as a bounce frequency
     float damping = 0.42f;                // 0..1 of critical damping

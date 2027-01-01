@@ -143,7 +143,11 @@ enum class PieceDriver : uint8_t {
     Use,
     // A steam engine's motion (a crosshead, its connecting rod, the valve gear): by its table over one turn of the
     // engine (the table's 0..1), turning (degrees) or sliding (share of its slide).
-    Crank
+    Crank,
+    // A coil spring, a damper or a strut (wheel:spring_FL, wheel:shock_FL, wheel:strut_FL): its top (the pivot) stays
+    // on the body, its bottom (pivot + axis * reach) rides with its wheel (on that corner's arm if there is one, else
+    // up by the wheel's rise times `motion`), and the piece turns to that line and squeezes or stretches along it.
+    Spring
 };
 struct PiecePart {
     std::string name;
@@ -154,6 +158,8 @@ struct PiecePart {
     float degrees = 0.0f;         // how far it turns at full travel
     float slide = 0.0f;           // or how far it slides along the axis (windows), metres
     float reach = 0.0f;           // an arm: from its pivot out to the wheel's centre (signed: + lifts with + turn)
+    int partner = -1;             // a Spring's arm (the same corner's wheel:arm piece), -1 = none
+    float motion = 1.0f;          // a Spring without an arm: its bottom's rise over its wheel's
     std::vector<glm::vec2> table; // a wiper's arm or blade: (the sweep's degrees, its own degrees)
     // A piece that stretches (a tarp paying off its roll, a heap of gravel filling the body): along stretchDir (its
     // own frame, before it turns), by the table (job control stretchControl's 0..1, how many times its length).
@@ -334,6 +340,22 @@ int periodCarModel(int year, float r);
 // Marks the lamps on a car body's right side (-X) so each side's signals blink alone
 // (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
 void markLampSides(redline::MeshData& mesh);
+
+// Where a car's own lamps are, in the car frame, from the lit lamp faces of its body (Lamp material; uv.x the lamp
+// kind): each side's headlamp lens at the nose, tail lamp and reversing lamp at the back. A side with no lamp of
+// that kind is left out (count 0-2, [0] the left, +X). Its beams and road glows start there, not at a spot the
+// size of the body box puts in front of it (vvslov 01-01: "the light is always in front of the vehicle").
+struct CarLampSpots {
+    int heads = 0, tails = 0, reverses = 0;
+    glm::vec3 head[2]{}, tail[2]{}, reverse[2]{};
+};
+CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& center);
+
+// How far each axle's tyres can rise from rest before a point of the body is in their way: (front, rear) metres, 0
+// where nothing of the body is over them within their travel (an open wheel, a tall truck arch). Each tyre a
+// cylinder at its track and axle, its centre at its radius off the ground at rest; only the body over the tyre's
+// own width counts (the arms and springs inboard of it don't), and not what already cuts into it at rest.
+glm::vec2 archRoom(const redline::MeshData& body, const redline::physics::VehicleSettings& s);
 
 // The body's shape in numbers, for the crash structure (vehicles/softbody):
 // cross-sections from tail to nose and where the panels part.
