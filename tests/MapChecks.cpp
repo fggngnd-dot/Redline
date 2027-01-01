@@ -349,6 +349,33 @@ int main()
         ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
         check(!ui.is3d(), "zoomed right out, the map lies flat again", ui.is3d() ? 1 : 0);
 
+        // No fog of war: an older save's explored-area line still loads (and is set aside), and
+        // the open map draws the same with it as without it.
+        {
+            MapFog old(geo.worldMin(), geo.worldMax());
+            old.reveal(live.player, MapFog::kFootRadius);
+            std::ostringstream f;
+            old.save(f);
+            std::istringstream in(f.str());
+            std::string line;
+            bool read = false;
+            while (std::getline(in, line))
+                read = ui.fog().loadLine(line) || read;
+            check(read, "an older save's fog line still loads", read ? 1 : 0);
+            auto frame = [&](std::vector<redline::OverlayVertex>& v) {
+                ui.setView(live.player, 0.3f);
+                ui.update(world, live, nullptr, MapInput{}, screen, 1.0f / 60.0f);
+                ui.settle();
+                ui.draw(v, screen, live, false);
+            };
+            std::vector<redline::OverlayVertex> warm, with, all;
+            frame(warm); // (the view settles where it's put)
+            frame(with);
+            ui.fog().revealAll();
+            frame(all);
+            check(with.size() == all.size(), "the map shows the same whether or not it was explored (vertices)", double(with.size()));
+        }
+
         // BRIEF: lines collect (repeats dropped), the page draws.
         ui.addBrief(BriefKind::Dialogue, "Roz", "You're late. Get in the car.", 20.5f);
         ui.addBrief(BriefKind::Objective, "Wheels Up", "Drive Roz to the Junction.", 20.5f);

@@ -1,0 +1,19 @@
+# redfield-pathway-26: tools/cars/walkin.py (car frame, metres)
+box -1.439 0.050 -3.911 1.439 2.653 3.911
+floor 0.520
+door 1 -1.273 0.464 1.012 -1.008 2.295 1.656
+ramp -2.073 0.000 1.334 -1.233 0.513 1.334 0.644
+outside -2.473 0 1.334
+wheel 0.304 0.825 1.660
+sit front_seat -0.760 0.636 2.180 0
+bed bed1 0.750 1.255 -1.600 180
+bed bed2 -0.750 1.255 -1.600 180
+use cutlery_drawer 0.576 1.186 1.388 1.121 1.373 1.742 the cutlery drawer
+use oven_door 0.569 0.616 0.858 0.641 1.291 1.372 the oven
+use sink_door 0.576 0.607 0.518 0.611 1.373 0.846 the cupboard under the sink
+use fridge_door 0.518 0.544 -0.420 0.631 1.558 0.160 the fridge
+use galley_locker 0.740 1.956 1.408 0.775 2.264 1.766 the galley locker
+use dinette_locker -0.775 1.956 -0.461 -0.741 2.264 -0.043 the locker under the seat
+usedoor bath_door -0.265 0.531 -2.860 0.265 2.257 -2.740
+use vanity_door 0.624 0.595 -3.252 0.890 1.315 -3.218 the vanity
+use toilet_lid -0.020 0.974 -3.732 0.360 1.008 -3.230 the toilet lid

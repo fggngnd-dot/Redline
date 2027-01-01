@@ -66,7 +66,10 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). When no window or open door in view shows the outside, the street's cars and people
+  aren't posed or drawn and only the building and a 25 m margin cast sun shadows (same picture; in a
+  two-flat's upstairs hall the shadow maps drew 1,165 draws and 3.1M triangles instead of 5,443 and
+  11.6M). `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
@@ -94,9 +97,9 @@ colours, bridges, river walls and a lakeshore.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
   rob tiers and a GPS route over the real streets (`game/src/map/`).
   The full map draws every building's footprint; **V** tilts it into 3D and the buildings rise at
-  their real heights. Land Teo hasn't visited stays under a fog of war (saved with the game; Settings >
-  Gameplay: Map fog, Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
-  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`, `map/MapFog.cpp`).
+  their real heights. The whole state shows from the start, with no fog of war (Settings >
+  Gameplay: Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
+  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`).
 
 ## Springfield, Missouri
 

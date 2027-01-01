@@ -26,6 +26,8 @@ struct NewSetSpec {
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
+    int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
+    bool singleAxle = false;           // one real axle (CarDesign::singleAxle)
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)

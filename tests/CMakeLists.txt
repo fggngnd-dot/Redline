@@ -3,9 +3,10 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/vehicles/WalkInPlan.cpp ../game/src/CarModels.h ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
+target_include_directories(RedlineDrivingChecks PRIVATE ${CMAKE_SOURCE_DIR}/game/src) # (vehicles/WalkInPlan.cpp)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Traffic and pedestrians on the real island: cars keep to their lanes and stop
@@ -243,6 +244,11 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# Graphics presets and the minimum card (ui/Settings): which preset a first launch picks for a GTX 1060,
+# a 6 GB RTX card, an RTX 5060 Ti; what Low turns off; Ultra unchanged.
+add_executable(RedlinePresetChecks PresetChecks.cpp)
+target_link_libraries(RedlinePresetChecks PRIVATE RedlineGame)
+
 # Generated interiors (interiors/): every Interior-tier building in Shy Town
 # gets a floor plan that passes the building rules (stairs, doors, a window in
 # every habitable room, every room reachable, flats complete), its windows line
@@ -419,9 +425,10 @@ add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
 
 # Every vehicle has a class (CarDesign::vehicleClass): the dev menu's SPAWN lists are sorted by it.
-add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
+add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/vehicles/DoorCuts.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/vehicles/WalkInPlan.cpp ../game/src/MeshPack.cpp
     ../game/src/vehicles/Handling.cpp)
 target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
+target_include_directories(RedlineVehicleClassChecks PRIVATE ${CMAKE_SOURCE_DIR}/game/src) # (vehicles/WalkInPlan.cpp)
 target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
@@ -442,6 +449,9 @@ target_link_libraries(RedlineBoardingChecks PRIVATE RedlineGame)
 add_executable(RedlineMovementChecks MovementChecks.cpp)
 target_link_libraries(RedlineMovementChecks PRIVATE RedlineGame)
 
+# Walking about inside the RVs, the coaches and the double-decker (vehicles/WalkIn.h, assets/walk-in/).
+add_executable(RedlineWalkInChecks WalkInChecks.cpp)
+target_link_libraries(RedlineWalkInChecks PRIVATE RedlineGame)
 # Every handed-over car's doors, hood and trunk come away clean from its light body (DoorCuts.h): nothing of the
 # fender, sill or seats carried with them, a hinge on the panel's edge.
 add_executable(RedlineDoorChecks DoorChecks.cpp)

@@ -155,16 +155,16 @@ void setCarTrimLayers(const int (&layers)[8])
 
 size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, const CarInsideRule& rule)
 {
-    const auto marked = [](const Vertex& v) { return std::abs(v.uv.y + 1.0f) < 2e-3f && (v.material == 0.0f || v.material == 12.0f); };
     const MeshData* body = nullptr;
     for (const auto& [name, m] : meshes)
         if (name == "body")
             body = &m;
     if (!body || body->vertices.empty())
         return 0;
-    for (const Vertex& v : body->vertices)
-        if (marked(v))
-            return 0; // marked already (convert.py, recab.py): left exactly as it is
+    // A pack marked already (convert.py, recab.py) keeps its marks, and the rule below still runs on what it left
+    // unmarked: recab marks only the cabin it trims, and with no guess for the rest, the chrome lettering on a dash
+    // and a truck's fuel tank under the cab took road grime as if they were outside. (The rule marks only; it
+    // never takes a mark off and counts only the marks it adds, so a fully marked convert.py pack comes out the same.)
     // the body's outline: its widest point in 40 slices from tail to nose
     float z0 = 1e9f, z1 = -1e9f;
     for (const Vertex& v : body->vertices) {
@@ -209,7 +209,8 @@ size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, cons
             const float side = (p.x < 0.0f ? -1.0f : 1.0f) * v.normal.x;
             const bool inner = within && (plainOrMetal || v.material == 11.0f) &&
                                ((v.normal.y < -0.4f && p.y > 0.6f) || (side < -0.5f && p.y > kSill));
-            if (((inside && plainOrMetal) || inner) && v.uv.y > -1.5f) { // (-2: a cabin clear coat, kept)
+            const bool already = std::abs(v.uv.y + 1.0f) < 2e-3f;
+            if (((inside && plainOrMetal) || inner) && v.uv.y > -1.5f && !already) { // (-2: a cabin clear coat, kept)
                 v.uv.y = -1.0f;
                 ++n;
             }
@@ -443,6 +444,8 @@ float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose&
         const float v = std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, -1.0f, 1.0f);
         return q.degrees * (v < 0.0f ? -share(-v) : share(v));
     }
+    case PieceDriver::Use:
+        return q.degrees * share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Spin:
         return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
     case PieceDriver::Beam: {
@@ -485,6 +488,8 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     case PieceDriver::SteerSlide: return std::clamp(glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f), -1.0f, 1.0f);
     case PieceDriver::Work: return share(std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, 0.0f, 1.0f));
     case PieceDriver::Door: return share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
+    case PieceDriver::Use:
+        return share(pose.use && q.which >= 0 && size_t(q.which) < pose.use->size() ? std::clamp((*pose.use)[size_t(q.which)], 0.0f, 1.0f) : 0.0f);
     case PieceDriver::Hood: return share(std::clamp(pose.hood, 0.0f, 1.0f));
     case PieceDriver::Trunk: return share(std::clamp(pose.trunk, 0.0f, 1.0f));
     // A fork's slider (a trike's): up its stanchions as its wheel rises, the wheel's rise over the slide's own.
@@ -641,6 +646,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
     job.shape = data.shape; // (copies: the model's data can change on the main thread meanwhile)
     job.wheelRadius = data.physics.wheelRadius;
     job.inside = insideRule(data);
+    job.walkIn = data.walk != nullptr;
     std::future<ReadyPack> f = job.done.get_future();
     {
         std::lock_guard lock(m_jobLock);
@@ -659,7 +665,7 @@ std::future<OneOffDetail::ReadyPack> OneOffDetail::startRead(const CarModelData&
                     m_jobs.pop_front();
                 }
                 try {
-                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.inside, j.cut.get()));
+                    j.done.set_value(readAndPrepare(j.path, j.shape, j.wheelRadius, j.inside, j.cut.get(), j.walkIn));
                 } catch (...) {
                     j.done.set_exception(std::current_exception());
                 }
@@ -682,7 +688,7 @@ void OneOffDetail::stopLoader()
 }
 
 OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius,
-                                                     const CarInsideRule& inside, const DoorCutSource* cut)
+                                                     const CarInsideRule& inside, const DoorCutSource* cut, bool walkIn)
 {
     // (On a loading thread: the grime and lamp sides, and the packing into upload memory, were the main thread's.)
     ReadyPack out;
@@ -698,6 +704,8 @@ OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, co
             addGrime(r.mesh, shape, wheelRadius);
             markLampSides(r.mesh);
         }
+        if (walkIn && !startsWith(r.name, "glass"))
+            tonePaleCabin(r.mesh, shape);
         if (!r.mesh.indices.empty())
             r.prepared = redline::prepareMeshUpload(r.mesh);
         out.push_back(std::move(r));
@@ -897,7 +905,8 @@ void OneOffDetail::beginFrame(double now)
         const auto c = SteadyClock::now();
         tInsert += ms(b, c);
         if (waitForLoads) {
-            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, insideRule(*data), source.get());
+            e.waiting = readAndPrepare(data->nearPack, data->shape, data->physics.wheelRadius, insideRule(*data), source.get(),
+                                       data->walk != nullptr);
             e.failed = e.waiting.empty();
             upload(e, *data, true);
             m_bytes[model] = e.bytes;
