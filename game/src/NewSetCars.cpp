@@ -107,6 +107,13 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
     };
     if (s.mass > 0.0f && !s.towed)
         d.physics.mass = s.mass;
+    if (s.tracked) {
+        // Its brakes work on both sprockets through the final drives, sized for its own weight: a tracked
+        // vehicle stops at about half a g on its long footprint, whatever it weighs. The four physics wheels
+        // carry it all.
+        d.physics.brakeTorque = std::max(d.physics.brakeTorque, 0.55f * d.physics.mass * 9.81f * s.tyreRadius / 4.0f);
+        d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
+    }
     d.tandemSpread = s.tandem;
     d.kingpinInset = s.kingpin;
     d.trackLength = s.trackLength;

@@ -206,7 +206,7 @@ def redline_section(key, spec, lo, hi, shift, P, run, shoes_made):
     phys = float(fl[1] - ground)
     axle = lambda name, c: {"z": float(c[2]), "name": name, "track": track_w, "wheel_centre_height": float(c[1]),  # noqa: E731
                             "tyre_radius": phys, "tyre_width": width, "rim_radius": rim, "twin": False, "twin_spacing": 0.0,
-                            "steering_lock_deg": 0.0, "driven": True, "bump": 0.06, "droop": 0.04, "liftable": False}
+                            "steering_lock_deg": 0.0, "driven": True, "bump": 0.14, "droop": 0.10, "liftable": False}
     section["axles"] = [axle("F", fl), axle("R", rl)]
     section["steer_lock"] = 0.0
     section["tracked"] = True
