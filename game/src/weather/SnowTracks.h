@@ -110,6 +110,20 @@ private:
 // The atlas (colour, relief and coverage), painted at startup.
 redline::TextureLayerDesc snowTrackAtlas();
 
+// The same prints pressed into something else (trees T13: mud and sand use
+// their own SnowTracks with an atlas painted in their colours). Linear colours.
+struct TrackPalette {
+    const char* name = "tracks";
+    glm::vec3 ground{0.88f, 0.9f, 0.94f};  // the untouched surface round a print
+    glm::vec3 pressed{0.4f, 0.48f, 0.66f}; // the bottom of a deep print
+    glm::vec3 rim{0.96f, 0.97f, 0.99f};    // what is squeezed up round it
+    float roughGround = 0.85f, roughPressed = 0.6f; // wet mud: water lies glossy in the prints
+    float pressedShare = 0.7f;             // how far toward `pressed` a full print goes
+    float coverInside = 1.0f;              // < 1: the ground's own texture shows through the bottom (stony mud)
+    float normalStrength = 1.6f;           // how hard the relief catches the light
+};
+redline::TextureLayerDesc trackAtlas(const TrackPalette& palette);
+
 // Decal cards for every mark within `range` m of `viewPos`, as quads (4
 // vertices each, positions relative to `viewPos`), at most `maxQuads`; the
 // rest of `verts` is zeroed. Returns how many quads were written.

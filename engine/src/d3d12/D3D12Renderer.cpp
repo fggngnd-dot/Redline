@@ -181,6 +181,8 @@ struct FrameConstants {
     glm::vec4 smokeB[Renderer::kMaxSmokeVolumes]; // albedo, density
     glm::vec4 smokeC[Renderer::kMaxSmokeVolumes]; // heat, stretch, seed, glow
     glm::vec4 smokeD[Renderer::kMaxSmokeVolumes]; // edge
+    glm::vec4 pushers[Environment::kMaxPushers * 2]; // trees T13: what presses the plants down (Environment::pushers)
+    glm::vec4 pusherInfo;
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
     float layerMinLod[TextureLibrary::kMaxLayers]; // texture streaming: the finest mip each set may read
 };
@@ -4276,6 +4278,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps * env.lampHaloStrength, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
+        for (size_t k = 0; k < Environment::kMaxPushers * 2; ++k)
+            fc.pushers[k] = env.pushers[k];
+        fc.pusherInfo = env.pusherInfo;
         for (int w = 0; w < 16; ++w)
             fc.waves[w] = env.water.waves[w];
         fc.waveInfo = env.water.info;

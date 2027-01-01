@@ -475,11 +475,7 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
             out.push_back({d.transformer ? m_poleDrum.get() : m_pole.get(), tip * face, d.base, glm::vec4(0.0f)});
             break;
         }
-        case DownKind::StreetTree: {
-            keep[d.key] = true;
-            out.push_back({streetTree(d), tip, d.foot(), still});
-            break;
-        }
+        case DownKind::StreetTree: // (the city's trees are the tree field's library trees too)
         case DownKind::WildTree: {
             const redline::Mesh* m = library.mesh(d.species, d.variant, glm::length(glm::vec2(d.base.x, d.base.z) - v) > trees::kLod1From ? 1 : 0);
             if (!m)
@@ -496,8 +492,8 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
                 // The root plate comes up with it, on edge.
                 const float r = std::clamp(d.radius * 6.0f, 0.9f, 2.4f);
                 out.push_back({m_rootPlate.get(), tip * glm::mat3(r, 0, 0, 0, r * 0.8f, 0, 0, 0, r), d.base, glm::vec4(0.0f)});
-            } else if (d.kind == DownKind::WildTree && d.pivot > 0.0f) {
-                // The stump it snapped off (street trees: the chunk draws it).
+            } else if (d.pivot > 0.0f) {
+                // The stump it snapped off.
                 const float r = d.radius * 1.05f;
                 out.push_back({m_stump.get(), glm::mat3(r, 0, 0, 0, d.pivot, 0, 0, 0, r), d.base, glm::vec4(0.0f)});
             }
@@ -508,7 +504,7 @@ void StormDamageView::draw(const StormDamage& damage, const trees::TreeLibrary& 
         it = keep.count(it->first) ? std::next(it) : m_streetTrees.erase(it);
     // Stumps of cleared wild trees.
     for (const StormDamage::Stump& s : damage.stumps()) {
-        if (s.kind != DownKind::WildTree || s.height <= 0.0f || glm::length(glm::vec2(s.base.x, s.base.z) - v) > 250.0f)
+        if (s.kind == DownKind::Pole || s.height <= 0.0f || glm::length(glm::vec2(s.base.x, s.base.z) - v) > 250.0f)
             continue;
         const float r = s.radius * 1.05f;
         out.push_back({m_stump.get(), glm::mat3(r, 0, 0, 0, s.height, 0, 0, 0, r), s.base, glm::vec4(0.0f)});

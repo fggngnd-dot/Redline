@@ -163,6 +163,7 @@
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
+#include "trees/Crops.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "VoiceFace.h"
@@ -2784,6 +2785,7 @@ int run(int argc, char** argv, bool timeTravel)
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
+    sandbox::trees::CropField crops;             // corn, soybeans, wheat and hay on the farmland
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
     sandbox::ClutterField clutter;
     sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
@@ -2907,6 +2909,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
+    sandbox::weather::SnowTrackView mudTrackView, sandTrackView; // trees T13: prints and ruts in mud and sand
     sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
     sandbox::weather::BreathSystem breath;         // winter S6: breath and exhaust you can see in the cold
     std::unique_ptr<redline::Mesh> breathPuffMesh;
@@ -3017,6 +3020,15 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 c = sim.lakeIce().camps().front().pos;
             redline::log::info("Ice fishing: " + std::to_string(sim.lakeIce().camps().size()) + " out on the ice (one at " +
                                std::to_string(int(c.x)) + ", " + std::to_string(int(c.z)) + ")");
+        }
+        // Trees T13: REDLINE_GROUND_TRACKS="x z [sand]" lays the tracks scene in mud (or sand) there.
+        if (const char* gt = std::getenv("REDLINE_GROUND_TRACKS")) {
+            float gx = 0.0f, gz = 0.0f;
+            if (std::sscanf(gt, "%f %f", &gx, &gz) == 2) {
+                sim.demoGroundTracks({gx, 0.0f, gz}, std::strstr(gt, "sand") != nullptr);
+                redline::log::info("Ground tracks demo: " + std::to_string(sim.mudTracks().count()) + " in mud, " +
+                                   std::to_string(sim.sandTracks().count()) + " in sand");
+            }
         }
         if (opt.tracksDemo) {
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
@@ -7238,6 +7250,7 @@ int run(int argc, char** argv, bool timeTravel)
             grass.clear();
             trees.clear();
             undergrowth.clear();
+            crops.clear();
             rocks.clear();
             clutter.clear();
             sim.setWorld(world.world);
@@ -11494,6 +11507,8 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope tracksScope("draw list: snow tracks");
             snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
+            mudTrackView.draw(sim.mudTracks(), sandbox::surfaces().mudTracks, viewPos, instances);
+            sandTrackView.draw(sim.sandTracks(), sandbox::surfaces().sandTracks, viewPos, instances);
         }
         // Ice on the lake, the harbours and the river (winter S5).
         {
@@ -12161,6 +12176,9 @@ int run(int argc, char** argv, bool timeTravel)
                 undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
                 undergrowth.draw(viewPos, instances, environment.time, forcedWind);
             }
+            crops.setDay(sim.weather().dayOfYear());
+            crops.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
+            crops.draw(viewPos, instances, environment.time, forcedWind);
             // Storms bring trees down; fallen ones lie on their own bodies.
             if (!trees.fellHooksSet) {
                 sandbox::trees::TreeField::FellHooks hooks;
@@ -12190,6 +12208,9 @@ int run(int argc, char** argv, bool timeTravel)
                             ts.farTriangles, ts.shaking);
                 const auto& us = undergrowth.stats();
                 std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
+                const auto& cs = crops.stats();
+                std::printf("crops: %zu tiles, %zu pieces, %zu drawn, %zu bales, %zu sheets (%zu tris)\n", cs.tiles, cs.pieces, cs.drawn, cs.bales,
+                            cs.sheets, cs.sheetTriangles);
                 const auto& rs = rocks.stats();
                 std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
@@ -13077,6 +13098,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
+                sim.trample().pack(viewPos, frameEnv); // trees T13: plants pressed down by feet, bodies and tyres
                 // Indoors: no rain or snow falling in the vehicle showroom, or in an aircraft's cabin round the camera
                 // (the box of drops goes with the camera, through the hull).
                 const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();

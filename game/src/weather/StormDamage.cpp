@@ -206,30 +206,16 @@ void StormDamage::fill(BlockCache& b)
     const int n = w.blocksPerSide();
     if (b.bx < 0 || b.bz < 0 || b.bx >= n || b.bz >= n)
         return;
-    // The city's own trees: along the sidewalks, in the parks, on the lakefront.
-    std::vector<StreetTreeSite> street;
-    streetTreesForBlock(w, b.bx, b.bz, street);
-    for (const StreetTreeSite& t : street) {
-        Candidate c{};
-        c.kind = DownKind::StreetTree;
-        c.key = t.key;
-        c.base = t.base;
-        Random r(t.seed);
-        c.height = 9.0f * t.size * r.range(0.9f, 1.1f);
-        c.radius = 0.17f * t.size;
-        c.strength = std::exp(0.12f * bell(t.key));
-        c.seed = t.seed;
-        c.size = t.size;
-        b.items.push_back(c);
-    }
-    // The woods.
+    // The woods, and the city's own trees (along the sidewalks, in the parks, on the lakefront:
+    // the tree field draws those too, trees/CityGreen.h), which crews clear out of the yards as well.
     const BlockPlan plan = w.planBlock(b.bx, b.bz);
-    if (plan.kind == BlockKind::Rural) {
+    const bool city = plan.kind == BlockKind::Urban || plan.kind == BlockKind::Park || plan.kind == BlockKind::Shore;
+    if (plan.kind == BlockKind::Rural || city) {
         std::vector<trees::TreeSpot> spots;
         trees::wildTreeSpots(w, plan, spots);
         for (const trees::TreeSpot& s : spots) {
             Candidate c{};
-            c.kind = DownKind::WildTree;
+            c.kind = city ? DownKind::StreetTree : DownKind::WildTree;
             c.base = s.base;
             c.key = treeKey(s.base);
             c.height = s.height;
@@ -271,7 +257,7 @@ bool StormDamage::standing(DownKind kind, uint64_t key) const
 bool StormDamage::standing(const Candidate& c) const
 {
     // Wild trees the woods brought down themselves (trees::TreeField's windthrow, a truck through them) are gone too.
-    if (c.kind == DownKind::WildTree && c.spot >= 0 && trees::isFelled(c.bx, c.bz, c.spot))
+    if (c.kind != DownKind::Pole && c.spot >= 0 && trees::isFelled(c.bx, c.bz, c.spot))
         return false;
     return standing(c.kind, c.key);
 }
@@ -430,7 +416,7 @@ void StormDamage::fall(const Candidate& c, glm::vec2 dir, bool uprooted)
     d.angle = 0.05f;
     d.spin = 0.15f + 0.2f * unit();
     setFelled(c.kind == DownKind::Pole ? FelledKind::Pole : FelledKind::Tree, c.key, true);
-    if (c.kind == DownKind::WildTree && c.spot >= 0)
+    if (c.kind != DownKind::Pole && c.spot >= 0)
         trees::markFelled(c.bx, c.bz, c.spot); // the woods' own list too (their windthrow leaves it be)
     // The chunk drops its standing copy (street trees and poles are baked in;
     // wild trees only for their trunk's collision).

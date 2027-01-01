@@ -1059,6 +1059,30 @@ int main()
         std::printf("  %d households: %d in real flats, %d upstairs; %d of %d workers at a post\n", households, housed,
                     upstairs, posted, workers);
         check(blocks >= 20 && flats > 50, "the sample has blocks with homes", flats);
+        // Beds over a fixed grid of blocks across the whole map (every homes block on it),
+        // so the score doesn't move with which 40 blocks the sample above happens to draw.
+        {
+            const int nb = world.blocksPerSide();
+            const int stride = std::max(1, nb / 128);
+            int gridBlocks = 0, gridHomes = 0, gridBeds = 0;
+            const auto g0 = std::chrono::steady_clock::now();
+            for (int bz = stride / 2; bz < nb; bz += stride)
+                for (int bx = stride / 2; bx < nb; bx += stride) {
+                    const auto P = interiors::InteriorSystem::placesFor(world, bx, bz);
+                    if (P.homes.empty())
+                        continue;
+                    ++gridBlocks;
+                    for (const auto& h : P.homes) {
+                        ++gridHomes;
+                        gridBeds += h.beds > 0 ? 1 : 0;
+                    }
+                }
+            std::printf("  bed grid: every %d blocks of %d, %d blocks with homes: %d homes (%d with beds), %.0f ms\n", stride, nb,
+                        gridBlocks, gridHomes, gridBeds,
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g0).count());
+            flats += gridHomes;
+            flatsWithBed += gridBeds;
+        }
         check(flatsWithBed * 100 >= flats * 95, "nearly every home has a bed to sleep in", flats ? 100.0 * flatsWithBed / flats : 0.0);
         check(spotsInRoom == spotsTotal, "every spot is in its block", spotsTotal - spotsInRoom);
         check(counters > 0 && desks > 0, "shops have someone behind the counter, offices someone at a desk", counters + desks);

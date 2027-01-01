@@ -38,6 +38,9 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | cotton_jersey | [Poly Haven](https://polyhaven.com/a/cotton_jersey) | CC0 |
 | Texture | brown_leather | [Poly Haven](https://polyhaven.com/a/brown_leather) | CC0 |
 | Texture | coast_sand_01 | [Poly Haven](https://polyhaven.com/a/coast_sand_01) | CC0 |
+| Texture | aerial_mud_1 (ploughed fields) | [Poly Haven](https://polyhaven.com/a/aerial_mud_1) | CC0 |
+| Texture | brown_mud_03 (mud after rain) | [Poly Haven](https://polyhaven.com/a/brown_mud_03) | CC0 |
+| Texture | brown_mud_rocks_01 (river banks and gravel bars) | [Poly Haven](https://polyhaven.com/a/brown_mud_rocks_01) | CC0 |
 | Texture | aerial_rocks_02 | [Poly Haven](https://polyhaven.com/a/aerial_rocks_02) | CC0 |
 | Texture | herringbone_parquet | [Poly Haven](https://polyhaven.com/a/herringbone_parquet) | CC0 |
 | Texture | wood_floor | [Poly Haven](https://polyhaven.com/a/wood_floor) | CC0 |

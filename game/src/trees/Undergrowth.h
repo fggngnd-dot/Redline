@@ -47,6 +47,22 @@ enum class Plant : uint8_t {
     BeachPlum,
     RugosaRose,
     SeaGrape,
+    // The towns' own (trees/CityPlants.h, trees/CityGreen.h), in CityPlant's order.
+    Hedge,
+    Foundation,
+    Hydrangea,
+    Perennial,
+    Flowers,
+    CrackWeed,
+    TallWeeds,
+    Ivy,
+    // The wild meadows' own (trees/Meadows.h), in MeadowPlant's order.
+    Bluestem,
+    Switchgrass,
+    Forb,
+    Cattail,
+    Bulrush,
+    WaterLily,
     Count
 };
 constexpr int kPlants = int(Plant::Count);
@@ -63,13 +79,19 @@ struct PlantSpot {
 };
 
 // The undergrowth of one countryside block (same result every call). Thick
-// under the woods, a few shrubs and tufts in the open.
+// under the woods, a few shrubs and tufts in the open. City blocks get
+// their yards, beds, ivy and weeds (trees/CityGreen.h).
 void undergrowthSpots(const World& world, const BlockPlan& block, std::vector<PlantSpot>& out);
 // The coast's plants in a block (part of undergrowthSpots): dune grass on
 // the foredunes, shrub thickets behind them, cordgrass in the salt marsh,
 // sea grape on the keys (trees/Coast.h zones).
 void coastPlantSpots(const World& world, const BlockPlan& block, const CoastGrid& grid, glm::vec2 lo,
                      const std::vector<TreeSpot>& trees, std::vector<PlantSpot>& out);
+
+// The prairie and freshwater marsh plants in a countryside block (part of
+// undergrowthSpots; trees/Meadows.h zones).
+void meadowPlantSpots(const World& world, const BlockPlan& block, glm::vec2 lo, const std::vector<TreeSpot>& trees,
+                      std::vector<PlantSpot>& out);
 
 // A prepared plant, in its own space (foot at the origin), dressed for the season.
 redline::MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter = false);

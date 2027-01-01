@@ -26,7 +26,7 @@ namespace {
 // trees), one per species x variant x view: 16 x 4 x 3 = 192.
 constexpr int kAtlasSize = 1024; // one look's quarter of the sheet
 constexpr int kSheet = kAtlasSize * 2;  // the texture: 2 x 2 looks
-constexpr int kCellW = 48, kCellH = 100;
+constexpr int kCellW = 38, kCellH = 80; // 26 x 12 cells: 26 species x 4 trees x 3 views
 constexpr int kCols = kAtlasSize / kCellW;
 constexpr int kSuper = 2; // drawn at 2 x 2 samples a pixel, then averaged
 constexpr int kTrees = kSpecies * kVariants;

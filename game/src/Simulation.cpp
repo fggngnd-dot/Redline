@@ -2700,6 +2700,7 @@ void Simulation::step(const SimInput& rawInput)
             m_occupants.clear(*m_peds);
     }
     { RL_SIM_SCOPE("sim: snow tracks"); stepSnowTracks(); }
+    { RL_SIM_SCOPE("sim: ground tracks"); stepGroundTracks(); }
     { RL_SIM_SCOPE("sim: car snow"); stepCarSnow(); }
     RL_SIM_SECTION_BEGIN(fireSection, "sim: car fires + player car");
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.

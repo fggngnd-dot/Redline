@@ -22,12 +22,19 @@ struct Surfaces {
     int shutter = -1, metal = -1;
     int denim = -1, cotton = -1, leather = -1;
     int sand = -1, rock = -1;
-    int setts = -1; // granite blocks round the streetcar rails (PeriodStreets.h)
-    int clapboard = -1, planks = -1, dirtRoad = -1; // Shy Town in 1871: wooden walls, plank sidewalks, dirt streets
+    int soil = -1; // ploughed fields (trees/Fields.h)
+    int riverbank = -1; // stony mud of the rivers' natural banks and bars (Poly Haven brown_mud_rocks_01; trees T12)
+    int mud = -1;  // wet mud after rain off the fields (Poly Haven brown_mud_03; trees T12)
     int bark = -1, pineBark = -1, leaves = -1; // trees (leaves: the atlas drawn in Foliage.cpp)
-    int blossoms = -1; // spring S9: flowering street trees (Foliage.cpp)
+    int meadowCards = -1; // prairie grasses and sedge (the atlas drawn in trees/Meadows.cpp)
+    int cropCards = -1;  // wheat and alfalfa (the atlas drawn in trees/Crops.cpp)
     int grassCards = -1; // wild grass and wildflowers (the atlas drawn in Grass.cpp)
     int decals = -1;     // street decals (the atlas drawn in Decals.cpp)
+    int mudTracks = -1;  // prints and ruts in mud (trees T13, GroundTrackStep.cpp)
+    int sandTracks = -1; // prints and ruts in sand
+    int setts = -1; // granite blocks round the streetcar rails (PeriodStreets.h)
+    int clapboard = -1, planks = -1, dirtRoad = -1; // Shy Town in 1871: wooden walls, plank sidewalks, dirt streets
+    int blossoms = -1; // spring S9: flowering street trees (Foliage.cpp)
     int interiorWear = -1; // marks of use, damp and fire inside the generated buildings (interiors/Wear.cpp)
     int snowTracks = -1; // tyre tracks and footprints in the snow (weather/SnowTracks.cpp)
     int blastMarks = -1; // soot, spalling, fragment pocks, cracks (destruction/BlastMarks.cpp)

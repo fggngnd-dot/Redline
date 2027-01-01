@@ -118,6 +118,13 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // What is pressing the plants down near the camera (the game's trees/Trample):
+    // up to kMaxPushers stretches, two rows each: (start on the ground (world),
+    // radius m (< 16) + 16 x how hard (0..63)), (end, 0). Grass, crops and brush
+    // lean away and are pressed down.
+    static constexpr size_t kMaxPushers = 32;
+    glm::vec4 pushers[kMaxPushers * 2]{};
+    glm::vec4 pusherInfo{0.0f};      // x how many
     // Wetness W5: x water soaked into porous things (brick, concrete, wood, soil) 0..1, y drops
     // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
     // (Wind-driven rain on walls comes from rainFx.x and wind.)
@@ -200,6 +207,9 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 16384: a far crop sheet (trees/Crops.h): not drawn within params.x metres of the
+    // camera (horizontally), thinning in over the last params.y; casts no shadow.
+    // 32768 with 1024 + 2048: a crop row, bending more for its height than a tree.
     // 4096 with 1024: z also carries the snow on its branches (trees thread).
     // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
     // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
@@ -926,6 +936,8 @@ protected:
     }
     // Fur shells (params.w flag 8192): the coat's outer layers, left out of shadows and probes.
     static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
+    // A far crop sheet (16384): hidden near the camera, where the plants are, so it casts no shadow.
+    static bool isCropSheetDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16384) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
     // The sun's shadow cascades: a close one round the camera (both renderers: OpenGL keeps it beside its one

@@ -579,7 +579,10 @@ public:
             const float across = s <= 1 ? depth() : width();
             if (across < bed.size.y + 0.45f)
                 continue; // 45 cm past its foot: tight, but railroad bedrooms live with it
-            if (wall(bed, s, rng.range(0.35f, 0.65f))) {
+            // A short wall: the bed in its middle, so a nightstand still fits either side.
+            const float slack = wallLength(s) - bed.size.x - 2.0f * (0.08f + 0.57f);
+            const float pref = slack < 0.8f ? 0.5f : rng.range(0.35f, 0.65f);
+            if (wall(bed, s, pref)) {
                 bedSide = s;
                 break;
             }
@@ -594,10 +597,17 @@ public:
         const Piece b = out.back();
         const glm::vec2 f = b.front();
         const glm::vec2 along{f.y, -f.x};
+        int stands = 0;
         for (float sgn : {1.0f, -1.0f}) {
             Piece ns = make(FurnitureId::Nightstand);
-            const glm::vec2 c = b.at - f * (b.size.y * 0.5f - ns.size.y * 0.5f) + along * sgn * (b.size.x * 0.5f + 0.08f + ns.size.x * 0.5f);
-            at(ns, c, b.facing);
+            // 8 cm off the bed; a small room's go right up to it (and to the wall).
+            for (float gap : {0.08f, 0.0f}) {
+                const glm::vec2 c = b.at - f * (b.size.y * 0.5f - ns.size.y * 0.5f) + along * sgn * (b.size.x * 0.5f + gap + ns.size.x * 0.5f);
+                if (at(ns, c, b.facing)) {
+                    ++stands;
+                    break;
+                }
+            }
         }
         Piece rug = make(Fixture::Rug, b.size.x + 0.9f, 1.3f, 0.012f);
         at(rug, b.at + f * (b.size.y * 0.5f - 0.2f), b.facing);
@@ -617,9 +627,26 @@ public:
             corner(make(FurnitureId::LoungeChair));
             return;
         }
+        bool dresser = false;
         for (int s : wallsFor(1.0f, false, bedSide))
-            if (wall(make(rng.chance(0.6f) ? FurnitureId::Dresser : FurnitureId::VintageCabinet), s, rng.range(0.2f, 0.8f)))
+            if (wall(make(rng.chance(0.6f) ? FurnitureId::Dresser : FurnitureId::VintageCabinet), s, rng.range(0.2f, 0.8f))) {
+                dresser = true;
                 break;
+            }
+        if (stands == 0 || (!dresser && stands < 2)) {
+            // A small bedroom with no room beside the bed or for a dresser: a nightstand
+            // (the lamp, the alarm clock) along whatever wall still has a gap.
+            for (int s : wallsFor(0.6f, false)) {
+                bool done = false;
+                for (float pref : {0.1f, 0.9f, 0.5f})
+                    if (wall(make(FurnitureId::Nightstand), s, pref)) {
+                        done = true;
+                        break;
+                    }
+                if (done)
+                    break;
+            }
+        }
         if (width() * depth() > 12.0f)
             corner(make(rng.chance(0.5f) ? FurnitureId::PlantCalathea : FurnitureId::ArmChair));
     }
