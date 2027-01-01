@@ -9,3 +9,6 @@ if(MSVC)
 else()
     target_compile_options(BayByBay PRIVATE -Wall -Wextra)
 endif()
+if(MSVC) # no black console window behind the game
+    target_link_options(BayByBay PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()

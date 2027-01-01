@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -457,8 +458,10 @@ void Game::drive(const Controls& c, float dt)
         in.throttle = c.ahead * std::clamp((limit - v) / 1.2f, 0.0f, 1.0f);
     else if (c.ahead < 0)
         in.brake = -c.ahead * (v < 0.8f ? std::clamp((back + v) / 1.0f, 0.0f, 1.0f) : 1.0f);
+    else if (v > 0.7f)
+        in.brake = 0.35f; // off the pedal it slows by itself
     else
-        in.handbrake = in.handbrake || std::abs(v) < 0.7f; // stays where you leave it
+        in.handbrake = true; // and stays where you leave it
     if (v > limit + 1.5f)
         in.brake = std::max(in.brake, 0.4f);
     m_vehicle->drive(in, dt);
@@ -488,7 +491,7 @@ Game::Fit Game::fitOf(const Box& car, int sec, int& bayOut) const
     for (int k = 0; k < 4; ++k) {
         const vec2 corner = car.at + car.across() * car.half.x * (k & 1 ? 1.0f : -1.0f) + car.along() * car.half.y * (k & 2 ? 1.0f : -1.0f);
         const vec2 q = glm::abs(b.box.local(corner));
-        if (q.x > b.box.half.x + 0.12f || q.y > b.box.half.y + 0.25f)
+        if (q.x > b.box.half.x + 0.12f || q.y > b.box.half.y + 0.45f)
             return Fit::Outside;
     }
     return Fit::Inside;
@@ -505,7 +508,7 @@ void Game::enter(int i)
     m_vehicle = std::make_unique<redline::physics::Vehicle>(*m_world, settings, c.at + vec3(0, 0.03f, 0), turnOf(c.yaw));
     m_vehicle->setBulletproofTyres(true);
     m_vehicle->afterPhysics();
-    m_feet->park(c.at + vec3(0, 60, 0));
+    m_feet->park(c.at); // (waits deep underground)
     m_orbit = 0;
     m_orbitPitch = 0.30f;
     m_orbitIdle = 9;
@@ -578,7 +581,7 @@ void Game::park(int i, int bay, bool byHand)
     play("ui/confirm", 0.45f);
     if (s.done()) {
         won += 3;
-        note(std::string(groups()[size_t(s.group)].name) + " is finished!  +3", kGold);
+        note(std::string(groups()[size_t(s.group)].name) + " finished!  +3", kGold);
         play("ui/sting_hit", 0.5f);
     }
     m_points += won;
@@ -804,6 +807,12 @@ bool Game::command(const std::string& line)
             if (y.car >= 0)
                 continue;
             const vec2 p = y.box.at + y.box.across() * off - y.box.along() * back;
+            Box way{(p + y.box.at) * 0.5f, y.box.yaw, boxOf(c).half + vec2(0.3f, back * 0.5f + 0.5f)};
+            bool clear = true;
+            for (const Car& o : m_cars)
+                clear = clear && (&o == &c || !overlap(way, boxOf(o)));
+            if (!clear)
+                continue;
             m_vehicle->teleport({p.x, 0.05f, p.y}, turnOf(y.box.yaw + skew));
             return true;
         }
@@ -885,6 +894,58 @@ bool Game::command(const std::string& line)
                 say(out);
         }
         say("drivetest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad");
+    } else if (w == "parktest") { // every vehicle, alone on the lot: full pedal into its bay until the kerb stops it, let go. Parked?
+        int from = 0, step = 1, n = 0, bad = 0;
+        s >> from >> step;
+        for (int i = 0; i < int(m_cars.size()); ++i)
+            unsolid(i);
+        for (Car& c : m_cars)
+            c.at = {500.0f + float(c.model) * 30, 0, 500}; // (out of the way)
+        for (int i = from; i < int(m_cars.size()); i += step) {
+            Car& c = m_cars[size_t(i)];
+            const auto& l = section(c).bays;
+            const int b = l[size_t(i) % l.size()];
+            const Box y = m_lot.bays[size_t(b)].box;
+            const vec2 p = y.at - y.along() * (y.half.y + model(c).half.z + 3);
+            c.at = {p.x, 0, p.y};
+            c.yaw = y.yaw;
+            enter(i);
+            Controls go;
+            go.ahead = 1;
+            auto run = [&](const Controls& k, int steps) {
+                for (int t = 0; t < steps && m_mode == Mode::Drive; ++t)
+                    this->step(kStep), drive(k, kStep);
+            };
+            run({}, 20);
+            run(go, 420);
+            run({}, 180);
+            ++n;
+            if (c.bay != b) {
+                ++bad;
+                char out[240];
+                const auto& z = m_vehicle->state();
+                const vec2 q = y.local(flat(c.at));
+                std::snprintf(out, sizeof out, "BAD %s fit %d off %.2f %.2f (bay %.2f, car %.2f) y %.2f v %.2f %.2f %.2f still %.2f", model(c).slug.c_str(), int(m_fit), double(q.x), double(q.y), double(y.half.y), double(model(c).half.z), double(c.at.y),
+                              double(z.velocity.x), double(z.velocity.y), double(z.velocity.z), double(m_still));
+                say(out);
+                leave(false);
+            }
+            unsolid(i);
+            if (c.bay >= 0) {
+                m_lot.bays[size_t(c.bay)].car = -1;
+                --section(c).parked;
+                --m_parked;
+                c.bay = -1;
+            }
+            c.at = {500.0f + float(c.model) * 30, 0, 500};
+        }
+        say("parktest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad");
+    } else if (w == "sit") { // at the wheel of it, wherever you are
+        s >> a;
+        const int i = a[0] >= '0' && a[0] <= '9' ? std::atoi(a.c_str()) : m_fleet.find(a);
+        if (i < 0 || i >= int(m_cars.size()) || m_mode != Mode::Walk || m_cars[size_t(i)].bay >= 0)
+            return false;
+        enter(i);
     } else if (w == "crashtest") { // every vehicle, at the fastest the lot ever allows, over a kerb and into a wall: still as good as new?
         int from = 0, step = 1, bad = 0, n = 0, popped = 0;
         s >> from >> step;
@@ -925,6 +986,21 @@ bool Game::command(const std::string& line)
             }
         }
         say("crashtest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad, tyres mended " + std::to_string(popped));
+    } else if (w == "hide") {
+        s >> m_hide;
+        m_renderer.dlssMode = m_hide & 16 ? 0 : m_renderer.dlssMode;
+        m_renderer.rayTracing = !(m_hide & 32) && m_renderer.rayTracing;
+        m_renderer.volumetricSun = m_hide & 64 ? 0.0f : m_renderer.volumetricSun;
+        m_renderer.ambientOcclusion = !(m_hide & 128);
+        m_renderer.sceneProbe = !(m_hide & 256);
+    } else if (w == "sizes") {
+        for (const Model& m : m_fleet.models()) {
+            const auto& z = m.design();
+            char out[160];
+            std::snprintf(out, sizeof out, "size %-38s %.2f x %.2f x %.2f  wheelbase %.2f", m.slug.c_str(), double(m.half.x * 2), double(m.half.y), double(m.half.z * 2), double(m.data.physics.wheelbase));
+            say(out);
+            (void)z;
+        }
     } else if (w == "list") {
         for (const Section& x : m_lot.sections) {
             std::string t = std::string(groups()[size_t(x.group)].name) + " (" + std::to_string(x.total) + ", opens at " + std::to_string(x.opensAt) + "):";
@@ -938,7 +1014,7 @@ bool Game::command(const std::string& line)
         char out[240];
         std::snprintf(out, sizeof out, "mode %d parked %d/%d points %d at %.1f %.1f %.1f looking %s fit %d speed %.1f panel %d", int(m_mode), m_parked, parkedGoal(), m_points, double(p.x), double(p.y),
                       double(p.z), m_looking >= 0 ? model(m_cars[size_t(m_looking)]).slug.c_str() : "-", int(m_fit), m_vehicle ? double(m_vehicle->state().forwardSpeed * 3.6f) : 0.0, int(m_panel));
-        say(out);
+        say(out + (m_vehicle ? " |v| " + std::to_string(glm::length(m_vehicle->state().velocity)) + " still " + std::to_string(m_still) + " ahead " + std::to_string(m_scripted.ahead) : std::string()));
     } else if (w == "save") {
         save();
     } else if (w == "panel") {

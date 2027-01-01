@@ -136,6 +136,7 @@ private:
     double m_time = 0, m_played = 0;
     float m_saveIn = 30;
     int m_clock = 0;
+    int m_hide = 0; // for tests: parts of the picture left out
     float m_fall = 0;
     bool m_wantJump = false;
 

@@ -56,9 +56,9 @@ void tree(MeshBuilder& b, std::mt19937& rng, const vec3& at, float size)
 {
     std::uniform_real_distribution<float> u(-1, 1);
     b.cylinder(at, 0.16f * size, 2.6f * size, {0.30f, 0.23f, 0.17f}, Material::Plain, 8);
-    for (int k = 0; k < 6; ++k) {
-        const float g = 0.36f + 0.07f * u(rng);
-        b.ellipsoid(at + vec3(u(rng) * 1.1f, 3.5f + u(rng) * 0.9f, u(rng) * 1.1f) * size, vec3(1.35f, 1.15f, 1.35f) * size * (0.85f + 0.2f * u(rng)),
+    for (int k = 0; k < 13; ++k) {
+        const float g = 0.21f + 0.05f * u(rng);
+        b.ellipsoid(at + vec3(u(rng) * 1.2f, 3.5f + u(rng) * 1.0f, u(rng) * 1.2f) * size, vec3(0.95f, 0.8f, 0.95f) * size * (0.85f + 0.2f * u(rng)),
                     {g * 0.62f, g, g * 0.38f}, Material::Foliage, 10, 7);
     }
 }
@@ -139,7 +139,7 @@ void Game::buildWorld()
     }
     std::mt19937 rng(11);
     std::uniform_real_distribution<float> u(-1, 1);
-    const vec3 line(0.86f, 0.86f, 0.82f), steel(0.34f, 0.36f, 0.38f), kerb(0.92f);
+    const vec3 line(0.86f, 0.86f, 0.82f), steel(0.34f, 0.36f, 0.38f), kerb(0.74f, 0.79f, 0.88f);
 
     // The ground, in squares so that far ones can be skipped.
     for (float x = -h.x; x < h.x; x += 50)
@@ -153,7 +153,7 @@ void Game::buildWorld()
         MeshBuilder g;
         constexpr float far = 900;
         g.texture = m_sheet.grass;
-        const vec3 green(0.80f, 0.86f, 0.70f);
+        const vec3 green(0.40f, 0.52f, 0.36f);
         g.quadXZ(-far, -far, far, -h.y, -0.03f, green, Material::Plain);
         g.quadXZ(-far, h.y, far, far, -0.03f, green, Material::Plain);
         g.quadXZ(-far, -h.y, -h.x, h.y, -0.03f, green, Material::Plain);
@@ -228,11 +228,11 @@ void Game::buildWorld()
         b.texture = m_sheet.concrete;
         b.box({m.x - mh.x, 0, m.y - mh.y}, {m.x + mh.x, 0.16f, m.y + mh.y}, kerb, Material::Concrete);
         b.texture = m_sheet.grass;
-        b.quadXZ(m.x - mh.x + 0.3f, m.y - mh.y + 0.42f, m.x + mh.x - 0.3f, m.y + mh.y - 0.42f, 0.175f, vec3(0.75f, 0.85f, 0.6f), Material::Plain);
+        b.quadXZ(m.x - mh.x + 0.3f, m.y - mh.y + 0.42f, m.x + mh.x - 0.3f, m.y + mh.y - 0.42f, 0.175f, vec3(0.38f, 0.50f, 0.32f), Material::Plain);
         b.texture = -1;
-        block({m.x, 0.08f, m.y}, {mh.x, 0.08f, mh.y});
-        for (float x = m.x - mh.x + 1.2f; x < m.x + mh.x - 1; x += 1.5f + 0.5f * u(rng)) {
-            const float g = 0.34f + 0.06f * u(rng), r = 0.5f + 0.12f * u(rng);
+        block({m.x, 0.55f, m.y}, {mh.x, 0.55f, mh.y}); // (the hedge: any bumper stops at the line. Jump over, or walk round)
+        for (float x = m.x - mh.x + 1.2f; x < m.x + mh.x - 1; x += 0.85f + 0.3f * u(rng)) {
+            const float g = 0.19f + 0.04f * u(rng), r = 0.5f + 0.12f * u(rng);
             b.ellipsoid({x, 0.35f, m.y + 0.2f * u(rng)}, {r * 1.3f, r, r}, {g * 0.6f, g, g * 0.36f}, Material::Foliage, 10, 7);
         }
         const int lamps = std::max(1, int(mh.x * 2 / 26));
@@ -341,16 +341,21 @@ void Game::draw(float dt)
     m_env.cloudCover = 0.32f;
     m_env.cloudDrift = vec2(float(drift) * 4.0f, float(drift) * 1.5f);
     const bool night = m_env.nightLights > 0.3f;
+    if (night) { // (bright enough to find a dark car in)
+        m_env.ambientIntensity *= 2.0f;
+        m_env.exposure *= 1.35f;
+        m_env.lampHaloStrength = 0.15f;
+    }
     m_renderer.localLights.clear();
     if (night)
         for (const vec3& p : m_lamps) {
             redline::LocalLight l;
             l.position = p;
-            l.radius = 24;
-            l.color = vec3(1.0f, 0.82f, 0.58f) * 26.0f;
-            l.cosOuter = 0.25f;
+            l.radius = 32;
+            l.color = vec3(1.0f, 0.82f, 0.58f) * 190.0f;
+            l.cosOuter = 0.12f;
             l.cosInner = 0.75f;
-            l.halo = 0.4f;
+            l.halo = 0.07f;
             m_renderer.localLights.push_back(l);
         }
 
@@ -376,12 +381,13 @@ void Game::draw(float dt)
         if (look)
             stretched(m_padMesh[look].get(), {b.box.at.x, 0.012f, b.box.at.y}, b.box.half.x * 2 - 0.12f, b.box.half.y * 2);
     }
+    const size_t firstCar = m_instances.size();
     std::vector<std::pair<float, int>> near;
     for (int i = 0; i < int(m_cars.size()); ++i) {
         const Car& c = m_cars[size_t(i)];
         const Model& m = model(c);
         const bool driven = i == m_driving;
-        const Look look = c.bay < 0 && !open(c.section) ? Look::Shadow : m_glowLeft > 0 && c.section == m_glowSection && c.bay < 0 && !driven ? Look::Glow : Look::Normal;
+        const Look look = c.bay < 0 && !open(c.section) ? Look::Shadow : m_glowLeft > 0 && c.section == m_glowSection && c.bay < 0 && !driven && glm::distance(c.at, m_eye) > m.half.z + 7 ? Look::Glow : Look::Normal;
         if (driven && m_vehicle) {
             const auto& s = m_vehicle->state();
             m_fleet.draw(m_instances, m, s.position, s.rotation, look, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
@@ -409,6 +415,14 @@ void Game::draw(float dt)
         const Model& m = model(c);
         m_renderer.groundOccluders.push_back({{c.at.x, 0, c.at.z}, c.yaw, {m.half.x, m.half.z}, c.at.y > 0.5f ? 0.2f : 0.8f});
     }
+    if (m_hide & 1)
+        m_instances.erase(m_instances.begin() + ptrdiff_t(firstCar), m_instances.end());
+    if (m_hide & 2)
+        m_instances.erase(m_instances.begin(), m_instances.begin() + ptrdiff_t(firstCar));
+    if (m_hide & 4)
+        m_meshes.clear();
+    if (m_hide & 8)
+        m_renderer.groundOccluders.clear();
     hud();
     m_renderer.render(m_meshes, m_instances, m_camera, m_env, m_window.framebufferSize());
     (void)dt;

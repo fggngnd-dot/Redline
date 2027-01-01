@@ -10,7 +10,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <set>
+
+#include <glm/vector_relational.hpp>
 
 namespace bay {
 
@@ -92,7 +95,9 @@ redline::MeshData flat(const redline::MeshData& from, const vec3& color, redline
     for (redline::Vertex& v : d.vertices) {
         v.color = color;
         v.material = float(material);
-        v.uv = {0.9f, -1.0f};
+        v.uv = {0.0f, 0.0f};
+        const float l = glm::length(v.normal);
+        v.normal = l > 0.5f && l < 2.0f ? v.normal / l : vec3(0, 1, 0);
         v.layer = -1.0f;
     }
     return d;
@@ -145,11 +150,38 @@ void Fleet::work()
         m->paint = glm::vec4(p.linear, p.metallic ? 8.0f : 0.0f);
         // How big it really is: the drawn body, not the design's round numbers.
         vec3 lo(1e9f), hi(-1e9f);
-        for (const auto& v : m->data.bodyFar.vertices) {
-            lo = glm::min(lo, v.position + m->data.bodyFar.origin);
-            hi = glm::max(hi, v.position + m->data.bodyFar.origin);
+        int level = 0;
+        for (const redline::MeshData* b : {&m->data.body, &m->data.bodyMid, &m->data.bodyFar}) {
+            vec3 a(1e9f), z(-1e9f);
+            for (const auto& v : b->vertices) {
+                a = glm::min(a, v.position + b->origin);
+                z = glm::max(z, v.position + b->origin);
+            }
+            ++level;
+            if (b->empty())
+                continue;
+            if (lo.x > hi.x)
+                lo = a, hi = z;
+            else if (glm::length(z - hi) + glm::length(a - lo) > 1.0f) {
+                char t[200];
+                std::snprintf(t, sizeof t, "bay: %s: detail level %d reaches %.1f %.1f %.1f .. %.1f %.1f %.1f", m->slug.c_str(), level, double(a.x), double(a.y), double(a.z), double(z.x), double(z.y), double(z.z));
+                redline::log::info(t);
+            }
         }
         m->half = {std::max(-lo.x, hi.x), hi.y, std::max(-lo.z, hi.z)};
+        // (Two far models have a corner flung metres away: leave out the triangles that reach it.)
+        auto& away = m->data.bodyFar;
+        std::vector<uint32_t> keep;
+        for (size_t t = 0; t + 2 < away.indices.size(); t += 3) {
+            bool in = true;
+            for (size_t c = 0; c < 3; ++c) {
+                const vec3 q = away.vertices[away.indices[t + c]].position + away.origin;
+                in = in && glm::all(glm::greaterThan(q, lo - 0.6f)) && glm::all(glm::lessThan(q, hi + 0.6f));
+            }
+            if (in)
+                keep.insert(keep.end(), {away.indices[t], away.indices[t + 1], away.indices[t + 2]});
+        }
+        away.indices = std::move(keep);
         // Solid: the physics hull, or a box.
         JPH::Array<JPH::Vec3> pts;
         for (const vec3& q : m->data.physics.hullPoints)
