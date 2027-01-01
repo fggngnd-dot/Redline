@@ -418,6 +418,17 @@ Variants& variants()
     return v;
 }
 thread_local std::vector<KitPlacement>* t_sink = nullptr;
+thread_local redline::MeshBuilder* t_chunkMb = nullptr;
+struct DeferredPiece {
+    size_t placement;
+    const Piece* piece;
+    glm::vec3 origin, right, out;
+    float width, height, depth;
+    KitPaint paint;
+    KitMitre mitre;
+    glm::vec2 textureOffset;
+};
+thread_local std::vector<DeferredPiece> t_deferred;
 
 void keyInt(std::string& key, float v, float step)
 {
@@ -429,6 +440,11 @@ float quant(float v, float step) { return float(std::lround(v / step)) * step; }
 } // namespace
 
 void setKitRecord(std::vector<KitPlacement>* sink) { t_sink = sink; }
+void setKitChunkBuilder(redline::MeshBuilder* chunk)
+{
+    t_chunkMb = chunk;
+    t_deferred.clear();
+}
 std::vector<KitPlacement>* kitRecordSink() { return t_sink; }
 
 size_t kitVariantCount()
@@ -532,7 +548,8 @@ static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm:
             writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
         return;
     }
-    if (!t_sink) {
+    if (!t_sink || p->indices.size() <= 12) {
+        // (a piece of a face or two costs less written in place than as a copy: it's nearly always a size of its own)
         writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
         return;
     }
@@ -557,12 +574,16 @@ static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm:
         keyInt(key, v, kDir);
     for (int t : {paint.trimTexture, paint.brickTexture, paint.ironTexture, paint.metalTexture, paint.woodTexture, int(paint.glass)})
         key.append(reinterpret_cast<const char*>(&t), sizeof(t));
-    for (const glm::vec3& c : {paint.trim, paint.brick, paint.iron, paint.frame, paint.dark, paint.metal, paint.wood, paint.canvas,
-                               paint.canvas2, paint.signBoard, paint.letters, paint.safety})
-        for (int i = 0; i < 3; ++i)
-            keyInt(key, c[i], 1.0f / 512.0f);
+    // Colours to 1/64 (buildings' random tints then share copies across a street; a step that small doesn't show).
     // The glass's room seed goes with the copy (MeshInstance params.x, see KitField), not the variant.
     KitPaint shared = paint;
+    constexpr float kTint = 1.0f / 64.0f;
+    for (glm::vec3* c : {&shared.trim, &shared.brick, &shared.iron, &shared.frame, &shared.dark, &shared.metal, &shared.wood,
+                         &shared.canvas, &shared.canvas2, &shared.signBoard, &shared.letters, &shared.safety})
+        for (int i = 0; i < 3; ++i) {
+            (*c)[i] = quant((*c)[i], kTint);
+            keyInt(key, (*c)[i], kTint);
+        }
     const float roomSeed = paint.room - std::floor(paint.room);
     shared.room = std::floor(paint.room) + 0.5f;
     keyInt(key, shared.room, 1.0f / 256.0f);
@@ -593,7 +614,38 @@ static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm:
         }
         id = it->second;
     }
+    if (&mb == t_chunkMb)
+        t_deferred.push_back({t_sink->size(), p, origin, right, out, width, height, depth, paint, mitre, mb.textureOffset});
     t_sink->push_back({id, origin, roomSeed, paint.roomGlow});
+}
+
+void finishKitChunk(std::vector<KitPlacement>& placements)
+{
+    redline::MeshBuilder* mb = t_chunkMb;
+    t_chunkMb = nullptr;
+    if (!mb || t_deferred.empty()) {
+        t_deferred.clear();
+        return;
+    }
+    std::unordered_map<uint32_t, int> uses;
+    for (const KitPlacement& pl : placements)
+        ++uses[pl.variant];
+    std::vector<char> drop(placements.size(), 0);
+    const glm::vec2 keepOffset = mb->textureOffset;
+    for (const DeferredPiece& d : t_deferred) {
+        if (d.placement >= placements.size() || uses[placements[d.placement].variant] >= kKitMinCopies)
+            continue;
+        mb->textureOffset = d.textureOffset;
+        writePiece(*mb, d.piece, d.origin, d.right, d.out, d.width, d.paint, d.mitre, d.height, d.depth);
+        drop[d.placement] = 1;
+    }
+    mb->textureOffset = keepOffset;
+    t_deferred.clear();
+    size_t n = 0;
+    for (size_t i = 0; i < placements.size(); ++i)
+        if (!drop[i])
+            placements[n++] = placements[i];
+    placements.resize(n);
 }
 
 void kitRun(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,

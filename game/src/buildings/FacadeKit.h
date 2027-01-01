@@ -182,6 +182,13 @@ enum class KitMode : uint8_t {
 };
 // This thread's mode (Bake until set). The sink must live while Record is on.
 void setKitRecord(std::vector<KitPlacement>* sink);
+// Draw calls (PR 434's perf check, 2027-01-01): every variant seen is one draw, and most variants (a building's own
+// paint and sizes) are used only a few times. With a chunk builder set, placements into that builder are noted, and
+// finishKitChunk writes those whose variant the chunk uses fewer than kKitMinCopies times in place into it (like
+// round 1) and drops them from the list; the common ones (the runs of one window down a street) stay shared copies.
+constexpr int kKitMinCopies = 12;
+void setKitChunkBuilder(redline::MeshBuilder* chunk);
+void finishKitChunk(std::vector<KitPlacement>& placements);
 std::vector<KitPlacement>* kitRecordSink();
 
 // The variants so far (only ever added to). Safe from any thread; the data of one stays put.

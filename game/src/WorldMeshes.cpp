@@ -3078,10 +3078,16 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                     recordKit = false;
     }
     struct KitSinkOff {
-        ~KitSinkOff() { buildings::setKitRecord(nullptr); }
+        ~KitSinkOff()
+        {
+            buildings::setKitRecord(nullptr);
+            buildings::setKitChunkBuilder(nullptr);
+        }
     } kitSinkOff;
-    if (recordKit)
+    if (recordKit) {
         buildings::setKitRecord(&kitPlaced);
+        buildings::setKitChunkBuilder(&mb);
+    }
     struct ResetMid {
         ~ResetMid() { g_midDetail = false; }
     } resetMid;
@@ -3146,6 +3152,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 break;
             }
         }
+    if (recordKit)
+        buildings::finishKitChunk(kitPlaced); // (the rare variants written in place: fewer draws)
     if (layer != LayerInteriors)
         roads::routeGeometry(mb, world, chunkX, chunkZ, layer, g_buildingCollision);
     if (layer != LayerInteriors && world.anyCraters()) {
