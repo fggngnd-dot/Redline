@@ -19,6 +19,8 @@
 #include "weather/WeatherSystem.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <vector>
 #include <cmath>
 #include <cstdio>
@@ -172,6 +174,28 @@ int main()
         check(inStorm.y > 0.8f, "the storm cell is towering cloud (cumulonimbus)", inStorm.y);
         const uint32_t t = CloudSky::texelFor(wx.at({stormAt.x, 0.0f, stormAt.y}));
         check(std::abs(float(t & 255u) / 255.0f - inStorm.x) < 0.1f, "map texel matches the weather there", inStorm.x);
+        {
+            // The map is built on the worker threads: texel for texel what one thread makes.
+            // (REDLINE_NO_PARALLEL=1 builds it on one thread, to compare the time)
+            const float extent = m.extent, cell = extent / float(CloudSky::kMapSize);
+            int wrong = 0;
+            for (int z = 0; z < CloudSky::kMapSize; ++z)
+                for (int x = 0; x < CloudSky::kMapSize; ++x) {
+                    const glm::vec3 p(m.origin.x + (float(x) + 0.5f) * cell, 0.0f, m.origin.y + (float(z) + 0.5f) * cell);
+                    const uint32_t want = CloudSky::withBanks(CloudSky::withLowDeck(CloudSky::texelFor(wx.at(p)), 0.0f),
+                                                              glm::vec2(p.x, p.z), 10000.0f, sky2.banks());
+                    uint32_t got = 0;
+                    std::memcpy(&got, &m.rgba[(size_t(z) * CloudSky::kMapSize + size_t(x)) * 4], 4);
+                    wrong += (got & 0xFF00FFFFu) != (want & 0xFF00FFFFu); // (byte 2: findStorms evens out the storm cores' bases)
+                }
+            check(wrong == 0, "the map built on worker threads is the one-thread map, texel for texel (wrong)", wrong);
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 8; ++i)
+                sky2.buildAll(wx, 10000.0f);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 8.0;
+            // (a whole map is 8 frames' rows: the game builds 1/8 of this a frame)
+            std::printf("  a whole weather map: %.2f ms (%.3f ms a frame in play)\n", ms, ms / 8.0);
+        }
         float thickest = 1e9f;
         glm::vec3 inside{0.0f};
         for (float y = 1000.0f; y < 7000.0f; y += 100.0f)
