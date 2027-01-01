@@ -14,6 +14,7 @@
 #include "Pedestrians.h"
 #include "wildlife/AnimalBody.h"
 
+#include <functional>
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -32,6 +33,7 @@ public:
 
     void draw(const PedestrianSystem& people, float blend, float time, const glm::vec3& viewPos,
               const redline::Frustum& view, std::vector<redline::MeshInstance>& out);
+    std::function<bool(const glm::vec3&)> hidden; // as CrowdMeshes::hidden: props of people the portals hide
 
     float drawDistance = 70.0f; // props in hands
     float dogDistance = 90.0f;

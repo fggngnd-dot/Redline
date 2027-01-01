@@ -49,7 +49,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
   mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
   `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
-  seats, dash and door cards; a pack that carries the mark anywhere on its body is left as it is. The fraction of the code is how worn by hands it is (a
+  seats, dash and door cards. A pack that carries marks already keeps them, and the rule still runs on what it
+  left unmarked (a detail-raised cabin marks only what it trims: without the rule, chrome dash lettering and a
+  truck's fuel tank took road grime as if outside). The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
@@ -84,6 +86,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
   windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
   which took the shader's kick scuffs in jagged pale patches).
+  The fifth batch covers the city's work trucks: the Xpeditious rear packer, Overhand 28 front loader,
+  Sidewinder 28 recycling truck, Workstir patcher, Snowstir 7400 plow, G-650 rollback, Skyline 107 ladder truck,
+  Econo-Lie kennel van and G-750 bucket truck (built on today's light packs; versions on the far-body zips wait in
+  Redline-Vehicles for the far-body loader). New spec
+  key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
+  the work cabs that cut the card's pale strip into a sawtooth).
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
@@ -104,6 +112,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lifts the roof lining over the front seats toward the roof skin; no roof is raised. Headrest pads and
   harness slots lay back with their seat. Bare metal inside a car (`uv.y` -1) gets a small share of the cabin's
   daylight lift as a sheen in its own grey, mostly on its upward faces.
+  A car no driver fits in is redesigned, never given a bubble or an add-on (vvslov, 12-31). The first is the
+  Falke K12 (`tools/cars/newset/k12_rework.py`): its wheel rim sat on the driver's thighs, so the seated pose
+  lifted him into the roof. The greenhouse is raised 20 cm in one smooth warp (the roof at 1.13 m, just over
+  the 1.10 m rear wing, so the top of his hair clears it sitting upright or in the seated pose; the nose,
+  doors, door mirrors and wing as they were), the roll cage's roof bars rise
+  with it and spread out to the side glass, the sun visors fold up against the new lining, and the wheel with
+  its column and shroud moves 8 cm up and 5 cm forward. So the front doesn't look squashed under the taller
+  roof, the front wings and nose then rise 7 cm in one smooth stretch (`k12_nose.py`; the top of the front arch
+  stays, so it still hugs the tyre). The middle and far bodies carry the same roof and nose.
 - **The school bus you can keep** (`game/src/vehicles/SchoolBus.*`): one yellow Type C bus, and only one.
   On a school day (Monday to Friday) from 8:00 to 8:15 and from 3:45 to 4:00, the hours Steinhaus High's day
   would have started and ended, it stands parked and empty in the shut school's old bus lane, nose out to the

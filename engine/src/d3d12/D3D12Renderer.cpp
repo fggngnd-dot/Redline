@@ -1527,6 +1527,8 @@ void D3D12Renderer::createDevice()
             return false;
         m_adapter = adapter;
         m_deviceName = toUtf8(desc.Description);
+        adapterName = m_deviceName;
+        adapterMemoryMB = int(double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0));
         char mem[64];
         std::snprintf(mem, sizeof mem, " (%.1f GB video memory)", double(desc.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0));
         log::info("Graphics card: " + m_deviceName + mem);
@@ -1632,6 +1634,12 @@ void D3D12Renderer::createSwapChain(const Window& window)
     ComPtr<IDXGIFactory2>& factory = m_presentFactory;
     check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     dlssSupported = streamline::available();
+    {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5{};
+        rayTracingHardware = !m_softwareAdapter &&
+                             SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5)) &&
+                             o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
+    }
     check(sc1.As(&m_swapChain), "IDXGISwapChain3");
     m_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -4296,11 +4304,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), lensPacked};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         prepareSmoke(camPos, &fc.smokeInfo);
-        // Under DLSS the smoke volumes go over the particle layer, after DLSS (w 2: ParticleOverPS lays them,
-        // the composite doesn't): laid under it, the puffs and steam in that layer showed in front of a cloud the
-        // camera stood inside, as bright white blotches (PC 12-28).
+        // Under DLSS the smoke volumes are laid by the composite, before DLSS (w 3), so DLSS sees them with the
+        // scene. Laid after it (w 2, the old way: ParticleOverPS put them over the particle layer and DLSS's
+        // picture), their half-size picture was spread over DLSS's sharpened one and drew thin dark lines round
+        // every edge seen through smoke (PC 12-31, edgepc-: gone with the volumes before DLSS, nothing else
+        // mattered). The particle layer still goes on after DLSS, so ParticleOverPS dims it by what the smoke
+        // lets through: else puffs and steam inside a cloud the camera stood in showed in front of it, as bright
+        // white blotches (PC 12-28). REDLINE_SMOKE_AFTER_DLSS=1 brings back the old order, for comparing.
+        static const bool smokeAfterDlss = [] {
+            const char* e = std::getenv("REDLINE_SMOKE_AFTER_DLSS");
+            return e && e[0] == '1';
+        }();
         if (particleLayer && fc.smokeInfo.x > 0.5f)
-            fc.smokeInfo.w = 2.0f;
+            fc.smokeInfo.w = smokeAfterDlss ? 2.0f : 3.0f;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
@@ -5119,7 +5135,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
         // scene): read it that much over, so rain and snowflakes hold still.
         // The smoke volumes go over them here too (see prepareSmoke's caller): z = the layer was drawn this frame.
-        const bool smokeOver = particleLayer && m_smokeDrawn;
+        const bool smokeOver = particleLayer && m_smokeDrawn; // (laid, or only dimming the layer: w 2 / 3)
         if (particlesDrawn || smokeOver) {
             const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), particlesDrawn ? 1.0f : 0.0f, 0.0f};
             if (smokeOver) {
@@ -5496,6 +5512,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
+            if (budgetCapMB > 0.0f) // (--gpu-profile: run as a smaller card)
+                m_stats.gpuBudgetMB = std::min(m_stats.gpuBudgetMB, budgetCapMB);
         }
         DXGI_QUERY_VIDEO_MEMORY_INFO system{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))

@@ -494,7 +494,14 @@ public:
     // Direct3D 12 with DXR 1.1 (RTX / RX 6000 or newer) and Shader Model 6.5
     // (DXC); rayTracingSupported says whether this PC can. Off by default.
     bool rayTracing = false;
-    bool rayTracingSupported = false; // set by the renderer at start
+    bool rayTracingSupported = false; // set by the renderer once ray tracing is first switched on
+    bool rayTracingHardware = false;  // set by the renderer at start: the card has DXR 1.1 (the menu offers ray tracing)
+    // The graphics card, set by the renderer at start (Direct3D 12; OpenGL leaves memory 0 = not known).
+    std::string adapterName;
+    int adapterMemoryMB = 0;
+    // Pretend the card has at most this much video memory (MB; 0 = the real budget): --gpu-profile 1060
+    // runs a big card as a 6 GB one, so the memory budget shrinks things as it would on that card.
+    float budgetCapMB = 0.0f;
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
@@ -660,6 +667,20 @@ public:
     // Rooms near the camera whose lights matter this frame (at most kMaxIndoorVolumes are used).
     static constexpr size_t kMaxIndoorVolumes = 16;
     std::vector<IndoorVolume> indoorVolumes;
+    // Inside a building with no window or open door to the outside in view (the game's portals,
+    // interiors/Portals.h): only what's in this box casts sun shadows (the building and a margin, so
+    // sunlight through a window behind the camera still falls right). The rest of the world can't be
+    // seen and its shadows can't fall anywhere that can. active = false: every caster as usual.
+    struct ShadowCasterBox {
+        bool active = false;
+        Bounds box;
+    } indoorCasters;
+    bool shadowCasterAllowed(const Bounds& b) const
+    {
+        return !indoorCasters.active ||
+               (b.max.x >= indoorCasters.box.min.x && b.min.x <= indoorCasters.box.max.x && b.max.y >= indoorCasters.box.min.y &&
+                b.min.y <= indoorCasters.box.max.y && b.max.z >= indoorCasters.box.min.z && b.min.z <= indoorCasters.box.max.z);
+    }
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
