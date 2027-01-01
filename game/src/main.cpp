@@ -7463,6 +7463,43 @@ int run(int argc, char** argv, bool timeTravel)
                 const float floorY = sim.world().groundHeight({heli.position.x, heli.position.z});
                 camera.position.y = std::max(heli.position.y, floorY) + std::max(40.0f, 1.1f * dist);
             }
+            // On the ground: from a side with a clear line to the wreck, picked once when it
+            // lands (round 3 on the PC: at 40 m up the tower's base stood between the camera and the wreck).
+            static bool wreckPicked = false;
+            static glm::vec3 wreckCam(0.0f);
+            if (heli.hurt.wrecked) {
+                if (!wreckPicked) {
+                    wreckPicked = true;
+                    // (Seen from the side, about 35 deg down, so it shows under its own smoke, which from straight
+                    // above covered the burnt hull; on a side where three rays from the wreck, its middle and 3 m each
+                    // way, all reach the camera, and of those the one most into the wind, the smoke blowing away.)
+                    const glm::vec3 look = heli.position + glm::vec3(0.0f, 0.5f, 0.0f);
+                    const glm::vec3 wind = sim.aircraft().windAt ? sim.aircraft().windAt(heli.position) : glm::vec3(0.0f);
+                    const glm::vec2 upwind = glm::length(glm::vec2(wind.x, wind.z)) > 0.5f ? -glm::normalize(glm::vec2(wind.x, wind.z)) : glm::vec2(0.0f);
+                    float best = -1e9f;
+                    bool anyClear = false;
+                    for (int k = 0; k < 12; ++k) {
+                        const float ak = a + float(k) * 0.5235988f;
+                        const glm::vec2 dir{std::sin(ak), std::cos(ak)};
+                        const glm::vec3 want = look + glm::vec3(dir.x * 40.0f, 28.0f, dir.y * 40.0f);
+                        const glm::vec3 side = glm::vec3(dir.y, 0.0f, -dir.x) * 3.0f;
+                        int clear = 0;
+                        for (const glm::vec3& from : {look, look + side, look - side})
+                            clear += sim.physics().castRay(from + glm::normalize(want - from) * 0.5f, want, false).hit ? 0 : 1;
+                        const float score = float(clear) * 10.0f + glm::dot(dir, upwind);
+                        if (score > best) {
+                            best = score;
+                            wreckCam = want;
+                            anyClear = clear == 3;
+                        }
+                    }
+                    std::printf("[air] wreck camera: %s (wreck %.0f %.0f %.0f, camera %.0f %.0f %.0f)\n", anyClear ? "clear line" : "partly blocked",
+                                heli.position.x, heli.position.y, heli.position.z, wreckCam.x, wreckCam.y, wreckCam.z);
+                }
+                camera.position = wreckCam;
+            } else {
+                wreckPicked = false;
+            }
             if (hit && frame % 60 == 0 && !(heli.hurt.wrecked && frame > opt.airHitAt + 1800)) {
                 std::printf("[air] shot down: height %.0f over the ground, spinning %.0f deg/s, tail %s, %d blades, %s\n",
                             heli.position.y - sim.world().groundHeight({heli.position.x, heli.position.z}), glm::degrees(heli.hurt.spin),
