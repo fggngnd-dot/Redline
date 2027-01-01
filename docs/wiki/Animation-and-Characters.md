@@ -72,7 +72,8 @@
   limb, hand and garment maps from `kit-men/` and `kit-women/`. Their packs (about 1 GB) live in the private
   Redline-Characters and are fetched when the game is configured (`cmake/CharacterPacks.cmake`); without them the older
   crowd is drawn. `assets/characters/crowd.txt` says which everyday look each one replaces (with their sex, age and how
-  they dress), and each gets a skeleton of their own size from the `build` line of their `.char` (height, weight,
+  they dress; `assets/characters/dye.txt` gives a garment another colour without rebuilding its pack, such as Amara's
+  crew top, once tan enough to read as bare skin from behind; `REDLINE_NO_DYE=1` shows the packs' own), and each gets a skeleton of their own size from the `build` line of their `.char` (height, weight,
   shoulder width). Other `.char` lines: `walk lady` (the captured "graceful lady" walk), `lids` (how far the upper lids
   rest down), `content` (mouth corners lifted at rest), `loose_hands` (empty fingers curl a little more), `skin_lines 0`
   (no fold lines round the mouth as they talk), `clear_hem on` (jacket kept outside the shirt and jeans, trouser backs

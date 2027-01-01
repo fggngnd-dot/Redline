@@ -1,0 +1,5 @@
+# Garments given another colour than their pack's, read as each body loads (game/src/OwnBody.cpp dyeGarments):
+# pack garment R G B, the garment's new mean vertex tint (times its cloth map: the colour seen). Every vertex of the
+# garment is scaled alike, so the weave's shading stays. tools/characters/street_looks.py reads this too.
+# Amara's tan crew top read as bare skin from behind (interiors thread, 1-1): a forest green knit.
+amara crew 0.13 0.25 0.18
