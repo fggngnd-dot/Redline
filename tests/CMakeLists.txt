@@ -14,6 +14,11 @@ target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CM
 add_executable(RedlineTrafficChecks TrafficChecks.cpp)
 target_link_libraries(RedlineTrafficChecks PRIVATE RedlineGame)
 
+# Redline Online (N0): the city runs with no window as a server, and two cities with the
+# same seed and inputs stay in step (what prediction and replays rely on).
+add_executable(RedlineServerChecks ServerChecks.cpp)
+target_link_libraries(RedlineServerChecks PRIVATE RedlineGame)
+
 # Emergency services: car fire -> fire engine, collapse -> ambulance to hospital,
 # shooting -> police and an ambulance staging back, a suspect who gets away.
 add_executable(RedlineServicesChecks ServicesChecks.cpp)

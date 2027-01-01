@@ -821,6 +821,9 @@ add_library(RedlineGame STATIC
     src/timetravel/TownDeeds.h
     src/timetravel/TownRecord.cpp
     src/timetravel/TownRecord.h
+    # Redline Online (milestone N0): the city with no window, run by RedlineServer and the checks
+    src/net/HeadlessCity.cpp
+    src/net/HeadlessCity.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_link_libraries(RedlineGame PRIVATE meshoptimizer) # the player's light body (BodyLod.cpp)
@@ -835,8 +838,11 @@ target_link_libraries(RedlineSandbox PRIVATE RedlineMain)
 # The time travel game: the same engine, city, cars and physics, in any year.
 add_executable(RedlineTimeTravel src/programs/RedlineTimeTravel.cpp)
 target_link_libraries(RedlineTimeTravel PRIVATE RedlineMain)
+# Redline Online city server: the city with no window at a fixed 60 Hz (no networking until milestone N1).
+add_executable(RedlineServer src/programs/RedlineServer.cpp)
+target_link_libraries(RedlineServer PRIVATE RedlineGame)
 
-foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
+foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel RedlineServer)
     if(MSVC)
         # /bigobj: main.cpp has grown past the 65,279 sections a normal COFF object holds (C1128 since PR 329)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8 /bigobj)
