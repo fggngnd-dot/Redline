@@ -114,6 +114,12 @@ struct Aircraft {
     glm::vec3 previousPosition{0.0f};
     glm::quat previousRotation{1, 0, 0, 0};
     glm::vec3 velocity{0.0f}, angularVelocity{0.0f}; // of the centre of mass (world)
+    // Placed flying: the wind it was given its airspeed in, matched again on its first step (the weather may
+    // only settle then: on the PC the Solstice started 5 deg sideslipped and swung 7 deg before any key).
+    glm::vec3 spawnWind{0.0f};
+    bool fitWind = false;
+    glm::vec3 airWind{0.0f}; // the wind it flies in (the weather's, eased)
+    bool airWindSet = false;
     FlightState state;
     FlightInput input;          // what the pilot (the player) asks this step
     bool piloted = false;       // the player at the controls

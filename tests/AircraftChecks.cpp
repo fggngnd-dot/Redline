@@ -2357,6 +2357,127 @@ void tourChecks(int model, float floorLo, float floorHi)
 // A whole pilot's tour, as asked for in the cabin (12-27): once round the island, then down at Kaskaw
 // International. It comes back, lines up, lands, stops, taxis clear of the runway and parks, with Teo alive
 // aboard and the aircraft whole; then he walks off.
+// The PC check's hidden runs (flightpc A, B, C) in the real world: its weather and wind, Teo at the controls,
+// the keys as main.cpp turns them into the controls, a [flight] line a second. REDLINE_AIR_ONLY=keys:A|B|C.
+struct KeyHold {
+    long from, to;
+    const char* keys;
+};
+struct KeyRun {
+    float lowestBank = 0.0f, highestBank = 0.0f, headingStart = 0.0f, betaWorstEarly = 0.0f, heightStart = 0.0f, heightEnd = 0.0f,
+          heightLow = 1e9f, heightHigh = -1e9f, bankAtEnd = 0.0f, headingAt120 = 0.0f, headingEnd = 0.0f, maxRate = 0.0f;
+    bool stalledEver = false, stalledBeforeRudder = false;
+    float pitchSwingEarly = 0.0f;
+};
+KeyRun keyFlight(const char* slug, float alt, float speed, float lever, const std::vector<KeyHold>& holds, long frames, long rudderFrom = -1)
+{
+    using namespace sandbox;
+    KeyRun out;
+    const int model = findAircraft(slug);
+    if (model < 0 || !aircraftAvailable(model))
+        return out;
+    sandbox::WorldSettings settings;
+    auto world = std::make_shared<const sandbox::World>(settings);
+    sandbox::Simulation::deterministic = true;
+    sandbox::Simulation sim(world);
+    sim.holdWhenWasted = true;
+    sim.bodyEnabled = false;
+    sim.dropPlayerAt(3020.0f, 3790.0f, 0.0f);
+    const glm::vec3 me = sim.player().feet();
+    const float yaw = std::atan2(std::sin(sim.player().yaw()), std::cos(sim.player().yaw()));
+    Aircraft* a = sim.aircraft().spawnFlying(model, me + glm::vec3(0.0f, alt, 0.0f), yaw, speed);
+    if (!a)
+        return out;
+    sim.putPlayerInCockpit(*a);
+    if (lever >= 0.0f) {
+        a->state.throttleLever = lever;
+        a->state.n1.fill(lever);
+    }
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    const auto hdg = [&] {
+        const glm::vec3 fw = a->rotation * glm::vec3(0, 0, 1);
+        return glm::degrees(-std::atan2(fw.x, fw.z));
+    };
+    out.headingStart = hdg();
+    out.heightStart = a->position.y;
+    float lastH = out.headingStart;
+    for (long frame = 0; frame < frames; ++frame) {
+        SimInput in;
+        FlightInput& f = in.flight;
+        for (const KeyHold& k : holds)
+            if (frame >= k.from && frame < k.to)
+                for (const char* c = k.keys; *c; ++c) {
+                    f.pitch += float(*c == 'S') - float(*c == 'W');
+                    f.roll += float(*c == 'D') - float(*c == 'A');
+                    f.yaw += float(*c == 'E') - float(*c == 'Q');
+                    if (*c == 'K' && frame == k.from)
+                        f.assistToggle = true;
+                }
+        f.pitch = std::clamp(f.pitch, -1.0f, 1.0f);
+        f.roll = std::clamp(f.roll, -1.0f, 1.0f);
+        f.yaw = std::clamp(f.yaw, -1.0f, 1.0f);
+        f.tiller = f.roll;
+        sim.update(in, sandbox::Simulation::kStep);
+        sim.takeMessages();
+        const float bank = glm::degrees(bankOf(*a)), h = hdg();
+        float dh = h - lastH;
+        dh -= 360.0f * std::round(dh / 360.0f);
+        lastH = h;
+        out.maxRate = std::max(out.maxRate, std::abs(dh) * 60.0f);
+        out.lowestBank = std::min(out.lowestBank, bank);
+        out.highestBank = std::max(out.highestBank, bank);
+        out.heightLow = std::min(out.heightLow, a->position.y);
+        out.heightHigh = std::max(out.heightHigh, a->position.y);
+        if (frame < 120)
+            out.betaWorstEarly = std::max(out.betaWorstEarly, std::abs(glm::degrees(a->state.beta)));
+        if (frame == 120)
+            out.headingAt120 = h;
+        if (a->state.stalled) {
+            out.stalledEver = true;
+            if (rudderFrom >= 0 && frame < rudderFrom)
+                out.stalledBeforeRudder = true;
+        }
+        if (rudderFrom >= 0 && frame < rudderFrom && frame > 60)
+            out.pitchSwingEarly = std::max(out.pitchSwingEarly, std::abs(glm::degrees(pitchOf(*a))));
+        if (trace && frame % 60 == 0)
+            std::printf("    [flight] frame %ld wind %.1f %.1f %.1f heading %.1f bank %.1f pitch %.1f height %.0f speed %.1f alpha %.1f beta %.1f stalled %d assist %s\n", frame,
+                        sim.aircraft().windAt(a->position).x, sim.aircraft().windAt(a->position).y, sim.aircraft().windAt(a->position).z, h, bank, glm::degrees(pitchOf(*a)), a->position.y, a->state.airspeed, glm::degrees(a->state.alpha),
+                        glm::degrees(a->state.beta), int(a->state.stalled), a->assist.on ? "on" : "off");
+    }
+    out.heightEnd = a->position.y;
+    out.bankAtEnd = glm::degrees(bankOf(*a));
+    out.headingEnd = lastH;
+    return out;
+}
+
+void keyRunChecks(const std::string& which)
+{
+    if (which.empty() || which == "A") {
+        std::printf("flightpc A: assist on, the Solstice, D held 5 s then let go\n");
+        const KeyRun r = keyFlight("kestren-solstice", 900.0f, 120.0f, -1.0f, {{120, 420, "D"}}, 1500);
+        check(r.betaWorstEarly < 1.5f, "no sideslip before any key (deg)", r.betaWorstEarly);
+        check(std::abs(r.headingAt120 - r.headingStart) < 2.0f, "no heading drift before any key (deg)", r.headingAt120 - r.headingStart);
+        check(r.highestBank < 69.0f, "the bank stops at the assist's limit (deg)", r.highestBank);
+        check(std::abs(r.bankAtEnd) < 36.0f, "let go, it settles to the assist's held bank (deg)", r.bankAtEnd);
+        check(r.heightLow > r.heightStart - 60.0f, "and holds its height (m lost)", r.heightStart - r.heightLow);
+        check(!r.stalledEver, "never stalls", r.stalledEver);
+    }
+    if (which.empty() || which == "B") {
+        std::printf("flightpc B: assist off, the Solstice, D 1.5 s then hands off\n");
+        const KeyRun r = keyFlight("kestren-solstice", 900.0f, 120.0f, -1.0f, {{60, 61, "K"}, {120, 210, "D"}}, 1500);
+        check(r.betaWorstEarly < 1.5f, "no sideslip before any key (deg)", r.betaWorstEarly);
+        check(r.heightEnd < r.heightStart - 30.0f, "a bank let go, nothing levels it: it spirals down (m)", r.heightEnd - r.heightStart);
+    }
+    if (which.empty() || which == "C") {
+        std::printf("flightpc C: assist off, the Goldcrest at idle, S held, then E (spin), then Q+W\n");
+        const KeyRun r = keyFlight("vvslov-goldcrest", 1500.0f, 50.0f, 0.0f, {{60, 61, "K"}, {60, 1500, "S"}, {900, 1500, "E"}, {1500, 1680, "QW"}},
+                                   2400, 900);
+        check(r.betaWorstEarly < 3.0f, "no sideslip before any key (deg)", r.betaWorstEarly);
+        check(r.stalledEver, "it stalls", r.stalledEver);
+        check(r.pitchSwingEarly < 35.0f, "stalled with the stick back, before any rudder: it pitches, it doesn't tumble (deg)", r.pitchSwingEarly);
+    }
+}
+
 void tourLandingChecks(int model, bool standing, bool fullTour = true)
 {
     using namespace sandbox;
@@ -3224,6 +3345,11 @@ int main()
         const int m = o.size() > 5 ? findAircraft(o.substr(5).c_str()) : model;
         if (m >= 0 && aircraftAvailable(m))
             tourLandingChecks(m, true);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("keys", 0) == 0) { // keys, keys:A
+        const std::string o(only);
+        keyRunChecks(o.size() > 5 ? o.substr(5) : std::string());
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "damage") {

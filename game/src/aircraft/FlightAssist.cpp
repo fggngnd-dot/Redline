@@ -36,7 +36,7 @@ FlightInput FlightAssist::apply(const Aircraft& a, const FlightSpec& spec, const
     const float path = std::asin(std::clamp(a.velocity.y / v, -1.0f, 1.0f));
     if (!m_engaged) {
         m_engaged = true;
-        m_bank = std::clamp(bank, -67.0f * kDeg, 67.0f * kDeg);
+        m_bank = std::clamp(bank, -35.0f * kDeg, 35.0f * kDeg);
         m_path = path;
         m_pitchI = 0.0f;
         m_rollI = 0.0f;
@@ -47,23 +47,22 @@ FlightInput FlightAssist::apply(const Aircraft& a, const FlightSpec& spec, const
     const float rollRate = FlightAssist::rollRate(spec);
     const float pathRate = (5.0f - 2.0f * heavy) * kDeg;
 
-    // Roll: the key moves the bank held (never far ahead of the bank it's at); let go, it stays where the roll
-    // stops (more than 33 deg eases back to 33).
+    // Roll: the key banks it, up to a turn's 35 deg and no further; let go, it rolls back to wings level at
+    // half the rate. (Before: let go, it held the bank, and 5 s of the key took an airliner to 56 deg; on the PC
+    // the Solstice rolled on to 77, stalled and lost 145 m. 12-31 PC check.)
+    const float limit = 35.0f * kDeg;
     const bool rolling = std::abs(keys.roll) > 0.05f;
     if (rolling)
-        // (Short of 67 by as much as the roll would carry it on: the limit is reached, not overshot.)
-        m_bank = std::clamp(std::clamp(m_bank + keys.roll * rollRate * dt, bank - 15.0f * kDeg, bank + 15.0f * kDeg),
-                            -67.0f * kDeg + std::max(-p, 0.0f) * (0.8f + 0.8f * heavy), 67.0f * kDeg - std::max(p, 0.0f) * (0.8f + 0.8f * heavy));
-    else if (m_rolling)
-        m_bank = std::clamp(bank + 0.5f * p, -67.0f * kDeg, 67.0f * kDeg);
-    else if (std::abs(m_bank) > 33.0f * kDeg)
-        m_bank -= std::copysign(std::min(std::abs(m_bank) - 33.0f * kDeg, 5.0f * kDeg * dt), m_bank);
+        m_bank = std::clamp(std::clamp(m_bank + keys.roll * rollRate * dt, bank - 10.0f * kDeg, bank + 10.0f * kDeg), -limit, limit);
+    else
+        m_bank -= std::copysign(std::min(std::abs(m_bank), 0.5f * rollRate * dt), m_bank);
+    m_bank = std::clamp(m_bank, -limit, limit);
     m_rolling = rolling;
     const float bankErr = m_bank - bank;
     // (The integral only while it holds a bank: rolling, it would wind up and carry the roll on.)
     m_rollI = rolling ? m_rollI * (1.0f - 2.0f * dt) : std::clamp(m_rollI + bankErr * dt * 0.5f, -0.3f, 0.3f);
     // (The key's own push fades out toward 67 deg, or a heavy wing rolls on past it.)
-    const float feed = 0.5f * keys.roll * std::clamp((55.0f * kDeg - bank * (keys.roll > 0 ? 1.0f : -1.0f)) / (20.0f * kDeg), 0.0f, 1.0f);
+    const float feed = 0.5f * keys.roll * std::clamp((limit - 5.0f * kDeg - bank * (keys.roll > 0 ? 1.0f : -1.0f)) / (15.0f * kDeg), 0.0f, 1.0f);
     in.roll = std::clamp(feed + (2.4f + 1.6f * heavy) * bankErr - (1.1f + 0.6f * heavy) * p + m_rollI, -1.0f, 1.0f);
     // (Rolling on toward 67 deg faster than it can stop there: the opposite wheel, as hard as it takes.)
     if (std::abs(bank) > 66.0f * kDeg)

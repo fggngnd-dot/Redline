@@ -818,17 +818,25 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
         // a fifth of the speed (p b / 2V), the going-down wing is in the dead air for good and the damping is back,
         // which is what holds a real spin to its steady turn a second or two.
         const float deep = smooth(0.0f, 0.06f, alpha - aStall) * (1.0f - smooth(0.35f, 0.6f, alpha - aStall)) *
-                           (1.0f - smooth(0.1f, 0.25f, std::abs(p) * bV));
+                           (1.0f - smooth(0.1f, 0.25f, std::abs(p) * bV)) *
+                           // (and only once it yaws round, 10-30 deg/s, as rudder yaws it: held straight with the
+                           // stick back, a stall rocks the wings a little, it doesn't roll them 70 deg each way)
+                           smooth(0.15f, 0.5f, std::abs(r));
         const float rollDamp = 1.0f - 1.6f * deep, yawDamp = 1.0f - 0.7f * deep;
         float Cl = spec.Clbeta * beta + (spec.Clp * kRoll * rollDamp * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
                    spec.Cldr * s.rudder + spec.rollSpoilerCl * (s.spoilerRollR - s.spoilerRollL);
         // A stalled wing loses its roll damping (one wing drops).
         if (s.stalled)
-            Cl += 0.02f * std::sin(alpha * 37.0f + beta * 11.0f);
+            Cl += 0.008f * std::sin(alpha * 37.0f + beta * 11.0f);
         float Cm = spec.Cm0 + hl.dCm + spec.Cmalpha * alpha + spec.Cmde * elev + (spec.Cmq * q + spec.Cmadot * alphaDot) * cV * kPitch +
                    0.04f * s.spoilers;
-        if (alpha > aStall)
+        if (alpha > aStall) {
             Cm -= 0.6f * (alpha - aStall); // a swept wing's stall: the tail is still flying, the nose drops
+            // And the tail in the stalled wing's wake: the elevator's pull fades, so full back stick holds the nose a
+            // few degrees past the stall instead of hauling it to 45 deg (the Goldcrest pitched 50 up, then 50 down,
+            // tumbling before any rudder: 12-31 PC check).
+            Cm -= spec.Cmde * std::min(elev, 0.0f) * 0.3f * smooth(0.0f, 0.12f, alpha - aStall) + 0.8f * smooth(0.0f, 0.2f, alpha - aStall) * (alpha - aStall);
+        }
         const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * yawDamp * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
                          (-spec.Cndr) * s.rudder;
         const float L = qbar * S * CL, D = qbar * S * CD;

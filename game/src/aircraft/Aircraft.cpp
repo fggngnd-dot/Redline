@@ -870,6 +870,8 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     Aircraft* a = add(model, position, rot, rot * glm::vec3(0.0f, 0.0f, speed) + wind);
     if (!a)
         return nullptr;
+    a->spawnWind = wind;
+    a->fitWind = true;
     a->state.onGround = false;
     a->snowLoad = 0.0f; // (blown clean)
     a->state.parkingBrake = false;
@@ -908,6 +910,20 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     const float cl = f.mass * kG / std::max(qS, 1.0f);
     const float alpha = (cl - f.CL0) / f.CLalpha;
     a->state.pitchTrim = std::clamp(-(f.Cm0 + f.Cmalpha * alpha) / f.Cmde, -0.3f, 0.3f);
+    // The levers at what holds that speed level (the drag it flies against): at a flat 0.72 the Solstice climbed
+    // 90 m in 20 s hands off, where a trimmed aeroplane let go in a bank should come down (12-31 PC check).
+    {
+        const float drag = qS * (f.CD0 + f.inducedK * cl * cl + (fixed ? f.gearCD : 0.0f));
+        float lo = 0.05f, hi = 1.0f;
+        for (int i = 0; i < 16; ++i) {
+            const float mid = 0.5f * (lo + hi);
+            a->state.throttleLever = mid;
+            a->state.n1.fill(mid);
+            (totalThrust(f, a->state, speed, position.y) < drag ? lo : hi) = mid;
+        }
+        a->state.throttleLever = 0.5f * (lo + hi);
+        a->state.n1.fill(a->state.throttleLever);
+    }
     // Its nose at that angle of attack, so it doesn't start by sinking.
     const glm::quat pitched = rot * glm::angleAxis(-alpha, glm::vec3(1.0f, 0.0f, 0.0f));
     a->rotation = a->previousRotation = pitched;
@@ -1100,7 +1116,25 @@ void AircraftSystem::beforePhysics(float dt, float time)
             a.lastKnown = true;
             continue;
         }
-        const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
+        // The wind it flies in: the weather's, eased over about 12 s. (The weather's field is made for the street:
+        // at 900 m over Kaskaw it went 13 -> 43 -> 0 m/s across in half a minute's flying, and each jump slewed the
+        // Solstice 8-14 deg sideways. The air up there changes over kilometres, not from block to block.)
+        const glm::vec3 raw = windAt ? windAt(a.position) : glm::vec3(0.0f);
+        if (a.fitWind) {
+            a.fitWind = false;
+            if (glm::length(raw - a.spawnWind) > 0.01f) {
+                a.velocity += raw - a.spawnWind;
+                m_physics.bodies().SetLinearVelocity(a.body, toJolt(a.velocity));
+            }
+            a.airWind = raw;
+            a.airWindSet = true;
+        }
+        if (!a.airWindSet) {
+            a.airWind = raw;
+            a.airWindSet = true;
+        }
+        a.airWind += (raw - a.airWind) * std::min(dt / 12.0f, 1.0f);
+        const glm::vec3 wind = a.airWind;
         a.state.wingAgl = groundHeight ? a.position.y - groundHeight(a.position.x, a.position.z) : 100.0f;
         if (f.rotor.present) {
             const glm::vec3 hub = a.toWorld(f.rotor.hub);

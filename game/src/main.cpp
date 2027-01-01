@@ -7442,9 +7442,26 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt))) {
             // Screenshot helper: the helicopter.
             const sandbox::AirUnit& heli = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
-            const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
+            // Shot down: the camera stops turning with it (a spinning helicopter whirled it round), stands further
+            // off and higher, and never under the ground or below the roofs it falls past, so the fall and the wreck
+            // stay in view (12-31 PC check: the wreck was hidden behind the tower's base).
+            static float downYaw = 0.0f;
+            static bool wasDown = false;
+            if (heli.hurt.down && !wasDown)
+                downYaw = heli.yaw;
+            wasDown = heli.hurt.down;
+            const float a = (heli.hurt.down ? downYaw : heli.yaw) + glm::radians(opt.airCamAt[1]);
+            const float dist = opt.airCamAt[0] * (heli.hurt.down ? 2.5f : 1.0f);
             flying = true;
-            camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
+            camera.position = heli.position + glm::vec3(std::sin(a) * dist, opt.airCamAt[2] + (heli.hurt.down ? 25.0f : 0.0f), std::cos(a) * dist);
+            if (heli.hurt.down)
+                camera.position.y = std::max(camera.position.y, sim.world().groundHeight({camera.position.x, camera.position.z}) + 30.0f);
+            if (heli.hurt.down && frame % 60 == 0) {
+                std::printf("[air] shot down: height %.0f over the ground, spinning %.0f deg/s, tail %s, %d blades, %s\n",
+                            heli.position.y - sim.world().groundHeight({heli.position.x, heli.position.z}), glm::degrees(heli.hurt.spin),
+                            heli.hurt.tailOn ? "on" : "off", heli.hurt.bladeCount(), heli.hurt.wrecked ? "wrecked" : "falling");
+                std::fflush(stdout);
+            }
             const glm::vec3 d = heli.position - camera.position;
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
