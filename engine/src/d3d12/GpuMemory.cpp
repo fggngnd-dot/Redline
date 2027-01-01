@@ -2,6 +2,8 @@
 #include "redline/Log.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <string>
 
 namespace redline::d3d12 {
@@ -66,36 +68,6 @@ GpuMemory::~GpuMemory()
         m_ring->Unmap(0, nullptr);
 }
 
-bool GpuMemory::makeHeap()
-{
-    D3D12_HEAP_DESC hd{};
-    hd.SizeInBytes = kHeapBytes;
-    hd.Properties = heapOfType(D3D12_HEAP_TYPE_DEFAULT);
-    hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
-    hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
-    ComPtr<ID3D12Heap> made;
-    if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&made))))
-        return false;
-    made->SetName(L"Redline streamed geometry heap");
-    // The world's meshes are read by every pass, shadows most of all: when the card is
-    // over-committed, Windows should demote something else to system RAM first.
-    ComPtr<ID3D12Device1> device1;
-    if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&device1)))) {
-        ID3D12Pageable* pageable = made.Get();
-        const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
-        device1->SetResidencyPriority(1, &pageable, &high);
-    }
-    std::lock_guard lock(m_mutex);
-    ++m_heapsMade;
-    auto slot = std::find_if(m_heaps.begin(), m_heaps.end(), [](const Heap& h) { return !h.heap; });
-    if (slot == m_heaps.end())
-        slot = m_heaps.insert(m_heaps.end(), Heap{});
-    slot->heap = std::move(made);
-    slot->ranges.reset(kHeapBytes);
-    slot->emptySince = {};
-    return true;
-}
-
 ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& block, bool newHeap)
 {
     block = {};
@@ -149,7 +121,7 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
             if (attempt == 1 || !newHeap)
                 break;
             // No room: one more heap.
-            if (!makeHeap())
+            if (!makeHeap("a mesh needed room"))
                 break; // out of video memory: a resource of its own may still fit
         }
     }
@@ -254,6 +226,69 @@ void GpuMemory::retireStaging(StagingBlock&& block, uint64_t copyValue)
     block = {};
 }
 
+bool GpuMemory::makeHeap(const char* why)
+{
+    const auto from = std::chrono::steady_clock::now();
+    D3D12_HEAP_DESC hd{};
+    hd.SizeInBytes = kHeapBytes;
+    hd.Properties = heapOfType(D3D12_HEAP_TYPE_DEFAULT);
+    hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+    ComPtr<ID3D12Heap> made;
+    if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&made))))
+        return false;
+    made->SetName(L"Redline streamed geometry heap");
+    // The world's meshes are read by every pass, shadows most of all: when the card is
+    // over-committed, Windows should demote something else to system RAM first.
+    ComPtr<ID3D12Device1> device1;
+    if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&device1)))) {
+        ID3D12Pageable* pageable = made.Get();
+        const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
+        device1->SetResidencyPriority(1, &pageable, &high);
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    size_t count = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        ++m_heapsMade;
+        auto slot = std::find_if(m_heaps.begin(), m_heaps.end(), [](const Heap& h) { return !h.heap; });
+        if (slot == m_heaps.end())
+            slot = m_heaps.insert(m_heaps.end(), Heap{});
+        slot->heap = std::move(made);
+        slot->ranges.reset(kHeapBytes);
+        slot->emptySince = {};
+        for (const Heap& h : m_heaps)
+            count += h.heap ? 1 : 0;
+    }
+    if (ms > 5.0) {
+        char line[200];
+        std::snprintf(line, sizeof line, "Streaming: a geometry heap took %.1f ms to make (%s; %zu heaps, %.0f MB)", ms, why, count,
+                      double(count * kHeapBytes) / kMB);
+        log::info(line);
+    }
+    return true;
+}
+
+uint64_t GpuMemory::freeBytesLocked() const
+{
+    uint64_t free = 0;
+    for (size_t i = 0; i < m_heaps.size(); ++i)
+        if (m_heaps[i].heap && int(i) != m_draining)
+            free += kHeapBytes - m_heaps[i].ranges.used();
+    return free;
+}
+
+void GpuMemory::keepSpare()
+{
+    {
+        std::lock_guard lock(m_mutex);
+        // (Before the first mesh there is nothing to keep ahead of; past it, short of room: one more.)
+        if (m_heapsMade == 0 || freeBytesLocked() >= kSpareBytes)
+            return;
+    }
+    makeHeap("made ahead");
+}
+
 void GpuMemory::collect(uint64_t graphicsDone, uint64_t copyDone)
 {
     std::lock_guard lock(m_mutex);
@@ -279,6 +314,11 @@ void GpuMemory::collect(uint64_t graphicsDone, uint64_t copyDone)
             continue;
         }
         if (!h.ranges.empty()) {
+            h.emptySince = {};
+            continue;
+        }
+        // (Not while it is the room kept ahead: the others nearly full. keepSpare would only make it again.)
+        if (freeBytesLocked() - (kHeapBytes - h.ranges.used()) < 2 * kSpareBytes) {
             h.emptySince = {};
             continue;
         }

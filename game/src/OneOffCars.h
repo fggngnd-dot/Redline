@@ -98,6 +98,9 @@ public:
     // A new near pack starts reading at most this often, unless the car is within kShowPieces (bendpc6: six
     // 60-80 MB packs went on the card in two seconds after a blast, with the card near its budget).
     static constexpr double kReadEvery = 2.0;
+    // A full car wanted only for wrecks' bays this long keeps only its bay (bendpc7: the four cars near before the
+    // blast kept ~250 MB on the card as wrecks, drawn from their bent pieces, with the card near its budget).
+    static constexpr double kTrimAfter = 3.0;
     double m_lastRead = -1e30;
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
@@ -148,7 +151,9 @@ private:
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
         std::unique_ptr<redline::Mesh> bay; // cutBay's
         bool ready = false, failed = false;
+        bool trimmed = false; // only its bay kept (asked for by wrecks alone, kTrimAfter): read in again if drawn
         double used = 0.0; // the last time it was near (drawn or wanted)
+        double drawnAt = 0.0; // the last time draw() asked for it (a whole car, not a wreck's bay)
         size_t bytes = 0; // on the card so far
         int uploadFrames = 0, uploadPieces = 0; // for the log line once it's all on
         double uploadMs = 0.0, slowestUploadMs = 0.0;

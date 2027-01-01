@@ -727,6 +727,8 @@ void OneOffDetail::beginFrame(double now)
             cost = ec ? size_t(30) << 20 : size_t(onDisk) * 13;
             m_bytes[model] = cost;
         }
+        if (const auto held = m_cars.find(model); held != m_cars.end() && held->second.trimmed)
+            cost = held->second.bytes; // (only its bay on the card)
         if (keep > 0 && budget + cost > kBudgetBytes)
             break;
         budget += cost;
@@ -760,6 +762,24 @@ void OneOffDetail::beginFrame(double now)
             uploaded = true;
             if (e.waiting.empty())
                 m_bytes[it->first] = e.bytes; // its real size from now on
+        }
+        if (e.trimmed && std::abs(now - e.drawnAt) < 0.5) { // (a whole one wanted again: read in anew)
+            it = m_cars.erase(it);
+            continue;
+        }
+        // Wanted only for wrecks' engine bays a while: all but the bay goes.
+        if (e.ready && !e.trimmed && e.waiting.empty() && !e.loading.valid() && std::abs(now - e.drawnAt) > kTrimAfter) {
+            const auto w = m_wanted.find(it->first);
+            if (w != m_wanted.end() && w->second.bayOnly) {
+                redline::profile::Scope trim("full detail: trimmed to the bay");
+                e.pieces.clear();
+                for (int k = 0; k < 2; ++k) {
+                    e.wheel[k].reset();
+                    e.brake[k].reset();
+                }
+                e.bytes = e.bay ? e.bay->gpuBytes() : 0;
+                e.trimmed = true;
+            }
         }
         // Nobody near it for kIdleSeconds: give the memory back (a clock that jumped back counts as away, too).
         if (!e.loading.valid() && !chosen(it->first) && !e.failed && std::abs(now - e.used) > kIdleSeconds) {
@@ -861,6 +881,9 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
         return false;
     Entry& e = it->second;
     e.used = m_now;
+    e.drawnAt = m_now;
+    if (e.trimmed)
+        return false; // (only its bay was kept: read in whole again at the next beginFrame)
     if (!e.ready || dist > (pieces ? kShowPieces : kShow))
         return false;
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);

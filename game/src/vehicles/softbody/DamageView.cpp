@@ -1086,6 +1086,10 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
                 // (Only into room the geometry heaps have: bendpc2, a new heap reserved near the card's budget
                 // right after a blast stalled the GPU 340-420 ms. Null: uploaded on the main thread.)
                 work->prepared[p] = redline::prepareMeshUploadInRoom(*d);
+                if (!work->prepared[p] && !work->keep[p])
+                    // (A piece with no mesh yet, a first bend's: packed here all the same, into new room if need
+                    // be, not on the main thread: bendpc7, one 16.7 MB piece packed there cost a 51 ms frame.)
+                    work->prepared[p] = redline::prepareMeshUpload(*d);
                 work->noRoom[p] = !work->prepared[p] && redline::meshUploadsPrepared() ? 1 : 0;
                 work->meshes[p] = std::move(d);
             }
