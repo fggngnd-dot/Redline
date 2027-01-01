@@ -190,13 +190,18 @@ def treads(spec, lod, move, f):
     return mesh, ["treads %d %.4g" % (n, middle[0])] + ["tread " + f(y - move[1], z - move[2]) for y, z in line]
 
 
+def source(folder, key):
+    """Where a vehicle's files are, without their ending (several folders: split by ;)."""
+    for folder in folder.split(";"):
+        for at in [os.path.join(folder, key), os.path.join(folder, key, key)] + [x[:-9] for p in ("", key) for x in glob.glob(os.path.join(glob.escape(folder), "*", "*", p, key + "_lods.glb"))]:
+            if os.path.exists(at + "_lods.glb"):
+                return at
+    raise FileNotFoundError(key)
+
+
 def one(job):
     folder, key, out_root, (group, like, *name) = job
-    at = os.path.join(folder, key)
-    if not os.path.exists(at + "_lods.glb"):
-        at = os.path.join(folder, key, key)
-    if not os.path.exists(at + "_lods.glb"):
-        at = (glob.glob(os.path.join(glob.escape(folder), "*", "*", key + "_lods.glb")) + glob.glob(os.path.join(glob.escape(folder), "*", "*", key, key + "_lods.glb")))[0][:-9]
+    at = source(folder, key)
     spec = json.load(open(at + ".json", encoding="utf8"))
     name = name[0] if name else re.sub(r" \(\d{4}\)$", "", spec["name"])
     make = spec.get("make")

@@ -112,9 +112,11 @@ public:
     // Where `by` would hold `trailer` (by's frame). False if it can't pull it.
     static bool towPoint(const Model& by, const Model& trailer, glm::vec3& at);
 
+    struct Moved { glm::mat3 turn{1.0f}; glm::vec3 shift{0.0f}; }; // (on the vehicle)
+    // `wheelsOnly`: its body is drawn by someone else just now (Show.h); `moved`: where each of `spots` has gone.
     void draw(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn, int lights,
               const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr, bool isNear = false,
-              const sandbox::OneOffPose* work = nullptr) const;
+              const sandbox::OneOffPose* work = nullptr, bool wheelsOnly = false, const std::vector<Moved>* moved = nullptr) const;
     void drawBike(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn,
                   const sandbox::bikes::BikePackPose& pose, int lights, const glm::vec3& eye) const;
 

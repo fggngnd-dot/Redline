@@ -8,6 +8,7 @@ Nothing can be damaged. Every section is open from the start. Parking earns poin
 
 **Testing arena:** every vehicle, and 23 trailers, on a 2.3 km racetrack, a stunt park, an obstacle course, off-road ground and hill climbs, a work yard and a truck yard.
 Boost, free camera, lap times, working arms and beds, and hitches: a trailer goes on what it fits (ball, pickup bed, fifth wheel, tug pin), by backing onto it or with X. F1 lists the keys.
+Enter (gamepad: hold LB and press Y) shows everything a vehicle can do, one thing after another: lights, steering, suspension, wheels, doors, lids, booms, buckets, rams, and a trailer on its hitch after it. It goes on in the free camera (C); Space stops time there, Enter again or driving off ends it.
 
 Rule for the arena map: nothing in it is built by game code. Every model is made in Blender by `tools/make_arena.py` with CC0 Poly Haven textures
 (see `assets/CREDITS.md`); `src/Arena` only reads, draws and moves it. Make it again with
@@ -15,6 +16,7 @@ Rule for the arena map: nothing in it is built by game code. Every model is made
 
 - `src/Fleet` loads every car, truck, quad and motorbike that has a pack; a new pack joins by itself.
 - `tools/make_packs.py` turns finished vehicles the crime game does not have yet into light packs (`assets/bay/<name>/`, not in git).
+- `tools/make_shows.py` takes the same vehicles apart for the demonstration (`<name>.show.carpack` and `.show.txt`, beside the pack); `src/Show.cpp` plays it.
   `--originals` and `--service` take the army vehicles, pickups, one-offs and city trucks from the vehicle library. Tanks get treads that roll,
   and turrets, guns, launchers and cranes become levers in the arena. Guns don't fire.
 - `src/Lot` sizes the sections to fit what is in them and scatters the mess.

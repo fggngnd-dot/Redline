@@ -917,7 +917,7 @@ int Fleet::find(const std::string& slug) const
 }
 
 void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn, int lights,
-                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels, bool isNear, const sandbox::OneOffPose* work) const
+                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels, bool isNear, const sandbox::OneOffPose* work, bool wheelsOnly, const std::vector<Moved>* moved) const
 {
     if (m.bike >= 0) {
         sandbox::bikes::BikePackPose stood;
@@ -954,11 +954,11 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
     const glm::vec4 params(vec3(m.paint), m.paint.w + float(lights));
     const bool posedWork = work && level == 1;
     const Mesh* body = (level == 1 && m.body ? m.body : m.mid).get();
-    if (auto* i = add(body, r, at, params); i && level == 1) {
+    if (auto* i = wheelsOnly ? nullptr : add(body, r, at, params); i && level == 1) {
         i->shadowMesh = (m.mid ? m.mid : m.body).get(); // (the modelled cabin is hidden in the shell)
         i->shadowMeshEverywhere = m.mid != nullptr;
     }
-    if (level == 1)
+    if (level == 1 && !wheelsOnly)
         add(m.glass.get(), r, at, {0, 0, 0, 32});
     // Its separate pieces; on the move, those that go with its wheels (a loader's wheels, a prop shaft) turn.
     std::vector<glm::mat3> turns;
@@ -974,7 +974,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
         sandbox::posePieces(md, pose, turns, shifts);
     }
     for (const auto& p : m.pieces)
-        if (p.mesh && p.level == (body == m.body.get() ? 1 : 2) && !(work && sandboxLoad(m, p.part))) {
+        if (!wheelsOnly && p.mesh && p.level == (body == m.body.get() ? 1 : 2) && !(work && sandboxLoad(m, p.part))) {
             const bool posed = size_t(p.part) < turns.size();
             add(p.mesh.get(), r * (posed ? turns[size_t(p.part)] : p.turn), at + r * (posed ? shifts[size_t(p.part)] : p.shift), params);
         }
@@ -1026,6 +1026,11 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
                     way = w.steering;
             }
             const glm::quat flip = s.left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, vec3(0, 1, 0));
+            if (moved) {
+                const Moved& q = (*moved)[size_t(&s - m.spots.data())];
+                p = q.turn * p + q.shift;
+                way = way * glm::quat_cast(q.turn);
+            }
             const auto& w = m.spotWheel[size_t(s.kind)];
             add((level == 1 && w[0] ? w[0] : w[1]).get(), glm::mat3_cast(way * flip * glm::angleAxis(s.left ? spin : -spin, vec3(1, 0, 0))), at + turn * p, m.group == Military || ps.tracked ? params : glm::vec4(0)); // (an army paints its wheels too)
         }

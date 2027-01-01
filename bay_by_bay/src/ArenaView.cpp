@@ -128,7 +128,11 @@ void Arena::drawUnit(const Unit& u, bool night)
         p.rearBrake = std::max(b.controls.brake * 0.5f, b.controls.rearBrake);
         p.clutch = 1.0f - b.clutch;
         p.throttle = b.throttle;
-        m_fleet.drawBike(m_instances, m, s.at, s.turn, p, mine ? 1 | 4096 | (b.controls.brake > 0.05f ? 2 : 0) : 0, m_eye);
+        int lights = mine ? 1 | 4096 | (b.controls.brake > 0.05f ? 2 : 0) : 0;
+        vec3 at = s.at;
+        if (const Show* show = showing(u))
+            show->bike(p, at, lights);
+        m_fleet.drawBike(m_instances, m, at, s.turn, p, lights, m_eye);
     } else {
         const Unit* front = &u;
         while (front->pulledBy)
@@ -138,7 +142,10 @@ void Arena::drawUnit(const Unit& u, bool night)
             const auto& v = m_me->vehicle->state();
             lights = (night ? 1 : 0) | (m_me->vehicle->brakeInput() > 0.05f ? 2 : 0) | (v.forwardSpeed < -0.3f ? 4 : 0);
         }
-        m_fleet.draw(m_instances, m, s.at, s.turn, lights, m_eye, &u.vehicle->wheels(), mine || glm::distance(s.at, m_eye) < 60, &u.pose);
+        if (Show* show = showing(u))
+            show->draw(m_fleet, m_detail, m_instances, s.at, s.turn, lights & ~6, m_eye, u.vehicle->wheels(), u.pose);
+        else
+            m_fleet.draw(m_instances, m, s.at, s.turn, lights, m_eye, &u.vehicle->wheels(), mine || glm::distance(s.at, m_eye) < 60, &u.pose);
     }
     auto add = [&](const char* name, const vec3& at, const glm::mat3& turn) {
         const auto f = m_named.find(name);
@@ -213,6 +220,11 @@ void Arena::draw(float dt)
             m_renderer.localLights.push_back(l);
         }
     }
+    if (!m_shows.empty()) {
+        m_shows.front().second->load(m_options.script ? 1000 : 3);
+        m_detail.waitForLoads = m_options.script;
+    }
+    m_detail.beginFrame(m_time);
     m_meshes.clear();
     if (!(m_hide & 1))
         for (int k = m_from; k < std::min(m_to, int(m_static.size())); ++k)
@@ -327,8 +339,18 @@ void Arena::hud()
             }
         }
     }
-    const std::string strip = m_free ? "WASD fly   Q E down, up   Shift fast   wheel: speed   Space stop time   C back to driving"
-                                     : "Shift boost   C free cam   Tab vehicles   M places   X hitch   R upright   F1 all keys";
+    if (!m_shows.empty() && m_panel == Panel::None) { // the demonstration: what it is showing, and how far it has got
+        const Show& s = *m_shows.front().second;
+        const float wide = 460 * u, x = W * 0.5f - wide * 0.5f, y = H - 128 * u;
+        d.rect({x, y}, {wide, 70 * u}, kDark);
+        d.setFont(m_bold);
+        d.text(s.ready() && !s.lines().empty() ? s.lines()[size_t(s.line())].text : "One moment", {W * 0.5f, y + 34 * u}, 27 * u, kWhite, TextAlign::Center);
+        d.setFont(0);
+        d.text((m_shows.front().first != m_me ? model(*m_shows.front().first).name + "   " : std::string()) + "Enter stops it", {W * 0.5f, y + 57 * u}, 17 * u, kSoft, TextAlign::Center);
+        d.rect({x, y + 70 * u}, {wide * std::clamp(s.time() / std::max(s.length(), 0.1f), 0.0f, 1.0f), 4 * u}, kGold);
+    }
+    const std::string strip = m_free ? "WASD fly   Q E down, up   Enter show its moves   Shift fast   wheel: speed   Space stop time   C back to driving"
+                                     : "Shift boost   C free cam   Enter show its moves   Tab vehicles   M places   X hitch   R upright   F1 all keys";
     if (m_hints > 0 && m_panel == Panel::None) {
         d.setFont(0);
         d.shadowedText(strip, {W * 0.5f, H - 30 * u}, 21 * u, kWhite.withAlpha(std::min(1.0f, m_hints)), TextAlign::Center);
@@ -455,13 +477,13 @@ void Arena::menuPanel()
     d.text(help ? "KEYS" : "PAUSED", at + vec2(32, 60) * u, 42 * u, kWhite);
     d.setFont(0);
     if (help) {
-        const char* rows[][2] = {{"W A S D", "Drive. In the air: tip and roll"}, {"Shift", "Boost"}, {"Space", "Handbrake"}, {"C", "Free camera (Space there stops time)"}, {"Tab", "Pick any vehicle"},
+        const char* rows[][2] = {{"W A S D", "Drive. In the air: tip and roll"}, {"Shift", "Boost"}, {"Space", "Handbrake"}, {"C", "Free camera (Space there stops time)"}, {"Enter", "Shows everything it can do"}, {"Tab", "Pick any vehicle"},
                                  {"1 2", "The one before, the next one"}, {"E", "Hop into the nearest other vehicle"}, {"X", "Hitch a trailer, let it go"}, {"R", "Back on its wheels"}, {"M", "Places"},
                                  {"Z", "View from above"}, {"N", "Time of day"}, {"V", "Horn"},
                                  {"I K", "Arm or boom up, down"}, {"J L", "Swing left, right"}, {"T G", "Reach"}, {"U O", "Bucket, blade or forks tilt"}, {"Y H   P ,", "A second arm"}, {"F", "Dump bed, mixer, other gear"}, {"B", "Grab with the arm, let go"},
-                                 {"Pad", "RT LT drive, B boost, X hitch, Y vehicles"}, {"", "RS free cam, RB grab, down gear"}, {"", "hold LB: the sticks are the levers"}};
-        for (int i = 0; i < 23; ++i) {
-            const vec2 p = at + vec2(i < 13 ? 32 : 510, 108 + 35 * (i < 13 ? i : i - 13)) * u;
+                                 {"Pad", "RT LT drive, B boost, X hitch, Y vehicles"}, {"", "RS free cam, RB grab, down gear"}, {"", "hold LB: sticks are levers, Y shows all"}};
+        for (int i = 0; i < 24; ++i) {
+            const vec2 p = at + vec2(i < 14 ? 32 : 510, 108 + 34 * (i < 14 ? i : i - 14)) * u;
             d.text(rows[i][0], p, 21 * u, kGold);
             d.text(rows[i][1], p + vec2(112, 0) * u, 21 * u, kWhite);
         }

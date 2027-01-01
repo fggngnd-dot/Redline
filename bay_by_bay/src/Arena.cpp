@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -435,6 +436,7 @@ Arena::Unit* Arena::spawn(int which, const vec3& at, float yaw)
 
 void Arena::remove(Unit* u)
 {
+    m_shows.clear(); // (a demonstration ends with a change of vehicles)
     if (u->pulls)
         uncouple(*u);
     if (u->pulledBy)
@@ -493,6 +495,7 @@ void Arena::put(Unit& u, const vec3& at, float yaw)
 // Another vehicle where this one is. `beside`: this one stays here (a truck to load, with a loader to load it).
 void Arena::choose(int which, bool beside)
 {
+    m_shows.clear(); // (a demonstration ends with a change of vehicles)
     const Model& m = m_fleet.models()[size_t(which)];
     vec3 at = m_places.empty() ? vec3(0, 0.1f, 0) : m_places[0].at;
     float yaw = m_places.empty() ? 0 : m_places[0].yaw, long0 = 0, wide0 = 0;
@@ -872,6 +875,57 @@ void Arena::grabKey(Unit& u)
     note("Got it.  B lets go", kGood);
 }
 
+// --- The demonstration -----------------------------------------------------------------
+
+Show* Arena::showing(const Unit& u) const
+{
+    return !m_shows.empty() && m_shows.front().first == &u ? m_shows.front().second.get() : nullptr;
+}
+
+void Arena::showKey()
+{
+    if (!m_me)
+        return;
+    if (!m_shows.empty()) {
+        m_shows.erase(m_shows.begin() + 1, m_shows.end());
+        m_shows.front().second->stop();
+        return;
+    }
+    for (Unit* u = m_me; u; u = u->pulls)
+        m_shows.push_back({u, std::make_unique<Show>(model(*u), u->pose.work, u->pulls || u->pulledBy)});
+    note(m_free ? "Showing everything it can do.  Enter stops it" : "Showing everything it can do.  C for the free camera, Enter stops it", kPlain);
+}
+
+void Arena::stepShow(float dt)
+{
+    if (m_shows.empty())
+        return;
+    bool mine = m_me == m_shows.front().first;
+    for (Unit* u = m_me; u && !mine; u = u->pulls)
+        mine = u == m_shows.front().first;
+    for (const auto& [u, s] : m_shows) // (gone, or something else now)
+        mine &= std::any_of(m_units.begin(), m_units.end(), [&, p = u](const auto& x) { return x.get() == p; });
+    if (!mine) {
+        m_shows.clear();
+        return;
+    }
+    Show& s = *m_shows.front().second;
+    // It stands still for it.
+    m_ask.ahead = 0;
+    m_ask.boost = false;
+    m_ask.handbrake = true;
+    m_ask.side = -s.steer();
+    m_ask.levers = {};
+    if (s.ready() && std::abs(motion(*m_me).ahead) < 0.6f)
+        s.step(dt);
+    if (s.over()) {
+        const bool all = s.time() >= s.length();
+        m_shows.erase(m_shows.begin());
+        if (m_shows.empty() && all)
+            note("That is everything it can do", kGood);
+    }
+}
+
 void Arena::stepMovers(float dt)
 {
     for (Mover& m : m_movers) {
@@ -1042,6 +1096,7 @@ void Arena::step(float dt)
             u->vehicle->afterPhysics();
             keepWhole(*u->vehicle);
         }
+    stepShow(dt);
     for (auto& p : m_units) {
         Unit& u = *p;
         if (!u.vehicle)
@@ -1079,7 +1134,7 @@ Arena::Ask Arena::ask(float)
     if (m_options.script) {
         Ask c = m_scripted;
         Ask& s = m_scripted; // presses last a frame, held things stay
-        s.hitch = s.grab = s.work = s.swap = s.reset = s.free = s.freeze = s.view = s.pick = s.map = s.help = s.back = s.clock = s.tidy = s.next = s.previous = false;
+        s.show = s.hitch = s.grab = s.work = s.swap = s.reset = s.free = s.freeze = s.view = s.pick = s.map = s.help = s.back = s.clock = s.tidy = s.next = s.previous = false;
         s.look = vec2(0.0f);
         return c;
     }
@@ -1106,13 +1161,14 @@ Arena::Ask Arena::ask(float)
     c.freeze = m_free && (w.wasKeyPressed(Key::Space) || w.rawPressed(pad(PadA)));
     c.horn = w.isKeyDown(Key::V) || w.rawDown(pad(PadLS));
     c.hitch = w.wasKeyPressed(Key::X) || w.rawPressed(pad(PadX));
+    c.show = w.wasKeyPressed(Key::Enter) || (levers && w.rawPressed(pad(PadY)));
     c.grab = w.wasKeyPressed(Key::B) || w.rawPressed(pad(PadRB));
     c.work = w.wasKeyPressed(Key::F) || w.rawPressed(pad(PadDown));
     c.swap = !m_free && w.wasKeyPressed(Key::E);
     c.reset = w.wasKeyPressed(Key::R) || w.rawPressed(pad(PadUp));
     c.free = w.wasKeyPressed(Key::C) || w.rawPressed(pad(PadRS));
     c.view = w.wasKeyPressed(Key::Z);
-    c.pick = w.wasKeyPressed(Key::Tab) || w.rawPressed(pad(PadY));
+    c.pick = w.wasKeyPressed(Key::Tab) || (!levers && w.rawPressed(pad(PadY)));
     c.map = w.wasKeyPressed(Key::M) || w.rawPressed(pad(PadBack));
     c.help = w.wasKeyPressed(Key::F1);
     c.back = w.wasKeyPressed(Key::Escape) || w.rawPressed(pad(PadStart));
@@ -1169,6 +1225,11 @@ void Arena::frame(float dt)
     }
     if (c.freeze)
         m_frozen = !m_frozen;
+    if (c.show)
+        showKey();
+    if (!m_shows.empty() && (c.hitch || c.grab || c.work || c.reset || (!m_free && std::abs(c.ahead) > 0.3f))) // (you want it back)
+        for (auto& [u, s] : m_shows)
+            s->stop();
     if (c.hitch)
         hitchKey();
     if (c.grab && m_me)
@@ -1267,7 +1328,8 @@ void Arena::sounds()
     float slide = 0;
     if (m_me && m_me->vehicle && m_engine) {
         const auto& v = m_me->vehicle->state();
-        m_engine->set(v.rpm, v.throttle, quiet ? 0.0f : 0.55f * away, 0.0f);
+        const float revs = m_shows.empty() ? 0.0f : m_shows.front().second->engine();
+        m_engine->set(std::max(v.rpm, revs * 0.7f * model(*m_me).data.physics.redlineRpm), std::max(v.throttle, revs), quiet ? 0.0f : 0.55f * away, 0.0f);
         for (const auto& w : m_me->vehicle->wheels())
             if (w.onGround && glm::length(v.velocity) > 2.5f)
                 slide = std::max(slide, std::clamp((std::abs(w.lateralSlip) - 0.16f) * 2.5f, 0.0f, 0.5f));
@@ -1344,7 +1406,38 @@ bool Arena::command(const std::string& line)
     } else if (w == "press") {
         s >> a;
         Ask& c = m_scripted;
-        (a == "hitch" ? c.hitch : a == "grab" ? c.grab : a == "work" ? c.work : a == "swap" ? c.swap : a == "reset" ? c.reset : a == "free" ? c.free : a == "view" ? c.view : a == "clock" ? c.clock : a == "next" ? c.next : a == "freeze" ? c.freeze : c.help) = true;
+        (a == "show" ? c.show : a == "hitch" ? c.hitch : a == "grab" ? c.grab : a == "work" ? c.work : a == "swap" ? c.swap : a == "reset" ? c.reset : a == "free" ? c.free : a == "view" ? c.view : a == "clock" ? c.clock : a == "next" ? c.next : a == "freeze" ? c.freeze : c.help) = true;
+    } else if (w == "showat") { // `showat seconds`: the demonstration from there
+        float t;
+        s >> t;
+        for (int k = 0; k < 400 && !m_shows.empty() && !m_shows.front().second->ready(); ++k)
+            m_shows.front().second->load(1000), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (!m_shows.empty())
+            m_shows.front().second->jump(t);
+    } else if (w == "showscene") { // `showscene 0..1`: so far through what it shows, with that open
+        float f;
+        s >> f;
+        for (int k = 0; k < 400 && !m_shows.empty() && !m_shows.front().second->ready(); ++k)
+            m_shows.front().second->load(1000), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (!m_shows.empty()) {
+            Show& x = *m_shows.front().second;
+            const auto& l = x.lines();
+            const size_t k = size_t(f * float(l.size() - 1) + 0.5f);
+            x.jump(0.5f * (l[k].from + (k + 1 < l.size() ? l[k + 1].from : x.length())));
+        }
+    } else if (w == "showlist") {
+        if (!m_shows.empty())
+            for (const auto& l : m_shows.front().second->lines())
+                say("show " + std::to_string(l.from).substr(0, 6) + " " + l.text);
+    } else if (w == "showtest") { // every vehicle there is: does everything move, and go back?
+        int bad = 0;
+        for (const Model& m : m_fleet.models()) {
+            Show x(m, {}, false);
+            const std::string t = x.check();
+            bad += t.find("BAD") != std::string::npos;
+            say("showtest " + m.slug + ": " + t);
+        }
+        say("showtest done: " + std::to_string(m_fleet.models().size()) + " vehicles, " + std::to_string(bad) + " bad");
     } else if (w == "run") {
         float t;
         s >> t;
@@ -1523,6 +1616,19 @@ bool Arena::command(const std::string& line)
     } else if (w == "names") {
         for (const Model& m : m_fleet.models())
             say("name " + std::to_string(m.group) + " " + m.slug + " | " + m.name);
+    } else if (w == "moves") { // what each model has that moves
+        for (const Model& m : m_fleet.models()) {
+            std::map<int, int> n;
+            for (const auto& q : m.data.parts)
+                ++n[int(q.driver)];
+            std::string t = "moves " + m.slug + " own " + std::to_string(!m.own.empty()) + " bike " + std::to_string(m.bike) + " near " + std::to_string(!m.data.nearPack.empty()) + " hinges " + std::to_string(m.data.hinges.size()) + " light " + std::to_string(m.pieces.size()) + " :";
+            for (const auto& [d, k] : n)
+                t += " " + std::to_string(d) + "x" + std::to_string(k);
+            t += " |";
+            for (const auto& x : m.data.workNames)
+                t += " " + x;
+            say(t);
+        }
     } else if (w == "levertest") { // which way each lever takes the end of the arm
         for (size_t i = 0; i < m_fleet.tidy(); ++i) {
             const Model& m = m_fleet.models()[i];

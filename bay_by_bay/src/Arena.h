@@ -3,6 +3,7 @@
 // Everything that stands there was modelled in Blender (tools/make_arena.py) and is only read, drawn and moved here.
 #include "Fleet.h"
 #include "Game.h"
+#include "Show.h"
 
 #include <redline/physics/Coupling.h>
 
@@ -59,7 +60,7 @@ private:
         float zoom = 0, up = 0;
         std::array<float, 6> levers{};
         bool handbrake = false, boost = false, horn = false, fast = false;
-        bool hitch = false, grab = false, work = false, swap = false, reset = false, free = false, freeze = false, view = false, pick = false, map = false, help = false, back = false, clock = false, tidy = false, next = false, previous = false, press = false;
+        bool show = false, hitch = false, grab = false, work = false, swap = false, reset = false, free = false, freeze = false, view = false, pick = false, map = false, help = false, back = false, clock = false, tidy = false, next = false, previous = false, press = false;
     };
     enum class Panel { None, Pick, Map, Pause, Help };
     struct Note { std::string text; redline::Rgba color; float age = 0; };
@@ -92,6 +93,9 @@ private:
     void play(const std::string& clip, float gain = 0.6f, float pitch = 1.0f);
     void draw(float dt);
     void drawUnit(const Unit& u, bool night);
+    void showKey(); // the demonstration: start it, or stop it
+    void stepShow(float dt);
+    Show* showing(const Unit& u) const;
     void note(const std::string& text, redline::Rgba color);
     void hud();
     void pickPanel();
@@ -127,6 +131,8 @@ private:
     float m_courseLength = 0;
     JPH::Ref<JPH::Constraint> m_hinges[2];
 
+    std::vector<std::pair<Unit*, std::unique_ptr<Show>>> m_shows; // what is demonstrated now, then what it pulls
+    sandbox::OneOffDetail m_detail;
     Ask m_ask, m_scripted;
     Panel m_panel = Panel::None;
     bool m_quit = false, m_toMenu = false, m_click = false, m_rightClick = false;
