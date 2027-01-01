@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "vehicles/SeatFit.h"
 
 #include <algorithm>
@@ -92,8 +93,25 @@ SeatFit measureSeat(const std::vector<const redline::MeshData*>& meshes, const g
         return fit;
     if (const float t = cast(tris, hips + glm::vec3(0.0f, 0.3f, 0.0f), {0, -1, 0}, 0.6f); t > 0.0f)
         fit.cushion = t - 0.3f;
+    // The cushion never stands this far over the hip point; anything higher on the way down (the steering wheel's lower
+    // rim 23-27 cm over the hips in the Seraph, C86 and S1, a dash edge) clears the thighs and isn't seat. The ray goes on
+    // from under it. (REDLINE_OLD_SEAT_TOP=1: the first thing hit, as before.)
+    static const bool oldTop = std::getenv("REDLINE_OLD_SEAT_TOP") != nullptr;
+    const auto seatDown = [&](const glm::vec3& o, float kHighest) {
+        float from = 0.0f;
+        for (int tries = 0; tries < 6; ++tries) {
+            const float t = cast(tris, o - glm::vec3(0.0f, from, 0.0f), {0, -1, 0}, 0.6f - from);
+            if (t < 0.0f)
+                return -1.0f;
+            if (oldTop || 0.3f - (from + t) <= kHighest)
+                return from + t;
+            from += t + 0.005f;
+        }
+        return -1.0f;
+    };
     for (int k = 0; k < 4; ++k) {
-        const float t = cast(tris, hips + glm::vec3(0.0f, 0.3f, 0.1f * float(k)), {0, -1, 0}, 0.6f);
+        // (no higher than 18 cm over the hips, nor 8 cm over the last 10 cm back: a cushion rises gently)
+        const float t = seatDown(hips + glm::vec3(0.0f, 0.3f, 0.1f * float(k)), k > 0 ? std::min(0.18f, fit.seatTop[size_t(k - 1)] + 0.08f) : 0.18f);
         fit.seatTop[size_t(k)] = t > 0.0f ? 0.3f - t : (k > 0 ? fit.seatTop[size_t(k - 1)] : -0.08f);
     }
     // The back's face at five heights, from in front of the hips straight back; a line through them (one stray hit,

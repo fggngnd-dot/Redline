@@ -185,6 +185,8 @@ int main()
         float worst = 0.0f, worstHead = 0.0f, worstGap = 0.0f, worstHips = 0.0f;
         int wheels = 0, measured = 0, tooLow = 0, reclined = 0, tooFar = 0;
         std::string seatsToRedraw; // (for the cars thread: what each seat wants so it fits him)
+        std::string liftedNames;
+        int liftedFull = 0, topTooHigh = 0;
         for (size_t i = 0; i < cat.size() && i < sim.carModels().size(); ++i) {
             const CarModelData& md = sim.carModels()[i];
             if (md.astride.on || md.seats.empty())
@@ -216,6 +218,18 @@ int main()
             const float miss = Occupants::gripWheel(rig, pose, md, md.driverSeat, 0.0f);
             if (fit.measured) {
                 ++measured;
+                // Sat on the cushion, not lifted off it by something over his thighs (the wheel's lower rim, read as seat
+                // before 1-1: the Seraph, C86 and S1 drivers floated 12 cm up).
+                float topHigh = -1.0f;
+                for (float t : fit.seatTop)
+                    topHigh = std::max(topHigh, t);
+                if (topHigh > 0.18f || pose.pelvisOffset.y > 0.119f)
+                    liftedNames += "    (" + cat[i].make + " " + cat[i].model + ": lifted " + std::to_string(int(pose.pelvisOffset.y * 100.0f + 0.5f)) + " cm, seat top up to " + std::to_string(int(topHigh * 100.0f)) + " cm)\n";
+                liftedFull += pose.pelvisOffset.y > 0.119f ? 1 : 0;
+                topTooHigh += topHigh > 0.18f ? 1 : 0;
+                if (std::getenv("BOARDING_ALL"))
+                    std::printf("    [%s %s] lift %.3f, seat top %.3f %.3f %.3f %.3f, head over %.3f, slouch %.3f\n", cat[i].make.c_str(), cat[i].model.c_str(), double(pose.pelvisOffset.y),
+                                double(fit.seatTop[0]), double(fit.seatTop[1]), double(fit.seatTop[2]), double(fit.seatTop[3]), double(over), double(report.slouch));
                 // A 1.78 m driver's hair is about 0.85 m over his hip joints sat upright. Real cars give about 0.95 m from
                 // the seat's hip point to the lining (SAE J1100 H61, effective headroom); under 0.90 the cabin is too low
                 // for him upright, and he fits as far as lying back (to 45 degrees) and bowing his head go: the rest is
@@ -253,6 +267,9 @@ int main()
             wheels += Occupants::steeringOf(md, pivot, axis, degrees) ? 1 : 0;
         }
         std::printf("  Seats the cars thread redraws so he fits (lower, laid back, or nearer the wheel):\n%s", seatsToRedraw.c_str());
+        std::printf("  Drivers lifted the full 12 cm off the cushion, or over a seat top read higher than a cushion stands:\n%s", liftedNames.c_str());
+        if (!std::getenv("REDLINE_OLD_SEAT_TOP"))
+            check(topTooHigh == 0, "the seat under the driver is read off the cushion, not the wheel rim over his thighs (seats)", float(topTooHigh));
         std::printf("  %d modelled steering wheels; %d cabins measured, %d too low for a 1.78 m driver upright, %d reclined seats, %d wheels out of "
                     "his reach with his back on the seat\n", wheels, measured, tooLow, reclined, tooFar);
         check(worst < 0.03f, "hands on the rim of every steering wheel in his reach, turned either way (m short, worst)", worst);
