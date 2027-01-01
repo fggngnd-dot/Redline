@@ -370,6 +370,9 @@ struct RenderStats {
     // The renderer's own share, for the memory breakdown (Direct3D 12): render targets, the surface
     // texture arrays, and the ray tracing bottom levels of the meshes near the camera.
     float targetMB = 0.0f, textureMB = 0.0f, rayTracingMB = 0.0f;
+    // Texture streaming: sets whose top mip is on the card (streamed ones), MB of those, loads under way.
+    int topMipSets = 0, topMipLoading = 0;
+    float topMipMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
@@ -491,7 +494,14 @@ public:
     // Direct3D 12 with DXR 1.1 (RTX / RX 6000 or newer) and Shader Model 6.5
     // (DXC); rayTracingSupported says whether this PC can. Off by default.
     bool rayTracing = false;
-    bool rayTracingSupported = false; // set by the renderer at start
+    bool rayTracingSupported = false; // set by the renderer once ray tracing is first switched on
+    bool rayTracingHardware = false;  // set by the renderer at start: the card has DXR 1.1 (the menu offers ray tracing)
+    // The graphics card, set by the renderer at start (Direct3D 12; OpenGL leaves memory 0 = not known).
+    std::string adapterName;
+    int adapterMemoryMB = 0;
+    // Pretend the card has at most this much video memory (MB; 0 = the real budget): --gpu-profile 1060
+    // runs a big card as a 6 GB one, so the memory budget shrinks things as it would on that card.
+    float budgetCapMB = 0.0f;
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
@@ -657,6 +667,20 @@ public:
     // Rooms near the camera whose lights matter this frame (at most kMaxIndoorVolumes are used).
     static constexpr size_t kMaxIndoorVolumes = 16;
     std::vector<IndoorVolume> indoorVolumes;
+    // Inside a building with no window or open door to the outside in view (the game's portals,
+    // interiors/Portals.h): only what's in this box casts sun shadows (the building and a margin, so
+    // sunlight through a window behind the camera still falls right). The rest of the world can't be
+    // seen and its shadows can't fall anywhere that can. active = false: every caster as usual.
+    struct ShadowCasterBox {
+        bool active = false;
+        Bounds box;
+    } indoorCasters;
+    bool shadowCasterAllowed(const Bounds& b) const
+    {
+        return !indoorCasters.active ||
+               (b.max.x >= indoorCasters.box.min.x && b.min.x <= indoorCasters.box.max.x && b.max.y >= indoorCasters.box.min.y &&
+                b.min.y <= indoorCasters.box.max.y && b.max.z >= indoorCasters.box.min.z && b.min.z <= indoorCasters.box.max.z);
+    }
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
@@ -718,6 +742,22 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // Texture streaming (Direct3D 12): the finest mip each texture set's surfaces want now (per layer; e.g.
+    // TextureUseMeter::wanted(), prefetched along the camera's speed) and the room left under the video memory
+    // budget (MB, < 0 over, 0 unknown). The renderer keeps a set's top mip on the card while it is wanted, fading
+    // it in and out. The other renderers keep every mip and ignore this.
+    virtual void wantTextureMips(const std::vector<float>& finestMip, double headroomMB)
+    {
+        (void)finestMip;
+        (void)headroomMB;
+    }
+    // The top mips held for that (MB), and giving some back when the card runs short (returns MB freed).
+    virtual double streamedTextureMB() const { return 0.0; }
+    virtual double shrinkStreamedTextures(double wantMB)
+    {
+        (void)wantMB;
+        return 0.0;
+    }
     // True when this renderer keeps texture layer `cacheId` (TextureSetData::
     // cacheIds) in a cache of its own and will load it itself: pass it to
     // TextureLibrary::build so those pixels aren't read for nothing.

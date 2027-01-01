@@ -326,7 +326,9 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     const bool firearm = usesAmmo(m_current) && !isThrown(m_current);
     m_hold.style = w.hold;
     m_hold.muzzle = w.muzzle;
-    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f)
+    // (An empty launcher stays on the shoulder until its reload takes it down: between the shot and the
+    // reload it stood on end at his hip for a moment, 12-31 PC check.)
+    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f || (m_current == WeaponId::Rocket && magazine(WeaponId::Rocket) == 0 && spare(WeaponId::Rocket) > 0))
                             : (m_aimHeld && (m_current == WeaponId::Fists || isThrown(m_current)));
     if (m_switch > 0.0f)
         m_hold.aiming = false;

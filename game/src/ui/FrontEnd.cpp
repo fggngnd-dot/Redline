@@ -607,13 +607,25 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(choice("Clouds", "The 3D clouds you can fly through. Low is quickest (coarser edges, a little grain), Medium is the usual look, High is smoothest with extra wisps; on an 8 GB card Medium is the safe choice.", &s.clouds, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
-        items.push_back(custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing)));
+        {
+            MenuItem m = custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing));
+            m.enabled = [] { return gpuInfo().rayTracing; }; // greyed out on cards that can't run it (GTX 1060 and the like)
+            items.push_back(m);
+        }
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(choice("Local exposure", "Like your eye: each part of the picture gets its own exposure, so a bright sky, lit signs and a dark alley stay readable together. Off, Subtle, Normal, Strong.", &s.localExposure, {"Off", "Subtle", "Normal", "Strong"})));
         items.push_back(withReset(slider("Reflection strength", "How strongly windows, water, car paint and wet streets mirror the world and catch lights. 100% is true to life; lower is softer.", &s.reflectionStrength, 0.25f, 1.5f, 0.05f, percent), def.reflectionStrength));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
-        items.push_back(custom(choice("NVIDIA DLSS", "NVIDIA's AI upscaler, on GeForce RTX cards with Direct3D 12: draws fewer pixels and rebuilds a sharper, steadier full-size picture than temporal AA. DLAA keeps the full size for the sharpest picture, but draws about 2.25 times the pixels of Quality, so expect it to take roughly 60-70% more GPU time (an estimate: up Sentinel Tower about 14 ms a frame on Quality would become about 23 ms). Quality 67%, Balanced 58%, Performance 50%, Ultra Performance 33%. Replaces temporal AA and the resolution scale while on; other cards use those instead.", &s.dlss, {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"})));
-        items.push_back(custom(choice("DLSS Frame Generation", "NVIDIA's AI frame generation, on GeForce RTX 40 and 50 cards with Direct3D 12: shows 1 to 3 made-up frames between each pair the game draws, for much smoother motion. 3x and 4x need an RTX 50. Adds a little input lag (Reflex is switched on to win most of it back), so it works best from about 60 fps up. Paused in menus.", &s.frameGeneration, {"Off", "2x", "3x", "4x"})));
+        {
+            MenuItem m = custom(choice("NVIDIA DLSS", "NVIDIA's AI upscaler, on GeForce RTX cards with Direct3D 12: draws fewer pixels and rebuilds a sharper, steadier full-size picture than temporal AA. DLAA keeps the full size for the sharpest picture, but draws about 2.25 times the pixels of Quality, so expect it to take roughly 60-70% more GPU time (an estimate: up Sentinel Tower about 14 ms a frame on Quality would become about 23 ms). Quality 67%, Balanced 58%, Performance 50%, Ultra Performance 33%. Replaces temporal AA and the resolution scale while on; other cards use those instead.", &s.dlss, {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"}));
+            m.enabled = [] { return gpuInfo().dlss; }; // greyed out on cards that can't run it (GTX 1060 and the like)
+            items.push_back(m);
+        }
+        {
+            MenuItem m = custom(choice("DLSS Frame Generation", "NVIDIA's AI frame generation, on GeForce RTX 40 and 50 cards with Direct3D 12: shows 1 to 3 made-up frames between each pair the game draws, for much smoother motion. 3x and 4x need an RTX 50. Adds a little input lag (Reflex is switched on to win most of it back), so it works best from about 60 fps up. Paused in menus.", &s.frameGeneration, {"Off", "2x", "3x", "4x"}));
+            m.enabled = [] { return gpuInfo().frameGen; }; // greyed out on cards that can't run it (GTX 1060 and the like)
+            items.push_back(m);
+        }
         items.push_back(custom(choice("NVIDIA Reflex", "Keeps the processor from running ahead of the graphics card, so what you press shows on screen sooner. Boost also keeps the card's clocks up when it isn't busy. Always on while Frame Generation runs.", &s.reflex, {"Off", "On", "On + Boost"})));
         items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture with temporal AA and sharpening: Native, Quality 77%, Balanced 67%, Performance 50%. Big frame-rate gains at 1440p and 4K. Not used while DLSS runs.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
         items.push_back(custom(toggle("Volumetric light", "Sun shafts through the haze between buildings and trees, and halos round street lamps, headlights and signs.", &s.volumetricLight)));
@@ -723,7 +735,6 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
-        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
         items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
         items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {

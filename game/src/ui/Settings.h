@@ -77,7 +77,7 @@ struct GameSettings {
     // --- Gameplay ---
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
-    bool mapFog = true;           // the pause map hides land Teo hasn't been near yet (map/MapFog.h)
+    bool mapFog = false;          // unused: the map has no fog of war any more (kept so old settings files read cleanly)
     int mapColours = 0;           // the pause map's colours: 0 day, 1 pale, 2 night (map/MapUi.h MapTheme)
     bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;
@@ -117,6 +117,22 @@ struct GameSettings {
 
 std::string settingsPath();
 // Loads the file over `out` (anything missing keeps its value). False if there is no file yet.
+// The graphics card, as far as the game knows it (set once the renderer is up; --gpu-profile can fake it).
+// The menus grey out what the card can't run, and a first launch picks its preset from it.
+struct GpuInfo {
+    std::string name;
+    int memoryMB = 0;        // dedicated video memory (0 = not known, e.g. OpenGL)
+    bool dlss = false;       // NVIDIA DLSS can run (GeForce RTX, Direct3D 12)
+    bool frameGen = false;   // DLSS Frame Generation can run (RTX 40/50)
+    bool rayTracing = false; // DXR 1.1 hardware ray tracing
+    bool faked = false;      // --gpu-profile: these are the pretend card's
+};
+GpuInfo& gpuInfo();
+// The preset a first launch starts on: Low for a 6 GB card without RTX (the GTX 1060, the minimum),
+// Medium for 6 GB RTX cards and 7 GB+ cards without DLSS, Ultra for RTX cards with 7 GB or more
+// (the RTX 5060 the game was tuned on). Unknown memory (OpenGL) = High.
+int presetForGpu(const GpuInfo& gpu);
+
 bool loadSettings(GameSettings& out, const std::string& path = settingsPath());
 bool saveSettings(const GameSettings& s, const std::string& path = settingsPath());
 
@@ -128,6 +144,8 @@ float shadowRadiusFor(int shadows);
 // How far (metres) the city keeps full building detail, beyond which buildings
 // use their simple shapes with painted windows.
 float worldDetailDistanceFor(int worldDetail);
+// How far shop and building interiors are drawn (the streamer's interiors layer), metres.
+float interiorsReachFor(int worldDetail);
 // Resolution scale of a renderScale choice (1 = native).
 float renderScaleFor(int renderScale);
 

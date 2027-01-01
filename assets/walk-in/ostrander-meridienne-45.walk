@@ -1,0 +1,29 @@
+# ostrander-meridienne-45: tools/cars/walkin.py (car frame, metres)
+box -1.553 0.220 -6.859 1.553 3.613 6.859
+floor 1.290
+door 1 -1.338 0.624 5.432 -1.164 2.976 6.098
+ramp -2.340 0.000 5.765 -1.298 0.702 5.765 0.665
+outside -2.740 0 5.765
+wheel 0.284 1.011 4.660
+sit front_seat -0.640 1.186 4.720 0
+bed bed1 0.150 2.118 -2.750 180
+sit seat1 0.600 1.864 1.850 -90
+use slide_locker 0.863 2.836 3.474 0.913 3.164 3.987 the locker
+use fridge_door -0.603 1.339 0.881 -0.490 2.627 1.720 the fridge
+use cutlery_drawer -1.183 2.016 1.758 -0.564 2.208 2.212 the cutlery drawer
+use oven_door -0.643 1.431 2.228 -0.571 2.126 2.802 the oven
+use sink_door -0.613 1.422 2.814 -0.564 2.208 3.212 the cupboard under the sink
+use galley_locker -0.873 2.756 1.759 -0.824 3.164 2.212 the galley locker
+usedoor half_bath_door 0.080 1.301 -0.200 0.200 3.247 0.400
+use toilet_lid 0.614 1.764 0.270 1.116 1.798 0.650 the toilet lid
+use vanity_door 0.765 1.365 -0.400 0.814 2.085 -0.124 the vanity
+use laundry_door 0.553 1.310 -1.134 0.602 3.210 -0.445 the laundry cupboard
+use pantry_door -0.694 1.898 0.403 -0.645 3.342 0.701 the pantry
+usedoor bedroom_door -0.540 1.301 -1.210 0.080 3.247 -1.090
+use bed_lift -1.227 1.780 -3.718 0.721 2.317 -1.799 the bed (storage under it)
+use dresser_drawer 0.784 1.956 -2.447 1.183 2.128 -1.833 the dresser drawer
+usedoor bath_door -0.540 1.421 -4.220 0.080 3.286 -4.100
+use bath_vanity_door -0.754 1.485 -4.826 -0.704 2.205 -4.290 the vanity
+use rear_toilet_lid -1.116 1.884 -5.810 -0.614 1.918 -5.430 the toilet lid
+use wardrobe_door -0.611 1.918 -6.309 -0.313 3.342 -6.260 the wardrobe
+use tv_drop -0.600 3.298 4.307 0.600 3.412 4.975 the TV

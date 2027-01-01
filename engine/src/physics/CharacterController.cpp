@@ -7,6 +7,8 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <glm/geometric.hpp>
 
 namespace redline::physics {
@@ -33,7 +35,7 @@ JPH::RefConst<JPH::Shape> innerCapsule(float height, float radius)
 } // namespace
 
 CharacterController::CharacterController(PhysicsWorld& world, const CharacterSettings& settings, const glm::vec3& feet)
-    : m_world(world), m_settings(settings), m_radius(settings.radius)
+    : m_world(world), m_settings(settings), m_height(settings.height), m_radius(settings.radius)
 {
     JPH::RefConst<JPH::Shape> shape = standingCapsule(settings.height, settings.radius);
     // A slightly thinner copy that props and ragdolls bump into (its spheres on the same centres).
@@ -53,6 +55,29 @@ CharacterController::CharacterController(PhysicsWorld& world, const CharacterSet
     s->mPredictiveContactDistance = 0.1f;
     m_character = new JPH::CharacterVirtual(s, toJolt(feet), JPH::Quat::sIdentity(), 0, &m_world.system());
     m_character->SetListener(this);
+}
+
+bool CharacterController::setHeight(float height)
+{
+    const float radius = m_radius;
+    height = std::max(height, 2.0f * radius + 0.1f);
+    if (std::abs(height - m_height) < 1e-3f)
+        return true;
+    const JPH::PhysicsSystem& sys = m_world.system();
+    struct Skip final : JPH::BodyFilter {
+        const std::vector<JPH::BodyID>& ids;
+        explicit Skip(const std::vector<JPH::BodyID>& i) : ids(i) {}
+        bool ShouldCollide(const JPH::BodyID& id) const override { return std::find(ids.begin(), ids.end(), id) == ids.end(); }
+    } skip(m_ignored);
+    // Shrinking always fits; growing only where nothing is in the way (a little more than the padding).
+    const float maxPenetration = height <= m_height ? FLT_MAX : 1.5f * m_character->GetCharacterPadding();
+    JPH::RefConst<JPH::Shape> shape = standingCapsule(height, radius);
+    if (!m_character->SetShape(shape, maxPenetration, sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
+                               sys.GetDefaultLayerFilter(Layers::Character), skip, {}, m_world.tempAllocator()))
+        return false;
+    m_character->SetInnerBodyShape(innerCapsule(height, radius));
+    m_height = height;
+    return true;
 }
 
 CharacterController::~CharacterController()
@@ -154,14 +179,14 @@ bool CharacterController::setRadius(float radius)
         explicit Skip(const std::vector<JPH::BodyID>& i) : ids(i) {}
         bool ShouldCollide(const JPH::BodyID& id) const override { return std::find(ids.begin(), ids.end(), id) == ids.end(); }
     } skip(m_ignored);
-    // (Still the person's height head to toe, its bottom still at the feet.)
-    JPH::RefConst<JPH::Shape> shape = standingCapsule(m_settings.height, radius);
+    // (Still the person's height head to toe, or stooped (setHeight), its bottom still at the feet.)
+    JPH::RefConst<JPH::Shape> shape = standingCapsule(m_height, radius);
     // Narrowing always fits; widening only where nothing is in the way.
     const float maxPenetration = radius < m_radius ? FLT_MAX : 0.01f;
     if (!m_character->SetShape(shape, maxPenetration, sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
                                sys.GetDefaultLayerFilter(Layers::Character), skip, {}, m_world.tempAllocator()))
         return false;
-    m_character->SetInnerBodyShape(innerCapsule(m_settings.height, radius));
+    m_character->SetInnerBodyShape(innerCapsule(m_height, radius));
     m_radius = radius;
     return true;
 }

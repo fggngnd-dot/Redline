@@ -332,6 +332,7 @@ def main(a):
     keep_height = "--angle-only" in a
     if keep_height:
         a.remove("--angle-only")
+    keep_cushion = opt("--cushion-keep", float, .5)
     if "--squash" in a:
         i = a.index("--squash"); squash = float(a[i + 1]); del a[i:i + 2]
     src, parts_in, dst, parts_out = a
@@ -346,8 +347,8 @@ def main(a):
         d1 = 0.0 if keep_height or no_drop else max(0.0, pan - floor - margin)
         D = 0.0 if keep_height or no_drop else d1 + squash * (top - pan)
         if not keep_height and want_drop > 0:
-            # (the cushion keeps at least half its thickness: what that leaves short is printed)
-            D = max(D, min(want_drop, d1 + .5 * (top - pan)))
+            # (the cushion keeps at least half its thickness, or --cushion-keep of it: what that leaves short is printed)
+            D = max(D, min(want_drop, d1 + (1.0 - keep_cushion) * (top - pan)))
             if D < want_drop - .005:
                 print(f"{name}: room to lower only {D*100:.1f} cm of the {want_drop*100:.1f} asked")
         pcs = seat_pieces(P, T, lab, k, hip, floor, top, U)
