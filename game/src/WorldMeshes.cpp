@@ -22,6 +22,7 @@
 #include "springfield/ShopSigns.h"
 #include "Random.h"
 #include "StreetProps.h"
+#include "props/StreetKit.h"
 #include "wild/WildCountry.h"
 #include "Surfaces.h"
 #include "places/PlaceDesign.h"
@@ -2307,7 +2308,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
 
 // ---- Blocks -------------------------------------------------------------------
 
-void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas, int year)
+void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas, int year, bool bulbs = true)
 {
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -2320,7 +2321,9 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bo
         for (float t = 9.0f; t < e.length - 8.0f; t += 22.0f) {
             // The lamp itself is a model drawn near the camera (StreetProps.cpp);
             // its glowing glass is part of the chunk, so it shines from far away.
-            if (gas) // a lantern's small warm flame
+            if (!bulbs) {
+                // vvslov's lamps (props/StreetKit): their own lens glows, over the road on the arm.
+            } else if (gas) // a lantern's small warm flame
                 mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0), glm::vec3(0.09f, 0.13f, 0.09f),
                              {0.55f, 0.36f, 0.16f}, Material::Emissive, 6, 4);
             else
@@ -2383,7 +2386,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
     Random props(hashOf(b.seed, 3));
     if (!far)
-        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights, s.year); // any town's past year
+        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights, s.year, // any town's past year
+                      !streetkit::lampsFor(s));
     // The lawns take the grass photo (kGrass only tints it). Set after the sidewalk props: their trees
     // leave the builder untextured, which drew every city lawn as a flat lime sheet.
     mb.texture = sf.grass;
@@ -2618,7 +2622,8 @@ void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
     for (const StreetProp& p : props) {
         if (p.kind != StreetPropKind::Lamp)
             continue;
-        const glm::vec3 c = p.position + glm::vec3(0.0f, kStreetLampLightHeight, 0.0f);
+        glm::vec3 c = p.position + glm::vec3(0.0f, kStreetLampLightHeight, 0.0f), aim;
+        streetkit::lightAt(p, c, aim); // vvslov's lamp: its head, out over the road
         const uint32_t base = uint32_t(d.vertices.size());
         const glm::vec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
         for (const glm::vec2& uv : corners) {

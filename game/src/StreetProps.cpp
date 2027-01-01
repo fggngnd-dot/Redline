@@ -7,6 +7,7 @@
 #include "Random.h"
 #include "springfield/StreetDressing.h"
 #include "buildings/Collection.h"
+#include "props/StreetKit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -322,6 +323,15 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     glm::vec3 half;
     float height;
     switch (p.kind) {
+    // (The kinds below that are solid take vvslov's model's own boxes when it stands there.)
+    case StreetPropKind::Lamp: case StreetPropKind::Hydrant: case StreetPropKind::TrashCan: case StreetPropKind::Bench:
+    case StreetPropKind::UtilityBox: case StreetPropKind::Payphone: case StreetPropKind::Dumpster:
+        if (streetkit::collider(p, min, max))
+            return true;
+        break;
+    default: break;
+    }
+    switch (p.kind) {
     case StreetPropKind::Lamp: half = {0.16f, 0, 0.16f}; height = 3.8f; break;
     case StreetPropKind::Hydrant: half = {0.2f, 0, 0.2f}; height = 0.8f; break;
     case StreetPropKind::TrashCan: half = {0.3f, 0, 0.3f}; height = 0.9f; break;
@@ -414,7 +424,20 @@ float streetDressingSweep(const World& world, const glm::vec3& from, const glm::
     return best;
 }
 
+namespace {
+void olderStreetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out);
+} // namespace
+
 void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out)
+{
+    const size_t first = out.size();
+    olderStreetPropsForBlock(world, bx, bz, out);
+    // vvslov's street props where they've been fetched (each its own piece, state and colour).
+    streetkit::dress(world, world.planBlock(bx, bz), out, first);
+}
+
+namespace {
+void olderStreetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out)
 {
     const WorldSettings& s = world.settings();
     const BlockPlan b = world.planBlock(bx, bz);
@@ -543,6 +566,7 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
                                  [&](const StreetProp& p) { return buildings::collectionKeepsClear(world, {p.position.x, p.position.z}, 0.4f, false); }),
                   out.end());
 }
+} // namespace
 
 } // namespace sandbox
 

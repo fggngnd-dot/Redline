@@ -59,6 +59,17 @@ colours, bridges, river walls and a lakeshore.
 - **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
   with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **Street furniture** (`game/src/props/StreetKit.*`): vvslov's own Blender street props, from the private
+  Redline-Environment-Props (fetched by `cmake/PropPacks.cmake` with your GitHub sign-in; the list is
+  `assets/props/street-pieces.txt`, `tools/props/make_manifest.py` turns it into `street-props.tsv`). Cobra-head
+  lamps with their light out over the road (long arms downtown, the old twin-pipe sodium arm in the
+  industrial districts, cast-iron acorn posts round the parks), the city hydrant, litter bins, benches,
+  meters, bike racks, newsracks, City Post boxes, payphones, dumpsters, bag piles, manhole covers and the
+  telephone and transformer boxes. Each stands new or worn by its district (the Loop kept, the industrial
+  side tired), in three levels of detail, with its own collision boxes. The pieces share their texture sets
+  (34 for all of them in both states), so they need the 512-place texture arrays; without the files or with
+  256 places every prop keeps its older model. `RedlineStreetPropChecks` checks them
+  (`REDLINE_STREETKIT_NEAR="X Z"` lists the ones near a spot).
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
 - **Generated interiors** (`game/src/interiors/`): every interior-tier building gets a real floor plan

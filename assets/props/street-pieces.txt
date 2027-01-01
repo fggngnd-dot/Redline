@@ -1,0 +1,42 @@
+# The street props from vvslov's props project (private repository Redline-Environment-Props,
+# folder street-props/) that this version of the game uses: one piece a line, <group>/<piece>.
+# tools/props/make_manifest.py turns this list into street-props.tsv (every file to fetch, with its
+# size and SHA-256); cmake/PropPacks.cmake fetches them. Add a piece here, run the tool, commit both.
+#
+# Which states of each piece to fetch (new, worn, derelict):
+states new worn
+
+# Street lamps (StreetPropKind::Lamp): cobra heads on the streets, the old twin-pipe sodium arm in the
+# industrial districts, the cast-iron acorn post round the parks.
+lights/cobra_head_lamp_single
+lights/cobra_head_lamp_long
+lights/cobra_head_lamp_truss
+lights/heritage_post_acorn
+
+# Hydrants, benches, racks, mail, newspapers, payphones
+furniture/fire_hydrant
+furniture/bench_heritage
+furniture/bench_ring
+furniture/bench_plaza
+furniture/bike_rack_wave
+furniture/mailbox_collection
+furniture/newsrack_modular
+furniture/payphone_pedestal
+
+# Bins, dumpsters, bags
+rubbish/litter_bin_ring
+rubbish/litter_basket_wire
+rubbish/dumpster_2_yard
+rubbish/dumpster_6_yard
+rubbish/trash_bag_pile
+
+# Covers in the road, boxes on the sidewalk
+utility/manhole_sewer
+utility/manhole_electric
+utility/manhole_telephone
+utility/telephone_cross_box
+utility/pad_transformer
+
+# Parking meters
+traffic/parking_meter_single
+traffic/parking_meter_double

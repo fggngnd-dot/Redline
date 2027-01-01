@@ -214,6 +214,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/props/StreetKit.cpp
+    src/props/StreetKit.h
     src/CityGlow.cpp
     src/CityGlow.h
     src/StreetProps.h

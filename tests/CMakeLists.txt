@@ -451,3 +451,9 @@ target_link_libraries(RedlineWalkInChecks PRIVATE RedlineGame)
 # fender, sill or seats carried with them, a hinge on the panel's edge.
 add_executable(RedlineDoorChecks DoorChecks.cpp)
 target_link_libraries(RedlineDoorChecks PRIVATE RedlineGame)
+
+# vvslov's street props (props/StreetKit, fetched from Redline-Environment-Props by cmake/PropPacks.cmake):
+# every piece reads with three lighter levels and shared textures, the streets get them new and worn, lamps
+# light from their heads, the solid ones keep boxes. Without the files: every prop keeps its older model.
+add_executable(RedlineStreetPropChecks StreetPropChecks.cpp)
+target_link_libraries(RedlineStreetPropChecks PRIVATE RedlineGame)
