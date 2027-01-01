@@ -96,6 +96,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
   Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
   grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
+  The seventh batch covers the trucks met around town: the four TV news trucks, the quarry dump truck, the mixer and
+  the boom truck. New spec keys: `floor_pan` (a ribbed rubber floor and tunnel where a pack has no cab floor: the news
+  trucks showed the road under the pedals), `keep_sat` (strongly coloured parts keep their colour under the trim),
+  `leave_bright` (near-white and chrome parts left as modelled), `mark_rest` (untrimmed parts inside the cabin still
+  marked as inside) and `game_marks` (the rest of the car marked as the game's own inside guess would mark it). The last
+  two matter because the game makes its own guess only on a pack with no marks at all: once a cabin is marked, every
+  unmarked surface counts as outside and takes road grime, which smeared the chrome dash lettering and streaked the
+  dump truck's fuel tank.
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
