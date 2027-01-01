@@ -75,7 +75,10 @@ the same data; a feature normally lands in both.
   picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
   into a layer of their own at the render size and laid over DLSS's picture
   (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
-  in front of its tint. Nothing in that layer (or anything the lit shader draws) may be a NaN
+  in front of its tint. The ray-marched smoke volumes are not in that layer: they go into DLSS's input
+  with the scene, and the layer is dimmed by what the smoke lets through. Laid after DLSS, their
+  half-size picture drew thin dark lines round every edge seen through smoke
+  (`REDLINE_SMOKE_AFTER_DLSS=1` brings that order back, for comparing). Nothing in that layer (or anything the lit shader draws) may be a NaN
   or past half-float range: bloom and local exposure blur one such pixel into black or white
   boxes, so the lit shader and the layer's overlay keep only finite light, and damaged cars never
   build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a

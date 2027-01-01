@@ -807,8 +807,8 @@ struct Options {
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
     bool map3d = false;        // --map-3d: open it tilted
-    bool mapNoFog = false;     // --map-no-fog: the whole map, no fog of war
-    bool mapReveal = false;    // --map-reveal: clear the fog everywhere (it stays drawn)
+    bool mapNoFog = false;     // --map-no-fog: (the map has no fog any more; kept so old command lines run)
+    bool mapReveal = false;    // --map-reveal: (the same)
     int mapTheme = -1;         // --map-theme 0..2: Day, Pale, Night
     float mapYaw = 0.0f;       // --map-yaw RADIANS: the 3D view turned
     int mapTab = 0;            // --map-tab N: open on a page (0 MAP, 1 BRIEF)
@@ -925,6 +925,8 @@ struct Options {
     std::string crashTest;             // --crash-test segv|abort|throw|divide|stack: crash on purpose at frame 3
     int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
     int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
+    int gpuProfile = 0;                // --gpu-profile 1060: run as a GTX 1060 6 GB (no DLSS, Frame Generation or ray tracing; 5.5 GB budget)
+    int preset = -1;                   // --preset 0..3: this run on the Low/Medium/High/Ultra preset (not saved)
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -1572,6 +1574,14 @@ Options parseOptions(int argc, char** argv)
                 o.crashClose = true; // (an option of --crash-demo, not its own flag: MSVC caps an else-if chain)
                 ++i;
             }
+        } else if (!std::strcmp(argv[i], "--gpu-profile") && i + 1 < argc) {
+            o.gpuProfile = int(std::strtol(argv[++i], nullptr, 10));
+            if (o.gpuProfile != 1060) {
+                std::fprintf(stderr, "--gpu-profile: only 1060 is known (the minimum card)\n");
+                o.gpuProfile = 0;
+            }
+        } else if (!std::strcmp(argv[i], "--preset") && i + 1 < argc) {
+            o.preset = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--hidden")) {
             o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -2569,7 +2579,7 @@ int run(int argc, char** argv, bool timeTravel)
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
-    sandbox::ui::loadSettings(settings, settingsFile);
+    const bool settingsExisted = sandbox::ui::loadSettings(settings, settingsFile);
     if (opt.goreLevel >= 0)
         settings.goreLevel = opt.goreLevel;
 
@@ -2578,6 +2588,32 @@ int run(int argc, char** argv, bool timeTravel)
     redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync, .visible = !opt.hidden}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
+    {
+        // What the card can run: the menus grey out the rest, and a first launch picks its preset from it.
+        auto& gpu = sandbox::ui::gpuInfo();
+        gpu.name = renderer.adapterName;
+        gpu.memoryMB = renderer.adapterMemoryMB;
+        gpu.dlss = renderer.dlssSupported;
+        gpu.frameGen = renderer.frameGenSupported;
+        gpu.rayTracing = renderer.rayTracingHardware;
+        if (opt.gpuProfile == 1060) {
+            gpu = {"GTX 1060 6 GB (pretend: --gpu-profile 1060)", 6144, false, false, false, true};
+            renderer.budgetCapMB = 5632.0f; // what Windows gives a game on a 6 GB card, roughly (the desktop keeps the rest)
+        }
+        static const char* const presetNames[] = {"Low", "Medium", "High", "Ultra", "Custom"};
+        if (!settingsExisted && !testRun) {
+            const int p = sandbox::ui::presetForGpu(gpu);
+            settings.applyPreset(p);
+            sandbox::ui::saveSettings(settings, settingsFile);
+            redline::log::info(std::string("First launch: the ") + presetNames[p] + " preset for " +
+                               (gpu.name.empty() ? std::string("this graphics card") : gpu.name) +
+                               (gpu.memoryMB > 0 ? " (" + std::to_string(gpu.memoryMB) + " MB)" : std::string()));
+        }
+        if (opt.preset >= 0)
+            settings.applyPreset(opt.preset);
+        if (gpu.faked || opt.preset >= 0)
+            redline::log::info(std::string("Graphics: ") + presetNames[std::clamp(settings.preset, 0, 4)] + " preset on " + gpu.name);
+    }
     // The loading screen, from the first moment: the start takes a while
     // (textures, the island, the people, the cars, the streets around Teo),
     // and a window that shows nothing reads as a game that won't start.
@@ -3777,7 +3813,7 @@ int run(int argc, char** argv, bool timeTravel)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
-        // The map comes first: its fog of war (what Teo has explored) is in the save.
+        // The map comes first (an older save's explored-area line is read and set aside).
         mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
         mapUi->loadFont();
         if (opt.hasWaypoint)
@@ -3791,8 +3827,6 @@ int run(int argc, char** argv, bool timeTravel)
         places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](std::ostream& f) {
             if (bigGarage)
                 bigGarage->save(f);          // big vehicles kept in Marina Towers' garage
-            if (mapUi)
-                mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
@@ -3823,7 +3857,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (bigGarage && bigGarage->loadLine(line))
                 return;
             if (mapUi && mapUi->fog().loadLine(line))
-                return;
+                return; // an older save's fog of war: read so it isn't left over, never shown (the map has no fog)
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (interiorSys && interiorSys->loadLine(line))
@@ -4280,6 +4314,12 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
         renderer.frameGeneration = opt.frameGen >= 1 ? opt.frameGen : settings.frameGeneration + 1;
         renderer.reflexMode = opt.reflex >= 0 ? opt.reflex : settings.reflex;
+        if (sandbox::ui::gpuInfo().faked) { // --gpu-profile: the pretend card has none of these
+            renderer.dlssMode = 0;
+            renderer.frameGeneration = 1;
+            renderer.rayTracing = false;
+        }
+        vehicleMemory.setBudgetMB(double(settings.vehicleMemoryMB));
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -5208,14 +5248,6 @@ int run(int argc, char** argv, bool timeTravel)
                                   sim.weather().setRegime(sandbox::weather::Regime(v), true);
                                   sim.weather().settleGround();
                               });
-                dev.addButton("WORLD", "Reveal the whole map", "Clears the pause map's fog of war everywhere (saved with the game).", [&] {
-                    if (mapUi)
-                        mapUi->fog().revealAll();
-                });
-                dev.addButton("WORLD", "Hide the map again", "Puts the fog of war back over everything but where you stand.", [&] {
-                    if (mapUi)
-                        mapUi->fog().clear();
-                });
                 dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
@@ -6982,7 +7014,7 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 sandbox::map::MapLive here;
                 here.player = {at.x, at.z};
-                mapUi->setFogShown(settings.mapFog && !opt.mapNoFog);
+                mapUi->setFogShown(false); // the whole map shows from the start (vvslov, 2027-01-01)
                 mapUi->setTheme(sandbox::map::MapTheme(std::clamp(opt.mapTheme >= 0 ? opt.mapTheme : settings.mapColours, 0, 2)));
                 mapUi->setOpen3d(settings.map3dOpen);
                 mapUi->open(here);
@@ -10944,9 +10976,30 @@ int run(int argc, char** argv, bool timeTravel)
         static std::unordered_map<const void*, uint8_t> detailWas, detailNow;
         detailWas.swap(detailNow);
         detailNow.clear();
+        // Rooms and portals: inside one of the generated buildings, only the rooms seen through its
+        // doors, stair wells and windows are drawn, and the street only where a window or an open
+        // door shows it: cars, people and their props out there aren't posed or drawn when none does,
+        // and only the building and a margin cast sun shadows (the walls also go into the occlusion
+        // buffer below). REDLINE_NO_PORTALS=1 turns it all off, to compare.
+        if (interiorSys)
+            interiorSys->see(view.position, view.projection * view.view);
+        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr;
+        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
+        crowd.hidden = unseen;
+        ambientView.hidden = unseen;
+        renderer.indoorCasters.active = false;
+        static const bool allCasters = std::getenv("REDLINE_PORTAL_ALL_CASTERS") != nullptr; // (every sun shadow caster, to compare)
+        if (!noPortals && !allCasters && interiorSys && interiorSys->viewInside() && !interiorSys->view().outside)
+            if (const redline::Bounds* box = interiorSys->viewBuildingBox()) {
+                renderer.indoorCasters.active = true;
+                renderer.indoorCasters.box.min = box->min - glm::vec3(25.0f, 2.0f, 25.0f);
+                renderer.indoorCasters.box.max = box->max + glm::vec3(25.0f, 40.0f, 25.0f);
+            }
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
+            if (unseen(pos))
+                return; // (the portals: a car in a street no window shows)
             // A long truck or trailer is near when any of it is: its distance from the nearer part of its length.
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
@@ -11655,8 +11708,6 @@ int run(int argc, char** argv, bool timeTravel)
         // Rooms and portals: inside one of the generated buildings, only the rooms seen
         // through its doors, stair wells and windows are drawn (and the street only where a
         // window shows it: the walls go into the occlusion buffer below).
-        if (interiorSys)
-            interiorSys->see(view.position, view.projection * view.view);
         if (interiorSys && opt.interior >= 0 && frame == 7) {
             int holding = 0;
             for (const auto& v : renderer.indoorVolumes)
@@ -11670,8 +11721,6 @@ int run(int argc, char** argv, bool timeTravel)
                         interiorSys->viewInside() ? "camera inside" : "camera not in a room", pv.roomsSeen, pv.portalsTested,
                         pv.outside ? "visible" : "hidden", walls.size());
         }
-        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr; // compare with it off
-        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
         if (interiorSys)
             for (const sandbox::interiors::DoorLeaf& leaf : interiorSys->doors()) {
                 const glm::vec3 d = leaf.hinge - viewPos;

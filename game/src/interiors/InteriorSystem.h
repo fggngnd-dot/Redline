@@ -210,6 +210,8 @@ public:
     // The camera's in one of the buildings (culling applies).
     bool viewInside() const { return m_viewBuilding >= 0; }
     const PortalView& view() const { return m_view; }
+    // The building the camera is in (see()), its planned volume; nullptr when not in a room.
+    const redline::Bounds* viewBuildingBox() const;
     // Something at `p` the camera can't possibly see: in a room of the camera's
     // building that no portal shows, or outside it when no window or open door does.
     bool hiddenFromView(const glm::vec3& p) const;

@@ -4579,7 +4579,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
     if (sceneDepth <= 0.0)
         c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
-    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w < 1.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; under DLSS ParticleOverPS lays them)
+    if (gSmokeInfo.x > 0.5 && (gSmokeInfo.w < 1.5 || gSmokeInfo.w > 2.5)) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; w 2 = ParticleOverPS lays them after DLSS)
         c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
@@ -4792,7 +4792,10 @@ float4 ParticleOverPS(FullscreenOut i) : SV_Target
         // behind shows by s.a, the layer's own light too. (t1 = depth, t6 / t14 = the smoke's, render size)
         float depth = tSrc1.SampleLevel(sPoint, uv, 0).r;
         float4 s = smokeOver(uv, depth > 0.0 ? length(relFromDepth(uv, depth)) : 0.0);
-        c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
+        if (gSmokeInfo.w > 2.5)
+            c *= s.a; // w 3: the smoke is already in DLSS's picture; only dim the layer by what it lets through
+        else
+            c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
     }
     return c;
 }
