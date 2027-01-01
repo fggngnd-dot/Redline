@@ -226,6 +226,9 @@ struct CarDesign {
     // wheels are set like any other vehicle's (their two "axles" are the tandem at the back).
     float fifthWheelZ = 0.0f;
     float couplingHeight = 1.22f;
+    // The front wheels steer about a kingpin this far inboard of the wheel's centre (an army truck's geared hubs set
+    // the wheel ~20 cm out from its pin): drawn swinging round it, as the model's tie rods and arms expect.
+    float kingpinInset = 0.0f;
     float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
     bool duals = false;         // twin tyres on the driven/trailer axles
     // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
@@ -268,6 +271,9 @@ struct CarDesign {
     // A van or truck that works the city's streets (vvslov's city service set: NewSetCars.h addCityServiceVehicles):
     // now and then one in everyday traffic (parcel vans, trades vans, box trucks, movers, buses).
     bool commercial = false;
+    // vvslov's pickups and utility trucks (NewSetCars.h addTruckSet): how often this one is the pickup that turns up
+    // in everyday traffic or at the kerb (a weight among them; 0 = never: the show, race and army trucks).
+    float pickupShare = 0.0f;
     // A city transit bus (city/CityBuses.cpp): on its route, stopping at the kerb, kneeling, doors open.
     bool transitBus = false;
     bool aerialLadder = false; // a fire department's aerial ladder truck (EmergencyServices sends it to building fires)
@@ -405,6 +411,7 @@ struct CarModelData {
     bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
+    float kingpinInset = 0.0f;           // CarDesign::kingpinInset
     bool duals = false;
     float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
     glm::vec3 tankCentre{0.0f};

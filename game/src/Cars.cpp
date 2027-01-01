@@ -158,6 +158,11 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
                 if (!world.springfield())
                     if (const int ps = powersportModelAt(slot.position); ps >= 0)
                         slot.model = ps;
+                // A pickup now and then (a work truck, an old 4x4; one that fits the 6.4 m slot). (Its roll comes from the
+                // slot's id, not the street's random sequence, so every other parked car stays where it was.)
+                if (!world.springfield())
+                    if (const int pk = pickupModelAt(float((slot.id * 2654435761u) >> 8) / 16777216.0f, 0.06f, 5.8f); pk >= 0)
+                        slot.model = pk;
                 slot.paint = rng.next();
                 // Keep the kerb clear in front of the hand-built places (driveways, entrances).
                 bool blocked = false;
@@ -487,7 +492,9 @@ Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, con
     // (A pickup's ball or bed hitch for a caravan: towPoint.)
     const glm::vec3 plateAt = towPoint(tm, rm);
     const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, plateAt.y, plateAt.z);
-    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, plateAt.z - rm.coupling.z);
+    // (Its nose up or down to the plate: fifth wheels stand 1.1-1.3 m, a lifted tractor's higher, and the pin must
+    // meet the plate, or the coupling holds the trailer that far off it.)
+    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, plateAt.y - rm.coupling.y, plateAt.z - rm.coupling.z);
     Car* tractor = spawn(tractorModel, paint, position, yaw);
     Car* trailer = spawn(trailerModel, paint / 5u, trailerAt, yaw);
     if (!tractor || !trailer)
@@ -962,8 +969,9 @@ void CarSystem::stepWork(Car& c, float dt)
             continue;
         } else if (name == "lift") {
             // A pusher axle: down under a load, up when it's empty (and the tyres spared).
+            // A tractor's: down under a trailer's weight, up running bobtail.
             const int f = workIndex(md, "fill");
-            target = f >= 0 && c.work[size_t(f)] < 0.25f ? 1.0f : 0.0f;
+            target = f >= 0 ? (c.work[size_t(f)] < 0.25f ? 1.0f : 0.0f) : (c.hitch && c.hitch->coupled() ? 0.0f : 1.0f);
             rate = 1.0f / 4.0f;
         } else if (name == "fill") {
             // The load: out over the tail once the body's well up, and the truck's that much lighter.
@@ -976,6 +984,13 @@ void CarSystem::stepWork(Car& c, float dt)
                 target = !c.workStarted ? 1.0f : c.work[size_t(ch)] > 0.95f ? 0.0f : c.work[k];
                 rate = 1.0f / 180.0f;
             }
+        }
+        if (name == "hatches" || name == "aim" || name == "firing" || name == "fire" || name == "crane" || name == "crane_up" ||
+            name == "swimming" || name == "up") {
+            // The army's: the crew's hatches, the weapon or crane set to work, the wave board for swimming. Up
+            // and out on its trunk switch, as a heavy truck's work is (a crew or mission sets each by its job).
+            target = c.controls.trunk() > 0.5f ? 1.0f : 0.0f;
+            rate = name == "hatches" ? 1.0f / 2.0f : 1.0f / 6.0f;
         }
         if (const auto it = c.jobs.find(name); it != c.jobs.end() && name != "hoist") {
             target = it->second;
@@ -1466,6 +1481,40 @@ int commercialModelAt(float u, float chance)
     if (vans.empty())
         return -1;
     const int m = vans[std::min(size_t(u / chance * float(vans.size())), vans.size() - 1)];
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
+}
+
+int pickupModelAt(float u, float chance, float maxLength)
+{
+    if (u >= chance)
+        return -1;
+    struct Pool {
+        std::vector<int> models;
+        std::vector<float> upTo; // running total of their shares
+    };
+    static const Pool pool = [] {
+        Pool out;
+        const auto& cat = carCatalogue();
+        float sum = 0.0f;
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].pickupShare > 0.0f && !cat[i].hidden) {
+                sum += cat[i].pickupShare;
+                out.models.push_back(int(i));
+                out.upTo.push_back(sum);
+            }
+        return out;
+    }();
+    if (pool.models.empty())
+        return -1;
+    const float at = u / chance * pool.upTo.back();
+    const size_t k = std::min(size_t(std::upper_bound(pool.upTo.begin(), pool.upTo.end(), at) - pool.upTo.begin()), pool.models.size() - 1);
+    const int m = pool.models[k];
+    if (maxLength > 0.0f && carCatalogue()[size_t(m)].length > maxLength)
+        return -1;
     if (!carpacks::ready(m)) {
         carpacks::request(m);
         return -1;

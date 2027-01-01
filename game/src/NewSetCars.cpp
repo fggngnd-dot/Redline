@@ -108,6 +108,7 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
     if (s.mass > 0.0f && !s.towed)
         d.physics.mass = s.mass;
     d.tandemSpread = s.tandem;
+    d.kingpinInset = s.kingpin;
     glm::vec3 at;
     if (point("fifth_wheel_kingpin", at)) {
         // The tractor: the kingpin's place on the fifth wheel's plate.
@@ -256,6 +257,8 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.load;
         else if (key == "tandem")
             in >> out.tandem;
+        else if (key == "kingpin")
+            in >> out.kingpin;
         else if (key == "paint")
             out.paint = read3(in);
         else if (key == "beacon") {
@@ -464,6 +467,24 @@ void addSupercars(std::vector<CarDesign>& list)
     }
 }
 
+// A hidden entry holding a catalogue number for a set still to land (or a vehicle whose packs are missing): nothing
+// spawns, sells or shows it, and buildCarModel gives it no meshes of its own.
+static CarDesign reservedPlaceholder(const std::vector<CarDesign>& list)
+{
+    CarDesign d = list.front();
+    d.model = "Reserved";
+    d.slug = "reserved";
+    d.livery = Livery::None;
+    d.hidden = true;
+    d.commercial = false;
+    d.transitBus = false;
+    d.piecePack = d.heavyPack = d.exotic = false;
+    d.pickupShare = 0.0f;
+    d.madeFrom = 0;
+    d.share = 0.0f;
+    return d;
+}
+
 void addCityServiceVehicles(std::vector<CarDesign>& list)
 {
     // This set's numbers are 170-199 (the other vehicle sets have the blocks below it): numbers up to 170 that
@@ -471,19 +492,7 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
     // and a vehicle whose packs are missing keeps its number the same way, so a save or mission never sees a
     // number move.
     constexpr size_t kFirst = 170;
-    auto placeholder = [&]() {
-        CarDesign d = list.front();
-        d.model = "Reserved";
-        d.slug = "reserved";
-        d.livery = Livery::None;
-        d.hidden = true;
-        d.commercial = false;
-        d.transitBus = false;
-        d.piecePack = d.heavyPack = d.exotic = false;
-        d.madeFrom = 0;
-        d.share = 0.0f;
-        return d;
-    };
+    auto placeholder = [&]() { return reservedPlaceholder(list); };
     while (list.size() < kFirst)
         list.push_back(placeholder());
     auto add = [&](CarDesign& d) {
@@ -641,6 +650,342 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
             d.roofFront = 1.25f;
         }
         add(d);
+    }
+}
+
+namespace {
+
+enum class Base { Pickup, Truck, Tractor, Trailer };
+struct SetEntry {
+    const char* make;
+    const char* model;
+    const char* slug;
+    int year;
+    Base base;
+    VehicleClass cls;
+    EngineSound sound;
+    int cylinders;
+    float torque;   // Nm at the crank (an electric's: at the motor, through its one reduction)
+    float redline;  // rpm
+    std::vector<float> gears;
+    float finalDrive; // with the transfer case's high range and any hub reduction (portal axles, geared hubs)
+    float frontal;    // m2
+    float drag;
+    float governed;   // km/h (0: its gearing and drag decide)
+    // m above the ground, empty (0: the old model's). The big ones' are the game's own trucks' (its refuse truck's
+    // 0.85 on a 2 m track): lower than a real truck's, so that one keeps its wheels down in a hard turn at 60
+    // km/h (DrivingChecks), as every truck in the game does.
+    float comHeight;
+    float pickupShare; // how often it's the pickup in everyday traffic (0: never)
+    std::vector<glm::vec3> paints; // after the colour it was handed over in
+};
+
+const glm::vec3 white{0.93f, 0.93f, 0.91f}, black{0.05f, 0.05f, 0.055f}, silver{0.70f, 0.72f, 0.74f},
+    grey{0.36f, 0.38f, 0.40f}, red{0.55f, 0.06f, 0.05f}, navy{0.07f, 0.12f, 0.24f}, tan{0.62f, 0.52f, 0.36f},
+    green{0.16f, 0.26f, 0.18f}, olive{0.29f, 0.30f, 0.20f}, sand{0.71f, 0.62f, 0.46f}, orange{0.80f, 0.36f, 0.06f},
+    sky{0.42f, 0.60f, 0.74f}, cream{0.88f, 0.84f, 0.72f}, brown{0.33f, 0.20f, 0.11f};
+const std::vector<float> th700{3.06f, 1.63f, 1.0f, 0.70f}, aisin6{3.75f, 2.0f, 1.34f, 1.0f, 0.77f, 0.63f},
+    ten{4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, th400{2.48f, 1.48f, 1.0f},
+    allison6{3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f};
+
+// One of a set's entries on the old model it starts from (`base`), with its pack's size, drive and pieces; a hidden
+// placeholder when its pack isn't here.
+CarDesign designFrom(const SetEntry& e, CarDesign d, const std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    d.make = e.make;
+    d.model = e.model;
+    d.slug = e.slug;
+    d.year = e.year;
+    d.vehicleClass = e.cls;
+    if (e.base != Base::Trailer) // (a trailer keeps its kind's: van, flatbed)
+        d.livery = e.base == Base::Tractor ? Livery::SemiTractor : Livery::None;
+    d.commercial = d.transitBus = d.aerialLadder = d.exotic = false;
+    d.mudTyres = false;
+    d.pickupShare = e.pickupShare;
+    if (!e.paints.empty())
+        d.paints = e.paints;
+    d.metallicShare = e.year >= 1990 ? 0.45f : 0.05f;
+    if (e.base == Base::Trailer) {
+        // No engine: its weight, load and running gear are the pack's (applyHeavy).
+        if (applyNewSetCar(d))
+            return d;
+        return reservedPlaceholder(list);
+    }
+    d.sound = e.sound;
+    d.cylinders = e.cylinders;
+    d.physics.engineTorque = e.torque;
+    d.physics.redlineRpm = e.redline;
+    if (e.sound == EngineSound::Electric) {
+        d.physics.idleRpm = 300.0f;
+        d.physics.shiftUpRpm = 17000.0f;
+        d.physics.shiftDownRpm = 100.0f;
+        d.physics.reverseRatio = -1.0f;
+    } else {
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+    }
+    if (!e.gears.empty()) {
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+    }
+    d.physics.frontalArea = e.frontal;
+    d.physics.dragCoefficient = e.drag;
+    if (e.comHeight > 0.0f) {
+        d.physics.centerOfMassHeight = e.comHeight;
+        d.physics.centerOfMassForward = 0.0f;
+    }
+    // Bias-ply tyres on the old ones (as the old cars': CarModels.cpp's 1920s tourer).
+    if (e.year < 1975)
+        d.physics.frontGrip = d.physics.rearGrip = 0.80f;
+    // Its drive (front, back or all four: the shafts drawn under it) and mass are the pack's (<slug>.parts).
+    NewSetSpec spec;
+    if (applyNewSetCar(d) && readNewSetSpec(d.slug, spec)) {
+        // (applyHeavy governs a truck at 110 km/h: a pickup's own limiter, or none, instead.)
+        d.physics.governedSpeed = e.governed / 3.6f;
+        d.physics.drive = spec.drive == "all"     ? DriveLayout::AllWheel
+                          : spec.drive == "front" ? DriveLayout::FrontWheel
+                                                  : DriveLayout::RearWheel;
+        return d;
+    }
+    return reservedPlaceholder(list);
+}
+
+} // namespace
+
+void addTruckSet(std::vector<CarDesign>& list)
+{
+    // This set's numbers are 240-263 (the luxury cars have 220-239, the military set 264-279): numbers up to 240 that
+    // nothing has taken yet are held by hidden placeholders, as addCityServiceVehicles does below 170.
+    constexpr size_t kFirst = 240;
+    // The old models each kind starts from (brakes, tyres' grip, springs): the stock full-size pickup, the refuse
+    // truck (a medium or heavy truck's running gear) and the fleet's highway tractor.
+    auto bySlug = [&](const char* slug) {
+        for (const CarDesign& d : list)
+            if (d.slug == slug)
+                return d;
+        return list.front();
+    };
+    auto byLivery = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return list.front();
+    };
+    const CarDesign pickup = bySlug("fraud-f-1500"), truck = byLivery(Livery::Garbage), tractor = byLivery(Livery::SemiTractor);
+    using Entry = SetEntry;
+    static const Entry entries[] = {
+        // Pickups and off-roaders you pass every day.
+        // An 1984 short-bed 4x4 on a 6 in lift and 35s: the 5.7 l V8 (165 hp, 380 Nm), a TH700 four-speed, 4.56s for the tyres.
+        {"Harlan", "Bandera 84", "harlan-bandera-84", 1984, Base::Pickup, VehicleClass::Pickup, EngineSound::V8, 8, 380.0f, 4800.0f, th700, 4.56f, 3.6f, 0.55f, 0.0f, 0.85f, 1.0f, {red, black, white, tan}},
+        // A crew-cab long-bed dually: the 6.7 l straight six turbo diesel (420 hp, 1,458 Nm), six-speed Aisin, 3.73s.
+        {"Harlan", "Bandera HD", "harlan-bandera-hd", 2024, Base::Pickup, VehicleClass::Pickup, EngineSound::Diesel, 6, 1458.0f, 3200.0f, aisin6, 3.73f, 4.2f, 0.52f, 160.0f, 0.95f, 2.5f, {white, black, silver, grey, red, navy}},
+        // A 1956 half-ton: a 272 Y-block V8 (171 hp, 352 Nm), three on the tree, 3.92s.
+        {"Dustwolf", "Hundred", "dustwolf-hundred", 1956, Base::Pickup, VehicleClass::Classic, EngineSound::V8, 8, 352.0f, 4400.0f, {2.78f, 1.61f, 1.0f}, 3.92f, 3.0f, 0.52f, 0.0f, 0.72f, 0.4f, {sky, cream, red, green}},
+        // A 1993 street truck: the 5.8 l V8 (240 hp, 461 Nm), a four-speed automatic, 4.10s, limited to 177 km/h.
+        {"Dustwolf", "Thunder", "dustwolf-thunder", 1993, Base::Pickup, VehicleClass::Pickup, EngineSound::V8, 8, 461.0f, 4800.0f, {2.71f, 1.54f, 1.0f, 0.71f}, 4.10f, 3.1f, 0.42f, 177.0f, 0.62f, 1.0f, {black, red, white}},
+        // A trophy truck: a 7 l race V8 (about 900 hp, 1,000 Nm), a three-speed, 26 in of travel, rear drive.
+        {"Dustwolf", "Baja", "dustwolf-baja", 2022, Base::Pickup, VehicleClass::OffRoad, EngineSound::V8, 8, 1000.0f, 7000.0f, th400, 4.30f, 4.0f, 0.55f, 0.0f, 0.78f, 0.0f, {}},
+        // A 6x6 desert pickup: a tuned 3.5 l twin-turbo V6 (558 hp, 780 Nm), ten-speed, 4.10s.
+        {"Dustwolf", "R6", "dustwolf-r6", 2023, Base::Pickup, VehicleClass::OffRoad, EngineSound::V6, 6, 780.0f, 6000.0f, ten, 4.10f, 4.0f, 0.55f, 180.0f, 1.0f, 0.15f, {black, white, grey}},
+        // A 1985 compact 4x4 on 31s: the 2.4 l four (103 hp, 185 Nm), a five-speed, 4.88s.
+        {"Kazehara", "Yamaneko 4WD", "kazehara-yamaneko-4wd", 1985, Base::Pickup, VehicleClass::Pickup, EngineSound::Inline4, 4, 185.0f, 5000.0f, {3.95f, 2.33f, 1.44f, 1.0f, 0.85f}, 4.88f, 2.7f, 0.50f, 0.0f, 0.70f, 1.5f, {red, white, tan, sky, grey}},
+        // An electric pickup: a motor at each axle (about 600 kW, 1,100 Nm through 12.6:1 to the wheels).
+        {"Voltra", "Haul", "voltra-haul", 2026, Base::Pickup, VehicleClass::Pickup, EngineSound::Electric, 0, 830.0f, 16000.0f, {1.0f}, 9.0f, 3.4f, 0.36f, 180.0f, 0.70f, 1.5f, {white, grey, green, sky, black}},
+        // A kei truck: a 658 cc three (63 Nm, 37 kW at 5,700), a five-speed, 5.13s, about 115 km/h flat out. (Given 74 Nm:
+        // the game's torque falls away from the peak sooner than the real engine's, and at 63 it topped out at 97.)
+        {"Minato", "Pixel Hako", "minato-pixel-hako", 2020, Base::Pickup, VehicleClass::Pickup, EngineSound::Inline4, 3, 74.0f, 6500.0f, {3.65f, 2.15f, 1.43f, 1.0f, 0.83f}, 5.13f, 2.2f, 0.46f, 120.0f, 0.62f, 0.4f, {white, silver}},
+        // A 1971 short-wheelbase 4x4: the 302 V8 (205 hp, 407 Nm), a three-speed, 4.11s.
+        {"Harlan", "Cayuse 71", "harlan-cayuse-71", 1971, Base::Pickup, VehicleClass::OffRoad, EngineSound::V8, 8, 407.0f, 4600.0f, {2.99f, 1.75f, 1.0f}, 4.11f, 3.0f, 0.56f, 0.0f, 0.72f, 0.6f, {cream, orange, sky, green, red}},
+        // A rock-crawling 4x4 on 35s: the 3.6 l V6 (285 hp, 353 Nm), eight-speed, 4.10s.
+        {"Harlan", "Talus", "harlan-talus", 2021, Base::Pickup, VehicleClass::OffRoad, EngineSound::V6, 6, 353.0f, 6600.0f, {4.71f, 3.14f, 2.10f, 1.67f, 1.29f, 1.0f, 0.84f, 0.67f}, 4.10f, 3.3f, 0.58f, 160.0f, 0.78f, 2.0f, {black, white, red, orange, grey, sand}},
+        // A 1952 army quarter-ton: a 2.2 l four (60 hp, 142 Nm), three-speed, 4.88s: about 105 km/h.
+        {"Nordlund", "Kodiak A1", "nordlund-kodiak-a1", 1952, Base::Pickup, VehicleClass::Classic, EngineSound::Inline4, 4, 142.0f, 4000.0f, {2.665f, 1.564f, 1.0f}, 4.88f, 2.4f, 0.70f, 0.0f, 0.62f, 0.0f, {olive}},
+        // A 1981 station wagon: the 3.5 l V8 (114 hp, 251 Nm), five-speed, a 1.41 high range on 3.54s.
+        {"Nordlund", "Kodiak B2", "nordlund-kodiak-b2", 1981, Base::Pickup, VehicleClass::OffRoad, EngineSound::V8, 8, 251.0f, 5000.0f, {3.65f, 2.18f, 1.43f, 1.0f, 0.79f}, 4.99f, 3.4f, 0.56f, 0.0f, 0.76f, 0.8f, {cream, green, sky, sand, white}},
+        // Race, show and expedition trucks: only to buy or find.
+        // A rock racer: a 7.4 l V8 behind the driver (780 hp, 800 Nm), a three-speed, 4.88s.
+        {"Harlan", "Gila", "harlan-gila", 2023, Base::Pickup, VehicleClass::OffRoad, EngineSound::V8, 8, 800.0f, 6800.0f, th400, 4.88f, 3.0f, 0.70f, 0.0f, 0.66f, 0.0f, {}},
+        // A monster truck: a supercharged 8.8 l methanol V8 (about 1,450 hp, 1,900 Nm), two speeds, planetary axles.
+        {"Harlan", "Mawler", "harlan-mawler", 2024, Base::Truck, VehicleClass::Special, EngineSound::V8, 8, 1900.0f, 7500.0f, {1.76f, 1.0f}, 6.5f, 6.5f, 0.80f, 0.0f, 1.55f, 0.0f, {}},
+        // The army trucks.
+        // A 1967 five-quarter-ton cargo truck: a 3.8 l six (132 hp, 290 Nm), four-speed, 5.87s: about 95 km/h.
+        {"Harlan", "Drudge", "harlan-drudge", 1967, Base::Truck, VehicleClass::Military, EngineSound::Inline6, 6, 290.0f, 4000.0f, {6.40f, 3.09f, 1.69f, 1.0f}, 5.87f, 4.6f, 0.70f, 95.0f, 0.82f, 0.0f, {}},
+        // A 1969 2.5-ton 6x6: a 7.8 l multifuel six (130 hp, 446 Nm), five-speed, 6.72s, 90 km/h governed.
+        {"Harlan", "Drudge Six", "harlan-drudge-six", 1969, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 446.0f, 2600.0f, {6.06f, 3.50f, 1.80f, 1.0f, 0.78f}, 6.72f, 6.5f, 0.75f, 90.0f, 0.85f, 0.0f, {}},
+        // A 1999 wide 4x4: a 6.5 l V8 turbo diesel (195 hp, 583 Nm), four-speed, 3.73s through 1.92 geared hubs.
+        {"Harlan", "Drudge II", "harlan-drudge-ii", 1999, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 583.0f, 3400.0f, {2.48f, 1.48f, 1.0f, 0.75f}, 7.16f, 4.0f, 0.60f, 135.0f, 0.85f, 0.0f, {}},
+        // An armoured 4x4: a 6.7 l V8 turbo diesel (330 hp, 1,017 Nm), six-speed, 4.88s, 110 km/h.
+        {"Harlan", "Drudge Shield", "harlan-drudge-shield", 2016, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1017.0f, 3200.0f, aisin6, 4.88f, 5.8f, 0.80f, 110.0f, 0.92f, 0.0f, {}},
+        // A desert rally truck: a 13 l six (about 1,000 hp, 4,500 Nm), a ten-speed range box, limited to 165 km/h.
+        {"Nordlund", "Fjell Raid", "nordlund-fjell-raid", 2022, Base::Truck, VehicleClass::OffRoad, EngineSound::Diesel, 6, 4500.0f, 2600.0f, {6.38f, 4.67f, 3.40f, 2.53f, 1.88f, 1.38f, 1.0f, 0.74f}, 4.56f, 7.2f, 0.75f, 165.0f, 0.97f, 0.0f, {}},
+        // An expedition camper on portal axles: a 4.25 l four turbo diesel (177 hp, 675 Nm), eight-speed, 90 km/h.
+        {"Nordlund", "Fjell Expedition", "nordlund-fjell-expedition", 2005, Base::Truck, VehicleClass::OffRoad, EngineSound::Diesel, 4, 675.0f, 2800.0f, {7.17f, 5.25f, 3.80f, 2.78f, 1.87f, 1.37f, 1.0f, 0.73f}, 6.53f, 7.0f, 0.80f, 90.0f, 0.88f, 0.0f, {}},
+        // The rigs.
+        // A 1989 long-nose sleeper tractor: a 15 l six (475 hp, 2,237 Nm), the fleet tractor's gearbox, 105 km/h.
+        {"Redfield", "Interstate 89", "redfield-interstate-89", 1989, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2237.0f, 2100.0f, {}, 0.0f, 8.6f, 0.75f, 105.0f, 0.95f, 0.0f, {}},
+        // A 1947 cab-over car hauler: a 3.9 l flathead V8 (100 hp, 245 Nm), four-speed, 5.83s, about 85 km/h.
+        {"Redfield", "Interstate COE", "redfield-interstate-coe", 1947, Base::Truck, VehicleClass::Work, EngineSound::V8, 8, 245.0f, 3600.0f, {6.40f, 3.09f, 1.69f, 1.0f}, 5.83f, 6.0f, 0.80f, 85.0f, 0.85f, 0.0f, {}},
+        // A decorated show truck on a heavy cab-over: a 21 l V8 diesel (about 500 hp, 2,100 Nm), the refuse truck's gears.
+        {"Kazehara", "Hikari", "kazehara-hikari", 1994, Base::Truck, VehicleClass::Special, EngineSound::Diesel, 8, 2100.0f, 2200.0f, allison6, 4.88f, 8.4f, 0.80f, 105.0f, 0.92f, 0.0f, {}},
+    };
+    // (In the placeholders that hold its numbers when a later block has landed first; padded up to them if not.)
+    size_t at = kFirst;
+    for (const Entry& e : entries) {
+        while (list.size() <= at)
+            list.push_back(reservedPlaceholder(list));
+        if (list[at].slug == "reserved")
+            list[at] = designFrom(e, e.base == Base::Pickup ? pickup : e.base == Base::Truck ? truck : tractor, list);
+        ++at;
+    }
+}
+
+void addSemiSet(std::vector<CarDesign>& list)
+{
+    // This set's numbers are 180-199 (the tractors) and 200-206 (their trailers), in the city service set's block:
+    // the set lands after the blocks above it, so it takes its numbers' hidden placeholders in place (and pads up
+    // to them, if nothing above has yet).
+    constexpr size_t kFirst = 180;
+    const CarDesign tractor = [&] {
+        for (const CarDesign& d : list)
+            if (d.livery == Livery::SemiTractor)
+                return d;
+        return list.front();
+    }();
+    // Their gearboxes: the fleet tractor's 18-speed unless the file names another (the old ones' crash boxes).
+    const std::vector<float> fiveOld{7.1f, 4.1f, 2.4f, 1.47f, 1.0f}, fiveAux{8.2f, 5.9f, 4.3f, 3.2f, 2.4f, 1.75f, 1.33f, 1.0f},
+        fivePetrol{6.06f, 3.50f, 1.80f, 1.0f, 0.80f}, fiveDrayman{6.5f, 3.6f, 2.1f, 1.35f, 1.0f}, oneSpeed{1.0f},
+        twelveOld{12.6f, 10.0f, 7.9f, 6.3f, 5.0f, 4.0f, 3.2f, 2.5f, 2.0f, 1.6f, 1.26f, 1.0f};
+    static const SetEntry entries[] = {
+        // A chromed show sleeper: a 15.2 l six (565 hp, 2,508 Nm), the 18-speed, 3.55s.
+        {"Redfield", "Interstate Showline", "redfield-interstate-showline", 2006, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2508.0f, 2100.0f, {}, 0.0f, 8.8f, 0.70f, 115.0f, 0.95f, 0.0f, {}},
+        // A 1954 day cab: a 12.2 l six (200 hp, 800 Nm), five-speed main with a three-speed auxiliary, 5.29s.
+        {"Redfield", "Interstate 54", "redfield-interstate-54", 1954, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 800.0f, 2100.0f, fiveAux, 5.29f, 7.5f, 0.85f, 0.0f, 0.95f, 0.0f, {}},
+        // A 1978 cab-over sleeper: a 14 l six turbo (350 hp, 1,630 Nm), the 13-speed (the fleet box), 3.70s.
+        {"Redfield", "Interstate 78", "redfield-interstate-78", 1978, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 1630.0f, 2100.0f, {}, 0.0f, 9.0f, 0.80f, 0.0f, 0.97f, 0.0f, {}},
+        // A 1965 short nose: an 8.9 l six (220 hp, 850 Nm), five-speed, 6.17s.
+        {"Harlan", "Bullock 65", "harlan-bullock-65", 1965, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 850.0f, 2500.0f, fiveOld, 6.17f, 7.0f, 0.85f, 0.0f, 0.90f, 0.0f, {}},
+        // A heavy-haul 8x4 with a pusher: a 15.6 l six (600 hp, 2,780 Nm), the 18-speed, 4.10s for 100 t.
+        {"Harlan", "Bullock Heavy", "harlan-bullock-heavy", 2014, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2780.0f, 2100.0f, {}, 0.0f, 8.4f, 0.72f, 105.0f, 0.97f, 0.0f, {}},
+        // A yard spotter: a 6.7 l six (200 hp, 705 Nm), the six-speed automatic, 6.5s, held to 40 km/h.
+        {"Harlan", "Yardhand", "harlan-yardhand", 2010, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 705.0f, 2600.0f, allison6, 6.5f, 7.5f, 0.90f, 40.0f, 0.95f, 0.0f, {}},
+        // A triple-jet show truck. The jets' thrust goes to the back wheels through one ratio (the game drives a car
+        // by its wheels), held to 250 km/h, a quarter of what the real ones do down a drag strip.
+        {"Harlan", "Wildfire", "harlan-wildfire", 1986, Base::Tractor, VehicleClass::SemiTractor, EngineSound::V12, 12, 9000.0f, 9000.0f, oneSpeed, 6.0f, 7.4f, 0.60f, 250.0f, 0.90f, 0.0f, {}},
+        // A road-train prime mover: a 15.2 l six (600 hp, 2,780 Nm), the 18-speed, 4.30s, held to 100 km/h.
+        {"Redfield", "Interstate Outback", "redfield-interstate-outback", 2015, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2780.0f, 2100.0f, {}, 0.0f, 8.8f, 0.78f, 100.0f, 0.97f, 0.0f, {}},
+        // An aero sleeper: a 12.9 l six (510 hp, 2,508 Nm), the 12-speed automated (the fleet box), 2.53s direct drive.
+        {"Redfield", "Interstate Slipstream", "redfield-interstate-slipstream", 2024, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2508.0f, 2100.0f, {}, 0.0f, 9.2f, 0.50f, 105.0f, 0.97f, 0.0f, {}},
+        // A flat-floor cab-over: a 16.4 l V8 (730 hp, 3,550 Nm), the 12-speed automated, held to 90 km/h (Europe).
+        {"Nordlund", "Fjell V8", "nordlund-fjell-v8", 2019, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 8, 3550.0f, 1900.0f, {}, 0.0f, 10.0f, 0.60f, 90.0f, 0.97f, 0.0f, {}},
+        // A bonneted long-distance sleeper: a 14 l V8 (470 hp, 2,100 Nm), ten-speed, 3.07s.
+        {"Nordlund", "Fjell Torp", "nordlund-fjell-torp", 1988, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 8, 2100.0f, 2000.0f, {}, 0.0f, 9.6f, 0.75f, 0.0f, 0.97f, 0.0f, {}},
+        // A circuit racing truck: a 13 l six (1,150 hp, 5,500 Nm), 16-speed, held to 160 km/h by the rules; low.
+        {"Nordlund", "Fjell GP", "nordlund-fjell-gp", 2023, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 5500.0f, 2800.0f, {}, 0.0f, 8.6f, 0.65f, 160.0f, 0.80f, 0.0f, {}},
+        // A 1939 streamliner: a 6.3 l petrol six (135 hp, 440 Nm), five-speed, 6.6s.
+        {"Corliss", "Parade 39", "corliss-parade-39", 1939, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Inline6, 6, 440.0f, 3000.0f, fivePetrol, 6.6f, 6.5f, 0.55f, 0.0f, 0.85f, 0.0f, {}},
+        // A 1974 cab-over: a 9.3 l two-stroke V8 (350 hp, 1,360 Nm), a 13-speed (as a 12 here), 4.6s (about 100 km/h).
+        {"Corliss", "Panorama 74", "corliss-panorama-74", 1974, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 8, 1360.0f, 2100.0f, twelveOld, 4.6f, 9.0f, 0.80f, 0.0f, 0.97f, 0.0f, {}},
+        // A 1973 long-distance cab-over: a 16 l V10 (320 hp, 1,270 Nm), a 12-speed range-splitter, 5.0s (about 98 km/h).
+        {"Hartwin", "Fernzug 73", "hartwin-fernzug-73", 1973, Base::Tractor, VehicleClass::SemiTractor, EngineSound::V10, 10, 1270.0f, 2500.0f, twelveOld, 5.0f, 9.2f, 0.80f, 0.0f, 0.97f, 0.0f, {}},
+        // A 1984 high-roof cab-over: a 17.2 l V8 turbo (420 hp, 1,800 Nm), 13-speed, 3.70s.
+        {"Montresca", "Autostrada", "montresca-autostrada", 1984, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 8, 1800.0f, 2200.0f, {}, 0.0f, 9.6f, 0.78f, 0.0f, 0.97f, 0.0f, {}},
+        // A 1959 forward-control tractor: a 10.5 l six (150 hp, 610 Nm), five-speed, 6.25s (about 65 km/h flat out).
+        {"Ashcombe", "Drayman 59", "ashcombe-drayman-59", 1959, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 610.0f, 2000.0f, fiveDrayman, 6.25f, 7.2f, 0.85f, 0.0f, 0.90f, 0.0f, {}},
+        // A port container tractor: a 10.4 l six (460 hp, 2,100 Nm), 12-speed automated, held to 90 km/h (Japan).
+        {"Kazehara", "Kaido", "kazehara-kaido", 2017, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 6, 2100.0f, 2200.0f, {}, 0.0f, 9.0f, 0.70f, 90.0f, 0.95f, 0.0f, {}},
+        // A battery-electric sleeper: three motors (800 kW, about 2,400 Nm at the motors), one 20:1 reduction.
+        {"Voltra", "Longhaul", "voltra-longhaul", 2026, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Electric, 0, 2400.0f, 16000.0f, oneSpeed, 20.0f, 9.0f, 0.45f, 105.0f, 0.95f, 0.0f, {}},
+        // A tall flat-floor cab: a 16.4 l V8 (503 hp, 2,200 Nm), 18-speed manual, 3.40s.
+        {"Armorique", "Phare", "armorique-phare", 1991, Base::Tractor, VehicleClass::SemiTractor, EngineSound::Diesel, 8, 2200.0f, 1900.0f, {}, 0.0f, 10.2f, 0.70f, 0.0f, 0.97f, 0.0f, {}},
+    };
+    // Their trailers, each on the old trailer of its kind (its brakes, springs and the game's own drawing of it
+    // if its pack is missing): the 53 ft van or the flatbed.
+    auto bySlug = [&](const char* slug) {
+        for (const CarDesign& d : list)
+            if (d.slug == slug)
+                return d;
+        return list.front();
+    };
+    const CarDesign van = bySlug("great-drain-everlast-53-dry-van"), flat = bySlug("fontainebleh-revoltin-48-flatbed");
+    struct Trailer { SetEntry e; bool van; };
+    auto trailer = [](const char* make, const char* model, const char* slug, int year) {
+        return SetEntry{make, model, slug, year, Base::Trailer, VehicleClass::Trailer, EngineSound::Electric, 0, 0.0f, 0.0f, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, {}};
+    };
+    const Trailer trailers[] = {
+        // The streamliner's own: a 28 ft drop-frame van on one axle.
+        {trailer("Corliss", "Parade 39 Trailer", "corliss-parade-39-trailer", 1939), true},
+        // A 53 ft reefer with its diesel cooling unit and a sliding tandem.
+        {trailer("Tollgate", "Coldbox 53", "tollgate-coldbox-53", 2021), true},
+        // A 55 t lowboy whose gooseneck comes off for machines to drive on over the front.
+        {trailer("Tollgate", "Lowline 55", "tollgate-lowline-55", 2018), false},
+        // A 13.6 m curtainsider on three axles.
+        {trailer("Hartwin", "Planwagen 136", "hartwin-planwagen-136", 2020), true},
+        // A 40 ft gooseneck container chassis with its high-cube box.
+        {trailer("Tollgate", "Boxframe 40", "tollgate-boxframe-40", 2016), true},
+        // A road-train side tipper, 23 cubic metres of ore.
+        {trailer("Tollgate", "Sidecast 23", "tollgate-sidecast-23", 2019), false},
+        // A high-mount car hauler for eight cars (it runs empty: the cars are other cars).
+        {trailer("Tollgate", "Autorack 8", "tollgate-autorack-8", 2022), false},
+    };
+    size_t at = kFirst;
+    auto place = [&](const SetEntry& e, const CarDesign& base) {
+        while (list.size() <= at)
+            list.push_back(reservedPlaceholder(list));
+        if (list[at].slug == "reserved")
+            list[at] = designFrom(e, base, list);
+        ++at;
+    };
+    for (const SetEntry& e : entries)
+        place(e, tractor);
+    for (const Trailer& t : trailers)
+        place(t.e, t.van ? van : flat);
+}
+
+void addMilitarySet(std::vector<CarDesign>& list)
+{
+    // This set's numbers are 264-272 (the wheeled ones; the tracked ones come later at 273-279), after the pickups.
+    // A number something above hasn't taken yet is padded with a hidden placeholder, as addSemiSet's are.
+    constexpr size_t kFirst = 264;
+    auto byLivery = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return list.front();
+    };
+    // Their running gear starts from the refuse truck's (a heavy truck's brakes and springs); the rest is the packs'.
+    const CarDesign truck = byLivery(Livery::Garbage);
+    const std::vector<float> hydra3{2.48f, 1.48f, 1.0f}, hydra4{2.48f, 1.48f, 1.0f, 0.75f}, fiveOld{6.06f, 3.50f, 1.80f, 1.0f, 0.78f},
+        allison4{3.69f, 2.02f, 1.38f, 1.0f}, kama5{5.62f, 2.89f, 1.64f, 1.0f, 0.723f};
+    static const SetEntry entries[] = {
+        // A 1989 light 4x4 cargo truck: a 6.2 l V8 diesel (150 hp, 339 Nm), three-speed automatic, 2.73s through
+        // 1.92 geared hubs, about 105 km/h.
+        {"Harlan", "Packrat Cargo", "harlan-packrat-cargo", 1989, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 339.0f, 3600.0f, hydra3, 5.24f, 4.2f, 0.62f, 105.0f, 0.85f, 0.0f, {}},
+        // Its armoured gun truck (2006): a 6.5 l V8 turbo diesel (190 hp, 515 Nm), four-speed automatic, 113 km/h.
+        {"Harlan", "Packrat Gunner", "harlan-packrat-gunner", 2006, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 515.0f, 3400.0f, hydra4, 5.24f, 4.6f, 0.70f, 113.0f, 0.95f, 0.0f, {}},
+        // Its air defence truck (1993): the cargo truck's engine and gears under a turning missile launcher.
+        {"Harlan", "Packrat Skylance", "harlan-packrat-skylance", 1993, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 339.0f, 3600.0f, hydra3, 5.24f, 4.8f, 0.75f, 105.0f, 0.95f, 0.0f, {}},
+        // A protected 4x4 patrol truck (2018): a 6.6 l V8 turbo diesel (340 hp, 840 Nm), six-speed automatic, 113 km/h.
+        {"Bastion", "Outrider", "bastion-outrider", 2018, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 840.0f, 3200.0f, allison6, 5.0f, 5.4f, 0.70f, 113.0f, 1.00f, 0.0f, {}},
+        // A 1952 2.5-ton 6x6: a 6.6 l petrol six (127 hp, 450 Nm), five-speed, 6.72s, about 90 km/h.
+        {"Harlan", "Haymaker Six", "harlan-haymaker-six", 1952, Base::Truck, VehicleClass::Military, EngineSound::Inline6, 6, 450.0f, 3400.0f, fiveOld, 6.72f, 6.0f, 0.80f, 90.0f, 0.90f, 0.0f, {}},
+        // An 8x8 heavy cargo truck with a crane (1985): a 12 l two-stroke V8 (445 hp, 1,640 Nm), four-speed
+        // automatic, about 92 km/h.
+        {"Harlan", "Ironback", "harlan-ironback", 1985, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1640.0f, 2100.0f, allison4, 5.3f, 8.4f, 0.80f, 92.0f, 1.05f, 0.0f, {}},
+        // A 6x6 rocket launcher truck (2010): a 7.2 l six (330 hp, 1,180 Nm), the six-speed automatic, 85 km/h.
+        {"Corvane", "Volley", "corvane-volley", 2010, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 1180.0f, 2600.0f, allison6, 6.5f, 7.8f, 0.80f, 85.0f, 1.05f, 0.0f, {}},
+        // An eight-wheeled amphibious troop carrier (1986): a 10.9 l V8 turbo diesel (260 hp, 1,000 Nm), five-speed,
+        // about 85 km/h on the road.
+        {"Severnik", "Bobr", "severnik-bobr", 1986, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 8, 1000.0f, 2600.0f, kama5, 7.2f, 6.8f, 0.85f, 85.0f, 1.00f, 0.0f, {}},
+        // An eight-wheeled infantry carrier (2005): a 7.2 l six (350 hp, 1,180 Nm), the six-speed automatic, 100 km/h.
+        {"Corvane", "Palisade 8x8", "corvane-palisade-8x8", 2005, Base::Truck, VehicleClass::Military, EngineSound::Diesel, 6, 1180.0f, 2600.0f, allison6, 6.5f, 7.6f, 0.80f, 100.0f, 1.05f, 0.0f, {}},
+    };
+    size_t at = kFirst;
+    for (const SetEntry& e : entries) {
+        while (list.size() <= at)
+            list.push_back(reservedPlaceholder(list));
+        if (list[at].slug == "reserved")
+            list[at] = designFrom(e, truck, list);
+        ++at;
     }
 }
 

@@ -344,5 +344,9 @@ int powersportModelAt(const glm::vec3& at);
 // The vans and trucks that work the streets (CarDesign::commercial): a commercial model for a draw u (0..1) that
 // falls under chance, else -1. Its light copy is read on demand: until it is in, -1 (an everyday car stands in).
 int commercialModelAt(float u, float chance);
+// One of vvslov's everyday pickups (CarDesign::pickupShare: the work trucks, old 4x4s and family off-roaders), for a
+// traffic car or one at the kerb with chance `chance` (u: a roll in 0..1), or -1. Its light copy is read on a worker
+// the first time it's picked; until it's in, -1 (the everyday car stands in). maxLength > 0: only one at most that long.
+int pickupModelAt(float u, float chance, float maxLength = 0.0f);
 
 } // namespace sandbox

@@ -30,6 +30,7 @@ struct NewSetSpec {
     bool singleAxle = false;           // one real axle (CarDesign::singleAxle)
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
+    float kingpin = 0.0f;              // the front wheels steer about a pin this far inboard of their centres (m)
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
     std::vector<std::string> workNames; // the job controls its Work pieces follow
     // Quads, trikes and side-by-sides (tools/cars/newset/small.py): which pairs have a knuckle or upright to draw
@@ -87,6 +88,13 @@ CarModelData::Astride astrideFromPack(const CarDesign& d, const NewSetSpec& s);
 // buses and city trucks. New entries appended after the supercars (so no model id moves), each started from the
 // closest old truck's handling and then given its own; one whose packs aren't in yet is left out.
 void addCityServiceVehicles(std::vector<CarDesign>& list);
+// vvslov's 24 pickups, off-roaders and utility trucks (numbers 240-263; tools/cars/newset/trucks.py converts them):
+// everyday pickups in traffic, the off-road, race and show trucks only to buy or find. Pads up to 240 first.
+void addTruckSet(std::vector<CarDesign>& list);
+// vvslov's semi tractors (180-199) and their trailers (200-206), in their numbers' placeholders.
+void addSemiSet(std::vector<CarDesign>& list);
+// vvslov's wheeled military vehicles: catalogue 264-272 (tools/cars/newset/military_prep.py, military.py).
+void addMilitarySet(std::vector<CarDesign>& list);
 
 
 } // namespace sandbox

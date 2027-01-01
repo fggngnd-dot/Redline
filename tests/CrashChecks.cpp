@@ -9,6 +9,7 @@
 #include "../game/src/CarModels.h"
 #include "../game/src/CarPacks.h"
 #include "../game/src/Cars.h"
+#include "../game/src/NewSetCars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
 #include "../game/src/vehicles/softbody/DamageView.h"
 #include "../game/src/vehicles/DoorCuts.h"
@@ -520,7 +521,12 @@ int main()
         // cab back 20 cm and leave the engine untouched under it. A medium truck's long nose, 1.1 m from bumper to
         // block on the G-550 Bluewater, takes up to 25 cm on its bumper, grille and radiator: then the radiator has to
         // be the thing that's hurt.)
-        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f));
+        // (Nor can a truck whose engine sits far back, behind its front axle, like the rally truck's: the front folds
+        // half a metre before the crush reaches it.)
+        float engineBack = 0.0f;
+        if (sandbox::NewSetSpec spec; cat[m].piecePack && sandbox::readNewSetSpec(cat[m].slug, spec) && spec.points.count("engine"))
+            engineBack = 0.5f * spec.size.x - spec.points.at("engine").z;
+        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f) || (engineBack > 1.8f && crush < 0.5f));
         check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
