@@ -86,6 +86,43 @@ FfxApiResource resource(const streamline::Image& image, uint32_t state)
     return r;
 }
 
+// AMD's DLLs run inside our process: if one faults (an access violation on a driver or
+// adapter it doesn't expect, as on Windows' software adapter in CI), that becomes an FSR
+// failure, and the game carries on with temporal AA instead of crashing. (MSVC's structured
+// exceptions; these helpers hold no C++ objects, so __try is allowed in them.)
+constexpr ffxReturnCode_t kCrashed = 0x7fffff01u;
+#if defined(_MSC_VER)
+ffxReturnCode_t guardedCreate(PfnFfxCreateContext fn, ffxContext* context, ffxCreateContextDescHeader* desc)
+{
+    __try {
+        return fn(context, desc, nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return kCrashed;
+    }
+}
+ffxReturnCode_t guardedDispatch(PfnFfxDispatch fn, ffxContext* context, ffxDispatchDescHeader* desc)
+{
+    __try {
+        return fn(context, desc);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return kCrashed;
+    }
+}
+ffxReturnCode_t guardedQuery(PfnFfxQuery fn, ffxContext* context, ffxQueryDescHeader* desc)
+{
+    __try {
+        return fn(context, desc);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return kCrashed;
+    }
+}
+#else
+ffxReturnCode_t guardedCreate(PfnFfxCreateContext fn, ffxContext* context, ffxCreateContextDescHeader* desc) { return fn(context, desc, nullptr); }
+ffxReturnCode_t guardedDispatch(PfnFfxDispatch fn, ffxContext* context, ffxDispatchDescHeader* desc) { return fn(context, desc); }
+ffxReturnCode_t guardedQuery(PfnFfxQuery fn, ffxContext* context, ffxQueryDescHeader* desc) { return fn(context, desc); }
+#endif
+std::string codeText(ffxReturnCode_t rc) { return rc == kCrashed ? std::string("it crashed inside AMD's DLL") : std::to_string(rc); }
+
 uint32_t ffxState(D3D12_RESOURCE_STATES st)
 {
     if (st & D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
@@ -159,10 +196,13 @@ bool evaluate(const streamline::FrameInputs& in, uint32_t outputWidth, uint32_t 
         desc.maxRenderSize = {outputWidth, outputHeight}; // (dynamic: any render size up to the window's)
         desc.maxUpscaleSize = {outputWidth, outputHeight};
         desc.fpMessage = onMessage;
-        const ffxReturnCode_t rc = s.fn.CreateContext(&s.context, &desc.header, nullptr);
+        log::info("FSR: making its context (" + std::to_string(outputWidth) + "x" + std::to_string(outputHeight) + ")");
+        const ffxReturnCode_t rc = guardedCreate(s.fn.CreateContext, &s.context, &desc.header);
         if (rc != FFX_API_RETURN_OK) {
             s.context = nullptr;
-            error = "ffxCreateContext failed (" + std::to_string(rc) + ")";
+            error = "ffxCreateContext failed (" + codeText(rc) + ")";
+            if (rc == kCrashed)
+                s.ok = false; // (never again this session)
             return false;
         }
         s.renderW = outputWidth;
@@ -172,7 +212,7 @@ bool evaluate(const streamline::FrameInputs& in, uint32_t outputWidth, uint32_t 
         // Which FSR the loader chose.
         ffxQueryGetProviderVersion pv{};
         pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
-        if (s.fn.Query(&s.context, &pv.header) == FFX_API_RETURN_OK && pv.versionName)
+        if (guardedQuery(s.fn.Query, &s.context, &pv.header) == FFX_API_RETURN_OK && pv.versionName)
             s.version = std::string("FSR ") + pv.versionName;
         else
             s.version = "FSR";
@@ -201,9 +241,11 @@ bool evaluate(const streamline::FrameInputs& in, uint32_t outputWidth, uint32_t 
     d.cameraFar = in.farPlane;
     d.cameraFovAngleVertical = in.fovY;
     d.viewSpaceToMetersFactor = 1.0f; // (our world is in metres)
-    const ffxReturnCode_t rc = s.fn.Dispatch(&s.context, &d.header);
+    const ffxReturnCode_t rc = guardedDispatch(s.fn.Dispatch, &s.context, &d.header);
     if (rc != FFX_API_RETURN_OK) {
-        error = "ffxDispatch failed (" + std::to_string(rc) + ")";
+        error = "ffxDispatch failed (" + codeText(rc) + ")";
+        if (rc == kCrashed)
+            s.ok = false;
         return false;
     }
     return true;
