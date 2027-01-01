@@ -265,6 +265,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   seat as that car's cabin shapes it (`Occupants::fitSeat`, `vehicles/SeatFit`): the seat's back, cushion, roof
   lining and pedals are measured from the cabin's own mesh once per model (on a worker thread; the checks read it
   at once), the back's lean taken from the `.parts` file's `seat_back seat_driver DEGREES` line where it has one.
+  The cushion is read straight down at four points ahead of the hips, past anything too high to be seat (more than
+  18 cm over the hip point, or 8 cm over the point behind): the steering wheel's lower rim over his thighs isn't
+  cushion (`REDLINE_OLD_SEAT_TOP=1`: the first thing hit, which lifted drivers 12 cm off some seats).
   His hips go into the crease where cushion and back meet, sitting up on the cushion (not in it), and his shoulders
   onto the backrest, lying at the seat's own angle and never further back. He keeps his head under the lining as far
   as he can (down into the cushion up to 4 cm, a slouch forward on the cushion up to 8 cm, his head laid back onto the
