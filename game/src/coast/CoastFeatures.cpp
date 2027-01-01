@@ -68,7 +68,7 @@ Vertex rockVertex(glm::vec3 p, glm::vec3 n, float shade = 1.0f)
     v.normal = n;
     v.color = {0.0f, 0.15f * shade, 0.0f};
     v.material = float(Material::Terrain);
-    v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), 1.3f}; // > 1: no grass creeps in at the shader's ragged edge
+    v.uv = {redline::terrainLayerPair(sf.rock, sf.sand), 1.3f}; // > 1: no grass creeps in at the shader's ragged edge
     v.layer = float(sf.grass);
     return v;
 }
@@ -81,7 +81,7 @@ void makeRock(MeshBuilder& mb, size_t first)
         Vertex& v = mb.data().vertices[i];
         v.color = {0.0f, 0.1f, 0.0f};
         v.material = float(Material::Terrain);
-        v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), 1.3f}; // > 1: no grass creeps in at the shader's ragged edge
+        v.uv = {redline::terrainLayerPair(sf.rock, sf.sand), 1.3f}; // > 1: no grass creeps in at the shader's ragged edge
         v.layer = float(sf.grass);
     }
 }
@@ -1090,7 +1090,7 @@ void buildCave(MeshBuilder& mb, const World& world, const Feature& f, bool far)
         Vertex& v = mb.data().vertices[i];
         v.material = float(Material::Terrain);
         v.color = {0.0f, 0.45f, 0.0f};
-        v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), 0.35f};
+        v.uv = {redline::terrainLayerPair(sf.rock, sf.sand), 0.35f};
         v.layer = float(sf.grass);
         if (v.normal.y < 0.0f)
             v.normal = -v.normal;
