@@ -66,6 +66,36 @@ GpuMemory::~GpuMemory()
         m_ring->Unmap(0, nullptr);
 }
 
+bool GpuMemory::makeHeap()
+{
+    D3D12_HEAP_DESC hd{};
+    hd.SizeInBytes = kHeapBytes;
+    hd.Properties = heapOfType(D3D12_HEAP_TYPE_DEFAULT);
+    hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+    ComPtr<ID3D12Heap> made;
+    if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&made))))
+        return false;
+    made->SetName(L"Redline streamed geometry heap");
+    // The world's meshes are read by every pass, shadows most of all: when the card is
+    // over-committed, Windows should demote something else to system RAM first.
+    ComPtr<ID3D12Device1> device1;
+    if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&device1)))) {
+        ID3D12Pageable* pageable = made.Get();
+        const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
+        device1->SetResidencyPriority(1, &pageable, &high);
+    }
+    std::lock_guard lock(m_mutex);
+    ++m_heapsMade;
+    auto slot = std::find_if(m_heaps.begin(), m_heaps.end(), [](const Heap& h) { return !h.heap; });
+    if (slot == m_heaps.end())
+        slot = m_heaps.insert(m_heaps.end(), Heap{});
+    slot->heap = std::move(made);
+    slot->ranges.reset(kHeapBytes);
+    slot->emptySince = {};
+    return true;
+}
+
 ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& block, bool newHeap)
 {
     block = {};
@@ -119,33 +149,12 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
             if (attempt == 1 || !newHeap)
                 break;
             // No room: one more heap.
-            D3D12_HEAP_DESC hd{};
-            hd.SizeInBytes = kHeapBytes;
-            hd.Properties = heapOfType(D3D12_HEAP_TYPE_DEFAULT);
-            hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
-            hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
-            ComPtr<ID3D12Heap> made;
-            if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&made))))
+            if (!makeHeap())
                 break; // out of video memory: a resource of its own may still fit
-            made->SetName(L"Redline streamed geometry heap");
-            // The world's meshes are read by every pass, shadows most of all: when the card is
-            // over-committed, Windows should demote something else to system RAM first.
-            ComPtr<ID3D12Device1> device1;
-            if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&device1)))) {
-                ID3D12Pageable* pageable = made.Get();
-                const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
-                device1->SetResidencyPriority(1, &pageable, &high);
-            }
-            std::lock_guard lock(m_mutex);
-            ++m_heapsMade;
-            auto slot = std::find_if(m_heaps.begin(), m_heaps.end(), [](const Heap& h) { return !h.heap; });
-            if (slot == m_heaps.end())
-                slot = m_heaps.insert(m_heaps.end(), Heap{});
-            slot->heap = std::move(made);
-            slot->ranges.reset(kHeapBytes);
-            slot->emptySince = {};
         }
     }
+    if (!newHeap && size <= kDedicatedFrom)
+        return nullptr; // (no room made for it: the caller keeps what it had)
     // Too big for a heap (or no heap could be made): a resource of its own.
     const D3D12_HEAP_PROPERTIES gpu = heapOfType(D3D12_HEAP_TYPE_DEFAULT);
     const D3D12_RESOURCE_DESC desc = bufferDescription(size);

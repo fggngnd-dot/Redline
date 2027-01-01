@@ -321,6 +321,8 @@ public:
     // (a mesh that doesn't fit gets a buffer of its own). For short-lived meshes made in bursts, such as bent
     // car pieces: a new 256 MB geometry heap near the card's budget stalled the GPU for 300-400 ms on vvslov's PC.
     virtual std::unique_ptr<PreparedUpload> prepareInRoom(const MeshData& data) { return prepare(data); }
+    // Whether prepare() can give anything but null (so a null from prepareInRoom means "no room").
+    virtual bool preparesUploads() const { return false; }
     // Main thread: the last step. The copy may still be in flight
     // (GpuMesh::resident() says when it has landed).
     virtual std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload>) { return nullptr; }
@@ -340,6 +342,8 @@ void setMeshUploader(MeshUploader* uploader);
 std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data);
 // MeshUploader::prepareInRoom, likewise.
 std::unique_ptr<PreparedUpload> prepareMeshUploadInRoom(const MeshData& data);
+// MeshUploader::preparesUploads on the current uploader (false if there is none).
+bool meshUploadsPrepared();
 // Main thread: MeshUploader::flushPrepared on the current uploader.
 void flushMeshUploads();
 

@@ -81,7 +81,9 @@ public:
 
     // Any thread. A buffer for `bytes` in the COMMON state, or null if video
     // memory ran out. `block` says where it is, for retire/free.
-    // newHeap false: only in a heap there is already, else a resource of its own (never another 256 MB heap).
+    // newHeap false: only in a heap there is already, else null (never another 256 MB heap, nor a resource of its
+    // own: either, taken while a blast's pieces go up with the card nearly full, had Windows page memory in for
+    // 300-950 ms before the GPU could draw, bendpc4).
     ComPtr<ID3D12Resource> createBuffer(uint64_t bytes, GeometryBlock& block, bool newHeap = true);
     // Any thread. Upload memory for `bytes` (256-byte aligned); false if even
     // a resource of its own couldn't be made.
@@ -142,6 +144,7 @@ private:
     uint64_t m_overflowBytes = 0;
     uint64_t m_heapsMade = 0, m_overflows = 0, m_heapsGivenBack = 0;
     std::atomic<int> m_draining{-1}; // setDraining()
+    bool makeHeap(); // one more empty heap (outside the lock); false when the card has no room
     std::vector<RetiredGeometry> m_retiredGeometry;
     std::vector<RetiredStaging> m_retiredStaging;
 };

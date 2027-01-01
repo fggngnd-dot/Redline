@@ -108,6 +108,7 @@ private:
         size_t indexCount = 0;                 // of the piece it was made from
         float putAt = 0.0f;                    // when its vertices last went in (game time)
         bool still = false;                    // settled into a still mesh (no per-frame copies kept for it)
+        bool behind = false;                   // its mesh is an older shape than its vertices (no room on the card then)
         // The still mesh being packed on another thread (prepareMeshUpload), for the vertices put in at settleFor.
         std::shared_future<std::shared_ptr<std::pair<redline::MeshData, std::unique_ptr<redline::PreparedUpload>>>> settling;
         float settleFor = -1.0f;
@@ -135,6 +136,8 @@ private:
         // the main thread but the copy). Empty with REDLINE_BEND_DYNAMIC=1 (the old dynamic meshes).
         std::vector<std::unique_ptr<redline::MeshData>> meshes;
         std::vector<std::unique_ptr<redline::PreparedUpload>> prepared;
+        std::vector<uint8_t> behind;  // per piece: its mesh was left behind last time (packed again, moved or not)
+        std::vector<uint8_t> noRoom;  // per piece: packed, but the card had no room ready for it
         float ms = 0.0f;
     };
     struct BendJob {
@@ -142,11 +145,13 @@ private:
         std::future<void> done;
         size_t next = 0;    // pieces put in so far (a first bend makes its meshes a few a frame)
         bool first = false; // the car's first bend: not drawn bent until all of it is in
+        int behind = 0;     // pieces left at their last shape (no room on the card)
     };
     struct CarMeshes {
         BendJob jobs[3];
         uint32_t shapeVersion[3] = {0, 0, 0};
         uint32_t dentVersion[3] = {0, 0, 0};
+        int behind[3] = {0, 0, 0}; // pieces whose mesh is an older shape: bent again as soon as it's due
         int splitVersion[3] = {-1, -1, -1};    // the Split::version its meshes were bent from
         Bent shell[3];
         std::vector<std::array<Bent, 3>> parts;

@@ -113,6 +113,7 @@ public:
     // on the main thread only records the copy on the copy queue.
     std::unique_ptr<PreparedUpload> prepare(const MeshData& data) override { return prepare(data, true); }
     std::unique_ptr<PreparedUpload> prepareInRoom(const MeshData& data) override { return prepare(data, false); }
+    bool preparesUploads() const override { return m_memory != nullptr && m_copyQueue != nullptr; }
     std::unique_ptr<PreparedUpload> prepare(const MeshData& data, bool newHeaps);
     std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
     void flushPrepared() override;

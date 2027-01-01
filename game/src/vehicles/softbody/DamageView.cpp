@@ -1058,6 +1058,10 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
     if (!dynamicBends) {
         work->meshes.resize(pieces);
         work->prepared.resize(pieces);
+        work->noRoom.assign(pieces, 0);
+        work->behind.assign(pieces, 0);
+        for (size_t p = 0; p < pieces; ++p)
+            work->behind[p] = (p == 0 ? cm.shell[variant] : cm.parts[p - 1][size_t(variant)]).behind ? 1 : 0;
     }
     job.done = std::async(std::launch::async, [work, &st, &split, bending]() {
         const auto start = std::chrono::steady_clock::now();
@@ -1071,7 +1075,7 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
                          v == 1 && p > 0 ? &shattered : nullptr, &work->redone);
             work->pieceRedone.push_back(work->redone - before);
             work->total += piece.data.vertices.size();
-            if (p < work->meshes.size() && (work->redone > before || !work->keep[p]) && !piece.data.indices.empty()) {
+            if (p < work->meshes.size() && (work->redone > before || !work->keep[p] || work->behind[p]) && !piece.data.indices.empty()) {
                 // A still mesh of its new shape, packed here (bendpc: making dynamic meshes and putting in their
                 // vertices on the main thread still cost 30-340 ms in a frame after a blast on vvslov's PC).
                 auto d = std::make_unique<redline::MeshData>();
@@ -1082,6 +1086,7 @@ bool DamageView::startBend(const Car& car, CarMeshes& cm, int variant)
                 // (Only into room the geometry heaps have: bendpc2, a new heap reserved near the card's budget
                 // right after a blast stalled the GPU 340-420 ms. Null: uploaded on the main thread.)
                 work->prepared[p] = redline::prepareMeshUploadInRoom(*d);
+                work->noRoom[p] = !work->prepared[p] && redline::meshUploadsPrepared() ? 1 : 0;
                 work->meshes[p] = std::move(d);
             }
             if (p > 0 && shattered)
@@ -1132,10 +1137,18 @@ bool DamageView::finishBend(CarMeshes& cm, int variant)
         m_bendBytes += bytes;
         const auto start = std::chrono::steady_clock::now();
         b.vertices = std::move(work.vertices[p]);
-        if (p < work.meshes.size() && work.meshes[p]) {
+        if (p < work.meshes.size() && work.meshes[p] && work.noRoom[p] && b.mesh && b.indexCount == piece.data.indices.size()) {
+            // No room ready on the card for its new shape: the last one stands, and it's packed again at the next
+            // bend (bendpc4: memory taken in a blast, with the card nearly full, had Windows page for 300-950 ms).
+            b.behind = true;
+            ++job.behind;
+            work.meshes[p].reset();
+        } else if (p < work.meshes.size() && work.meshes[p]) {
+            // (A first bend, or cut again since, with no room: made here all the same, as before.)
             b.mesh = std::make_unique<redline::Mesh>(*work.meshes[p], std::move(work.prepared[p]));
             b.indexCount = piece.data.indices.size();
             b.still = true;
+            b.behind = false;
             b.putAt = m_now;
             work.meshes[p].reset();
         } else {
@@ -1149,6 +1162,7 @@ bool DamageView::finishBend(CarMeshes& cm, int variant)
     m_lastBendMs = work.ms;
     m_lastBendRedone = work.redone;
     m_lastBendVertices = work.total;
+    cm.behind[variant] = job.behind;
     job = {};
     return true;
 }
@@ -1283,7 +1297,7 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             cm.splitVersion[v] = cut;
             cm.basis[v] = {};
         }
-        const bool stale = recut || cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
+        const bool stale = recut || cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion || cm.behind[v] > 0;
         if (!inlineBends) {
             // Bent on a thread of its own, put in over the next frames (PC check 11: one car's bend was 60-90 ms
             // in a frame of the sports-car room's first blast). Until a car's first bend is all in, it's drawn

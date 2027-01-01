@@ -535,7 +535,7 @@ const redline::Mesh* OneOffDetail::bay(int model, const CarModelData& data, floa
 {
     if (!data.oneOff || data.nearPack.empty() || dist > kLoadPieces)
         return nullptr;
-    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
+    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist, true});
     if (!first)
         want->second.dist = std::min(want->second.dist, dist);
     const auto it = m_cars.find(model);
@@ -707,6 +707,8 @@ void OneOffDetail::beginFrame(double now)
         // shuffle every frame, and near packs of 60-80 MB were read, put on the card and let go again, six in two
         // seconds (~440 MB, bendpc5).
         const bool held = m_cars.count(model) != 0;
+        if (w.bayOnly && !held)
+            continue; // (a wreck shows its own bay only if its full car is on the card already)
         near.push_back({held ? w.dist * kHeldNearer - kHeldMetres : w.dist, model});
     }
     std::sort(near.begin(), near.end());
@@ -808,6 +810,9 @@ void OneOffDetail::beginFrame(double now)
         tFind += ms(a, SteadyClock::now());
         if (!waitForLoads && busy >= 2)
             break;
+        if (!waitForLoads && m_wanted[model].dist > kShowPieces && std::abs(now - m_lastRead) < kReadEvery)
+            continue; // (one new pack every kReadEvery, but the car you're beside gets its cabin at once)
+        m_lastRead = now;
         const auto b = SteadyClock::now();
         Entry& e = m_cars[model];
         e.used = now;
@@ -850,6 +855,7 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
     const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
     if (!first)
         want->second.dist = std::min(want->second.dist, dist);
+    want->second.bayOnly = false;
     const auto it = m_cars.find(model);
     if (it == m_cars.end())
         return false;
