@@ -3960,6 +3960,7 @@ void D3D12Renderer::releaseCompleted()
     std::erase_if(m_retired, [done](const Retired& r) { return r.fenceValue <= done; });
     if (m_memory)
         m_memory->collect(done, copyCompleted());
+        m_memory->keepSpare();
 }
 
 void D3D12Renderer::openUploadList()
@@ -5361,6 +5362,40 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     {
         profile::Scope scope("render: submit"); // (a new pipeline's first use can wait here for the driver)
+        // (12-31 on vvslov's PC: one 321 ms submit in the sports room, heaps growing. A slow one is logged with what the
+        // memory looked like, to name the cause next time.)
+        const auto submitFrom = std::chrono::steady_clock::now();
+        struct SlowSubmitLog {
+            std::chrono::steady_clock::time_point from;
+            RenderStats& stats;
+            d3d12::GpuMemory* memory;
+            IDXGIAdapter* adapter;
+            ~SlowSubmitLog()
+            {
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+                if (ms < 50.0)
+                    return;
+                const d3d12::GpuMemoryStats m = memory ? memory->stats() : d3d12::GpuMemoryStats{};
+                // (Asked now: the frame's own figures are filled in later, and in the first frames not at all yet.)
+                ComPtr<IDXGIAdapter3> adapter3;
+                if (adapter && SUCCEEDED(adapter->QueryInterface(IID_PPV_ARGS(&adapter3)))) {
+                    DXGI_QUERY_VIDEO_MEMORY_INFO local{}, system{};
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local))) {
+                        stats.gpuMemoryMB = float(double(local.CurrentUsage) / (1024.0 * 1024.0));
+                        stats.gpuBudgetMB = float(double(local.Budget) / (1024.0 * 1024.0));
+                    }
+                    if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
+                        stats.gpuSystemMemoryMB = float(double(system.CurrentUsage) / (1024.0 * 1024.0));
+                }
+                char line[300];
+                std::snprintf(line, sizeof line,
+                              "Slow submit: %.0f ms; video memory %.0f of %.0f MB (system RAM %.0f), geometry heaps %.0f MB (%.0f used), "
+                              "%llu made so far",
+                              ms, double(stats.gpuMemoryMB), double(stats.gpuBudgetMB), double(stats.gpuSystemMemoryMB), m.heapMB, m.usedMB,
+                              (unsigned long long)m.heapsMade);
+                log::info(line);
+            }
+        } slowSubmit{submitFrom, m_stats, m_memory.get(), m_adapter.Get()};
         ID3D12CommandList* lists[kRecordLists + 1];
         UINT listCount = 0;
         lists[listCount++] = preList;

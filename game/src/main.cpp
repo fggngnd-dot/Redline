@@ -6723,6 +6723,32 @@ int run(int argc, char** argv, bool timeTravel)
                 liveStats.mark(now, what);
             }
         }
+        // A frame that waited 80 ms or more on the graphics card: the card's own pass times for the next few frames (the
+        // timestamps come back a few frames late) and the video memory then, to tell a heavy pass from Windows paging
+        // (12-31 on vvslov's PC: 85-355 ms "gpu wait" frames in the sports room, its card at 6,861 of 7,123 MB).
+        {
+            static int gpuLinesLeft = 0;
+            float waited = 0.0f;
+            for (const redline::profile::Section& s : redline::profile::lastFrame())
+                if (!std::strcmp(s.name, "gpu wait"))
+                    waited = s.ms;
+            if (liveHitch && waited >= 80.0f)
+                gpuLinesLeft = 4;
+            if (gpuLinesLeft > 0) {
+                --gpuLinesLeft;
+                const redline::RenderStats& rs = renderer.stats();
+                std::vector<redline::RenderStats::GpuPass> passes = rs.gpuPasses;
+                std::sort(passes.begin(), passes.end(), [](const auto& a, const auto& b) { return a.ms > b.ms; });
+                char line[512];
+                int n = std::snprintf(line, sizeof line, "  gpu: %.1f ms on the card (", double(rs.gpuFrameMs));
+                for (size_t k = 0; k < passes.size() && k < 6 && n > 0 && n < int(sizeof line) - 120; ++k)
+                    n += std::snprintf(line + n, sizeof line - size_t(n), "%s%s %.1f", k ? ", " : "", passes[k].name, double(passes[k].ms));
+                if (n > 0 && n < int(sizeof line) - 110)
+                    std::snprintf(line + n, sizeof line - size_t(n), "); video memory %.0f of %.0f MB, %.0f in system RAM; frame %ld waited %.0f ms",
+                                  double(rs.gpuMemoryMB), double(rs.gpuBudgetMB), double(rs.gpuSystemMemoryMB), long(frame - 1), double(waited));
+                redline::log::info(line);
+            }
+        }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
