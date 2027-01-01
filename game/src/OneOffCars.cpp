@@ -155,7 +155,6 @@ void setCarTrimLayers(const int (&layers)[8])
 
 size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, const CarInsideRule& rule)
 {
-    const auto marked = [](const Vertex& v) { return std::abs(v.uv.y + 1.0f) < 2e-3f && (v.material == 0.0f || v.material == 12.0f); };
     const MeshData* body = nullptr;
     for (const auto& [name, m] : meshes)
         if (name == "body")
@@ -165,8 +164,7 @@ size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, cons
     // A pack marked already (convert.py, recab.py) keeps its marks, and the rule below still runs on what it left
     // unmarked: recab marks only the cabin it trims, and with no guess for the rest, the chrome lettering on a dash
     // and a truck's fuel tank under the cab took road grime as if they were outside. (The rule marks only; it
-    // never takes a mark off, so a fully marked convert.py pack comes out the same.)
-    (void)marked;
+    // never takes a mark off and counts only the marks it adds, so a fully marked convert.py pack comes out the same.)
     // the body's outline: its widest point in 40 slices from tail to nose
     float z0 = 1e9f, z1 = -1e9f;
     for (const Vertex& v : body->vertices) {
@@ -211,7 +209,8 @@ size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, cons
             const float side = (p.x < 0.0f ? -1.0f : 1.0f) * v.normal.x;
             const bool inner = within && (plainOrMetal || v.material == 11.0f) &&
                                ((v.normal.y < -0.4f && p.y > 0.6f) || (side < -0.5f && p.y > kSill));
-            if (((inside && plainOrMetal) || inner) && v.uv.y > -1.5f) { // (-2: a cabin clear coat, kept)
+            const bool already = std::abs(v.uv.y + 1.0f) < 2e-3f;
+            if (((inside && plainOrMetal) || inner) && v.uv.y > -1.5f && !already) { // (-2: a cabin clear coat, kept)
                 v.uv.y = -1.0f;
                 ++n;
             }
