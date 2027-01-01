@@ -167,6 +167,29 @@ int main()
     check(pickLod(5.0f).lod == 0 && pickLod(100.0f).lod == 1 && pickLod(kMergedFrom).lod == 2,
           "full trees close, light ones mid, distant shapes from the merge distance", 0.0);
 
+    std::printf("Runway approaches\n");
+    {
+        // Off every runway end the 1 in 50 approach surface is clear: no tree pokes up through it.
+        int through = 0, fanned = 0;
+        float worst = -1e9f;
+        const int last = world.blocksPerSide() - 1;
+        for (int bz = std::clamp(world.blockZ(2500.0f), 0, last); bz <= std::clamp(world.blockZ(6300.0f), 0, last); ++bz)
+            for (int bx = std::clamp(world.blockX(-2400.0f), 0, last); bx <= std::clamp(world.blockX(7950.0f), 0, last); ++bx) {
+                const BlockPlan plan = world.planBlock(bx, bz);
+                wildTreeSpots(world, plan, a);
+                for (const TreeSpot& t : a) {
+                    const float top = airportApproachSurface(t.base.x, t.base.z);
+                    if (top > 1e29f)
+                        continue;
+                    ++fanned;
+                    worst = std::max(worst, t.base.y + t.height - top);
+                    through += t.base.y + t.height > top + 0.01f;
+                }
+            }
+        std::printf("  %d trees under the approaches\n", fanned);
+        check(through == 0, "no tree stands up through a runway's approach (trees above it)", double(through));
+    }
+
     std::printf("Merged far blocks\n");
     // A thick block: its merged mesh has every tree's far shape.
     TreeLibrary none; // no meshes (no renderer): far shapes only through buildTree

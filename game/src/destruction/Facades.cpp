@@ -178,6 +178,50 @@ void orientedBox(MeshData& d, const glm::vec3& centre, const glm::mat3& basis, c
     }
 }
 
+// A broken chunk of wall about `half` in size: a box whose corners are each pulled in toward the middle by
+// their own amount, cut into 12 flat triangles. Face +z carries `outer` (the wall's face); the rest `core`.
+// Always kDebrisVertices vertices (the view refreshes the shared mesh in place when the count holds).
+void brokenChunk(MeshData& d, const glm::vec3& centre, const glm::mat3& basis, const glm::vec3& half, uint32_t seed,
+                 const Vertex& outer, const Vertex& core)
+{
+    glm::vec3 p[8];
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 sign((i & 1) ? 1.0f : -1.0f, (i & 2) ? 1.0f : -1.0f, (i & 4) ? 1.0f : -1.0f);
+        const glm::vec3 pull(0.12f + 0.4f * hashUnit(seed, 10 + uint32_t(i)), 0.12f + 0.4f * hashUnit(seed, 20 + uint32_t(i)),
+                             0.1f + 0.3f * hashUnit(seed, 30 + uint32_t(i)));
+        p[i] = centre + basis * (sign * half * (glm::vec3(1.0f) - pull));
+    }
+    const int faces[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    for (int f = 0; f < 6; ++f) {
+        const Vertex& lk = f == 1 ? outer : core;
+        const int* q = faces[f];
+        // Each face split along a seeded diagonal: two tilted facets.
+        const bool flip = hashUnit(seed, 40 + uint32_t(f)) < 0.5f;
+        const int tris[2][3] = {{q[0], q[1], flip ? q[3] : q[2]}, {flip ? q[1] : q[0], q[2], q[3]}};
+        for (const auto& t : tris) {
+            glm::vec3 a = p[t[0]], b = p[t[1]], c = p[t[2]];
+            glm::vec3 n = glm::cross(b - a, c - a);
+            const float len = glm::length(n);
+            n = len > 1e-9f ? n / len : glm::vec3(0, 1, 0);
+            if (glm::dot(n, (a + b + c) / 3.0f - centre) < 0.0f) {
+                std::swap(b, c);
+                n = -n;
+            }
+            const glm::vec3 helper = std::abs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+            const glm::vec3 ta = glm::normalize(glm::cross(helper, n)), tb = glm::cross(n, ta);
+            const auto base = uint32_t(d.vertices.size());
+            for (const glm::vec3& v3 : {a, b, c}) {
+                Vertex v = lk;
+                v.position = v3;
+                v.normal = n;
+                v.uv = {glm::dot(v3, ta), glm::dot(v3, tb)};
+                d.vertices.push_back(v);
+            }
+            d.indices.insert(d.indices.end(), {base, base + 1, base + 2});
+        }
+    }
+}
+
 glm::mat3 turn(float yaw, float pitch, float roll)
 {
     const glm::mat3 y(glm::vec3(std::cos(yaw), 0, -std::sin(yaw)), glm::vec3(0, 1, 0), glm::vec3(std::sin(yaw), 0, std::cos(yaw)));
@@ -417,8 +461,13 @@ void carveWounds(MeshData& data, const std::vector<FacadeWound>& wounds, glm::ve
 void debrisMesh(const std::vector<FacadeDebris>& debris, const glm::vec3& origin, MeshData& out)
 {
     out.origin = origin;
+    // Each piece is a broken chunk, not a box: its eight corners pulled in by different amounts, so every face
+    // is a pair of tilted facets. The wall's own face is one side; the rest is raw grey core.
+    const Surfaces& sf = surfaces();
     for (const FacadeDebris& d : debris)
-        orientedBox(out, d.position - origin, glm::mat3_cast(d.rotation), d.half, look(Material::Plain, d.layer, d.tint));
+        brokenChunk(out, d.position - origin, glm::mat3_cast(d.rotation), d.half, d.seed, look(Material::Plain, d.layer, d.tint),
+                    look(Material::Concrete, sf.concrete, glm::mix(glm::vec3(0.5f, 0.48f, 0.45f), d.tint, 0.25f) *
+                                                          (0.8f + 0.25f * hashUnit(d.seed, 7))));
     out.bounds = {};
     for (const Vertex& v : out.vertices)
         out.bounds.include(v.position + origin);
@@ -666,9 +715,11 @@ void FacadeDamage::throwDebris(const FacadeWound& w, float push, const glm::vec3
         d.rotation = glm::angleAxis(hashUnit(w.seed, 540 + uint32_t(i)) * 6.283f, glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f)));
         d.tint = w.wallTint * 0.85f;
         d.layer = w.wallLayer;
+        d.seed = w.seed * 7919u + uint32_t(i) * 104729u + 17u;
         d.mass = 1900.0f * 8.0f * d.half.x * d.half.y * d.half.z; // brick/concrete ~1.9 t/m3
         d.lot = w.lot;
-        d.body = m_physics.addDynamic(boxShape(d.half), d.position, d.rotation, d.mass, 0.6f, 0.1f);
+        // (The chunk drawn is the box with its corners pulled in: a collision box this much smaller keeps it on the ground.)
+        d.body = m_physics.addDynamic(boxShape(d.half * 0.72f), d.position, d.rotation, d.mass, 0.6f, 0.1f);
         JPH::BodyInterface& bi = m_physics.bodies();
         const float out = (fromOutside ? 0.25f : 1.0f) * push * (0.5f + hashUnit(w.seed, 560 + uint32_t(i)));
         const glm::vec3 v = w.normal * out + w.right * (hashUnit(w.seed, 580 + uint32_t(i)) - 0.5f) * push * 0.4f +

@@ -279,6 +279,22 @@ struct LocalLight {
     float halo = 1.0f;
 };
 
+// A soft mass of smoke ray-marched as a volume (smoke round 8): a blast's
+// cloud, a segment of a fire's column. A ball of `radius` (stretched upright
+// by `stretch`: height / width) whose outline and inside are torn by 3D noise
+// in world space, so overlapping volumes merge into one mass.
+struct SmokeVolume {
+    glm::vec3 centre{0.0f};
+    float radius = 2.0f;
+    glm::vec3 albedo{0.05f};   // soot colour (linear)
+    float density = 1.0f;      // extinction per metre at its core (about 1 = dense soot)
+    float heat = 0.0f;         // burning inside: 0 soot .. 1 orange .. 1.2 a white-hot core (a fireball)
+    float stretch = 1.0f;      // height / width
+    float seed = 0.0f;         // which part of the noise it shows
+    float glow = 0.0f;         // flames under it lighting its belly, 0..1
+    float edge = 0.0f;         // -1 soft, aged smoke (gentle lumps, wide thin rim) .. 0 .. 1 firm and unbroken (a column's body)
+};
+
 // A district with its power out: a box on the ground (world X/Z) and how
 // dark it is (0 normal .. 1 out; it flickers on the way out and back).
 struct BlackoutArea {
@@ -354,6 +370,9 @@ struct RenderStats {
     // The renderer's own share, for the memory breakdown (Direct3D 12): render targets, the surface
     // texture arrays, and the ray tracing bottom levels of the meshes near the camera.
     float targetMB = 0.0f, textureMB = 0.0f, rayTracingMB = 0.0f;
+    // Texture streaming: sets whose top mip is on the card (streamed ones), MB of those, loads under way.
+    int topMipSets = 0, topMipLoading = 0;
+    float topMipMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
@@ -658,6 +677,15 @@ public:
     std::vector<LocalLight> localLights;
     // Districts with no power (a blacked-out grid): lit windows, signs, glows
     // and room lights of the static world (params.w flag 64) go dark in them.
+    // Smoke volumes this frame (smoke round 8): blast clouds and fire columns,
+    // ray-marched at half size after the scene, cut off by what stands behind
+    // them. The kMaxSmokeVolumes nearest are drawn; render() empties it.
+    // smokeQuality: 0 low (16 steps) .. 3 ultra (48). Off = nothing drawn
+    // (the game then draws its older smoke cards).
+    static constexpr size_t kMaxSmokeVolumes = 16;
+    std::vector<SmokeVolume> smokeVolumes;
+    bool volumetricSmoke = true;
+    int smokeQuality = 1;
     static constexpr size_t kMaxBlackouts = 8;
     std::vector<BlackoutArea> blackouts;
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
@@ -693,6 +721,22 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // Texture streaming (Direct3D 12): the finest mip each texture set's surfaces want now (per layer; e.g.
+    // TextureUseMeter::wanted(), prefetched along the camera's speed) and the room left under the video memory
+    // budget (MB, < 0 over, 0 unknown). The renderer keeps a set's top mip on the card while it is wanted, fading
+    // it in and out. The other renderers keep every mip and ignore this.
+    virtual void wantTextureMips(const std::vector<float>& finestMip, double headroomMB)
+    {
+        (void)finestMip;
+        (void)headroomMB;
+    }
+    // The top mips held for that (MB), and giving some back when the card runs short (returns MB freed).
+    virtual double streamedTextureMB() const { return 0.0; }
+    virtual double shrinkStreamedTextures(double wantMB)
+    {
+        (void)wantMB;
+        return 0.0;
+    }
     // True when this renderer keeps texture layer `cacheId` (TextureSetData::
     // cacheIds) in a cache of its own and will load it itself: pass it to
     // TextureLibrary::build so those pixels aren't read for nothing.

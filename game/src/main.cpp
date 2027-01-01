@@ -257,6 +257,7 @@
 #include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
+#include <redline/TextureUse.h>
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
@@ -477,6 +478,7 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --charge KG                ...as a high-explosive charge of KG kg TNT (grenade 0.25, rocket 0.7, car bomb 200)
+//   --blast-age S              ...its look starts S seconds old (to see its cloud late on without minutes of frames)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
@@ -488,13 +490,18 @@ bool writeRadioDemo(const std::string& path)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
-//   --doors-open F             ... with its doors held open F (0..1)
+//   --doors-open F             ... with its doors held open F (0..1); the car show's cars too
+//   --show-shot                the car show's cars each take a bullet in the rear bumper (a wreck from then on)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (its number or slug) on the road by the start
 //   --engine-on                ... with its engine running and its lights on (stills)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
+//   --texture-use SIZE         log which texture sets come close enough for their top mip (as SIZE px sets) every
+//                              30 s, and the list at exit (--texture-use-bias B: the mip bias assumed, default -1;
+//                              --texture-use-height H: as if the screen were H pixels tall)
+//   --no-texture-streaming     Direct3D 12: keep every texture set's top mip on the card (as REDLINE_NO_TEXTURE_STREAMING=1)
 //   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
 //                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
@@ -751,6 +758,8 @@ struct Options {
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
     long knockProps = -1; // --knock-props FRAME: knocks over the street furniture round Teo then (as a car would)
     std::optional<glm::vec2> blastSpot; // --blast-spot X Z: the --blast-at / B blast goes off there instead
+    std::optional<glm::vec2> smokeTest; // --smoke-test X Z: fixed smoke volumes there (a cloud, a fireball, a column)
+    std::optional<glm::vec2> puffTest; // --puff-test X Z: a fixed row of smoke puffs there (GL vs D3D12 comparison)
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
@@ -815,10 +824,15 @@ struct Options {
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    bool showShot = false;  // --show-shot: the car show's cars take a bullet each (drawn as wrecks)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
+    int textureUseSize = 0;  // --texture-use SIZE: log which texture sets want their top mip (as SIZE px sets)
+    int textureUseHeight = 0;     // --texture-use-height H: as if the screen were H pixels tall
+    float textureUseBias = -0.5f; // (the upscaler samples its smaller picture ~0.5 mip sharper than the screen's)
+    bool noTextureStreaming = false; // --no-texture-streaming (also REDLINE_NO_TEXTURE_STREAMING=1)
     float cruiseKmh = 0.0f; // --cruise KMH: the car drives itself along the streets at this speed (RoadCruise.h)
     float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
@@ -938,6 +952,7 @@ struct Options {
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    bool volumetricSmoke = true;  // --no-smoke-volumes: blasts and fire columns as puff cards (the old way)
     float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
     float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
@@ -1251,10 +1266,18 @@ Options parseOptions(int argc, char** argv)
                 o.takeoverModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--blast-age") && i + 1 < argc) {
+            sandbox::fx::ExplosionFx::testAge = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 600.0f);
         } else if (!std::strcmp(argv[i], "--charge") && i + 1 < argc) {
             o.chargeKg = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2000.0f);
         } else if (!std::strcmp(argv[i], "--knock-props") && i + 1 < argc) {
             o.knockProps = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--smoke-test") && i + 2 < argc) {
+            o.smokeTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
+        } else if (!std::strcmp(argv[i], "--puff-test") && i + 2 < argc) {
+            o.puffTest = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
+            i += 2;
         } else if (!std::strcmp(argv[i], "--blast-spot") && i + 2 < argc) {
             o.blastSpot = glm::vec2(std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr));
             i += 2;
@@ -1287,6 +1310,8 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
+        } else if (!std::strcmp(argv[i], "--show-shot")) {
+            o.showShot = true;
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--car-age") && i + 1 < argc) {
@@ -1305,6 +1330,19 @@ Options parseOptions(int argc, char** argv)
             o.dive = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--texture-use") && i + 1 < argc) {
+            o.textureUseSize = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--no-texture-streaming")) {
+            o.noTextureStreaming = true;
+#ifdef _WIN32
+            _putenv_s("REDLINE_NO_TEXTURE_STREAMING", "1"); // (the renderer reads it when it starts)
+#else
+            setenv("REDLINE_NO_TEXTURE_STREAMING", "1", 1);
+#endif
+        } else if (!std::strcmp(argv[i], "--texture-use-height") && i + 1 < argc) {
+            o.textureUseHeight = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--texture-use-bias") && i + 1 < argc) {
+            o.textureUseBias = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cruise") && i + 1 < argc) {
             o.cruiseKmh = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -1478,6 +1516,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--cloud-flight") && i + 1 < argc) {
             o.cloudFlight = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
             o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--no-smoke-volumes")) {
+            o.volumetricSmoke = false;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--shadows") && i + 1 < argc) {
@@ -2335,6 +2375,9 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
+// Blender-built cars keep their middle body and clear glass out to here (the far body only past it, where a car
+// is a few dozen pixels across): at 32 m the swap to the far body's tinted windows and thinner shell showed.
+constexpr float kCarMidReach = 60.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
 constexpr float kCarBoostBurst = 1.0f;     // s: a tap of the dev boost key
 // A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
@@ -2572,6 +2615,7 @@ int run(int argc, char** argv, bool timeTravel)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     loading.stage("Textures, trees and skin", 0.05f);
     redline::TextureLibrary textureLibrary;
+    redline::TextureUseMeter textureUse; // --texture-use
     sandbox::registerSurfaces(textureLibrary);
     if (timeTravel)
         sandbox::springfield::registerHouseSurfaces(textureLibrary); // clapboard, slab rock, roof tabs: Springfield's houses
@@ -2615,6 +2659,19 @@ int run(int argc, char** argv, bool timeTravel)
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
         renderer.setTextures(textureLibrary.build(size, ownTextureCache));
+        // The meter runs for texture streaming (Direct3D 12: top mips on the card only while their surfaces come
+        // close), and for --texture-use's report.
+        const bool streams = renderer.api() == redline::GraphicsApi::Direct3D12 && !opt.noTextureStreaming;
+        if (opt.textureUseSize > 0 || streams) {
+            std::vector<float> uvScale;
+            std::vector<std::string> names;
+            for (size_t i = 0; i < textureLibrary.size(); ++i) {
+                uvScale.push_back(1.0f / std::max(textureLibrary.layer(int(i)).tileMetres, 1e-3f));
+                names.push_back(textureLibrary.layer(int(i)).name);
+            }
+            textureUse.setLayers(std::move(uvScale), std::move(names), uint32_t(opt.textureUseSize > 0 ? opt.textureUseSize : int(size)));
+            textureUse.setScreenHeight(opt.textureUseHeight);
+        }
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -3259,6 +3316,16 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::VehicleMemory vehicleMemory;
     vehicleMemory.setBudgetMB(double(settings.vehicleMemoryMB));
     vehicleMemory.useBudget(&vram);
+    {
+        // Texture streaming's top mips (Direct3D 12): after the world's spare chunks and the vehicles, before the
+        // world's detail (a sharp close-up is what the eye notices first).
+        redline::VideoMemoryBudget::Category c;
+        c.name = "textures: top mips";
+        c.order = 2;
+        c.usedMB = [&renderer] { return renderer.streamedTextureMB(); };
+        c.shrink = [&renderer](double wantMB) { return renderer.shrinkStreamedTextures(wantMB); };
+        vram.add(std::move(c));
+    }
     sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
     aircraftView.useMemory(&vehicleMemory);
     sandbox::water::BoatPackView boatPackView;    // vvslov's handed-over boats (water/BoatPacks.h)
@@ -3589,6 +3656,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
+    renderer.volumetricSmoke = opt.volumetricSmoke;
     renderer.debugView = opt.pbrRange ? 1 : opt.debugView;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -4175,6 +4243,7 @@ int run(int argc, char** argv, bool timeTravel)
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
+        renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
         renderer.shadowsEnabled = shadowSetting > 0;
         renderer.shadowDistance = shadowDistanceFor(shadowSetting);
@@ -5911,6 +5980,8 @@ int run(int argc, char** argv, bool timeTravel)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
                           [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Smoke volumes", "Blast clouds and fire columns ray-marched as real smoke (half size, 16 nearest). Off = the old puff cards (to compare frame times).",
+                          [&] { return renderer.volumetricSmoke; }, [&](bool v) { renderer.volumetricSmoke = v; });
             dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
                           [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
@@ -6432,6 +6503,14 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
                                                          yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
                     car->keep = true;
+                    if (opt.doorsOpen > 0.0f)
+                        for (int k = 0; k < 4; ++k) {
+                            car->openDoor(k, 1e9f);
+                            car->door[size_t(k)] = opt.doorsOpen;
+                            car->doorTarget[size_t(k)] = opt.doorsOpen;
+                        }
+                    if (opt.showShot)
+                        sim.cars().bulletHit(*car, glm::vec3(0.0f, 0.45f, -sim.carModels()[m].halfExtents.z));
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;
                     if (opt.showLights) {
@@ -10215,6 +10294,8 @@ int run(int argc, char** argv, bool timeTravel)
         drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
+        renderer.smokeVolumes.clear(); // (whatever a frame that drew no scene left behind)
+        sandbox::fx::setSmokeVolumeSink(renderer.volumetricSmoke ? &renderer.smokeVolumes : nullptr); // (smoke round 8)
         const auto& bones = sim.playerBones();
         // On a quad, the trike or in the open side-by-side there's no glass: the rider is drawn as on a bike.
         const bool ridingInOpen = sim.playerCar() && sandbox::carCatalogue()[size_t(sim.playerCar()->model)].powersport;
@@ -10840,7 +10921,8 @@ int run(int argc, char** argv, bool timeTravel)
                     return dist < line;
                 return (lastDetail & bit) ? dist < line + kBand : dist < line - kBand;
             };
-            const bool near = within(kCarDetailDistance, 1);
+            const CarMeshes& cm = carMeshes[size_t(model)];
+            const bool near = within(cm.bodyMid ? kCarMidReach : kCarDetailDistance, 1);
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
             const bool wheelNear = within(kCarMidDistance, 2);
@@ -10851,7 +10933,6 @@ int run(int argc, char** argv, bool timeTravel)
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
             const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
-            const CarMeshes& cm = carMeshes[size_t(model)];
             if (!cm.in())
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             if (mdl.lazyPack)
@@ -11612,12 +11693,61 @@ int run(int argc, char** argv, bool timeTravel)
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
-        serviceView.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
+        // (With the day cycle running, `environment` keeps the preset it started from: the hour's real dark is
+        // lightNow's. Read from `environment`, a blast at 23:00 in a day-cycle game counted as broad day and its
+        // light was cut to the daytime share: 12-31 PC check.)
+        const float nightNow = std::clamp(dayCycle ? lightNow.nightLights : environment.nightLights, 0.0f, 1.0f);
+        serviceView.darkness = nightNow;
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
+        explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
+        explosionFx.darkness = nightNow;
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
+        if (opt.smokeTest) {
+            // Still smoke volumes across the view at the spot (left to right along +z): a fire's black
+            // column (three segments), a blast's grey-brown cloud, a burning fireball.
+            const glm::vec3 c(opt.smokeTest->x, 0.0f, opt.smokeTest->y);
+            for (int k = 0; k < 3; ++k) {
+                redline::SmokeVolume v;
+                v.centre = c + glm::vec3(0.0f, 3.0f + 4.2f * float(k), -6.0f + 0.6f * float(k));
+                v.radius = 1.6f + 0.7f * float(k);
+                v.stretch = 1.6f;
+                v.albedo = glm::vec3(0.035f, 0.033f, 0.031f);
+                v.density = 1.6f - 0.35f * float(k);
+                v.seed = 1.0f + float(k);
+                v.glow = k == 0 ? 0.6f : 0.0f;
+                renderer.smokeVolumes.push_back(v);
+            }
+            redline::SmokeVolume cloud;
+            cloud.centre = c + glm::vec3(0.0f, 5.0f, 0.5f);
+            cloud.radius = 4.5f;
+            cloud.albedo = glm::vec3(0.16f, 0.14f, 0.12f);
+            cloud.density = 1.0f;
+            cloud.seed = 7.0f;
+            renderer.smokeVolumes.push_back(cloud);
+            redline::SmokeVolume fireball;
+            fireball.centre = c + glm::vec3(0.0f, 2.6f, 6.5f);
+            fireball.radius = 2.6f;
+            fireball.albedo = glm::vec3(0.06f, 0.05f, 0.045f);
+            fireball.density = 2.0f;
+            fireball.heat = 1.0f;
+            fireball.seed = 11.0f;
+            renderer.smokeVolumes.push_back(fireball);
+        }
+        if (opt.puffTest) {
+            // One row of still puffs across the view at the spot, each kind once (left to right along +z):
+            // dense black, thin brown, a fireball's, wall dust; one big brown puff above them.
+            const glm::vec3 c(opt.puffTest->x, 2.5f, opt.puffTest->y);
+            const float t = 0.0f; // (no turn)
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(0), c + glm::vec3(0, 0, -5.4f), 1.5f, 0.9f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, -1.8f), 1.5f, 0.35f, t, 0.0f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 0, 1.8f), 1.5f, 1.0f, t, 4.9f, viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCardTinted(glm::vec3(0.62f, 0.5f, 0.45f)), c + glm::vec3(0, 0, 5.4f), 1.5f, 0.9f, t, 0.0f,
+                                       viewPos, instances);
+            sandbox::fx::pushSmokePuff(sandbox::fx::smokePuffCard(2), c + glm::vec3(0, 4.5f, 0), 3.5f, 0.8f, t, 0.0f, viewPos, instances);
+        }
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
                            environment.nightLights > 0.5f, instances);
@@ -13079,6 +13209,11 @@ int run(int argc, char** argv, bool timeTravel)
                     shadowBase = renderer.localShadowContrast; // (the settings changed it)
                 renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
             }
+            if (textureUse.ready() && frame % 2 == 0) {
+                redline::profile::Scope useScope("textures: wanted mips");
+                textureUse.note(drawList, instances, view, size, opt.textureUseBias, window.time());
+                renderer.wantTextureMips(textureUse.wanted(), vram.known() ? vram.headroomMB() : 0.0);
+            }
             loading.cover(); // the first frames: still the loading screen on top (LoadingScreen.h)
             renderer.render(drawList, instances, view, frameEnv, size);
             loading.covered();
@@ -13393,6 +13528,11 @@ int run(int argc, char** argv, bool timeTravel)
                     nextBreakdown = now + 30.0;
                     reportedMB = totalMB;
                     redline::log::info(sandbox::videoMemoryBreakdown(rs) + ". Vehicles: " + vehicleMemory.summary());
+                    if (textureUse.ready())
+                        redline::log::info("Texture use: " + textureUse.line() + ". Streamed: " +
+                                           std::to_string(rs.topMipSets) + " sets' top mips on the card (" +
+                                           std::to_string(int(rs.topMipMB)) + " MB of pool), " +
+                                           std::to_string(rs.topMipLoading) + " loading");
                 }
             }
         }
@@ -13522,6 +13662,8 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::crash::test(opt.crashTest);
     }
 
+    if (textureUse.ready())
+        redline::log::info("Texture use at exit: " + textureUse.line() + "\n" + textureUse.report());
     redline::log::info("At exit. " + sandbox::videoMemoryBreakdown(renderer.stats(), 30) + ". Vehicles: " + vehicleMemory.summary() +
                        ", " + std::to_string(vehicleMemory.dropped()) + " sets let go");
     places->shutdown(sim);
