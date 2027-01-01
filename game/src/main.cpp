@@ -10127,7 +10127,11 @@ int run(int argc, char** argv, bool timeTravel)
                     if (glm::length(vs.velocity) < 3.0f || glm::distance(vs.position, viewPos) > 70.0f)
                         continue;
                     const sandbox::weather::GroundWater gw = wx.groundAt(vs.position);
-                    const float water = std::clamp(0.25f * gw.wet + 0.5f * gw.puddles * gw.wet + 0.6f * gw.film, 0.0f, 1.0f);
+                    // Rain falling now keeps the road's texture brim-full even where no film runs over it (Gallaway's film
+                    // is 0 below heavy rain), and that is what tyres throw: spray from wet + puddles + film alone was a
+                    // quarter in steady rain, close to invisible behind a car at 50 km/h (12-31).
+                    const float rainNow = std::clamp(wx.rainRateAt(vs.position) / 8.0f, 0.0f, 1.0f) * gw.wet;
+                    const float water = std::clamp(0.25f * gw.wet + 0.5f * gw.puddles * gw.wet + 0.6f * gw.film + 0.55f * rainNow, 0.0f, 1.0f);
                     if (water <= 0.02f)
                         continue;
                     for (int w = 0; w < 4; ++w) {

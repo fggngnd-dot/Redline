@@ -265,7 +265,10 @@ void drawSmokeColumn(const SmokeColumn& c, const glm::vec3& viewPos, const glm::
             const glm::vec2 out2 = glm::vec2(std::cos(way), std::sin(way)) * (over * 1.1f + r * 0.5f);
             side = glm::vec3(out2.x, 0.0f, out2.y) + side * 0.4f;
             r = std::min(r * (1.0f + 0.06f * over), std::max(width * 2.2f, headroom * 0.3f));
-            y = roof - c.base.y - r * 0.45f;
+            // Its centre 0.85 r under the roof: the puff's cover is all but gone by then (its torn outer half), so what
+            // crosses the ceiling is see-through. At 0.45 r each camera-facing card cut the ceiling along a
+            // straight line where it was still thick, and the overlapping cuts drew square edges (PC smokeceil).
+            y = roof - c.base.y - r * 0.85f;
             spreadOut = 1.0f / (1.0f + 0.12f * over);
         }
         const glm::vec3 centre = c.base + (indoors ? glm::vec3(0.0f) : bend) + side + glm::vec3(0.0f, y, 0.0f); // (no wind under a roof)
