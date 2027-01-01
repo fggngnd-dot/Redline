@@ -1734,7 +1734,7 @@ int main()
         check(carId && stoppedId && truckId, "a stopped car ahead, the crew's pickup parked behind", carId && stoppedId && truckId);
         if (carId && stoppedId && truckId) {
             glm::vec2 truckAt{0.0f};
-            float gap = 1e9f, truckMoved = 0.0f;
+            float gap = 1e9f, truckMoved = 0.0f, truckPushedBack = 0.0f;
             bool backedOff = false;
             run(sim, 150.0f, [&] {
                 const TrafficAgent* cc = traffic.findAgent(carId);
@@ -1749,6 +1749,7 @@ int main()
                                 double(cp.y), double(tp.x), double(tp.y), double(glm::length(cp - tp)), double(glm::dot(cp - tp, f)));
                 }
                 truckMoved = std::max(truckMoved, glm::length(tp - truckAt));
+                truckPushedBack = std::max(truckPushedBack, -glm::dot(tp - truckAt, f));
                 const float along = glm::dot(cp - tp, f), across = std::abs(glm::dot(cp - tp, glm::vec2(f.y, -f.x)));
                 if (across < cc->halfWidth + tr->halfWidth + 0.3f)
                     gap = std::min(gap, along - cc->halfLength - tr->halfLength);
@@ -1756,9 +1757,11 @@ int main()
                 return false;
             });
             const TrafficAgent* tr = traffic.findAgent(truckId);
-            std::printf("    %s; closest it came to the pickup %.2f m; the pickup moved %.2f m\n",
-                        backedOff ? "it backed off" : "it never backed off", double(gap), double(truckMoved));
-            check(tr && tr->car && truckMoved < 0.2f, "the parked pickup is never touched (m it moved)", truckMoved);
+            std::printf("    %s; closest it came to the pickup %.2f m; the pickup moved %.2f m (%.2f m of it back)\n",
+                        backedOff ? "it backed off" : "it never backed off", double(gap), double(truckMoved), double(truckPushedBack));
+            // (Backed into, the pickup would go back, away from the car. On Windows CI, 01-01, other traffic coming up
+            // the lane behind clipped the parked pickup's rear bumper and shoved it 0.5 m forward, the car 4.5 m clear.)
+            check(tr && tr->car && truckPushedBack < 0.2f, "the parked pickup is never pushed back by it (m)", truckPushedBack);
             check(gap > 2.0f, "the car keeps well clear of it, backing off or waiting (closest m)", gap);
             traffic.removeAgent(carId);
             traffic.removeAgent(stoppedId);
