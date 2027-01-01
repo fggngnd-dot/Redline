@@ -72,6 +72,7 @@ const char* engineName(EngineSound s)
     case EngineSound::Diesel: return "diesel";
     case EngineSound::V10: return "v10";
     case EngineSound::V12: return "v12";
+    case EngineSound::Steam: return "steam";
     }
     return "inline4";
 }
@@ -423,9 +424,11 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_ba
         m_wetPassPeak.push_back(c ? loudestAt(*c) : 0.0f);
     m_squeal = std::make_shared<LoopVoice>(m_bank.get("cars/tyre_squeal"));
     m_horn = std::make_shared<LoopVoice>(m_bank.get("cars/horn_hold"));
+    m_whistle = std::make_shared<LoopVoice>(m_bank.get("cars/whistle_hold"));
     m_device.add(m_road);
     m_device.add(m_squeal);
     m_device.add(m_horn);
+    m_device.add(m_whistle);
     m_helicopter = std::make_shared<LoopVoice>(m_bank.get("cars/helicopter"));
     m_device.add(m_helicopter);
     m_flap = std::make_shared<LoopVoice>(m_bank.get("cars/tyre_flap"));
@@ -461,6 +464,7 @@ CarAudio::~CarAudio()
         m_device.remove(m_roadSnow.get());
     m_device.remove(m_squeal.get());
     m_device.remove(m_horn.get());
+    m_device.remove(m_whistle.get());
     m_device.remove(m_flap.get());
     m_device.remove(m_rim.get());
     for (auto& slot : m_sirens)
@@ -864,7 +868,14 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         m_squeal->gain = 0.0f;
     }
     const bool hornOn = horn && car != nullptr;
-    m_horn->gain = hornOn ? 0.45f : 0.0f;
+    // A steam engine's horn is its whistle: the rising note on the pull, then the held note.
+    const bool whistle = hornOn && carCatalogue()[size_t(car->model)].whistle;
+    if (whistle && !m_hornWasOn)
+        playOneShot({m_bank.get("cars/whistle_start")}, 0.4f, 0.0f, 1.0f, 20000.0f, 0.0f);
+    m_whistleHeld = whistle ? m_whistleHeld + dt : 0.0f;
+    m_horn->gain = hornOn && !whistle ? 0.45f : 0.0f;
+    // (the held note takes over as the pull's own rise ends, 1.15 s in)
+    m_whistle->gain = 0.4f * std::clamp((m_whistleHeld - 0.95f) / 0.2f, 0.0f, 1.0f);
     m_hornWasOn = hornOn;
 
     for (const CrashEvent& e : crashes) {

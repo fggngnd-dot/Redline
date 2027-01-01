@@ -43,6 +43,7 @@
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
 #include "weather/Floods.h"
+#include "vehicles/Amphibian.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "aircraft/Aircraft.h"
@@ -91,6 +92,7 @@ struct SimInput : PlayerInput {
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
     float boatDive = 0.0f;               // a submarine's dive control (+1 down .. -1 up)
+    std::array<float, 6> levers{};       // a working machine's levers (-1..1: lift, swing, reach, tilt, swing2, reach2), Car::levers
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
@@ -259,6 +261,7 @@ public:
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
+    glm::quat seatRotation(const Car& car) const; // the way the driver faces (a machine's cab may swing)
 
     // Weapons and fighting. noise() is what pedestrian AI can read
     // (weapon drawn, aiming, shots fired and where).
@@ -754,6 +757,8 @@ public:
     bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Just in a working machine (its first ten seconds at the controls): its levers' keys (CarModelData::leverNames).
+    const std::string& machinePrompt() const { return m_machinePrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
     uint32_t parkExcavatorAhead(float ahead = 9.0f);
     // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
@@ -852,6 +857,7 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    void stepAmphibians(const redline::physics::DriverInput& drive); // an amphibious truck in the water: vehicles/Amphibian.h
     // Winter S5: the ice's collision round the player, what stands on it (and
     // breaks through), cold water, climbing out of a hole.
     void stepIce(const SimInput& input);
@@ -956,6 +962,7 @@ private:
     bool m_toldFrost = false;
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
+    std::unordered_map<uint32_t, vehicles::AmphibianState> m_amphibians; // by car id, while one's in the water
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;
@@ -1050,6 +1057,9 @@ private:
     void finishLeaving(Car& car);
     void stepWalkToCar(SimInput& input); // walks him up to the door, then gets in
     std::string m_excavatorPrompt;
+    std::string m_machinePrompt;
+    uint32_t m_machineHintCar = 0;
+    float m_machineHintUntil = 0.0f;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;
         bool seen = false;

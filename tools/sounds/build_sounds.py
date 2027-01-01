@@ -121,6 +121,10 @@ SOUNDS = [
     ('cars/road', 'loop', [T(591079, 30.0, 38.0)]),
     ('cars/horn_hold', 'loop', [T(217138, 0.40, 1.20)]),
     ('cars/horn_start', 'hit', [T(217138, 0.02, 0.42)]),
+    # A steam traction engine's chime whistle at a steam rally (jwm-art, CC BY 3.0): the Hartland Traction 8's
+    # horn (CarDesign::whistle). Its pitch settles, then holds on its 562 Hz note.
+    ('cars/whistle_hold', 'loop', [T(123997, 9.1, 10.4)]),
+    ('cars/whistle_start', 'hit', [T(123997, 7.95, 9.1)]),
     ('cars/honk', 'hit', [T(719428, 0.98, 1.30), T(719428, 1.98, 2.48), T(217138, 0.02, 1.50), T(553150, 0.0, 4.4), T(553149, 0.0, 3.0)]),
     ('cars/siren_police', 'loop', [T(159753, 1.0, 13.0)]),
     ('cars/helicopter', 'loop', [T(181071, 1.0, 21.0)]),  # a real police helicopter, hovering
@@ -567,6 +571,19 @@ ENGINES = {
         'gap': 0.15,  # a narrow rev range: fewer windows, fewer changeovers
         'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
             ('track', 451935, a, e, f0, 20, load) for a, e, f0 in ((3.1, 5.6, 55), (6.0, 9.5, 89)) for load in (1, 0)],
+    },
+    'steam': {  # A steam traction engine: one running steadily on the spot at a steam rally (jwm-art, CC BY 3.0),
+                # and two driving past (mike_stranks, CC0), EQ'd toward the first. A compound engine exhausts twice
+                # a turn, so rpm = beats a second x 30 (the steady one beats 4.17 a second: 125 rpm). The passing
+                # takes are cut where their beat holds, each at its measured beat (the pass's Doppler included).
+        'idle': (123996, 1.0, 23.0, 125),
+        'match': 0.6,
+        'gap': 0.15,
+        'points': [('steady', 407392, 16.5, 19.5, 84, load) for load in (1, 0)] + [
+            ('steady', 123996, a, a + 3.0, 125, load) for a, load in ((2.0, 0), (8.0, 1), (14.0, 1))] + [
+            ('steady', 407391, a, a + 1.5, rpm, load) for a, rpm in (
+                (3.0, 111), (6.0, 113), (9.0, 120), (10.5, 122), (13.5, 133), (15.0, 137), (16.5, 140), (18.0, 146),
+                (19.5, 154)) for load in (1, 0)],
     },
     'v10': {  # Audi R8 V10 (Jonas_Jocys): idling, held at steady revs, and revved and let fall back to idle,
               # one car and one take throughout. Revs from its bank pulses (each bank of five fires 2.5

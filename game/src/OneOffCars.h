@@ -152,7 +152,7 @@ private:
     // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h;
     //  walkIn: a room to walk about in, its pale cabin toned)
     static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
-                                    const DoorCutSource* cut = nullptr, bool walkIn = false);
+                                    const DoorCutSource* cut = nullptr, bool baked = false, bool walkIn = false);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
@@ -173,6 +173,7 @@ private:
         float wheelRadius = 0.0f;
         std::shared_ptr<const DoorCutSource> cut; // null: no door cut wanted with this read
         CarInsideRule inside;
+        bool baked = false; // CarModelData::bakedGrime
         bool walkIn = false; // a room to walk about in: its pale cabin toned (tonePaleCabin)
         std::promise<ReadyPack> done;
     };
