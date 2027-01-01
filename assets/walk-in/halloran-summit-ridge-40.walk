@@ -1,0 +1,28 @@
+# halloran-summit-ridge-40: tools/cars/walkin.py (car frame, metres)
+box -1.302 0.180 -6.042 1.302 3.817 6.042
+floor 1.100
+door 1 -1.336 0.704 -0.020 -1.162 2.916 0.644
+ramp -2.424 0.000 0.312 -1.296 0.761 0.312 0.664
+doorway 2.916
+outside -2.824 0 0.312
+nowheel
+bed bed1 -0.150 2.608 4.500 0
+use cutlery_drawer 0.803 1.781 -5.850 1.217 1.973 -5.271 the cutlery drawer
+use pan_cupboard 0.379 1.187 -5.320 0.797 1.973 -5.271 
+use sink_door -0.027 1.187 -5.320 0.381 1.973 -5.271 the cupboard under the sink
+use bin_cupboard -0.841 1.187 -5.320 -0.443 1.973 -5.271 
+use kitchen_locker 0.783 3.301 -5.574 1.167 3.689 -5.525 
+use fridge_door 0.488 1.149 -5.082 0.601 2.437 -4.222 the fridge
+use oven_door 0.609 1.241 -3.729 0.681 1.891 -3.155 the oven
+use spice_drawer 0.602 1.792 -4.159 1.181 1.973 -3.745 
+use spice_locker 0.862 2.976 -3.649 0.911 3.264 -3.155 
+use dinette_locker -0.931 2.996 -4.949 -0.881 3.264 -4.375 the locker under the seat
+use living_locker 0.902 3.016 -0.979 0.951 3.264 -0.485 
+use tv_locker -0.914 3.336 -2.729 -0.865 3.724 -2.215 
+use laundry_door -0.735 1.190 0.828 -0.685 2.210 1.548 the laundry cupboard
+usedoor bath_door -0.060 1.112 1.098 0.060 3.007 1.698
+use vanity_door 0.705 1.175 1.508 0.754 1.895 1.904 the vanity
+use toilet_lid 0.614 1.574 1.058 1.116 1.608 1.438 the toilet lid
+use bed_lift -0.683 2.270 3.757 1.225 2.807 5.316 the bed (storage under it)
+use dresser_drawer -1.181 2.456 3.921 -0.762 2.618 4.515 the dresser drawer
+use wardrobe_door -0.852 1.892 5.353 -0.434 3.102 5.403 the wardrobe

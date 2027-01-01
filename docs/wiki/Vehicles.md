@@ -236,8 +236,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
   truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
   Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
-  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's three
-  baggage carts come later as towed vehicles of their own.
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's
+  baggage carts are towed vehicles of their own (below).
 - **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
   trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
   eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
@@ -245,6 +245,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
   and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
   upright and the drawbar stays on the pin.
+- **Kessel Towline Baggage Cart** (catalogue 336, Airport class): cut from the tug's file as a towed vehicle, the
+  same drawbar trailer as the power cart, with a pin at its own tail (`CarDesign::rearPinZ`, `train 3`). The tug
+  comes with three of them, each cart's drawbar on the pin of the cart ahead (`Car::towing`, `CarSystem::spawnRig`
+  chains them); spawning or driving the cart brings the tug and the whole train. The coupling's collision table
+  holds a train: each link frees only its own pair. `RedlineCouplingChecks` ("A baggage train") pulls it straight
+  and round full lock: the carts run in line, every wheel stays down and every drawbar stays on its pin.
   `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
   speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
   The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
@@ -259,7 +265,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
   own threads.
 - **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
-  vvslov's set of 20, the fifteen that drive themselves so far: the 1978 Harlan Nomad Hightop and
+  vvslov's set of 20, fifteen that drive themselves and five you tow: the 1978 Harlan Nomad Hightop and
   2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
   kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
   31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
@@ -271,8 +277,25 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
   vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
   and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
-  by `RedlineDrivingChecks` as vans and trucks. Their lockers, beds, galleys and baths stay shut for now; walking
-  inside them and the five towed trailers come next.
+  by `RedlineDrivingChecks` as vans and trucks. You can walk about inside them (see "Walking about inside an RV or
+  coach" below).
+- **Towed trailers** (catalogue 375-379, same list and class): the 1961 Larkmoor Skylight 26 aluminium caravan, the
+  1947 Larkmoor Dewdrop teardrop (single axle), the 2023 Halloran Payload 28 toy hauler and the 1984 Halloran
+  Pop-Top 10 folding camper, all on a ball hitch, and the 2025 Halloran Summit Ridge 40 fifth wheel, whose pin box
+  rides on a plate in the pickup's bed (`CarDesign::hitch`: 1 ball, 2 bed plate). They come hitched behind a
+  Garland G-1500 pickup (`towPartner`, `towPoint`: the ball 16 cm behind its bumper, the bed plate just ahead of
+  its back axle), from the dev menu, "Put me in it", `--drive` and a lone car show. Converted by `anykind.py` with
+  each one's coupler written in (`TRAILER`; a single axle's wheels are drawn once, `singleAxle`), with about 12% of
+  the weight on a ball and 20% on a bed plate, brakes on the trailer's own wheels, and a jack under the tongue it
+  stands on when unhitched.
+  - **Unhitching**: stand by the coupler with the rig still and press **F** ("F: unhitch it"): it stands on its
+    jack. **Hitching**: back the pickup straight onto it (within about 20 degrees and half a metre), as with a
+    semi; a pair you've just unhitched doesn't hitch again until it has been driven apart.
+  - **The Pop-Top folds**: packed for the road its roof sits on the box; unhitched, **F at its front** winds it up
+    for camp (the roof lifts on its four posts, the bunks slide out with their tents) and F again packs it down
+    (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
+    control `work:camp`; `--work-all 1` shows every car's work controls set).
+  - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -716,6 +739,54 @@ the vehicle still rolls under 14 m/s (about 50 km/h) brakes it to a stop first a
 F again on the way, or F faster than that, is a jump out. A scooter or bike that tips over at walking
 pace puts his foot down and he steps off instead of being thrown. `RedlineBoardingChecks` times all
 of it in a car, a pickup and a semi tractor, from standing and from rolling at 30 km/h.
+
+## Walking about inside an RV or coach
+
+The RVs and campers, the two coaches (the Grassland Silverliner and the Alder Road Duchess) have an inside you can
+use (`game/src/vehicles/WalkIn.*`, `WalkInPlan.cpp`, `WalkInSim.cpp`; it copies the aircraft cabins' pattern, which
+stay in `aircraft/`). Each has a plan in `assets/walk-in/<slug>.walk`, worked out from its packs by
+`tools/cars/walkin.py PACKS SLUGS --sheet`: the box it can be stood in, its floor, its side door (two-leaf doors
+too), the step or ramp up to it, the driver's seat, the seats, the beds and the lockers, fridges and drawers.
+
+- **F at the door** opens or shuts it; walk in up its step. Near a seat, a bed, a locker or the wheel, F sits you
+  down, lays you down, opens or shuts it, or takes the wheel; F again gets you up, inside. At the wheel of one you
+  can stand up in, F gets you up behind the seat instead of out of the cab. Sitting on a bench or a row of seats,
+  **Left / Right** shifts you to the seat beside you (a coach's window seat past the aisle one).
+- **Y at the wheel**: a driver takes over (`TrafficSystem::adopt`: it joins the nearest road the way it faces and
+  drives on like traffic, never turned into a ghost) and you get up into the back. While they drive, **Y** stops
+  or drives on, and **F at the wheel** takes it back. You walk about, sit and lie down while it moves: the cabin
+  carries you with it.
+- The cabin is a walkers-only shape (`PeopleOnly`) made on a worker from the vehicle's light body, glass and fixed
+  fittings once you're near (about 0.1 s), with the door opening, the way in and anything over the doorway cut
+  out. It's carried with the vehicle every step, so nothing falls through, and the camera stays inside its walls.
+- **Lower than Teo is tall** (the House Car's 1.67 m, the Duchess's top deck at 1.72 m): he stoops. His walking
+  capsule shrinks to the roof over him and just ahead of him (`Player::setHeadroom`,
+  `CharacterController::setHeight`, down to 1.35 m) and grows back only where there's room. A plan's `headroom`
+  turns it on.
+- **The camera inside** stands well over his right shoulder, so he's beside the aisle rather than in it. Where
+  there's no room to stand back 1.6 m (a double-decker's aisle, a van), or anything (a luggage rack, a pole) would
+  come within 40 cm of it, it moves to his eyes, and back out as
+  soon as there's room (`ThirdPersonCamera`, `closeIn` + `walls`). Its near clip comes in to 4 cm so poles and
+  seat backs right by the eye aren't cut away.
+- **The Duchess** (an open-platform double-decker) has no door: you walk onto its open back platform (`opening`),
+  along its lower deck, and **F at the foot of its stairs** carries you up the tight spiral to the top deck (`deck`,
+  `stairs`; the turn is 28 cm wide, too tight for a walker's capsule); F at the top brings you down. Its driver
+  sits in a cab of his own (`nowheel`).
+- **Too low to walk in** (the Wander, the Wander E and the Hako, about 1.3 m inside, and the Dewdrop teardrop,
+  whose floor is its bed): F at the door puts you on the seat nearest it, Left / Right moves you along, and F again
+  climbs out.
+- **The towed trailers**: walk in while it's hitched or standing on its jack, and ride along inside while the
+  pickup tows it. A caravan's doorway lower than Teo (the Skylight's 1.58 m) has him stoop through it (`doorway`).
+  Whoever walks about inside a hitched trailer is kept clear of both the trailer's and the pickup's own collision
+  shapes (the coupling's collision group keeps a place for riders, `physics/Coupling.cpp`), so stepping in never
+  shoves it. The Pop-Top is walked only set up for camp.
+- Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
+
+`RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through
+the door, up onto the floor, dropped every metre along it, each seat and bed, a locker, the wheel, driven off and
+turned with you inside, back out onto the ground; a double-decker's stairs up and down, each deck, stooping under a
+low roof; a towed trailer stands hitched to its pickup, is unhitched with F and, the Pop-Top, set up for camp, then
+hitched again and towed off), then the Meridienne on a downtown street with a driver at the wheel.
 
 ## The vehicle showroom
 
