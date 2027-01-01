@@ -28,7 +28,7 @@ using redline::Mesh;
 using sandbox::VehicleClass;
 
 enum { Everyday, Muscle, Tuners, Trucks, Quads, StreetBikes, Cruisers, DirtBikes, EuroSports, Classics, Luxury, Supercars, Vans, Emergency, Hypercars, CityCrew, Heavy, Collection,
-    Future, Machines, Farm, Campers, Airport, Transit, Semis, SemiTrailers, Trailers, Wide };
+    Future, Machines, Farm, Campers, Airport, Transit, Semis, SemiTrailers, Trailers, Wide, Military };
 
 const std::vector<Group>& groups()
 {
@@ -49,7 +49,7 @@ const std::vector<Group>& groups()
         {"EMERGENCY", "POLICE, FIRE & AMBULANCE", {0.11f, 0.32f, 0.78f}},
         {"HYPERCARS", "FALKE, LANCET, HALCYON, VARGR", {0.07f, 0.62f, 0.76f}},
         {"CITY CREW", "THE TRUCKS THAT RUN THE TOWN", {0.25f, 0.55f, 0.25f}},
-        {"HEAVY WORK", "HAULERS, MIXERS & ARMOR", {0.42f, 0.42f, 0.45f}},
+        {"HEAVY WORK", "HAULERS, MIXERS & DUMPS", {0.42f, 0.42f, 0.45f}},
         {"ONE-OFFS", "ONLY ONE OF EACH", {0.72f, 0.55f, 0.20f}},
         {"FUTURE", "HYPERCARS FROM TOMORROW", {0.30f, 0.20f, 0.85f}},
         {"CONSTRUCTION", "DIGGERS, ROLLERS & LOADERS", {0.90f, 0.58f, 0.05f}},
@@ -61,6 +61,7 @@ const std::vector<Group>& groups()
         {"SEMI TRAILERS", "FORTY TO FIFTY-FIVE FEET", {0.30f, 0.34f, 0.40f}},
         {"SMALL TRAILERS", "FOR A HITCH BALL", {0.50f, 0.52f, 0.20f}},
         {"WIDE LOADS", "GIVE THEM ROOM", {0.82f, 0.36f, 0.04f}},
+        {"MILITARY", "TANKS, CARRIERS & ARMY TRUCKS", {0.29f, 0.33f, 0.16f}},
     };
     return list;
 }
@@ -83,7 +84,7 @@ int groupNamed(const std::string& s)
 {
     static const std::pair<const char*, int> names[] = {{"Future", Future}, {"Airport", Airport}, {"CityCrew", CityCrew}, {"Trailers", Trailers},
         {"Transit", Transit}, {"Emergency", Emergency}, {"Semis", Semis}, {"SemiTrailers", SemiTrailers}, {"Classics", Classics}, {"Luxury", Luxury},
-        {"Heavy", Heavy}, {"Trucks", Trucks}, {"Vans", Vans}};
+        {"Heavy", Heavy}, {"Campers", Campers}, {"Military", Military}, {"Trucks", Trucks}, {"Vans", Vans}};
     for (const auto& [n, g] : names)
         if (s == n)
             return g;
@@ -141,6 +142,10 @@ int groupOf(const sandbox::CarDesign& d)
     const auto make = [&](std::initializer_list<const char*> names) {
         return std::any_of(names.begin(), names.end(), [&](const char* n) { return d.slug.rfind(n, 0) == 0; });
     };
+    if (make({"volante-corse-salt-spear"})) // (ten metres of record breaker among quads of two)
+        return Collection;
+    if (make({"corvane-m-half", "corvane-duckling"}))
+        return Military;
     if (make({"grizzard"}))
         return Machines;
     if (make({"hartland", "boreas"}))
@@ -163,8 +168,8 @@ int groupOf(const sandbox::CarDesign& d)
     case VehicleClass::Transit: return Vans;
     case VehicleClass::Emergency: return Emergency;
     case VehicleClass::CityService: return CityCrew;
-    case VehicleClass::Work:
-    case VehicleClass::Military: return Heavy;
+    case VehicleClass::Military: return Military;
+    case VehicleClass::Work: return Heavy;
     case VehicleClass::SemiTractor: return Semis;
     case VehicleClass::Trailer: return d.hitch ? Campers : d.drawbar ? Airport : SemiTrailers;
     case VehicleClass::Airport: return Airport;
@@ -303,12 +308,12 @@ bool Fleet::towPoint(const Model& by, const Model& t, vec3& at)
         at = {0, t.takesAt.y, p.axleCenter - 0.5f * p.wheelbase + 0.12f};
         return by.catalogue >= 0 && by.design().vehicleClass == VehicleClass::Pickup;
     }
-    if (t.takes != Hitch::Ball || p.tracked || by.data.levers)
+    if (t.takes != Hitch::Ball || p.tracked || !by.tools.empty())
         return false;
     // A ball behind the bumper, for anything that would be sold with one and is heavy enough to hold the trailer.
     at = {0, t.takesAt.y, -by.half.z - 0.16f};
     switch (by.group) {
-    case Trucks: case Vans: case CityCrew: case Heavy: case Farm: case Campers: case Emergency: case Quads: case Airport: case Wide:
+    case Trucks: case Vans: case CityCrew: case Heavy: case Farm: case Campers: case Emergency: case Quads: case Airport: case Wide: case Military:
         return t.towed.mass < p.mass * 1.6f;
     case Everyday: case Classics: case Luxury: case Muscle:
         return t.towed.mass < p.mass * 0.75f;
@@ -522,7 +527,10 @@ void Fleet::readOwn(Model& m)
     std::string line, like = "garland-g-650-mover-26", pack = at + ".carpack";
     float mass = 2000, steer = 40, front = 1, rear = -1, track = 1.5f, tyres[3] = {0.35f, 0.35f, 0.25f};
     bool towed = false;
+    float tracks = 0;
     std::vector<vec3> hull;
+    std::vector<std::array<std::string, 2>> rides; // (a moving piece's parent and its control)
+    static const char* const levers[4] = {"lift", "swing", "reach", "tilt"};
     while (std::getline(in, line)) {
         std::istringstream s(line);
         std::string w;
@@ -552,6 +560,33 @@ void Fleet::readOwn(Model& m)
             s >> tyres[0] >> tyres[1] >> tyres[2];
         else if (w == "towed")
             towed = true;
+        else if (w == "tracked")
+            s >> tracks;
+        else if (w == "treads")
+            s >> m.shoes >> m.treadX;
+        else if (w == "tread") {
+            float y, z;
+            s >> y >> z;
+            m.tread.push_back({z, y});
+        } else if (w == "part") {
+            sandbox::PiecePart q;
+            std::array<std::string, 2> ride;
+            s >> q.name >> ride[0] >> ride[1] >> q.pivot.x >> q.pivot.y >> q.pivot.z >> q.axis.x >> q.axis.y >> q.axis.z >> q.degrees >> q.slide;
+            m.data.parts.push_back(q);
+            rides.push_back(ride);
+        } else if (w == "lever") {
+            float low, high;
+            s >> w >> low >> high;
+            for (size_t k = 0; k < 4; ++k)
+                if (w == levers[k]) {
+                    m.data.levers = true;
+                    m.data.leverLow[k] = low, m.data.leverHigh[k] = high;
+                    std::getline(s >> std::ws, m.data.leverNames[k]);
+                    if (k == 1 && low <= -1 && high >= 1)
+                        m.data.swingWraps = true;
+                    m.data.workNames.push_back("arm_" + w);
+                }
+        }
         else if (w == "takes" || w == "pulls") {
             std::string how;
             vec3 p;
@@ -569,6 +604,28 @@ void Fleet::readOwn(Model& m)
             hull.push_back(p);
         }
     }
+    for (size_t i = 0; i < rides.size(); ++i) {
+        auto& parts = m.data.parts;
+        auto& p = parts[i];
+        const auto named = [&](const std::string& n) {
+            for (size_t k = 0; k < parts.size(); ++k)
+                if (parts[k].name == n)
+                    return int(k);
+            return -1;
+        };
+        p.parent = named(rides[i][0]);
+        const std::string& how = rides[i][1];
+        if (how.rfind("aim:", 0) == 0)
+            p.driver = sandbox::PieceDriver::Aim, p.which = named(how.substr(4));
+        else if (how == "level")
+            p.driver = sandbox::PieceDriver::Level;
+        else
+            for (size_t k = 0; k < m.data.workNames.size(); ++k)
+                if (m.data.workNames[k] == "arm_" + how)
+                    p.driver = sandbox::PieceDriver::Work, p.which = int(k);
+    }
+    for (size_t i = 0; i < m.tread.size(); ++i)
+        m.treadLong += glm::distance(m.tread[i], m.tread[(i + 1) % m.tread.size()]);
     m.paint.w = m.group == Future ? 8.0f : 0.0f;
     auto join = [](redline::MeshData& to, redline::MeshData& from) {
         const uint32_t base = uint32_t(to.vertices.size());
@@ -587,6 +644,10 @@ void Fleet::readOwn(Model& m)
             d.glass = std::move(mesh);
         else if (name == "mid")
             d.bodyMid = std::move(mesh);
+        else if (name == "shoe")
+            m.shoeData = std::move(mesh);
+        else if (const auto it = name.rfind("lp", 0) != 0 ? d.parts.end() : std::find_if(d.parts.begin(), d.parts.end(), [&](const auto& x) { return name.compare(4, std::string::npos, x.name) == 0; }); it != d.parts.end())
+            d.lightPieces.push_back({it->name, int(it - d.parts.begin()), name[2] - '0', std::move(mesh)});
         else if (name.rfind("lp1:", 0) == 0) // (these come after the bodies)
             join(d.body, mesh);
         else if (name.rfind("lp2:", 0) == 0)
@@ -604,8 +665,11 @@ void Fleet::readOwn(Model& m)
         lo = glm::min(lo, v.position + d.bodyMid.origin);
         hi = glm::max(hi, v.position + d.bodyMid.origin);
     }
+    for (const auto& piece : d.lightPieces)
+        for (const auto& v : piece.mesh.vertices)
+            lo = glm::min(lo, v.position + piece.mesh.origin), hi = glm::max(hi, v.position + piece.mesh.origin);
     m.half = {std::max(-lo.x, hi.x), hi.y, std::max(-lo.z, hi.z)};
-    if (m.half.x > 1.85f)
+    if (m.half.x > (m.group == Military ? 2.5f : 1.85f))
         m.group = Wide;
     if (hull.empty()) // the outermost points in some ninety directions, kept off the ground
         for (int k = 0; k < 90; ++k) {
@@ -623,6 +687,13 @@ void Fleet::readOwn(Model& m)
     const auto& base = it == all.end() ? all.front() : *it;
     d.physics = rig(base.physics, mass, m.half.y, front, rear, track, tyres[0], tyres[1], tyres[2], steer, towed);
     d.physics.hullPoints = hull;
+    if (tracks > 0) {
+        auto& p = d.physics;
+        p.tracked = true;
+        p.governedSpeed = tracks;
+        p.rearTrack = p.frontTrack;
+        p.engineTorque = mass * 18.0f / (p.redlineRpm * 0.10472f); // some 18 kW a tonne
+    }
     if (towed) {
         m.trailer = true;
         // Towed, it rolls as the catalogue's trailers of its kind do, on its own axles.
@@ -723,6 +794,9 @@ void Fleet::finish(Model& m)
     for (auto& w : m.spotData)
         m.spotWheel.push_back({nullptr, up(w[1].empty() ? w[0] : w[1])});
     m.spotData.clear();
+    if (!m.shoe && !m.shoeData.empty() && m.tread.size() > 2) // (a few dozen triangles: always here)
+        m.shoe = up(m.shoeData);
+    m.shoeData = {};
     if (m.bike >= 0) {
         d.bodyFar = redline::MeshData{};
         std::vector<redline::MeshInstance> none; // (asking to draw it is what reads it in)
@@ -907,6 +981,37 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
     if (dist > 220.0f)
         return;
     const auto& ps = md.physics;
+    if (level == 1 && m.shoe) // the tracks, shoe by shoe along their line, as far on as the wheels have rolled
+        for (int side = 0; side < 2; ++side) {
+            const float gone = wheels ? 0.5f * ((*wheels)[size_t(side)].spinAngle + (*wheels)[size_t(side + 2)].spinAngle) * ps.wheelRadius : 0.0f;
+            const float pitch = m.treadLong / float(m.shoes);
+            // (the line runs over the front and back along the ground, or the other way: forwards is backwards below)
+            float area = 0;
+            for (size_t i = 0; i < m.tread.size(); ++i) {
+                const glm::vec2 a = m.tread[i], b = m.tread[(i + 1) % m.tread.size()];
+                area += a.x * b.y - a.y * b.x;
+            }
+            const float way = area > 0 ? -1.0f : 1.0f; // (going round from z to y, the bottom runs forwards)
+            float from = std::fmod(way * gone, pitch);
+            if (from < 0)
+                from += pitch;
+            size_t i = 0;
+            float passed = 0;
+            for (int k = 0; k < m.shoes; ++k) {
+                const float want = from + pitch * float(k);
+                glm::vec2 a = m.tread[i], b = m.tread[(i + 1) % m.tread.size()];
+                while (passed + glm::distance(a, b) < want && i + 1 < m.tread.size()) {
+                    passed += glm::distance(a, b);
+                    ++i;
+                    a = m.tread[i], b = m.tread[(i + 1) % m.tread.size()];
+                }
+                const glm::vec2 t = (b - a) / std::max(glm::distance(a, b), 1e-5f), q = a + t * (want - passed);
+                // A shoe lies flat with its outside down: along the line's bottom run it isn't turned at all.
+                const glm::vec2 along = area > 0 ? t : -t;
+                const float tip = -std::atan2(along.y, along.x);
+                add(m.shoe.get(), glm::mat3_cast(turn * glm::angleAxis(tip, vec3(1, 0, 0))), at + turn * vec3(side == 0 ? m.treadX : -m.treadX, q.y, q.x), {vec3(0), 0});
+            }
+        }
     if (!m.spotWheel.empty()) {
         for (const auto& s : m.spots) {
             vec3 p = s.at;
@@ -922,7 +1027,7 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
             }
             const glm::quat flip = s.left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, vec3(0, 1, 0));
             const auto& w = m.spotWheel[size_t(s.kind)];
-            add((level == 1 && w[0] ? w[0] : w[1]).get(), glm::mat3_cast(way * flip * glm::angleAxis(s.left ? spin : -spin, vec3(1, 0, 0))), at + turn * p, glm::vec4(0));
+            add((level == 1 && w[0] ? w[0] : w[1]).get(), glm::mat3_cast(way * flip * glm::angleAxis(s.left ? spin : -spin, vec3(1, 0, 0))), at + turn * p, m.group == Military || ps.tracked ? params : glm::vec4(0)); // (an army paints its wheels too)
         }
         return;
     }

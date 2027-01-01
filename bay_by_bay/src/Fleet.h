@@ -80,6 +80,12 @@ struct Model {
     std::vector<Spot> spots;
     std::vector<std::array<std::shared_ptr<redline::Mesh>, 2>> spotWheel; // (near, far)
     std::vector<std::array<redline::MeshData, 2>> spotData;
+    // A track that runs: one shoe (near only), the closed line it goes round (z, y) and how far out it is.
+    std::shared_ptr<redline::Mesh> shoe;
+    redline::MeshData shoeData;
+    std::vector<glm::vec2> tread;
+    int shoes = 0;
+    float treadX = 0, treadLong = 0;
     struct Piece {
         int part;
         int level;

@@ -239,7 +239,9 @@ void Game::buildWorld()
         b.texture = m_sheet.grass;
         b.quadXZ(m.x - mh.x + 0.3f, m.y - mh.y + 0.42f, m.x + mh.x - 0.3f, m.y + mh.y - 0.42f, 0.175f, vec3(0.38f, 0.50f, 0.32f), Material::Plain);
         b.texture = -1;
-        block({m.x, 0.55f, m.y}, {mh.x, 0.55f, mh.y}); // (the hedge: any bumper stops at the line. Jump over, or walk round)
+        // (The hedge: any bumper stops at the line. Jump over, or walk round. Where the big ones stand, a tank doesn't climb it either.)
+        const float hedge = std::string(groups()[size_t(s.group)].name) == "MILITARY" || std::string(groups()[size_t(s.group)].name) == "WIDE LOADS" ? 1.6f : 0.55f;
+        block({m.x, hedge, m.y}, {mh.x, hedge, mh.y});
         for (float x = m.x - mh.x + 1.2f; x < m.x + mh.x - 1; x += 0.85f + 0.3f * u(rng)) {
             const float g = 0.19f + 0.04f * u(rng), r = 0.5f + 0.12f * u(rng);
             b.ellipsoid({x, 0.35f, m.y + 0.2f * u(rng)}, {r * 1.3f, r, r}, {g * 0.6f, g, g * 0.36f}, Material::Foliage, 10, 7);

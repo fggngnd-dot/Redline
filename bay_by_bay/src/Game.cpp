@@ -1009,7 +1009,7 @@ bool Game::command(const std::string& line)
         }
         say("drivetest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad");
     } else if (w == "parktest") { // every vehicle, alone on the lot: full pedal into its bay until the kerb stops it, let go. Parked?
-        int from = 0, step = 1, n = 0, bad = 0;
+        int from = 0, step = 1, n = 0, bad = 0, again = 0;
         s >> from >> step;
         for (int i = 0; i < int(m_cars.size()); ++i)
             unsolid(i);
@@ -1020,7 +1020,7 @@ bool Game::command(const std::string& line)
             const auto& l = section(c).bays;
             const int b = l[size_t(i) % l.size()];
             const Box y = m_lot.bays[size_t(b)].box;
-            const vec2 p = y.at - y.along() * (y.half.y + model(c).half.z + 3);
+            const vec2 p = y.at - y.along() * std::min(y.half.y + model(c).half.z + 3, 14.0f + 0.5f * y.half.y); // (not into the hedge behind)
             c.at = {p.x, 0, p.y};
             c.yaw = y.yaw;
             enter(i);
@@ -1034,6 +1034,19 @@ bool Game::command(const std::string& line)
             run(go, 420);
             run({}, 180);
             ++n;
+            // (Floored into the hedge, a long one may end up askew, and a tank's gun goes over it: then once more, as you would.)
+            if (c.bay != b) {
+                ++again;
+                c.at = {p.x, 0, p.y};
+                putDown({p.x, 0.05f, p.y}, y.yaw);
+                run({}, 40);
+                for (int k = 0; k < 2400 && m_mode == Mode::Drive && y.local(flat(motion().at)).y < -0.15f - 0.25f * std::max(0.0f, motion().ahead); ++k) {
+                    Controls slow;
+                    slow.ahead = std::clamp((2.2f - motion().ahead) * 0.8f, 0.0f, 1.0f);
+                    run(slow, 1);
+                }
+                run({}, 240);
+            }
             if (c.bay != b) {
                 ++bad;
                 char out[240];
@@ -1053,7 +1066,7 @@ bool Game::command(const std::string& line)
             }
             c.at = {500.0f + float(c.model) * 30, 0, 500};
         }
-        say("parktest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad");
+        say("parktest " + std::to_string(n) + " vehicles, " + std::to_string(again) + " at a second go, " + std::to_string(bad) + " bad");
     } else if (w == "biketest") { // every motorbike on the empty lot: away, round, stop, back, then into the fence at 75 km/h
         int from = 0, step = 1, n = 0, bad = 0;
         s >> from >> step;

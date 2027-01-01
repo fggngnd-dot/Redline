@@ -2,7 +2,7 @@
 
 A small solo game on the Redline engine, with two modes and no body of your own.
 
-**Tidy up:** 342 vehicles (cars, trucks, machines, buses, ATVs, 37 motorbikes) stand all over a huge parking lot, and each
+**Tidy up:** 413 vehicles (cars, trucks, tanks, machines, buses, ATVs, 37 motorbikes) stand all over a huge parking lot, and each
 belongs in the signed section for its kind. First person on foot (no body), third person at the wheel.
 Nothing can be damaged. Every section is open from the start. Parking earns points; points buy speed, teleport, highlight, sprint and jump.
 
@@ -15,6 +15,8 @@ Rule for the arena map: nothing in it is built by game code. Every model is made
 
 - `src/Fleet` loads every car, truck, quad and motorbike that has a pack; a new pack joins by itself.
 - `tools/make_packs.py` turns finished vehicles the crime game does not have yet into light packs (`assets/bay/<name>/`, not in git).
+  `--originals` and `--service` take the army vehicles, pickups, one-offs and city trucks from the vehicle library. Tanks get treads that roll,
+  and turrets, guns, launchers and cranes become levers in the arena. Guns don't fire.
 - `src/Lot` sizes the sections to fit what is in them and scatters the mess.
 - `src/Game` is the rules, `src/World` the lot and camera, `src/Hud` the screen.
 - `src/Arena` is the arena (map, hitches, arms, laps), `src/ArenaView` its camera, picture and menus.

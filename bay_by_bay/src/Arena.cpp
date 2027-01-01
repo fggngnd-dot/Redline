@@ -1520,6 +1520,9 @@ bool Arena::command(const std::string& line)
         char out[120];
         std::snprintf(out, sizeof out, ", off by %.2f %.2f %.2f", double(q.x), double(q.y), double(q.z));
         say("backtest " + model(*m_me).slug + (m_me->pulls ? " hitched " : " BAD missed ") + model(*t).slug + out);
+    } else if (w == "names") {
+        for (const Model& m : m_fleet.models())
+            say("name " + std::to_string(m.group) + " " + m.slug + " | " + m.name);
     } else if (w == "levertest") { // which way each lever takes the end of the arm
         for (size_t i = 0; i < m_fleet.tidy(); ++i) {
             const Model& m = m_fleet.models()[i];

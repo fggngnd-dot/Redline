@@ -45,7 +45,7 @@ void Lot::build(const std::vector<Size>& sizes)
             continue;
         s.narrow = big.x < 1.25f;
         sections.push_back(s);
-        baySize.push_back({s.narrow ? big.x + 0.85f : std::max(big.x + 1.15f, 2.6f), big.y + 1.3f});
+        baySize.push_back({s.narrow ? big.x + 0.85f : std::max(big.x + 1.15f, 2.6f), big.y + 1.5f});
     }
     // Blocks on shelves: the deepest first, so a shelf wastes little.
     std::vector<size_t> order(sections.size());
