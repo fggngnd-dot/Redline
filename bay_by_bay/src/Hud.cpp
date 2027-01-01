@@ -153,11 +153,11 @@ void Game::hud()
             if (m_looking >= 0) {
                 const Car& c = m_cars[size_t(m_looking)];
                 if (c.bay < 0 && open(c.section))
-                    prompt("E", "Drive", kWhite);
+                    prompt("E", model(c).bike >= 0 ? "Ride" : "Drive", kWhite);
             }
         } else if (m_mode == Mode::Drive) {
             const Car& c = m_cars[size_t(m_driving)];
-            const float v = std::abs(m_vehicle->state().forwardSpeed) * 3.6f;
+            const float v = std::abs(motion().ahead) * 3.6f;
             if (m_fit == Fit::Wrong)
                 prompt("", "Wrong section. This one goes in " + std::string(groups()[size_t(section(c).group)].name), kRed);
             else if (m_fit == Fit::Outside)
@@ -165,7 +165,7 @@ void Game::hud()
             else if (m_fit == Fit::Inside)
                 prompt("", v > 1 ? "Stop here" : "Parking...", kGreen);
             else if (v < 1)
-                prompt("E", "Get out", kSoft);
+                prompt("E", m_bike ? "Get off" : "Get out", kSoft);
             char n[24];
             std::snprintf(n, sizeof n, "%.0f", double(v));
             d.rect({24 * u, H - 92 * u}, {168 * u, 68 * u}, kDark);
@@ -265,7 +265,7 @@ void Game::mapPanel()
     for (size_t i = 0; i < m_lot.sections.size(); ++i) {
         const Section& s = m_lot.sections[i];
         const vec2 p = to({s.block.at.x, s.block.at.y + s.block.half.y});
-        d.shadowedText(std::string(groups()[size_t(s.group)].name) + "  " + (open(int(i)) ? std::to_string(s.parked) + "/" + std::to_string(s.total) : "opens at " + std::to_string(s.opensAt)),
+        d.shadowedText(std::string(groups()[size_t(s.group)].name) + "  " + (open(int(i)) ? std::to_string(s.parked) + "/" + std::to_string(s.total) : "at " + std::to_string(s.opensAt)),
                        p - vec2(0, 5 * u), 17 * u, s.done() ? kGreen : open(int(i)) ? kWhite : kSoft, TextAlign::Center);
     }
     const vec2 me = m_mode == Mode::Walk ? vec2(m_eye.x, m_eye.z) : vec2(m_cars[size_t(m_driving)].at.x, m_cars[size_t(m_driving)].at.z);
@@ -274,7 +274,7 @@ void Game::mapPanel()
     d.setFont(m_bold);
     d.text("THE LOT", {40 * u, 56 * u}, 40 * u, kWhite);
     d.setFont(0);
-    d.text("Green is parked, black is still locked, the yellow arrow is you.   M closes this", {m_size.x - 40 * u, 52 * u}, 21 * u, kSoft, TextAlign::Right);
+    d.text("Green is parked, black is locked (\"at 50\": opens when 50 are parked), the yellow arrow is you.   M closes this", {m_size.x - 40 * u, 52 * u}, 21 * u, kSoft, TextAlign::Right);
 }
 
 void Game::menuPanel()
@@ -324,7 +324,7 @@ void Game::menuPanel()
             return;
         }
         m_engine.reset();
-        m_vehicle.reset();
+        endRide();
         m_driving = -1;
         m_mode = Mode::Walk;
         newLot();

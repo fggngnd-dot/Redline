@@ -21,7 +21,7 @@ using redline::MeshBuilder;
 
 namespace {
 
-constexpr int kSheet = 2048, kCols = 2, kRows = 8; // sign boards, four times as wide as high
+constexpr int kSheet = 2048, kCols = 2, kRows = 8, kSheets = 2, kLogo = kCols * kRows * kSheets - 1; // sign boards, four times as wide as high
 constexpr float kPi = 3.14159265f;
 
 std::shared_ptr<redline::Mesh> mesh(const MeshBuilder& b)
@@ -45,7 +45,7 @@ void board(MeshBuilder& b, int layer, int i, const vec3& middle, const vec3& out
         x.color = vec3(1.0f);
         x.material = float(Material::Sign);
         x.uv = uv[k];
-        x.layer = float(layer);
+        x.layer = float(layer + i / (kCols * kRows));
         v[k] = b.vertex(x);
     }
     b.addTriangle(v[0], v[1], v[2]);
@@ -86,43 +86,49 @@ SignSheet SignSheet::add(redline::TextureLibrary& lib)
     redline::Font big, small;
     big.load(redline::assetPath("fonts/archivoblack/ArchivoBlack-Regular.ttf"));
     small.load(redline::assetPath("fonts/barlow/Barlow-SemiBold.ttf"));
-    auto px = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(255));
-    const int w = kSheet / kCols, h = kSheet / kRows;
-    for (int i = 0; i < kCols * kRows; ++i) {
-        const bool logo = i == kCols * kRows - 1;
-        if (!logo && i >= int(groups().size()))
-            break;
-        const vec3 c = logo ? vec3(0.10f, 0.11f, 0.13f) : groups()[size_t(i)].color;
-        const int x0 = i % kCols * w, y0 = i / kCols * h;
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                const int edge = std::min({x, y, w - 1 - x, h - 1 - y});
-                const bool rim = edge >= 10 && edge < 17;
-                uint8_t* p = &(*px)[(size_t(y0 + y) * kSheet + size_t(x0 + x)) * 4];
-                for (int k = 0; k < 3; ++k)
-                    p[k] = uint8_t(255.0f * (rim ? 0.96f : c[k] * (1.0f - 0.12f * float(y) / float(h))));
-            }
-        const uint8_t white[3] = {250, 250, 246};
-        auto line = [&](const redline::Font& f, const std::string& t, float size, float base) {
-            const float wide = f.measure(t, size), fit = std::min(1.0f, float(w - 90) / std::max(wide, 1.0f));
-            f.draw(*px, kSheet, kSheet, t, float(x0) + (float(w) - wide * fit) * 0.5f, float(y0) + base, size * fit, white);
-        };
-        line(big, logo ? "BAY BY BAY" : groups()[size_t(i)].name, 150, 146);
-        line(small, logo ? "EVERY CAR HAS A PLACE" : groups()[size_t(i)].line, 62, 212);
+    for (int sheet = 0; sheet < kSheets; ++sheet) {
+        auto px = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(255));
+        const int w = kSheet / kCols, h = kSheet / kRows;
+        for (int i = 0; i < kCols * kRows; ++i) {
+            const int g = sheet * kCols * kRows + i;
+            const bool logo = g == kLogo;
+            if (!logo && g >= int(groups().size()))
+                continue;
+            const vec3 c = logo ? vec3(0.10f, 0.11f, 0.13f) : groups()[size_t(g)].color;
+            const int x0 = i % kCols * w, y0 = i / kCols * h;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const int edge = std::min({x, y, w - 1 - x, h - 1 - y});
+                    const bool rim = edge >= 10 && edge < 17;
+                    uint8_t* p = &(*px)[(size_t(y0 + y) * kSheet + size_t(x0 + x)) * 4];
+                    for (int k = 0; k < 3; ++k)
+                        p[k] = uint8_t(255.0f * (rim ? 0.96f : c[k] * (1.0f - 0.12f * float(y) / float(h))));
+                }
+            const uint8_t white[3] = {250, 250, 246};
+            auto line = [&](const redline::Font& f, const std::string& t, float size, float base) {
+                const float wide = f.measure(t, size), fit = std::min(1.0f, float(w - 90) / std::max(wide, 1.0f));
+                f.draw(*px, kSheet, kSheet, t, float(x0) + (float(w) - wide * fit) * 0.5f, float(y0) + base, size * fit, white);
+            };
+            line(big, logo ? "BAY BY BAY" : groups()[size_t(g)].name, 150, 146);
+            line(small, logo ? "EVERY CAR HAS A PLACE" : groups()[size_t(g)].line, 62, 212);
+        }
+        redline::TextureLayerDesc d;
+        d.name = "bay_signs_" + std::to_string(sheet);
+        d.albedoPixels = px;
+        d.pixelsWidth = d.pixelsHeight = kSheet;
+        d.tileMetres = 1.0f;
+        d.flatRoughness = 0.55f;
+        d.normalStrength = 0.0f;
+        const int layer = lib.add(d);
+        if (!sheet)
+            s.layer = layer;
     }
-    redline::TextureLayerDesc d;
-    d.name = "bay_signs";
-    d.albedoPixels = px;
-    d.pixelsWidth = d.pixelsHeight = kSheet;
-    d.tileMetres = 1.0f;
-    d.flatRoughness = 0.55f;
-    d.normalStrength = 0.0f;
-    s.layer = lib.add(d);
     return s;
 }
 
 void SignSheet::cell(int i, vec2& uv0, vec2& uv1)
 {
+    i %= kCols * kRows;
     const vec2 size(1.0f / kCols, 1.0f / kRows);
     uv0 = vec2(float(i % kCols), float(i / kCols)) * size + 0.001f;
     uv1 = uv0 + size - 0.002f;
@@ -189,7 +195,7 @@ void Game::buildWorld()
         // The name over the gate you came in by.
         for (float s : {-1.0f, 1.0f})
             f.box({s * 5.6f - 0.15f, 0, -h.y - 0.5f}, {s * 5.6f + 0.15f, 7.2f, -h.y - 0.2f}, steel, Material::Plain);
-        board(f, m_sheet.layer, kCols * kRows - 1, {0, 5.6f, -h.y - 0.1f}, {0, 0, 1}, {12, 3});
+        board(f, m_sheet.layer, kLogo, {0, 5.6f, -h.y - 0.1f}, {0, 0, 1}, {12, 3});
         m_static.push_back(mesh(f));
     }
     // Trees and a skyline round it.
@@ -219,6 +225,8 @@ void Game::buildWorld()
             const float foot = y.at.y - y.along().y * y.half.y, head = y.at.y + y.along().y * y.half.y;
             for (float e : {-1.0f, 1.0f})
                 b.quadXZ(y.at.x + e * y.half.x - 0.06f, std::min(foot, head), y.at.x + e * y.half.x + 0.06f, std::max(foot, head), 0.018f, line, Material::Plain);
+            if (s.narrow) // (a bike's front wheel goes right up to the kerb)
+                continue;
             const float stop = head - y.along().y * 0.75f;
             b.texture = m_sheet.concrete;
             b.box({y.at.x - 0.85f, 0, stop - 0.08f}, {y.at.x + 0.85f, 0.09f, stop + 0.08f}, kerb, Material::Concrete);
@@ -298,7 +306,7 @@ void Game::camera(const Controls& c, float dt)
     } else {
         const Car& car = m_cars[size_t(m_driving)];
         const Model& m = model(car);
-        const float v = m_vehicle ? m_vehicle->state().forwardSpeed : 0.0f;
+        const float v = motion().ahead;
         m_orbitIdle = glm::length(c.look) > 0.0005f ? 0.0f : m_orbitIdle + dt;
         m_orbit = std::remainder(m_orbit - c.look.x, 2 * kPi);
         m_orbitPitch = std::clamp(m_orbitPitch - c.look.y, 0.06f, 1.3f);
@@ -329,6 +337,26 @@ void Game::camera(const Controls& c, float dt)
     const vec3 head = m_above && m_mode != Mode::Walk ? vec3(std::sin(m_yaw), 0, std::cos(m_yaw)) : vec3(0, 1, 0);
     m_camera.view = glm::lookAt(at, to, head);
     m_camera.projection = glm::perspective(glm::radians(m_fov), m_size.x / std::max(1.0f, m_size.y), 0.08f, 2500.0f);
+}
+
+void Game::drawRidden(const Model& m, bool night)
+{
+    const auto& b = *m_bike;
+    const glm::quat back = glm::inverse(b.current.rotation);
+    sandbox::bikes::BikePackPose p;
+    p.steer = b.wheels[0].steer;
+    p.wheelsKnown = true;
+    for (size_t w = 0; w < 2; ++w) {
+        p.axle[w] = back * (b.wheels[w].centre - b.current.position);
+        p.wheel[w] = back * b.wheels[w].rotation;
+    }
+    p.frontBrake = b.controls.brake;
+    p.rearBrake = std::max(b.controls.brake * 0.5f, b.controls.rearBrake);
+    p.clutch = 1.0f - b.clutch;
+    p.throttle = b.throttle;
+    p.gearLever = b.shifting > 0 ? 1.0f : 0.0f;
+    (void)night; // (its lamps run with its engine, day and night)
+    m_fleet.drawBike(m_instances, m, b.current.position, b.current.rotation, p, 1 | 4096 | (m_lightsOn & 2), m_eye);
 }
 
 // --- A picture of it all -----------------------------------------------------------
@@ -388,14 +416,19 @@ void Game::draw(float dt)
         const Model& m = model(c);
         const bool driven = i == m_driving;
         const Look look = c.bay < 0 && !open(c.section) ? Look::Shadow : m_glowLeft > 0 && c.section == m_glowSection && c.bay < 0 && !driven && glm::distance(c.at, m_eye) > m.half.z + 7 ? Look::Glow : Look::Normal;
-        if (driven && m_vehicle) {
-            const auto& s = m_vehicle->state();
-            m_fleet.draw(m_instances, m, s.position, s.rotation, look, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
+        if (driven && (m_vehicle || m_bike)) {
+            const Motion s = motion();
+            if (m_bike)
+                drawRidden(m, night);
+            else
+                m_fleet.draw(m_instances, m, s.at, s.turn, look, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
             if (night)
                 for (float e : {-0.7f, 0.7f}) {
+                    if (m_bike && e < 0)
+                        continue;
                     redline::LocalLight l;
-                    l.position = s.position + s.rotation * vec3(e * m.half.x, 0.7f, m.half.z + 0.1f);
-                    l.direction = s.rotation * glm::normalize(vec3(0, -0.10f, 1));
+                    l.position = s.at + s.turn * vec3(m_bike ? 0.0f : e * m.half.x, m_bike ? 0.9f : 0.7f, m.half.z + 0.1f);
+                    l.direction = s.turn * glm::normalize(vec3(0, -0.10f, 1));
                     l.radius = 38;
                     l.color = vec3(1, 0.95f, 0.85f) * 40.0f;
                     l.cosOuter = 0.85f;
@@ -425,7 +458,7 @@ void Game::draw(float dt)
         m_renderer.groundOccluders.clear();
     hud();
     m_renderer.render(m_meshes, m_instances, m_camera, m_env, m_window.framebufferSize());
-    (void)dt;
+    m_fleet.update(dt);
 }
 
 } // namespace bay

@@ -23,7 +23,7 @@ bool overlap(const Box& a, const Box& b, float gap)
     return true;
 }
 
-void Lot::build(const std::vector<Size>& sizes)
+void Lot::build(const std::vector<Size>& sizes, const std::vector<bool>& always)
 {
     constexpr float kMedian = 2.4f, kAisle = 15.0f, kCross = 15.0f, kWidth = 190.0f, kEdge = 20.0f;
     sections.clear();
@@ -43,12 +43,15 @@ void Lot::build(const std::vector<Size>& sizes)
             }
         if (!s.total)
             continue;
+        s.narrow = big.x < 1.25f;
         sections.push_back(s);
-        baySize.push_back({std::max(big.x + 1.15f, 2.6f), big.y + 1.3f});
+        baySize.push_back({s.narrow ? big.x + 0.85f : std::max(big.x + 1.15f, 2.6f), big.y + 1.3f});
     }
     // The first four are open; each later one opens when two thirds of everything before it is parked.
     int before = 0;
     for (size_t i = 0; i < sections.size(); ++i) {
+        if (always[size_t(sections[i].group)])
+            continue; // (and the others don't wait for it)
         sections[i].opensAt = i < 4 ? 0 : int(std::lround(before * 0.66));
         before += sections[i].total;
     }

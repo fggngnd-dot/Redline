@@ -4,6 +4,7 @@
 #include "Lot.h"
 
 #include <CarAudio.h>
+#include <bikes/BikeAudio.h>
 #include <redline/Overlay.h>
 #include <redline/SoundBank.h>
 #include <redline/Window.h>
@@ -60,7 +61,7 @@ private:
 
     Model& model(const Car& c) { return m_fleet.models()[size_t(c.model)]; }
     Section& section(const Car& c) { return m_lot.sections[size_t(c.section)]; }
-    bool open(int section) const { return m_lot.sections[size_t(section)].opensAt <= m_parked; }
+    bool open(int section) const { return m_lot.sections[size_t(section)].opensAt <= m_parked || m_lot.sections[size_t(section)].parked > 0; }
     Box boxOf(const Car& c) const;
     int parkedGoal() const { return int(m_cars.size()); }
 
@@ -73,6 +74,18 @@ private:
     void step(float dt);
     void walk(const Controls& c, float dt);
     void drive(const Controls& c, float dt);
+    // What is being driven or ridden, whichever it is.
+    struct Motion {
+        glm::vec3 at{0.0f}, velocity{0.0f};
+        glm::quat turn{1, 0, 0, 0};
+        float ahead = 0; // m/s along its nose
+    };
+    Motion motion() const;
+    void putDown(const glm::vec3& at, float yaw); // the ridden one, upright and still
+    void endRide();
+    void ride(const Controls& c, float dt);
+    void afterDriving(const Controls& c, float dt);
+    void drawRidden(const Model& m, bool night);
     void enter(int car);
     void leave(bool parkedNow);
     glm::vec3 besideCar(const Car& c) const;
@@ -116,6 +129,11 @@ private:
     std::unique_ptr<redline::physics::PhysicsWorld> m_world;
     std::unique_ptr<redline::physics::CharacterController> m_feet;
     std::unique_ptr<redline::physics::Vehicle> m_vehicle;
+    std::unique_ptr<sandbox::bikes::BikeSystem> m_bikes;
+    sandbox::bikes::Bike* m_bike = nullptr; // the motorbike being ridden
+    float m_bars = 0;  // where its bars are turned to, -1..1
+    float m_leaned = 0; // (for tests: the farthest it has leaned)
+    int m_rescues = 0; // times one was stood back up after a hit
 
     Mode m_mode = Mode::Walk;
     Panel m_panel = Panel::None;
@@ -160,6 +178,8 @@ private:
 
     std::unique_ptr<redline::audio::AudioDevice> m_audio;
     std::unique_ptr<sandbox::EnginePlayer> m_engine;
+    std::unique_ptr<sandbox::bikes::BikeAudio> m_bikeSound;
+    std::vector<sandbox::bikes::BikeEvent> m_bikeEvents;
     std::shared_ptr<redline::audio::LoopVoice> m_road, m_squeal, m_horn, m_wind;
     float m_stepIn = 0, m_thudIn = 0;
     int m_stepNo = 0;
