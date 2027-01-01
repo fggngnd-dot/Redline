@@ -702,8 +702,13 @@ void OneOffDetail::beginFrame(double now)
     m_now = now;
     // The nearest few of the models seen near last frame.
     std::vector<std::pair<float, int>> near;
-    for (const auto& [model, w] : m_wanted)
-        near.push_back({w.dist, model});
+    for (const auto& [model, w] : m_wanted) {
+        // A model held (or on its way) counts as a little nearer than it is: after a blast the wrecks' distances
+        // shuffle every frame, and near packs of 60-80 MB were read, put on the card and let go again, six in two
+        // seconds (~440 MB, bendpc5).
+        const bool held = m_cars.count(model) != 0;
+        near.push_back({held ? w.dist * kHeldNearer - kHeldMetres : w.dist, model});
+    }
     std::sort(near.begin(), near.end());
     if (near.size() > kMost)
         near.resize(kMost);

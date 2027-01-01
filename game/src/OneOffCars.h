@@ -94,6 +94,7 @@ public:
     // you stand beside); the 110k light body takes over beyond, and it already has the cabin.
     static constexpr float kLoadPieces = 20.0f, kShowPieces = 9.0f;
     static constexpr size_t kMost = 8; // only the nearest few are ever held (~30 MB each on the card)
+    static constexpr float kHeldNearer = 0.75f, kHeldMetres = 3.0f; // a held model ranks as if this much nearer
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
