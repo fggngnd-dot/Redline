@@ -46,6 +46,7 @@ void GameSettings::applyPreset(int p)
 int textureSizeFor(int q) { return q <= 0 ? 512 : q == 1 ? 1024 : 2048; }
 float shadowDistanceFor(int s) { return s <= 1 ? 300.0f : s == 2 ? 600.0f : s == 3 ? 900.0f : 1400.0f; }
 float worldDetailDistanceFor(int d) { return d <= 0 ? 100.0f : d == 1 ? 130.0f : d == 2 ? 160.0f : 220.0f; }
+float interiorsReachFor(int d) { return d <= 0 ? 60.0f : d == 1 ? 100.0f : 150.0f; }
 float renderScaleFor(int r) { return r <= 0 ? 1.0f : r == 1 ? 0.77f : r == 2 ? 0.67f : 0.5f; }
 float shadowRadiusFor(int s) { return s <= 1 ? 120.0f : s == 2 ? 200.0f : s == 3 ? 260.0f : 340.0f; }
 

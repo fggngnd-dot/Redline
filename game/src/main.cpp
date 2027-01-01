@@ -4178,6 +4178,9 @@ int run(int argc, char** argv, bool timeTravel)
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
+        // Portals P3: shop and building interiors (seen only through windows from the street) reach
+        // 60 m at Low world detail and 100 m at Medium instead of 150 m.
+        streamer.setExtraLayerRange(0, interiorsReachFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)

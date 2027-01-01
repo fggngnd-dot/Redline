@@ -76,6 +76,13 @@ colours, bridges, river walls and a lakeshore.
   lifts at once a room before a way out, so the street is back before it shows.
   `REDLINE_NO_INDOOR_STREAMING=1` keeps it off, `REDLINE_INDOOR_LOG=1` logs the rooms and reach,
   `REDLINE_INDOOR_SETTLE=S` changes the 3 s.
+  From the street (portals P3), a near building's furniture, fittings, props and people are drawn
+  only in the rooms its windows, glazed street doors and open doors on screen show, and a few rooms
+  on through them (in front of a shop: 215 fewer pieces sent to the renderer and 6% fewer shadow
+  draws, same picture; `REDLINE_NO_PORTALS_OUTSIDE=1` off). Lifts more than 80 m from the player
+  stand still and carry on where they were (`REDLINE_ALL_LIFTS_LIVE=1` runs them all). The
+  interiors layer (shop fittings, building insides) reaches 60 m at Low world detail and 100 m at
+  Medium (150 m at High and Ultra).
   `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near

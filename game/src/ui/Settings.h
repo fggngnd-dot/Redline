@@ -128,6 +128,8 @@ float shadowRadiusFor(int shadows);
 // How far (metres) the city keeps full building detail, beyond which buildings
 // use their simple shapes with painted windows.
 float worldDetailDistanceFor(int worldDetail);
+// How far shop and building interiors are drawn (the streamer's interiors layer), metres.
+float interiorsReachFor(int worldDetail);
 // Resolution scale of a renderScale choice (1 = native).
 float renderScaleFor(int renderScale);
 

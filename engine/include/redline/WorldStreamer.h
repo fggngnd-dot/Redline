@@ -215,6 +215,12 @@ public:
         applyDetailScale();
     }
     float detailCap() const { return m_detailCap; }
+    // An extra layer's reach (index into StreamerSettings::extraLayerRanges), metres.
+    void setExtraLayerRange(int i, float range)
+    {
+        if (i >= 0 && size_t(i) < m_settings.extraLayerRanges.size())
+            m_settings.extraLayerRanges[size_t(i)] = range;
+    }
     // Called over and over while preload() waits, with how much of the area
     // is ready (0..1): the game draws its loading screen from it, so the
     // window keeps answering while the area loads.

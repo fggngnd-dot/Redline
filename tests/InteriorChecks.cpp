@@ -1370,6 +1370,7 @@ int main()
 
     std::printf("Rooms and portals\n");
     {
+        int streetViews = 0, streetSeen = 0, streetRooms = 0, streetDoorRoomMissed = 0, streetBackSeen = 0;
         int hopsWrong = 0, noWayOut = 0, deepRooms = 0, roomsReached = 0;
         int buildingsTried = 0, unreachable = 0, roomsTried = 0, selfUnseen = 0, noOutside = 0, hidesOutside = 0;
         int doorMissed = 0, tooManyBoxes = 0, eyeInBox = 0, views = 0, seenTotal = 0, roomsTotal = 0, noRoom = 0;
@@ -1461,6 +1462,28 @@ int main()
                 if (!outsideAny)
                     ++noOutside;
             }
+            // Portals P3: from the street, 12 m out from the street door, looking at it.
+            {
+                float yawDeg = 0.0f;
+                const glm::vec3 in = interiors::InteriorSystem::entry(pp, 0, yawDeg);
+                const float yaw = glm::radians(yawDeg);
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw));
+                const glm::vec3 eye = in - fwd * 12.0f + glm::vec3(0.0f, 1.6f, 0.0f);
+                const glm::mat4 vp = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f) *
+                                     glm::lookAt(eye, eye + fwd, glm::vec3(0, 1, 0));
+                const interiors::PortalView v = interiors::seeInFrom(pp, g, eye, vp, [](int) { return true; });
+                ++streetViews;
+                streetSeen += v.roomsSeen;
+                streetRooms += int(p.rooms.size());
+                const int doorRoom = interiors::roomContaining(pp, in + glm::vec3(0.0f, 1.0f, 0.0f));
+                if (doorRoom >= 0 && !v.seen[size_t(doorRoom)])
+                    ++streetDoorRoomMissed;
+                // Behind the eye: nothing.
+                const glm::mat4 back = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f) *
+                                       glm::lookAt(eye, eye - fwd, glm::vec3(0, 1, 0));
+                if (interiors::seeInFrom(pp, g, eye, back, [](int) { return true; }).roomsSeen > 0)
+                    ++streetBackSeen;
+            }
             // Portals P2: the rooms deep inside (no way out in them or the next room), where the
             // outside streams down.
             for (size_t i = 0; i < p.rooms.size(); ++i) {
@@ -1481,6 +1504,12 @@ int main()
             }
         }
         std::printf("  portals P2: %d of %d rooms are deep inside (no way out in them or the next)\n", deepRooms, roomsReached);
+        std::printf("  portals P3: from the street %.1f of %.1f rooms seen on average (%d views)\n",
+                    streetViews ? double(streetSeen) / streetViews : 0.0, streetViews ? double(streetRooms) / streetViews : 0.0, streetViews);
+        check(streetDoorRoomMissed == 0, "from the street, the room behind the glazed street door is seen", streetDoorRoomMissed);
+        check(streetBackSeen == 0, "with the building behind the camera, none of its rooms is seen", streetBackSeen);
+        check(streetViews > 0 && streetSeen * 5 < streetRooms * 3, "from the street, the rooms on the far sides aren't drawn (under 60% seen)",
+              streetViews ? double(streetSeen) / double(streetRooms) : 0.0);
         check(noWayOut == 0, "every room has a way out through open doors (hopsOut >= 1)", noWayOut);
         {
             // The streaming-down rule itself.
