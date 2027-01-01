@@ -162,9 +162,11 @@ size_t markCarInside(std::vector<std::pair<std::string, MeshData>>& meshes, cons
             body = &m;
     if (!body || body->vertices.empty())
         return 0;
-    for (const Vertex& v : body->vertices)
-        if (marked(v))
-            return 0; // marked already (convert.py, recab.py): left exactly as it is
+    // A pack marked already (convert.py, recab.py) keeps its marks, and the rule below still runs on what it left
+    // unmarked: recab marks only the cabin it trims, and with no guess for the rest, the chrome lettering on a dash
+    // and a truck's fuel tank under the cab took road grime as if they were outside. (The rule marks only; it
+    // never takes a mark off, so a fully marked convert.py pack comes out the same.)
+    (void)marked;
     // the body's outline: its widest point in 40 slices from tail to nose
     float z0 = 1e9f, z1 = -1e9f;
     for (const Vertex& v : body->vertices) {

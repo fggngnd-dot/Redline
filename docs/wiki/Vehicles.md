@@ -49,7 +49,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
   mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
   `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
-  seats, dash and door cards; a pack that carries the mark anywhere on its body is left as it is. The fraction of the code is how worn by hands it is (a
+  seats, dash and door cards. A pack that carries marks already keeps them, and the rule still runs on what it
+  left unmarked (a detail-raised cabin marks only what it trims: without the rule, chrome dash lettering and a
+  truck's fuel tank took road grime as if outside). The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
