@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <future>
 #include <cstdio>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -88,10 +90,102 @@ std::vector<uint32_t> everyFourthStrand(const std::vector<redline::Vertex>& v, c
 
 } // namespace
 
+namespace {
+// What a look is built from, as text: equal keys build the same bodies (a redress keeps those).
+std::string lookKey(const PedLook& l)
+{
+    const CharacterLook& c = l.look;
+    std::string k;
+    char b[64];
+    auto f = [&](float x) { std::snprintf(b, sizeof b, "%.5g,", double(x)); k += b; };
+    auto v = [&](const glm::vec3& x) { f(x.x), f(x.y), f(x.z); };
+    k += std::to_string(l.rig) + "|" + c.pack + "|" + c.wardrobe + "|";
+    for (const glm::vec3& x : {c.skin, c.hair, c.iris, c.shirt, c.jacket, c.pants, c.shoes, c.soles, c.denimTint, c.coat, c.hatColor, c.scarfColor, c.gloveColor})
+        v(x);
+    for (const auto& [name, w] : c.body)
+        k += name, f(w);
+    for (const std::string& g : c.outfit)
+        k += g + ",";
+    for (const glm::vec3& t : c.outfitTint)
+        v(t);
+    for (float x : {c.hairLength, c.coatLength})
+        f(x);
+    for (int x : {int(c.wearsJacket), int(c.shortSleeves), int(c.shorts), int(c.denim), int(c.coatClosed), c.hat, int(c.scarf), int(c.gloves),
+                  int(c.boots), int(c.female), int(c.stubble), int(c.groom), c.strands})
+        k += std::to_string(x) + ",";
+    return k;
+}
+} // namespace
+
+// One look's bodies (no GPU work: safe on a worker thread, CrowdMeshes::load).
+bool CrowdMeshes::buildLook(const HumanoidRig& rig, const PedLook& l, Look& look, bool& clothed, std::string& error)
+{
+    redline::SkinnedMeshData lightHair;
+    if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair, &look.cloth))
+        return false;
+    clothed = bakeClothBones(look.cloth, look.full, look.clothBones);
+    // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
+    const bool sculpted = isStreetPack(l.look.pack);
+    if (sculpted) { // (reorders the full body and its cloth rig: its middle copy is its first vertices)
+        BodyLod mid = makeBodyLod(look.full, &look.cloth, nullptr, rig.height(), 0.25f, 0.003f, ("Street person " + l.look.pack).c_str());
+        if (mid.valid()) {
+            look.midIndices = everyFourthStrand(look.full.bindPose.vertices, mid.skin.bindPose.indices);
+            look.midVertices = mid.vertices;
+        }
+    }
+    look.light = simplifyBody(look.full, rig.height(), sculpted ? 0.032f : 0.045f);
+    if (sculpted)
+        redline::log::info("Street person " + l.look.pack + ": " + std::to_string(look.full.bindPose.indices.size() / 3) + " triangles up close, " +
+                           std::to_string((look.light.bindPose.indices.size() + lightHair.bindPose.indices.size()) / 3) + " further away");
+    if (sculpted) { // far off, a coarser copy still (about the older crowd's)
+        look.far = simplifyBody(look.full, rig.height(), 0.08f);
+        const size_t body = look.far.bindPose.indices.size() / 3;
+        appendSkinned(look.far, lightHair);
+        const size_t before = look.far.bindPose.indices.size() / 3;
+        look.far.bindPose.indices = everyFourthStrand(look.far.bindPose.vertices, look.far.bindPose.indices);
+        redline::log::info("Street person " + l.look.pack + " far off: body " + std::to_string(body) + " triangles, hair " +
+                           std::to_string(before - body) + " -> " + std::to_string(look.far.bindPose.indices.size() / 3 - body));
+    }
+    appendSkinned(look.light, lightHair);
+    if (sculpted) // (their hair: every fourth strand, drawn four times as wide)
+        look.light.bindPose.indices = everyFourthStrand(look.light.bindPose.vertices, look.light.bindPose.indices);
+    return true;
+}
+
+CrowdMeshes::~CrowdMeshes()
+{
+    if (m_building.valid())
+        m_building.wait(); // (its look is let go with it)
+}
+
 bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
 {
+    // Dressed already: only the looks whose clothes change are built again, one at a time on a worker thread, each
+    // swapped in when ready (stepRedress, from draw). Rebuilding all of them on the frame froze the game 6 s each time
+    // the weather turned (New Year playtest). REDLINE_OLD_REDRESS=1: all again, at once.
+    static const bool oldRedress = std::getenv("REDLINE_OLD_REDRESS") != nullptr;
+    if (!m_looks.empty() && !oldRedress) {
+        m_tier = tier;
+        m_year = dressYear();
+        m_pending = dressedLooks(tier);
+        m_pendingAt = 0;
+        m_redressChanged = 0;
+        m_redressStart = std::chrono::steady_clock::now();
+        m_people = &people;
+        int changing = 0;
+        for (size_t i = 0; i < m_pending.size() && i < m_keys.size(); ++i)
+            changing += lookKey(m_pending[i]) != m_keys[i] ? 1 : 0;
+        redline::log::info("People: " + std::to_string(changing) + " of " + std::to_string(m_looks.size()) + " looks change clothes (built in the background)");
+        return true;
+    }
+    if (m_building.valid())
+        m_building.wait();
+    m_building = {};
+    m_pending.clear();
     const auto t0 = std::chrono::steady_clock::now();
     m_looks.clear();
+    m_keys.clear();
+    m_slots.clear();
     m_tier = tier;
     m_year = dressYear();
     size_t full = 0, light = 0;
@@ -99,45 +193,20 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
     for (const PedLook& l : dressedLooks(tier)) {
         Look look;
         std::string error;
-        const HumanoidRig& rig = people.rig(l.rig);
-        redline::SkinnedMeshData lightHair;
-        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair, &look.cloth)) {
+        bool moving = false;
+        if (!buildLook(people.rig(l.rig), l, look, moving, error)) {
             redline::log::warn("People not loaded: " + error);
             m_looks.clear();
+            m_keys.clear();
             return false;
         }
         if (const redline::MeshData* lens = l.look.pack.empty() ? nullptr : ownLenses(l.look.pack))
             look.lensGpu = std::make_unique<redline::Mesh>(*lens);
-        if (bakeClothBones(look.cloth, look.full, look.clothBones))
-            ++clothed;
-        // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
-        const bool sculpted = isStreetPack(l.look.pack);
-        if (sculpted) { // (reorders the full body and its cloth rig: its middle copy is its first vertices)
-            BodyLod mid = makeBodyLod(look.full, &look.cloth, nullptr, rig.height(), 0.25f, 0.003f, ("Street person " + l.look.pack).c_str());
-            if (mid.valid()) {
-                look.midIndices = everyFourthStrand(look.full.bindPose.vertices, mid.skin.bindPose.indices);
-                look.midVertices = mid.vertices;
-            }
-        }
-        look.light = simplifyBody(look.full, rig.height(), sculpted ? 0.032f : 0.045f);
-        if (sculpted)
-            redline::log::info("Street person " + l.look.pack + ": " + std::to_string(look.full.bindPose.indices.size() / 3) + " triangles up close, " +
-                               std::to_string((look.light.bindPose.indices.size() + lightHair.bindPose.indices.size()) / 3) + " further away");
-        if (sculpted) { // far off, a coarser copy still (about the older crowd's)
-            look.far = simplifyBody(look.full, rig.height(), 0.08f);
-            const size_t body = look.far.bindPose.indices.size() / 3;
-            appendSkinned(look.far, lightHair);
-            const size_t before = look.far.bindPose.indices.size() / 3;
-            look.far.bindPose.indices = everyFourthStrand(look.far.bindPose.vertices, look.far.bindPose.indices);
-            redline::log::info("Street person " + l.look.pack + " far off: body " + std::to_string(body) + " triangles, hair " +
-                               std::to_string(before - body) + " -> " + std::to_string(look.far.bindPose.indices.size() / 3 - body));
-        }
-        appendSkinned(look.light, lightHair);
-        if (sculpted) // (their hair: every fourth strand, drawn four times as wide)
-            look.light.bindPose.indices = everyFourthStrand(look.light.bindPose.vertices, look.light.bindPose.indices);
+        clothed += moving ? 1 : 0;
         full += look.full.bindPose.indices.size() / 3;
         light += look.light.bindPose.indices.size() / 3;
         m_looks.push_back(std::move(look));
+        m_keys.push_back(lookKey(l));
     }
     char msg[200];
     std::snprintf(msg, sizeof msg, "People: %zu looks (%d with moving clothes), %zuk triangles up close, %zuk further away, ready in %.1f s",
@@ -145,6 +214,57 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     redline::log::info(msg);
     return true;
+}
+
+void CrowdMeshes::stepRedress()
+{
+    if (m_pending.empty() || !m_people)
+        return;
+    const auto started = std::chrono::steady_clock::now();
+    if (m_building.valid()) {
+        if (m_building.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        Built b = m_building.get();
+        if (b.ok && b.index < m_looks.size()) {
+            Look& old = m_looks[b.index];
+            for (auto& [id, slot] : m_slots) // (their own copies were made from the old clothes)
+                if (slot.skin == &old.full || slot.skin == &old.light || slot.skin == &old.far)
+                    slot = Slot{};
+            for (const auto* m : {&old.fullGpu, &old.lightGpu, &old.midGpu, &old.farGpu}) // (counted by sharedGpuMesh)
+                g_sharedGpuBytes -= std::min(g_sharedGpuBytes, gpuBytes(m->get()));
+            const PedLook& l = m_pending[b.index];
+            if (const redline::MeshData* lens = l.look.pack.empty() ? nullptr : ownLenses(l.look.pack))
+                b.look.lensGpu = std::make_unique<redline::Mesh>(*lens);
+            old = std::move(b.look); // (the shared GPU copies go with the old look: the new one's are made on first use)
+            m_keys[b.index] = lookKey(l);
+            ++m_redressChanged;
+        } else if (!b.ok) {
+            redline::log::warn("People: a look not redressed: " + b.error);
+        }
+        m_redressWorstMs = std::max(m_redressWorstMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+    }
+    // The next look whose clothes change.
+    while (m_pendingAt < m_pending.size() && m_pendingAt < m_keys.size() && lookKey(m_pending[m_pendingAt]) == m_keys[m_pendingAt])
+        ++m_pendingAt;
+    if (m_pendingAt >= m_pending.size() || m_pendingAt >= m_keys.size()) {
+        char msg[200];
+        std::snprintf(msg, sizeof msg, "People redressed for the weather: %d of %zu looks changed, over %.1f s, at most %.1f ms of a frame",
+                      m_redressChanged, m_looks.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - m_redressStart).count(), m_redressWorstMs);
+        redline::log::info(msg);
+        m_pending.clear();
+        m_redressWorstMs = 0.0;
+        return;
+    }
+    const size_t i = m_pendingAt++;
+    const PedLook l = m_pending[i];
+    const HumanoidRig* rig = &m_people->rig(l.rig);
+    m_building = std::async(std::launch::async, [rig, l, i] {
+        Built b;
+        b.index = i;
+        bool moving = false;
+        b.ok = buildLook(*rig, l, b.look, moving, b.error);
+        return b;
+    });
 }
 
 size_t CrowdMeshes::triangles(bool detailed) const
@@ -276,6 +396,7 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
 void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
                        std::vector<redline::MeshInstance>& out)
 {
+    stepRedress();
     if (m_looks.empty())
         return;
     for (auto& kv : m_slots)

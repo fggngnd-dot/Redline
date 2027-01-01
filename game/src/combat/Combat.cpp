@@ -56,7 +56,6 @@ constexpr float kRocketTop = 290.0f;      // m/s once the sustainer has burned
 constexpr float kRocketBoostAfter = 0.09f; // s: the sustainer lights ~11 m out
 constexpr float kRocketBurn = 0.5f;       // s of sustainer burn
 constexpr float kRocketLife = 4.4f;       // s: self-destructs around 920 m
-constexpr float kRocketArm = 5.0f;        // m: the fuze arms this far from the tube (closer, a hit is a dud)
 
 } // namespace
 
@@ -914,24 +913,11 @@ void Combat::stepOrdnance(float dt)
             continue;
         }
         if (o.kind == WeaponId::Rocket && !o.dud) {
-            // Contact fuze: goes off against whatever it meets (a person, a car, a wall), once armed. Like
-            // a real PG-7-style round, it arms a few metres from the tube so the shooter isn't caught in
-            // his own blast; a hit closer than that is a dud: it bounces off and falls, the motor dead.
-            if (glm::length(h.point - o.from) >= kRocketArm) {
-                detonate(o, h.point - dir * 0.15f);
-                continue;
-            }
-            o.dud = true;
-            o.motor = kRocketBurn;
-            // Still 2.2 kg of steel at up to ~120 m/s: a person it meets takes a heavy blunt blow and is
-            // knocked down (a car is dented), with no blast.
-            const float speed = glm::length(o.velocity);
-            if (speed > 15.0f) {
-                WeaponInfo blow = weaponInfo(WeaponId::Bat);
-                blow.damage = 70.0f * std::min(1.0f, speed / kRocketLaunch);
-                blow.push = 2.2f * speed * 0.5f;
-                applyHit(h, dir, blow, WeaponId::Bat, true);
-            }
+            // Contact fuze: goes off against whatever it meets (a person, a car, a wall), however close to the
+            // tube. (It used to arm 5 m out like a real PG-7 round, a closer hit a dud; vvslov 01-01: a rocket
+            // always explodes. Fired point-blank, the blast catches Teo too: Simulation::blastAt.)
+            detonate(o, h.point - dir * 0.15f);
+            continue;
         }
         const bool person = h.dummy != SIZE_MAX || h.person != 0;
         if (o.kind == WeaponId::Sticky && !person) {

@@ -199,6 +199,7 @@
 #include "buildings/Collection.h"
 #include "buildings/MarinaGarage.h"
 #include "buildings/CollectionView.h"
+#include "interiors/IndoorStreaming.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
 #include "interiors/Wear.h"
@@ -809,8 +810,8 @@ struct Options {
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
     bool map3d = false;        // --map-3d: open it tilted
-    bool mapNoFog = false;     // --map-no-fog: the whole map, no fog of war
-    bool mapReveal = false;    // --map-reveal: clear the fog everywhere (it stays drawn)
+    bool mapNoFog = false;     // --map-no-fog: (the map has no fog any more; kept so old command lines run)
+    bool mapReveal = false;    // --map-reveal: (the same)
     int mapTheme = -1;         // --map-theme 0..2: Day, Pale, Night
     float mapYaw = 0.0f;       // --map-yaw RADIANS: the 3D view turned
     int mapTab = 0;            // --map-tab N: open on a page (0 MAP, 1 BRIEF)
@@ -3811,7 +3812,7 @@ int run(int argc, char** argv, bool timeTravel)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
-        // The map comes first: its fog of war (what Teo has explored) is in the save.
+        // The map comes first (an older save's explored-area line is read and set aside).
         mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
         mapUi->loadFont();
         if (opt.hasWaypoint)
@@ -3825,8 +3826,6 @@ int run(int argc, char** argv, bool timeTravel)
         places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys, &bigGarage](std::ostream& f) {
             if (bigGarage)
                 bigGarage->save(f);          // big vehicles kept in Marina Towers' garage
-            if (mapUi)
-                mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
@@ -3857,7 +3856,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (bigGarage && bigGarage->loadLine(line))
                 return;
             if (mapUi && mapUi->fog().loadLine(line))
-                return;
+                return; // an older save's fog of war: read so it isn't left over, never shown (the map has no fog)
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (interiorSys && interiorSys->loadLine(line))
@@ -4287,6 +4286,9 @@ int run(int argc, char** argv, bool timeTravel)
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
+        // Portals P3: shop and building interiors (seen only through windows from the street) reach
+        // 60 m at Low world detail and 100 m at Medium instead of 150 m.
+        streamer.setExtraLayerRange(0, interiorsReachFor(settings.worldDetail));
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
@@ -5238,14 +5240,6 @@ int run(int argc, char** argv, bool timeTravel)
                                   sim.weather().setRegime(sandbox::weather::Regime(v), true);
                                   sim.weather().settleGround();
                               });
-                dev.addButton("WORLD", "Reveal the whole map", "Clears the pause map's fog of war everywhere (saved with the game).", [&] {
-                    if (mapUi)
-                        mapUi->fog().revealAll();
-                });
-                dev.addButton("WORLD", "Hide the map again", "Puts the fog of war back over everything but where you stand.", [&] {
-                    if (mapUi)
-                        mapUi->fog().clear();
-                });
                 dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
@@ -7012,7 +7006,7 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 sandbox::map::MapLive here;
                 here.player = {at.x, at.z};
-                mapUi->setFogShown(settings.mapFog && !opt.mapNoFog);
+                mapUi->setFogShown(false); // the whole map shows from the start (vvslov, 2027-01-01)
                 mapUi->setTheme(sandbox::map::MapTheme(std::clamp(opt.mapTheme >= 0 ? opt.mapTheme : settings.mapColours, 0, 2)));
                 mapUi->setOpen3d(settings.map3dOpen);
                 mapUi->open(here);
@@ -10147,7 +10141,11 @@ int run(int argc, char** argv, bool timeTravel)
                     if (glm::length(vs.velocity) < 3.0f || glm::distance(vs.position, viewPos) > 70.0f)
                         continue;
                     const sandbox::weather::GroundWater gw = wx.groundAt(vs.position);
-                    const float water = std::clamp(0.25f * gw.wet + 0.5f * gw.puddles * gw.wet + 0.6f * gw.film, 0.0f, 1.0f);
+                    // Rain falling now keeps the road's texture brim-full even where no film runs over it (Gallaway's film
+                    // is 0 below heavy rain), and that is what tyres throw: spray from wet + puddles + film alone was a
+                    // quarter in steady rain, close to invisible behind a car at 50 km/h (12-31).
+                    const float rainNow = std::clamp(wx.rainRateAt(vs.position) / 8.0f, 0.0f, 1.0f) * gw.wet;
+                    const float water = std::clamp(0.25f * gw.wet + 0.5f * gw.puddles * gw.wet + 0.6f * gw.film + 0.55f * rainNow, 0.0f, 1.0f);
                     if (water <= 0.02f)
                         continue;
                     for (int w = 0; w < 4; ++w) {
@@ -10289,6 +10287,17 @@ int run(int argc, char** argv, bool timeTravel)
             lapStart = now;
         };
 
+        // (Testing the redress: REDLINE_REDRESS_AT="frame tier" dresses the crowd for that tier at that frame.)
+        if (static const char* redressAt = std::getenv("REDLINE_REDRESS_AT"); redressAt && crowd.loaded()) {
+            long at = -1;
+            int tierNo = 0;
+            if (std::sscanf(redressAt, "%ld %d", &at, &tierNo) == 2 && frame == at) {
+                redline::log::info("People dress for the weather (REDLINE_REDRESS_AT): tier " + std::to_string(tierNo));
+                // (a tier below 0: the one furthest from what they wear now)
+                const int now = int(crowd.tier());
+                crowd.load(sim.pedestrians(), sandbox::DressTier(tierNo < 0 ? (now >= 3 ? 0 : 5) : std::clamp(tierNo, 0, 5)));
+            }
+        }
         // A new day: the crowd dresses for it (winter S6).
         sandbox::setDressYear(world.world->settings().year); // and for its year
         if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
@@ -11005,6 +11014,34 @@ int run(int argc, char** argv, bool timeTravel)
                 renderer.indoorCasters.box.min = box->min - glm::vec3(25.0f, 2.0f, 25.0f);
                 renderer.indoorCasters.box.max = box->max + glm::vec3(25.0f, 40.0f, 25.0f);
             }
+        // Portals P2: deep inside (no way out in this room or the next, none close, nothing of the
+        // outside on screen) for 3 s, the outside's detailed level is capped at 40 m and the rest
+        // drops to the mid level; it lifts a room before a window or door shows the street
+        // (interiors/IndoorStreaming.h). REDLINE_NO_INDOOR_STREAMING=1 keeps it off.
+        {
+            static const bool noIndoorStreaming = noPortals || std::getenv("REDLINE_NO_INDOOR_STREAMING") != nullptr;
+            static sandbox::interiors::IndoorStreaming indoorStreaming = [] {
+                sandbox::interiors::IndoorStreaming s;
+                if (const char* e = std::getenv("REDLINE_INDOOR_SETTLE"))
+                    s.settle = float(std::atof(e));
+                return s;
+            }();
+            static const bool indoorLog = std::getenv("REDLINE_INDOOR_LOG") != nullptr;
+            const bool inside = !noIndoorStreaming && interiorSys && interiorSys->viewInside();
+            const sandbox::interiors::PortalView* pv = inside ? &interiorSys->view() : nullptr;
+            const bool wasDown = indoorStreaming.down;
+            if (indoorLog && pv)
+                redline::log::info("Indoors: room " + std::to_string(pv->room) + ", ways out " + std::to_string(pv->hopsOut) +
+                                   " rooms away, nearest " + std::to_string(int(pv->exitMetres)) + " m, outside on screen " +
+                                   (pv->outside ? "yes" : "no") + ", detailed reach " + std::to_string(int(streamer.settings().lodRanges[0])) + " m, world meshes " +
+                                   std::to_string(int(streamer.stats().gpuMegabytes)) + " MB + cache " +
+                                   std::to_string(int(streamer.stats().cacheMegabytes)) + " MB");
+            indoorStreaming.step(dt, inside, pv ? pv->hopsOut : -1, pv ? pv->exitMetres : 0.0f, pv && pv->outside);
+            if (indoorStreaming.down != wasDown)
+                redline::log::info(indoorStreaming.down ? "Indoors: the outside streams down (detailed world capped at 40 m)"
+                                                        : "Indoors: the outside streams back up");
+            streamer.setDetailCap(indoorStreaming.detailCap());
+        }
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {

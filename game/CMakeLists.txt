@@ -148,6 +148,7 @@ add_library(RedlineGame STATIC
     src/interiors/InteriorLifts.cpp
     src/interiors/InteriorPieces.cpp
     src/interiors/Portals.cpp
+    src/interiors/PortalFile.cpp
     src/interiors/Wear.cpp
     src/interiors/Wear.h
     src/interiors/Portals.h
@@ -532,6 +533,7 @@ add_library(RedlineGame STATIC
     src/fuel/Forecourt.cpp
     src/fuel/Forecourt.h
     src/fuel/FuelSystem.cpp
+    src/fire/FireHeat.cpp
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/schools/ShutSchools.cpp

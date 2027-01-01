@@ -214,8 +214,10 @@ void LiftSet::step(float dt, const glm::vec3& feet)
 {
     for (auto& lp : m_lifts) {
         Lift& l = *lp;
-        l.bank->update(dt);
         const glm::vec2 d{feet.x - l.middle.x, feet.z - l.middle.y};
+        if (glm::dot(d, d) > kLiveReach * kLiveReach && !m_allLive)
+            continue; // (paused: see kLiveReach)
+        l.bank->update(dt);
         moveBodies(l, dt, glm::dot(d, d) < kSolidReach * kSolidReach);
     }
 }
