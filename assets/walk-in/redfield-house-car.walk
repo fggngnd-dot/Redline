@@ -1,0 +1,16 @@
+# redfield-house-car: tools/cars/walkin.py (car frame, metres)
+box -1.124 0.200 -2.926 1.124 2.373 2.926
+floor 0.700
+headroom 1.673
+door 1 -1.083 0.434 0.408 -0.872 2.015 1.013
+ramp -1.883 0.000 0.710 -1.043 0.481 0.710 0.605
+duck
+outside -2.283 0 0.710
+wheel 0.242 0.890 0.856
+sit front_seat -0.595 0.496 1.376 0
+usedoor bath_door 0.140 0.712 0.193 0.260 2.197 0.743
+use toilet_lid 0.345 1.184 0.026 0.847 1.218 0.406 the toilet lid
+use cutlery_drawer -0.935 1.351 -0.661 -0.451 1.533 -0.327 the cutlery drawer
+use sink_door -0.485 0.787 -0.325 -0.451 1.533 0.003 the cupboard under the sink
+use galley_locker -0.745 1.916 -0.665 -0.711 2.164 -0.327 the galley locker
+use wardrobe_door -0.545 1.068 -1.631 -0.510 1.942 -1.173 the wardrobe

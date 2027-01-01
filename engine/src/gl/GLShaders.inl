@@ -3833,18 +3833,21 @@ void main()
             // share it and merge into one torn mass instead of reading as separate balls. Lit from the
             // sun's side by the same field (its tops, where it rises towards the light) and only a little
             // by the puff's own roundness; its underside orange over the flames (z).
-            // Its own fade into what stands behind it, over a puff's depth rather than 0.7 m, and against
-            // the farthest of five points round the pixel: faded per pixel, a puff drifting up a wall
-            // traced every window recess and frame through dense smoke as sharp dark lines.
+            // Its own fade into what stands behind it, over a puff's depth (3 m) rather than 0.7 m, averaged
+            // over the pixel and a ring of eight points 8 px round it. Per pixel, a puff drifting by a wall
+            // traced every window recess and blown-out edge as a sharp dark line (worst after DLSS: 12-31 PC
+            // check); against the farthest of four taps 12 px out it switched in big steps a tap's width
+            // from every edge (hard pale stairs round a blast's rubble). Nine even shares blur it in small steps.
             {
                 ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    ivec2 o = ivec2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    float b2 = texelFetch(uSoftDepth, clamp(sp + o, ivec2(0), sz), 0).w;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                float sum = behind > 0.0 ? clamp((behind - here) / 3.0, 0.0, 1.0) : 1.0;
+                for (int t = 0; t < 8; ++t) {
+                    const ivec2 ring[8] = ivec2[8](ivec2(8, 0), ivec2(6, 6), ivec2(0, 8), ivec2(-6, 6), ivec2(-8, 0), ivec2(-6, -6),
+                                                   ivec2(0, -8), ivec2(6, -6));
+                    float b2 = texelFetch(uSoftDepth, clamp(sp + ring[t], ivec2(0), sz), 0).w;
+                    sum += b2 > 0.0 ? clamp((b2 - here) / 3.0, 0.0, 1.0) : 1.0;
                 }
-                soft = (far > 0.0 ? clamp((far - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = sum / 9.0 * smoothstep(0.3, 1.2, here);
             }
             float turn = -vDrawParams.y - 1.0;
             // A blast's fireball (fx/ExplosionFx: z = 4 + its heat, 0 cold soot .. 1 orange-yellow ..
@@ -4030,6 +4033,22 @@ void main()
             vec3 q3 = P * 3.2 + vec3(uTime * 0.22, -uTime * 0.4, uTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
+        }
+        if (vMaterial != MAT_RAIN) {
+            // Soft where it meets what stands behind it, averaged over the pixel and a ring of eight points 6 px
+            // round it (with no fade at all a wisp or dust puff cut a hard line wherever it passed into a wall,
+            // and drew a blown-out window's edges as thin dark lines through the smoke: 12-31 PC check).
+            float here = length(uCameraPos - P);
+            ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
+            float b0 = texelFetch(uSoftDepth, sp, 0).w;
+            float sum = b0 > 0.0 ? clamp((b0 - here) / 0.6, 0.0, 1.0) : 1.0;
+            for (int t = 0; t < 8; ++t) {
+                const ivec2 ring[8] = ivec2[8](ivec2(6, 0), ivec2(4, 4), ivec2(0, 6), ivec2(-4, 4), ivec2(-6, 0), ivec2(-4, -4),
+                                               ivec2(0, -6), ivec2(4, -4));
+                float b2 = texelFetch(uSoftDepth, clamp(sp + ring[t], ivec2(0), sz), 0).w;
+                sum += b2 > 0.0 ? clamp((b2 - here) / 0.6, 0.0, 1.0) : 1.0;
+            }
+            paneAlpha *= sum / 9.0;
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
@@ -4625,16 +4644,30 @@ void main()
     if (uSmokePass > 0.5) {
         // Smoke volumes over everything, except what stands in front of where the smoke starts (as the
         // clouds above): a surface inside the smoke gets the share of it that lies in front of it.
-        // (a 3 x 3 tent over the half-size light hides the march's per-pixel jitter)
+        // (a 3 x 3 tent over the half-size light hides the march's per-pixel jitter; each tap counts less the
+        // shorter its own march stopped than this pixel's depth, while still mostly see-through: else at a
+        // blown-out window's edge the room's pixels took the wall's thin smoke, thin dark stepped lines round
+        // the opening, 12-31 PC check. Same as D3D12SmokeShaders.inl's smokeOver.)
         vec2 sh = 1.0 / vec2(textureSize(uSmokeLight, 0));
-        vec4 sl = texture(uSmokeLight, vUv) * 0.25;
-        for (int k = 0; k < 4; ++k) {
-            vec2 e = vec2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
-            vec2 dgn = vec2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0);
-            sl += texture(uSmokeLight, vUv + e * sh) * 0.125 + texture(uSmokeLight, vUv + dgn * sh) * 0.0625;
-        }
-        vec2 fs = texture(uSmokeDepth, vUv).xy;
         float dist = texture(uSurface, vUv).w;
+        float margin = max(0.08 * dist, 0.5);
+        vec4 sum = vec4(0.0), plain = vec4(0.0);
+        float wsum = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec2 tuv = vUv + vec2(x, y) * sh;
+                float tent = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) / 16.0;
+                vec4 l = texture(uSmokeLight, tuv);
+                float reach = texture(uSmokeDepth, tuv).y;
+                float w = tent;
+                if (dist > 0.0 && dist > reach + margin)
+                    w *= mix(1.0, exp(-(dist - reach - margin) / margin), clamp(l.a * 2.0 - 0.6, 0.0, 1.0));
+                sum += l * w;
+                wsum += w;
+                plain += l * tent;
+            }
+        vec4 sl = wsum > 0.02 ? sum / wsum : plain;
+        vec2 fs = texture(uSmokeDepth, vUv).xy;
         float f = dist <= 0.0 ? 1.0 : clamp((dist - fs.x) / max(fs.y - fs.x, 0.3), 0.0, 1.0);
         c = c * mix(1.0, sl.a, f) + sl.rgb * f;
     }

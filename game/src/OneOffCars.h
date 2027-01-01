@@ -82,6 +82,8 @@ struct OneOffPose {
     float engineTurn = 0.0f;             // degrees the engine has turned (a fan), wrapped
     float driveTurn = 0.0f;              // degrees the prop shafts have turned, wrapped
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
+    // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
+    const std::vector<float>* use = nullptr;
 };
 
 // Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]
@@ -151,9 +153,10 @@ private:
         std::unique_ptr<redline::PreparedUpload> prepared;
     };
     using ReadyPack = std::vector<Ready>;
-    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h)
+    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h;
+    //  walkIn: a room to walk about in, its pale cabin toned)
     static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
-                                    const DoorCutSource* cut = nullptr);
+                                    const DoorCutSource* cut = nullptr, bool walkIn = false);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
@@ -175,6 +178,7 @@ private:
         float wheelRadius = 0.0f;
         std::shared_ptr<const DoorCutSource> cut; // null: no door cut wanted with this read
         CarInsideRule inside;
+        bool walkIn = false; // a room to walk about in: its pale cabin toned (tonePaleCabin)
         std::promise<ReadyPack> done;
     };
     std::future<ReadyPack> startRead(const CarModelData& data, std::shared_ptr<const DoorCutSource> cut = nullptr);

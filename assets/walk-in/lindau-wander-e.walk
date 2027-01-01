@@ -1,0 +1,14 @@
+# lindau-wander-e: tools/cars/walkin.py (car frame, metres)
+box -1.077 -0.050 -2.237 1.077 1.893 2.237
+floor 0.620
+low
+door 3 -1.009 0.389 -0.803 -0.804 1.695 0.329
+ramp -1.809 0.000 -0.237 -0.969 0.445 -0.237 1.132
+duck
+outside -2.209 0 -0.237
+wheel 0.178 0.632 0.093
+sit front_seat -0.435 0.456 0.613 0
+bed bed1 -0.400 1.260 -1.650 180
+use sink_door 0.464 0.707 -0.623 0.513 1.373 -0.285 the cupboard under the sink
+use fridge_door 0.430 0.624 -0.282 0.543 1.356 0.078 the fridge
+use toilet_drawer -0.220 0.759 -2.185 0.220 0.968 -1.707 

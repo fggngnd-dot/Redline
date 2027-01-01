@@ -386,6 +386,10 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         # onto its sloped front, in big dark triangles and sawteeth along the model's coarse faces
         cs = ins & ~seat & ~floor & ~head & (np.abs(cen[:, 0]) < .17) & (cen[:, 2] > cab.zr) & (cen[:, 2] < cab.z1) & \
             (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .6)
+        # (and its sloped front where it rises off the floor: the toe board's carpet reached up it in big dark
+        # triangles beside the GTX's stick)
+        cs |= ins & ~seat & ~head & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zf) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] > cab.floor + .06) & (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .9)
         code[cs] = MOULDED
     if spec.get("door_tops"):
         # the door tops and sills face up and took the shader's dust as moulded plastic: pale grey patches where the

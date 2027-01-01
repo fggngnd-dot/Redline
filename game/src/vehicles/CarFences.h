@@ -42,6 +42,12 @@ public:
               const Car* skip, float dt);
     void clear();
     size_t count() const { return m_fences.size(); }
+    // The fence round this car (invalid: none just now). A walker stepping into a walk-in vehicle's doorway passes it.
+    JPH::BodyID fenceOf(uint32_t car) const
+    {
+        const auto it = m_fences.find(car);
+        return it == m_fences.end() ? JPH::BodyID() : it->second;
+    }
 
     // A model's outline (car frame, x and z, counter-clockwise) and the fence's bottom and top (car frame y).
     // Empty while the model's meshes aren't in memory (a supercar's lazy pack).

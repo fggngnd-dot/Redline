@@ -25,6 +25,10 @@
 
 namespace redline::physics {
 
+// A rig's collision group: sub-groups 0, 1, 2... the tractor and what it pulls in line, this one for whoever walks
+// about inside any of them (vehicles/WalkIn.cpp).
+constexpr JPH::CollisionGroup::SubGroupID kRiderSubGroup = 7;
+
 class FifthWheel {
 public:
     // Couples `trailer` to `tractor` at the world point `kingpin` (both bodies

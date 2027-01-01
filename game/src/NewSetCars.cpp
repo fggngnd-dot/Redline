@@ -166,6 +166,8 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
         d.couplingHeight = at.y;
         d.frontOverhang = 0.5f * s.size.x - at.z; // (how far back the kingpin is from the nose: buildTrailerModel)
     }
+    d.hitch = s.hitch;
+    d.singleAxle = s.singleAxle;
     d.wheelbase = s.frontAxleZ - s.rearAxleZ;
     d.physics.axleCenter = 0.5f * (s.frontAxleZ + s.rearAxleZ);
     // Its load: a van or flatbed full (80,000 lb gross with the tractor), a tanker as part full as its slosh.
@@ -246,6 +248,10 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         }
         else if (key == "towed")
             out.towed = true;
+        else if (key == "hitch")
+            in >> out.hitch;
+        else if (key == "single_axle")
+            out.singleAxle = true;
         else if (key == "load")
             in >> out.load;
         else if (key == "tandem")
@@ -1140,6 +1146,44 @@ void addAirportSetMachines(std::vector<CarDesign>& list)
             d.paints = {{0.93f, 0.93f, 0.91f}};
         putAt(list, 335, d);
     }
+    // Catalogue 336: the tug's covered baggage cart (cut off the Towline 25's own files with its train), one of a train
+    // of three: each one's drawbar on the pin at the tail of the one ahead, its front axle turning after the drawbar
+    // like the power cart's (CarSystem::spawnRig brings the tug and three).
+    {
+        CarDesign d = van;
+        d.make = "Kessel";
+        d.model = "Towline Baggage Cart";
+        d.slug = "kessel-towline-baggage-cart";
+        d.year = 2020;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.vehicleClass = VehicleClass::Airport;
+        d.lazyLight = true;
+        d.drawbar = true;
+        d.train = 3;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec) && spec.points.count("tow_front") && spec.points.count("tow_rear")) {
+            d.fifthWheelZ = spec.points.at("tow_front").z;
+            d.couplingHeight = spec.points.at("tow_front").y;
+            d.rearPinZ = spec.points.at("tow_rear").z;
+            d.rearPinHeight = spec.points.at("tow_rear").y;
+        }
+        d.physics.trailer = true;
+        d.physics.dolly = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 45.0f;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, 336, d);
+    }
 }
 
 void addAnyKindVehicles(std::vector<CarDesign>& list)
@@ -1308,6 +1352,82 @@ void addRvs(std::vector<CarDesign>& list)
         // Air brakes sized for its own weight (the 18-tonne 6x6 on the school bus's would take 80 m from 100 km/h).
         if (coach.physics.mass > 0.0f)
             d.physics.brakeTorque *= std::max(1.0f, d.physics.mass / coach.physics.mass);
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+
+    // The towed ones, 375-379 (service.py and heavy.py, `towed`): the 1961 Larkmoor Skylight 26 travel trailer, the
+    // 1947 Larkmoor Dewdrop teardrop, the 2025 Halloran Summit Ridge 40 fifth wheel, the 2023 Halloran Payload 28 toy
+    // hauler and the 1984 Halloran Pop-Top 10 folding camper. No engine, no driver: a pickup tows each one, on its
+    // ball or (the Summit Ridge) the fifth wheel in its bed (CarDesign::hitch, towPartner; CarSystem::spawnRig). Their
+    // brakes go on with the pickup's pedal, as an electric brake controller works them.
+    struct Towed {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+    };
+    const Towed towed[] = {
+        {"Larkmoor", "Skylight 26", "larkmoor-skylight-26", 1961},
+        {"Larkmoor", "Dewdrop", "larkmoor-dewdrop", 1947},
+        {"Halloran", "Summit Ridge 40", "halloran-summit-ridge-40", 2025},
+        {"Halloran", "Payload 28", "halloran-payload-28", 2023},
+        {"Halloran", "Pop-Top 10", "halloran-pop-top-10", 1984},
+    };
+    at = 375;
+    for (const Towed& t : towed) {
+        CarDesign d = coach;
+        d.make = t.make;
+        d.model = t.model;
+        d.slug = t.slug;
+        d.year = t.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = 0;
+        d.vehicleClass = VehicleClass::Camper;
+        d.lazyLight = true;
+        d.physics.trailer = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 0.0f;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        d.physics.trailer = true;
+        // Its axles where the pack has them (applyHeavy measured a semi trailer's overhang to its kingpin), and its
+        // weight on the hitch as a caravan's is loaded: 10-15% of it on a ball (12 here), 15-25% on a fifth wheel (20).
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec)) {
+            const float axle = 0.5f * (spec.frontAxleZ + spec.rearAxleZ);
+            d.frontOverhang = 0.5f * spec.size.x - spec.frontAxleZ;
+            const float onHitch = d.hitch == 2 ? 0.2f : 0.12f;
+            d.physics.centerOfMassForward = onHitch * (d.fifthWheelZ - axle);
+            d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * (1.0f - onHitch) * 0.25f;
+            // A box on wheels: its weight sits about 0.37 of its height up (floor, cupboards, tanks low, the roof light).
+            d.physics.centerOfMassHeight = 0.37f * spec.size.z;
+            // Unhitched, it stands on its tongue jack (a fifth wheel on its front legs), wound down to the road so its
+            // coupler waits at the height it's built at (Vehicle::lowerLandingGear; a box of its own, as a semi's).
+            auto piece = [&](const char* n) {
+                return std::find_if(spec.parts.begin(), spec.parts.end(), [&](const PiecePart& p) { return p.name == n; });
+            };
+            if (const auto jack = piece("tongue_jack"); jack != spec.parts.end()) {
+                const float y = std::max(jack->pivot.y, 0.2f);
+                d.physics.extraBoxes.push_back({{0.0f, y, jack->pivot.z}, {0.07f, 0.04f, 0.07f}});
+                d.physics.landingGearReach = y - 0.04f + 0.02f;
+            } else if (const auto leg = piece("leg_front_L"); leg != spec.parts.end()) {
+                const float y = 0.9f;
+                d.physics.extraBoxes.push_back({{0.0f, y, leg->pivot.z}, {std::abs(leg->pivot.x) + 0.08f, 0.04f, 0.08f}});
+                d.physics.landingGearReach = y - 0.04f + 0.02f;
+            }
+        }
+        // Drum brakes on each wheel, sized for the trailer's own weight (the school bus's for its 11 t).
+        if (coach.physics.mass > 0.0f)
+            d.physics.brakeTorque = coach.physics.brakeTorque * std::clamp(d.physics.mass / coach.physics.mass, 0.08f, 1.0f);
         if (d.paints.empty())
             d.paints = {{0.93f, 0.93f, 0.91f}};
         putAt(list, at++, d);
