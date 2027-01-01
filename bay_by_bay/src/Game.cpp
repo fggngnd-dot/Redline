@@ -26,6 +26,14 @@ constexpr float kPi = 3.14159265f;
 constexpr float kStep = 1.0f / 60.0f;
 constexpr float kEyes = 1.66f;
 const Rgba kGood{0.36f, 0.93f, 0.45f, 1}, kBad{1.0f, 0.42f, 0.36f, 1}, kGold{1.0f, 0.82f, 0.30f, 1}, kPlain{1, 1, 1, 1};
+// Nothing here breaks: no dents (the game never makes any), and a tyre popped on a kerb is whole again at once.
+void keepWhole(redline::physics::Vehicle& v)
+{
+    for (int i = 0; i < 4; ++i)
+        if (v.tyre(i).condition != redline::physics::TyreCondition::Inflated)
+            v.setTyreCondition(i, redline::physics::TyreCondition::Inflated);
+    v.takeTyreEvents();
+}
 glm::quat turnOf(float yaw) { return glm::angleAxis(yaw, vec3(0, 1, 0)); }
 float wrap(float a) { return std::remainder(a, 2.0f * kPi); }
 vec2 flat(const vec3& v) { return {v.x, v.z}; }
@@ -434,6 +442,7 @@ void Game::drive(const Controls& c, float dt)
 {
     // (This step's physics has run; read it, then set the pedals for the next.)
     m_vehicle->afterPhysics();
+    keepWhole(*m_vehicle);
     const auto& s = m_vehicle->state();
     Car& car = m_cars[size_t(m_driving)];
     car.at = s.position;
@@ -494,6 +503,7 @@ void Game::enter(int i)
     m_mode = Mode::Drive;
     auto settings = model(c).data.physics;
     m_vehicle = std::make_unique<redline::physics::Vehicle>(*m_world, settings, c.at + vec3(0, 0.03f, 0), turnOf(c.yaw));
+    m_vehicle->setBulletproofTyres(true);
     m_vehicle->afterPhysics();
     m_feet->park(c.at + vec3(0, 60, 0));
     m_orbit = 0;
@@ -875,6 +885,46 @@ bool Game::command(const std::string& line)
                 say(out);
         }
         say("drivetest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad");
+    } else if (w == "crashtest") { // every vehicle, at the fastest the lot ever allows, over a kerb and into a wall: still as good as new?
+        int from = 0, step = 1, bad = 0, n = 0, popped = 0;
+        s >> from >> step;
+        for (size_t i = size_t(from); i < m_cars.size(); i += size_t(step)) {
+            auto world = std::make_unique<redline::physics::PhysicsWorld>();
+            world->addStatic(new JPH::BoxShape(JPH::Vec3(400, 1, 400)), {0, -1, 0});
+            world->addStatic(new JPH::BoxShape(JPH::Vec3(40, 0.08f, 1.2f), 0.01f), {0, 0.08f, 20});
+            world->addStatic(new JPH::BoxShape(JPH::Vec3(40, 3, 0.5f)), {0, 3, 45});
+            redline::physics::Vehicle v(*world, model(m_cars[i]).data.physics, {0, 0.03f, 0}, turnOf(0));
+            v.setBulletproofTyres(true);
+            auto run = [&](float gas, int steps) {
+                for (int k = 0; k < steps; ++k) {
+                    redline::physics::DriverInput in;
+                    in.throttle = gas;
+                    v.drive(in, kStep);
+                    world->step(kStep);
+                    v.afterPhysics();
+                    for (int t = 0; t < 4; ++t)
+                        popped += v.tyre(t).condition != redline::physics::TyreCondition::Inflated;
+                    keepWhole(v);
+                }
+            };
+            run(0, 30);
+            v.rollWheelsAt(75 / 3.6f);
+            world->bodies().SetLinearVelocity(v.body(), JPH::Vec3(0, 0, 75 / 3.6f));
+            run(0.3f, 240);
+            bool whole = v.enginePower() > 0.99f && !v.driveLost();
+            for (int t = 0; t < 4; ++t)
+                whole = whole && !v.flat(t) && !v.wheelDetached(t);
+            v.teleport({0, 0.1f, -100}, turnOf(kPi)); // and it still drives
+            run(0, 30);
+            run(1, 240);
+            const float top = v.state().forwardSpeed * 3.6f;
+            ++n;
+            if (!whole || top < 12) {
+                ++bad;
+                say("BAD " + model(m_cars[i]).slug + " whole " + std::to_string(whole) + " speed after " + std::to_string(top));
+            }
+        }
+        say("crashtest " + std::to_string(n) + " vehicles, " + std::to_string(bad) + " bad, tyres mended " + std::to_string(popped));
     } else if (w == "list") {
         for (const Section& x : m_lot.sections) {
             std::string t = std::string(groups()[size_t(x.group)].name) + " (" + std::to_string(x.total) + ", opens at " + std::to_string(x.opensAt) + "):";
