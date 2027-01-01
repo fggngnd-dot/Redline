@@ -77,7 +77,7 @@ struct GameSettings {
     // --- Gameplay ---
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
-    bool mapFog = true;           // the pause map hides land Teo hasn't been near yet (map/MapFog.h)
+    bool mapFog = false;          // unused: the map has no fog of war any more (kept so old settings files read cleanly)
     int mapColours = 0;           // the pause map's colours: 0 day, 1 pale, 2 night (map/MapUi.h MapTheme)
     bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;

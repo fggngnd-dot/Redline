@@ -267,7 +267,7 @@ private:
 
     // The pause map.
     std::unique_ptr<MapFog> m_fog;
-    bool m_fogShown = true;
+    bool m_fogShown = false; // the map has no fog of war (the whole state shows from the start)
     MapTheme m_theme = MapTheme::Day;
     bool m_open3d = false, m_want3d = false;
     float m_tilt = 0.0f;            // eased toward 52 degrees in 3D, 0 flat
