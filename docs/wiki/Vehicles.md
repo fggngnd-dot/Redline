@@ -110,7 +110,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the 1.10 m rear wing, so the top of his hair clears it sitting upright or in the seated pose; the nose,
   doors, door mirrors and wing as they were), the roll cage's roof bars rise
   with it and spread out to the side glass, the sun visors fold up against the new lining, and the wheel with
-  its column and shroud moves 8 cm up and 5 cm forward. The middle and far bodies carry the same roof.
+  its column and shroud moves 8 cm up and 5 cm forward. So the front doesn't look squashed under the taller
+  roof, the front wings and nose then rise 7 cm in one smooth stretch (`k12_nose.py`; the top of the front arch
+  stays, so it still hugs the tyre). The middle and far bodies carry the same roof and nose.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
