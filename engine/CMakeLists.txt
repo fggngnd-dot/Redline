@@ -51,6 +51,7 @@ add_library(RedlineEngine STATIC
     src/Skinning.cpp
     src/platform/Speech.cpp
     src/Textures.cpp
+    src/TextureUse.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
     src/StreamRequests.cpp
