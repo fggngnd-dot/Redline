@@ -22,11 +22,13 @@
 
 #include "interiors/Interiors.h"
 
+#include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <redline/Mesh.h>
 #include <redline/Occlusion.h>
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -70,7 +72,18 @@ struct PortalView {
     glm::vec4 outsideRect{0.0f};      // where (NDC x0, y0, x1, y1), the union of what shows
     int roomsSeen = 0;
     int portalsTested = 0;
+    // However the camera turns: the fewest portals between the eye's room and the
+    // open (1 = a window or street door in this room; -1 = none reachable through
+    // open doors), and how far the nearest way out is (the centre of a portal to
+    // the outside, any room, metres; a big number when there's none).
+    int hopsOut = -1;
+    float exitMetres = 1e9f;
 };
+
+// The hopsOut / exitMetres part of a PortalView: a walk of the graph that
+// ignores the camera (turning round shows what it reaches).
+template <class Open>
+void reachOutside(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const Open& open, PortalView& v);
 
 // What can be seen from `eye` (in room `room`) with this camera. `open(door)`:
 // is that plan door's leaf open (shut flat doors block; glazed street doors never do).
@@ -142,7 +155,45 @@ PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const g
             stack.push_back({to, r, s.depth + 1, pi});
         }
     }
+    reachOutside(pp, g, room, eye, open, v);
     return v;
+}
+
+template <class Open>
+void reachOutside(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const Open& open, PortalView& v)
+{
+    v.hopsOut = -1;
+    v.exitMetres = 1e9f;
+    if (room < 0 || room >= int(g.roomBox.size()))
+        return;
+    auto isOut = [&](int to) { return to < 0 || pp.plan.rooms[size_t(to)].kind == RoomKind::LightCourt; };
+    for (const Portal& p : g.portals) {
+        if (!(isOut(p.a) || isOut(p.b)))
+            continue;
+        const glm::vec3 c = (p.corner[0] + p.corner[1] + p.corner[2] + p.corner[3]) * 0.25f;
+        v.exitMetres = std::min(v.exitMetres, glm::length(c - eye));
+    }
+    // Breadth first through open doors.
+    std::vector<int> hops(g.roomBox.size(), -1);
+    std::vector<int> queue{room};
+    hops[size_t(room)] = 0;
+    for (size_t qi = 0; qi < queue.size(); ++qi) {
+        const int r = queue[qi];
+        for (int pi : g.byRoom[size_t(r)]) {
+            const Portal& p = g.portals[size_t(pi)];
+            if (p.door >= 0 && !open(p.door))
+                continue;
+            const int to = p.a == r ? p.b : p.a;
+            if (isOut(to)) {
+                v.hopsOut = hops[size_t(r)] + 1;
+                return;
+            }
+            if (hops[size_t(to)] < 0) {
+                hops[size_t(to)] = hops[size_t(r)] + 1;
+                queue.push_back(to);
+            }
+        }
+    }
 }
 
 } // namespace sandbox::interiors

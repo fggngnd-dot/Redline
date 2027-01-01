@@ -16,6 +16,7 @@
 #include <redline/physics/PhysicsWorld.h>
 #include "Simulation.h"
 #include "Pedestrians.h"
+#include "interiors/IndoorStreaming.h"
 #include "interiors/Occupants.h"
 #include "interiors/Tenants.h"
 #include "life/Life.h"
@@ -1369,6 +1370,7 @@ int main()
 
     std::printf("Rooms and portals\n");
     {
+        int hopsWrong = 0, noWayOut = 0, deepRooms = 0, roomsReached = 0;
         int buildingsTried = 0, unreachable = 0, roomsTried = 0, selfUnseen = 0, noOutside = 0, hidesOutside = 0;
         int doorMissed = 0, tooManyBoxes = 0, eyeInBox = 0, views = 0, seenTotal = 0, roomsTotal = 0, noRoom = 0;
         double ms = 0.0;
@@ -1432,6 +1434,9 @@ int main()
                     if (!v.seen[i])
                         ++selfUnseen;
                     outsideAny = outsideAny || v.outside;
+                    // A way out that shows on screen is never counted as out of reach (portals P2).
+                    if (v.hopsOut < 1 || v.exitMetres > 1000.0f)
+                        ++hopsWrong;
                     if (!v.outside)
                         ++hidesOutside;
                     if (boxes.size() > 64)
@@ -1456,7 +1461,50 @@ int main()
                 if (!outsideAny)
                     ++noOutside;
             }
+            // Portals P2: the rooms deep inside (no way out in them or the next room), where the
+            // outside streams down.
+            for (size_t i = 0; i < p.rooms.size(); ++i) {
+                const interiors::Room& room = p.rooms[i];
+                if (room.kind == interiors::RoomKind::LiftShaft || room.kind == interiors::RoomKind::LightCourt)
+                    continue;
+                const interiors::Rect in = interiors::innerRect(p, room.r);
+                const glm::vec3 eye = pp.frame.P(in.centre().x, in.centre().y, p.floorY(room.floor) + 1.6f);
+                if (interiors::roomContaining(pp, eye) != int(i))
+                    continue;
+                interiors::PortalView v;
+                interiors::reachOutside(pp, g, int(i), eye, [](int) { return true; }, v);
+                ++roomsReached;
+                if (v.hopsOut < 0)
+                    ++noWayOut;
+                else if (v.hopsOut >= 2)
+                    ++deepRooms;
+            }
         }
+        std::printf("  portals P2: %d of %d rooms are deep inside (no way out in them or the next)\n", deepRooms, roomsReached);
+        check(noWayOut == 0, "every room has a way out through open doors (hopsOut >= 1)", noWayOut);
+        {
+            // The streaming-down rule itself.
+            interiors::IndoorStreaming st;
+            for (int k = 0; k < 20; ++k)
+                st.step(0.1f, true, 2, 20.0f, false);
+            const bool waits = st.detailCap() == 0.0f; // 2 s: not yet
+            for (int k = 0; k < 15; ++k)
+                st.step(0.1f, true, 2, 20.0f, false);
+            const bool goesDown = st.detailCap() == interiors::IndoorStreaming::kDeepReach;
+            st.step(0.1f, true, 1, 20.0f, false); // a window in the next room: back up at once
+            const bool upAtOnce = st.detailCap() == 0.0f;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, true, 3, 4.0f, false); // a door 4 m away: never down
+            const bool nearExit = !st.down;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, true, -1, 30.0f, true); // the outside on screen: never down
+            const bool seenStaysUp = !st.down;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, false, 3, 30.0f, false);
+            check(waits && goesDown && upAtOnce && nearExit && seenStaysUp && !st.down,
+                  "the outside streams down after 3 s deep inside and back up at once near a way out", 0);
+        }
+        check(hopsWrong == 0, "from a habitable room a way out is always in reach (hopsOut >= 1, exit distance known)", hopsWrong);
         std::printf("  %d buildings, %d rooms stood in, %d views: %.1f of %.1f rooms seen on average, outside hidden in %d; %.3f ms a view\n",
                     buildingsTried, roomsTried, views, views ? double(seenTotal) / views : 0.0, views ? double(roomsTotal) / views : 0.0,
                     hidesOutside, views ? ms / views : 0.0);

@@ -197,6 +197,7 @@
 #include "buildings/Collection.h"
 #include "buildings/MarinaGarage.h"
 #include "buildings/CollectionView.h"
+#include "interiors/IndoorStreaming.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
 #include "interiors/Wear.h"
@@ -10789,6 +10790,34 @@ int run(int argc, char** argv, bool timeTravel)
                 renderer.indoorCasters.box.min = box->min - glm::vec3(25.0f, 2.0f, 25.0f);
                 renderer.indoorCasters.box.max = box->max + glm::vec3(25.0f, 40.0f, 25.0f);
             }
+        // Portals P2: deep inside (no way out in this room or the next, none close, nothing of the
+        // outside on screen) for 3 s, the outside's detailed level is capped at 40 m and the rest
+        // drops to the mid level; it lifts a room before a window or door shows the street
+        // (interiors/IndoorStreaming.h). REDLINE_NO_INDOOR_STREAMING=1 keeps it off.
+        {
+            static const bool noIndoorStreaming = noPortals || std::getenv("REDLINE_NO_INDOOR_STREAMING") != nullptr;
+            static sandbox::interiors::IndoorStreaming indoorStreaming = [] {
+                sandbox::interiors::IndoorStreaming s;
+                if (const char* e = std::getenv("REDLINE_INDOOR_SETTLE"))
+                    s.settle = float(std::atof(e));
+                return s;
+            }();
+            static const bool indoorLog = std::getenv("REDLINE_INDOOR_LOG") != nullptr;
+            const bool inside = !noIndoorStreaming && interiorSys && interiorSys->viewInside();
+            const sandbox::interiors::PortalView* pv = inside ? &interiorSys->view() : nullptr;
+            const bool wasDown = indoorStreaming.down;
+            if (indoorLog && pv)
+                redline::log::info("Indoors: room " + std::to_string(pv->room) + ", ways out " + std::to_string(pv->hopsOut) +
+                                   " rooms away, nearest " + std::to_string(int(pv->exitMetres)) + " m, outside on screen " +
+                                   (pv->outside ? "yes" : "no") + ", detailed reach " + std::to_string(int(streamer.settings().lodRanges[0])) + " m, world meshes " +
+                                   std::to_string(int(streamer.stats().gpuMegabytes)) + " MB + cache " +
+                                   std::to_string(int(streamer.stats().cacheMegabytes)) + " MB");
+            indoorStreaming.step(dt, inside, pv ? pv->hopsOut : -1, pv ? pv->exitMetres : 0.0f, pv && pv->outside);
+            if (indoorStreaming.down != wasDown)
+                redline::log::info(indoorStreaming.down ? "Indoors: the outside streams down (detailed world capped at 40 m)"
+                                                        : "Indoors: the outside streams back up");
+            streamer.setDetailCap(indoorStreaming.detailCap());
+        }
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {

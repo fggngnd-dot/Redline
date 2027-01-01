@@ -69,7 +69,14 @@ colours, bridges, river walls and a lakeshore.
   portals). When no window or open door in view shows the outside, the street's cars and people
   aren't posed or drawn and only the building and a 25 m margin cast sun shadows (same picture; in a
   two-flat's upstairs hall the shadow maps drew 1,165 draws and 3.1M triangles instead of 5,443 and
-  11.6M). `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  11.6M). Deep inside (no window or street door in this room or the next, none within 5 m, nothing
+  of the outside on screen) for 3 s, the outside streams down: the world's detailed level reaches only
+  40 m and the rest drops to the mid level, the detailed meshes moving to the video memory cache the
+  budget can take back (a two-flat's back room: 238 MB of world meshes down to 192, same picture). It
+  lifts at once a room before a way out, so the street is back before it shows.
+  `REDLINE_NO_INDOOR_STREAMING=1` keeps it off, `REDLINE_INDOOR_LOG=1` logs the rooms and reach,
+  `REDLINE_INDOOR_SETTLE=S` changes the 3 s.
+  `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
