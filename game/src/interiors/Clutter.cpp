@@ -986,6 +986,13 @@ private:
             }
         }
         for (Surface* s : surfacesIn(ri, {Surface::Dresser})) {
+            if (nights.empty()) {
+                // A small bedroom with no nightstand: the lamp, the alarm and the phone
+                // charger live on the dresser instead.
+                scatter(*s, Prop::TableLamp, Back, kPi);
+                scatter(*s, Prop::AlarmClock, Anywhere, 0.4f);
+                scatter(*s, Prop::Phone, Front, 0.5f);
+            }
             if (rng.chance(0.4f))
                 scatter(*s, Prop::ThrowBlanket, Anywhere, 0.2f);
             if (h.wealth > 0.3f || rng.chance(0.5f))

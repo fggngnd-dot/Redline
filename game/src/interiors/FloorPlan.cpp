@@ -306,6 +306,7 @@ public:
 
     // A side that is a blind party wall on some floor above the ground. (Where
     // the facade does have a window on that side, it looks into the court.)
+    bool groundFlats = false; // people live on the ground floor (no shops there)
     bool sideDark(int side) const
     {
         if (p.shell.street[side])
@@ -398,10 +399,14 @@ public:
         // sky, and the bedrooms look onto it. Same place on every floor.
         const int courtSide = hallHigh ? 2 : 3;
         const bool onEdge = courtSide == 2 ? body.u0 < 0.05f : body.u1 > W() - 0.05f;
-        if (withHall && onEdge && midBays >= 2 && sideDark(courtSide)) {
+        // The ground floor counts too where people live on it (a two-flat's first flat).
+        const bool groundDark = groundFlats && !p.shell.street[courtSide] && !(p.shell.windows[courtSide] & 1u);
+        if (withHall && onEdge && midBays >= 2 && (sideDark(courtSide) || groundDark)) {
             const float roomsW = body.width() - kHall;
-            const float cw = std::clamp(std::round(std::max(roomsW * 0.3f, roomsW - 5.6f) * 10.0f) / 10.0f, 1.8f, 3.6f);
-            if (roomsW - cw >= 3.0f) {
+            float cw = std::clamp(std::round(std::max(roomsW * 0.3f, roomsW - 5.6f) * 10.0f) / 10.0f, 1.8f, 3.6f);
+            if (roomsW - cw < 3.0f) // a narrow flat gets a narrow court (down to 1.5 m), its rooms 3 m
+                cw = std::max(1.5f, std::floor((roomsW - 3.0f) * 10.0f) / 10.0f);
+            if (roomsW - cw >= 3.0f - 1e-3f) {
                 const Rect court = courtSide == 2 ? Rect{body.u0, m0, body.u0 + cw, m1} : Rect{body.u1 - cw, m0, body.u1, m1};
                 room(floor, court, RoomKind::LightCourt);
                 if (courtSide == 2) r0 = court.u1;
@@ -540,7 +545,13 @@ public:
     // Pattern A: stair hall at the front of one side, one railroad flat per floor.
     void sideCoreFlats(bool porch, bool shopGround)
     {
-        const bool coreLow = rng.chance(0.5f);
+        groundFlats = !shopGround;
+        bool coreLow = rng.chance(0.5f);
+        // The flat's rooms line the side across from its hall: put them on the side with
+        // windows when only one side has any (a two-flat against a neighbour's party wall).
+        // Otherwise windowless, its bedrooms would end up as closets and nobody gets a bed.
+        if (sideDark(2) != sideDark(3))
+            coreLow = sideDark(3);
         const float cw = bu * std::max(1.0f, std::ceil(2.5f / bu - 0.02f));
         const float cd = std::min(stairDepth(), D() - bv * 2.0f);
         const Rect core = coreLow ? Rect{0.0f, 0.0f, cw, cd} : Rect{W() - cw, 0.0f, W(), cd};
@@ -625,6 +636,7 @@ public:
     // Pattern B: stair (and lift) in the middle at the front, a flat each side.
     void centreCoreFlats(bool lift, bool shopsGround, const char* lowName, const char* highName)
     {
+        groundFlats = !shopsGround;
         const int nu = std::max(1, int(std::round(W() / bu)));
         const int coreBays = lift ? 2 : 1;
         const int k = (nu - coreBays) / 2;
@@ -896,7 +908,12 @@ public:
 
     void lofts()
     {
-        const bool coreLow = rng.chance(0.5f);
+        bool coreLow = rng.chance(0.5f);
+        // The flat's rooms line the side across from its hall: put them on the side with
+        // windows when only one side has any (a two-flat against a neighbour's party wall).
+        // Otherwise windowless, its bedrooms would end up as closets and nobody gets a bed.
+        if (sideDark(2) != sideDark(3))
+            coreLow = sideDark(3);
         const float cw = bu * std::max(1.0f, std::ceil(2.5f / bu - 0.02f));
         const float cd = std::min(stairDepth(), D() - bv * 2.0f);
         const Rect core = coreLow ? Rect{0.0f, 0.0f, cw, cd} : Rect{W() - cw, 0.0f, W(), cd};
