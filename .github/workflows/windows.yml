@@ -411,6 +411,10 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      # The Windows job's MSVC (VS 2026) takes any string length; Visual Studio 2022, which the README
+      # still supports, stops at 16 KB a literal piece (C2026). A fresh clone must build in both.
+      - name: String literals fit Visual Studio 2022
+        run: python3 tools/ci/check_literals.py
       - name: Packages
         run: |
           sudo apt-get update -qq
