@@ -1,7 +1,7 @@
 """Falke K12 rework: a taller greenhouse (roof and glass raised in one smooth warp, nose and tail kept), the steering
 wheel up and forward off the driver's thighs with its column following, the roll cage's roof bars and the sun
-visors up with the roof. Shipped with (from the batch 4 follow-up pack, vehicle-falke-k12-cd825d04.zip):
-    k12_rework.py IN.near.carpack IN.parts OUT.near.carpack OUT.parts --col_in .36 --roof .12 --light IN.carpack OUT.carpack
+visors up with the roof. Shipped with (round 2, 01-01: --roof .12 left the top of the driver's hair through the roof; from the batch 4 follow-up pack, vehicle-falke-k12-cd825d04.zip):
+    k12_rework.py IN.near.carpack IN.parts OUT.near.carpack OUT.parts --col_in .36 --roof .20 --light IN.carpack OUT.carpack
 (--light again for the far-body zip's light pack)."""
 import sys, argparse; import os; H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(H, '..', 'oneoffs')); sys.path.insert(0, H)
 import numpy as np, pack

@@ -106,8 +106,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   daylight lift as a sheen in its own grey, mostly on its upward faces.
   A car no driver fits in is redesigned, never given a bubble or an add-on (vvslov, 12-31). The first is the
   Falke K12 (`tools/cars/newset/k12_rework.py`): its wheel rim sat on the driver's thighs, so the seated pose
-  lifted him into the roof. The greenhouse is raised 12 cm in one smooth warp (the roof at 1.05 m, still under
-  the 1.10 m rear wing; the nose, doors, door mirrors and wing as they were), the roll cage's roof bars rise
+  lifted him into the roof. The greenhouse is raised 20 cm in one smooth warp (the roof at 1.13 m, just over
+  the 1.10 m rear wing, so the top of his hair clears it sitting upright or in the seated pose; the nose,
+  doors, door mirrors and wing as they were), the roll cage's roof bars rise
   with it and spread out to the side glass, the sun visors fold up against the new lining, and the wheel with
   its column and shroud moves 8 cm up and 5 cm forward. The middle and far bodies carry the same roof.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
