@@ -2380,6 +2380,7 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
     return name;
 }
 
+static std::vector<std::pair<uint32_t, long>> g_knockLater; // (REDLINE_SET_ALIGHT place 2: who goes down, at which frame)
 int run(int argc, char** argv, bool timeTravel)
 {
     Options opt = parseOptions(argc, argv);
@@ -9973,7 +9974,15 @@ int run(int argc, char** argv, bool timeTravel)
             lapStart = now;
         };
 
-        // (Testing people burning: REDLINE_SET_ALIGHT="frame n [place]" sets the n people nearest Teo alight at that frame.)
+        for (auto it = g_knockLater.begin(); it != g_knockLater.end();)
+            if (frame >= it->second) {
+                if (sandbox::Pedestrian* who = sim.pedestrians().find(it->first))
+                    sim.pedestrians().injure(*who, glm::vec3(0.0f), 0.9f);
+                it = g_knockLater.erase(it);
+            } else {
+                ++it;
+            }
+        // (Testing people burning: REDLINE_SET_ALIGHT="frame n [place: 1 into view, 2 closer, all but the first knocked down]" sets the n people nearest Teo alight at that frame.)
         if (static const char* alightAt = std::getenv("REDLINE_SET_ALIGHT"); alightAt || opt.setAlightAt >= 0) {
             long at = opt.setAlightAt;
             int n = opt.setAlightN, place = 1;
@@ -9991,9 +10000,12 @@ int run(int argc, char** argv, bool timeTravel)
                     sandbox::Pedestrian& who = *near[size_t(k)].second;
                     if (place) {
                         const glm::vec3 side(away.z, 0.0f, -away.x);
-                        who.position = sim.player().feet() + away * 3.5f + side * (1.6f * float(k) - 0.8f * float(n - 1));
+                        who.position = place >= 2 ? sim.player().feet() + side * (k % 2 == 0 ? -1.3f : 1.3f) + away * (0.6f * float(k / 2)) // (either side of Teo, in view)
+                                                  : sim.player().feet() + away * 3.5f + side * (1.6f * float(k) - 0.8f * float(n - 1));
                     }
                     sim.pedestrians().setAlight(who, 14.0f);
+                    if (place >= 2 && k >= 1) // (place 2: the others knocked down where they stand a moment later, burning there)
+                        g_knockLater.push_back({who.id, frame + 20});
                 }
             }
         }

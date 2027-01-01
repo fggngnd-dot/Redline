@@ -166,12 +166,13 @@ void paintChar(const Pedestrian& p, const redline::SkinnedMeshData& skin, std::v
         // Where it shows first: the photo's own darkest ash, then spreading over the rest as they burn.
         const float dark = std::clamp(1.0f - (c.r + c.g + c.b) / 3.0f / 0.16f, 0.0f, 1.0f);
         const float facing = sided ? 0.35f + 0.65f * std::max(0.0f, glm::dot(rest.normal, from)) : 0.75f;
-        const float reach = p.charred * 1.6f * facing;
-        const float a = std::clamp((reach - (1.0f - dark) * 0.9f) / 0.35f, 0.0f, 1.0f);
+        // (Patchy, never one even coat: the photo's lighter ash and scorch keep some of the clothes showing.)
+        const float reach = p.charred * 1.15f * facing;
+        const float a = std::clamp((reach - (1.0f - dark) * 0.9f) / 0.3f, 0.0f, 1.0f) * 0.92f;
         if (a <= 0.0f)
             continue;
         redline::Vertex& v = vertices[i];
-        v.color = glm::mix(v.color, v.color * c * 1.8f, a); // (the photo's char and soot, dimming what is there)
+        v.color = glm::mix(v.color, v.color * c * 2.2f, a); // (the photo's char and soot, dimming what is there)
     }
 }
 } // namespace
