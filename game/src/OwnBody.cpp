@@ -19,6 +19,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
 #include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
 #include <utility>
 
 namespace sandbox {
@@ -336,6 +339,49 @@ void groomScalp(HairSet& h)
     h.hairs = w;
 }
 
+// assets/characters/dye.txt: a garment given another colour than its pack's ("amara crew 0.22 0.42 0.28": her crew
+// top's mean vertex tint becomes that, each vertex scaled alike so the weave's shading stays). For a top that reads as
+// bare skin from behind, without rebuilding the pack. REDLINE_NO_DYE=1: the packs' own colours.
+static void dyeGarments(const std::string& path, BodyFile& body)
+{
+    if (std::getenv("REDLINE_NO_DYE"))
+        return;
+    static const std::vector<std::pair<std::string, std::pair<std::string, glm::vec3>>> dyes = [] {
+        std::vector<std::pair<std::string, std::pair<std::string, glm::vec3>>> out;
+        std::ifstream in(redline::assetPath("characters/dye.txt"));
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#')
+                continue;
+            std::istringstream ls(line);
+            std::string pack, garment;
+            glm::vec3 c(0.0f);
+            if (ls >> pack >> garment >> c.x >> c.y >> c.z)
+                out.push_back({pack, {garment, glm::clamp(c, glm::vec3(0.0f), glm::vec3(1.0f))}});
+        }
+        return out;
+    }();
+    const size_t slash = path.find_last_of('/');
+    const std::string file = path.substr(slash == std::string::npos ? 0 : slash + 1);
+    const std::string pack = file.substr(0, file.find('.'));
+    for (const auto& [who, dye] : dyes) {
+        if (who != pack)
+            continue;
+        for (const Part& p : body.parts) {
+            if (p.name.rfind("cloth:" + dye.first + "/", 0) != 0 || p.vertices == 0)
+                continue;
+            glm::dvec3 sum(0.0);
+            for (uint32_t i = p.firstVertex; i < p.firstVertex + p.vertices; ++i)
+                sum += glm::dvec3(body.vertices[i].c[0], body.vertices[i].c[1], body.vertices[i].c[2]);
+            const glm::vec3 mean = glm::vec3(sum / double(p.vertices));
+            const glm::vec3 k = dye.second / glm::max(mean, glm::vec3(1e-3f));
+            for (uint32_t i = p.firstVertex; i < p.firstVertex + p.vertices; ++i)
+                for (int c = 0; c < 3; ++c)
+                    body.vertices[i].c[c] = std::min(body.vertices[i].c[c] * k[c], 1.0f);
+        }
+    }
+}
+
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
 {
     static std::map<std::string, std::shared_ptr<const BodyFile>> cache;
@@ -386,6 +432,7 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
         for (uint8_t b : v.bone)
             if (b >= n[0])
                 return nullptr;
+    dyeGarments(path, *body);
     for (const Part& p : body->parts)
         for (size_t i = size_t(p.firstTriangle) * 3; i < (size_t(p.firstTriangle) + p.triangles) * 3; ++i)
             if (body->indices[i] < p.firstVertex || body->indices[i] >= p.firstVertex + p.vertices)

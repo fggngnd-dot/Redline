@@ -266,9 +266,19 @@ float Occupants::fitSeat(const HumanoidRig& rig, HumanoidPose& pose, const CarMo
         if (need > 0.0f)
             pose.pelvisOffset.y += std::min(need, 0.12f - pose.pelvisOffset.y);
     };
+    // (Set again where the hips came to rest: slid into the crease, they may have left a higher spot behind them; a
+    // seat whose back's foot stands over the hip point lifted the Metro Cab's driver 4 cm over its cushion.
+    // REDLINE_OLD_SEAT_TOP=1: only ever up.)
+    static const bool onlyUp = std::getenv("REDLINE_OLD_SEAT_TOP") != nullptr;
+    const float restY = pose.pelvisOffset.y;
     for (int pass = 0; pass < 2; ++pass) {
-        if (fit.measured)
-            lift(fit.seatTopAt(pose.pelvisOffset.z) + buttock - pose.pelvisOffset.y);
+        if (fit.measured) {
+            const float want = fit.seatTopAt(pose.pelvisOffset.z) + buttock;
+            if (pass > 0 && !onlyUp)
+                pose.pelvisOffset.y = std::clamp(want, restY, 0.12f);
+            else
+                lift(want - pose.pelvisOffset.y);
+        }
         seatHips();
         shouldersBack(true);
     }
@@ -538,3 +548,4 @@ size_t Occupants::seated() const
 }
 
 } // namespace sandbox
+

@@ -22,6 +22,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 
 
+def read_dyes():
+    dyes = {}
+    try:
+        with open(os.path.join(ROOT, "assets", "characters", "dye.txt")) as f:
+            for line in f:
+                w = line.split()
+                if len(w) >= 5 and not w[0].startswith("#"):
+                    dyes[(w[0], w[1])] = [float(x) for x in w[2:5]]
+    except OSError:
+        pass
+    return dyes
+
+
+DYES = read_dyes()
+
+
 def read_body(path):
     with open(path, "rb") as f:
         data = f.read()
@@ -94,7 +110,7 @@ def describe(pack_dir, name):
         g = layer[6:]
         if g.startswith("x"):  # trims: clasps, frames, felt, knit, leather, straw, twill details
             continue
-        tint = colour(fv, cv)
+        tint = DYES.get((name, g)) or colour(fv, cv)  # (a garment dyed in assets/characters/dye.txt: what the game shows)
         base = map_mean(maps[layer]) if layer in maps and os.path.exists(maps[layer]) else [1.0, 1.0, 1.0]
         rgb = [max(0.0, min(1.0, t * b)) for t, b in zip(tint, base)]
         prev = garments.get(g)
