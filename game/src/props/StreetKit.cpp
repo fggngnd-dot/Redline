@@ -1,6 +1,7 @@
 #include "props/StreetKit.h"
 
 #include "ShyTown.h"
+#include "Streets.h"
 #include "World.h"
 
 #include <algorithm>
@@ -30,7 +31,16 @@ struct PieceDef {
     StreetPropKind kind;
     float lod0, lod1;  // metres: LOD0 nearer than lod0, LOD1 nearer than lod1, LOD2 beyond
     int maxVariants;   // how many of the .parts.txt paint variants to load (each is another set of meshes)
+    bool switched = false; // its glow_ parts light up one at a time (a signal's lenses): kept out of the levels
 };
+
+// A signal's lenses and walk lights, as Models::lens numbers them (SignalLens).
+const char* const kSwitchedParts[kSignalLensCount] = {"glow_signal_red", "glow_signal_amber", "glow_signal_green",
+                                                      "glow_walk", "glow_dontwalk"};
+bool switchedPart(const std::string& name)
+{
+    return name.rfind("glow_signal_", 0) == 0 || name == "glow_walk" || name == "glow_dontwalk" || name == "glow_countdown";
+}
 
 // One entry per piece of assets/props/street-pieces.txt. Lamps keep their detail further out (they are tall
 // and seen along the street).
@@ -59,6 +69,10 @@ const PieceDef kPieces[] = {
     {"utility/pad_transformer", StreetPropKind::UtilityBox, 20.0f, 55.0f, 0},
     {"traffic/parking_meter_single", StreetPropKind::ParkingMeter, 14.0f, 40.0f, 0},
     {"traffic/parking_meter_double", StreetPropKind::ParkingMeter, 14.0f, 40.0f, 0},
+    // Round 2: the signals on TrafficLights.cpp's corner poles (not street props: kind Count), and the stop signs.
+    {"traffic/signal_mast_arm_9m", StreetPropKind::Count, 45.0f, 140.0f, 2, true},
+    {"traffic/signal_mast_arm_heritage", StreetPropKind::Count, 45.0f, 140.0f, 0, true},
+    {"traffic/stop_sign_all_way", StreetPropKind::StopSign, 18.0f, 50.0f, 0},
 };
 constexpr int kPieceCount = int(sizeof(kPieces) / sizeof(kPieces[0]));
 
@@ -233,6 +247,7 @@ int choosePiece(const StreetProp& p, const BlockPlan& b, DistrictKind district, 
                         : u < 0.8f ? firstAvailable({"manhole_electric", "manhole_sewer"}) : firstAvailable({"manhole_telephone", "manhole_sewer"});
     case StreetPropKind::UtilityBox:
         return industrial || u < 0.25f ? firstAvailable({"pad_transformer", "telephone_cross_box"}) : firstAvailable({"telephone_cross_box"});
+    case StreetPropKind::StopSign: return firstAvailable({"stop_sign_all_way"});
     case StreetPropKind::ParkingMeter:
         return u < 0.25f ? firstAvailable({"parking_meter_double", "parking_meter_single"}) : firstAvailable({"parking_meter_single"});
     default: return -1;
@@ -284,6 +299,12 @@ bool anyAvailable()
 bool lampsFor(const WorldSettings& settings)
 {
     return settings.year == 0 && settings.town == Town::ShyTown && firstAvailable({"cobra_head_lamp_single"}) >= 0;
+}
+
+bool stopSignsFor(const World& world)
+{
+    return !world.springfield() && world.settings().year == 0 && world.settings().town == Town::ShyTown &&
+           firstAvailable({"stop_sign_all_way"}) >= 0;
 }
 
 const PartsInfo& parts(int piece)
@@ -387,6 +408,51 @@ bool looseBox(const StreetProp& p, glm::vec3& half, float& height)
     return true;
 }
 
+PieceLook signalAt(const World& world, int lx, int lz, int corner)
+{
+    const WorldSettings& st = world.settings();
+    if (st.year != 0 || st.town != Town::ShyTown || world.springfield())
+        return {};
+    const int arm = firstAvailable({"signal_mast_arm_9m"});
+    if (arm < 0)
+        return {};
+    auto [it, fresh] = g_junctionDistrict.try_emplace({lx, lz}, -1);
+    if (fresh) {
+        const District* d = world.districtAt(streets::junctionCentre(world, lx, lz));
+        it->second = d ? int(d->kind) : -1;
+    }
+    const bool inDistrict = it->second >= 0;
+    const DistrictKind kind = inDistrict ? DistrictKind(it->second) : DistrictKind::Neighbour;
+    // The junction's own dice (all four corners alike), then the corner's for wear.
+    const uint32_t j = mix(uint32_t(lx) * 0x9E3779B1u ^ mix(uint32_t(lz) + 0x5bd1e995u) ^ uint32_t(st.seed));
+    const float u = float(j & 0xFFFFu) / 65535.0f, w = float(mix(j + uint32_t(corner) * 0x632BE5ABu) & 0xFFFFu) / 65535.0f;
+    PieceLook look;
+    const int heritage = firstAvailable({"signal_mast_arm_heritage"});
+    look.piece = int16_t(inDistrict && kind == DistrictKind::Downtown && heritage >= 0 && u < 0.4f ? heritage : arm);
+    const Info& info = infos()[size_t(look.piece)];
+    look.state = info.hasState[1] && w < wornChance(kind, inDistrict) * 0.8f ? 1 : 0;
+    const int variants = std::min(kPieces[look.piece].maxVariants, info.parts.variants);
+    if (variants > 0)
+        look.variant = uint8_t(std::min(int(float(j >> 16 & 0xFFFFu) / 65536.0f * float(variants + 1)), variants));
+    return look;
+}
+
+glm::vec3 signalGlowPoint(int piece, SignalLens k)
+{
+    // The lights of .parts.txt sit in front of each lens, in the order red, amber, green per head: the glow
+    // comes from the first head out over the road (-X), over the lanes waiting at it.
+    const glm::vec3 want = k == LensRed ? glm::vec3(1.0f, 0.02f, 0.01f) : k == LensAmber ? glm::vec3(1.0f, 0.32f, 0.01f)
+                                                                                   : glm::vec3(0.01f, 0.85f, 0.42f);
+    glm::vec3 best(-4.87f, 5.97f, 0.43f);
+    float bestX = 1e9f;
+    for (const Light& l : parts(piece).lights)
+        if (glm::length(l.color - want) < 0.05f && l.position.x > -6.0f && l.position.x < bestX && l.position.x < -1.0f) {
+            bestX = l.position.x;
+            best = l.position;
+        }
+    return best;
+}
+
 bool readLevels(int piece, int state, int v, redline::TextureLibrary& textures, std::array<redline::MeshData, 3>& lod,
                 std::string* error)
 {
@@ -414,6 +480,10 @@ bool readLevels(int piece, int state, int v, redline::TextureLibrary& textures, 
         if (part.indices.empty())
             continue;
         const std::string& name = names[n];
+        // The stump stays for when the piece snaps off (it isn't drawn under the standing piece); a signal's
+        // lenses are drawn by themselves, lit or dark (readLens).
+        if (name == "stump" || (kPieces[piece].switched && switchedPart(name)))
+            continue;
         const bool glow = name.rfind("glow_", 0) == 0, glass = name.rfind("glass_", 0) == 0;
         for (redline::Vertex& vx : part.vertices) {
             if (glow)
@@ -442,6 +512,53 @@ bool readLevels(int piece, int state, int v, redline::TextureLibrary& textures, 
     }
     return !lod[0].indices.empty();
 }
+
+namespace {
+
+// A signal's lenses from its file, each lit (Emissive) and dark (the lens's own colour in daylight, dimmed).
+bool readLenses(int piece, int state, int v, redline::TextureLibrary& textures,
+                std::array<std::array<redline::MeshData, 2>, kSignalLensCount>& out)
+{
+    out = {};
+    if (!kPieces[piece].switched || !available(piece) || !infos()[size_t(piece)].hasState[state])
+        return false;
+    const Info& info = infos()[size_t(piece)];
+    redline::ModelLoadOptions opt;
+    opt.vertexOcclusion = true;
+    opt.shareTexturesByImage = true;
+    if (v > 0 && size_t(v - 1) < info.variants.size())
+        for (const auto& [material, c] : info.variants[size_t(v - 1)].tints)
+            opt.tints[material] = {linearToSrgb(c.r), linearToSrgb(c.g), linearToSrgb(c.b)};
+    std::vector<std::string> names;
+    std::vector<redline::MeshData> nodeMeshes;
+    if (!redline::loadGltfParts(pieceFile(piece, std::string(kStateSuffix[state]) + ".gltf"), textures, names, nodeMeshes, opt))
+        return false;
+    bool any = false;
+    for (size_t n = 0; n < names.size(); ++n)
+        for (int k = 0; k < kSignalLensCount; ++k) {
+            if (names[n] != kSwitchedParts[k] || nodeMeshes[n].indices.empty())
+                continue;
+            for (int lit = 0; lit < 2; ++lit) {
+                redline::MeshData m = nodeMeshes[n];
+                for (redline::Vertex& vx : m.vertices) {
+                    vx.material = float(lit ? redline::Material::Emissive : redline::Material::Plain);
+                    if (!lit)
+                        vx.color *= 0.22f; // an unlit lens is dark glass with a hint of its colour
+                }
+                m.bounds = {};
+                for (const redline::Vertex& vx : m.vertices)
+                    m.bounds.include(vx.position);
+                out[size_t(k)][size_t(lit)] = std::move(m);
+            }
+            any = true;
+        }
+    return any;
+}
+
+// Each junction's district kind (districtAt is too slow to ask every frame for every pole).
+std::map<std::pair<int, int>, int> g_junctionDistrict;
+
+} // namespace
 
 int Models::load(redline::TextureLibrary& textures)
 {
@@ -482,6 +599,14 @@ int Models::load(redline::TextureLibrary& textures)
                 for (int l = 1; l >= 0; --l)
                     if (look.lod[l] < 0)
                         look.lod[l] = look.lod[l + 1];
+                std::array<std::array<redline::MeshData, 2>, kSignalLensCount> lenses;
+                if (readLenses(i, s, v, textures, lenses))
+                    for (int k = 0; k < kSignalLensCount; ++k)
+                        for (int lit = 0; lit < 2; ++lit)
+                            if (!lenses[size_t(k)][size_t(lit)].indices.empty()) {
+                                look.lens[k][lit] = int(m_meshes.size());
+                                m_meshes.push_back(std::make_unique<redline::Mesh>(lenses[size_t(k)][size_t(lit)]));
+                            }
                 any = any || look.lod[0] >= 0;
             }
         }
@@ -501,7 +626,7 @@ int Models::load(redline::TextureLibrary& textures)
     return loaded;
 }
 
-const redline::Mesh* Models::mesh(const StreetProp& p, float distance, const redline::Mesh** shadow) const
+const Models::Look* Models::find(PieceLook p) const
 {
     if (p.piece < 0 || size_t(p.piece) >= m_looks.size())
         return nullptr;
@@ -511,13 +636,33 @@ const redline::Mesh* Models::mesh(const StreetProp& p, float distance, const red
         return nullptr;
     const int k = std::min(int(p.state), kStates - 1) * (1 + variants) + std::min(int(p.variant), variants);
     const Look& look = looks[size_t(k)];
-    if (look.lod[0] < 0)
+    return look.lod[0] < 0 ? nullptr : &look;
+}
+
+const redline::Mesh* Models::mesh(PieceLook p, float distance, const redline::Mesh** shadow) const
+{
+    const Look* look = find(p);
+    if (!look)
         return nullptr;
     const PieceDef& def = kPieces[p.piece];
     const int level = distance < def.lod0 ? 0 : distance < def.lod1 ? 1 : 2;
     if (shadow)
-        *shadow = m_meshes[size_t(look.lod[2])].get();
-    return m_meshes[size_t(look.lod[level])].get();
+        *shadow = m_meshes[size_t(look->lod[2])].get();
+    return m_meshes[size_t(look->lod[level])].get();
+}
+
+const redline::Mesh* Models::mesh(const StreetProp& p, float distance, const redline::Mesh** shadow) const
+{
+    return mesh(PieceLook{p.piece, p.state, p.variant}, distance, shadow);
+}
+
+const redline::Mesh* Models::lens(PieceLook p, SignalLens k, bool lit) const
+{
+    const Look* look = find(p);
+    if (!look || k < 0 || k >= kSignalLensCount)
+        return nullptr;
+    const int m = look->lens[k][lit ? 1 : 0];
+    return m < 0 ? nullptr : m_meshes[size_t(m)].get();
 }
 
 size_t Models::triangles(int lod) const { return lod >= 0 && lod < 3 ? m_triangles[lod] : 0; }

@@ -40,3 +40,8 @@ utility/pad_transformer
 # Parking meters
 traffic/parking_meter_single
 traffic/parking_meter_double
+
+# Traffic signals on the corner poles, and the stop signs at the quiet corners
+traffic/signal_mast_arm_9m
+traffic/signal_mast_arm_heritage
+traffic/stop_sign_all_way

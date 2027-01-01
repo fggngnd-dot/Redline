@@ -20,6 +20,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <redline/Mesh.h>
@@ -81,6 +82,26 @@ bool readLevels(int piece, int state, int variant, redline::TextureLibrary& text
                 std::string* error = nullptr);
 constexpr int kStateCount = 2; // new, worn
 
+// Do Shy Town's quiet all-way-stop corners get their stop signs (vvslov's; the older streets had none)?
+bool stopSignsFor(const World& world);
+
+// One piece as it stands: which, its state and paint variant (a StreetProp carries the same three).
+struct PieceLook {
+    int16_t piece = -1; // -1: none (the older, code-built model)
+    uint8_t state = 0, variant = 0;
+};
+
+// Traffic signals: vvslov's mast arm on TrafficLights.cpp's corner poles, the same at all four corners of a
+// junction (the heritage arm on some of the Loop's), worn by district. Modern Shy Town only; piece -1 keeps the
+// code-built pole. Main thread (remembers each junction's district).
+PieceLook signalAt(const World& world, int lx, int lz, int corner);
+// Its model stands turned half round from TrafficLights.cpp's frame: its arm reaches -X, its heads face +Z.
+constexpr float kSignalYaw = 3.14159265f;
+// A signal's lenses and walk lights, each drawn by itself lit or dark.
+enum SignalLens { LensRed, LensAmber, LensGreen, LensWalk, LensDontWalk, kSignalLensCount };
+// Where the lens's glow on the road comes from, in the piece's frame: the head out over the road.
+glm::vec3 signalGlowPoint(int piece, SignalLens lens);
+
 // The meshes, loaded once (registering texture sets: before the texture library is built). Main thread.
 class Models {
 public:
@@ -90,13 +111,18 @@ public:
     // The mesh to draw for the prop `distance` metres away (null: no piece, use the older one), and the one its
     // shadow uses.
     const redline::Mesh* mesh(const StreetProp& prop, float distance, const redline::Mesh** shadow = nullptr) const;
+    const redline::Mesh* mesh(PieceLook look, float distance, const redline::Mesh** shadow = nullptr) const;
+    // A signal's lens (null: the piece has none of that kind).
+    const redline::Mesh* lens(PieceLook look, SignalLens lens, bool lit) const;
     // Triangles at each level, summed over what was loaded (for the log).
     size_t triangles(int lod) const;
 
 private:
     struct Look {
         int lod[3] = {-1, -1, -1};
+        int lens[kSignalLensCount][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; // [lens][dark, lit]
     };
+    const Look* find(PieceLook look) const;
     // [piece][state * (1 + variants) + variant]
     std::vector<std::vector<Look>> m_looks;
     std::vector<std::unique_ptr<redline::Mesh>> m_meshes;

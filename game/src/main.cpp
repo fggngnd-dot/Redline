@@ -11428,6 +11428,46 @@ int run(int argc, char** argv, bool timeTravel)
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
         for (const sandbox::TrafficLightPlacement& t : trafficLights) {
+            // vvslov's mast arm (props/StreetKit), when fetched: its body, then each lens lit or dark.
+            if (const sandbox::streetkit::PieceLook arm = sandbox::streetkit::signalAt(*world.world, t.lx, t.lz, t.corner);
+                arm.piece >= 0) {
+                const float yaw = t.yaw + sandbox::streetkit::kSignalYaw;
+                const float c = std::cos(yaw), sn = std::sin(yaw);
+                const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                const float distance = glm::length(t.position - viewPos);
+                const redline::Mesh* shadow = nullptr;
+                if (const redline::Mesh* body = streetKit.mesh(arm, distance, &shadow)) {
+                    instances.push_back({body, rot, t.position});
+                    using sandbox::streetkit::SignalLens;
+                    const SignalLens showing = t.signal == sandbox::Signal::Red      ? SignalLens::LensRed
+                                             : t.signal == sandbox::Signal::Yellow   ? SignalLens::LensAmber
+                                             : t.signal == sandbox::Signal::Green    ? SignalLens::LensGreen
+                                                                                     : SignalLens::kSignalLensCount;
+                    const bool powered = t.signal != sandbox::Signal::None;
+                    if (distance < 140.0f)
+                        for (int k = 0; k < SignalLens::kSignalLensCount; ++k) {
+                            // Walk with the green this way, don't walk otherwise; all dark without power.
+                            const bool lit = powered && (k == int(showing) || (k == SignalLens::LensWalk && showing == SignalLens::LensGreen) ||
+                                                         (k == SignalLens::LensDontWalk && showing != SignalLens::LensGreen));
+                            if (const redline::Mesh* lens = streetKit.lens(arm, SignalLens(k), lit))
+                                instances.push_back({lens, rot, t.position});
+                        }
+                    else if (powered)
+                        if (const redline::Mesh* lens = streetKit.lens(arm, showing, true))
+                            instances.push_back({lens, rot, t.position});
+                    if (powered && night && distance < 240.0f) {
+                        redline::LocalLight glow;
+                        glow.position = t.position + rot * sandbox::streetkit::signalGlowPoint(arm.piece, showing);
+                        glow.direction = glm::normalize(rot * glm::vec3(0.0f, -0.5f, 1.0f));
+                        glow.cosOuter = -0.3f;
+                        glow.cosInner = 0.4f;
+                        glow.radius = 14.0f;
+                        glow.color = sandbox::trafficLightGlowColour(t.signal);
+                        renderer.localLights.push_back(glow);
+                    }
+                    continue;
+                }
+            }
             const float c = std::cos(t.yaw), sn = std::sin(t.yaw);
             const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
             instances.push_back({trafficLightPole.get(), rot, t.position});

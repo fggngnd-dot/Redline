@@ -541,7 +541,7 @@ void olderStreetPropsForBlock(const World& world, int bx, int bz, std::vector<St
     }
     // Springfield's own stop signs; then, in any town's past year, only what that year had. (Dropped at the
     // end, so what stays stands where it always has.)
-    if (world.springfield())
+    if (world.springfield() || streetkit::stopSignsFor(world)) // Shy Town's too, once vvslov's sign is fetched
         springfield::stopSignsForBlock(world, b, bx, bz, out);
     if (world.settings().year != 0) { // any town in a past year
         for (size_t i = firstOnSidewalk; i < out.size(); ++i)
