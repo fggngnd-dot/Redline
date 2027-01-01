@@ -1,0 +1,14 @@
+# larkmoor-dewdrop: tools/cars/walkin.py (car frame, metres)
+box -0.778 0.210 -1.670 0.778 1.399 1.082
+floor 0.550
+low
+door 1 -0.634 0.579 -0.352 -0.497 1.266 0.316
+ramp -1.575 0.000 -0.018 -0.594 0.659 -0.018 0.668
+duck
+outside -1.975 0 -0.018
+nowheel
+bed bed1 0.000 0.670 -0.294 0
+use cabin_locker 0.196 1.111 -0.907 0.579 1.339 -0.873 
+use galley_drawer -0.187 0.836 -1.580 0.187 0.898 -1.175 
+use pan_cupboard 0.193 0.632 -1.580 0.561 0.898 -1.545 
+use spice_locker -0.561 1.041 -1.320 -0.283 1.219 -1.285 

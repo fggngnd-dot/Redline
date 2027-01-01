@@ -1,0 +1,21 @@
+# halloran-second-bell: tools/cars/walkin.py (car frame, metres)
+box -1.454 0.430 -4.820 1.454 3.102 4.820
+floor 1.140
+door 1 -1.231 0.664 2.184 -1.090 2.436 2.909
+ramp -2.290 0.000 2.546 -1.191 0.741 2.546 0.725
+outside -2.690 0 2.546
+wheel 0.249 1.092 1.699
+bed bed1 0.000 2.583 -4.200 90
+sit seat1 -0.050 2.221 -3.300 -90
+use bed_locker_L 0.859 2.466 -3.968 0.908 2.714 -3.470 
+use bed_locker_R -0.908 2.466 -4.472 -0.858 2.714 -3.974 
+usedoor bath_door 0.230 1.147 -2.279 0.350 3.012 -1.689
+use toilet_lid 0.548 1.609 -2.891 1.050 1.643 -2.511 the toilet lid
+use wardrobe_door -0.668 1.593 -1.948 -0.619 2.577 -1.640 the wardrobe
+use cutlery_drawer -1.118 1.816 -1.583 -0.519 2.008 -1.169 the cutlery drawer
+use oven_door -0.598 1.231 -1.153 -0.526 1.926 -0.639 the oven
+use sink_door -0.568 1.222 -0.627 -0.519 2.008 -0.259 the cupboard under the sink
+use galley_locker -0.886 2.469 -1.583 -0.836 2.717 -1.169 the galley locker
+use fridge_door 0.485 1.139 -1.546 0.598 2.211 -0.947 the fridge
+use pantry_door 0.559 1.222 -0.538 0.608 2.008 -0.160 the pantry
+use pantry_locker 0.829 2.466 -0.538 0.878 2.714 -0.160 

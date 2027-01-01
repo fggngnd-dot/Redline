@@ -249,6 +249,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 const float glow = std::pow(std::clamp(1.2f * std::exp(-t / 0.9f) - 0.06f, 0.0f, 1.0f), 1.5f);
                 l.radius = 18.0f + b.radius * 4.0f + 25.0f * flash;
                 l.color = glm::vec3(1.0f, 0.72f, 0.42f) * (260.0f * flash * flash) + glm::vec3(1.0f, 0.45f, 0.12f) * (60.0f * glow);
+                l.color *= 0.12f + 0.88f * std::clamp(darkness, 0.0f, 1.0f);
                 lights->push_back(l);
                 ++lit;
             }
@@ -534,11 +535,14 @@ float ExplosionFx::screenFlash(const glm::vec3& viewPos, float time) const
     float best = 0.0f;
     for (const Blast& b : m_blasts) {
         const float t = time - b.born;
-        if (t < 0.0f || t > 0.4f)
+        // The flash of the detonation itself: a blink, over in a fifth of a second (it hung for 0.4 s as a
+        // red-pink wash over the whole screen, 12-31 PC check), strongest close up.
+        if (t < 0.0f || t > 0.2f)
             continue;
-        const float reach = b.radius * 4.0f + 12.0f;
+        const float reach = b.radius * 3.0f + 8.0f;
         const float near = 1.0f - std::clamp(glm::length(b.centre - viewPos) / reach, 0.0f, 1.0f);
-        best = std::max(best, near * (1.0f - t / 0.4f));
+        const float fade = 1.0f - t / 0.2f;
+        best = std::max(best, near * near * fade * fade);
     }
     return best;
 }

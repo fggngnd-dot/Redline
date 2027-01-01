@@ -405,7 +405,7 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
         Bounds bb;
         bb.include(p.position - glm::vec3(3.0f));
         bb.include(p.position + glm::vec3(3.0f, 4.0f, 3.0f));
-        if (!view.intersects(bb))
+        if (!view.intersects(bb) || (hidden && hidden(p.position)))
             continue;
         auto bone = [&](int b) {
             const auto& prev = p.drawPreviousBones();

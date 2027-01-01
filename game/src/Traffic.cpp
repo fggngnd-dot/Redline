@@ -97,6 +97,36 @@ void TrafficSystem::release(const Car* car)
         }
 }
 
+TrafficAgent* TrafficSystem::adopt(const World& w, Car& car)
+{
+    if (TrafficAgent* had = agentFor(&car))
+        return had;
+    auto agent = std::make_unique<TrafficAgent>();
+    TrafficAgent& a = *agent;
+    a.car = &car;
+    a.chauffeur = true;
+    a.model = car.model;
+    a.paint = car.paintPick;
+    a.driverSeed = uint32_t(hashOf(car.id, 5151));
+    a.speedFactor = 0.9f; // (a careful driver: the people in the back are walking about)
+    a.gap = 2.6f;
+    const CarModelData& md = m_models[size_t(car.model)];
+    a.halfLength = md.halfExtents.z;
+    a.halfWidth = md.halfExtents.x;
+    const glm::vec3 f = car.current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    a.position = a.previousPosition = car.current.position;
+    a.yaw = a.previousYaw = std::atan2(f.x, f.z);
+    a.speed = std::max(0.0f, car.vehicle->state().forwardSpeed);
+    rejoin(w, a);
+    if (a.path.empty())
+        return nullptr;
+    a.id = m_nextId++;
+    car.traffic = true;
+    car.aiDriving = true;
+    m_agents.push_back(std::move(agent));
+    return m_agents.back().get();
+}
+
 // ---- Routes -------------------------------------------------------------------
 
 bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, Heading h, uint32_t seed)
@@ -871,7 +901,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             makeGhost(a);
             a.squeeze = 8.0f;
             a.blockedTime = 0.0f;
-        } else if (a.car && (dist > ghostAgainRange ||
+        } else if (a.car && !a.chauffeur && (dist > ghostAgainRange ||
                              (a.mode == TrafficAgent::Mode::Driving && !a.hold && !a.orders.chase && !solidAhead(a)))) {
             const bool healthy = a.unit || (a.mode == TrafficAgent::Mode::Driving && a.car->damage < 0.15f && a.lostTime == 0.0f &&
                                             (a.car->current.rotation * glm::vec3(0, 1, 0)).y > 0.9f);

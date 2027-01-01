@@ -1274,6 +1274,13 @@ bool InteriorSystem::hiddenFromView(const glm::vec3& p) const
     return !m_view.seen[size_t(room)];
 }
 
+const redline::Bounds* InteriorSystem::viewBuildingBox() const
+{
+    if (m_viewBuilding < 0 || !m_near[size_t(m_viewBuilding)].portals)
+        return nullptr;
+    return &m_near[size_t(m_viewBuilding)].portals->box;
+}
+
 void InteriorSystem::viewOccluders(const glm::vec3& eye, size_t maxBoxes, std::vector<redline::OccluderBox>& out) const
 {
     if (m_viewBuilding < 0)
