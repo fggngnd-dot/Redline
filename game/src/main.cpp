@@ -924,8 +924,8 @@ struct Options {
     std::string crashTest;             // --crash-test segv|abort|throw|divide|stack: crash on purpose at frame 3
     int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
     int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
-    int gpuProfile = 0;                // --gpu-profile 1060: run as a GTX 1060 6 GB (no DLSS, Frame Generation or ray tracing; 5.5 GB budget)
-    int preset = -1;                   // --preset 0..3: this run on the Low/Medium/High/Ultra preset (not saved)
+    int gpuProfile = 0;                // --gpu-profile 1050 / 1060: run as a GTX 1050 2 GB (1.6 GB budget) or a GTX 1060 6 GB (5.5 GB); no DLSS, Frame Generation or ray tracing
+    int preset = -1;                   // --preset 0..4: this run on the Minimum/Low/Medium/High/Ultra preset (not saved)
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -1566,12 +1566,12 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--gpu-profile") && i + 1 < argc) {
             o.gpuProfile = int(std::strtol(argv[++i], nullptr, 10));
-            if (o.gpuProfile != 1060) {
-                std::fprintf(stderr, "--gpu-profile: only 1060 is known (the minimum card)\n");
+            if (o.gpuProfile != 1060 && o.gpuProfile != 1050) {
+                std::fprintf(stderr, "--gpu-profile: 1050 (the minimum card, 2 GB) or 1060 (6 GB)\n");
                 o.gpuProfile = 0;
             }
         } else if (!std::strcmp(argv[i], "--preset") && i + 1 < argc) {
-            o.preset = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
+            o.preset = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 4);
         } else if (!std::strcmp(argv[i], "--hidden")) {
             o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -2586,20 +2586,22 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.gpuProfile == 1060) {
             gpu = {"GTX 1060 6 GB (pretend: --gpu-profile 1060)", 6144, false, false, false, true};
             renderer.budgetCapMB = 5632.0f; // what Windows gives a game on a 6 GB card, roughly (the desktop keeps the rest)
+        } else if (opt.gpuProfile == 1050) {
+            gpu = {"GTX 1050 2 GB (pretend: --gpu-profile 1050)", 2048, false, false, false, true};
+            renderer.budgetCapMB = 1640.0f; // a laptop's 2 GB: the desktop is on the Intel chip, the driver and Windows keep some
         }
-        static const char* const presetNames[] = {"Low", "Medium", "High", "Ultra", "Custom"};
         if (!settingsExisted && !testRun) {
             const int p = sandbox::ui::presetForGpu(gpu);
             settings.applyPreset(p);
             sandbox::ui::saveSettings(settings, settingsFile);
-            redline::log::info(std::string("First launch: the ") + presetNames[p] + " preset for " +
+            redline::log::info(std::string("First launch: the ") + sandbox::ui::presetName(p) + " preset for " +
                                (gpu.name.empty() ? std::string("this graphics card") : gpu.name) +
                                (gpu.memoryMB > 0 ? " (" + std::to_string(gpu.memoryMB) + " MB)" : std::string()));
         }
         if (opt.preset >= 0)
             settings.applyPreset(opt.preset);
         if (gpu.faked || opt.preset >= 0)
-            redline::log::info(std::string("Graphics: ") + presetNames[std::clamp(settings.preset, 0, 4)] + " preset on " + gpu.name);
+            redline::log::info(std::string("Graphics: ") + sandbox::ui::presetName(settings.preset) + " preset on " + gpu.name);
     }
     // The loading screen, from the first moment: the start takes a while
     // (textures, the island, the people, the cars, the streets around Teo),

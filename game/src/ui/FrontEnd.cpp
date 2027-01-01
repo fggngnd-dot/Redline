@@ -529,9 +529,9 @@ void FrontEnd::buildSettingsTab()
         auto set = m.setBool;
         auto setI = m.setInt;
         if (set)
-            m.setBool = [set, &s](bool v) { set(v); s.preset = 4; };
+            m.setBool = [set, &s](bool v) { set(v); s.preset = kPresetCustom; };
         if (setI)
-            m.setInt = [setI, &s](int v) { setI(v); s.preset = 4; };
+            m.setInt = [setI, &s](int v) { setI(v); s.preset = kPresetCustom; };
         return m;
     };
     auto withReset = [](MenuItem m, auto value) {
@@ -592,12 +592,12 @@ void FrontEnd::buildSettingsTab()
     }
     case 1: { // Graphics
         {
-            MenuItem m = choice("Quality preset", "Sets every option below at once.", &s.preset, {"Low", "Medium", "High", "Ultra", "Custom"});
+            MenuItem m = choice("Quality preset", "Sets every option below at once.", &s.preset, {"Minimum", "Low", "Medium", "High", "Ultra", "Custom"});
             m.setInt = [&s](int v) {
-                if (v < 4)
+                if (v < kPresetCustom)
                     s.applyPreset(v);
                 else
-                    s.preset = 4;
+                    s.preset = kPresetCustom;
             };
             items.push_back(m);
         }

@@ -34,23 +34,28 @@ void GameSettings::setToggle(const char* id, bool on)
 void GameSettings::applyPreset(int p)
 {
     preset = p;
-    // Low is the GTX 1060 6 GB at 1080p (the minimum: 30+ fps, under ~5.5 GB of video memory), Medium the
-    // cards between, High and Ultra the RTX 5060 the game was tuned on (Ultra = the look as it was before
-    // the presets learned the other options).
+    // Minimum is the GTX 1050 2 GB laptop (the minimum card: about 720p drawn, FSR to the window, under
+    // ~1.6 GB of video memory), Low the GTX 1060 6 GB at 1080p (30+ fps, under ~5.5 GB), Medium the cards
+    // between, High and Ultra the RTX 5060 the game was tuned on (Ultra = the look as it was before the
+    // presets learned the other options).
     switch (p) {
-    case 0:
+    case kPresetMinimum:
+        textureQuality = 0; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = true; antiAliasing = true;
+        volumetricLight = false; lensEffects = false; localExposure = 1; renderScale = 2; vehicleMemoryMB = 192; rayTracing = false; frameGeneration = 0;
+        break;
+    case kPresetLow:
         textureQuality = 1; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = true; antiAliasing = true;
         volumetricLight = false; lensEffects = false; localExposure = 1; renderScale = 1; vehicleMemoryMB = 512; rayTracing = false; frameGeneration = 0;
         break;
-    case 1:
+    case kPresetMedium:
         textureQuality = 1; clouds = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true;
         volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 768; rayTracing = false;
         break;
-    case 2:
+    case kPresetHigh:
         textureQuality = 2; shadows = 3; clouds = 1; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true;
         volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 1024;
         break;
-    case 3:
+    case kPresetUltra:
         textureQuality = 2; shadows = 4; clouds = 2; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true;
         volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 1024;
         break;
@@ -67,10 +72,12 @@ GpuInfo& gpuInfo()
 int presetForGpu(const GpuInfo& gpu)
 {
     if (gpu.memoryMB <= 0)
-        return 2;
+        return kPresetHigh;
+    if (gpu.memoryMB < 3000)
+        return kPresetMinimum;
     if (gpu.memoryMB < 7000)
-        return gpu.dlss ? 1 : 0;
-    return gpu.dlss ? 3 : 1;
+        return gpu.dlss ? kPresetMedium : kPresetLow;
+    return gpu.dlss ? kPresetUltra : kPresetMedium;
 }
 
 int textureSizeFor(int q) { return q <= 0 ? 512 : q == 1 ? 1024 : 2048; }
@@ -135,7 +142,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("display.fov", &s.fov);
     add("display.brightness", &s.brightness);
     add("display.gamma", &s.gamma);
-    add("graphics.preset", &s.preset);
+    add("graphics.quality", &s.preset); // (was graphics.preset, one lower: Minimum came in under Low)
     add("graphics.textures", &s.textureQuality);
     add("graphics.shadows", &s.shadows);
     add("graphics.world_detail", &s.worldDetail);
@@ -253,7 +260,7 @@ void clampAll(GameSettings& s)
     s.fov = std::clamp(s.fov, 45.0f, 100.0f);
     s.brightness = std::clamp(s.brightness, 0.5f, 1.5f);
     s.gamma = std::clamp(s.gamma, 0.6f, 1.6f);
-    s.preset = std::clamp(s.preset, 0, 4);
+    s.preset = std::clamp(s.preset, 0, int(kPresetCustom));
     s.textureQuality = std::clamp(s.textureQuality, 0, 2);
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.clouds = std::clamp(s.clouds, 0, 2);
@@ -289,7 +296,8 @@ bool loadSettings(GameSettings& out, const std::string& path)
         return false;
     auto f = fields(out);
     std::string line;
-    bool sawPhone = false;
+    bool sawPhone = false, sawQuality = false;
+    int legacyPreset = -1;
     while (std::getline(file, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
@@ -297,11 +305,19 @@ bool loadSettings(GameSettings& out, const std::string& path)
         const size_t eq = line.find('=');
         if (eq == std::string::npos)
             continue;
-        auto it = f.find(trim(line.substr(0, eq)));
+        const std::string key = trim(line.substr(0, eq));
+        if (key == "graphics.preset") { // saved before Minimum came in: 0 Low .. 3 Ultra, 4 Custom
+            legacyPreset = std::atoi(trim(line.substr(eq + 1)).c_str());
+            continue;
+        }
+        sawQuality = sawQuality || key == "graphics.quality";
+        auto it = f.find(key);
         if (it != f.end())
             it->second.read(trim(line.substr(eq + 1)));
         sawPhone = sawPhone || trim(line.substr(0, eq)) == "bind.phone";
     }
+    if (!sawQuality && legacyPreset >= 0)
+        out.preset = legacyPreset + 1;
     if (!sawPhone) {
         // Settings saved before Teo had a phone: the Up arrow was a second key for
         // walking forward and D-pad up was the horn. Both belong to the phone now.
