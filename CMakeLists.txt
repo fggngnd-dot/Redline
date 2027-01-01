@@ -41,6 +41,7 @@ include(cmake/VehiclePacks.cmake) # vvslov's vehicles, from the private Redline-
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it
 add_subdirectory(tests)    # headless checks
+add_subdirectory(bay_by_bay) # Bay by Bay: a separate solo tidy-up game with the same vehicles
 
 # In a Visual Studio solution, make the sandbox the project that runs on F5.
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT RedlineSandbox)
