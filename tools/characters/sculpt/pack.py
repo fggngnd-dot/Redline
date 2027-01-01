@@ -188,6 +188,23 @@ def toned(P, N):
     g = people.tint(WHO)[None] ** (1 - 0.55 * pale); return g ** (1 / 2.2)                     # (the shader squares vertex colours with 2.2)
 
 
+def matched(V, T, UV, C, own, shared, packs):
+    """Where the scalp's and the body's pictures meet the face's they are brought to its colour, fading out over a few centimetres, so no edge shows. -> chart: what to multiply each vertex's colour with."""
+    from PIL import Image
+    read = lambda f: np.asarray(Image.open(f).convert("RGB").reduce(8), np.float32) / 255; out = {}                                     # noqa: E731
+    def at(im, k, who):
+        m = C == k; c = T[m].reshape(-1); q = UV[m].reshape(-1, 2); x = np.clip((q[:, 0] * im.shape[1]).astype(int), 0, im.shape[1] - 1); y = np.clip(((1 - q[:, 1]) * im.shape[0]).astype(int), 0, im.shape[0] - 1); s = np.zeros((len(V), 3)); n = np.bincount(c, minlength=len(V))
+        for j in range(3): s[:, j] = np.bincount(c, im[y, x, j], len(V))
+        return s[who] / np.maximum(n[who], 1)[:, None]
+    face_ = np.unique(T[C == 0]); im0 = read(os.path.join(own, "face_albedo.jpg"))
+    for k, f in ((1, os.path.join(packs, WHO["scalp"], "scalp_albedo.jpg") if WHO.get("scalp") else os.path.join(own, "scalp_albedo.jpg")), (2, os.path.join(shared, "body_albedo.jpg"))):
+        seam = np.intersect1d(face_, np.unique(T[C == k]))
+        if not len(seam): continue
+        P = V[seam]; want, have = at(im0, 0, seam), at(read(f), k, seam) * (toned(P, np.tile([0, 0, 1.0], (len(P), 1))) if k > 1 else 1.0); r = np.clip(want / np.maximum(have, 0.02), 0.5, 2.0); t = cKDTree(P); d, i = t.query(P, k=min(40, len(P))); w = np.exp(-(d / 10.0) ** 2); r = (r[i] * w[..., None]).sum(1) / w.sum(1)[:, None]
+        d, i = t.query(V, k=min(12, len(P))); w = 1 / (d + 3.0) ** 2; w /= w.sum(1, keepdims=True); fade = np.exp(-(d[:, :1] / (28.0 if k == 1 else 45.0)) ** 2); out[k] = 1 + ((r[i] * w[..., None]).sum(1) - 1) * fade; print("chart %d brought to the face's colour: %.2f..%.2f" % (k, r.min(), r.max()))
+    return out
+
+
 def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
     """The same piece with fewer triangles, its texture layout and seams kept: many of the street's people are drawn at once,
     and past arm's length the normal map carries what goes. Edges collapse where the surface is flattest."""
@@ -211,8 +228,8 @@ def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
 
 
 SHOES = ("canvas", "runner", "derby", "loafer", "chelsea", "work")      # footwear.py; one set of pictures for men and women
-GARMENTS = ("hoodie", "shirt", "flannel", "plaidb", "plaidg", "polo", "crew", "sweater", "blouse", "cardigan", "coat")
-THIN = {"skin:scalp": 0.55, "skin:body": 0.35, "skin:limbs": 0.40, "skin:hands": 0.55, "mouth": 0.5, "laces": 0.25, "shoes": 0.33, "jeans": 0.36, "collar": 1.0, "hood": 0.6, "string": 1.0, "button": 1.0}      # what each of a street person's pieces keeps
+GARMENTS = ("uniform", "uniform_s", "jacket", "turnout", "blazer", "bunker", "hoodie", "shirt", "flannel", "plaidb", "plaidg", "polo", "crew", "sweater", "blouse", "cardigan", "coat")
+THIN = {"skin:scalp": 0.55, "skin:body": 0.35, "skin:limbs": 0.40, "skin:hands": 0.55, "mouth": 0.5, "laces": 0.25, "shoes": 0.33, "jeans": 0.36, "collar": 1.0, "hood": 0.6, "string": 1.0, "button": 1.0, "uniform": 1.0, "jacket": 1.0, "blazer": 0.9, "turnout": 0.9}      # what each of a street person's pieces keeps
 
 
 def covered(P, V, F, margin=48):
@@ -247,10 +264,12 @@ def dressed(cl, V, T, folder):
     if legs in ("skirt", "shorts"):                                                             # bare below the hem, down to the shoes
         k = np.load(os.path.join(folder, legs + ".npz"), allow_pickle=True); J = dict(k[legs].item())
         J["loose"] = np.asarray(J["loose"]) * 0.0; up = np.zeros(len(J["v"]), bool); hid = (hid & (c[:, 1] < 92)) | k["hidden_v"][T].all(1)
-    over = [np.load(os.path.join(folder, g + ".npz"), allow_pickle=True) for g, _ in wear["top"] if g == "cardigan"]; over = (over[0]["shell_v"], over[0]["shell_f"]) if over else None
+    if legs == "bunker": k = np.load(os.path.join(folder, legs + ".npz"), allow_pickle=True); J = dict(k[legs].item()); J["loose"] = np.asarray(J["loose"]) * 0.0; up = np.zeros(len(J["v"]), bool); hid |= k["hidden_v"][T].all(1)
+    over = [np.load(os.path.join(folder, g + ".npz"), allow_pickle=True) for g, _ in wear["top"] if g in ("cardigan", "blazer")]; over = (over[0]["shell_v"], over[0]["shell_f"]) if over else None
     if over is not None: J["t"] = J["t"][~covered(J["v"], *over)[J["t"]].all(1)]
     for g, col in wear["top"]:
-        k = np.load(os.path.join(folder, ("shirt" if g in ("flannel", "plaidb", "plaidg") else g) + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + (80 if g == "coat" else 58)) & (g != "cardigan")
+        g, short = (g[:-2], True) if g[-2:] == "_s" else (g, False)
+        k = np.load(os.path.join(folder, ("shirt" if g in ("flannel", "plaidb", "plaidg") else g) + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + (80 if g == "coat" else 58)) & (g not in ("cardigan", "blazer"))
         if g == "coat": hid |= (c[:, 1] > 110) & (c[:, 1] < 1080) & (np.abs(c[:, 0]) < 240)          # nobody sees skin between a long coat and trousers
         if g == "coat":                                                                          # what is left of the trousers under a long coat moves as the coat does there, so a knee coming forward can't pass through it
             low = np.percentile(y[y < y.min() + 60], 5); d, i = cKDTree(k["shell_v"]).query(J["v"], k=6); w = 1 / (d + 8.0); w /= w.sum(1, keepdims=True); t = np.clip((J["v"][:, 1] - low + 75) / 90, 0, 1); t = (t * t * (3 - 2 * t))[:, None]; J["w"] = J["w"] * (1 - t) + (k["shell_w"][i] * w[..., None]).sum(1) * t; leg = np.abs(J["v"][:, 1] - low) < 40; up |= (J["v"][:, 1] > low + 12) & (np.abs(J["v"][:, 0]) < 66) & (J["v"][:, 2] < np.median(J["v"][leg, 2]))      # the back of the inner thighs stops at the hem: the legs cross there and it came out through the front; the front stays, so there is no gap to see through
@@ -263,20 +282,22 @@ def dressed(cl, V, T, folder):
             elif n[:6] == "string": q["col"] = q["col"] * dye(wear.get("strings", (0.55, 0.54, 0.51)), 1.0)
             elif g not in ("flannel", "plaidb", "plaidg"): q["col"] = q["col"] * dye(col, 0.56)
             q["v"] = eased(q["v"], q["t"]) if q["layer"] else q["v"]; q["loose"] = np.asarray(q["loose"]) * 0.0      # close-fitting: the hem goes with the hips
-            if g == "crew" and over is not None: q["t"] = q["t"][~covered(q["v"], *over)[q["t"]].all(1)]          # under a cardigan only what shows is kept, so nothing can come through it
+            if g in ("crew", "uniform") and str(n) != "collar" and over is not None: q["t"] = q["t"][~covered(q["v"], *over)[q["t"]].all(1)]          # under a cardigan only what shows is kept, so nothing can come through it
+            if short and str(n) == g: import gear; q = gear.shortened(q, k)
             out[g + "." + str(n)] = q; out["names"].append(g + "." + str(n))
+        if short: hid &= ~gear.bare_arm(c)
         out["textures"].append(g)
     J["t"] = J["t"][~up[J["t"]].any(1)]; J["layer"] = legs; J["col"] = J["col"] * dye(tone, 0.56 if legs != "jeans" else 1.0) * ([9, 0, 0] if os.environ.get("REDTEST") else 1); out["jeans"] = J
-    kind, tint = wear.get("shoes", ("trainers", (1, 1, 1))); bare = legs in ("skirt", "shorts"); boot = kind in SHOES[4:]
+    kind, tint = wear.get("shoes", ("trainers", (1, 1, 1))); black = kind == "duty"; kind = "work" if black else kind; bare = legs in ("skirt", "shorts"); boot = kind in SHOES[4:]
     if boot and bare: hid |= (c[:, 1] < 132) & (np.abs(c[:, 0]) < 200)
     if kind == "loafer" and bare: hid &= ~((c[:, 1] > 78) & (c[:, 1] < 92) & (np.abs(c[:, 0]) < 200))      # cut lower than the others
     feet = cl if kind == "trainers" else np.load(os.path.join(folder, kind + ".npz"), allow_pickle=True); out["names"].append("jeans")
     for part in ("shoes.L", "laces.L", "shoes.R", "laces.R"):
         if part not in (k.split(".npy")[0] for k in feet.files): continue
-        q = dict(feet[part].item()); out["names"].append(part); out[part] = q
+        q = dict(feet[part].item()); q["col"] = q["col"] * (0.2 if black and part[0] == "l" else 1.0); out["names"].append(part); out[part] = q
         if part[:5] == "shoes" and kind == "trainers": q["col"] = q["col"] * dye(tint, 1.0)
         elif part[:5] == "shoes":                                                               # one of footwear.py's: only its upper is dyed, and trousers cover a boot's shaft
-            q["layer"] = kind; d = q["dyed"][:, None]; q["col"] = q["col"] * (1 - d) + dye(tint, 0.56) * d
+            q["layer"] = kind; d = np.maximum(q["dyed"][:, None], 0.9 * black); q["col"] = q["col"] * (1 - d) + dye(tint, 0.56) * d
             if boot and not bare: q["t"] = q["t"][(q["v"][q["t"]][..., 1] < 103).all(1)]
     out["textures"] += [legs, "shoes" if kind == "trainers" else kind]; out["hidden"] = hid
     return {k: (type("part", (), dict(item=lambda self, v=v: v))() if isinstance(v, dict) else v) for k, v in out.items()}
@@ -292,7 +313,7 @@ def main():
     if WOMAN: own = sewn(V, N, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149); np.save(a[2].replace(".npz", "-normals.npy"), own.astype(np.float32))      # her collar is laid on these
     if os.environ.get("WEIGHTS_ONLY"): return
     V = neck(V); N = own if WOMAN else normals(V, T)
-    parts, vs, ts = [], [], []; nv = 0
+    parts, vs, ts, worn_now = [], [], [], []; nv = 0
     if WHO:
         h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * (0.55 if sum(h) < 0.15 else 0.95 if sum(h) < 0.4 else 0.45) + [0.006, 0.004, 0.003]
         WHO_HAIR = (("scalp", h, 0.16), ("brow", tuple(bw), 0.15), ("lash", (0.012, 0.009, 0.008) if sum(h) < 0.35 else (0.05, 0.03, 0.022), 0.05)) + (() if WOMAN or WHO.get("beard", {}).get("kind") == "none" else (("stubble", b, 0.2),))
@@ -305,6 +326,7 @@ def main():
             was = (np.asarray(uv), np.asarray(col)) if key == "shoes" else None
             V, N, uv, W, T, col, loose = (V, N, uv, W, T, np.broadcast_to(np.asarray(col, float), (len(V), 3)), loose) if "/x" in name else thinner(V, N, uv, W, T, col, loose, 0.80 if name[:11] == "cloth:skirt" else THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.70 if "/" in name else 1), name[:6] == "cloth:")
             if was is not None and was[1].ndim > 1: col = was[1][cKDTree(was[0]).query(uv)[1]]      # by its place in the texture: upper and sole meet in space but not there, and their colours must not mix
+            if name[:6] in ("cloth:", "plain/"): worn_now.append((name, V, N, np.asarray(uv), W, T, col))
         bi, bw = four(W); n = len(V)
         if FACE_E: V, N = shoulders(V, N, W)
         if SHAPE: V, N = SHAPE.carry(V, N, name[:11] == "cloth:skirt" or name[:10] == "cloth:coat")
@@ -317,10 +339,13 @@ def main():
     cl = np.load(a[5], allow_pickle=True) if len(a) > 5 else None
     if WHO and "wear" in WHO: cl = dressed(cl, V, T, os.path.join(os.path.dirname(a[5]), SHARED))
     keep = np.ones(len(T), bool) if cl is None else ~cl["hidden"]
+    duties = (WHO or {}).get("extras", {}).get("gear")
+    if duties: import gear; keep &= ~gear.covers(duties, V, T, C)
+    even = matched(V, T, UV, C, a[3], os.path.join(os.path.dirname(a[5]), SHARED), os.path.dirname(os.path.normpath(a[4]))) if duties else {}
     for k, nm in enumerate(["face", "scalp", "body", "limbs", "hands"]):
         m = (C == k) & keep
         if not m.any(): continue
-        v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t, toned(v, n) if WHO and k > 1 else tuple((people.tint(WHO) / people.tint(people.PEOPLE[WHO["scalp"]])) ** (1 / 2.2)) if WHO and k == 1 and WHO.get("scalp") else (1, 1, 1))
+        v, n, uv, w, t, src = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t, (toned(v, n) if k > 1 else 1.0) * even[k][src] if k in even else toned(v, n) if WHO and k > 1 else tuple((people.tint(WHO) / people.tint(people.PEOPLE[WHO["scalp"]])) ** (1 / 2.2)) if WHO and k == 1 and WHO.get("scalp") else (1, 1, 1))
     for s in (1, -1):
         v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.30, 0.27, 0.13) if WOMAN else (0.33, 0.20, 0.11))
     tv, tn, tt, tc, tj = face.teeth(); deep = np.clip((tv[:, 2] - 56) / 36, 0, 1); shade = (0.08 + 0.62 * deep * deep * (3 - 2 * deep)) * np.where(tc[:, 1] < 0.6 * tc[:, 0], 0.6 if WOMAN else 0.4, 1.0) + (0.10 if WOMAN else 0)      # how much of the street reaches in: the shader knows it by u = -9
@@ -334,6 +359,9 @@ def main():
         st, ln = WHO["hair"]["style"], WHO["hair"].get("length", 0); room = dict(crop=min(1.5 + 0.12 * ln, 3), coils=min(1.5 + 0.35 * ln, 6), sweep=4, long=4, locs=7, curls=8).get(st, 3.5)
         got, press = extras.dressed_up(WHO["extras"], V, [(neck(cl[g].item()["v"].astype(float)), cl[g].item()["t"], cl[g].item()["w"]) for g in cl["names"] if str(g)[:5] not in ("shoes", "laces")], room, BONES); dye = lambda c: np.asarray(c, float) ** (1 / 2.2)      # noqa: E731
         for n_, mat, v, n, uv, w, t, col in got: add("lens/x" + n_[4:] if n_[:4] == "LENS" else "cloth:x%s/x%s" % (mat, n_), v, n, uv, w, t, dye(col))
+    if duties:                                                                                 # belt, badge, patches, vest, helmet: gear.py lays them on what was just put on
+        on = gear.Kit(WHO["extras"]["who"], duties, worn_now, (V, N, W, T, C), BONES, os.path.join(os.path.dirname(a[5]), SHARED)); press = on.fit() or press
+        for n_, v, n, uv, w, t, col in on.out: add(n_, v, n, uv, w, t, col)
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
@@ -371,7 +399,7 @@ def main():
                 return P
             spots = []
             for n, v0, nn, _, _ in parts:
-                if n in ("skin:face", "skin:scalp", "skin:body", "mouth"): Q = vs["p"][v0:v0 + nn].astype(float) - [0, EYES, 0]; k = (Q[:, 1] > -190) & (np.abs(Q[:, 0]) < 110); P = Q.copy(); P[k] = bare(Q, k); spots.append((n, v0, P, k))
+                if n in ("skin:face", "skin:scalp", "skin:body", "mouth") or n.endswith("/xbalaclava"): Q = vs["p"][v0:v0 + nn].astype(float) - [0, EYES, 0]; k = (Q[:, 1] > -190) & (np.abs(Q[:, 0]) < 110); P = Q.copy(); P[k] = bare(Q, k); spots.append((n, v0, P, k))
             tj = np.concatenate([np.asarray(tj)[cKDTree(tv).query(P)[1]] for n, _, P, _ in spots if n == "mouth"]); rooted = {q: bare((s_[1] - [0, EYES, 0]).reshape(-1, 3), slice(None)) for q, s_ in enumerate(sets) if s_[0] != "scalp"}
         f.write(struct.pack("<I", len(face.NAMES))); moved = 0
 
@@ -393,12 +421,13 @@ def main():
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     HC = [round(float(q), 3) for q in (1.055 * np.array(WHO["hair"]["colour"]) ** (1 / 2.4) - 0.055)] if WHO else 0
-    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour %.3f %.3f %.3f" % tuple(HC) if WHO else "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.060 0.043 0.032"]
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour %.3f %.3f %.3f" % tuple(HC) if WHO else "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
     if WOMAN or WHO: lines.append("build %.2f %d %.3f" % (HEIGHT, WHO["kg"] if WHO else 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0]))
     if WHO and WHO["hair"]["style"] in ("bun", "coils", "crop"): lines.append("hair held")
     if WOMAN: lines.append("walk lady"); lines.append("skin_lines 0.0"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16"); FACE_F and lines.extend(["content %.2f" % (0.03 if WHO else 0.16), "loose_hands 0.30", "clear_hem on"])
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
+        if WHO and nm == "face" and WHO.get("face_of"): lines[-1] = "skin face " + " ".join("../%s/%s" % (WHO["face_of"], q) for q in fs); continue      # a second outfit: the same face
         if WHO and nm == "scalp" and WHO.get("scalp"): lines[-1] = "skin scalp " + " ".join("../%s/%s" % (WHO["scalp"], q) for q in fs); continue
         if WHO and nm not in ("face", "scalp"): lines[-1] = "skin %s %s" % (nm, " ".join("../%s/%s" % (SHARED, q) for q in fs)); continue      # everyone of the same base shares one body's textures
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))

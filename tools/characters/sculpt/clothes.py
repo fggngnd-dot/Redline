@@ -214,7 +214,7 @@ def posed(V, W, t, back=False):
 def weights(name, X, F, BV, BW):
     """The body's weights, borrowed by the cloth lying over it and evened out."""
     import scipy.sparse as sp
-    ok = BW[:, [i for i, q in enumerate(BONES) if (q[:4] in ("Foot", "ToeL", "ToeR") if name == "jeans" else q[0] == "f")]].sum(1) < 0.05; src = np.where(ok)[0]
+    ok = BW[:, [i for i, q in enumerate(BONES) if (q[:4] in ("Foot", "ToeL", "ToeR") if name in ("jeans", "bunker") else q[0] == "f")]].sum(1) < 0.05; src = np.where(ok)[0]
     d, i = cKDTree(BV[src]).query(X, k=12); w = 1 / (d + 4) ** 2; W = (BW[src[i]] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
     e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); A = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(X),) * 2).tocsr(); A = ((A + A.T) > 0).astype(float); L = sp.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
     for _ in range(18): W = 0.4 * W + 0.6 * (L @ W)
@@ -238,7 +238,7 @@ def drape(name, V, F, W, colliders):
     o = make(name, V * S, F.astype(np.int32)); vg = o.vertex_groups.new(name="hold")
     w = np.clip(g["hold"](V), 0, 1)
     for i in np.where(w > 0.02)[0]: vg.add([int(i)], float(w[i]), "REPLACE")
-    arms = name not in ("jeans", "skirt", "shorts"); last = 30
+    arms = name not in ("jeans", "skirt", "shorts", "bunker"); last = 30
     if arms: animate(o, V, W, last)
     for k, (cv, cf, cw) in enumerate(colliders):
         c = make("solid%d" % k, cv * S, cf.astype(np.int32))
