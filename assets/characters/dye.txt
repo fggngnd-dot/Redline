@@ -3,3 +3,16 @@
 # garment is scaled alike, so the weave's shading stays. tools/characters/street_looks.py reads this too.
 # Amara's tan crew top read as bare skin from behind (interiors thread, 1-1): a forest green knit.
 amara crew 0.13 0.25 0.18
+# Street distance (characters thread, 1-1): garments within a few shades of their wearer's skin (tools/characters:
+# skin vs garment, OKLab dE < 7) read as bare skin from across the street; each given an everyday colour of its kind.
+jamal chinos 0.225 0.266 0.379  # navy chinos
+otis chinos 0.291 0.293 0.312  # charcoal chinos
+tasha shorts 0.249 0.302 0.434  # navy shorts
+zoe blouse 0.990 0.965 0.916  # an ivory blouse
+isaiah hoodie 0.654 0.668 0.694  # a heather grey hoodie
+ravi shirt 0.682 0.805 0.968  # a pale blue shirt
+carmen blouse 0.198 0.446 0.470  # a teal blouse
+sofia sweater 0.532 0.173 0.226  # a burgundy sweater
+sofia skirt 0.263 0.263 0.289  # a charcoal skirt
+wen sweater 0.226 0.279 0.439  # a navy knit
+imani crew 0.951 0.697 0.152  # a mustard crew top
