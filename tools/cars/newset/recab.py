@@ -299,6 +299,14 @@ SPECS = {
                       gear=(), mat=(.09, .09, .10), mat_edge=(.24, .24, .25), dash_low=SOFT, toe_board=True),
     "halcyon-seraph": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
                            gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+    # batch 8: the period traffic of the time travel game's Springfield (1941-55) and the modern limousine. Painted
+    # steel dashes in a clear coat, chrome-ringed amber dials, thin hard-plastic rims, pleated vinyl benches (no stitching:
+    # heat-welded pleats), rubber or loop carpet; the Laureate in leather over the car's own wood.
+    "garland-crestway": dict(seat=(VINYL, VINYL), stitches=False, front_bench=True, band=GLOSS, thread=(.30, .30, .31), wheel=SOFT,
+                             cluster=(1.0, .80, .45), crease=44, lo=.05, hi=.62, carpet=.30, gear=(), toe_board=True, keep_floor=True),
+    "regent-laureate": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .58, .50), crease=50.0, cluster=(.75, .90, 1.0),
+                            lo=.05, hi=.62, carpet=.30, wheel=LEATHER),
+
 }
 
 
