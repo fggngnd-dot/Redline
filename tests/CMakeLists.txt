@@ -352,6 +352,10 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 add_executable(RedlineStreamingChecks StreamingChecks.cpp)
 target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
 
+# How finely meshes use their texture sets (layerDensities: the input of texture streaming).
+add_executable(RedlineTextureUseChecks TextureUseChecks.cpp)
+target_link_libraries(RedlineTextureUseChecks PRIVATE RedlineEngine)
+
 # The --cruise test driver (game/src/RoadCruise.h): keeps to the streets at speed, turns, doesn't wreck the car.
 add_executable(RedlineRoadCruiseChecks RoadCruiseChecks.cpp)
 target_link_libraries(RedlineRoadCruiseChecks PRIVATE RedlineGame)
