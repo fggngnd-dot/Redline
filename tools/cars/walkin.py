@@ -68,14 +68,22 @@ ENTRY = {
     # The military set's carriers: through the door in the back ramp (the ramp stays up), or the Bobr's side door.
     "corvane-palisade-8x8": ("ramp_door", 3), "ardent-portage": ("ramp_door", 3), "ardent-sabreur": ("ramp_door", 3),
     "severnik-bobr": ("door_lower_L", 0),
+    "corvane-bastille": ("door_rear", 3),
 }
+# The Bastille's decks (its own file, tools bas_geo.py: the main deck's floor 3.15, the keep's 5.33 through the main
+# roof), and the ship's stair between them: from its foot on the main deck aft up into the keep (car frame).
+FORTRESS = {"corvane-bastille": dict(main=3.15, deck=5.33, stairs=[(0.0, 3.15, -1.30), (0.0, 5.33, -2.99), (0.0, 5.33, -3.25)],
+                                     # (the ladder down its stern wall, z -10.2; the step 3.17 up, to the door at -9.0)
+                                     ladder=[(0.0, 0.0, -10.55), (0.0, 3.20, -10.55), (0.0, 3.17, -10.0)],
+                                     # (its driving cab's front wall: the glacis slopes down past it, no floor)
+                                     front=7.6)}
 # (Their troop bays are behind the driver's and the engine's bulkheads: no wheel from inside.)
 MILITARY = {"corvane-palisade-8x8", "ardent-portage", "ardent-sabreur", "severnik-bobr"}
 CAB_APART |= MILITARY
 TROOP = re.compile(r"^seat_(left|right|front_left|front_right)(_\d+)?$")
 # Pieces that open by hand, by name; doors inside you walk through.
 USE = re.compile(r"^(?!slide_(?!locker))(?!.*(hatch|vent|skylight)).*(locker|drawer|fridge|oven|wardrobe|pantry|cupboard|cabinet|vanity_door|sink_door|laundry|toilet_lid|bed_lift|tv_drop|dresser)")
-INSIDE_DOOR = re.compile(r"^(bath_door|bedroom_door|half_bath_door|rear_bath_door|cab_door|toilet_door|shower_door)$")
+INSIDE_DOOR = re.compile(r"^(bath_door|bedroom_door|half_bath_door|rear_bath_door|cab_door|toilet_door|shower_door|door_cab|door_gun_deck|door_machinery)$")
 WORDS = {"fridge_door": "the fridge", "oven_door": "the oven", "bed_lift": "the bed (storage under it)", "tv_drop": "the TV",
          "toilet_lid": "the toilet lid", "rear_toilet_lid": "the toilet lid", "wardrobe_door": "the wardrobe",
          "pantry_door": "the pantry", "sink_door": "the cupboard under the sink", "galley_locker": "the galley locker",
@@ -215,7 +223,7 @@ def plan(packs, slug):
         for y, w in zip(np.round(cen[up, 1], 2), ar[up]):
             areas[y] = areas.get(y, 0.0) + w
         return max(areas, key=areas.get)
-    main = min(biggest(0.35), biggest(half[0] - 0.3))
+    main = min(biggest(0.35), biggest(half[0] - 0.3)) if slug not in FORTRESS else FORTRESS[slug]["main"]
     roof = float(np.percentile(P[:, 1], 99.5)) - 0.12
     lo = np.array([-half[0] + 0.12, min(sill, main) - 0.25, -half[2] + 0.12])
     plat = PLATFORM.get(slug)
@@ -239,6 +247,8 @@ def plan(packs, slug):
     # Lower than a walker but more than a deep stoop: he walks it stooped (headroom); lower still: seats only.
     low = roof - main < STOOP or slug in SEATED_ONLY
     L1 = [f"# {slug}: tools/cars/walkin.py (car frame, metres)"]
+    if slug in FORTRESS and "front" in FORTRESS[slug]:
+        hi[2] = min(hi[2], FORTRESS[slug]["front"])
     L1.append("box %.3f %.3f %.3f %.3f %.3f %.3f" % (*lo, *hi))
     L1.append("floor %.3f" % main)
     if slug in CAMP:
@@ -260,6 +270,9 @@ def plan(packs, slug):
         leaves = []
     else:
         L1.append("door %d %.3f %.3f %.3f %.3f %.3f %.3f" % (slot, *dlo, *dhi))
+    if slug in FORTRESS:
+        L1.append("deck %.3f" % FORTRESS[slug]["deck"])
+        L1.append("stairs " + " ".join("%.3f %.3f %.3f" % p for p in FORTRESS[slug]["stairs"]))
     for k in leaves:
         if pieces.get(k, {}).get("driver", "") != "door%d" % slot:
             L1.append("doorpiece " + k)
@@ -277,7 +290,13 @@ def plan(packs, slug):
         t_ = (n[:, 1] > 0.85) & (cen[:, 0] > dlo[0]) & (cen[:, 0] < dhi[0]) & (cen[:, 2] > dhi[2] - 0.05) & (cen[:, 2] < dhi[2] + 0.3)
     t_ &= (cen[:, 1] > 0.1) & (cen[:, 1] < dlo[1] + 0.08)
     thresh = float(cen[t_, 1].max()) if t_.any() else sill
-    if thresh > 0.4 and not plat:
+    if slug in FORTRESS and "ladder" in FORTRESS[slug]:
+        # Its door opens off a step at its stern, over a wall too tall for a ramp: up the ladder on that wall
+        # (foot outside on the ground, up its rungs, over onto the step).
+        lad = FORTRESS[slug]["ladder"]
+        L1.append("ladder " + " ".join("%.3f %.3f %.3f" % p for p in lad))
+        out = np.array([lad[0][0], 0.0, lad[0][2] - 0.35])
+    elif thresh > 0.4 and not plat:
         # A ramp felt only by walkers from the ground outside up to the threshold, no steeper than ~35 degrees.
         run = max(0.8, thresh / 0.7)
         if sideDoor:
@@ -313,6 +332,12 @@ def plan(packs, slug):
     if "seat_front" in seats and slug not in CAB_APART:
         s = seats["seat_front"]
         spots.append(("sit", "front_seat", s - np.array([0, 0.62, 0.08]), 0.0))
+    if slug in FORTRESS:
+        # Its crew's seats on the main deck are the file's own (the cab's second driver, the radio and the navigator);
+        # the turret's and the towers' turn with their guns, and the rest are stations stood at.
+        for k in ("seat_driver_right", "seat_radio", "seat_navigator"):
+            if k in seats:
+                spots.append(("sit", k[5:], seats[k], 0.0))
     if slug in MILITARY:
         # Its troop seats are the file's own (benches facing each other down the bay): their hips, facing in.
         for k, v in sorted(seats.items()):
@@ -321,7 +346,7 @@ def plan(packs, slug):
     behind = (sd[2] - 0.6) if sd is not None else hi[2]
     clo, chi = lo + np.array([0, 0.25, 0]), np.array([hi[0], hi[1] - 0.3, behind])
     taken = []
-    for c, (sx, sz), h, fl in sorted(cushions(cen, n, ar, floor, clo, chi, "bed") if slug not in MILITARY else [], key=lambda t: -t[1][0] * t[1][1]):
+    for c, (sx, sz), h, fl in sorted(cushions(cen, n, ar, floor, clo, chi, "bed") if slug not in MILITARY | set(FORTRESS) else [], key=lambda t: -t[1][0] * t[1][1]):
         if any(np.linalg.norm((c - t)[[0, 2]]) < 1.0 for t in taken):
             continue
         taken.append(c)
@@ -335,7 +360,7 @@ def plan(packs, slug):
         spots.append(("bed", "bed%d" % len(taken), np.array([c[0], top + 0.12, c[2]]), yaw))
     seatsFound = 0
     coach = slug in COACHES
-    found = cushions(cen, n, ar, floor, clo, chi, "coach" if coach else "sit") if slug not in MILITARY else []
+    found = cushions(cen, n, ar, floor, clo, chi, "coach" if coach else "sit") if slug not in MILITARY | set(FORTRESS) else []
     if coach:
         # A coach's double seats: one place each side of the pair's middle.
         pairs = []

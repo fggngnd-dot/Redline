@@ -858,6 +858,16 @@ too), the step or ramp up to it, the driver's seat, the seats, the beds and the 
   Whoever walks about inside a hitched trailer is kept clear of both the trailer's and the pickup's own collision
   shapes (the coupling's collision group keeps a place for riders, `physics/Coupling.cpp`), so stepping in never
   shoves it. The Pop-Top is walked only set up for camp.
+- **The military carriers and the Bastille**: the Ardent Drover, the Ardent Sabreur and the Corvane Palisade 8x8
+  (by their rear ramp doors) and the Severnik Bobr (by its lower left hatch) have troop bays too low to stand in:
+  F at the door puts you on the troop bench nearest it (the plan's seats are the file's own `seat_left_N` /
+  `seat_right_N`, facing across the bay), Left / Right moves you along. The tanks' crew hatches aren't walked.
+  The Corvane Bastille's main deck is walked end to end: **F at the foot of the ladder** on its stern climbs it
+  onto the step by the rear door (`ladder` in its plan: foot outside, top inside; F at the top climbs back down),
+  the bulkhead doors inside (`usedoor`: driving cab, gun deck, machinery room) swing open as you come to them and
+  shut behind you, their raised sills are cut out of what you walk on, and **F at the stairs** behind the gun deck
+  climbs to the keep deck above (`deck`, `stairs`). In the driving cab sit in the second driver's, the radio
+  operator's and the navigator's seats, or take the wheel. Its lower deck and its bridge aren't walked yet.
 - Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
 
 `RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through

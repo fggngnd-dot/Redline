@@ -27,6 +27,37 @@
 #include <mutex>
 #include <sstream>
 
+
+namespace {
+
+// A triangle and a box overlap (separating axes: the box's three, the triangle's normal, and the nine edge
+// crossings).
+bool triangleTouchesBox(glm::vec3 a, glm::vec3 b, glm::vec3 c, const glm::vec3& lo, const glm::vec3& hi)
+{
+    const glm::vec3 m = (lo + hi) * 0.5f, h = (hi - lo) * 0.5f;
+    a -= m;
+    b -= m;
+    c -= m;
+    const glm::vec3 e[3] = {b - a, c - b, a - c};
+    auto apart = [&](const glm::vec3& ax) {
+        const float pa = glm::dot(a, ax), pb = glm::dot(b, ax), pc = glm::dot(c, ax);
+        const float r = h.x * std::abs(ax.x) + h.y * std::abs(ax.y) + h.z * std::abs(ax.z);
+        return std::min({pa, pb, pc}) > r || std::max({pa, pb, pc}) < -r;
+    };
+    for (int k = 0; k < 3; ++k) {
+        glm::vec3 ax(0.0f);
+        ax[k] = 1.0f;
+        if (apart(ax))
+            return false;
+        for (const glm::vec3& ed : e)
+            if (const glm::vec3 x = glm::cross(ax, ed); glm::dot(x, x) > 1e-12f && apart(x))
+                return false;
+    }
+    return !apart(glm::cross(e[0], e[1]));
+}
+
+} // namespace
+
 namespace sandbox {
 
 namespace Layers = redline::physics::Layers;
@@ -124,9 +155,38 @@ std::shared_future<JPH::RefConst<JPH::Shape>> WalkIn::cabinShape(int model, cons
         if (glm::all(glm::greaterThan(p, plan.doorLo - dd - glm::vec3(0.0f, below, 0.0f))) &&
             glm::all(glm::lessThan(p, plan.doorHi + dd + glm::vec3(0.0f, 0.45f, 0.0f))))
             return true;
-        for (const WalkInPlan::Use& u : plan.uses)
-            if (u.door && glm::all(glm::greaterThan(p, u.lo - glm::vec3(0.03f))) && glm::all(glm::lessThan(p, u.hi + glm::vec3(0.03f))))
+        for (const WalkInPlan::Use& u : plan.uses) {
+            if (!u.door)
+                continue;
+            // (Down to just over the floor it stands on: a bulkhead door's raised sill, a rounded lip a hand high,
+            // would stop a walker's feet.)
+            float under = plan.floor;
+            for (float d : plan.decks)
+                if (d <= u.lo.y + 0.05f)
+                    under = std::max(under, d);
+            const glm::vec3 lo(u.lo.x - 0.03f, std::min(u.lo.y - 0.03f, under + 0.03f), u.lo.z - 0.03f);
+            if (glm::all(glm::greaterThan(p, lo)) && glm::all(glm::lessThan(p, u.hi + glm::vec3(0.03f))))
                 return true;
+        }
+        return false;
+    };
+    // (A door inside, in a thinned body: the bulkhead's faces can run right across its opening. Any face reaching
+    // into the opening's middle (the door's box less a hand round its edges, across its thickness) goes.)
+    auto acrossInsideDoor = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c) {
+        for (const WalkInPlan::Use& u : plan.uses) {
+            if (!u.door)
+                continue;
+            const bool alongX = u.hi.x - u.lo.x > u.hi.z - u.lo.z; // (the door's face across the vehicle)
+            const glm::vec3 in = alongX ? glm::vec3(0.06f, 0.0f, -0.05f) : glm::vec3(-0.05f, 0.0f, 0.06f);
+            const glm::vec3 lo = u.lo + in, hi = u.hi - in;
+            // (From just over the floor it stands on: its sill goes too.)
+            float under = plan.floor;
+            for (float d : plan.decks)
+                if (d <= u.lo.y + 0.05f)
+                    under = std::max(under, d);
+            if (triangleTouchesBox(a, b, c, glm::vec3(lo.x, std::min(u.lo.y + 0.08f, under + 0.03f), lo.z), glm::vec3(hi.x, u.hi.y - 0.06f, hi.z)))
+                return true;
+        }
         return false;
     };
     // The way in from the door, its width and height, 0.8 m in: all but its treads go (a stairwell's trim and the
@@ -242,7 +302,7 @@ std::shared_future<JPH::RefConst<JPH::Shape>> WalkIn::cabinShape(int model, cons
             const glm::vec3 b = m->vertices[m->indices[i + 1]].position + m->origin;
             const glm::vec3 c = m->vertices[m->indices[i + 2]].position + m->origin;
             const glm::vec3 mid = (a + b + c) / 3.0f;
-            if (glm::all(glm::greaterThan(mid, lo)) && glm::all(glm::lessThan(mid, hi)) && !cut(mid) && !walkway(mid, a, b, c) && !acrossDoor(a, b, c) &&
+            if (glm::all(glm::greaterThan(mid, lo)) && glm::all(glm::lessThan(mid, hi)) && !cut(mid) && !walkway(mid, a, b, c) && !acrossDoor(a, b, c) && !acrossInsideDoor(a, b, c) &&
                 glm::length(glm::cross(b - a, c - a)) > 1e-7f)
                 tris->push_back({a, b, c});
         }

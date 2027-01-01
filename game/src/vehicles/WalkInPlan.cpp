@@ -67,10 +67,10 @@ std::shared_ptr<WalkInPlan> readWalkInPlan(const std::string& slug)
                 float y = 0.0f;
                 in >> y;
                 plan->decks.push_back(y);
-            } else if (key == "stairs") {
+            } else if (key == "stairs" || key == "ladder") {
                 float x = 0.0f, y = 0.0f, z = 0.0f;
                 while (in >> x >> y >> z)
-                    plan->stairs.emplace_back(x, y, z);
+                    (key == "stairs" ? plan->stairs : plan->ladder).emplace_back(x, y, z);
             } else if (key == "opening") {
                 plan->opening = true;
             } else if (key == "camp") {

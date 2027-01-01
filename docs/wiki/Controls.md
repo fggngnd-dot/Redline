@@ -35,7 +35,7 @@ matches the game.
 | **F** | At a small aircraft's door (the Zephyrine, the Whinchat, the Goldcrest, the Lacewing and every other helicopter, the Cumulus) | Climb aboard into the pilot's seat; in the air F moves between the controls and the cabin, stopped on the ground it climbs out. See [[Vehicles]] |
 | **Y** | In an RV or coach you can walk about in | At the wheel: a driver takes over and drives on round town while you get up into the back. Inside while they drive: stop, or drive on. **F** at the wheel takes it back. See [[Vehicles]] |
 | **F** | By a towed trailer's coupler, the rig standing | Unhitch it: it stands on its jack (back the pickup onto it to hitch it again). F at a Pop-Top's front, unhitched: set it up for camp, or pack it down for the road. See [[Vehicles]] |
-| **F**, **Left / Right** | Inside an RV, a coach or the Duchess | F at the door, a seat, a bed, a locker or the wheel: open, sit, lie down, open it, drive (F again gets up). F at a double-decker's stairs: up or down them. Sitting on a bench or a row of seats, Left / Right shifts you over. See [[Vehicles]] |
+| **F**, **Left / Right** | Inside an RV, a coach, the Duchess or the Bastille | F at the door, a seat, a bed, a locker or the wheel: open, sit, lie down, open it, drive (F again gets up). F at a double-decker's stairs: up or down them; F at the Bastille's stern ladder: up or down it. Sitting on a bench or a row of seats, Left / Right shifts you over. See [[Vehicles]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)

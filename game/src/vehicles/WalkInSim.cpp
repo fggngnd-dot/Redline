@@ -46,6 +46,17 @@ std::string pieceWords(const WalkInPlan::Use& u)
     return "the " + w;
 }
 
+// Its stairs (index 0 up from the foot, 1 down from the top) or its ladder (2, 3).
+const std::vector<glm::vec3>& flightOf(const WalkInPlan& plan, bool ladder) { return ladder ? plan.ladder : plan.stairs; }
+
+float flightLength(const std::vector<glm::vec3>& f)
+{
+    float length = 0.0f;
+    for (size_t k = 0; k + 1 < f.size(); ++k)
+        length += glm::length(f[k + 1] - f[k]);
+    return length;
+}
+
 glm::vec3 toLocal(const Car& c, const glm::vec3& world) { return glm::inverse(c.current.rotation) * (world - c.current.position); }
 glm::vec3 toWorld(const Car& c, const glm::vec3& local) { return c.current.position + c.current.rotation * local; }
 
@@ -88,6 +99,9 @@ WalkAct walkActAt(const Car& car, const CarModelData& md, const WalkInPlan& plan
         consider(WalkAct::Kind::Stairs, 0, plan.stairs.front(), 0.8f, 0.5f, 0.2f);
         consider(WalkAct::Kind::Stairs, 1, plan.stairs.back(), 0.8f, 0.5f, 0.2f);
     }
+    // Its ladder, from the top (its foot is outside, where F by the door climbs it).
+    if (plan.ladder.size() >= 2)
+        consider(WalkAct::Kind::Stairs, 3, plan.ladder.back(), 0.8f, 0.5f, 0.2f);
     if (!plan.opening) // (an open platform: he just walks off it)
         consider(WalkAct::Kind::Door, plan.door, (plan.doorLo + plan.doorHi) * 0.5f - glm::vec3(0.0f, 0.9f, 0.0f), 1.0f, 1.6f, 0.3f);
     return best;
@@ -386,13 +400,12 @@ bool Simulation::walkInGetInOrOut()
             m_walkSpot = act.index;
             return true;
         case WalkAct::Kind::Stairs: {
-            float length = 0.0f;
-            for (size_t k = 0; k + 1 < plan.stairs.size(); ++k)
-                length += glm::length(plan.stairs[k + 1] - plan.stairs[k]);
+            m_stairLadder = act.index >= 2;
+            const float length = flightLength(flightOf(plan, m_stairLadder));
             m_player->enterCar();
             m_stairCar = car->id;
-            m_stairDir = act.index == 0 ? 1.0f : -1.0f;
-            m_stairS = act.index == 0 ? 0.0f : length;
+            m_stairDir = act.index % 2 == 0 ? 1.0f : -1.0f;
+            m_stairS = act.index % 2 == 0 ? 0.0f : length;
             return true;
         }
         case WalkAct::Kind::Use:
@@ -467,6 +480,15 @@ bool Simulation::walkInGetInOrOut()
             m_messages.push_back("It's packed for the road: wind it up at the front first.");
             return true;
         }
+        if (plan.ladder.size() >= 2) {
+            // Its door is up its side: F at the foot of its ladder climbs it, onto the step by the door.
+            m_player->enterCar();
+            m_stairCar = car.id;
+            m_stairLadder = true;
+            m_stairDir = 1.0f;
+            m_stairS = 0.0f;
+            return true;
+        }
         if (plan.duck && car.door[size_t(plan.door & 3)] > 0.8f) {
             // Too low to walk through upright: he ducks in through it, onto the floor just inside.
             if (!walkInStand(car, duckInside(plan), duckFacing(plan)))
@@ -498,32 +520,35 @@ void Simulation::stepWalkInAfter()
     if (m_stairCar) {
         Car* car = m_cars->byId(m_stairCar);
         const WalkInPlan* plan = car ? m_carModels[size_t(car->model)].walk.get() : nullptr;
-        if (!car || !plan || plan->stairs.size() < 2 || m_player->state() != Player::State::InCar || m_playerCar) {
+        if (!car || !plan || flightOf(*plan, m_stairLadder).size() < 2 || m_player->state() != Player::State::InCar || m_playerCar) {
             m_stairCar = 0;
             return;
         }
-        float length = 0.0f;
-        for (size_t k = 0; k + 1 < plan->stairs.size(); ++k)
-            length += glm::length(plan->stairs[k + 1] - plan->stairs[k]);
-        m_stairS = std::clamp(m_stairS + m_stairDir * 0.6f * kStep, 0.0f, length);
+        // (A ladder: hand over hand, slower, facing its rungs: along the vehicle, up its vertical legs.)
+        const std::vector<glm::vec3>& flight = flightOf(*plan, m_stairLadder);
+        const float length = flightLength(flight);
+        const float pace = m_stairLadder ? 0.45f : 0.6f;
+        m_stairS = std::clamp(m_stairS + m_stairDir * pace * kStep, 0.0f, length);
         // Where that is along the line, and which way it runs there.
-        glm::vec3 at = plan->stairs.front(), dir(0.0f, 0.0f, 1.0f);
+        glm::vec3 at = flight.front(), dir(0.0f, 0.0f, 1.0f);
+        if (m_stairLadder && flight.size() >= 2) // (he faces the rungs: from the foot toward the top)
+            dir = glm::vec3(flight.back().x - flight.front().x, 0.0f, flight.back().z - flight.front().z);
         float left = m_stairS;
-        for (size_t k = 0; k + 1 < plan->stairs.size(); ++k) {
-            const glm::vec3 d = plan->stairs[k + 1] - plan->stairs[k];
+        for (size_t k = 0; k + 1 < flight.size(); ++k) {
+            const glm::vec3 d = flight[k + 1] - flight[k];
             const float len = glm::length(d);
-            if (left <= len || k + 2 == plan->stairs.size()) {
-                at = plan->stairs[k] + d * std::clamp(left / std::max(len, 1e-3f), 0.0f, 1.0f);
+            if (left <= len || k + 2 == flight.size()) {
+                at = flight[k] + d * std::clamp(left / std::max(len, 1e-3f), 0.0f, 1.0f);
                 if (glm::length(glm::vec2(d.x, d.z)) > 0.01f)
-                    dir = d * m_stairDir;
+                    dir = m_stairLadder ? d : d * m_stairDir; // (off a ladder's top backwards, facing it)
                 break;
             }
             left -= len;
         }
         const float yaw = std::atan2(dir.x, dir.z);
-        m_stairPhase = std::fmod(m_stairPhase + strideAdvance(0.6f * kStep, 0.6f), 2.0f * kPi);
+        m_stairPhase = std::fmod(m_stairPhase + strideAdvance(pace * kStep, pace), 2.0f * kPi);
         LocomotionState loco;
-        loco.speed = 0.6f;
+        loco.speed = pace;
         loco.phase = m_stairPhase;
         loco.time = m_time;
         m_player->holdPose(locomotionPose(loco), toWorld(*car, at), car->current.rotation * yawQ(yaw));
@@ -567,7 +592,9 @@ void Simulation::stepWalkInAfter()
         const WalkAct act = walkActAt(*car, md, plan, toLocal(*car, m_player->feet()), m_player->yaw());
         switch (act.kind) {
         case WalkAct::Kind::Wheel: m_walkPrompt = walkInDriverHas(*car) ? "F: take the wheel back" : "F: take the wheel"; break;
-        case WalkAct::Kind::Stairs: m_walkPrompt = act.index == 0 ? "F: up the stairs" : "F: down the stairs"; break;
+        case WalkAct::Kind::Stairs:
+            m_walkPrompt = act.index == 0 ? "F: up the stairs" : act.index == 1 ? "F: down the stairs" : "F: down the ladder";
+            break;
         case WalkAct::Kind::Spot:
             m_walkPrompt = plan.spots[size_t(act.index)].kind == WalkInPlan::Spot::Kind::Bed ? "F: lie down" : "F: sit down";
             break;
@@ -607,7 +634,7 @@ void Simulation::stepWalkInAfter()
             m_walkPrompt = "Packed for the road: set it up at the front";
             return;
         }
-        m_walkPrompt = plan.low ? "F: climb in" : plan.duck && car.door[size_t(plan.door & 3)] > 0.8f ? "F: duck in" : car.doorTarget[size_t(plan.door & 3)] > 0.5f ? "F: shut the door" : "F: open the door";
+        m_walkPrompt = plan.ladder.size() >= 2 ? "F: up the ladder" : plan.low ? "F: climb in" : plan.duck && car.door[size_t(plan.door & 3)] > 0.8f ? "F: duck in" : car.doorTarget[size_t(plan.door & 3)] > 0.5f ? "F: shut the door" : "F: open the door";
         return;
     }
 }

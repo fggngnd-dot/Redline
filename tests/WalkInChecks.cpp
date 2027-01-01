@@ -69,8 +69,10 @@ void walkTo(Simulation& sim, const Car& car, const glm::vec3& local, float secon
             const glm::vec3 l = toLocal(car, me);
             std::printf("      walking: local %.2f %.2f %.2f   ahead:", double(l.x), double(l.y), double(l.z));
             const glm::vec3 dir = glm::normalize(glm::vec3(d.x, 0.0f, d.y));
-            for (float h : {0.05f, 0.2f, 0.4f, 0.8f, 1.2f, 1.7f})
-                std::printf(" %.2f", double(sim.walkIn().cabinRay(car.id, me + glm::vec3(0.0f, h, 0.0f), me + glm::vec3(0.0f, h, 0.0f) + dir * 1.0f)));
+            const glm::vec3 side(-dir.z, 0.0f, dir.x);
+            for (float w : {-0.3f, 0.0f, 0.3f})
+                for (float h : {0.05f, 0.2f, 0.4f, 0.8f, 1.2f, 1.7f})
+                    std::printf(" %.2f", double(sim.walkIn().cabinRay(car.id, me + side * w + glm::vec3(0.0f, h, 0.0f), me + side * w + glm::vec3(0.0f, h, 0.0f) + dir * 1.0f)));
             std::printf("\n");
         }
     }
@@ -182,6 +184,25 @@ int main()
             sim.spawnPlayer(toWorld(car(), plan.outside + glm::vec3(0.0f, 0.05f, 0.0f)), 0.0f, false);
             run(sim, SimInput{}, 30);
         }
+        // Its door up its side (a land fortress's stern): F at the foot of its ladder climbs it, onto the step by the door.
+        auto ride = [&]() {
+            for (int i = 0; i < 20 * 60 && sim.player().state() != Player::State::OnFoot; ++i)
+                sim.update(SimInput{}, Simulation::kStep);
+            run(sim, SimInput{}, 30);
+            return toLocal(car(), sim.player().feet());
+        };
+        if (plan.ladder.size() >= 2) {
+            press(sim);
+            const glm::vec3 up = ride();
+            check(plan.contains(up, 0.0f) && up.y > plan.ladder.back().y - 0.2f && sim.player().state() == Player::State::OnFoot,
+                  name + ": F at the foot of its ladder, up it onto the step by its door", up.y);
+            // (Along the step to just short of the door, facing it.)
+            const glm::vec3 mid = (plan.doorLo + plan.doorHi) * 0.5f;
+            glm::vec3 to(mid.x - up.x, 0.0f, mid.z - up.z);
+            const float far = glm::length(to);
+            walkTo(sim, car(), up + to / std::max(far, 0.01f) * std::max(0.0f, far - 0.55f), 3.0f);
+            run(sim, SimInput{}, 20);
+        }
         // F at the door opens it (an open platform has none: he walks straight on).
         if (!plan.opening) {
             press(sim);
@@ -213,6 +234,30 @@ int main()
                 run(sim, SimInput{}, 30);
                 return toLocal(car(), sim.player().feet());
             };
+            // (To their foot from the side it faces: round the flight, not under it, when that's in the way.)
+            {
+                const glm::vec3 foot = plan.stairs.front(), top = plan.stairs.back();
+                glm::vec3 away(foot.x - top.x, 0.0f, foot.z - top.z);
+                away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec3(0.0f, 0.0f, 1.0f);
+                const glm::vec3 perp(-away.z, 0.0f, away.x), approach = foot + away * 0.9f;
+                const glm::vec3 mid((foot.x + top.x) * 0.5f, foot.y, (foot.z + top.z) * 0.5f);
+                auto clear = [&](const glm::vec3& a, const glm::vec3& b) {
+                    for (float h : {0.3f, 1.0f, 1.7f})
+                        if (sim.walkIn().cabinRay(car().id, toWorld(car(), glm::vec3(a.x, foot.y + h, a.z)), toWorld(car(), glm::vec3(b.x, foot.y + h, b.z))) < 1.0f)
+                            return false;
+                    return true;
+                };
+                const glm::vec3 me = toLocal(car(), sim.player().feet());
+                // (Behind them, past their top, he goes round beside them.)
+                if (glm::dot(glm::vec3(me.x - foot.x, 0.0f, me.z - foot.z), away) < 0.0f) {
+                    glm::vec3 w = mid + perp * 1.45f;
+                    if (!clear(me, w) || !clear(w, approach))
+                        w = mid - perp * 1.45f;
+                    walkTo(sim, car(), top - away * 0.9f + (w - mid), 6.0f);
+                    walkTo(sim, car(), w, 6.0f);
+                }
+                walkTo(sim, car(), approach, 5.0f);
+            }
             walkTo(sim, car(), plan.stairs.front(), 5.0f);
             const glm::vec3 up = climb();
             const float top = plan.decks.empty() ? plan.stairs.back().y : plan.decks.front();
@@ -258,8 +303,10 @@ int main()
             // From the aisle beside it (a seat facing along the vehicle), or in front of it (one facing across),
             // turned toward it.
             glm::vec3 near = sp.at - glm::vec3(0.0f, sp.kind == WalkInPlan::Spot::Kind::Bed ? 0.6f : 0.45f, 0.0f);
+            // (A seat further out than a reach from the middle, in a cab with no aisle (a fortress's radio
+            // operator's): from just inboard of it.)
             if (sp.kind == WalkInPlan::Spot::Kind::Sit && std::abs(std::sin(sp.yaw)) < 0.5f)
-                near.x = std::clamp(near.x, -0.1f, 0.1f);
+                near.x = std::abs(near.x) < 1.1f ? std::clamp(near.x, -0.1f, 0.1f) : near.x - std::copysign(0.6f, near.x);
             else
                 near += glm::vec3(std::sin(sp.yaw), 0.0f, std::cos(sp.yaw)) * 0.5f;
             const glm::vec3 look = car().current.rotation * (sp.at - near);
@@ -339,6 +386,12 @@ int main()
         if (plan.duck) {
             press(sim); // (F ducks him out)
             run(sim, SimInput{}, 30);
+        }
+        if (plan.ladder.size() >= 2) {
+            // Out onto the step, F at the top of the ladder: down it, onto the ground.
+            walkTo(sim, car(), plan.ladder.back(), 4.0f);
+            press(sim);
+            ride();
         }
         walkTo(sim, car(), plan.outside + (plan.outside - in) * 0.5f, 7.0f);
         l = toLocal(car(), sim.player().feet());
