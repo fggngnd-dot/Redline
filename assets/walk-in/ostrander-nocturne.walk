@@ -1,0 +1,21 @@
+# ostrander-nocturne: tools/cars/walkin.py (car frame, metres)
+box -1.553 0.180 -6.826 1.553 3.589 6.826
+floor 1.290
+door 1 -1.338 0.624 5.449 -1.164 3.016 6.075
+ramp -2.340 0.000 5.762 -1.298 0.702 5.762 0.626
+outside -2.740 0 5.762
+wheel 0.284 1.015 4.607
+sit front_seat -0.640 1.186 4.737 0
+sit seat1 0.000 1.926 -6.350 0
+sit seat2 0.800 1.859 2.200 0
+use slide_locker 0.863 2.876 3.531 0.913 3.164 4.044 the locker
+use fridge_door -0.624 1.294 1.278 -0.511 2.582 1.997 the fridge
+use cutlery_drawer -1.184 1.971 2.040 -0.565 2.163 2.494 the cutlery drawer
+use sink_door -0.614 1.377 2.496 -0.565 2.163 2.894 the cupboard under the sink
+use galley_locker -0.880 3.006 2.051 -0.831 3.394 2.504 the galley locker
+usedoor bath_door 0.080 1.301 -0.173 0.200 3.247 0.427
+use toilet_lid 0.614 1.764 0.067 1.116 1.798 0.447 the toilet lid
+use vanity_door 0.805 1.365 -0.352 0.854 2.085 0.002 the vanity
+use wardrobe_door -0.694 1.898 0.586 -0.645 3.342 0.884 the wardrobe
+use vanity_drawer 0.785 1.971 -4.720 1.184 2.123 -4.266 
+use tv_drop -0.600 3.298 4.324 0.600 3.412 4.992 the TV

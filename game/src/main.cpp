@@ -71,6 +71,7 @@
 #include "vehicles/SchoolBus.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
+#include "vehicles/WalkIn.h"
 #include "vehicles/Wipers.h"
 #include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
@@ -824,6 +825,7 @@ struct Options {
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    float workAll = -1.0f;  // --work-all F: every car's job controls held there (a camper set up, a dump body up)
     bool showShot = false;  // --show-shot: the car show's cars take a bullet each (drawn as wrecks)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
@@ -946,6 +948,10 @@ struct Options {
     bool newSetRow = false;  // --new-set: the same show, of vvslov's handed-over cars (NewSetCars.h)
     int showOnly = -1;       // --show-only N: the car show holds only catalogue model N, out in the open
     std::string showSlug;    // --show-slug S: the same, for the model with that slug (numbers move with the time car)
+    int walkInDeck = 0;                         // --walk-in-deck N: on its Nth deck over the floor (a double-decker's top)
+    float walkInZ = -1000.0f, walkInYaw = 0.0f; // --walk-in Z YAW: Teo stands inside the lone show vehicle, on its floor
+    float walkInX = 0.0f, walkInY = -1000.0f;   // --walk-in-at X Y: off the middle (+X left) and at this height (a platform)
+                                                // down its middle at Z (its frame, m), facing YAW (degrees, 0 = its nose)
     int showPaint = -1;      // --show-paint N: the car show's cars in paint pick N
     glm::vec3 showColour{-1.0f}; // --show-colour R G B (sRGB 0..1): the car show's cars in this paint
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
@@ -1304,6 +1310,8 @@ Options parseOptions(int argc, char** argv)
             o.showShot = true;
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--work-all") && i + 1 < argc) {
+            o.workAll = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--car-age") && i + 1 < argc) {
             o.carAge = std::clamp(std::atoi(argv[++i]), 0, 3);
         } else if (!std::strcmp(argv[i], "--car-dirt") && i + 1 < argc) {
@@ -1528,6 +1536,14 @@ Options parseOptions(int argc, char** argv)
             o.showLights = true;
         } else if (!std::strcmp(argv[i], "--show-only") && i + 1 < argc) {
             o.showOnly = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--walk-in-deck") && i + 1 < argc) {
+            o.walkInDeck = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--walk-in-at") && i + 2 < argc) {
+            o.walkInX = float(std::atof(argv[++i]));
+            o.walkInY = float(std::atof(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--walk-in") && i + 2 < argc) {
+            o.walkInZ = float(std::atof(argv[++i]));
+            o.walkInYaw = float(std::atof(argv[++i]));
         } else if (!std::strcmp(argv[i], "--show-slug") && i + 1 < argc) {
             o.showSlug = argv[++i];
         } else if (!std::strcmp(argv[i], "--show-colour") && i + 3 < argc) {
@@ -6433,6 +6449,7 @@ int run(int argc, char** argv, bool timeTravel)
         redline::log::info("Driving model " + std::to_string(model) + " from " + std::to_string(at.x) + " " + std::to_string(at.y) + " " +
                            std::to_string(at.z) + ", heading " + std::to_string(glm::degrees(yaw)) + " deg");
     }
+    uint32_t walkInCar = 0; // --walk-in: the show vehicle Teo steps into once its cabin is made
     if (opt.vehicleShowroom) {
         const int n = vehicleShowroom.open(sim);
         glm::vec3 at = vehicleShowroom.entrance();
@@ -6478,8 +6495,21 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
                 const float zAt = showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
                 const redline::physics::RayHit hitAt = sim.physics().castRay({x, 3.0f, zAt}, {x, -1.0f, zAt});
-                if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
-                                                         yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
+                const glm::vec3 showAt(x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt);
+                sandbox::Car* shown = nullptr;
+                // (A lone caravan stands hitched behind its pickup, a cart behind its tug, as they're met.)
+                if (const int tower = showOnly >= 0 && d.physics.trailer ? sandbox::drawbarPartner(int(m)) : -1; tower >= 0) {
+                    const sandbox::CarModelData& tm = sim.carModels()[size_t(tower)];
+                    const glm::vec3 behind = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                             glm::vec3(0.0f, 0.0f, sandbox::towPoint(tm, sim.carModels()[m]).z - sim.carModels()[m].coupling.z);
+                    if (sandbox::Car* t = sim.cars().spawnRig(tower, int(m), uint32_t(std::max(opt.showPaint, 0)), showAt - behind, yaw)) {
+                        t->keep = true;
+                        shown = sim.cars().coupledTo(*t);
+                    }
+                } else {
+                    shown = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), showAt, yaw + (showOnly >= 0 ? 0.0f : 0.95f));
+                }
+                if (sandbox::Car* car = shown) {
                     car->keep = true;
                     if (opt.doorsOpen > 0.0f)
                         for (int k = 0; k < 4; ++k) {
@@ -6502,6 +6532,14 @@ int run(int argc, char** argv, bool timeTravel)
                         car->age = opt.carAge;
                     if (opt.showColour.r >= 0.0f)
                         car->paint.linear = glm::pow(glm::clamp(opt.showColour, 0.0f, 1.0f), glm::vec3(2.2f));
+                    if (const auto& plan = sim.carModels()[m].walk; plan && showOnly >= 0 && opt.walkInZ > -999.0f) {
+                        // Stood inside it, its door open (vehicles/WalkIn.h).
+                        if (!plan->opening)
+                            car->openDoor(plan->door & 3, 1e6f);
+                        // He waits at its door until its cabin is made (a worker, ~0.1 s), then steps in (below).
+                        sim.spawnPlayer(car->current.position + car->current.rotation * plan->outside, 0.0f, false);
+                        walkInCar = car->id;
+                    }
                 } else {
                     std::printf("car show: model %zu, %s %s found no room\n", m, d.make.c_str(), d.model.c_str());
                 }
@@ -6514,7 +6552,7 @@ int run(int argc, char** argv, bool timeTravel)
             sim.cars().spawn(int(m), uint32_t(m * 3 + 1), {x, hit.hit ? hit.point.y + 0.03f : 0.05f, kerb}, yaw);
             x += d.length * 0.5f;
         }
-        if (!opt.hasCamera && opt.drive < 0) {
+        if (!opt.hasCamera && opt.drive < 0 && opt.walkInZ < -999.0f) {
             // Stand in the road ahead of the row, looking back along it.
             flying = true;
             camera.position = {x + 4.5f, 1.45f, kerb - 3.6f};
@@ -6837,6 +6875,25 @@ int run(int argc, char** argv, bool timeTravel)
             default: break;
             }
             redline::log::info(std::string("Fight demo ") + std::to_string(opt.fightDemo) + (ok ? " started" : " found nobody"));
+        }
+        if (opt.workAll >= 0.0f)
+            for (const auto& c : sim.cars().cars()) {
+                c->work.fill(opt.workAll);
+                c->workTarget.fill(opt.workAll);
+            }
+        if (walkInCar && sim.walkIn().hasCabin(walkInCar)) {
+            if (const sandbox::Car* car = sim.cars().byId(walkInCar)) {
+                const sandbox::WalkInPlan& plan = *sim.carModels()[size_t(car->model)].walk;
+                float floor = opt.walkInDeck > 0 && size_t(opt.walkInDeck) <= plan.decks.size() ? plan.decks[size_t(opt.walkInDeck - 1)] : plan.floor;
+                if (opt.walkInY > -999.0f)
+                    floor = opt.walkInY;
+                const glm::vec3 at = car->current.position + car->current.rotation * glm::vec3(opt.walkInX, floor + 0.1f, opt.walkInZ);
+                const glm::vec3 f = car->current.rotation * glm::vec3(std::sin(glm::radians(opt.walkInYaw)), 0.0f, std::cos(glm::radians(opt.walkInYaw)));
+                sim.spawnPlayer(at, std::atan2(f.x, f.z), false);
+                faceCameraBehindPlayer();
+                std::printf("car show: Teo stepped inside at %.1f %.1f %.1f (frame %ld)\n", double(at.x), double(at.y), double(at.z), long(frame));
+            }
+            walkInCar = 0;
         }
         if (frame == 1 && opt.fightStyle >= 0)
             sim.fight().setStyle(sandbox::fight::StyleId(std::clamp(opt.fightStyle, 0, sandbox::fight::kStyleCount - 1)));
@@ -8605,7 +8662,9 @@ int run(int argc, char** argv, bool timeTravel)
         }
         in.blast = !piloting && (window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt);
         // Y aboard an aircraft: the crew's pilot flies (a tour round Kaskaw), or takes the controls back.
-        in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft()) &&
+        // ... and in an RV or coach you can walk about in: a driver takes the wheel, pulls over or drives on (WalkInSim).
+        in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft() || sim.walkInCar() ||
+                                  (sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].walk)) &&
                       window.wasKeyPressed(redline::Key::Y);
         if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
             const long t = frame - opt.takeoverAt;
@@ -9689,7 +9748,9 @@ int run(int argc, char** argv, bool timeTravel)
                 float turn = 0.0f;
                 if (sim.takeCabinCarry(move, turn))
                     follow.carry(move, turn);
-                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
+                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() || sim.walkInCar() ? 2.0f : 0.0f;
+                // (A cabin's poles and seat backs come within a hand's width of the eye: don't clip them away.)
+                follow.nearPlane = follow.closeIn > 0.0f ? 0.04f : 0.12f;
                 // Inside its cabin, the camera keeps within the walls (never in the skin or outside it).
                 if (const sandbox::aircraft::Aircraft* ca = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
                     ca && sim.aircraft().walkable(*ca))
@@ -9698,6 +9759,8 @@ int run(int argc, char** argv, bool timeTravel)
                     // A cockpit or cabin you only sit in: the camera keeps inside its box (never out in the skin
                     // or behind the window frames, looking in).
                     follow.walls = [&sim, ca](const glm::vec3& a, const glm::vec3& b) { return sim.aircraft().insideRay(*ca, a, b); };
+                else if (sim.walkInCar()) // (inside an RV or a coach: the same, its own walls: vehicles/WalkIn.h)
+                    follow.walls = [&sim](const glm::vec3& a, const glm::vec3& b) { return sim.walkInCameraRay(a, b); };
                 else
                     follow.walls = nullptr;
                 // A seat with no room behind him (a tandem cockpit, a jump seat against the wall), or any passenger's
@@ -10991,6 +11054,8 @@ int run(int argc, char** argv, bool timeTravel)
                     continue; // torn off in a crash: it's lying in the road
                 if (md.singleFront && i == 1)
                     continue; // a trike: its one front wheel stands for the pair (drawn with the left one, between them)
+                if (md.singleAxle && i < 2)
+                    continue; // a one-axle caravan: the back pair is drawn for both, between them
                 const bool left = (i % 2) == 0;
                 // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
                 const bool rearAxle = i >= 2;
@@ -11011,11 +11076,16 @@ int run(int argc, char** argv, bool timeTravel)
                         const auto& b1 = (*wheels)[1];
                         wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
                     }
+                    if (md.singleAxle) {
+                        const auto& a1 = (*previousWheels)[size_t(i - 2)];
+                        const auto& b1 = (*wheels)[size_t(i - 2)];
+                        wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
+                    }
                 } else {
                     const bool front = i < 2;
                     const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
                     const glm::vec3 local{(left ? 0.5f : -0.5f) * (md.singleFront && i < 2 ? 0.0f : track), md.physics.wheelRadius * sizeR,
-                                          md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
+                                          md.physics.axleCenter + (md.singleAxle ? 0.0f : (front ? 0.5f : -0.5f) * md.physics.wheelbase)};
                     wp = pos + rot * local;
                     steering = rot;
                 }
@@ -11191,6 +11261,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // A one-off up close: the full car, its doors, hood and trunk on their own hinges.
                 sandbox::OneOffPose& pose = carPose;
                 pose.doors = c->door;
+                pose.use = c->use.empty() ? nullptr : &c->use; // (a walk-in vehicle: its lockers, drawers and doors inside)
                 pose.hood = c->controls.hood();
                 pose.trunk = c->controls.trunk();
                 pose.steer = c->wheels[0].steerAngle;
@@ -13117,6 +13188,15 @@ int run(int argc, char** argv, bool timeTravel)
                 // In a car, or at its open door, the exposure opens up further, the way a camera's does when it
                 // looks into a cabin from the street: the shaded leather keeps its shape instead of going black.
                 // Eased over about a second each way, so walking past a parked car never makes it pump.
+                // Walking about inside an RV or a coach (vehicles/WalkIn.h) is a room, not a car's dark cabin: big
+                // windows, pale walls and upholstery. Opened up like a car's, its white walls, floor and sofa blew
+                // out to plain white (the 12-31 Meridienne still), so it keeps the street's exposure, a touch lower.
+                static const float walkInKey = std::getenv("REDLINE_WALKIN_KEY") ? float(std::atof(std::getenv("REDLINE_WALKIN_KEY"))) : 0.8f;
+                if (sim.walkInCar()) {
+                    cabinView = 0.0f;
+                    frameEnv.exposureKey *= walkInKey;
+                    frameEnv.exposure *= walkInKey;
+                }
                 static float cabinExposure = 0.0f;
                 static double cabinClock = sim.time();
                 const float cdt = float(std::clamp(sim.time() - cabinClock, 0.0, 0.25));
