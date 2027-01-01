@@ -106,6 +106,32 @@ the few near the camera need their detailed meshes on the card:
   the copy queue. It used to get two buffers of its own and, past 128 MB in a frame, a wait for the GPU: a
   120-136 ms frame each time a car's full model came in. `REDLINE_OLD_MESH_UPLOADS=1` goes back to that.
 
+## Textures by distance
+
+At 2048 px every texture set takes about 10.7 MB, and three quarters of that is its top mip. That mip only shows
+on surfaces within a few metres of the camera. So on Direct3D 12, when the card has tiled resources (tier 2,
+every recent NVIDIA, AMD and Intel card), a set's top mip is on the card only while something close needs it:
+
+- **What's wanted** (`engine/include/redline/TextureUse.h`). Every other frame, the game works out for each
+  drawn mesh how finely it uses each of its sets (Mesh::layerDensity: uv per metre, and the box round that
+  set's own triangles), how far that box is from the camera, and so the finest mip a pixel there reads. It
+  looks 1.5 s ahead along the camera's speed, so a fast drive asks for the next street's sets early.
+- **What's kept.** Every set's mips from 1 down stay on the card all the time (~2.7 MB a set). A wanted top mip
+  is read back from the texture cache on a worker thread and copied in ahead of a frame. It fades in over a
+  third of a second, through a per-set clamp on the finest mip the shaders may read, so it sharpens instead
+  of popping. Ten seconds after nothing wanted it, it fades out and its memory goes back to the pool.
+- **Inside the budget.** The pool is a category of the card's memory budget (`textures: top mips`). When the
+  card runs short, the sets wanted longest ago fade back to mip 1 first.
+
+Measured in the cloud with the screen taken as 1440p: the sports-car showroom wants 7 of 204 sets' top mips,
+Terminal 1 at the airport 6, and downtown on foot 14. That is 0.6-0.7 GB instead of 2.2 GB.
+The log's `Texture use:` lines say how many are wanted and held.
+
+The texture cache keeps each set's top mip apart from the rest (cache version 2, rebuilt once). Without
+DirectStorage it is kept uncompressed, so streaming still works. `REDLINE_NO_TEXTURE_STREAMING=1` or
+`--no-texture-streaming` keeps every mip on the card as before. `--texture-use 2048` logs the wanted sets on
+any renderer, `--texture-use-height 1440` measures as if the screen were 1440 px tall, and the list comes at exit.
+
 ## Test drives
 
 `--drive 0 --cruise 90` puts you in a car that drives itself through the city at 90 km/h: right-hand lane,

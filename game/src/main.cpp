@@ -257,6 +257,7 @@
 #include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
+#include <redline/TextureUse.h>
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
@@ -497,6 +498,10 @@ bool writeRadioDemo(const std::string& path)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --engine-on                ... with its engine running and its lights on (stills)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
+//   --texture-use SIZE         log which texture sets come close enough for their top mip (as SIZE px sets) every
+//                              30 s, and the list at exit (--texture-use-bias B: the mip bias assumed, default -1;
+//                              --texture-use-height H: as if the screen were H pixels tall)
+//   --no-texture-streaming     Direct3D 12: keep every texture set's top mip on the card (as REDLINE_NO_TEXTURE_STREAMING=1)
 //   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
 //                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
@@ -823,6 +828,10 @@ struct Options {
     int carAge = -1;        // --car-age N: that car's wear (0 showroom .. 3 rust bucket)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
+    int textureUseSize = 0;  // --texture-use SIZE: log which texture sets want their top mip (as SIZE px sets)
+    int textureUseHeight = 0;     // --texture-use-height H: as if the screen were H pixels tall
+    float textureUseBias = -0.5f; // (the upscaler samples its smaller picture ~0.5 mip sharper than the screen's)
+    bool noTextureStreaming = false; // --no-texture-streaming (also REDLINE_NO_TEXTURE_STREAMING=1)
     float cruiseKmh = 0.0f; // --cruise KMH: the car drives itself along the streets at this speed (RoadCruise.h)
     float dive = 0.0f; // --dive F: a submarine's dive control held (+1 down .. -1 up), for tests and pictures
     float steer = 0.0f;
@@ -1310,6 +1319,19 @@ Options parseOptions(int argc, char** argv)
             o.dive = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--texture-use") && i + 1 < argc) {
+            o.textureUseSize = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--no-texture-streaming")) {
+            o.noTextureStreaming = true;
+#ifdef _WIN32
+            _putenv_s("REDLINE_NO_TEXTURE_STREAMING", "1"); // (the renderer reads it when it starts)
+#else
+            setenv("REDLINE_NO_TEXTURE_STREAMING", "1", 1);
+#endif
+        } else if (!std::strcmp(argv[i], "--texture-use-height") && i + 1 < argc) {
+            o.textureUseHeight = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--texture-use-bias") && i + 1 < argc) {
+            o.textureUseBias = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cruise") && i + 1 < argc) {
             o.cruiseKmh = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -2579,6 +2601,7 @@ int run(int argc, char** argv, bool timeTravel)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     loading.stage("Textures, trees and skin", 0.05f);
     redline::TextureLibrary textureLibrary;
+    redline::TextureUseMeter textureUse; // --texture-use
     sandbox::registerSurfaces(textureLibrary);
     if (timeTravel)
         sandbox::springfield::registerHouseSurfaces(textureLibrary); // clapboard, slab rock, roof tabs: Springfield's houses
@@ -2622,6 +2645,19 @@ int run(int argc, char** argv, bool timeTravel)
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
         renderer.setTextures(textureLibrary.build(size, ownTextureCache));
+        // The meter runs for texture streaming (Direct3D 12: top mips on the card only while their surfaces come
+        // close), and for --texture-use's report.
+        const bool streams = renderer.api() == redline::GraphicsApi::Direct3D12 && !opt.noTextureStreaming;
+        if (opt.textureUseSize > 0 || streams) {
+            std::vector<float> uvScale;
+            std::vector<std::string> names;
+            for (size_t i = 0; i < textureLibrary.size(); ++i) {
+                uvScale.push_back(1.0f / std::max(textureLibrary.layer(int(i)).tileMetres, 1e-3f));
+                names.push_back(textureLibrary.layer(int(i)).name);
+            }
+            textureUse.setLayers(std::move(uvScale), std::move(names), uint32_t(opt.textureUseSize > 0 ? opt.textureUseSize : int(size)));
+            textureUse.setScreenHeight(opt.textureUseHeight);
+        }
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -3266,6 +3302,16 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::VehicleMemory vehicleMemory;
     vehicleMemory.setBudgetMB(double(settings.vehicleMemoryMB));
     vehicleMemory.useBudget(&vram);
+    {
+        // Texture streaming's top mips (Direct3D 12): after the world's spare chunks and the vehicles, before the
+        // world's detail (a sharp close-up is what the eye notices first).
+        redline::VideoMemoryBudget::Category c;
+        c.name = "textures: top mips";
+        c.order = 2;
+        c.usedMB = [&renderer] { return renderer.streamedTextureMB(); };
+        c.shrink = [&renderer](double wantMB) { return renderer.shrinkStreamedTextures(wantMB); };
+        vram.add(std::move(c));
+    }
     sandbox::aircraft::AircraftView aircraftView; // vvslov's handed-over aircraft (aircraft/)
     aircraftView.useMemory(&vehicleMemory);
     sandbox::water::BoatPackView boatPackView;    // vvslov's handed-over boats (water/BoatPacks.h)
@@ -13059,6 +13105,11 @@ int run(int argc, char** argv, bool timeTravel)
                     shadowBase = renderer.localShadowContrast; // (the settings changed it)
                 renderer.localShadowContrast = shadowSet = shadowBase * (1.0f - 0.25f * e);
             }
+            if (textureUse.ready() && frame % 2 == 0) {
+                redline::profile::Scope useScope("textures: wanted mips");
+                textureUse.note(drawList, instances, view, size, opt.textureUseBias, window.time());
+                renderer.wantTextureMips(textureUse.wanted(), vram.known() ? vram.headroomMB() : 0.0);
+            }
             loading.cover(); // the first frames: still the loading screen on top (LoadingScreen.h)
             renderer.render(drawList, instances, view, frameEnv, size);
             loading.covered();
@@ -13373,6 +13424,11 @@ int run(int argc, char** argv, bool timeTravel)
                     nextBreakdown = now + 30.0;
                     reportedMB = totalMB;
                     redline::log::info(sandbox::videoMemoryBreakdown(rs) + ". Vehicles: " + vehicleMemory.summary());
+                    if (textureUse.ready())
+                        redline::log::info("Texture use: " + textureUse.line() + ". Streamed: " +
+                                           std::to_string(rs.topMipSets) + " sets' top mips on the card (" +
+                                           std::to_string(int(rs.topMipMB)) + " MB of pool), " +
+                                           std::to_string(rs.topMipLoading) + " loading");
                 }
             }
         }
@@ -13502,6 +13558,8 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::crash::test(opt.crashTest);
     }
 
+    if (textureUse.ready())
+        redline::log::info("Texture use at exit: " + textureUse.line() + "\n" + textureUse.report());
     redline::log::info("At exit. " + sandbox::videoMemoryBreakdown(renderer.stats(), 30) + ". Vehicles: " + vehicleMemory.summary() +
                        ", " + std::to_string(vehicleMemory.dropped()) + " sets let go");
     places->shutdown(sim);
