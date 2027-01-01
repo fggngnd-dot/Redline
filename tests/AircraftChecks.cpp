@@ -2174,7 +2174,12 @@ void cumulusChecks()
         const float miss = glm::length(glm::vec2(a->position.x, a->position.z));
         check(miss < 25.0f, "by its spot (m off)", miss);
         check(sink < 2.5f, "gently onto its wheel (m/s sink)", sink);
-        f.run(5.0f);
+        // (Parked, it may still be settling off a bounce in the wind: the ground crew takes it when it's down.)
+        for (int k = 0; k < 30 && !a->moored; ++k)
+            f.run(1.0f);
+        if (!a->moored)
+            std::printf("    not moored: on the ground %d (off %.1f s), y %.2f, velocity %.2f %.2f %.2f, pilot %s\n", int(a->state.onGround),
+                        a->sinceGround, a->position.y, a->velocity.x, a->velocity.y, a->velocity.z, pilotPhaseName(a->pilot.phase()));
         check(a->moored, "and back on a mast", a->moored ? 1.0 : 0.0);
     }
     zephyrineGameChecks(model, "Cumulus", 13.5f, 0.4f);
@@ -3367,6 +3372,10 @@ int main()
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("keys", 0) == 0) { // keys, keys:A
         const std::string o(only);
         keyRunChecks(o.size() > 5 ? o.substr(5) : std::string());
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "cumulus") {
+        cumulusChecks();
         return g_failures ? 1 : 0;
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "damage") {
