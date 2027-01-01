@@ -62,12 +62,12 @@ def rim_of(kind, az):
 
 def hat(kind, colour, V, hair, bones, out):
     """Builds it and gives back what presses the hair down: P, all of a strand's points -> the same points kept under it."""
-    dark = np.asarray(colour) * 0.72; sk = Skull(V, hair); n, m = len(AZ), 30
+    low = kind == "watch"; kind = "beanie" if low else kind; dark = np.asarray(colour) * 0.72; sk = Skull(V, hair); n, m = len(AZ), 30      # a watch cap: a beanie pulled down close, no slack on top
     yr = rim_of(kind, AZ); rows = C[1] + sk.r * np.sin(EL)[None]; e0 = np.array([np.interp(y, row, EL) for y, row in zip(yr, rows)]); e0 = gaussian_filter1d(e0, 2, mode="wrap")
     s = np.linspace(0, 1, m); el = e0[:, None] + (np.pi / 2 - e0[:, None]) * s; az = np.repeat(AZ[:, None], m, 1); base = sk.at(az, el) + 2.5; D = way(az, el); P = C + D * base[..., None]
     flat_out = np.stack([np.sin(az), 0 * az, np.cos(az)], -1); up = np.array([0, 1.0, 0]); front = np.maximum(np.cos(az), 0)
     if kind == "beanie":
-        P += D * (3 + 9 * smooth(s, 0.45, 1.0))[None, :, None] + up * (12 * smooth(s, 0.6, 1.0))[None, :, None] - np.array([0, 0, 1.0]) * (9 * smooth(s, 0.6, 1.0))[None, :, None]; P += D * (0.8 * np.sin(az * 9 + 3 * s) * smooth(s, 0.35, 0.8))[..., None]
+        P += D * (3 + (0 if low else 9) * smooth(s, 0.45, 1.0))[None, :, None] + up * ((-3 if low else 12) * smooth(s, 0.6, 1.0))[None, :, None] - np.array([0, 0, 1.0]) * ((0 if low else 9) * smooth(s, 0.6, 1.0))[None, :, None]; P += D * (0.8 * np.sin(az * 9 + 3 * s) * smooth(s, 0.35, 0.8))[..., None]
     if kind == "cap":
         P += D * (1.5 + 8 * np.sin(np.pi * np.minimum(s * 0.62, 1)))[None, :, None] + D * (9 * front ** 1.5 * bell(s, 0.42, 0.26))[..., None]; seam = np.abs(np.mod(az / TAU * 6 + 0.0 + 0.5, 1) - 0.5) * TAU / 6 * 80 * np.cos(el); P -= D * (0.9 * np.exp(-(seam / 1.6) ** 2) * (s < 0.98))[..., None]
     if kind == "flatcap":

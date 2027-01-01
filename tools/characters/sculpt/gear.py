@@ -28,7 +28,7 @@ from person import WOMAN
 TAU = 2 * np.pi
 TILE = dict(extras.TILE, web=20.0, poly=40.0)
 # colours, linear
-WEB, POLY, POLY2, STEEL_, CHROME, GOLD, GUN, GUN2 = (0.017, 0.017, 0.019), (0.020, 0.020, 0.022), (0.034, 0.034, 0.037), (0.34, 0.345, 0.36), (0.42, 0.43, 0.46), (0.60, 0.41, 0.13), (0.045, 0.046, 0.050), (0.018, 0.018, 0.019)
+WEB, POLY, POLY2, STEEL_, CHROME, GOLD, GUN, GUN2 = (0.017, 0.017, 0.019), (0.020, 0.020, 0.022), (0.034, 0.034, 0.037), (0.19, 0.193, 0.20), (0.27, 0.275, 0.29), (0.42, 0.27, 0.075), (0.045, 0.046, 0.050), (0.018, 0.018, 0.019)
 RUBBER, LEATHER, PALE = (0.013, 0.013, 0.014), (0.016, 0.015, 0.015), (0.60, 0.61, 0.58)
 
 
@@ -126,6 +126,9 @@ def covers(what, V, T, C):
 
 
 # ---- fitting ------------------------------------------------------------------------------------------
+extras.TILE.update(web=TILE["web"], poly=TILE["poly"])
+
+
 class Kit:
     def __init__(self, who, what, worn, skin, bones, folder):
         self.who, self.what, self.bones, self.out, self.folder, self.skin = who, what, bones, [], folder, skin; self.cloth, self.npz = {}, {}; self.parts = worn
@@ -133,7 +136,7 @@ class Kit:
             g = name.split("/")[-1].split(".")
             if name.endswith("/jeans"): self.cloth["legs"] = (name.split("/")[0], V, N, uv, W, T, np.broadcast_to(np.asarray(col, float), (len(V), 3)))
             if len(g) > 1 and g[0] == g[1]: self.cloth[g[0]] = (name.split("/")[0], V, N, uv, W, T, np.broadcast_to(np.asarray(col, float), (len(V), 3)))
-        self.trunk = extras.Worn([(V, T, W) for name, V, N, uv, W, T, col in worn if "shoes" not in name and "laces" not in name], bones); self._x = {}
+        self.trunk = extras.Worn([(V, T, W) for name, V, N, uv, W, T, col in worn if "shoes" not in name and "laces" not in name and "/blazer" not in name] + ([(skin[0], skin[3], skin[2])] if what[:9] == "detective" else []), bones); self._x = {}
 
     def bone(self, **w):
         r = np.zeros((1, len(self.bones)))
@@ -162,7 +165,7 @@ class Kit:
         uv = np.where((a == 0)[:, None], L[i][:, [2, 1]], np.where((a == 1)[:, None], L[i][:, [0, 2]], L[i][:, [0, 1]])) / TILE[mat]; col = np.broadcast_to(np.asarray(col, float), (len(V), 3))[i]; W = np.broadcast_to(W, (len(V), len(self.bones)))[i]; self.put(name, "x" + mat, V[i], N[i], uv, W, inv.reshape(-1, 3), col)
 
     # ---- cloth on cloth
-    def lift(self, g, f, up, name, layer=None, uv=None, col=None, sub=1, sink=0.5, shade=1.0, keep=None):
+    def lift(self, g, f, up, name, layer=None, uv=None, col=None, sub=1, sink=0.5, shade=1.0, keep=None, even=0):
         """The part of garment g where f(pattern points) < 0, raised by `up` mm, with its edge turned down to the cloth."""
         R, T = self.X(g); n = R.shape[1]; d = f(R[:, 11:14]); T = T[d[T].min(1) < 22]
         if keep is not None: T = T[keep(R)[T].all(1)]
@@ -171,6 +174,11 @@ class Kit:
         d = f(A[:, 11:14]); A, T = clip(A, T, -d)
         if not len(T): print("nothing of", name); return None
         w, inv = np.unique(np.round(A[:, :3], 3), axis=0, return_inverse=True); inv = inv.reshape(-1); r = rims(inv[T]); first = np.zeros(len(w), int); first[inv[::-1]] = np.arange(len(A))[::-1]; r = first[r]
+        if even:                                                                                 # its outline runs clean, and the cloth over it lies calm
+            u, e = np.unique(r, return_inverse=True); e = e.reshape(-1, 2); P = A[u, :3].copy(); nb = np.maximum(np.bincount(e.reshape(-1), minlength=len(u)), 1)[:, None]
+            for q in range(even): m = np.zeros_like(P); np.add.at(m, e[:, 0], P[e[:, 1]]); np.add.at(m, e[:, 1], P[e[:, 0]]); P = P + (0.5 if q % 2 == 0 else -0.51) * (m / nb - P)
+            dist, i = cKDTree(A[u, :3]).query(A[:, :3], k=min(5, len(u))); wt = 1 / (dist + 0.3) ** 2; wt /= wt.sum(1, keepdims=True); A = A.copy(); A[:, :3] += ((P - A[u, :3])[i] * wt[..., None]).sum(1) * (1 - smooth(dist[:, 0], 0, 14))[:, None]
+            dist, i = cKDTree(A[:, :3]).query(A[:, :3], k=min(40, len(A))); A[:, 3:6] = (A[i, 3:6] * np.exp(-(dist / 7.0) ** 2)[..., None]).sum(1)
         N = A[:, 3:6] / np.linalg.norm(A[:, 3:6], axis=1, keepdims=True); top = A[:, :3] + N * (up(A[:, 11:14])[:, None] if callable(up) else up); b = np.unique(r); at = np.full(len(A), -1); at[b] = np.arange(len(b)); s = np.zeros((len(A), 3)); q = np.cross(A[r[:, 1], :3] - A[r[:, 0], :3], N[r[:, 0]]); np.add.at(s, r[:, 0], q); np.add.at(s, r[:, 1], q); s = s[b] / np.maximum(np.linalg.norm(s[b], axis=1, keepdims=True), 1e-9)
         Vs = np.vstack([top, top[b] + s * 0.25 - N[b] * 0.25, A[b, :3] + s * 0.35 - N[b] * sink]); Ns = np.vstack([N, N[b] * 0.5 + s * 0.85, s]); m, k = len(A), len(b); i = at[r]; F = [T]
         for lo, hi in ((lambda q: r[:, q], lambda q: m + i[:, q]), (lambda q: m + i[:, q], lambda q: m + k + i[:, q])): F += [np.column_stack([lo(1), lo(0), hi(0)]), np.column_stack([lo(1), hi(0), hi(1)])]
@@ -296,7 +304,7 @@ class Kit:
     def shirt(self, g="uniform", sleeves=True, straps=True):
         fr = lambda X: 1e3 * ((X[:, 2] < 0) | (np.abs(X[:, 0]) > 185)); pk = duty.POCKET; flat = lambda X: duty.pocket(X[:, 0], X[:, 1]) + fr(X)                                  # noqa: E731
         if g == "uniform" and self.what != "detective_tie":                                      # the top button open on a black undershirt
-            y0, y1 = (1440, 1500) if WOMAN else (1452, 1520); self.lift(g, lambda X: np.maximum(np.abs(X[:, 0]) - 0.62 * (X[:, 1] - y0), y0 - X[:, 1]) + 1e3 * (X[:, 2] < 0), 0.7, "undershirt", col=(0.012, 0.012, 0.014), sub=2)
+            y0, y1 = (1440, 1500) if WOMAN else (1452, 1520); self.lift(g, lambda X: np.maximum(np.maximum(np.abs(X[:, 0]) - 0.62 * (X[:, 1] - y0), np.abs(X[:, 0]) - (30 if WOMAN else 36)), y0 - X[:, 1]) + 1e3 * (X[:, 2] < 0), 0.7, "undershirt", col=(0.012, 0.012, 0.014), sub=2)
         self.lift(g, flat, lambda X: 1.3 + 0.9 * (1 - smooth(duty.pleat(X[:, 0]), -0.5, 0.5)), "pocket", sub=1); self.lift(g, lambda X: duty.flap(X[:, 0], X[:, 1]) + fr(X), 3.4, "flap", sub=2)
         low = pk[1] + pk[3] + 5 - 46 - 8.1 + 9
         for s in (1, -1): self.button(g, s * pk[0], low, 3.4, "flapb" + "LR"[s < 0])
@@ -319,7 +327,16 @@ class Kit:
             l, f, o = arm(X); return np.column_stack([R_ * np.arctan2(-s * f, o), l0 - l]) + 1e3 * ((X[:, :1] * s < 150) | (o[:, None] < -10))
         return self.sign(g, cell, chart, shape, name=cell + "LR"[s < 0], **k)
 
+    def tape(self, g, cell, x, y, front=True, grow=1.0, name=None, up=1.4, **_):
+        """A name tape: embroidered webbing, stiffer than the shirt, so it lies in one even curve over the folds."""
+        w, h = np.array(signs.CELLS[cell]) * grow; m = 1 if front else -1; R, _ = self.X(g); R = R[((R[:, 13] > 0) == front) & (np.abs(R[:, 11]) < 200)]; u, v = np.meshgrid(np.linspace(-.5, .5, 25), np.linspace(-.5, .5, 7), indexing="ij"); u, v = u.ravel() * w, v.ravel() * h
+        d, i = cKDTree(R[:, 11:13]).query(np.column_stack([m * (u + x), v + y]), k=14); q = np.exp(-(d / 7.0) ** 2) + 1e-9; q /= q.sum(1, keepdims=True); S = (R[i, :3] * q[..., None]).sum(1); W = (R[i, 14:] * q[..., None]).sum(1); a, b = u / w * 2, v / h * 2
+        M = np.column_stack([a * 0 + 1, a, b, a * a, a * b]); P = M @ np.linalg.lstsq(M, S, rcond=None)[0]; mid = P.reshape(25, 7, 3)[:, 3]; ax = mid[-1] - mid[0]; ax /= np.linalg.norm(ax); tall = (P.reshape(25, 7, 3)[:, -1] - P.reshape(25, 7, 3)[:, 0]).mean(0); tall -= ax * (tall @ ax); e_ = tall / np.linalg.norm(tall); mid = mid - e_ * ((mid - mid.mean(0)) @ e_)[:, None]; tall *= h / np.linalg.norm(tall); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))]; t = s[12] + np.linspace(-.5, .5, 25) * w; line = np.stack([np.interp(t, s, mid[:, j], ) for j in range(3)], 1); line += ax * ((t - np.clip(t, 0, s[-1]))[:, None])
+        N = np.cross(ax, tall) ; N /= np.linalg.norm(N); N = N if N[2] * m > 0 else -N; G = line[:, None] + tall * (np.linspace(-.5, .5, 7)[None, :, None]); flat = G.reshape(-1, 3); high = ((S - flat) @ N); G = G + N * (high.max() * 0.85 + np.percentile(high, 92) * 0.15 + up); rows = [G[:, :1] - tall / h * 0.3 - N * 4.5, G, G[:, -1:] + tall / h * 0.3 - N * 4.5]; G = np.concatenate(rows, 1); G = np.concatenate([G[:1] - ax * 0.3 - N * 4.5, G, G[-1:] + ax * 0.3 - N * 4.5]); U = np.r_[-.5, np.linspace(-.5, .5, 25), .5] * w / grow; V_ = np.r_[-.5, np.linspace(-.5, .5, 7), .5] * h / grow
+        idx = np.r_[0, np.arange(25), 24]; idy = np.r_[0, np.arange(7), 6]; W = W.reshape(25, 7, -1)[idx][:, idy].reshape(27 * 9, -1); W = 0.5 * W + 0.5 * W.mean(0); uu, vv = np.meshgrid(U, V_, indexing="ij"); P = G.reshape(-1, 3); T = sheet(G); n = normals(P, T); T, n = (T, n) if (n @ N).sum() > 0 else (T[:, ::-1], -n); self.put(name or cell, "xsigns", P, n, signs.uv(cell, uu.ravel() * 0.995, vv.ravel() * 0.99), W, T, (1, 1, 1))
+
     def front_sign(self, g, cell, x, y, front=True, lean=0.0, **k):
+        if cell[:5] == "name_": return self.tape(g, cell, x, y, front, **k)
         m = 1 if front else -1; return self.sign(g, cell, lambda X: np.column_stack([m * X[:, 0] - x, X[:, 1] - y - lean * (m * X[:, 0] - x)]) + 1e3 * (((X[:, 2] > 0) != front)[:, None] | (np.abs(X[:, :1]) > 200)), **k)
 
     def gloves(self, start, thick, col, mat, name="glove", calm=2, cuff=None):
@@ -357,11 +374,11 @@ class Kit:
         hull = np.array([(-35.5, -37), (-35.5, 12), (0, 46), (35.5, 12), (35.5, -39), (0, -5)], float); self.sleeve_sign(g, "chevrons", s, l0, hull, sub=2, grow=0.86)
 
     def winter(self):
-        g = "jacket"; self.duty_belt(); fr = self.spot(g, 84 if not WOMAN else 74, 1395 if not WOMAN else 1378, 34); self.badge(fr[:4], fr[4], size=0.92); self.front_sign(g, "name_" + self.who, -84 if not WOMAN else -76, 1372 if not WOMAN else 1356, sub=2, grow=0.9)
-        self.lift(g, lambda X: np.maximum(np.abs(X[:, 0]) - 17, (1036 if WOMAN else 996) - X[:, 1]) + 1e3 * (X[:, 2] < 0), 3.2, "zipflap", sub=1)
+        g = "jacket"; self.duty_belt(); fr = self.spot(g, 84 if not WOMAN else 74, 1395 if not WOMAN else 1378, 34); self.badge(fr[:4], fr[4], size=0.92); self.front_sign(g, "name_" + self.who, -84 if not WOMAN else -76, 1372 if not WOMAN else 1356, sub=2, grow=0.8 if WOMAN else 0.9)
+        self.lift(g, lambda X: np.maximum.reduce([np.abs(X[:, 0]) - 17, (1036 if WOMAN else 996) - X[:, 1], X[:, 1] - (1496 if WOMAN else 1488)]) + 1e3 * (X[:, 2] < 0), 3.2, "zipflap", sub=2)
         for j, y in enumerate(np.linspace(1060 if WOMAN else 1022, 1460, 6)): self.snap(g, 9, y, 3.2, "snap%d" % j)
         for s in (1, -1): self.sleeve_sign(g, "patch_police", s, 72, signs.smooth_line(signs.polygon("police")) * 0.985, sub=2, grow=0.98); (self.what.endswith("sgt")) and self.chevron(g, s, 178)
-        self.mic(g, 122 if not WOMAN else 108, 1462 if not WOMAN else 1448); self.gloves(548, 1.5, (0.020, 0.020, 0.022), "leather", calm=5)
+        self.mic(g, 122 if not WOMAN else 108, 1462 if not WOMAN else 1448); self.gloves(500, 1.5, (0.020, 0.020, 0.022), "leather", calm=5)
 
     # ---- trousers: cargo pockets, bands round the leg, pads
     @staticmethod
@@ -386,7 +403,7 @@ class Kit:
         """A reflective tape: pale cloth, a coloured border if it has one. f: distance from its middle line."""
         sq = lambda X: np.column_stack([np.arctan2(X[:, 0] if g != "legs" else np.abs(X[:, 0]) - 104, X[:, 2]) * 120, X[:, 1]]) / TILE["twill"]                                                                         # noqa: E731
         if edge is not None: self.lift(g, lambda X: f(X) - half - 13, up, name + "Edge", "xtwill", sq, edge, sub)
-        self.lift(g, lambda X: f(X) - half, up + (0.7 if edge is not None else 0), name, "xtwill", sq, col, sub)
+        self.lift(g, lambda X: f(X) - half, (lambda X: up(X, 1.3)) if callable(up) else up + (1.3 if edge is not None else 0), name, "xtwill", sq, col, sub)
 
     def slim_belt(self, col=LEATHER, metal=STEEL_, half=18.0):
         y = 1030.0 if WOMAN else 986.0; self.belt(y, half, 3.6, "leather", col); f, W = self.at(0); h = half * 2 + 8; o = rounded(46, h, 5); i = rounded(33, h - 13, 3)[::-1]; P = [("Pin", "metal", *rbox(27, 3.2, 3, 1.2, 2, (-3, 0, 4.0)), metal), ("Loop", "leather", *rbox(9, h - 3, 3.4, 1.2, 2, (-38, 0, 2.0)), np.array(col) * 0.9)]
@@ -412,17 +429,21 @@ class Kit:
     def lettering(self, g, words, x, y, tall, wide, front=False, col=PALE):
         """Words printed on the cloth: the letters' own outlines, cut from it."""
         import bpy
-        font = bpy.data.fonts.load(os.path.join(bpy.utils.system_resource("DATAFILES"), "fonts", "Inter.woff2"), check_existing=True); cu = bpy.data.curves.new("w", "FONT"); cu.body = words; cu.font = font; cu.size = 1; cu.resolution_u = 3; cu.offset = 0.012; o = bpy.data.objects.new("w", cu); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update(); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); V = np.array([v.co[:2] for v in me.vertices]); F = [list(p.vertices) for p in me.polygons]
+        font = bpy.data.fonts.load(os.path.join(bpy.utils.system_resource("DATAFILES"), "fonts", "Inter.woff2"), check_existing=True); cu = bpy.data.curves.new("w", "FONT"); cu.body = words; cu.font = font; cu.size = 1; cu.resolution_u = 3; cu.offset = 0.026; o = bpy.data.objects.new("w", cu); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update(); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); V = np.array([v.co[:2] for v in me.vertices]); F = [list(p.vertices) for p in me.polygons]
         T = np.array([[f[0], f[i], f[i + 1]] for f in F for i in range(1, len(f) - 1)]); bpy.data.objects.remove(o); lo, hi = V.min(0), V.max(0); V = (V - (lo + hi) / 2) / (hi - lo) * [wide, tall]; e = np.sort(np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
         R, _ = self.X(g); ok = (R[:, 13] > 0) == front; R = R[ok]; m = 1 if front else -1; Z = np.column_stack([V, 0 * V[:, 0]])
         for _ in range(8):                                                                                                                                       # fine enough to lie on the back's curve
             L = np.linalg.norm(Z[T][:, [1, 2, 0]] - Z[T], axis=2).max(1)
             if (L > 9).sum() == 0 or len(T) > 9000: break
             Z, T = self.split(Z, T, 9.0)
-        t = cKDTree(R[:, 11:13]); d, i = t.query(np.column_stack([m * (Z[:, 0] + x), Z[:, 1] + y]), k=12); w = np.exp(-(d / 9.0) ** 2) + 1e-9; w /= w.sum(1, keepdims=True); mean = lambda A: (A[i] * w[..., None]).sum(1)                                                                          # noqa: E731
-        N = mean(R[:, 3:6]); N /= np.linalg.norm(N, axis=1, keepdims=True); P = mean(R[:, :3]); n0 = cKDTree(R[:, :3]).query(P)[1]; lay = self.trunk
-        for j in range(len(P)): q = lay.ray(P[j] + N[j] * 30, -N[j]); P[j] = q[0] + N[j] * 1.1 if q and np.linalg.norm(q[0] - P[j]) < 25 else P[j] + N[j] * 1.5
-        nn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); T = T if (nn * N[T[:, 0]]).sum() > 0 else T[:, ::-1]; self.put("lettering", "xtwill", P, N, Z[:, :2] / TILE["twill"], mean(R[:, 14:]), T, col)
+        self.printed(g, "lettering", "xtwill", Z, T, x, y, front, Z[:, :2] / TILE["twill"], col)
+
+    def printed(self, g, name, layer, Z, T, x, y, front, uv, col, up=1.1):
+        """A flat drawing (x right, y up, mm) laid on the cloth without following its small folds sideways."""
+        R, _ = self.X(g); m = 1 if front else -1; fr = self.spot(g, m * x, y, 40, front); o = fr[3] * [1, 0.6, 1]; fr = self.frame(fr[0], o); P = self.place(fr, np.column_stack([Z[:, 0], Z[:, 1], 0 * Z[:, 0]])); N = np.tile(fr[3], (len(P), 1)); far = np.full(len(P), np.nan)
+        for j in range(len(P)): q = self.trunk.ray(P[j] + fr[3] * 90, -fr[3]); far[j] = (q[0] - P[j]) @ fr[3] if q else np.nan
+        far = np.where(np.isfinite(far), far, np.nanmedian(far)); d, i = cKDTree(P).query(P, k=min(16, len(P))); w = np.exp(-(d / 5.0) ** 2); far = np.maximum((far[i] * w).sum(1) / w.sum(1), far - 0.5) + up; P = P + fr[3] * far[:, None]; d, i = cKDTree(R[:, :3]).query(P, k=12); w = np.exp(-(d / 9.0) ** 2) + 1e-9; w /= w.sum(1, keepdims=True); mean = lambda A: (A[i] * w[..., None]).sum(1); N = mean(R[:, 3:6]); N /= np.linalg.norm(N, axis=1, keepdims=True)                                                                          # noqa: E731
+        nn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); T = T if (nn * N[T[:, 0]]).sum() > 0 else T[:, ::-1]; self.put(name, layer, P, N, uv, mean(R[:, 14:]), T, col)
 
     @staticmethod
     def split(Z, T, most):
@@ -440,23 +461,23 @@ class Kit:
 
     # ---- firefighters
     def station(self):
-        g = "crew"; self.sign(g, "front_fire", lambda X: np.column_stack([X[:, 0] - 78, X[:, 1] - 1352]) * 92 / 78 + 1e3 * (X[:, 2:] < 0), np.column_stack([45.5 * np.sin(np.linspace(0, TAU, 72, endpoint=False)), 45.5 * np.cos(np.linspace(0, TAU, 72, endpoint=False))]), up=0.5, sub=2); self.lettering(g, "FIRE DEPT", 0, 1390, 40, 270); self.cargo(700, 84, 76)
+        g = "crew"; q = np.linspace(0, 1, 13); t = np.linspace(0, TAU, 73); Z = np.stack([45.5 * q[:, None] * np.sin(t), 45.5 * q[:, None] * np.cos(t), 0 * q[:, None] * t], -1); T = sheet(Z); Z = Z.reshape(-1, 3); self.printed(g, "chestprint", "xsigns", Z * [39 / 45.5, 39 / 45.5, 1], T, 78, 1352, True, signs.uv("front_fire", Z[:, 0], Z[:, 1]), (0.72, 0.72, 0.72), 0.6); self.lettering(g, "FIRE DEPT", 0, 1390, 40, 270); self.cargo(700, 84, 76)
 
     def turnout(self):
         g, lime, silver = "turnout", (0.50, 0.60, 0.035), (0.60, 0.61, 0.59); sl = lambda X: np.abs(X[:, 0]) > 200; trunk = lambda y: (lambda X: np.abs(X[:, 1] - y) + 1e3 * (sl(X) & (arm(X)[0] > 60))); sleeve = lambda l0: (lambda X: np.abs(arm(X)[0] - l0) + 1e3 * (np.abs(X[:, 0]) < 200))             # noqa: E731
-        for n, f in (("chest", trunk(1262)), ("hem", trunk(842)), ("upper", sleeve(235)), ("lower", sleeve(492))): self.band(g, f, "band" + n, 17.0, lime, silver, 1.2)
+        for n, f in (("chest", trunk(1262)), ("hem", trunk(842)), ("upper", sleeve(235)), ("lower", sleeve(492))): self.band(g, f, "band" + n, 17.0, lime, silver, lambda X, e=0.0: 1.2 + e + 5.7 * (X[:, 2] > 0) * (1 - smooth(np.abs(X[:, 0] + 8), 38.5, 41.0)) * (np.abs(X[:, 0]) < 60))
         self.band("legs", self.both(lambda a, v: np.abs(v - 190)), "bandleg", 17.0, lime, silver, 1.2)
-        self.lift(g, lambda X: np.maximum(np.abs(X[:, 0] + 8) - 40, 806 - X[:, 1]) + 1e3 * (X[:, 2] < 0), 5.5, "stormflap", sub=1, sink=3)
+        self.lift(g, lambda X: np.maximum(np.abs(X[:, 0] + 8) - 40, 806 - X[:, 1]) + 1e3 * (X[:, 2] < 0), 5.5, "stormflap", sub=1, sink=3, even=60)
         for j, y in enumerate((880, 1000, 1120, 1235, 1380)):                                                                                                   # clasps: a hook on a plate, a ring on a strap
             fr = self.spot(g, 34, y, 16); P = [("Plate", "metal", *rbox(22, 26, 3, 1.1, 2, (14, 0, 7)), STEEL_), ("Hook", "metal", *tube(spline(np.array([(12, 0, 9), (-4, 0, 11), (-22, 0, 12), (-27, 5, 13), (-22, 9, 14), (-15, 7, 13)], float), 6), 2.3, k=8), STEEL_), ("RivA", "metal", *turn3(turned([(0, 1.6), (2.4, 1.2), (2.8, 0)], 10), (19, 8, 8.5)), CHROME), ("RivB", "metal", *turn3(turned([(0, 1.6), (2.4, 1.2), (2.8, 0)], 10), (19, -8, 8.5)), CHROME)]
-            t = np.linspace(0, TAU, 32, endpoint=False); P.append(("Ring", "metal", *tube(np.column_stack([-34 + 11 * np.maximum(np.cos(t), -0.35), 15 * np.sin(t), np.full(32, 10.0)]), 2.1, U=np.array([0, 0, 1.0]), k=7, closed=True), STEEL_)); P.append(("Tab", "leather", *rbox(24, 24, 3, 1.1, 2, (-52, 0, 7)), (0.05, 0.03, 0.018))); self.mount("clasp%d" % j, fr[:4], fr[4], P, seat=False)
+            t = np.linspace(0, TAU, 32, endpoint=False); P.append(("Ring", "metal", *tube(np.column_stack([-34 + 11 * np.maximum(np.cos(t), -0.35), 15 * np.sin(t), np.full(32, 10.0)]), 2.1, U=np.array([0, 0, 1.0]), k=7, closed=True), STEEL_)); self.lift(g, lambda X, y=y: duty.box(X[:, 0], X[:, 1], -18, y, 13, 12, 1.5) + 1e3 * (X[:, 2] < 0), 9.0, "tab%d" % j, "xleather", lambda X: X[:, :2] / TILE["leather"], (0.05, 0.03, 0.018), 2); self.mount("clasp%d" % j, fr[:4], fr[4], P, seat=False)
         for s in (1, -1):
-            n = "LR"[s < 0]; f = lambda X, a=0, b=0, c=905, h=78: duty.box(X[:, 0] * s, X[:, 1], 138, c, 74 + a, h + b, 8) + 1e3 * (X[:, 2] < 0)                   # noqa: E731,B023
-            self.lift(g, f, lambda X: 3 + 13 * smooth(-f(X), 0, 24), "pocket" + n, sub=1); self.lift(g, lambda X: duty.box(X[:, 0] * s, X[:, 1], 138, 972, 79, 34, 5) + 1e3 * (X[:, 2] < 0), 18.5, "pocketflap" + n, sub=1, sink=6); self.sleeve_sign(g, "patch_fire", s, 118, signs.polygon("fire") * 0.985, sub=1, grow=0.95)          # noqa: B023
+            n = "LR"[s < 0]; f = lambda X, a=0, b=0, c=948, h=60: duty.box(X[:, 0] * s, X[:, 1], 138, c, 74 + a, h + b, 8) + 1e3 * (X[:, 2] < 0)                   # noqa: E731,B023
+            self.lift(g, f, lambda X: 3 + 13 * smooth(-f(X), 0, 24), "pocket" + n, sub=1, even=60); self.lift(g, lambda X: duty.box(X[:, 0] * s, X[:, 1], 138, 998, 79, 26, 5) + 1e3 * (X[:, 2] < 0), 18.5, "pocketflap" + n, sub=1, sink=6, even=60); self.sleeve_sign(g, "patch_fire", s, 118, signs.polygon("fire") * 0.985, sub=1, grow=0.95)          # noqa: B023
         self.lift(g, lambda X: duty.box(X[:, 0], X[:, 1], 104, 1352, 33, 50, 5) + 1e3 * (X[:, 2] < 0), lambda X: 3 + 9 * smooth(-duty.box(X[:, 0], X[:, 1], 104, 1352, 33, 50, 5), 0, 14), "radiopocket", sub=1)
         if self.what.endswith("lt"): self.front_sign(g, "name_lt", -104, 1390, sub=1, grow=0.85)
-        self.front_sign(g, "name_" + self.who, 0, 905, front=False, sub=1, grow=1.5, name="tail"); self.lettering(g, "SHY TOWN FIRE", 0, 1345, 40, 300, col=lime)
-        self.cargo(690, 95, 84); self.gloves(540, 2.6, (0.11, 0.070, 0.036), "leather", calm=7, cuff=3.0); return self.fire_helmet()
+        self.front_sign(g, "name_" + self.who, 0, 905, front=False, sub=1, grow=1.5, name="tail"); self.lettering(g, "SHY TOWN FIRE", 0, 1345, 38, 268, col=lime)
+        self.cargo(690, 95, 84); self.gloves(505, 2.6, (0.11, 0.070, 0.036), "leather", calm=7, cuff=3.0); return self.fire_helmet()
 
     def head(self): V, N, W, T, C = self.skin; return V, N, T, C
 
@@ -493,12 +514,12 @@ class Kit:
         S = signs.smooth_line(signs.polygon("front"), 80); rings = np.stack([S * q for q in (1.0, 1.0, .975, .8, .6, .4, .2, 0.0)], 1); zz = np.array([0, 2.2, 3.2, 3.2, 3.2, 3.2, 3.2, 3.2]); f = np.concatenate([rings, np.repeat(zz[None, :, None], len(S), 0)], -1); l = f.reshape(-1, 3).copy(); flat = l[:, :2].copy(); l[:, 2] -= 0.0042 * l[:, 0] ** 2; l[:, :2] *= 0.98; t = sheet(f, close_u=True); t = t if normals(l, t)[:, 2].sum() > 0 else t[:, ::-1]
         front = E[0]; lean = np.radians(8); fr = self.frame(front + [0, 64, 9.5], (0, np.sin(lean), np.cos(lean))); g = self.place(fr, l); self.put("frontpiece", "xsigns", g, normals(g, t), signs.uv("shield_fire", flat[:, 0], flat[:, 1]), H, t, (1, 1, 1)); l2 = l - [0, 0, 1.2]; g = self.place(fr, l2); self.put("frontback", "xleather", g, -normals(g, t), flat / TILE["leather"], H, t[:, ::-1], LEATHER)
         top = front + [0, 124, 0]; hook = spline(np.array([self.place(fr, np.array([[0, 60, 3]]))[0], self.place(fr, np.array([[0, 72, 0]]))[0], extras.C + extras.way(np.array(0.0), np.array(np.radians(62))) * (r(np.array(0.0), np.array(np.radians(62))) + 10), extras.C + extras.way(np.array(0.0), np.array(np.radians(72))) * (r(np.array(0.0), np.array(np.radians(72))) + 2)]), 8); v, t = tube(hook, np.linspace(4.2, 6.5, len(hook)), U=np.array([1.0, 0, 0]), tall=1.0); self.solid("eagle", "metal", v, t, GOLD, H)                                                      # noqa: F841
-        for j, a0 in enumerate((52, 92, 132, -52, -92, -132)):                                                                                                # reflective panels between the ribs
+        for j, a0 in enumerate((67.5, 112.5, 157.5, -67.5, -112.5, -157.5)):                                                                                                # reflective panels between the ribs
             a = np.radians(a0) + np.linspace(-1, 1, 9)[:, None] * np.linspace(0.17, 0.12, 5)[None]; e = np.interp(np.radians(a0) % TAU, np.r_[az, TAU], np.r_[e0, e0[0]]) + np.linspace(0.17, 0.50, 5)[None] + 0 * a; ribs_ = np.abs((a / TAU * 8 + 0.5) % 1 - 0.5) * TAU / 8 * 100 * np.cos(e); g = extras.C + extras.way(a, e) * (r(a, e) + 4.2 * np.exp(-(ribs_ / 4.2) ** 2) + 0.9)[..., None]; v, t = slab_out(g, 0.9); self.solid("panel%d" % j, "twill", v, t, (0.52, 0.62, 0.04), H)
         V_, N_, T_, C_ = self.head(); tr = self.skull_tree(); g = np.linspace(0, 1, 9); a = np.radians(np.linspace(72, 288, 64)); y0 = E[:, 1].mean() + 2; side = np.abs(np.sin(a)); rad = []                                                       # the cloth that hangs over ears and neck
         for q in g: y = y0 - 78 * q; c = np.array([0, y, 0.0]); rad.append([max((np.linalg.norm(h[0] - c) if (h := tr.ray(c + np.array([np.sin(b), 0, np.cos(b)]) * 300, -np.array([np.sin(b), 0, np.cos(b)]))) else 0), 70) for b in a])
         rad = np.array(rad).T; top_ = np.interp(a, np.r_[az, TAU], np.r_[np.hypot(E[:, 0], E[:, 2]), np.hypot(*E[0, [0, 2]])]) - 6; rad = np.maximum(rad + 6, top_[:, None] * (1 - g) + (rad.max(1)[:, None] + 7) * g); rad = gaussian_filter1d(gaussian_filter1d(rad, 2, axis=0, mode="nearest"), 1, axis=1, mode="nearest") + 2 * np.sin(a * 11)[:, None] * g; F = np.stack([np.sin(a)[:, None] * rad, y0 - 78 * g[None] + 0 * rad, np.cos(a)[:, None] * rad], -1); v, t = slab_out(F, 2.2); self.solid("earflap", "twill", v, t, (0.02, 0.02, 0.022), H)
-        self.strap_round([(74, 1722, 92), (66, 1690, 0), (56, 1640, 0), (40, 1606, 0), (16, 1590, 0), (0, 1588, 0), (-16, 1590, 0), (-40, 1606, 0), (-56, 1640, 0), (-66, 1690, 0), (-74, 1722, 92)], 9.0, 2.0, "chinstrap", H, tree=tr)
+        self.strap_round([(74, 1722, 92), (66, 1690, 0), (56, 1640, 0), (40, 1606, 0), (16, 1590, 0), (0, 1588, 0), (-16, 1590, 0), (-40, 1606, 0), (-56, 1640, 0), (-66, 1690, 0), (-74, 1722, 92)], 9.0, 4.6, "chinstrap", H, tree=tr)
         return self.pressing(sk, e0)
 
     def pressing(self, sk, e0, room=1.5):
@@ -569,7 +590,8 @@ class Kit:
         n0 = normals(Q, F); tree = cKDTree(P); d, i = tree.query(Q, k=6); short = (((P[i] - Q[:, None]) * n0[:, None]).sum(-1)).max(1); short = np.where(ear > 0.5, np.minimum(short, 7.0), short); Q = Q + n0 * (np.clip(short, 0, 14) + 1.9)[:, None]
         for _ in range(3): Q = Q + 0.4 * (A @ Q - Q)
         win = duty.box(P[:, 0], P[:, 1], 0, 1687, 66, 24, 20) + 1e3 * (P[:, 2] < 15); R = np.hstack([Q, w, win[:, None]]); R, F2 = clip(R, F, win); v = R[:, :3]; n1 = normals(v, F2); r = rims(F2); m = np.unique(r); at = np.full(len(v), -1); at[m] = np.arange(len(m)); G = np.vstack([v, v[m] - n1[m] * 3.2]); i = at[r] + len(v); F3 = np.vstack([F2, np.column_stack([r[:, 1], r[:, 0], i[:, 0]]), np.column_stack([r[:, 1], i[:, 0], i[:, 1]])]); nn = normals(G, F3); a = np.arctan2(G[:, 0], G[:, 2] + 8); ww = np.vstack([R[:, 3:-1], R[m, 3:-1]])
-        cut = (np.ptp(a[F3], axis=1) < 3); self.put("balaclava", "xknit", G, nn, np.column_stack([a * 84, G[:, 1]]) / 26.0, ww, F3[cut], (0.020, 0.021, 0.025))
+        over = (np.ptp(a[F3], axis=1) > 3)[:, None] & (a[F3] < 0); q = np.unique(F3[over]); at = np.arange(len(G)); at[q] = len(G) + np.arange(len(q)); F3 = np.where(over, at[F3], F3); G, nn, ww, a = np.vstack([G, G[q]]), np.vstack([nn, nn[q]]), np.vstack([ww, ww[q]]), np.r_[a, a[q] + TAU]      # the knit closes at the back
+        self.put("balaclava", "xknit", G, nn, np.column_stack([a * 84, G[:, 1]]) / 26.0, ww, F3, (0.020, 0.021, 0.025))
 
     def tac_helmet(self):
         """A high-cut helmet with rails, a mount in front, clear goggles worn down over the eyes."""
@@ -580,10 +602,10 @@ class Kit:
             n_ = "LR"[s_ < 0]; a = np.radians(np.linspace(42, 138, 30)) * s_; e = np.radians(np.interp(np.degrees(np.abs(a)), [42, 90, 138], [25, 30, 21])); L = np.stack([on(a, e + d, h) for d, h in ((-.10, 0), (-.095, 5), (-.05, 7), (0, 4.5), (.05, 7), (.095, 5), (.10, 0))], 1); v = L.reshape(-1, 3); t = sheet(L); t = t if (normals(v, t) * (v - extras.C)).sum() > 0 else t[:, ::-1]; self.solid("rail" + n_, "poly", v, t, POLY, H)
             g = np.radians(np.linspace(58, 120, 12))[:, None] * s_; q = np.radians(np.linspace(46, 66, 6))[None] + 0 * g; v, t = slab_out(on(g + 0 * q, q, 1.6), 1.6); self.solid("loop" + n_, "web", v, t, col * 0.8, H)
             for j, a0 in enumerate((50, 128)): a1 = np.radians(a0) * s_; c = on(np.array(a1), np.array(rim(a1) + 0.12), 0.0); fr = self.frame(c, c - extras.C); v, t = turn3(turned([(0, 2.4), (4.2, 2.0), (5.4, 0.8), (5.6, -1)], 14), (0, 0, 0)); self.solid("bolt%s%d" % (n_, j), "metal", self.place(fr, v), t, GUN, H)
-        c = on(np.array(0.0), np.array(np.radians(38)), 0.0); fr = self.frame(c, c - extras.C); self.mount("mount", fr, H, [("Base", "metal", *rbox(38, 46, 7, 2.5, 3, (0, 0, 2)), GUN2), ("Slot", "metal", *rbox(20, 30, 3, 1, 2, (0, -2, 6)), GUN), ("Top", "web", *rbox(60, 26, 2.4, 1, 2, (0, 44, -3.5)), col * 0.8)], seat=False)
+        c = on(np.array(0.0), np.array(np.radians(38)), 0.0); fr = self.frame(c, c - extras.C); self.mount("mount", fr, H, [("Base", "metal", *rbox(38, 46, 7, 2.5, 3, (0, 0, 2)), GUN2), ("Slot", "metal", *rbox(20, 30, 3, 1, 2, (0, -2, 6)), GUN)], seat=False)
         a = np.radians(np.linspace(152, 208, 16))[:, None]; q = np.radians(np.linspace(24, 36.5, 7))[None] + 0 * a; g = on(a + 0 * q, q, 2.0); v, t = slab_out(g, 2.0); u = np.stack([np.repeat(np.linspace(-62, 62, 16)[:, None], 7, 1), np.repeat(np.linspace(-12.5, 12.5, 7)[None], 16, 0)], -1).reshape(-1, 2); self.put("helmettag", "xsigns", v, normals(v, t), signs.uv("name_police_tag", *np.vstack([u, u]).T), H, t, (1, 1, 1))
-        self.goggles(on, rim, H, az); tr = self.skull_tree(); self.strap_round([(80, 1752, 96), (72, 1700, 90), (58, 1640, 0), (40, 1606, 0), (16, 1590, 0), (0, 1588, 0), (-16, 1590, 0), (-40, 1606, 0), (-58, 1640, 0), (-72, 1700, 90), (-80, 1752, 96)], 9.0, 2.0, "chinstrap", H, tree=tr)
-        if tr: self.strap_round([(112, 1750, 100), (100, 1700, 97), (78, 1650, 0), (60, 1628, 0)], 8.0, 2.0, "chinstrapL", H, tree=tr); self.strap_round([(-112, 1750, 100), (-100, 1700, 97), (-78, 1650, 0), (-60, 1628, 0)], 8.0, 2.0, "chinstrapR", H, tree=tr)
+        self.goggles(on, rim, H, az); tr = self.skull_tree(); self.strap_round([(80, 1752, 94), (74, 1700, 76), (58, 1640, 0), (40, 1606, 0), (16, 1590, 0), (0, 1588, 0), (-16, 1590, 0), (-40, 1606, 0), (-58, 1640, 0), (-74, 1700, 76), (-80, 1752, 94)], 9.0, 2.0, "chinstrap", H, tree=tr)
+        if tr: self.strap_round([(112, 1750, 94), (100, 1700, 80), (78, 1650, 0), (60, 1628, 0)], 8.0, 2.0, "chinstrapL", H, tree=tr); self.strap_round([(-112, 1750, 94), (-100, 1700, 80), (-78, 1650, 0), (-60, 1628, 0)], 8.0, 2.0, "chinstrapR", H, tree=tr)
         hide = self.pressing(sk, e0 * 0 - 2.0, 0.3)
 
         def press(Q): P_, seen = hide(Q); seen = np.zeros(len(Q), bool); seen[:40] = True; return extras.C + (P_ - extras.C) * 0.9, seen                       # no hair shows: a few strands stay, inside, so the file keeps its shape
@@ -603,7 +625,7 @@ class Kit:
 
     # ---- detectives
     def detective(self):
-        self.slim_belt((0.030, 0.017, 0.010) if not WOMAN else LEATHER, CHROME if WOMAN else GOLD); self.shirt_plain(); f, W = self.at(34); o = signs.smooth_line(signs.polygon("badge"), 60) * 0.92 * [1.10, 1.07]; fr = (f[0] - np.array([0, 8.0, 0]), f[1], f[2], f[3]); self.mount("badgeholder", fr, W, [("", "leather", *prism(o, 4.2, 1.5, 2, (0, 0, 1.0)), LEATHER)], gap=0.4, most=0.2)
+        self.slim_belt((0.030, 0.017, 0.010) if not WOMAN else LEATHER, CHROME if WOMAN else GOLD); self.shirt_plain(); f, W = self.at(24); o = signs.smooth_line(signs.polygon("badge"), 60) * 0.92 * [1.10, 1.07]; fr = (f[0] - np.array([0, 8.0, 0]), f[1], f[2], f[3]); self.mount("badgeholder", fr, W, [("", "leather", *prism(o, 4.2, 1.5, 2, (0, 0, 1.0)), LEATHER)], gap=0.4, most=0.2)
         fb = (fr[0] + f[3] * 6.0, *fr[1:]); self.badge(fb, W, "seal_detective", GOLD, 0.80, name="badge"); self.small_holster(-98 if not WOMAN else -102); self.blazer()
         if self.what.endswith("tie"): self.tie()
 
@@ -618,16 +640,16 @@ class Kit:
     def blazer(self):
         """Lapels and collar folded back, pocket flaps, buttons: cut from the jacket itself."""
         g = "blazer"; R, _ = self.X(g); y1, gorge = (1128, 1432) if WOMAN else (1120, 1440); edge = lambda y: (40 if WOMAN else 38) + 26 * smooth(1480 - y, 0, 420); w = lambda y: (56 if WOMAN else 68) * smooth(y, y1 - 12, gorge - 40) ** 0.75                                                                                                                                       # noqa: E731
-        lap = lambda X: np.maximum.reduce([np.abs(X[:, 0]) - edge(X[:, 1]) - w(X[:, 1]), y1 - X[:, 1], X[:, 1] - gorge - 0.16 * (np.abs(X[:, 0]) - 60)]) + 1e3 * (X[:, 2] < 0)                                                                                                    # noqa: E731
-        self.lift(g, lap, lambda X: 2.2 + 5.5 * np.exp(-np.maximum(np.abs(X[:, 0]) - edge(X[:, 1]), 0) / 9), "lapel", sub=2, sink=1.5, shade=0.95); nl = lambda X: K.neckline(X, 1478, 1556, -4)                                                                                     # noqa: E731
+        lap = lambda X: np.maximum.reduce([np.abs(X[:, 0]) - edge(X[:, 1]) - w(X[:, 1]), y1 - X[:, 1], edge(X[:, 1]) + 4.0 - np.abs(X[:, 0]), X[:, 1] - gorge - 0.16 * (np.abs(X[:, 0]) - 60)]) + 1e3 * (X[:, 2] < 0)                                                                                                    # noqa: E731
+        self.lift(g, lap, lambda X: 2.2 + 5.5 * np.exp(-np.maximum(np.abs(X[:, 0]) - edge(X[:, 1]), 0) / 9), "lapel", sub=2, sink=1.5, shade=0.95, even=30); nl = lambda X: K.neckline(X, 1478, 1556, -4)                                                                                     # noqa: E731
         col = lambda X: np.maximum.reduce([-nl(X) - 46 + 10 * smooth(X[:, 2], 0, 60), np.where(X[:, 2] > 0, gorge + 9 + 0.16 * (np.abs(X[:, 0]) - 60) - X[:, 1], -50), np.abs(X[:, 0]) - 128])                                                                                     # noqa: E731
-        self.lift(g, col, lambda X: 2.8 + 7.5 * np.exp(-np.maximum(-nl(X), 0) / 10), "collar", sub=2, sink=1.5, shade=0.95); py = 985 if WOMAN else 962
-        for s in (1, -1): self.lift(g, lambda X: duty.box(X[:, 0] * s, X[:, 1] + 0.10 * (X[:, 0] * s - 130), 134 if not WOMAN else 124, py, 64 if not WOMAN else 56, 25, 9) + 1e3 * (X[:, 2] < -60), 2.2, "pocketflap" + "LR"[s < 0], sub=2)                                                                 # noqa: B023
-        if not WOMAN: self.lift(g, lambda X: np.maximum(np.abs(X[:, 0] - 112) - 46, np.abs(X[:, 1] - 1322 - 0.12 * (X[:, 0] - 112)) - 11) + 1e3 * (X[:, 2] < 0), 1.6, "breastpocket", sub=2)
+        self.lift(g, col, lambda X: 2.8 + 7.5 * np.exp(-np.maximum(-nl(X), 0) / 10), "collar", sub=2, sink=1.5, shade=0.95, even=120); py = 985 if WOMAN else 962
+        for s in (1, -1): self.lift(g, lambda X: duty.box(X[:, 0] * s, X[:, 1] + 0.10 * (X[:, 0] * s - 130), 134 if not WOMAN else 124, py, 64 if not WOMAN else 56, 25, 9) + 1e3 * (X[:, 2] < -60), 2.2, "pocketflap" + "LR"[s < 0], sub=2, even=60)                                                                 # noqa: B023
+        if not WOMAN: self.lift(g, lambda X: np.maximum(np.abs(X[:, 0] - 112) - 46, np.abs(X[:, 1] - 1322 - 0.12 * (X[:, 0] - 112)) - 11) + 1e3 * (X[:, 2] < 0), 1.6, "breastpocket", sub=2, even=60)
         for j, y in enumerate((y1 - 22, y1 - 112)): self.button(g, -(edge(y) + 15), y, 1.0, "button%d" % j, col=(0.03, 0.028, 0.028))
 
     def tie(self):
-        g = "uniform"; half = lambda y: np.interp(y, [1012, 1046, 1180, 1440, 1462], [1.5, 37, 31, 17, 15]); off = lambda y: 5 * np.sin((1470 - y) / 120.0); f = lambda X: np.maximum.reduce([np.abs(X[:, 0] - off(X[:, 1])) - half(X[:, 1]), 1014 - X[:, 1], X[:, 1] - 1456]) + 1e3 * (X[:, 2] < 0); red = np.array((0.115, 0.014, 0.022))                                       # noqa: E731
+        g = "dress"; half = lambda y: np.interp(y, [1012, 1046, 1180, 1440, 1462], [1.5, 37, 31, 17, 15]); off = lambda y: 5 * np.sin((1470 - y) / 120.0); f = lambda X: np.maximum.reduce([np.abs(X[:, 0] - off(X[:, 1])) - half(X[:, 1]), 1014 - X[:, 1], X[:, 1] - 1456]) + 1e3 * (X[:, 2] < 0); red = np.array((0.115, 0.014, 0.022))                                       # noqa: E731
         uv = lambda X: np.column_stack([X[:, 0] + X[:, 1], X[:, 1] - X[:, 0]]) / 1.414 / TILE["twill"]; self.lift(g, f, lambda X: 3.0 + 3.2 * np.sqrt(np.clip(1 - ((X[:, 0] - off(X[:, 1])) / (half(X[:, 1]) + 1)) ** 2, 0, 1)), "tie", "xtwill", uv, red, 2, 1.0); fr = self.spot(g, 0, 1456, 14); B = extras.pouch((19, 20, 11), 3.0, 32, 18); V = B.reshape(-1, 3).copy(); V[:, 0] *= 1 + 0.26 * V[:, 1] / 20; V[:, 2] += 9; T = sheet(B); T = T if (normals(V, T) * (V - V.mean(0))).sum() > 0 else T[:, ::-1]; self.mount("tieknot", fr[:4], fr[4], [("", "twill", V, T, red * 1.05)], seat=False)
         for s in (1, -1): P = [self.spot(g, s * x, y, 8) for x, y in ((12, 1462), (30, 1480), (46, 1494))]; q = spline(np.array([p[0] + p[3] * 4.5 for p in P]), 8); W = np.array([P[min(int(i / len(q) * 3), 2)][4] for i in range(len(q))]); out = []; extras.strap(self.trunk, q, np.array([P[1][3]] * len(q)), 8.0, 2.4, red, "b", out, mat="twill", W=W); _, _, V, n, uv_, w, T, c = out[0]; self.put("tieband" + "LR"[s < 0], "xtwill", V, n, uv_, w, T, c)
 

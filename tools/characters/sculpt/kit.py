@@ -228,7 +228,7 @@ def collar(V, F, X, BV, BN, soft, big=1.0, snug=False):
     lean = 0.12 + 0.55 * front; stand = (25 - 9 * front)[:, None] * (0.6 + 0.4 * big); leaf = big * (36 + 20 * np.exp(-(np.minimum(t, 1 - t) / 0.055) ** 2) + 6 * front)[:, None]; rise = unit(up + out * lean[:, None]); fall = unit(-up + out * (0.42 + 0.35 * front)[:, None] + np.column_stack([np.sign(R[:, 0]) * 0.25 * front, 0 * t, 0 * t]))
     R0 = R
     if snug:                                                                                 # a uniform's collar band closes in on the neck from where the shirt ends
-        nk = BV[(BV[:, 1] > 1490) & (BV[:, 1] < 1580) & (np.abs(BV[:, 0]) < 90)]; away = cKDTree(nk).query(R + up * 12)[0]; R = R - out * smooth_line_(np.clip(away - 7.0, 0, 17.0))[:, None]
+        nk = BV[(BV[:, 1] > 1490) & (BV[:, 1] < 1580) & (np.abs(BV[:, 0]) < 90)]; away = cKDTree(nk).query(R + up * 12)[0]; R = R - out * smooth_line_(np.clip(away - 4.5, 0, 24.0))[:, None]; rise = unit(up + out * (0.02 + 0.38 * front)[:, None])
     T_ = R + rise * stand; tip = T_ + out * 3.0; w = 1.3 if soft else 1.0 if big == 1 else 2.6; prof = [R0 - up * 5 - out * 0.4, R + rise * stand * 0.5, T_ + up * 0.8, tip + up * 0.4]
     for q in (0.12, 0.30, 0.5, 0.72, 0.9, 1.0): prof.append(tip + fall * leaf * q + out * (2.2 * np.sin(np.pi * q) + 0.6))
     back = [p + 0 for p in prof[:3:-1]]; under_ = [p - out * w * 1.3 + up * 0.2 for p in back] + [T_ + out * 1.6 - up * 2.5, R + rise * stand * 0.5 + out * 1.6, R0 - up * 5 + out * 1.4]
@@ -316,6 +316,27 @@ def main():
     if g["trim"] is None and not g.get("over") and name not in LOWER: C = {"tee_v": V, "tee_f": F, "tee_cut": X, "tee_w": W}; D.collar(C, BV, BN, BW, "tee", 3.0 if WOMAN else 1.8, 26); V, W = C["tee_v"], C["tee_w"]
     if not g.get("over") and name not in LOWER: V = D.armpits(V, F, X, W)
     V = people.evened(V, V, F)
+    if name == "bunker":                                                                       # heavy trousers stand straight over the boot, they don't crumple
+        t = 0.88 * (1 - smooth(X[:, 1], 430, 780))[:, None]; t = np.maximum(t, (1 - smooth(X[:, 1], 110, 220))[:, None]); off = np.zeros_like(V)
+        for s in (1, -1): q = (X[:, 0] * s > 0); z = q & (X[:, 1] > 300) & (X[:, 1] < 380); off[q] = (V - X)[z].mean(0) * [1, 0, 1]
+        V = V * (1 - t) + (X + off) * t
+    if name == "turnout":                                                                      # a stiff lined skirt: it hangs in broad folds only
+        q = X[:, 1] < 1010; q = np.nonzero(q & (np.abs(X[:, 0]) < 300))[0]; hang = (V - X)[q]; i = cKDTree(X[q]).query(X[q], k=24)[1]
+        for _ in range(60): hang = hang[i].mean(1)
+        V = V.copy(); V[q] += (X[q] + hang - V[q]) * (1 - smooth(X[q, 1], 890, 1000))[:, None]
+    if name == "blazer":                                                                       # its free edges run clean
+        r = rims(F); u_, inv = np.unique(r, return_inverse=True); inv = inv.reshape(-1, 2); P = V[u_].copy(); nb = np.maximum(np.bincount(inv.reshape(-1), minlength=len(u_)), 1)[:, None]
+        for q in range(50):
+            m_ = np.zeros_like(P); np.add.at(m_, inv[:, 0], P[inv[:, 1]]); np.add.at(m_, inv[:, 1], P[inv[:, 0]]); P = P + (0.5 if q % 2 == 0 else -0.505) * (m_ / nb - P) if q > 9 else P + 0.5 * (m_ / nb - P)
+        step = P - V[u_]; d, i = cKDTree(V[u_]).query(V, k=5); w = 1 / (d + 0.5) ** 2; w /= w.sum(1, keepdims=True); V = V + (step[i] * w[..., None]).sum(1) * (1 - smooth(d[:, 0], 0, 26))[:, None]
+    if WOMAN and name in ("jacket", "blazer", "dress"):                                                 # stiff cloth spans the chest like a tent from its highest points instead of following it
+        from scipy.sparse import coo_matrix, diags
+        from scipy.spatial import ConvexHull
+        on_ = (smooth(X[:, 1], 1040, 1110) * (1 - smooth(X[:, 1], 1400, 1470)) * (1 - smooth(np.abs(X[:, 0]), 120, 172)) * smooth(X[:, 2], 0, 30))[:, None]; q = np.unique(F); p = V[q][(X[q, 2] > 20) & (X[q, 1] > 1020) & (X[q, 1] < 1490) & (np.abs(X[q, 0]) < 165)]; E_ = ConvexHull(p).equations; E_ = E_[E_[:, 2] > 1e-3]
+        top = np.array([(-(E_[:, 0] * v[0] + E_[:, 1] * v[1] + E_[:, 3]) / E_[:, 2]).min() if w_ > 0 else v[2] for v, w_ in zip(V, on_[:, 0])]); S_ = V.copy(); S_[:, 2] += np.clip(top - V[:, 2], 0, 60) * (0.60 if name == "dress" else 0.80) * on_[:, 0]
+        e_ = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); e_ = np.vstack([e_, e_[:, ::-1]]); A_ = coo_matrix((np.ones(len(e_)), e_.T), (len(V),) * 2).tocsr(); A_.data[:] = 1; A_ = diags(1 / np.maximum(np.asarray(A_.sum(1)).ravel(), 1)) @ A_
+        for _ in range(60): S_ = S_ + 0.5 * on_ * (A_ @ S_ - S_)
+        V = K.clear(S_, F, [(BV, BT)], 5.0)
     if not g.get("over") and name not in LOWER:                                                # a neckband under tension spans the hollows beside the neck in one oval, it doesn't dip into them
         r = np.unique(rims(F)); r = r[(X[r, 1] > 1400) & (np.abs(X[r, 0]) < 135)]; mid = V[r].mean(0); an = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2]); H = lambda a: np.column_stack([np.ones(len(a)), np.cos(a), np.sin(a), np.cos(2 * a), np.sin(2 * a)])      # noqa: E731
         step = H(an) @ np.linalg.lstsq(H(an), V[r], rcond=None)[0] - V[r]; d, i = cKDTree(V[r]).query(V, k=8); w = 1 / (d + 2.0) ** 2; w /= w.sum(1, keepdims=True); V = V + (step[i] * w[..., None]).sum(1) * (1 - smooth(d[:, 0], 4, 62))[:, None]; print("neck oval: moved %.1f mm at most" % np.linalg.norm(step, axis=1).max())
@@ -325,7 +346,7 @@ def main():
     c = X[F].mean(1); l, f, o = arm(c); side = (c[:, 0] > 0).astype(int); slv = on_sleeve(c); up = np.tile([0, 1.0, 0], (len(X), 1)); sv = on_sleeve(X); up[sv] = -B.U; up[sv, 0] *= np.sign(X[sv, 0])
     lab = np.where(slv, 4 + 2 * side + (f > -4), np.where(c[:, 2] > -20, 1 + 2 * side * bool(g.get("over")), 2)); lab = (c[:, 2] > -10) + 2 * side * (name in ("shorts", "bunker")) + 1 if name in LOWER else lab; lab, pa, pb = D.clean(lab, F); UV = unwrap(X, F, lab, up); e, d = X[F[:, 1:]] - X[F[:, :1]], UV[:, 1:] - UV[:, :1]; ratio = np.sqrt(np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1).sum() / np.abs(np.linalg.det(d)).sum())
     info = dict(ridge=np.clip(D.ridge(V, F, N, 14)[0] / 3.0, -1, 1)); k = Chart(V, F, UV, N, size); uvmm = (k.UV[k.t] * k.b).sum(1) * ratio; L = D.Seams(k.of(X), *D.lines(X, F, lab, pa, pb)); trims = []
-    if g["trim"] == "collar": P, T = collar(V, F, X, BV, BN, g["cloth"] == "pique", 1.55 if name == "coat" else 1.0, g["cloth"] == "serge"); trims.append(("collar", P, T, 1.0, 0.95))
+    if g["trim"] == "collar": P, T = collar(V, F, X, BV, BN, g["cloth"] == "pique", 1.55 if name == "coat" else 1.0, g["cloth"] in ("serge", "broadcloth")); trims.append(("collar", P, T, 1.0, 0.95))
     if g["trim"] == "stand": P, T = standup(V, F, X, BV, BN, g["high"]); trims.append(("collar", P, T, 1.0, 0.95))
     if g["trim"] == "hood":
         P, T = hood(V, F, X); trims.append(("hood", P, T, 1.0, 0.95))

@@ -24,7 +24,7 @@ POSES = dict(
     sit=dict(Pelvis=R(12), Spine=R(-4), ThighL=R(78, 0, 8), ShinL=R(-72), ThighR=R(78, 0, -8), ShinR=R(-60), UpperArmL=R(52, 0, 6), ForeArmL=R(38), UpperArmR=R(48, 0, -6), ForeArmR=R(44)),
     kneel=dict(Pelvis=R(-10), Spine=R(-16), Chest=R(-10), ThighL=R(98, 0, 10), ShinL=R(-98), ThighR=R(14, 0, -6), ShinR=R(-104), FootR=R(-40), UpperArmL=R(58, 0, -4), ForeArmL=R(30), UpperArmR=R(62, 0, 4), ForeArmR=R(26)),
     aim=dict(UpperArmL=R(74, 0, -22), ForeArmL=R(24, 0, 0), UpperArmR=R(80, 0, 14), ForeArmR=R(12), ThighL=R(12, 0, 6), ShinL=R(-10), ThighR=R(-8, 0, -6), ShinR=R(-4)),
-    mic=dict(UpperArmR=R(52, 30, 26), ForeArmR=R(122, 0, 0), UpperArmL=R(3, 0, 8), ForeArmL=R(14), Head=R(-6, 18, 6), ThighL=R(4), ThighR=R(-4)))
+    mic=dict(UpperArmR=R(34, 62, 10), ForeArmR=R(118, 0, 0), UpperArmL=R(3, 0, 8), ForeArmL=R(14), Head=R(-6, 18, 6), ThighL=R(4), ThighR=R(-4)))
 
 
 def matrices(bind, pose):

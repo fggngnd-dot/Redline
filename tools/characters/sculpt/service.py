@@ -38,8 +38,8 @@ OUTFITS = dict(
     fire_m2=dict(top=[("turnout", TAN_)], legs=("bunker", TAN_), shoes=duty(BLACK_), gear="turnout"),
     swat_m1=dict(top=[("uniform", DEEP)], legs=("chinos", DEEP), shoes=duty(BLACK_), gear="tactical"),
     swat_m2=dict(top=[("uniform", DEEP)], legs=("chinos", DEEP), shoes=duty(BLACK_), gear="tactical"),
-    detective_m1=dict(top=[("uniform", (0.55, 0.62, 0.72)), ("blazer", GREY_)], legs=("chinos", (0.050, 0.052, 0.060)), shoes=("derby", (0.05, 0.028, 0.018)), gear="detective_tie"),
-    detective_f1=dict(top=[("uniform", IVORY), ("blazer", (0.034, 0.036, 0.044))], legs=("chinos", (0.034, 0.036, 0.044)), shoes=("loafer", (0.022, 0.02, 0.02)), gear="detective"))
+    detective_m1=dict(top=[("dress", (0.55, 0.62, 0.72)), ("blazer", GREY_)], legs=("chinos", (0.050, 0.052, 0.060)), shoes=("derby", (0.05, 0.028, 0.018)), gear="detective_tie"),
+    detective_f1=dict(top=[("dress", IVORY), ("blazer", (0.034, 0.036, 0.044))], legs=("chinos", (0.034, 0.036, 0.044)), shoes=("loafer", (0.022, 0.02, 0.02)), gear="detective"))
 # the same people again in something else: name -> (who, outfit)
 LOOKS = {q + "_winter": (q, dict(top=[("jacket", NAVY)], legs=("chinos", MIDNIGHT), shoes=duty(BLACK_), gear="winter" + ("_sgt" if q == "officer_m2" else ""))) for q in ("officer_m1", "officer_f1", "officer_m2")}
 LOOKS.update({q + "_station": (q, dict(top=[("crew", DEEP)], legs=("chinos", DEEP), shoes=duty(BLACK_), gear="station")) for q in ("fire_m1", "fire_m2")})
@@ -55,13 +55,15 @@ def join(P):
     import numpy as np
     for n, (base, look, age, height, kg, depth, warm, hair, beard, face, eyes) in folk(P).items():
         w = P["street"](n, base, look, age, height, kg, depth, warm, hair, dict(OUTFITS[n], buttons=(0.03, 0.03, 0.04)), beard, face, eyes); w["extras"] = dict(gear=OUTFITS[n]["gear"], who=n); w["look"] = look
+        if n == "medic_f1": w["scalp"] = None      # her own: a borrowed one shows darker roots
         b = w["body"]; tall = height * 1000; real = 218 + 0.06 * (tall - 1629) if base == "mara" else 232 + 0.06 * (tall - 1756); b.setdefault("head", float(np.clip(real / (231 / 1800 * tall) - 1, 0, 0.055) + 0.022))      # as people.py does for the street
         if base == "mara": b["shoulders"] = b.get("shoulders", 0.0) - 0.75; b["arms"] = b.get("arms", 0.0) - 0.8
         else: b["shoulders"] = b.get("shoulders", 0.0) - 0.20; b["muscle"] = 0.25; b["belly"] = min(b.get("belly", 0), 0.35 if age > 40 else 0.15)      # fit for the work
         f = w["face"]; a = AREA.get(n, (0, 0, 0)); m = MOUTH.get(n, (0, 0)); c = CHIN.get(n, (0, 0, 0, 0, 0)); f.update(mouth_back=m[0], mouth_back_low=m[1] + a[1], mouth_area=a[0], chin_back=a[2] + c[0], chin_slim=c[1], chin_soft=c[2], chin_round=c[3], chin_up=c[4])
+        w["brow"] = (-1.3, 0.7, 0.95) if base == "mara" else (-1.9, 0.3, 1.0); f["corners"] = f.get("corners", 0) + 1.0      # at ease, not worried
         f["cheek_bone"] = min(f.get("cheek_bone", 0), 0.0); f["nose_wide"] = float(np.clip(f["nose_wide"], -0.8, 0.9)); f["nose_tip"] = float(np.clip(f["nose_tip"], -0.9, 0.3)); f["jaw_square"] = float(np.clip(f["jaw_square"], -1, 0.5))
         P["PEOPLE"][n] = w
     for n, (who, wear) in LOOKS.items():
         w = copy.deepcopy(P["PEOPLE"][who]); w["wear"] = dict(wear); w["extras"] = dict(gear=wear["gear"], who=who); w["face_of"] = who; w["scalp"] = w.get("scalp") or who; w["eye"] = w.get("eye") or who
-        if "winter" in wear["gear"]: w["extras"]["hat"] = ("beanie", NAVY)
+        if "winter" in wear["gear"]: w["extras"]["hat"] = ("watch", (0.019, 0.025, 0.048))
         P["PEOPLE"][n] = w
