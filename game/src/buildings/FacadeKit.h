@@ -84,6 +84,14 @@ enum class KitPiece : int {
     StairBulkhead,    // 3.6 x 3.2 m, its door facing +z
     WaterTank,        // 4 m timber tank on a 3.2 m stand
     Downspout,        // stretched to the wall's height: leader head at the top, shoe at the bottom
+    // Round 2 (2027-01-01).
+    ShopShutter,      // a closed shop: roll-down shutter between guide channels, coil box, fascia over it
+    ShopAwning,       // striped canvas awning on its iron frame, hung from the head of the shop front (y = 3.1)
+    Plinth,           // the base course at the sidewalk, a 1 m repeat, 0.5 m tall
+    Quoin,            // a floor of corner stones at a wall's right-hand end (x = 0), turning back into -z
+    WallGroundRustic, // a ground-floor band in banded rustication (the wall's own texture)
+    Garage,           // a 4.4 m ground-floor module: a 3.2 x 2.9 m sectional garage door, guards, bollards
+    Loading,          // a 5.6 m module: a 4.2 x 3.7 m roll-up loading door, dock seals, bumpers, canopy
     Count
 };
 
@@ -101,7 +109,13 @@ struct KitPaint {
     glm::vec3 metal{0.72f, 0.73f, 0.74f};
     int woodTexture = -1;
     glm::vec3 wood{0.5f, 0.42f, 0.34f};
+    glm::vec3 canvas{0.45f, 0.08f, 0.06f};   // awning stripes (no texture)
+    glm::vec3 canvas2{0.88f, 0.86f, 0.8f};
+    glm::vec3 signBoard{0.06f, 0.08f, 0.07f}; // the shop's fascia board
+    glm::vec3 letters{0.85f, 0.7f, 0.35f};    // channel letters (Material::Sign: lit after dark)
+    glm::vec3 safety{0.85f, 0.68f, 0.1f};     // bollards, jamb guards
     float room = 0.0f;              // the room code behind the glass (buildings::roomCode, + 8 for a real room)
+    float roomGlow = 1.0f;          // how bright that room is through the glass (shop windows sit lower)
     bool glass = true;              // false: no glass written (the collision mesh)
 };
 
@@ -136,6 +150,12 @@ void kitRun(redline::MeshBuilder& mb, KitPiece piece, const glm::vec3& origin, c
 
 KitPiece archFor(float width, int rings);
 
+// Channel letters (Blender, from the sign font: tools/buildings/make_facade_kit.py): `text` set along a
+// fascia centred at `centre` (on the board's face), capital letters `height` tall, squeezed to `maxWidth`.
+// Letters the kit doesn't have are left out (a space is a gap). Returns false if the kit has none.
+bool kitLetters(redline::MeshBuilder& mb, const char* text, const glm::vec3& centre, const glm::vec3& right,
+                const glm::vec3& out, float height, float maxWidth, const KitPaint& paint);
+
 // Shared copies (round 2 of the rebuild). Baking every piece into the chunk meshes made a near chunk
 // ten times slower to build and five times bigger. With placements recorded, placeKit keeps one
 // copy of each fitted, painted piece (a "variant": the piece at one width, height and depth, in one
@@ -148,6 +168,7 @@ struct KitPlacement {
     uint32_t variant = 0;
     glm::vec3 position{0.0f};
     float roomSeed = 0.0f; // the fraction of its glass's room code (buildings::roomCode), 0 = none
+    float roomGlow = 1.0f; // KitPaint::roomGlow
 };
 constexpr float kKitUvFlag = 4194304.0f; // MeshInstance::params.w: uv += planarUV(instance origin)
 

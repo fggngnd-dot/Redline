@@ -150,6 +150,7 @@ void KitField::update(const World& world, const redline::WorldStreamer& streamer
     if (m_meshes.size() < count)
         m_meshes.resize(count);
     bool outOfTime = false;
+    const redline::MeshKind kind("world: facade kit copies");
     for (auto& [d, ch] : order) {
         // A chunk the streamer draws at its detailed level now has no walls until its copies are up:
         // those go up whatever the time (the budget is for the ones coming into reach).
@@ -204,7 +205,7 @@ void KitField::draw(const redline::WorldStreamer& streamer, const glm::vec3& vie
             const redline::Mesh* mesh = p.variant < m_meshes.size() ? m_meshes[p.variant].get() : nullptr;
             if (!mesh)
                 continue;
-            redline::MeshInstance mi{mesh, glm::mat3(1.0f), p.position, glm::vec4(p.roomSeed, 0.0f, 0.0f, 64.0f + kKitUvFlag)};
+            redline::MeshInstance mi{mesh, glm::mat3(1.0f), p.position, glm::vec4(p.roomSeed, p.roomGlow, 0.0f, 64.0f + kKitUvFlag)};
             mi.fade = fade;
             out.push_back(mi);
             ++m_stats.drawn;

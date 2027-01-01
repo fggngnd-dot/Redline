@@ -456,4 +456,18 @@ const SignRef* signNamed(const std::string& name)
     return nullptr;
 }
 
+bool signColours(const SignRef& sign, glm::vec3& ground, glm::vec3& letters)
+{
+    if (g_signs.empty() || &sign < g_signs.data() || &sign >= g_signs.data() + g_signs.size())
+        return false;
+    const size_t i = size_t(&sign - g_signs.data());
+    if (i >= allBrands().size())
+        return false;
+    const Brand& b = allBrands()[i];
+    auto rgb = [](uint32_t c) { return glm::vec3(float((c >> 16) & 255), float((c >> 8) & 255), float(c & 255)) / 255.0f; };
+    ground = rgb(b.bg);
+    letters = rgb(b.fg);
+    return true;
+}
+
 } // namespace sandbox

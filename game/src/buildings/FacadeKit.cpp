@@ -19,7 +19,10 @@ namespace sandbox::buildings {
 
 namespace {
 
-enum Part : uint8_t { Trim = 0, Brick = 1, Iron = 2, Frame = 3, Dark = 4, Galv = 5, Wood = 6, Glass = 7 };
+enum Part : uint8_t {
+    Trim = 0, Brick = 1, Iron = 2, Frame = 3, Dark = 4, Galv = 5, Wood = 6, Glass = 7,
+    Canvas = 8, SignBoard = 9, Letter = 10, Canvas2 = 11, Safety = 12
+};
 
 struct KitVertex {
     glm::vec3 p, n;
@@ -44,11 +47,13 @@ const char* const kNames[int(KitPiece::Count)] = {
     "bay_dh_soldier_ac", "bay_chicago", "bay_steel", "gf_dh_lintel", "gf_entry", "sf_display", "sf_pier", "sf_entry",
     "wall_floor", "wall_ground", "frieze", "frieze_plain", "parapet", "roof_deck", "rtu", "condenser", "exhaust_fan",
     "vent_stack", "gooseneck", "roof_hatch", "chimney", "sat_dish", "skylight", "stair_bulkhead", "water_tank",
-    "downspout"};
+    "downspout", "sf_shutter", "sf_awning", "plinth", "quoin", "wall_ground_rustic", "gf_garage", "gf_loading"};
 
 struct Kit {
     bool ok = false;
     Piece pieces[int(KitPiece::Count)];
+    Piece glyphs[128]; // channel letters by character (glyph_<hex>), empty where the kit has none
+    int glyphCount = 0;
 };
 
 Kit g_kit;
@@ -121,6 +126,14 @@ void load()
         for (uint32_t& x : p.indices)
             if (!readValue(b, at, x) || x >= nv)
                 return;
+        if (p.name.rfind("glyph_", 0) == 0) {
+            const int c = int(std::strtol(p.name.c_str() + 6, nullptr, 16));
+            if (c > 32 && c < 128) {
+                g_kit.glyphs[c] = std::move(p);
+                ++g_kit.glyphCount;
+            }
+            continue;
+        }
         for (int k = 0; k < int(KitPiece::Count); ++k)
             if (p.name == kNames[k]) {
                 g_kit.pieces[k] = std::move(p);
@@ -129,7 +142,8 @@ void load()
             }
     }
     g_kit.ok = found == int(KitPiece::Count);
-    redline::log::info("Facade kit: " + std::to_string(found) + " of " + std::to_string(int(KitPiece::Count)) + " pieces");
+    redline::log::info("Facade kit: " + std::to_string(found) + " of " + std::to_string(int(KitPiece::Count)) + " pieces, " +
+                       std::to_string(g_kit.glyphCount) + " letters");
 }
 
 const Piece* piece(KitPiece k)
@@ -257,6 +271,11 @@ static void writePiece(redline::MeshBuilder& mb, const Piece* p, const glm::vec3
         case Dark: c = paint.dark; break;
         case Galv: tex = paint.metalTexture; c = paint.metal; break;
         case Wood: tex = paint.woodTexture; c = paint.wood; break;
+        case Canvas: c = paint.canvas; break;
+        case Canvas2: c = paint.canvas2; break;
+        case SignBoard: c = paint.signBoard; break;
+        case Letter: c = paint.letters; break;
+        case Safety: c = paint.safety; break;
         case Glass: break;
         default: tex = paint.trimTexture; c = paint.trim; break;
         }
@@ -265,6 +284,11 @@ static void writePiece(redline::MeshBuilder& mb, const Piece* p, const glm::vec3
             o.material = float(redline::Material::Window);
             o.color = {paint.room, v.ex.x * sx, v.ex.y * sy};
             o.uv = v.uv;
+            o.layer = -1.0f;
+        } else if (v.part == Letter) {
+            o.material = float(redline::Material::Sign); // lit from inside after dark
+            o.color = c * std::min(v.shade, 1.0f);
+            o.uv = glm::vec2(0.0f);
             o.layer = -1.0f;
         } else {
             o.color = c * v.shade;
@@ -353,12 +377,64 @@ KitVariantStats kitVariantStats()
     return st;
 }
 
+static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm::vec3& origin, const glm::vec3& right,
+                     const glm::vec3& out, float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth);
+
 void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
               float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
 {
     const Piece* p = piece(k);
     if (!p || p->verts.empty())
         return;
+    placeAny(mb, p, int(k), origin, right, out, width, paint, mitre, height, depth);
+}
+
+bool kitLetters(redline::MeshBuilder& mb, const char* text, const glm::vec3& centre, const glm::vec3& right,
+                const glm::vec3& out, float height, float maxWidth, const KitPaint& paint)
+{
+    if (!facadeKitReady() || g_kit.glyphCount == 0 || !text || !*text)
+        return false;
+    const float gap = 0.08f, space = 0.3f; // in cap heights
+    float total = 0.0f;
+    int n = 0;
+    for (const char* c = text; *c; ++c) {
+        const int ch = int(static_cast<unsigned char>(*c));
+        if (ch == ' ') {
+            total += space;
+            continue;
+        }
+        if (ch < 128 && !g_kit.glyphs[ch].verts.empty()) {
+            total += g_kit.glyphs[ch].designWidth + (n++ ? gap : 0.0f);
+        }
+    }
+    if (n == 0 || total <= 0.0f)
+        return false;
+    const float h = std::min(height, maxWidth / total);
+    float x = -total * h * 0.5f;
+    bool first = true;
+    for (const char* c = text; *c; ++c) {
+        const int ch = int(static_cast<unsigned char>(*c));
+        if (ch == ' ') {
+            x += space * h;
+            continue;
+        }
+        if (ch >= 128 || g_kit.glyphs[ch].verts.empty())
+            continue;
+        const Piece& g = g_kit.glyphs[ch];
+        if (!first)
+            x += gap * h;
+        first = false;
+        const float w = g.designWidth * h;
+        placeAny(mb, &g, 128 + ch, centre + right * (x + w * 0.5f) - glm::vec3(0.0f, h * 0.5f, 0.0f), right, out, w, paint, {},
+                 h, std::min(h, 0.6f) * 0.05f);
+        x += w;
+    }
+    return true;
+}
+
+static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm::vec3& origin, const glm::vec3& right,
+                     const glm::vec3& out, float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
+{
     if (!t_sink) {
         writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
         return;
@@ -377,14 +453,15 @@ void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, con
     const glm::vec2 tex(quant(mb.textureOffset.x, kDir), quant(mb.textureOffset.y, kDir));
     std::string key;
     key.reserve(128);
-    key.push_back(char(int(k)));
+    key.append(reinterpret_cast<const char*>(&k), sizeof(k));
     for (float v : {w, h, d, std::max(m.xMin, -999.0f), std::min(m.xMax, 999.0f)})
         keyInt(key, v, kSize);
     for (float v : {r.x, r.y, r.z, o.x, o.y, o.z, tex.x, tex.y})
         keyInt(key, v, kDir);
     for (int t : {paint.trimTexture, paint.brickTexture, paint.ironTexture, paint.metalTexture, paint.woodTexture, int(paint.glass)})
         key.append(reinterpret_cast<const char*>(&t), sizeof(t));
-    for (const glm::vec3& c : {paint.trim, paint.brick, paint.iron, paint.frame, paint.dark, paint.metal, paint.wood})
+    for (const glm::vec3& c : {paint.trim, paint.brick, paint.iron, paint.frame, paint.dark, paint.metal, paint.wood, paint.canvas,
+                               paint.canvas2, paint.signBoard, paint.letters, paint.safety})
         for (int i = 0; i < 3; ++i)
             keyInt(key, c[i], 1.0f / 512.0f);
     // The glass's room seed goes with the copy (MeshInstance params.x, see KitField), not the variant.
@@ -414,11 +491,12 @@ void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, con
             vs.triangles += data->indices.size() / 3;
             vs.bytes += data->vertices.size() * sizeof(redline::Vertex) + data->indices.size() * 4;
             vs.data.push_back(std::move(data));
-            ++vs.perPiece[int(k)];
+            if (k < int(KitPiece::Count))
+                ++vs.perPiece[k];
         }
         id = it->second;
     }
-    t_sink->push_back({id, origin, roomSeed});
+    t_sink->push_back({id, origin, roomSeed, paint.roomGlow});
 }
 
 void kitRun(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,

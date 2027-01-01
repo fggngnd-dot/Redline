@@ -4,6 +4,8 @@
 street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12 --hour 12.5
 glass-towers-street | Glass towers at the end of a Loop street at noon: their mullions and floors hold together, no dots or bands, from a kilometre off | --time 0 --player-at 970 -529 274
 storefront-signs | Portly's Italian Beef from the street: every sign in Kaskaw is lettered in one font | --camera 476 2.4 -1213 -128 5 --hour 12.5
+walkup-shop-row | A walk-up's shop row, every part of it modelled in Blender: panelled stall risers, moulded mullions, glazing-barred transoms, the fascia in the brand's colour with its name in channel letters, a striped awning, quoins and a base course | --player-at -68 -1838 270 --camera -72 2.2 -1838 250 4 --hour 15
+walkup-roofs | Walk-up roofs: parapets and coping, condensers, fans, vent stacks, hatches and bulkheads, all Blender pieces | --player-at -112 -1777 0 --camera -100 30 -1800 -60 -30 --hour 15
 downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 --hour 12.5
 loop-golden-hour | The Loop at golden hour from over the lakefront | --time 1 --camera 1500 260 100 -54 -7
 wheelies-tower | Sentinel Tower over the Loop: nine bundled tubes stepping back at floors 50, 66 and 90, the twin antennas | --time 0 --camera -150 180 230 35 8

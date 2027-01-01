@@ -2491,6 +2491,8 @@ LitOut LitPS(LitVSOut i)
         // (room seed, pane width / 4 m, pane height / 4 m).
         float lit;
         float3 room = fakeRoom(P, V, N, i.uv, windowSeed, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
+        if ((drawFlags(drawParams) & 4194304u) != 0u && drawParams.y > 0.0)
+            room *= drawParams.y; // a facade kit copy: how bright its room reads through the glass (shop windows lower)
         albedo = float3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;

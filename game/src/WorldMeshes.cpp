@@ -2140,6 +2140,8 @@ struct KitStyle {
     bool ac = false;          // window air conditioners in some flats
     bool metalCornice = true; // pressed metal (brick walk-ups) or stone (stone fronts, offices)
     bool corbel = true;       // a corbel table in the frieze
+    bool quoins = false;      // dressed stone corners
+    bool rustic = false;      // banded rustication on the plain ground-floor walls (stone fronts)
 };
 
 KitStyle kitStyleFor(const FacadeLook& f, const buildings::BuildingInfo& info, uint64_t seed)
@@ -2176,6 +2178,8 @@ KitStyle kitStyleFor(const FacadeLook& f, const buildings::BuildingInfo& info, u
         }
     }
     k.ac = f.room == buildings::Room::Flat && k.bayAc != k.bay;
+    k.quoins = info.use != Use::Warehouse && r.chance(stone ? 0.35f : 0.5f);
+    k.rustic = stone && r.chance(0.6f);
     return k;
 }
 
@@ -2190,58 +2194,113 @@ void kitBand(MeshBuilder& mb, const Side& s, float y, buildings::KitPiece bay, b
         const float c = w * (float(b) + 0.5f);
         Random r(hashOf(seed, b));
         paint.room = buildings::roomCode(f.room, r.unit()) + f.realCode(s.at(c, y + 1.0f));
+        paint.roomGlow = 0.8f; // a little of the sky in the glass, not all room
         const buildings::KitPiece piece = ac && r.chance(0.14f) ? bayAc : bay;
         buildings::placeKit(mb, piece, s.at(c, y, 0.0f), s.t, s.n, w, paint, {}, height);
     }
 }
 
-// The ground floor's storefronts: a pier at each end and between shops, display bays, one recessed
-// entry in each shop, the shop's sign on its band.
-void kitShopfronts(MeshBuilder& mb, const Side& s, float y, const FacadeLook& f, buildings::KitPaint paint, uint64_t seed)
+// The ground floor's storefronts, the same shops (how many, where, their names) the old fronts had
+// (shopsAlong, shopPart, shopSeed: the neon, the interiors and the map read them too). Each shop: a pier at
+// each end, display bays either side of a recessed entry, its fascia in the brand's colour with the name in
+// channel letters; some under a striped awning; a closed one (storefront 2) behind its roll-down shutter.
+void kitShopfronts(MeshBuilder& mb, const Side& s, float y, const FacadeLook& f, buildings::KitPaint paint, uint64_t wallSeed)
 {
     using buildings::KitPiece;
-    Random r(seed);
-    const int shops = std::max(1, int(std::round(s.length / 9.0f)));
     const float pier = buildings::kitWidth(KitPiece::ShopPier), entry = buildings::kitWidth(KitPiece::ShopEntry);
-    const float shopW = (s.length - pier) / float(shops);
-    // Storefront paint: the classic dark greens, oxblood, black and bronze.
+    // Shopfront joinery: the classic dark greens, oxblood, black, bronze, navy, cream.
     const glm::vec3 paints[] = {{0.06f, 0.16f, 0.1f}, {0.28f, 0.06f, 0.05f}, {0.05f, 0.05f, 0.055f},
                                 {0.2f, 0.14f, 0.08f}, {0.08f, 0.12f, 0.2f}, {0.75f, 0.73f, 0.68f}};
-    buildings::placeKit(mb, KitPiece::ShopPier, s.at(pier * 0.5f, y), s.t, s.n, pier, paint);
-    for (int k = 0; k < shops; ++k) {
-        Random sr(hashOf(seed, 31, k));
+    const glm::vec3 canvas[] = {{0.5f, 0.07f, 0.06f}, {0.08f, 0.26f, 0.14f}, {0.1f, 0.14f, 0.32f}, {0.55f, 0.4f, 0.08f},
+                                {0.15f, 0.15f, 0.16f}};
+    const int n = shopsAlong(s, f);
+    for (int part = 0; part < n; ++part) {
+        const Side ps = shopPart(s, part, n);
+        const uint64_t seed = shopSeed(wallSeed, part);
+        Random sr(hashOf(seed, 0x5F00));
         buildings::KitPaint sp = paint;
         sp.frame = paints[sr.next() % 6];
         sp.dark = sp.frame * 0.55f;
-        const float a = pier * 0.5f + shopW * float(k) + pier * 0.5f, b = a + shopW - pier;
-        // Display bays either side of the entry (entry to one side or the middle).
-        const float glass = b - a - entry;
-        const int bays = std::max(1, int(std::round(glass / 2.4f)));
-        const float bw = glass / float(bays);
-        const int entryAt = sr.chance(0.5f) ? bays / 2 : (sr.chance(0.5f) ? 0 : bays);
-        float u = a;
-        for (int i = 0; i <= bays; ++i) {
-            if (i == entryAt) {
-                sp.room = buildings::roomCode(buildings::Room::Shop, sr.unit()) + f.realCode(s.at(u + entry * 0.5f, y + 1.0f));
-                buildings::placeKit(mb, KitPiece::ShopEntry, s.at(u + entry * 0.5f, y), s.t, s.n, entry, sp);
-                u += entry;
+        sp.roomGlow = 0.32f; // the room shader's shop is a lit box: through plate glass in daylight it read white
+        const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
+        const SignRef& sign = own ? *own : shopSign(SignKind::Street, hashOf(seed, 7), f.year, s.origin.z, f.springfield);
+        glm::vec3 ground, letters;
+        if (signColours(sign, ground, letters)) {
+            // A pale brand ground reads as a painted board; the letters keep the brand's colour.
+            sp.signBoard = ground;
+            sp.letters = letters;
+        } else {
+            sp.signBoard = sp.frame;
+            sp.letters = {0.85f, 0.7f, 0.35f}; // gilded
+        }
+        const float a = pier, b = ps.length - pier;
+        buildings::placeKit(mb, KitPiece::ShopPier, ps.at(pier * 0.5f, y), ps.t, ps.n, pier, sp);
+        buildings::placeKit(mb, KitPiece::ShopPier, ps.at(ps.length - pier * 0.5f, y), ps.t, ps.n, pier, sp);
+        if (b - a < 1.0f)
+            continue;
+        if (f.storefront == 2) { // closed for the day
+            sp.metal = glm::vec3(sr.range(0.95f, 1.2f)); // galvanised slats, pale (the curl and its AO darken them)
+            buildings::placeKit(mb, KitPiece::ShopShutter, ps.at((a + b) * 0.5f, y), ps.t, ps.n, b - a, sp);
+        } else {
+            const float glass = b - a - entry;
+            const int bays = std::max(1, int(std::round(glass / 2.4f)));
+            const float bw = glass / float(bays);
+            const int entryAt = sr.chance(0.5f) ? bays / 2 : (sr.chance(0.5f) ? 0 : bays);
+            float u = a;
+            for (int i = 0; i <= bays; ++i) {
+                if (i == entryAt) {
+                    sp.room = buildings::roomCode(buildings::Room::Shop, sr.unit()) + f.realCode(ps.at(u + entry * 0.5f, y + 1.0f));
+                    buildings::placeKit(mb, KitPiece::ShopEntry, ps.at(u + entry * 0.5f, y), ps.t, ps.n, entry, sp);
+                    u += entry;
+                }
+                if (i < bays) {
+                    sp.room = buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, sr.unit()) +
+                              f.realCode(ps.at(u + bw * 0.5f, y + 1.0f));
+                    buildings::placeKit(mb, KitPiece::ShopDisplay, ps.at(u + bw * 0.5f, y), ps.t, ps.n, bw, sp);
+                    u += bw;
+                }
             }
-            if (i < bays) {
-                sp.room = buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, sr.unit()) +
-                          f.realCode(s.at(u + bw * 0.5f, y + 1.0f));
-                buildings::placeKit(mb, KitPiece::ShopDisplay, s.at(u + bw * 0.5f, y), s.t, s.n, bw, sp);
-                u += bw;
+            if (sr.chance(0.45f)) {
+                sp.canvas = canvas[sr.next() % 5];
+                sp.canvas2 = sr.chance(0.6f) ? glm::vec3(0.86f, 0.84f, 0.78f) : sp.canvas;
+                buildings::placeKit(mb, KitPiece::ShopAwning, ps.at((a + b) * 0.5f, y), ps.t, ps.n, b - a, sp);
             }
         }
-        const float pc = b + pier * 0.5f;
-        buildings::placeKit(mb, KitPiece::ShopPier, s.at(pc, y), s.t, s.n, pier, paint);
-        // The shop's name on its sign band (the city's sign system lettering it).
-        const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
-        wallSign(mb, s.at((a + b) * 0.5f, y + 3.275f, 0.085f), s.n, 0.42f,
-                 own ? *own : shopSign(SignKind::Street, hashOf(seed, 7, k), f.year, s.origin.z, f.springfield),
-                 std::max(1.0f, b - a - 0.6f));
+        // The name in channel letters on the fascia (FacadeKit: from the sign font); the printed sign if the
+        // kit has no letters.
+        const glm::vec3 board = ps.at(ps.length * 0.5f, y + 3.42f, 0.1f);
+        if (!sign.name || !*sign.name || !buildings::kitLetters(mb, sign.name, board, ps.t, ps.n, 0.36f, b - a - 0.5f, sp))
+            wallSign(mb, ps.at(ps.length * 0.5f, y + 3.42f, 0.105f), ps.n, 0.42f, sign, std::max(1.0f, b - a - 0.6f));
     }
-    (void)r;
+}
+
+// A garage or loading door in a ground floor, as garageFront places it (same draws), from the kit: the
+// door module, and wall (with its base course) either side.
+void kitGarage(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, buildings::KitPaint paint, bool loading,
+               uint64_t seed, bool plinth)
+{
+    using buildings::KitPiece;
+    Random rng(seed);
+    const float w = loading ? 4.2f : 3.2f;
+    const float c = std::clamp(s.length * rng.range(0.3f, 0.7f), w * 0.5f + 0.8f, s.length - w * 0.5f - 0.8f);
+    const KitPiece piece = loading ? KitPiece::Loading : KitPiece::Garage;
+    const float mw = std::min(buildings::kitWidth(piece), std::min(c, s.length - c) * 2.0f);
+    const float a = c - mw * 0.5f, b = c + mw * 0.5f;
+    const glm::vec3 doors[] = {{0.55f, 0.56f, 0.55f}, {0.25f, 0.32f, 0.42f}, {0.48f, 0.16f, 0.12f}, {0.85f, 0.84f, 0.78f}};
+    buildings::KitPaint dp = paint;
+    dp.metal = glm::min(doors[rng.next() % 4] * 1.4f, glm::vec3(1.1f)); // (painted steel, in the reveal's shade)
+    dp.safety = loading ? glm::vec3(0.85f, 0.68f, 0.1f) : glm::vec3(0.32f);
+    buildings::placeKit(mb, piece, s.at(c, v0), s.t, s.n, mw, dp);
+    if (a > 0.05f) {
+        buildings::kitRun(mb, KitPiece::WallGround, s.at(0.0f, v0), s.t, s.n, a, paint, false);
+        if (plinth)
+            buildings::kitRun(mb, KitPiece::Plinth, s.at(0.0f, v0), s.t, s.n, a, paint, false);
+    }
+    if (s.length - b > 0.05f) {
+        buildings::kitRun(mb, KitPiece::WallGround, s.at(b, v0), s.t, s.n, s.length - b, paint, false);
+        if (plinth)
+            buildings::kitRun(mb, KitPiece::Plinth, s.at(b, v0), s.t, s.n, s.length - b, paint, false);
+    }
 }
 
 // The walk-up's ground floor: its street door in one bay, raised windows in the rest.
@@ -2333,9 +2392,6 @@ bool kitBuilding(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float 
     using buildings::KitPiece;
     if (!kitEligible(lot, m, f, wooden))
         return false;
-    if (std::getenv("REDLINE_KIT_LOG"))
-        std::fprintf(stderr, "[kit] lot %.1f %.1f .. %.1f %.1f floors %d storefront %d use %d\n", lot.x0, lot.z0, lot.x1, lot.z1,
-                     m.floors, f.storefront, int(info.use));
     const StreetSides faces = streetSides(lot, block, info);
     const bool roofAccess = info.access == buildings::Access::RoofOnly;
     if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
@@ -2364,7 +2420,7 @@ bool kitBuilding(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float 
         if (i == faces.garage && faces.collection)
             garageOpen(mb, s, v, f, faces.collectionDepth, faces.collectionDoor, hashOf(lot.seed, 95, i));
         else if (i == faces.garage && s.length > 7.5f)
-            garageFront(mb, s, v, f, faces.loading, hashOf(lot.seed, 95, i)); // (kit garage doors: next round)
+            kitGarage(mb, s, v, f, paint, faces.loading, hashOf(lot.seed, 95, i), true);
         else if (realInside && i == inner.frame.facing)
             interiorFront(mb, s, v, f, inner, hashOf(lot.seed, 91, i)); // the real plan's doors (next round: from the kit)
         else if (street && f.storefront > 0)
@@ -2372,7 +2428,16 @@ bool kitBuilding(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float 
         else if (street)
             kitGroundFlats(mb, s, v, f, paint, seed, i == faces.first);
         else
-            buildings::kitRun(mb, KitPiece::WallGround, s.at(0.0f, v), s.t, s.n, s.length, paint, false);
+            buildings::kitRun(mb, style.rustic ? KitPiece::WallGroundRustic : KitPiece::WallGround, s.at(0.0f, v), s.t, s.n,
+                              s.length, paint, false);
+        // The base course where the wall meets the sidewalk (shop fronts have their own plinths, garage
+        // walls theirs either side of the door).
+        const bool shopSide = street && f.storefront > 0 && !(i == faces.garage && s.length > 7.5f) && !(realInside && i == inner.frame.facing);
+        if (!shopSide && !(i == faces.garage && s.length > 7.5f) && !(i == faces.garage && faces.collection))
+            buildings::kitRun(mb, KitPiece::Plinth, s.at(0.0f, v), s.t, s.n, s.length, paint, true);
+        if (style.quoins) // dressed corners up every floor, at this wall's right-hand end
+            for (float q = v + kGroundH; q + kFloorH <= topBand + 0.01f; q += kFloorH)
+                buildings::placeKit(mb, KitPiece::Quoin, s.at(s.length, q), s.t, s.n, 0.0f, paint, {}, kFloorH);
         v += kGroundH;
         if (street)
             buildings::kitRun(mb, KitPiece::Belt, s.at(0.0f, v), s.t, s.n, s.length, paint, true);

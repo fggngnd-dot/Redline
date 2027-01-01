@@ -2326,6 +2326,8 @@ void main()
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
         vec3 room = fakeRoom(P, V, N, vUV, windowSeed, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
+        if ((int(max(vDrawParams.w, 0.0) + 0.5) & 4194304) != 0 && vDrawParams.y > 0.0)
+            room *= vDrawParams.y; // a facade kit copy: how bright its room reads through the glass (shop windows lower)
         albedo = vec3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;

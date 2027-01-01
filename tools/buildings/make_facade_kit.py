@@ -26,12 +26,16 @@ wall face is z = 0.
 Run: python tools/buildings/make_facade_kit.py -- assets/buildings/facade_kit.rfk
 Needs the bpy wheel (pip install bpy). Output is committed.
 
-File (little endian): "RFK1", u32 piece count, then per piece:
+File (little endian): "RFK2", u32 piece count, then per piece:
   u8 name length, name bytes,
-  f32 designWidth, f32 capWidth, f32 centreHalf   (stretching: see FacadeKit.h)
+  f32 designWidth, f32 capWidth, f32 centreHalf, f32 designHeight, f32 capY, f32 designDepth
+      (stretching: see FacadeKit.h)
   u32 vertex count, u32 index count,
-  vertices: f32 px py pz nx ny nz, u8 part, u8 shade (0..255 -> 0..1.25)
+  vertices: f32 px py pz nx ny nz u v ex0 ex1, u8 part, u8 shade (0..255 -> 0..1.25)
+      (glass: uv 0..1 over its pane, ex = the pane's size / 4 m, for the room shader)
   indices: u32
+Pieces named glyph_<hex> are channel letters (round 2); the game loads the rest by name.
+Run with --font <Oswald-SemiBold.ttf> to say where the sign font is (default: the configured build's copy).
 """
 import math
 import os
@@ -45,6 +49,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 TRIM, BRICK, IRON, FRAME, DARK, GALV, WOOD, GLASS = 0, 1, 2, 3, 4, 5, 6, 7
+# Round 2: awning canvas (two colours, for stripes), the shop's signboard, sign letters (lit after dark), safety paint.
+CANVAS, SIGNBOARD, LETTER, CANVAS2, SAFETY = 8, 9, 10, 11, 12
 OCCLUDER = 99  # only shades the rest (AO), never written
 
 # ---------------------------------------------------------------- building blocks
@@ -253,7 +259,7 @@ def finish(p):
                     loc, _, _, dist = tree.ray_cast(o, d, 0.45)
                     if loc is not None or wall(o, d):
                         hit += 1
-                cache[ck] = 1.0 - 0.85 * hit / len(dirs)
+                cache[ck] = 1.0 - 0.62 * hit / len(dirs)  # (round 2: 0.85 -> 0.62: deep fronts went black under their cornices)
             keys[key] = len(verts)
             idx.append(len(verts))
             verts.append((tuple(v.co), tuple(n), uv, ex, part, cache[ck] * f[p.shade]))
@@ -360,12 +366,17 @@ def coping():
 
 
 def belt():
-    """A belt (string) course, 1.0 m: chamfered top so rain runs off, a roll under it."""
+    """A belt (string) course, 1.0 m, round 2: 0.32 m of stone standing 14 cm proud: a weathered top so rain
+    runs off, a fillet and a big roll, a drip groove under it, and a bed moulding back to the wall."""
     p = Piece("belt", 1.0)
-    prof = [(-0.15, 0.0), (-0.15, 0.11)]
-    prof += arc(-0.15, 0.11, -0.11, 0.135, 3, 1)[1:]
-    prof += [(0.17, 0.135), (0.22, 0.07), (0.22, 0.0)]
+    prof = [(-0.2, 0.0), (-0.2, 0.03)]
+    prof += arc(-0.2, 0.03, -0.14, 0.08, 3, -1)[1:]         # the bed moulding (cavetto)
+    prof += [(-0.14, 0.1), (-0.125, 0.1), (-0.125, 0.115)]   # drip: a little groove under the nose
+    prof += arc(-0.125, 0.115, -0.03, 0.145, 3, 1)[1:]       # the roll
+    prof += [(0.05, 0.145), (0.06, 0.14), (0.12, 0.05), (0.12, 0.0)]
     p.profile(prof, -0.5, 0.5, TRIM, segs=1)
+    # Joints between the 1 m stones: a thin dark line down the face.
+    p.box(-0.5, -0.494, -0.195, 0.115, 0.0, 0.142, TRIM, 0.55, skip=("back",))
     return p
 
 
@@ -568,7 +579,8 @@ def fe_ladder():
 # Glass is part GLASS: drawn with the room shader (uv 0..1 over each pane, its size in the extra values).
 
 FLOOR, GROUND = 3.4, 4.2
-REVEAL = 0.24  # a 9-inch brick wall's opening depth to the frame
+REVEAL = 0.36  # round 2: a 13-inch walk-up wall's opening depth (the window sits 12 cm further back)
+SET_BACK = 0.12
 
 
 def wall_with_hole(p, W, H, hx0, hx1, hy0, hy1, part=BRICK, reveal=REVEAL, skip_bottom_reveal=False):
@@ -733,7 +745,7 @@ def bay(name, W, H, ow, oh, sill, head, kind="dh", lites=(1, 1), ac=False, horns
         chicago(inner, ow, oh)
     else:
         steel_sash(inner, ow, oh)
-    p.absorb(inner, 0, sill, 0)
+    p.absorb(inner, 0, sill, -SET_BACK)
     # Sill: the stone lug sill sized to the opening (its ears run into the brick).
     sl = Piece("tmp")
     prof = [(-0.13, 0.0), (-0.13, 0.075), (-0.11, 0.09), (0.0, 0.09), (0.03, 0.0)]
@@ -769,7 +781,7 @@ def bay(name, W, H, ow, oh, sill, head, kind="dh", lites=(1, 1), ac=False, horns
     if ac:
         a = Piece("tmp")
         window_ac(a, -ow * 0.18, sill + 0.09, -0.168)
-        p.absorb(a)
+        p.absorb(a, 0, 0, -SET_BACK)
     return p
 
 
@@ -821,122 +833,451 @@ def parapet(W=3.0, H=0.9):
     return p
 
 
-# ---- storefronts: laid as piers, display bays and an entry bay, 4.2 m tall ---------------------------------------
+# ---- storefronts (round 2): laid as piers, display bays and an entry bay, 4.2 m tall ---------------------------
+#
+# A Chicago commercial front of the 1890s-1920s, as the trade built it: a stone plinth, a panelled timber stall
+# riser (bulkhead) with a bronze kick plate, a weathered stall board the glass stands on, plate glass 22 cm back
+# in moulded frames, a transom bar with a drip, transom lights divided by glazing bars, then the fascia (the
+# signboard, in the shop's own colour, between mouldings), the shopfront cornice and its lead top. Piers are
+# panelled pilasters with a console bracket closing each end of the fascia.
 
-SB0, SB1 = 3.0, 3.55   # the sign band
-TR0 = 2.55             # transom bar
+GZ = -0.22             # the plate glass, behind the wall face
+STALL = 0.7            # top of the stall board
+TR0, TR1 = 2.62, 2.78  # transom bar
+HEAD = 3.08            # head of the frame
+FA0, FA1 = 3.14, 3.7   # the fascia (signboard)
+CO1 = 3.94             # top of the shopfront cornice
+SB0, SB1 = FA0, FA1    # (the sign's band, for the game)
 
 
-def storefront_upper(p, x0, x1, pier=False):
-    """What every storefront module carries above the glass: transom, sign band, its cornice, wall up to 4.2."""
-    # Sign band: a board framed by mouldings.
-    p.box(x0, x1, SB0, SB1, 0.0, 0.07, FRAME, 1.0, skip=("back", "left", "right"))
-    p.box(x0, x1, SB0 - 0.05, SB0, 0.0, 0.1, FRAME, 0.9, skip=("back", "left", "right"))
-    # Storefront cornice with a cyma crown.
-    prof = [(SB1, 0.0), (SB1, 0.09)] + cyma_recta(SB1, 0.09, SB1 + 0.16, 0.26, 4)[1:] + [(SB1 + 0.2, 0.27),
-                                                                                      (SB1 + 0.2, 0.0)]
+def vprofile(p, pts, y0, y1, part, shade=1.0):
+    """Extrudes a profile of (x, z) points up from y0 to y1 (a mullion, a jamb). Faces point out of the profile
+    (the points go round it clockwise seen from above, +z out)."""
+    for (xa, za), (xb, zb) in zip(pts, pts[1:]):
+        if abs(xa - xb) < 1e-6 and abs(za - zb) < 1e-6:
+            continue
+        p.face([(xa, y0, za), (xb, y0, zb), (xb, y1, zb), (xa, y1, za)], part, shade,
+               out=(-(zb - za), 0, xb - xa))
+
+
+def mullion_half(p, x, side, y0, y1, part=FRAME):
+    """Half a moulded mullion at x (the next module has the other half): a 6 cm face proud of the wall line,
+    an ovolo stop bead down to the glass. side = +1: the half to the right of x."""
+    s = side
+    pts = [(x, 0.03), (x + s * 0.03, 0.03)] + [(x + s * (0.03 + 0.02 * (1 - math.cos(t * math.pi / 2))), 0.03 - 0.03 * math.sin(t * math.pi / 2))
+                                                for t in (0.33, 0.66, 1.0)]
+    pts += [(x + s * 0.05, -0.12), (x + s * 0.065, -0.14), (x + s * 0.065, GZ + 0.01), (x + s * 0.08, GZ + 0.01), (x + s * 0.08, GZ)]
+    if s < 0:
+        pts = pts[::-1]
+    vprofile(p, pts, y0, y1, part)
+
+
+def bulkhead(p, x0, x1, top=STALL - 0.08, kick=True):
+    """Plinth, panelled stall riser with a kick plate, between x0 and x1."""
+    p.box(x0, x1, 0.0, 0.14, -0.02, 0.07, TRIM, 0.9, skip=("back", "left", "right"))           # stone plinth
+    p.face([(x0, 0.14, 0.07), (x1, 0.14, 0.07), (x1, 0.16, 0.04), (x0, 0.16, 0.04)], TRIM, 0.95, out=(0, 1, 0.6))
+    z = 0.03
+    p.face([(x0, 0.16, 0.04), (x1, 0.16, 0.04), (x1, 0.16, z), (x0, 0.16, z)], TRIM, 0.9, out=(0, 1, 0))
+    # Frame: bottom rail, top rail, stiles; recessed panel; raised field with bevelled edges.
+    rail, stile = 0.09, 0.09
+    frame_box(p, x0, x1, 0.16, 0.16 + rail, z - 0.03, z)
+    frame_box(p, x0, x1, top - rail, top, z - 0.03, z)
+    frame_box(p, x0, x0 + stile, 0.16 + rail, top - rail, z - 0.03, z)
+    frame_box(p, x1 - stile, x1, 0.16 + rail, top - rail, z - 0.03, z)
+    px0, px1, py0, py1 = x0 + stile, x1 - stile, 0.16 + rail, top - rail
+    zr = z - 0.025
+    p.face([(px0, py0, zr), (px1, py0, zr), (px1, py1, zr), (px0, py1, zr)], FRAME, 0.8, out=(0, 0, 1))
+    b = 0.035  # the field's bevel
+    zf = zr + 0.016
+    fx0, fx1, fy0, fy1 = px0 + 0.02, px1 - 0.02, py0 + 0.02, py1 - 0.02
+    p.face([(fx0 + b, fy0 + b, zf), (fx1 - b, fy0 + b, zf), (fx1 - b, fy1 - b, zf), (fx0 + b, fy1 - b, zf)], FRAME, 1.05,
+           out=(0, 0, 1))
+    for q in (((fx0, fy0), (fx1, fy0), (fx1 - b, fy0 + b), (fx0 + b, fy0 + b)),
+              ((fx1, fy0), (fx1, fy1), (fx1 - b, fy1 - b), (fx1 - b, fy0 + b)),
+              ((fx1, fy1), (fx0, fy1), (fx0 + b, fy1 - b), (fx1 - b, fy1 - b)),
+              ((fx0, fy1), (fx0, fy0), (fx0 + b, fy0 + b), (fx0 + b, fy1 - b))):
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = q
+        p.face([(ax, ay, zr), (bx, by, zr), (cx, cy, zf), (dx, dy, zf)], FRAME, 0.95, out=(0, 0, 1))
+    if kick:  # a brass kick plate over the bottom rail, with its screws
+        p.box(x0 + 0.01, x1 - 0.01, 0.17, 0.33, z, z + 0.004, GALV, 1.15, skip=("back",))
+    # The stall board: weathered top (the glass stands on it), a drip under its nose.
+    p.face([(x0, top, z), (x1, top, z), (x1, top + 0.02, 0.09), (x0, top + 0.02, 0.09)], FRAME, 0.9, out=(0, -1, 0))
+    p.face([(x0, top + 0.02, 0.09), (x1, top + 0.02, 0.09), (x1, top + 0.08, 0.09), (x0, top + 0.08, 0.09)], FRAME, 1.0,
+           out=(0, 0, 1))
+    p.face([(x0, top + 0.08, 0.09), (x1, top + 0.08, 0.09), (x1, top + 0.1, GZ), (x0, top + 0.1, GZ)], FRAME, 1.02,
+           out=(0, 1, 0.2))
+
+
+def transom(p, x0, x1, lights):
+    """The transom bar with its drip, the transom lights divided by glazing bars, the frame's head."""
+    prof = [(TR0, GZ), (TR0, 0.0), (TR0 + 0.02, 0.05), (TR0 + 0.05, 0.06), (TR0 + 0.1, 0.04), (TR1, 0.0), (TR1, GZ)]
     p.profile(prof, x0, x1, FRAME)
-    p.face([(x0, SB1 + 0.2, 0), (x1, SB1 + 0.2, 0), (x1, GROUND, 0), (x0, GROUND, 0)], BRICK, out=(0, 0, 1))
+    p.pane(x0, x1, TR1, HEAD, GZ + 0.005, shade=0.92)
+    n = max(2, lights)
+    for k in range(1, n):
+        x = x0 + (x1 - x0) * k / n
+        p.box(x - 0.016, x + 0.016, TR1, HEAD, GZ + 0.005, GZ + 0.06, FRAME, 1.0, skip=("back",))
+    p.box(x0, x1, TR1 + (HEAD - TR1) * 0.62 - 0.014, TR1 + (HEAD - TR1) * 0.62 + 0.014, GZ + 0.005, GZ + 0.05, FRAME, 1.0,
+          skip=("back",))
+    # The head of the frame: a moulded member back to the wall under the fascia.
+    p.profile([(HEAD, GZ), (HEAD, 0.0), (HEAD + 0.02, 0.04), (FA0, 0.04), (FA0, 0.0)], x0, x1, FRAME)
+
+
+def fascia(p, x0, x1):
+    """The signboard between its mouldings, the shopfront cornice, a lead top, brick to the floor line."""
+    # Bed moulding under the board, the board (the shop's colour), a bolection moulding round its top.
+    p.profile([(FA0, 0.04), (FA0, 0.09), (FA0 + 0.03, 0.12), (FA0 + 0.06, 0.12), (FA0 + 0.06, 0.1)], x0, x1, FRAME)
+    p.face([(x0, FA0 + 0.06, 0.1), (x1, FA0 + 0.06, 0.1), (x1, FA1 - 0.06, 0.1), (x0, FA1 - 0.06, 0.1)], SIGNBOARD, 1.0,
+           out=(0, 0, 1))
+    p.profile([(FA1 - 0.06, 0.1), (FA1 - 0.06, 0.13), (FA1 - 0.03, 0.15), (FA1, 0.15)], x0, x1, FRAME)
+    # Cornice: fillet, cavetto, corona with a drip, cyma crown, the lead flashing on top falling back to the wall.
+    prof = [(FA1, 0.15), (FA1 + 0.02, 0.15)] + arc(FA1 + 0.02, 0.15, FA1 + 0.08, 0.24, 3, -1)[1:]
+    prof += [(FA1 + 0.1, 0.24), (FA1 + 0.1, 0.33), (FA1 + 0.12, 0.33)] + cyma_recta(FA1 + 0.12, 0.33, CO1 - 0.02, 0.4, 4)[1:]
+    prof += [(CO1, 0.4)]
+    p.profile(prof, x0, x1, FRAME)
+    p.face([(x0, CO1, 0.4), (x1, CO1, 0.4), (x1, CO1 + 0.03, 0.0), (x0, CO1 + 0.03, 0.0)], DARK, 0.85, out=(0, 1, 0.1))
+    p.face([(x0, CO1 + 0.03, 0), (x1, CO1 + 0.03, 0), (x1, GROUND, 0), (x0, GROUND, 0)], BRICK, out=(0, 0, 1))
 
 
 def sf_display(W=2.4):
-    """A display bay: panelled bulkhead, plate glass, transom bar, prism-glass transom lights, sign band above."""
+    """A display bay: plinth, panelled stall riser with a kick plate, stall board, plate glass between moulded
+    mullion halves, a transom bar with a drip, glazing-barred transom lights, the fascia and cornice."""
     p = Piece("sf_display", W, design_height=GROUND)
     x0, x1 = -W / 2, W / 2
-    gz = -0.1
-    # Bulkhead: rails and stiles round a raised panel, a sill on top that the glass stands on.
-    p.box(x0, x1, 0.0, 0.08, gz, 0.0, DARK, 0.8, skip=("back", "left", "right"))  # base (kick)
-    frame_box(p, x0, x1, 0.08, 0.16, gz, 0.0)
-    frame_box(p, x0, x1, 0.46, 0.55, gz, 0.0)
-    p.face([(x0, 0.16, gz + 0.06), (x1, 0.16, gz + 0.06), (x1, 0.46, gz + 0.06), (x0, 0.46, gz + 0.06)], FRAME, 0.9,
-           out=(0, 0, 1))
-    p.box(x0 + 0.12, x1 - 0.12, 0.2, 0.42, gz + 0.06, gz + 0.085, FRAME, 1.04, skip=("back",))
-    p.box(x0, x1, 0.55, 0.6, gz - 0.02, 0.03, FRAME, 1.05, skip=("back", "left", "right"))  # glass stop / sill
-    # Plate glass, mullion halves at the ends (the next module has the other half), transom bar, transom lights.
-    p.pane(x0 + 0.03, x1 - 0.03, 0.6, TR0, gz)
-    for x in (x0, x1 - 0.03):
-        frame_box(p, x, x + 0.03, 0.6, SB0, gz, gz + 0.06, DARK)
-    frame_box(p, x0, x1, TR0, TR0 + 0.09, gz - 0.02, gz + 0.06, DARK)
-    p.pane(x0 + 0.03, x1 - 0.03, TR0 + 0.09, SB0 - 0.05, gz - 0.02, shade=0.9)
-    # Prism glass tiles: a fine grid of bars (10 cm squares read as the real 4-inch tiles).
-    n = int(round((W - 0.06) / 0.1))
-    for k in range(1, n):
-        x = x0 + 0.03 + (W - 0.06) * k / n
-        frame_box(p, x - 0.004, x + 0.004, TR0 + 0.09, SB0 - 0.05, gz - 0.02, gz - 0.008, DARK, 0.8)
-    for y in (TR0 + 0.19, TR0 + 0.29):
-        frame_box(p, x0 + 0.03, x1 - 0.03, y - 0.004, y + 0.004, gz - 0.02, gz - 0.008, DARK, 0.8)
-    frame_box(p, x0, x1, SB0 - 0.05, SB0, gz, 0.0, DARK)
-    storefront_upper(p, x0, x1)
+    bulkhead(p, x0, x1)
+    p.pane(x0 + 0.08, x1 - 0.08, STALL + 0.02, TR0, GZ)
+    mullion_half(p, x0, 1, STALL + 0.02, TR0)
+    mullion_half(p, x1, -1, STALL + 0.02, TR0)
+    transom(p, x0, x1, max(2, int(round(W / 0.6))))
+    # A brass rail for the display inside, and a shallow glass shelf (AO only: the room shader draws the room).
+    p.face([(x0 + 0.1, 0.0, GZ - 0.9), (x1 - 0.1, 0.0, GZ - 0.9), (x1 - 0.1, TR0, GZ - 0.9), (x0 + 0.1, TR0, GZ - 0.9)],
+           OCCLUDER, out=(0, 0, 1))
+    fascia(p, x0, x1)
     return p
 
 
 def sf_pier(W=0.5):
-    """A cast-iron pilaster between shop fronts: base block, fluted shaft, capital, then brick above the sign."""
+    """A panelled pilaster between shop fronts: plinth block, a sunk panel in the shaft, a moulded capital, then a
+    scrolled console bracket closing the fascia, the cornice running over it."""
     p = Piece("sf_pier", W, design_height=GROUND)
     x0, x1 = -W / 2, W / 2
-    p.box(x0, x1, 0.0, 0.45, 0.0, 0.1, FRAME, 0.95, skip=("back",))
-    p.box(x0 + 0.02, x1 - 0.02, 0.45, 0.52, 0.0, 0.085, FRAME, 1.0, skip=("back",))
-    p.box(x0 + 0.04, x1 - 0.04, 0.52, SB0 - 0.2, 0.0, 0.06, FRAME, 1.0, skip=("back",))
-    for k in range(4):  # flutes: shallow dark grooves
-        x = x0 + 0.08 + k * (W - 0.16) / 3
-        p.box(x - 0.012, x + 0.012, 0.6, SB0 - 0.3, 0.06, 0.062, FRAME, 0.62, skip=("back",))
-    prof = [(SB0 - 0.2, 0.06), (SB0 - 0.16, 0.06)] + arc(SB0 - 0.16, 0.06, SB0 - 0.05, 0.11, 3, 1)[1:] + \
-        [(SB0, 0.12), (SB0, 0.0)]
-    cap = Piece("tmp")
-    cap.profile([(SB0 - 0.2, 0.0)] + prof, x0, x1, FRAME, caps=True)
-    p.absorb(cap)
-    p.face([(x0, 0, 0), (x1, 0, 0), (x1, SB0, 0), (x0, SB0, 0)], OCCLUDER, out=(0, 0, 1))
-    storefront_upper(p, x0, x1, pier=True)
+    pz = 0.16
+    p.box(x0 - 0.02, x1 + 0.02, 0.0, 0.55, 0.0, pz + 0.04, TRIM, 0.95, skip=("back",))          # plinth block
+    p.face([(x0 - 0.02, 0.55, pz + 0.04), (x1 + 0.02, 0.55, pz + 0.04), (x1, 0.6, pz), (x0, 0.6, pz)], TRIM, 1.0,
+           out=(0, 1, 0.5))
+    p.box(x0, x1, 0.6, HEAD - 0.12, 0.0, pz, FRAME, 1.0, skip=("back", "top", "bottom"))          # shaft
+    # The sunk panel with a bead round it.
+    a, b, c, d = x0 + 0.08, x1 - 0.08, 0.8, HEAD - 0.35
+    p.box(a, b, c, d, pz - 0.02, pz + 0.0005, FRAME, 0.78, skip=("back",))
+    for (u0, u1, v0, v1) in ((a - 0.015, b + 0.015, c - 0.015, c), (a - 0.015, b + 0.015, d, d + 0.015),
+                             (a - 0.015, a, c, d), (b, b + 0.015, c, d)):
+        p.box(u0, u1, v0, v1, pz, pz + 0.012, FRAME, 1.05, skip=("back",))
+    # Capital: astragal, neck, abacus.
+    cap = [(HEAD - 0.12, pz), (HEAD - 0.12, pz + 0.015)] + arc(HEAD - 0.12, pz + 0.015, HEAD - 0.09, pz + 0.025, 2, 1)[1:]
+    cap += [(HEAD - 0.06, pz + 0.025), (HEAD - 0.06, pz + 0.05), (FA0, pz + 0.06), (FA0, 0.0)]
+    cp = Piece("tmp")
+    cp.profile([(HEAD - 0.12, 0.0)] + cap, x0 - 0.01, x1 + 0.01, FRAME, caps=True)
+    p.absorb(cp)
+    # Console bracket: a scroll in profile, 0.32 wide, growing out to carry the cornice.
+    cw = min(0.34, W - 0.08)
+    prof = [(FA0, 0.0), (FA0, 0.1)]
+    for k in range(1, 7):
+        t = k / 6
+        prof.append((FA0 + (FA1 - FA0) * t, 0.1 + 0.2 * (t ** 1.6) + 0.025 * math.sin(t * math.pi * 2)))
+    prof += [(FA1 + 0.1, 0.34), (FA1 + 0.1, 0.0)]
+    br = Piece("tmp")
+    br.profile(prof, -cw / 2, cw / 2, FRAME, caps=True)
+    p.absorb(br)
+    # The cornice runs on over the pier (and the fascia's board line behind the console).
+    fascia(p, x0, x1)
     return p
 
 
-def sf_entry(W=1.8, depth=1.1):
-    """The recessed entry: tiled floor, glass side returns over low bulkheads, a wood-and-glass door with a transom,
-    kick plate and push bar; the transom, sign band and cornice continue over it."""
+def sf_entry(W=1.8, depth=1.25):
+    """The recessed entry: a mosaic floor with a border and the shop's number, glass side returns over panelled
+    risers, a door with glazing bars, kick plate and push bar at the back, the transom and fascia running over."""
     p = Piece("sf_entry", W, design_height=GROUND)
     x0, x1 = -W / 2, W / 2
-    gz = -0.1
     d = -depth
-    # Floor: mosaic tile at the step (TRIM), a brass threshold.
-    p.face([(x0, 0.01, 0.0), (x1, 0.01, 0.0), (x1, 0.01, d), (x0, 0.01, d)], TRIM, 0.95, out=(0, 1, 0))
-    p.box(x0 + 0.35, x1 - 0.35, 0.01, 0.02, d, d + 0.08, GALV, 1.1, skip=("bottom",))
-    # Side returns: bulkhead + glass, both sides.
+    # Floor: a border of dark tile round a pale field of mosaic (squares, so it reads), a marble step at the front.
+    p.box(x0, x1, 0.0, 0.03, -0.02, 0.07, TRIM, 1.0, skip=("back", "bottom"))
+    p.face([(x0, 0.012, -0.02), (x1, 0.012, -0.02), (x1, 0.012, d), (x0, 0.012, d)], TRIM, 0.62, out=(0, 1, 0))
+    for i in range(int(W / 0.2)):
+        for j in range(int(depth / 0.2)):
+            xa, za = x0 + 0.12 + i * 0.2, -0.1 - j * 0.2
+            if xa + 0.16 > x1 - 0.1 or za - 0.16 < d + 0.08:
+                continue
+            p.box(xa, xa + 0.18, 0.012, 0.014, za - 0.18, za, TRIM, 1.0 + 0.1 * ((i + j) % 2), skip=("bottom",))
+    # Side returns: riser and glass, both sides, with corner posts at the front and at the door line.
     for sx, nx in ((x0, 1), (x1, -1)):
-        zs = [gz, d]
-        p.face([(sx, 0.0, gz), (sx, 0.55, gz), (sx, 0.55, d), (sx, 0.0, d)], FRAME, 0.85, out=(nx, 0, 0))
-        uvs = [(0, 1), (1, 1), (1, 0), (0, 0)]
-        p.face([(sx, 0.6, gz), (sx, 0.6, d), (sx, TR0, d), (sx, TR0, gz)], GLASS, 1.0, out=(nx, 0, 0), uvs=uvs,
-               extra=(depth / 4.0, (TR0 - 0.6) / 4.0))
-        p.box(sx - 0.02, sx + 0.02, 0.55, 0.6, d, gz, FRAME, 1.0)
-        p.box(sx - 0.02, sx + 0.02, TR0, TR0 + 0.09, d, gz, DARK, 0.9)
-        p.box(sx - 0.025, sx + 0.025, 0.6, SB0, d - 0.03, d + 0.03, DARK, 0.85)  # corner post at the door line
-    # Ceiling of the recess (pressed tin, dark), front fascia over the opening.
-    p.face([(x0, SB0 - 0.05, gz), (x0, SB0 - 0.05, d), (x1, SB0 - 0.05, d), (x1, SB0 - 0.05, gz)], FRAME, 0.55,
-           out=(0, -1, 0))
-    frame_box(p, x0, x1, TR0, TR0 + 0.09, gz - 0.02, gz + 0.06, DARK)
-    p.pane(x0 + 0.03, x1 - 0.03, TR0 + 0.09, SB0 - 0.05, gz - 0.02, shade=0.9)
-    frame_box(p, x0, x1, SB0 - 0.05, SB0, gz, 0.0, DARK)
-    # The door, at the back of the recess: frame, leaf, glass, kick plate, push bar, hinges, a transom light over it.
-    dw, dh = 0.95, 2.2
+        p.face([(sx, 0.0, GZ), (sx, STALL, GZ), (sx, STALL, d), (sx, 0.0, d)], FRAME, 0.9, out=(nx, 0, 0))
+        p.box(sx - 0.02 * nx, sx + 0.03 * nx, 0.16, 0.33, d + 0.02, GZ - 0.02, GALV, 1.1)   # kick plate on the riser
+        p.box(sx, sx + 0.04 * nx, STALL - 0.04, STALL + 0.02, d, GZ, FRAME, 1.0)          # its board
+        p.face([(sx, STALL + 0.02, GZ), (sx, STALL + 0.02, d), (sx, TR0, d), (sx, TR0, GZ)], GLASS, 1.0, out=(nx, 0, 0),
+               uvs=[(0, 1), (1, 1), (1, 0), (0, 0)], extra=(depth / 4.0, (TR0 - STALL) / 4.0))
+        for zz in (GZ, d + 0.03):
+            p.box(sx - 0.035, sx + 0.035, 0.0, HEAD, zz - 0.035, zz + 0.035, FRAME, 0.95)
+        p.box(sx - 0.02, sx + 0.02, TR0, TR0 + 0.1, d, GZ, FRAME, 0.9)
+        p.face([(sx, TR0 + 0.1, GZ), (sx, HEAD, GZ), (sx, HEAD, d), (sx, TR0 + 0.1, d)], FRAME, 0.7, out=(nx, 0, 0))
+    # Front: the plinth returns, the transom over the recess, the ceiling (beaded boards).
+    p.face([(x0, HEAD, GZ), (x0, HEAD, d), (x1, HEAD, d), (x1, HEAD, GZ)], FRAME, 0.6, out=(0, -1, 0))
+    for k in range(1, int(depth / 0.1)):
+        z = GZ - k * 0.1
+        if z > d:
+            p.box(x0, x1, HEAD - 0.006, HEAD, z - 0.006, z, FRAME, 0.5, skip=("top",))
+    transom(p, x0, x1, 3)
+    # The door: frame, leaf (rails, stiles, two glazing bars), a transom light over, kick plate, push bar, hinges.
+    dw, dh = 0.92, 2.2
     a, b = -dw / 2, dw / 2
-    frame_box(p, x0, a - 0.02, 0.0, TR0, d - 0.06, d, FRAME, 0.9)
-    frame_box(p, b + 0.02, x1, 0.0, TR0, d - 0.06, d, FRAME, 0.9)
-    frame_box(p, a - 0.06, a - 0.02, 0.0, dh + 0.05, d - 0.02, d + 0.02, FRAME)
-    frame_box(p, b + 0.02, b + 0.06, 0.0, dh + 0.05, d - 0.02, d + 0.02, FRAME)
-    frame_box(p, a - 0.06, b + 0.06, dh + 0.05, dh + 0.12, d - 0.02, d + 0.02, FRAME)
-    p.pane(a - 0.02, b + 0.02, dh + 0.12, TR0, d - 0.03)
-    sash(p, a, b, 0.0, dh, d - 0.01, 0.045, 0.12, 0.32, 0.12)
-    p.box(a + 0.02, b - 0.02, 0.04, 0.28, d - 0.01, d + 0.002, GALV, 1.15, skip=("back",))  # kick plate
-    p.bar((a + 0.15, 1.02, d + 0.06), (b - 0.15, 1.02, d + 0.06), 0.03, 0.03, GALV)      # push bar
-    for x in (a + 0.18, b - 0.18):
-        p.bar((x, 1.02, d + 0.06), (x, 1.02, d), 0.02, 0.02, GALV)
+    frame_box(p, x0, a - 0.04, 0.0, TR0, d - 0.05, d, FRAME, 0.92)
+    frame_box(p, b + 0.04, x1, 0.0, TR0, d - 0.05, d, FRAME, 0.92)
+    frame_box(p, a - 0.07, a - 0.02, 0.0, dh + 0.06, d - 0.02, d + 0.03, FRAME)
+    frame_box(p, b + 0.02, b + 0.07, 0.0, dh + 0.06, d - 0.02, d + 0.03, FRAME)
+    frame_box(p, a - 0.07, b + 0.07, dh + 0.06, dh + 0.14, d - 0.02, d + 0.03, FRAME)
+    p.pane(a - 0.02, b + 0.02, dh + 0.14, TR0, d - 0.03)
+    gx0, gx1, gy0, gy1 = sash(p, a, b, 0.0, dh, d - 0.005, 0.05, 0.13, 0.36, 0.12, lites=(1, 3), bar=0.03)
+    p.box(a + 0.02, b - 0.02, 0.03, 0.3, d - 0.005, d + 0.001, GALV, 1.15, skip=("back",))   # kick plate
+    p.bar((a + 0.16, 1.05, d + 0.07), (b - 0.16, 1.05, d + 0.07), 0.028, 0.028, GALV)
+    for x in (a + 0.19, b - 0.19):
+        p.bar((x, 1.05, d + 0.07), (x, 1.05, d - 0.005), 0.02, 0.02, GALV)
     for y in (0.25, 1.1, 1.95):
-        p.box(a - 0.02, a + 0.0, y, y + 0.1, d - 0.005, d + 0.015, GALV, 1.0)
-    # Side walls of the recess above the glass up to the ceiling.
-    for sx, nx in ((x0, 1), (x1, -1)):
-        p.face([(sx, TR0 + 0.09, gz), (sx, SB0 - 0.05, gz), (sx, SB0 - 0.05, d), (sx, TR0 + 0.09, d)], FRAME, 0.7,
-               out=(nx, 0, 0))
-    storefront_upper(p, x0, x1)
+        p.box(a - 0.025, a - 0.005, y, y + 0.1, d - 0.005, d + 0.02, GALV, 1.0)
+    p.box(b - 0.09, b - 0.05, 1.25, 1.33, d - 0.005, d + 0.02, GALV, 1.1)  # the lock
+    # Plinth across the front at the sides of the opening's posts; fascia over all.
+    fascia(p, x0, x1)
+    return p
+
+
+def sf_shutter(W=2.4):
+    """Closed for the day: a roll-down steel shutter of curled slats between guide channels, a bottom bar with
+    two lift handles and a padlock hasp, its coil box under the fascia."""
+    p = Piece("sf_shutter", W, cap=0.08, design_height=GROUND)
+    x0, x1 = -W / 2, W / 2
+    bulkhead_h = 0.0
+    top = HEAD - 0.26
+    # Slats: each 76 mm, a curl you can see (a shallow S in profile), one profile up the whole curtain.
+    prof = [(bulkhead_h + 0.12, -0.05)]
+    y = bulkhead_h + 0.12
+    while y < top - 0.001:
+        y1 = min(y + 0.076, top)
+        prof += [(y + 0.012, -0.055), (y + 0.03, -0.035), (y + 0.05, -0.03), (y + 0.066, -0.042), (y1, -0.05)]
+        y = y1
+    p.profile(prof, x0 + 0.07, x1 - 0.07, GALV, segs=2)
+    # Bottom bar (angle) with rubber astragal, two handles, a padlock on its hasp at the middle.
+    p.box(x0 + 0.07, x1 - 0.07, 0.02, 0.12, -0.065, -0.03, GALV, 0.85)
+    p.box(x0 + 0.07, x1 - 0.07, 0.0, 0.02, -0.06, -0.035, DARK, 0.6)
+    for x in (x0 + W * 0.25, x1 - W * 0.25):
+        p.bar((x - 0.07, 0.1, -0.02), (x + 0.07, 0.1, -0.02), 0.02, 0.02, GALV)
+        for xx in (x - 0.07, x + 0.07):
+            p.bar((xx, 0.1, -0.02), (xx, 0.1, -0.04), 0.02, 0.02, GALV)
+    p.box(-0.04, 0.04, 0.02, 0.1, -0.03, 0.0, IRON, 1.05)
+    p.box(-0.03, 0.03, -0.06, 0.03, -0.02, 0.01, GALV, 1.1)
+    # Guide channels at both ends, in the reveal.
+    for x, s in ((x0, 1), (x1, -1)):
+        xa, xb = (x, x + 0.08) if s > 0 else (x - 0.08, x)
+        p.box(xa, xb, 0.0, top, -0.09, 0.0, IRON, 0.9, skip=("back",))
+        p.box(xa, xb, 0.0, top, -0.065, -0.02, DARK, 0.5, skip=("back", "front"))
+        p.face([(xa, 0.0, -0.09), (xb, 0.0, -0.09), (xb, top, -0.09), (xa, top, -0.09)], OCCLUDER, out=(0, 0, 1))
+    # The coil box: a galvanised hood over the roll, end plates and bolts.
+    p.box(x0, x1, top, HEAD + 0.06, -0.09, 0.2, GALV, 0.95, skip=("back",))
+    p.profile([(top, 0.2), (top + 0.04, 0.23), (HEAD + 0.02, 0.23), (HEAD + 0.06, 0.2)], x0, x1, GALV)
+    for x in (x0 + 0.03, x1 - 0.03):
+        p.box(x - 0.02, x + 0.02, top + 0.12, top + 0.16, 0.2, 0.235, IRON, 1.0)
+    p.box(x0, x1, HEAD + 0.06, FA0, 0.0, 0.04, FRAME, 0.9, skip=("back",))
+    # The wall behind the curtain, in shadow.
+    p.face([(x0, 0.0, -0.1), (x1, 0.0, -0.1), (x1, top, -0.1), (x0, top, -0.1)], OCCLUDER, out=(0, 0, 1))
+    fascia(p, x0, x1)
+    return p
+
+
+def sf_awning(W=2.4):
+    """A shop's canvas awning, fixed out on its iron frame from under the fascia: a sloped cover in striped
+    canvas (two colours, 25 cm stripes), a scalloped valance, triangular side cheeks, the iron arms."""
+    p = Piece("sf_awning", W, cap=0.06)
+    x0, x1 = -W / 2, W / 2
+    y_top, y_low, reach = HEAD + 0.02, HEAD - 0.62, 1.35
+    n = max(2, int(round(W / 0.25)))
+    for k in range(n):
+        xa, xb = x0 + W * k / n, x0 + W * (k + 1) / n
+        part = CANVAS if k % 2 == 0 else CANVAS2
+        # The cover sags a touch between the arms (two faces, a shallow crease).
+        mz, my = reach * 0.55, y_top - (y_top - y_low) * 0.55 - 0.02
+        p.face([(xa, y_top, 0.05), (xb, y_top, 0.05), (xb, my, mz), (xa, my, mz)], part, 1.0, out=(0, 1, 0.6))
+        p.face([(xa, my, mz), (xb, my, mz), (xb, y_low, reach), (xa, y_low, reach)], part, 1.0, out=(0, 1, 0.5))
+        # Its underside (lit through: paler).
+        p.face([(xa, y_top - 0.004, 0.05), (xa, my - 0.004, mz), (xb, my - 0.004, mz), (xb, y_top - 0.004, 0.05)], part,
+               0.75, out=(0, -1, -0.6))
+        p.face([(xa, my - 0.004, mz), (xa, y_low - 0.004, reach), (xb, y_low - 0.004, reach), (xb, my - 0.004, mz)], part,
+               0.7, out=(0, -1, -0.5))
+        # Valance: one scallop per stripe.
+        vb = y_low - 0.24
+        p.face([(xa, y_low, reach), (xb, y_low, reach), (xb, vb + 0.06, reach), ((xa + xb) / 2, vb, reach),
+                (xa, vb + 0.06, reach)], part, 0.95, out=(0, 0, 1))
+        p.face([(xa, y_low, reach - 0.003), (xa, vb + 0.06, reach - 0.003), ((xa + xb) / 2, vb, reach - 0.003),
+                (xb, vb + 0.06, reach - 0.003), (xb, y_low, reach - 0.003)], part, 0.7, out=(0, 0, -1))
+    # Side cheeks.
+    for x, s in ((x0, -1), (x1, 1)):
+        p.face([(x, y_top, 0.05), (x, y_low, reach), (x, y_low - 0.18, reach), (x, y_low - 0.18, 0.05)], CANVAS, 0.9,
+               out=(s, 0, 0))
+    # Iron frame: a rail along the front, arms from the wall to it, the wall plate.
+    p.bar((x0 + 0.02, y_low - 0.01, reach - 0.02), (x1 - 0.02, y_low - 0.01, reach - 0.02), 0.025, 0.025, IRON)
+    for x in (x0 + 0.03, 0.0, x1 - 0.03):
+        p.bar((x, y_low - 0.35, 0.02), (x, y_low - 0.01, reach - 0.03), 0.02, 0.02, IRON)
+    p.box(x0, x1, y_top - 0.03, y_top + 0.06, 0.0, 0.06, IRON, 0.9, skip=("back",))
+    return p
+
+
+# ---- walls (round 2): the base course, quoins, rusticated ground floors -----------------------------------------
+
+
+def plinth():
+    """The base course (water table) where the wall meets the sidewalk: 1 m stones, 0.5 m tall, standing 7 cm
+    proud with a weathered, chamfered top and a fine joint at each end."""
+    p = Piece("plinth", 1.0)
+    prof = [(0.0, 0.0), (0.0, 0.07), (0.42, 0.07), (0.47, 0.045), (0.5, 0.0)]
+    p.profile(prof, -0.497, 0.497, TRIM)
+    for x, s in ((-0.497, -1), (0.497, 1)):
+        p.face([(x, y, z) for (y, z) in prof[::-1 if s > 0 else 1]], TRIM, 0.55, out=(s, 0, 0))
+    p.face([(-0.497, 0.0, 0.002), (0.497, 0.0, 0.002), (0.497, 0.5, 0.002), (-0.497, 0.5, 0.002)], OCCLUDER, out=(0, 0, 1))
+    return p
+
+
+def quoin():
+    """Quoins up one floor (3.4 m) of a building's corner: dressed stones alternately long and short on each
+    face, 35 mm proud, chamfered, a mortar joint between. Placed at the right-hand end of a wall (x = 0), the
+    corner turning back into -z there (the next wall's face is the plane x = 0, facing +x)."""
+    p = Piece("quoin", 0.0, design_height=FLOOR)
+    n = 8
+    h = FLOOR / n
+    e, c = 0.035, 0.012  # proud, chamfer
+    for k in range(n):
+        y0, y1 = k * h + 0.006, (k + 1) * h - 0.006
+        la, lb = (0.62, 0.34) if k % 2 == 0 else (0.34, 0.62)
+        # Face A (z = 0 wall): x from -la to the corner; face B (x = 0 wall): z from -lb to the corner.
+        sh = random.Random(k).uniform(0.92, 1.08)
+        # Front of A, chamfers round it.
+        p.face([(-la + c, y0 + c, e), (e - c, y0 + c, e), (e - c, y1 - c, e), (-la + c, y1 - c, e)], TRIM, sh, out=(0, 0, 1))
+        p.face([(-la, y0, 0), (-la + c, y0 + c, e), (-la + c, y1 - c, e), (-la, y1, 0)], TRIM, sh * 0.9, out=(-1, 0, 0.5))
+        p.face([(-la, y0, 0), (e, y0, 0), (e - c, y0 + c, e), (-la + c, y0 + c, e)], TRIM, sh * 0.8, out=(0, -1, 0.5))
+        p.face([(-la + c, y1 - c, e), (e - c, y1 - c, e), (e, y1, 0), (-la, y1, 0)], TRIM, sh, out=(0, 1, 0.5))
+        # Front of B, chamfers.
+        p.face([(e, y0 + c, e - c), (e, y0 + c, -lb + c), (e, y1 - c, -lb + c), (e, y1 - c, e - c)], TRIM, sh, out=(1, 0, 0))
+        p.face([(0, y0, -lb), (e, y0 + c, -lb + c), (e, y1 - c, -lb + c), (0, y1, -lb)], TRIM, sh * 0.9, out=(0.5, 0, -1))
+        p.face([(0, y0, -lb), (0, y0, e), (e, y0 + c, e - c), (e, y0 + c, -lb + c)], TRIM, sh * 0.8, out=(0.5, -1, 0))
+        p.face([(e, y1 - c, -lb + c), (e, y1 - c, e - c), (0, y1, e), (0, y1, -lb)], TRIM, sh, out=(0.5, 1, 0))
+        # The arris (the corner chamfer between the two fronts).
+        p.face([(e - c, y0 + c, e), (e, y0 + c, e - c), (e, y1 - c, e - c), (e - c, y1 - c, e)], TRIM, sh * 1.05, out=(1, 0, 1))
+    return p
+
+
+def wall_ground_rustic(W=3.0):
+    """A ground floor in banded rustication (stone or stucco): 0.42 m courses, each with a chamfered V joint top
+    and bottom, standing 4 cm proud. Painted with the wall's own texture."""
+    p = Piece("wall_ground_rustic", W, design_height=GROUND)
+    x0, x1 = -W / 2, W / 2
+    n = int(round(GROUND / 0.42))
+    h = GROUND / n
+    for k in range(n):
+        y0, y1 = k * h, (k + 1) * h
+        e, c = 0.04, 0.03
+        prof = [(y0, 0.0), (y0 + c, e), (y1 - c, e), (y1, 0.0)]
+        p.profile(prof, x0, x1, BRICK, shade=random.Random(k + 40).uniform(0.94, 1.04))
+    return p
+
+
+# ---- garage and loading doors (round 2) -------------------------------------------------------------------------
+
+
+def slats(p, x0, x1, y0, y1, z, rib=0.076, depth=0.02, part=GALV):
+    """A roll-up door's curtain: curled slats (a shallow S every `rib`), one profile from y0 to y1 at z."""
+    prof = [(y0, z)]
+    y = y0
+    while y < y1 - 0.001:
+        ya = min(y + rib, y1)
+        prof += [(y + rib * 0.16, z - depth * 0.2), (y + rib * 0.4, z + depth * 0.5), (y + rib * 0.66, z + depth * 0.6),
+                 (y + rib * 0.87, z + depth * 0.1), (ya, z)]
+        y = ya
+    p.profile(prof, x0, x1, part, segs=2)
+
+
+def gf_garage(W=4.4):
+    """A garage door in a ground-floor wall: the opening (3.2 x 2.9 m) through a 35 cm wall, a steel lintel, a
+    sectional door of four ribbed panels with a row of lights, handle and lock, steel jamb guards, two bollards."""
+    ow, oh, rv = 3.2, 2.9, 0.35
+    p = Piece("gf_garage", W, centre_half=ow / 2 + 0.55, design_height=GROUND)
+    hx0, hx1 = -ow / 2, ow / 2
+    wall_with_hole(p, W, GROUND, hx0, hx1, 0.0, oh, reveal=rv, skip_bottom_reveal=True)
+    dz = -rv + 0.04
+    rows = 4
+    ph = oh / rows
+    for r in range(rows):
+        y0, y1 = r * ph, (r + 1) * ph
+        # Panel face, a meeting joint between panels, two stiffening ribs pressed in.
+        p.face([(hx0, y0 + 0.01, dz), (hx1, y0 + 0.01, dz), (hx1, y1 - 0.01, dz), (hx0, y1 - 0.01, dz)], GALV, 1.0,
+               out=(0, 0, 1))
+        p.box(hx0, hx1, y0, y0 + 0.01, dz - 0.03, dz - 0.002, DARK, 0.4, skip=("back",))
+        if r == rows - 2:  # the row of lights
+            n = 6
+            for k in range(n):
+                a = hx0 + 0.15 + k * (ow - 0.3) / n
+                b = a + (ow - 0.3) / n - 0.1
+                p.box(a - 0.02, b + 0.02, y0 + 0.2, y1 - 0.2, dz, dz + 0.012, FRAME, 0.95, skip=("back",))
+                p.pane(a, b, y0 + 0.22, y1 - 0.22, dz + 0.004)
+            continue
+        for yy in (y0 + ph * 0.33, y0 + ph * 0.66):
+            p.box(hx0 + 0.05, hx1 - 0.05, yy - 0.02, yy + 0.02, dz, dz + 0.012, GALV, 0.95, skip=("back",))
+    p.box(-0.12, 0.12, 0.08, 0.14, dz, dz + 0.05, GALV, 1.1)   # lift handle
+    p.box(-0.03, 0.03, 0.9, 1.0, dz, dz + 0.02, IRON, 1.0)      # lock
+    # Tracks just inside the jambs, the lintel (a steel angle), jamb guards (angles), two bollards.
+    for x, s in ((hx0, 1), (hx1, -1)):
+        p.box(x, x + s * 0.06, 0.0, oh, dz - 0.1, dz, IRON, 0.6)
+        p.box(x - s * 0.005, x + s * 0.005, 0.0, 1.2, -rv, 0.0, SAFETY, 1.0)
+        p.box(x - s * 0.08, x, 0.0, 1.2, -0.005, 0.005, SAFETY, 1.0)
+        bx = x - s * 0.42
+        p.cylinder((bx, 0.0, 0.25), (bx, 0.95, 0.25), 0.1, SAFETY, n=12)
+        p.cylinder((bx, 0.95, 0.25), (bx, 1.0, 0.25), 0.075, SAFETY, n=12)
+    p.box(hx0 - 0.2, hx1 + 0.2, oh, oh + 0.2, -0.01, 0.012, IRON, 0.9, skip=("back",))
+    p.face([(hx0, oh, -rv), (hx1, oh, -rv), (hx1, oh, 0.0), (hx0, oh, 0.0)], IRON, 0.5, out=(0, -1, 0))
+    return p
+
+
+def gf_loading(W=5.6):
+    """A loading bay: a 4.2 x 3.7 m roll-up door, black dock seal pads round it, rubber bumpers, a steel canopy
+    on two hangers, a dock light on its swing arm, yellow jamb guards and bollards."""
+    ow, oh, rv = 4.2, 3.7, 0.35
+    p = Piece("gf_loading", W, centre_half=ow / 2 + 0.6, design_height=GROUND)
+    hx0, hx1 = -ow / 2, ow / 2
+    wall_with_hole(p, W, GROUND, hx0, hx1, 0.0, oh, reveal=rv, skip_bottom_reveal=True)
+    slats(p, hx0, hx1, 0.0, oh - 0.3, -rv + 0.06, rib=0.11, depth=0.03)
+    p.box(hx0, hx1, 0.0, 0.08, -rv + 0.03, -rv + 0.1, GALV, 0.8)
+    p.box(hx0, hx1, oh - 0.32, oh, -rv + 0.02, -rv + 0.3, GALV, 0.9, skip=("back",))  # the coil hood inside the head
+    # Seal pads (black foam in vinyl) up both jambs and across the head; bumpers at the foot.
+    for x, s in ((hx0, -1), (hx1, 1)):
+        xa, xb = (x - 0.3, x) if s < 0 else (x, x + 0.3)
+        p.box(xa, xb, 0.9, oh + 0.3, 0.0, 0.25, DARK, 0.75, skip=("back",))
+        for yy in (1.2, 2.2, 3.2):
+            p.box(xa, xb, yy, yy + 0.02, 0.25, 0.252, SAFETY, 1.0, skip=("back",))  # yellow guide stripes
+        bx = x + s * 0.2
+        p.box(bx - 0.13, bx + 0.13, 0.35, 0.9, 0.0, 0.11, DARK, 0.6, skip=("back",))  # bumper
+        p.box(x - s * 0.005, x + s * 0.005, 0.0, 1.2, -rv, 0.0, SAFETY, 1.0)
+        cx = x + s * 0.75
+        p.cylinder((cx, 0.0, 0.35), (cx, 1.1, 0.35), 0.11, SAFETY, n=12)
+        p.cylinder((cx, 1.1, 0.35), (cx, 1.16, 0.35), 0.08, SAFETY, n=12)
+    p.box(hx0 - 0.3, hx1 + 0.3, oh + 0.3, oh + 0.55, 0.0, 0.25, DARK, 0.75, skip=("back",))
+    # Canopy: a galvanised sheet on a channel, two tie rods back to the wall.
+    cy = oh + 0.62
+    p.face([(hx0 - 0.5, cy, 0.0), (hx1 + 0.5, cy, 0.0), (hx1 + 0.5, cy - 0.15, 1.5), (hx0 - 0.5, cy - 0.15, 1.5)], GALV, 1.0,
+           out=(0, 1, 0.1))
+    p.face([(hx0 - 0.5, cy - 0.01, 0.0), (hx0 - 0.5, cy - 0.16, 1.5), (hx1 + 0.5, cy - 0.16, 1.5), (hx1 + 0.5, cy - 0.01, 0.0)],
+           GALV, 0.6, out=(0, -1, -0.1))
+    p.box(hx0 - 0.5, hx1 + 0.5, cy - 0.32, cy - 0.15, 1.45, 1.52, IRON, 0.9)
+    for x in (hx0 - 0.3, hx1 + 0.3):
+        p.bar((x, cy - 0.2, 1.48), (x, cy + 0.9, 0.0), 0.02, 0.02, IRON)
+    # Dock light: a wall bracket, a swing arm, a lamp head.
+    lx = hx1 + 0.55
+    p.box(lx - 0.06, lx + 0.06, 2.4, 2.6, 0.0, 0.04, IRON, 0.9)
+    p.bar((lx, 2.5, 0.04), (lx - 0.4, 2.5, 0.75), 0.03, 0.03, IRON)
+    p.cylinder((lx - 0.4, 2.5, 0.75), (lx - 0.42, 2.42, 0.9), 0.1, GALV, n=10)
     return p
 
 
@@ -1279,6 +1620,66 @@ def downspout():
     return p
 
 
+# ---- channel letters (round 2): the shop names over the fascias, in 3D ---------------------------------------------
+#
+# Every letter the signs use, cut from the sign font (Oswald SemiBold, SIL Open Font License, the one font all of
+# Kaskaw's signs are lettered in: game/src/SignFont.h) as Blender text, converted to a mesh and extruded into a
+# channel letter: a face (lit from inside after dark), 5 cm returns, a slim bevel. Cap height 1 m; the game scales
+# them to the fascia and sets them along it. Names are glyph_<hex code>.
+
+GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&'.,-!?:/+$#%@\"()"
+
+
+def glyph_pieces(font_path):
+    if not font_path or not os.path.exists(font_path):
+        print(f"  (no sign font at {font_path}: no channel letters)")
+        return []
+    font = bpy.data.fonts.load(font_path)
+    coll = bpy.context.scene.collection
+
+    def text_mesh(ch):
+        cu = bpy.data.curves.new("glyph", "FONT")
+        cu.body = ch
+        cu.font = font
+        cu.size = 1.0
+        cu.extrude = 0.025
+        cu.bevel_depth = 0.0
+        cu.resolution_u = 2
+        cu.fill_mode = "BOTH"
+        ob = bpy.data.objects.new("glyph", cu)
+        coll.objects.link(ob)
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        tris = []
+        for poly in me.polygons:
+            tris.append(([tuple(me.vertices[i].co) for i in poly.vertices], tuple(poly.normal)))
+        ev.to_mesh_clear()
+        coll.objects.unlink(ob)
+        bpy.data.objects.remove(ob)
+        bpy.data.curves.remove(cu)
+        return tris
+
+    cap = max(v[1] for f, _ in text_mesh("H") for v in f)
+    scale = 1.0 / cap
+    out = []
+    for ch in GLYPHS:
+        faces = text_mesh(ch)
+        if not faces:
+            continue
+        xs = [v[0] for f, _ in faces for v in f]
+        x0, x1 = min(xs), max(xs)
+        depth = 0.05
+        p = Piece("glyph_%02x" % ord(ch), (x1 - x0) * scale, design_height=1.0, design_depth=depth)
+        for verts, n in faces:
+            pts = [((x - x0) * scale - (x1 - x0) * scale / 2, y * scale, (z + 0.025) / 0.05 * depth) for (x, y, z) in verts]
+            part = LETTER if n[2] > 0.7 else DARK
+            p.face(pts, part, 1.0 if part == LETTER else 0.8, out=n)
+        out.append(p)
+    print(f"  {len(out)} channel letters from {os.path.basename(font_path)}")
+    return out
+
+
 def _v2():
     out = []
     # Upper-floor bays (3.4 m floor, 3.0 m bay; windows 1.3 x 1.9 on a 0.85 m sill unless said).
@@ -1297,6 +1698,14 @@ def _v2():
     out.append(sf_display())
     out.append(sf_pier())
     out.append(sf_entry())
+    # Round 2: shutters, awnings, the base course, quoins, rustication, garage and loading doors.
+    out.append(sf_shutter())
+    out.append(sf_awning())
+    out.append(plinth())
+    out.append(quoin())
+    out.append(wall_ground_rustic())
+    out.append(gf_garage())
+    out.append(gf_loading())
     # Wall bands.
     out.append(plain_wall("wall_floor", 3.0, FLOOR))
     out.append(plain_wall("wall_ground", 3.0, GROUND))
@@ -1322,8 +1731,10 @@ PIECES = [cornice_metal, cornice_metal_end, cornice_stone, coping, belt, sill,
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = argv[0] if argv else "assets/buildings/facade_kit.rfk"
+    font = argv[argv.index("--font") + 1] if "--font" in argv else \
+        "out/build/unix-release/bin/assets/fonts/oswald/Oswald-SemiBold.ttf"
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    write_kit([make() for make in PIECES] + V2_PIECES, out)
+    write_kit([make() for make in PIECES] + V2_PIECES + glyph_pieces(font), out)
 
 
 if __name__ == "__main__":

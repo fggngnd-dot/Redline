@@ -59,6 +59,17 @@ colours, bridges, river walls and a lakeshore.
 - **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
   with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **The facade kit** (2027-01-01, the buildings rebuild): the faces of ordinary walk-ups, flats and shop
+  rows (2 to 9 floors, today's city) are made only of pieces modelled in Blender
+  (`tools/buildings/make_facade_kit.py` writes `assets/buildings/facade_kit.rfk`): wall bays with
+  double-hung, Chicago and steel windows in deep reveals, shop fronts (panelled stall risers, kick plates,
+  moulded mullions, glazing-barred transoms, the fascia in the brand's colour with the name in 3D channel
+  letters, striped awnings, roll-down shutters), walk-up doors, garage and loading doors, base courses,
+  quoins, belt courses, rusticated ground floors, cornices, parapets, fire escapes, downspouts and the roof
+  plant. The game only places, stretches and paints them (`game/src/buildings/FacadeKit.*`), and draws one
+  shared copy of each fitted piece wherever it repeats (`KitField`), so a near chunk costs about what it
+  did before the kit. `REDLINE_FACADE_KIT=0` brings back the old faces; `REDLINE_KIT_INSTANCING=0` bakes
+  the pieces into the chunks instead; `REDLINE_KIT_LOG=1` prints the shared copies' numbers.
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
 - **Generated interiors** (`game/src/interiors/`): every interior-tier building gets a real floor plan
