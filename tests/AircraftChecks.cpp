@@ -3630,7 +3630,7 @@ int main()
         a->state.throttleLever = 0.0f;
         a->state.n1.fill(0.0f);
         bool stalled = false;
-        float lowest = 1e9f, stallSpeed = 0.0f;
+        float lowest = 1e9f, stallSpeed = 0.0f, lowPitch = 10.0f;
         // Holding its height at idle while the speed bleeds away (about 1 g), until the wing lets go.
         f.run(60.0f, [&](Aircraft& a, FlightInput& in) {
             in.throttleIdle = true;
@@ -3641,11 +3641,14 @@ int main()
                 stalled = true;
                 stallSpeed = ias;
             }
+            if (stalled)
+                lowPitch = std::min(lowPitch, pitchOf(a));
             lowest = std::min(lowest, ias);
         });
         check(stalled, "held level at idle it slows and stalls", lowest / kKt);
         check(stallSpeed > 55.0f && stallSpeed < 85.0f, "at a real clean 1 g stall speed, 105-165 kt (kt)", stallSpeed / kKt);
-        check(pitchOf(*a) < glm::radians(5.0f), "and the nose drops (deg)", glm::degrees(pitchOf(*a)));
+        // (The lowest after the break: by the minute's end it can be back up, gaining speed in the dive.)
+        check(lowPitch < glm::radians(5.0f), "and the nose drops (deg)", glm::degrees(lowPitch));
     }
 
     std::printf("Same every run\n");

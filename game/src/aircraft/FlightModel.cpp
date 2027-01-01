@@ -827,7 +827,7 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
                    spec.Cldr * s.rudder + spec.rollSpoilerCl * (s.spoilerRollR - s.spoilerRollL);
         // A stalled wing loses its roll damping (one wing drops).
         if (s.stalled)
-            Cl += 0.008f * std::sin(alpha * 37.0f + beta * 11.0f);
+            Cl += (0.008f + 0.012f * std::clamp((spec.mass - 5000.0f) / 30000.0f, 0.0f, 1.0f)) * std::sin(alpha * 37.0f + beta * 11.0f); // (light: gentler)
         float Cm = spec.Cm0 + hl.dCm + spec.Cmalpha * alpha + spec.Cmde * elev + (spec.Cmq * q + spec.Cmadot * alphaDot) * cV * kPitch +
                    0.04f * s.spoilers;
         if (alpha > aStall) {
@@ -835,7 +835,10 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
             // And the tail in the stalled wing's wake: the elevator's pull fades, so full back stick holds the nose a
             // few degrees past the stall instead of hauling it to 45 deg (the Goldcrest pitched 50 up, then 50 down,
             // tumbling before any rudder: 12-31 PC check).
-            Cm -= spec.Cmde * std::min(elev, 0.0f) * 0.3f * smooth(0.0f, 0.12f, alpha - aStall) + 0.8f * smooth(0.0f, 0.2f, alpha - aStall) * (alpha - aStall);
+            // (Light aircraft: a heavy swept wing's stall is its own, the nose-drop above, and it breaks.)
+            const float light = 1.0f - std::clamp((spec.mass - 5000.0f) / 30000.0f, 0.0f, 1.0f);
+            Cm -= light * (spec.Cmde * std::min(elev, 0.0f) * 0.3f * smooth(0.0f, 0.12f, alpha - aStall) +
+                           0.8f * smooth(0.0f, 0.2f, alpha - aStall) * (alpha - aStall));
         }
         const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * yawDamp * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
                          (-spec.Cndr) * s.rudder;
