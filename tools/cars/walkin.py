@@ -65,7 +65,14 @@ ENTRY = {
     "larkmoor-skylight-26": ("door_front_R", 1), "halloran-summit-ridge-40": ("door_front_R", 1),
     "halloran-payload-28": ("door_front_R", 1), "halloran-pop-top-10": ("door_front_R", 1),
     "larkmoor-dewdrop": ("door_front_R", 1),
+    # The military set's carriers: through the door in the back ramp (the ramp stays up), or the Bobr's side door.
+    "corvane-palisade-8x8": ("ramp_door", 3), "ardent-portage": ("ramp_door", 3), "ardent-sabreur": ("ramp_door", 3),
+    "severnik-bobr": ("door_lower_L", 0),
 }
+# (Their troop bays are behind the driver's and the engine's bulkheads: no wheel from inside.)
+MILITARY = {"corvane-palisade-8x8", "ardent-portage", "ardent-sabreur", "severnik-bobr"}
+CAB_APART |= MILITARY
+TROOP = re.compile(r"^seat_(left|right|front_left|front_right)(_\d+)?$")
 # Pieces that open by hand, by name; doors inside you walk through.
 USE = re.compile(r"^(?!slide_(?!locker))(?!.*(hatch|vent|skylight)).*(locker|drawer|fridge|oven|wardrobe|pantry|cupboard|cabinet|vanity_door|sink_door|laundry|toilet_lid|bed_lift|tv_drop|dresser)")
 INSIDE_DOOR = re.compile(r"^(bath_door|bedroom_door|half_bath_door|rear_bath_door|cab_door|toilet_door|shower_door)$")
@@ -219,6 +226,16 @@ def plan(packs, slug):
         # (A caravan's bounds reach out over its drawbar to the coupler: the box ends at its body's front wall.)
         walls = L["body"][0][L["body"][0][:, 1] > main + 0.4]
         hi[2] = min(hi[2], float(walls[:, 2].max()) - 0.12)
+    if slug in MILITARY:
+        # (A carrier's troop bay: from its back door to just in front of its foremost troop seat; the driver's and
+        # the engine's compartments ahead of the bulkhead aren't walked.)
+        troop = [v for k, v in seats.items() if TROOP.match(k)]
+        hi[2] = min(hi[2], max(v[2] for v in troop) + 0.45)
+        # Its roof is the bay's own, over its aisle (not the commander's cupola or a turret ahead of it).
+        bay = P[(P[:, 2] > lo[2]) & (P[:, 2] < hi[2]) & (np.abs(P[:, 0]) < 0.5) & (P[:, 1] > main + 1.2)]
+        if len(bay):
+            roof = min(roof, float(np.percentile(bay[:, 1], 10.0)))
+            hi[1] = roof
     # Lower than a walker but more than a deep stoop: he walks it stooped (headroom); lower still: seats only.
     low = roof - main < STOOP or slug in SEATED_ONLY
     L1 = [f"# {slug}: tools/cars/walkin.py (car frame, metres)"]
@@ -296,10 +313,15 @@ def plan(packs, slug):
     if "seat_front" in seats and slug not in CAB_APART:
         s = seats["seat_front"]
         spots.append(("sit", "front_seat", s - np.array([0, 0.62, 0.08]), 0.0))
+    if slug in MILITARY:
+        # Its troop seats are the file's own (benches facing each other down the bay): their hips, facing in.
+        for k, v in sorted(seats.items()):
+            if TROOP.match(k):
+                spots.append(("sit", k[5:], v, -90.0 if v[0] > 0 else 90.0))
     behind = (sd[2] - 0.6) if sd is not None else hi[2]
     clo, chi = lo + np.array([0, 0.25, 0]), np.array([hi[0], hi[1] - 0.3, behind])
     taken = []
-    for c, (sx, sz), h, fl in sorted(cushions(cen, n, ar, floor, clo, chi, "bed"), key=lambda t: -t[1][0] * t[1][1]):
+    for c, (sx, sz), h, fl in sorted(cushions(cen, n, ar, floor, clo, chi, "bed") if slug not in MILITARY else [], key=lambda t: -t[1][0] * t[1][1]):
         if any(np.linalg.norm((c - t)[[0, 2]]) < 1.0 for t in taken):
             continue
         taken.append(c)
@@ -313,7 +335,7 @@ def plan(packs, slug):
         spots.append(("bed", "bed%d" % len(taken), np.array([c[0], top + 0.12, c[2]]), yaw))
     seatsFound = 0
     coach = slug in COACHES
-    found = cushions(cen, n, ar, floor, clo, chi, "coach" if coach else "sit")
+    found = cushions(cen, n, ar, floor, clo, chi, "coach" if coach else "sit") if slug not in MILITARY else []
     if coach:
         # A coach's double seats: one place each side of the pair's middle.
         pairs = []
@@ -367,7 +389,7 @@ def plan(packs, slug):
         spots.append(("sit", "seat%d" % seatsFound, c + np.array([0, 0.08, 0]) + f * 0.05, yaw))
         if seatsFound >= (80 if coach else 12):
             break
-    if low and not spots:
+    if low and not spots and slug not in MILITARY:
         # A teardrop: its whole floor is the mattress (no cushion over a floor under it): lie on its middle, the head
         # toward the end nearer the nose (the galley's at the back).
         spots.append(("bed", "bed1", np.array([0.0, main + 0.12, (lo[2] + hi[2]) / 2]), 0.0))

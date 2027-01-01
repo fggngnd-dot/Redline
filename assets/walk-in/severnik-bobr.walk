@@ -1,0 +1,17 @@
+# severnik-bobr: tools/cars/walkin.py (car frame, metres)
+box -1.353 0.240 -3.720 1.353 1.840 0.764
+floor 0.490
+low
+door 0 1.076 0.606 -0.496 1.410 1.263 -0.075
+ramp 2.326 0.000 -0.286 1.370 0.641 -0.286 0.421
+duck
+outside 2.726 0 -0.286
+nowheel
+sit front_left 0.560 1.140 0.314 -90
+sit front_right -0.560 1.140 0.314 90
+sit left_1 0.275 1.160 -1.363 -90
+sit left_2 0.275 1.160 -0.816 -90
+sit left_3 0.275 1.160 -0.269 -90
+sit right_1 -0.275 1.160 -1.363 90
+sit right_2 -0.275 1.160 -0.816 90
+sit right_3 -0.275 1.160 -0.269 90

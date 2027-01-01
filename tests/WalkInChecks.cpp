@@ -349,7 +349,9 @@ int main()
         // Someone else drives it off and turns; he stands in the middle and is carried along.
         // (In the middle of its length, but a step away from the door's well.)
         const float midZ = (plan.lo.z + plan.hi.z) * 0.5f;
-        const float awayZ = std::abs(doorMid.z - midZ) < 1.2f ? midZ + (doorMid.z > midZ ? -1.2f : 1.2f) : midZ;
+        // (Kept inside its box: a carrier's troop bay is only a couple of metres long.)
+        const float awayZ = std::clamp(std::abs(doorMid.z - midZ) < 1.2f ? midZ + (doorMid.z > midZ ? -1.2f : 1.2f) : midZ,
+                                       plan.lo.z + 0.35f, plan.hi.z - 0.35f);
         const glm::vec3 standAt(0.0f, plan.decks.empty() ? std::max(plan.lo.y + 0.4f, plan.hi.y - 1.95f) : plan.floor + 0.05f, awayZ);
         sim.spawnPlayer(toWorld(car(), standAt), 0.0f, false);
         run(sim, SimInput{}, 60);

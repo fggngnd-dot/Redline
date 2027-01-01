@@ -1,0 +1,16 @@
+# ardent-sabreur: tools/cars/walkin.py (car frame, metres)
+box -1.528 0.240 -3.163 1.528 1.940 -1.010
+floor 0.490
+low
+door 3 0.056 0.657 -3.092 0.735 1.687 -2.944
+doorpiece ramp_door
+ramp 0.395 0.000 -3.855 0.395 0.638 -2.904 0.679
+duck
+outside 0.395 0 -4.255
+nowheel
+sit left_1 0.612 1.090 -2.413 -90
+sit left_2 0.612 1.090 -1.937 -90
+sit left_3 0.612 1.090 -1.460 -90
+sit right_1 -0.612 1.090 -2.413 90
+sit right_2 -0.612 1.090 -1.937 90
+sit right_3 -0.612 1.090 -1.460 90
