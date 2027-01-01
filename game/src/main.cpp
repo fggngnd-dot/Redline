@@ -632,7 +632,8 @@ bool writeRadioDemo(const std::string& path)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --heat-test N              at frame N: two cars parked side by side 1.2 m apart, 6 m ahead of Teo; the near one alight
-//                              (past its blast), no fire engines: the other chars on the side facing it and catches ~2 min on
+//                              (past its blast), no fire engines (traffic keeps back): the other chars on the side facing it, its
+//                              lamps on that side burst, and it catches ~2 min on
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
