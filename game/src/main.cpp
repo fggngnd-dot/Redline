@@ -11441,6 +11441,16 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::Mesh* shadow = nullptr;
                 if (const redline::Mesh* body = streetKit.mesh(arm, distance, &shadow)) {
                     instances.push_back({body, rot, t.position});
+                    // The cross street's name, hanging from the arm.
+                    const sandbox::streetkit::PieceLook sign = sandbox::streetkit::mastArmNameSign();
+                    if (distance < 90.0f)
+                        if (const redline::Mesh* board = streetKit.mesh(sign, distance)) {
+                            const glm::vec3 at = t.position + rot * sandbox::streetkit::mastArmNameSignAt(arm.piece);
+                            instances.push_back({board, rot, at});
+                            if (const redline::Mesh* name = streetKit.nameFace(
+                                    sign.piece, 0, sandbox::streetkit::crossStreetName(*world.world, t.lx, t.lz, t.corner)))
+                                instances.push_back({name, rot, at});
+                        }
                     using sandbox::streetkit::SignalLens;
                     const SignalLens showing = t.signal == sandbox::Signal::Red      ? SignalLens::LensRed
                                              : t.signal == sandbox::Signal::Yellow   ? SignalLens::LensAmber
@@ -12060,6 +12070,14 @@ int run(int argc, char** argv, bool timeTravel)
                             tube.color = redline::photometry::fixtureColor(redline::photometry::Fixture::FluorescentT8) * 0.35f *
                                          sim.grid().power({p.position.x, p.position.z});
                             renderer.localLights.push_back(tube);
+                        }
+                        if (p.kind == sandbox::StreetPropKind::StopSign && glm::dot(d, d) < 70.0f * 70.0f) {
+                            // A stop sign's post carries its corner's two street names.
+                            int names[2];
+                            sandbox::streetkit::streetNames(w, p, names);
+                            for (int b = 0; b < 2; ++b)
+                                if (const redline::Mesh* name = streetKit.nameFace(p.piece, b, names[b]))
+                                    instances.push_back({name, rot, p.position});
                         }
                         const redline::Mesh* shadow = nullptr;
                         instances.push_back({streetPropMeshAt(p, std::sqrt(glm::dot(d, d)), shadow), rot, p.position,

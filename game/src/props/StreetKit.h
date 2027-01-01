@@ -106,6 +106,14 @@ struct PieceLook {
 PieceLook signalAt(const World& world, int lx, int lz, int corner);
 // The pole for a site of PowerLines.h (id, transformer), and how it's turned (its X along the line).
 PieceLook poleAt(uint64_t id, bool transformer);
+// Street name signs: the name on a piece's blades (face_street_a, face_street_b), as numbers of the street name
+// sheet (services::streetNumberAlongX/Z; -1: no blade there). For a stop sign's post (its corner's two streets)
+// and the sign hanging from a signal's mast arm (the street it crosses).
+void streetNames(const World& world, const StreetProp& prop, int names[2]);
+int crossStreetName(const World& world, int lx, int lz, int corner);
+// Where the hanging name sign goes on a signal's arm, in the arm's frame (between the pole and the first head).
+PieceLook mastArmNameSign();
+glm::vec3 mastArmNameSignAt(int armPiece);
 float poleYaw(const glm::vec3& along);
 // Its model stands turned half round from TrafficLights.cpp's frame: its arm reaches -X, its heads face +Z.
 constexpr float kSignalYaw = 3.14159265f;
@@ -126,6 +134,8 @@ public:
     const redline::Mesh* mesh(PieceLook look, float distance, const redline::Mesh** shadow = nullptr) const;
     // A signal's lens (null: the piece has none of that kind).
     const redline::Mesh* lens(PieceLook look, SignalLens lens, bool lit) const;
+    // A name sign's blade (0: face_street_a, 1: face_street_b) printed with street `name` (null: none).
+    const redline::Mesh* nameFace(int piece, int blade, int name) const;
     // Triangles at each level, summed over what was loaded (for the log).
     size_t triangles(int lod) const;
 
@@ -137,6 +147,7 @@ private:
     const Look* find(PieceLook look) const;
     // [piece][state * (1 + variants) + variant]
     std::vector<std::vector<Look>> m_looks;
+    std::vector<std::array<std::vector<int>, 2>> m_faces; // [piece][blade][name] -> mesh
     std::vector<std::unique_ptr<redline::Mesh>> m_meshes;
     size_t m_triangles[3] = {};
 };

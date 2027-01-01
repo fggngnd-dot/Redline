@@ -41,10 +41,13 @@ utility/pad_transformer
 traffic/parking_meter_single
 traffic/parking_meter_double
 
-# Traffic signals on the corner poles, and the stop signs at the quiet corners
+# Traffic signals on the corner poles, and the stop signs at the quiet corners (the street names on them are
+# printed by tools/props/print_street_names.py)
 traffic/signal_mast_arm_9m
 traffic/signal_mast_arm_heritage
 traffic/stop_sign_all_way
+traffic/street_name_stop_post
+traffic/street_name_mast_arm
 
 # Wooden power poles (PowerLines.cpp hangs the wires)
 utility/power_pole_tangent

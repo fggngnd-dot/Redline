@@ -2,6 +2,7 @@
 
 #include "ShyTown.h"
 #include "Streets.h"
+#include "services/Places.h"
 #include "World.h"
 
 #include <algorithm>
@@ -32,6 +33,7 @@ struct PieceDef {
     float lod0, lod1;  // metres: LOD0 nearer than lod0, LOD1 nearer than lod1, LOD2 beyond
     int maxVariants;   // how many of the .parts.txt paint variants to load (each is another set of meshes)
     bool switched = false; // its glow_ parts light up one at a time (a signal's lenses): kept out of the levels
+    bool names = false;    // its face_street_ blades are printed with the street's name (Models::nameFace)
 };
 
 // A signal's lenses and walk lights, as Models::lens numbers them (SignalLens).
@@ -73,6 +75,8 @@ const PieceDef kPieces[] = {
     {"traffic/signal_mast_arm_9m", StreetPropKind::Count, 45.0f, 140.0f, 2, true},
     {"traffic/signal_mast_arm_heritage", StreetPropKind::Count, 45.0f, 140.0f, 0, true},
     {"traffic/stop_sign_all_way", StreetPropKind::StopSign, 18.0f, 50.0f, 0},
+    {"traffic/street_name_stop_post", StreetPropKind::StopSign, 18.0f, 50.0f, 0, false, true},
+    {"traffic/street_name_mast_arm", StreetPropKind::Count, 35.0f, 90.0f, 0, false, true},
     // The wooden poles of PowerLines.cpp (not street props either).
     {"utility/power_pole_tangent", StreetPropKind::Count, 45.0f, 130.0f, 0},
     {"utility/power_pole_transformer", StreetPropKind::Count, 45.0f, 130.0f, 0},
@@ -262,7 +266,8 @@ int choosePiece(const StreetProp& p, const BlockPlan& b, DistrictKind district, 
                         : u < 0.8f ? firstAvailable({"manhole_electric", "manhole_sewer"}) : firstAvailable({"manhole_telephone", "manhole_sewer"});
     case StreetPropKind::UtilityBox:
         return industrial || u < 0.25f ? firstAvailable({"pad_transformer", "telephone_cross_box"}) : firstAvailable({"telephone_cross_box"});
-    case StreetPropKind::StopSign: return firstAvailable({"stop_sign_all_way"});
+    case StreetPropKind::StopSign:
+        return u < 0.7f ? firstAvailable({"street_name_stop_post", "stop_sign_all_way"}) : firstAvailable({"stop_sign_all_way"});
     case StreetPropKind::ParkingMeter:
         return u < 0.25f ? firstAvailable({"parking_meter_double", "parking_meter_single"}) : firstAvailable({"parking_meter_single"});
     default: return -1;
@@ -494,6 +499,55 @@ PieceLook poleAt(uint64_t id, bool transformer)
     return look;
 }
 
+namespace {
+
+// The junction whose corner a prop stands at (the nearest junction centre).
+void nearestJunction(const World& w, glm::vec2 p, int& lx, int& lz)
+{
+    const glm::vec2 g = (p - w.origin() - glm::vec2(w.roadWidth() * 0.5f)) / w.pitch();
+    lx = int(std::lround(g.x));
+    lz = int(std::lround(g.y));
+}
+
+} // namespace
+
+void streetNames(const World& w, const StreetProp& p, int names[2])
+{
+    names[0] = names[1] = -1;
+    if (!available(p.piece) || !kPieces[p.piece].names || w.springfield())
+        return;
+    int lx, lz;
+    nearestJunction(w, {p.position.x, p.position.z}, lx, lz);
+    // Blade a runs along the piece's X, blade b along its Z: each names the street it lies along.
+    const glm::vec3 x = yawMatrix(p.yaw) * glm::vec3(1.0f, 0.0f, 0.0f);
+    const bool aAlongX = std::abs(x.x) > 0.5f;
+    names[0] = aAlongX ? services::streetNumberAlongX(lz) : services::streetNumberAlongZ(lx);
+    names[1] = aAlongX ? services::streetNumberAlongZ(lx) : services::streetNumberAlongX(lz);
+}
+
+int crossStreetName(const World& w, int lx, int lz, int corner)
+{
+    // Traffic heading along X crosses the street along Z here, and the other way round.
+    const Heading h = Heading(corner);
+    return alongX(h) ? services::streetNumberAlongZ(lx) : services::streetNumberAlongX(lz);
+}
+
+PieceLook mastArmNameSign()
+{
+    PieceLook look;
+    look.piece = int16_t(firstAvailable({"street_name_mast_arm"}));
+    return look;
+}
+
+glm::vec3 mastArmNameSignAt(int armPiece)
+{
+    // Its origin is the arm's centre line. The arm leaves the pole at 5.95 m and rises 2 degrees; the first
+    // head hangs at 4.87 m out, 0.31 m wide, and the sign is 1.83 m long: its middle 2.6 m out clears both.
+    (void)armPiece;
+    const float out = 2.6f;
+    return {-out, 5.946f + out * 0.0349f, 0.0f};
+}
+
 float poleYaw(const glm::vec3& along) { return std::abs(along.x) > 0.5f ? 0.0f : -1.57079633f; }
 
 glm::vec3 signalGlowPoint(int piece, SignalLens k)
@@ -541,7 +595,8 @@ bool readLevels(int piece, int state, int v, redline::TextureLibrary& textures, 
         const std::string& name = names[n];
         // The stump stays for when the piece snaps off (it isn't drawn under the standing piece); a signal's
         // lenses are drawn by themselves, lit or dark (readLens).
-        if (name == "stump" || (kPieces[piece].switched && switchedPart(name)))
+        if (name == "stump" || (kPieces[piece].switched && switchedPart(name)) ||
+            (kPieces[piece].names && name.rfind("face_street_", 0) == 0))
             continue;
         const bool glow = name.rfind("glow_", 0) == 0, glass = name.rfind("glass_", 0) == 0;
         for (redline::Vertex& vx : part.vertices) {
@@ -676,6 +731,45 @@ int Models::load(redline::TextureLibrary& textures)
                     looks[size_t(s * (1 + variants) + v)] = looks[size_t(v)];
         loaded += any;
     }
+    // The street name blades: each printed with every name of the sheet (76 small meshes a blade).
+    m_faces.assign(size_t(kPieceCount), {});
+    const std::string sheet = redline::assetPath("props/street-names.png");
+    if (redline::fileExists(sheet))
+        for (int i = 0; i < kPieceCount; ++i) {
+            if (!kPieces[i].names || !infos()[size_t(i)].available)
+                continue;
+            redline::TextureLayerDesc desc;
+            desc.name = "street-props/street-names";
+            desc.albedo = sheet;
+            desc.flatColor = {0.0f, 0.41f, 0.28f};
+            const int layer = textures.add(desc);
+            redline::ModelLoadOptions opt;
+            opt.vertexOcclusion = true;
+            opt.shareTexturesByImage = true;
+            std::vector<std::string> names;
+            std::vector<redline::MeshData> parts;
+            if (!redline::loadGltfParts(pieceFile(i, ".gltf"), textures, names, parts, opt))
+                continue;
+            for (size_t n = 0; n < names.size(); ++n) {
+                const int blade = names[n] == "face_street_a" ? 0 : names[n] == "face_street_b" ? 1 : -1;
+                if (blade < 0 || parts[n].indices.empty())
+                    continue;
+                std::vector<int>& cells = m_faces[size_t(i)][size_t(blade)];
+                cells.assign(size_t(services::kStreetNames), -1);
+                for (int name = 0; name < services::kStreetNames; ++name) {
+                    // The blade's image fills 0..1: its cell of the sheet, 4 across and 19 down.
+                    redline::MeshData m = parts[n];
+                    const glm::vec2 cell(float(name % 4), float(name / 4));
+                    for (redline::Vertex& v : m.vertices) {
+                        v.uv = (cell + glm::clamp(v.uv, 0.0f, 1.0f)) / glm::vec2(4.0f, 19.0f);
+                        v.layer = float(layer);
+                        v.material = float(redline::Material::Plain);
+                    }
+                    cells[size_t(name)] = int(m_meshes.size());
+                    m_meshes.push_back(std::make_unique<redline::Mesh>(m));
+                }
+            }
+        }
     if (loaded > 0) {
         char msg[200];
         std::snprintf(msg, sizeof msg, "Street props (Redline-Environment-Props): %d of %d pieces, %zu meshes, %zu / %zu / %zu triangles by level",
@@ -722,6 +816,16 @@ const redline::Mesh* Models::lens(PieceLook p, SignalLens k, bool lit) const
         return nullptr;
     const int m = look->lens[k][lit ? 1 : 0];
     return m < 0 ? nullptr : m_meshes[size_t(m)].get();
+}
+
+const redline::Mesh* Models::nameFace(int piece, int blade, int name) const
+{
+    if (piece < 0 || size_t(piece) >= m_faces.size() || blade < 0 || blade > 1)
+        return nullptr;
+    const std::vector<int>& cells = m_faces[size_t(piece)][size_t(blade)];
+    if (name < 0 || size_t(name) >= cells.size() || cells[size_t(name)] < 0)
+        return nullptr;
+    return m_meshes[size_t(cells[size_t(name)])].get();
 }
 
 size_t Models::triangles(int lod) const { return lod >= 0 && lod < 3 ? m_triangles[lod] : 0; }
