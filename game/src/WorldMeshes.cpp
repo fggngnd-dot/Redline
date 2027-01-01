@@ -2862,10 +2862,12 @@ void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vecto
     const bool mid = g_midDetail;
     g_midDetail = false;
     MeshBuilder mb;
+    buildings::setKitPanesOnly(true); // (the kit's pieces: only their glass; a blast's front walks hundreds of lots)
     if (lot.house)
         house(mb, lot, baseY, false);
     else
         building(mb, lot, b, baseY, b.density, false);
+    buildings::setKitPanesOnly(false);
     g_midDetail = mid;
     const auto& v = mb.data().vertices;
     const float win = float(Material::Window);

@@ -156,6 +156,10 @@ KitPiece archFor(float width, int rings);
 bool kitLetters(redline::MeshBuilder& mb, const char* text, const glm::vec3& centre, const glm::vec3& right,
                 const glm::vec3& out, float height, float maxWidth, const KitPaint& paint);
 
+// While on (this thread), placeKit writes only the pieces' window panes, in place (no shared copies) and kitLetters
+// nothing: for windowPanes, which builds a building only to keep its panes.
+void setKitPanesOnly(bool on);
+
 // Shared copies (round 2 of the rebuild). Baking every piece into the chunk meshes made a near chunk
 // ten times slower to build and five times bigger. With placements recorded, placeKit keeps one
 // copy of each fitted, painted piece (a "variant": the piece at one width, height and depth, in one

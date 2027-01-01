@@ -4,6 +4,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -35,9 +36,66 @@ struct Piece {
     std::string name;
     float designWidth = 0.0f, cap = 0.0f, centreHalf = 0.0f, designHeight = 0.0f, capY = 0.0f, designDepth = 0.0f;
     float xMin = 0.0f, xMax = 0.0f, yMax = 0.0f, zMax = 0.0f;
+    bool glass = false; // has window panes (what windowPanes keeps)
+    std::vector<std::array<glm::vec3, 4>> panes; // its windows' glazed areas (findPanes), as modelled
     std::vector<KitVertex> verts;
     std::vector<uint32_t> indices;
 };
+
+// The pieces' windows as the destruction and fire code sees them (windowPanes): one rectangle per window. A sash's
+// lites (and a double-hung's two sashes, a few cm apart) are separate panes in the model; here those that lie in one
+// plane, near enough (a muntin or meeting rail between), are joined into the window's whole glazed area. Corners in
+// the order windowPanes reads them: bottom left, bottom right, top right, top left, seen from outside.
+void findPanes(Piece& p)
+{
+    struct Rect { float x0, x1, y0, y1, z; };
+    std::vector<Rect> rects;
+    std::vector<uint32_t> up(p.verts.size());
+    for (uint32_t i = 0; i < uint32_t(up.size()); ++i)
+        up[i] = i;
+    auto root = [&](uint32_t i) {
+        while (up[i] != i)
+            i = up[i] = up[up[i]];
+        return i;
+    };
+    for (size_t i = 0; i + 2 < p.indices.size(); i += 3) {
+        const uint32_t a = p.indices[i], b = p.indices[i + 1], c = p.indices[i + 2];
+        if (p.verts[a].part != Glass || p.verts[b].part != Glass || p.verts[c].part != Glass)
+            continue;
+        up[root(b)] = root(a);
+        up[root(c)] = root(a);
+    }
+    std::unordered_map<uint32_t, Rect> byRoot;
+    for (uint32_t i = 0; i < uint32_t(p.verts.size()); ++i) {
+        const KitVertex& v = p.verts[i];
+        if (v.part != Glass || std::abs(v.n.z) < 0.9f) // (panes facing out of the wall only)
+            continue;
+        auto [it, fresh] = byRoot.try_emplace(root(i), Rect{v.p.x, v.p.x, v.p.y, v.p.y, v.p.z});
+        Rect& r = it->second;
+        r.x0 = std::min(r.x0, v.p.x), r.x1 = std::max(r.x1, v.p.x);
+        r.y0 = std::min(r.y0, v.p.y), r.y1 = std::max(r.y1, v.p.y);
+    }
+    for (const auto& kv : byRoot)
+        if (kv.second.x1 - kv.second.x0 > 0.02f && kv.second.y1 - kv.second.y0 > 0.02f)
+            rects.push_back(kv.second);
+    // Join neighbours until nothing changes.
+    for (bool joined = true; joined;) {
+        joined = false;
+        for (size_t i = 0; i < rects.size() && !joined; ++i)
+            for (size_t k = i + 1; k < rects.size() && !joined; ++k) {
+                Rect& a = rects[i];
+                const Rect& b = rects[k];
+                const float gx = std::max(a.x0, b.x0) - std::min(a.x1, b.x1), gy = std::max(a.y0, b.y0) - std::min(a.y1, b.y1);
+                if (std::abs(a.z - b.z) > 0.12f || gx > 0.2f || gy > 0.2f)
+                    continue;
+                a = {std::min(a.x0, b.x0), std::max(a.x1, b.x1), std::min(a.y0, b.y0), std::max(a.y1, b.y1), std::max(a.z, b.z)};
+                rects.erase(rects.begin() + std::ptrdiff_t(k));
+                joined = true;
+            }
+    }
+    for (const Rect& r : rects)
+        p.panes.push_back({glm::vec3(r.x0, r.y0, r.z), glm::vec3(r.x1, r.y0, r.z), glm::vec3(r.x1, r.y1, r.z), glm::vec3(r.x0, r.y1, r.z)});
+}
 
 const char* const kNames[int(KitPiece::Count)] = {
     "cornice_metal", "cornice_metal_end", "cornice_stone", "coping", "belt", "sill",
@@ -116,6 +174,7 @@ void load()
             v.uv = {q[6], q[7]};
             v.ex = {q[8], q[9]};
             v.part = part;
+            p.glass = p.glass || part == Glass;
             v.shade = float(shade) / 255.0f * 1.25f;
             p.xMin = std::min(p.xMin, v.p.x);
             p.xMax = std::max(p.xMax, v.p.x);
@@ -126,6 +185,8 @@ void load()
         for (uint32_t& x : p.indices)
             if (!readValue(b, at, x) || x >= nv)
                 return;
+        if (p.glass)
+            findPanes(p);
         if (p.name.rfind("glyph_", 0) == 0) {
             const int c = int(std::strtol(p.name.c_str() + 6, nullptr, 16));
             if (c > 32 && c < 128) {
@@ -240,6 +301,15 @@ KitPiece archFor(float width, int rings)
     return width < 2.1f ? KitPiece::Arch2_18 : KitPiece::Arch2_24;
 }
 
+// windowPanes builds a lot's building only for its panes (a blast walking through hundreds of lots): the kit then
+// writes nothing but its glass.
+thread_local bool t_panesOnly = false;
+
+void setKitPanesOnly(bool on)
+{
+    t_panesOnly = on;
+}
+
 static void writePiece(redline::MeshBuilder& mb, const Piece* p, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
                 float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
 {
@@ -247,6 +317,26 @@ static void writePiece(redline::MeshBuilder& mb, const Piece* p, const glm::vec3
     const auto base = uint32_t(mb.vertexCount());
     std::vector<uint32_t> remap(p->verts.size(), UINT32_MAX);
     const float zScale = depth > 0.0f && p->designDepth > 0.0f ? depth / p->designDepth : 1.0f;
+    if (t_panesOnly) {
+        // Only the windows, each its four corners in a row (what windowPanes keeps).
+        for (const auto& q : p->panes) {
+            const auto b0 = uint32_t(mb.vertexCount());
+            for (const glm::vec3& c : q) {
+                float sx = 1.0f, sy = 1.0f;
+                float x = fitCentred(c.x, p->designWidth, p->cap, p->centreHalf, width, sx);
+                x = std::clamp(x, mitre.xMin - c.z, mitre.xMax + c.z);
+                const float y = fitUp(c.y, p->designHeight, p->capY, height, sy);
+                redline::Vertex o{};
+                o.position = origin + right * x + up * y + out * (c.z * zScale);
+                o.normal = out;
+                o.material = float(redline::Material::Window);
+                o.layer = -1.0f;
+                mb.vertex(o);
+            }
+            mb.data().indices.insert(mb.data().indices.end(), {b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3});
+        }
+        return;
+    }
     uint32_t written = 0;
     for (size_t i = 0; i < p->verts.size(); ++i) {
         const KitVertex& v = p->verts[i];
@@ -392,6 +482,8 @@ void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, con
 bool kitLetters(redline::MeshBuilder& mb, const char* text, const glm::vec3& centre, const glm::vec3& right,
                 const glm::vec3& out, float height, float maxWidth, const KitPaint& paint)
 {
+    if (t_panesOnly)
+        return true; // (no glass in a letter)
     if (!facadeKitReady() || g_kit.glyphCount == 0 || !text || !*text)
         return false;
     const float gap = 0.08f, space = 0.3f; // in cap heights
@@ -435,6 +527,11 @@ bool kitLetters(redline::MeshBuilder& mb, const char* text, const glm::vec3& cen
 static void placeAny(redline::MeshBuilder& mb, const Piece* p, int k, const glm::vec3& origin, const glm::vec3& right,
                      const glm::vec3& out, float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
 {
+    if (t_panesOnly) { // (windowPanes: only the panes, written in place)
+        if (!p->panes.empty() && paint.glass)
+            writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
+        return;
+    }
     if (!t_sink) {
         writePiece(mb, p, origin, right, out, width, paint, mitre, height, depth);
         return;
