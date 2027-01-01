@@ -1,6 +1,7 @@
 // The rules: walking, driving, parking, points, abilities, saving.
 #include "Game.h"
 
+#include <redline/Profiler.h>
 #include <redline/Log.h>
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -1192,6 +1193,12 @@ bool Game::command(const std::string& line)
         m_renderer.volumetricSun = m_hide & 64 ? 0.0f : m_renderer.volumetricSun;
         m_renderer.ambientOcclusion = !(m_hide & 128);
         m_renderer.sceneProbe = !(m_hide & 256);
+    } else if (w == "times") { // where the frame goes (ms)
+        std::string out = "times";
+        for (const auto& x : redline::profile::averages())
+            if (x.ms > 0.15)
+                out += " " + std::string(x.name) + " " + std::to_string(x.ms).substr(0, 5) + ";";
+        say(out);
     } else if (w == "sizes") {
         for (const Model& m : m_fleet.models()) {
             char out[160];

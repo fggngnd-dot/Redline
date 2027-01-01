@@ -2,6 +2,7 @@
 #include <cmath>
 // The vehicles: every car and truck of the Redline-Vehicles set the engine has a pack for, one of each.
 #include <CarModels.h>
+#include <OneOffCars.h>
 #include <bikes/BikePackView.h>
 #include <bikes/Bikes.h>
 #include <redline/Renderer.h>
@@ -32,6 +33,8 @@ const std::vector<Group>& groups();
 struct Model {
     sandbox::CarModelData data; // its meshes are emptied once they are on the card
     int catalogue = -1;
+    int order = 0;
+    std::string own; // one of ours that the crime game doesn't have yet: its folder (tools/make_packs.py)
     int bike = -1; // a motorbike: its number in the bike catalogue (and then `catalogue` and `data` are empty)
     int group = -1;
     std::string slug, name;
@@ -40,8 +43,28 @@ struct Model {
     glm::vec3 half{1.0f}; // half width, height, length of the body box
     glm::vec4 paint{1.0f};
     JPH::RefConst<JPH::Shape> shape; // standing still, it is solid
-    std::shared_ptr<redline::Mesh> body, glass, mid, far, wheel[2], wheelFar[2];
+    std::shared_ptr<redline::Mesh> body, glass, mid, wheel[2], wheelFar[2];
+    // Close up it is drawn from `body`, `glass` and the level 1 pieces. They are read when you come near, and let go
+    // again when forty others have been nearer since: all of them at once would not fit on an 8 GB card.
+    struct Near {
+        int state = 0; // 0 away, 1 being read, 2 here
+        double used = 0;
+    };
+    mutable Near near;
+    // Wheels that stand elsewhere than the four the physics rolls on (a trailer's, a third axle's, a bogie's).
+    struct Spot {
+        int kind;       // which of `spotWheel`
+        glm::vec3 at;   // its middle, in the vehicle's frame
+        bool left;
+        int corner;     // the physics wheel it turns and rides with
+        bool steers;
+        float radius;
+    };
+    std::vector<Spot> spots;
+    std::vector<std::array<std::shared_ptr<redline::Mesh>, 2>> spotWheel; // (near, far)
+    std::vector<std::array<redline::MeshData, 2>> spotData;
     struct Piece {
+        int part;
         int level;
         std::shared_ptr<redline::Mesh> mesh;
         glm::mat3 turn;
@@ -59,12 +82,12 @@ public:
     bool load();
     float progress() const { return m_count ? float(m_taken) / float(m_count) : 1.0f; }
     const std::string& loadingName() const { return m_loadingName; }
-    void update(float dt) { m_bikes.update(dt); } // once a frame, after drawing
+    void update(float dt); // once a frame, after drawing
     std::vector<Model>& models() { return m_models; } // (in catalogue order, once loaded)
     int find(const std::string& slug) const;
 
     void draw(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn, int lights,
-              const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr) const;
+              const glm::vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels = nullptr, bool isNear = false) const;
     void drawBike(std::vector<redline::MeshInstance>& out, const Model& m, const glm::vec3& at, const glm::quat& turn,
                   const sandbox::bikes::BikePackPose& pose, int lights, const glm::vec3& eye) const;
 
@@ -72,6 +95,9 @@ public:
 
 private:
     void work();
+    void read(Model& m, int wanted);
+    void readOwn(Model& m);
+    void keepNear(Model& m, Model& from);
     void finish(Model& m);
     void readCar(Model& m);
     void readBike(Model& m);
@@ -79,9 +105,14 @@ private:
     std::vector<int> m_wanted; // (a motorbike: kBikes + its number)
     std::vector<Model> m_models;
     std::vector<std::thread> m_threads;
-    std::mutex m_lock;
+    mutable std::mutex m_lock;
     std::condition_variable m_room;
     std::deque<std::unique_ptr<Model>> m_done;
+    mutable std::deque<int> m_ask;            // models wanted close up (m_lock)
+    std::deque<std::pair<int, std::unique_ptr<Model>>> m_came; // and read (m_lock)
+    mutable std::condition_variable m_asked;
+    std::vector<std::string> m_own;
+    double m_clock = 0;
     std::atomic<size_t> m_next{0};
     std::atomic<bool> m_stop{false};
     int m_rides = 0;

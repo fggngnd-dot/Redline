@@ -12,6 +12,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <set>
 
 #include <glm/vector_relational.hpp>
@@ -22,7 +26,8 @@ using glm::vec3;
 using redline::Mesh;
 using sandbox::VehicleClass;
 
-enum { Everyday, Muscle, Tuners, Trucks, Quads, StreetBikes, Cruisers, DirtBikes, EuroSports, Classics, Luxury, Supercars, Vans, Emergency, Hypercars, CityCrew, Heavy, Collection };
+enum { Everyday, Muscle, Tuners, Trucks, Quads, StreetBikes, Cruisers, DirtBikes, EuroSports, Classics, Luxury, Supercars, Vans, Emergency, Hypercars, CityCrew, Heavy, Collection,
+    Future, Machines, Farm, Campers, Airport, Transit, Semis, SemiTrailers, Trailers, Wide };
 
 const std::vector<Group>& groups()
 {
@@ -45,13 +50,77 @@ const std::vector<Group>& groups()
         {"CITY CREW", "THE TRUCKS THAT RUN THE TOWN", {0.25f, 0.55f, 0.25f}},
         {"HEAVY WORK", "HAULERS, MIXERS & ARMOR", {0.42f, 0.42f, 0.45f}},
         {"ONE-OFFS", "ONLY ONE OF EACH", {0.72f, 0.55f, 0.20f}},
+        {"FUTURE", "HYPERCARS FROM TOMORROW", {0.30f, 0.20f, 0.85f}},
+        {"CONSTRUCTION", "DIGGERS, ROLLERS & LOADERS", {0.90f, 0.58f, 0.05f}},
+        {"FARM & SNOW", "TRACTORS, CATS & SLEDS", {0.30f, 0.50f, 0.12f}},
+        {"CAMPERS", "MOTORHOMES & CARAVANS", {0.62f, 0.44f, 0.30f}},
+        {"AIRPORT", "GROUND CREW ONLY", {0.10f, 0.45f, 0.60f}},
+        {"BUSES & RAIL", "COACHES, DECKERS & STREETCARS", {0.70f, 0.20f, 0.50f}},
+        {"BIG RIGS", "SEMI TRACTORS OLD & NEW", {0.60f, 0.12f, 0.12f}},
+        {"SEMI TRAILERS", "FORTY TO FIFTY-FIVE FEET", {0.30f, 0.34f, 0.40f}},
+        {"SMALL TRAILERS", "HITCH THEM TO NOTHING", {0.50f, 0.52f, 0.20f}},
+        {"WIDE LOADS", "GIVE THEM ROOM", {0.82f, 0.36f, 0.04f}},
     };
     return list;
 }
 
 namespace {
 
-constexpr int kBikes = 1000000;
+constexpr int kBikes = 1000000, kOwn = 500000;
+constexpr size_t kNearMost = 40;     // models kept in full detail
+constexpr float kNear = 24.0f, kAsk = 34.0f; // m: drawn in full, and read ahead of that
+
+// A long trailer's nose passes over a kerb that stops anything else: solid down to just above the ground there.
+void lowNose(redline::physics::VehicleSettings& p, vec3 half)
+{
+    if (half.z > 3.5f && !p.hullPoints.empty())
+        for (float x : {-0.7f, 0.7f})
+            p.hullPoints.push_back({x, 0.13f, half.z - 0.15f});
+}
+
+int groupNamed(const std::string& s)
+{
+    static const std::pair<const char*, int> names[] = {{"Future", Future}, {"Airport", Airport}, {"CityCrew", CityCrew}, {"Trailers", Trailers},
+        {"Transit", Transit}, {"Emergency", Emergency}, {"Semis", Semis}, {"SemiTrailers", SemiTrailers}, {"Classics", Classics}, {"Luxury", Luxury},
+        {"Heavy", Heavy}, {"Trucks", Trucks}, {"Vans", Vans}};
+    for (const auto& [n, g] : names)
+        if (s == n)
+            return g;
+    return Collection;
+}
+
+// A frame with an engine of its own for something that has none (a trailer), or whose own numbers nobody has written
+// yet: `like`'s engine, gearbox, brakes and springs, sized to its weight.
+redline::physics::VehicleSettings rig(const redline::physics::VehicleSettings& like, float mass, float height, float front, float rear, float track, float radiusFront, float radiusRear, float width, float steer, bool towed)
+{
+    auto p = like;
+    const float k = mass / std::max(like.mass, 1.0f);
+    p.mass = mass;
+    for (float* x : {&p.engineTorque, &p.brakeTorque, &p.handbrakeTorque, &p.antiRollStiffness, &p.engineInertia})
+        *x *= k;
+    p.clutchStrength = (like.clutchStrength > 0 ? like.clutchStrength : 12.0f) * k;
+    p.wheelbase = front - rear;
+    p.axleCenter = (front + rear) * 0.5f;
+    p.centerOfMassForward = (towed ? -0.15f : 0.0f) * p.wheelbase;
+    p.centerOfMassHeight = std::min(like.centerOfMassHeight, height * 0.3f);
+    p.frontTrack = p.rearTrack = track;
+    p.finalDrive *= radiusRear / (like.rearWheelRadius > 0 ? like.rearWheelRadius : like.wheelRadius);
+    p.wheelRadius = radiusFront;
+    p.rearWheelRadius = radiusRear;
+    p.wheelWidth = p.rearWheelWidth = width;
+    p.wheelMass = std::max(8.0f, like.wheelMass * std::min(1.0f, k));
+    p.rimRadius = 0;
+    p.suspensionTravel = std::min(like.suspensionTravel, 0.16f);
+    p.rideHeight = std::min(like.rideHeight, 0.07f);
+    p.extraDroop = 0;
+    p.axleLoadSprings = true;
+    p.frontWheelLoad = p.rearWheelLoad = 0;
+    p.liftFront = p.liftRear = p.lateralLimitG = p.landingGearReach = 0;
+    p.rearAirRide = p.rearSteer = p.trailer = p.dolly = p.tracked = false;
+    p.extraBoxes.clear();
+    p.maxSteerDegrees = steer;
+    return p;
+}
 
 int groupOfBike(const sandbox::bikes::BikeDesign& d)
 {
@@ -71,6 +140,14 @@ int groupOf(const sandbox::CarDesign& d)
     const auto make = [&](std::initializer_list<const char*> names) {
         return std::any_of(names.begin(), names.end(), [&](const char* n) { return d.slug.rfind(n, 0) == 0; });
     };
+    if (make({"grizzard"}))
+        return Machines;
+    if (make({"hartland", "boreas"}))
+        return Farm;
+    if (make({"watchfire"}))
+        return Emergency;
+    if (d.transitBus || make({"alder-road-duchess", "grassland-silverliner", "blue-bored-vision", "prairie-coach-metroline"}))
+        return Transit;
     switch (d.vehicleClass) {
     case VehicleClass::Compact:
     case VehicleClass::Sedan: return Everyday;
@@ -86,18 +163,22 @@ int groupOf(const sandbox::CarDesign& d)
     case VehicleClass::Emergency: return Emergency;
     case VehicleClass::CityService: return CityCrew;
     case VehicleClass::Work:
-    case VehicleClass::Military:
-    case VehicleClass::SemiTractor: return Heavy;
+    case VehicleClass::Military: return Heavy;
+    case VehicleClass::SemiTractor: return Semis;
+    case VehicleClass::Trailer: return d.hitch ? Campers : d.drawbar ? Airport : SemiTrailers;
+    case VehicleClass::Airport: return Airport;
+    case VehicleClass::Camper: return Campers;
+    case VehicleClass::Special:
     case VehicleClass::Motorcycle:
     case VehicleClass::Quad: return Quads;
     case VehicleClass::Collection: return Collection;
-    default: return -1; // trailers (nothing to drive), aircraft, the hidden time car
+    default: return -1; // aircraft
     }
 }
 
 const char* engineName(sandbox::EngineSound s)
 {
-    static const char* names[] = {"inline4", "v6", "v8", "flat6", "inline6", "electric", "diesel", "v10", "v12"};
+    static const char* names[] = {"inline4", "v6", "v8", "flat6", "inline6", "electric", "diesel", "v10", "v12", "steam"};
     return names[int(s)];
 }
 
@@ -115,7 +196,7 @@ Fleet::Fleet()
     for (size_t i = 0; i < list.size(); ++i) {
         const auto& d = list[i];
         const std::string slug = sandbox::carSlug(d);
-        if (d.hidden || groupOf(d) < 0 || sandbox::trailerLivery(d.livery) || !seen.insert(slug).second)
+        if (groupOf(d) < 0 || !seen.insert(slug).second)
             continue;
         if (redline::fileExists(redline::assetPath("vehicles/" + slug + "/" + slug + ".carpack")))
             m_wanted.push_back(int(i));
@@ -125,6 +206,13 @@ Fleet::Fleet()
     for (size_t i = 0; i < rides.size(); ++i)
         if (sandbox::bikes::hasEngine(rides[i]) && sandbox::bikes::bikePackInfo(rides[i]) && seen.insert(rides[i].pack).second)
             m_wanted.push_back(kBikes + int(i));
+    std::error_code none;
+    for (const auto& e : std::filesystem::directory_iterator(redline::assetPath("bay"), none))
+        if (e.is_directory() && seen.insert(e.path().filename().string()).second)
+            m_own.push_back(e.path().filename().string());
+    std::sort(m_own.begin(), m_own.end());
+    for (size_t i = 0; i < m_own.size(); ++i)
+        m_wanted.push_back(kOwn + int(i));
     m_count = m_wanted.size();
     const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
     for (unsigned i = 0; i < n; ++i)
@@ -135,6 +223,7 @@ Fleet::~Fleet()
 {
     m_stop = true;
     m_room.notify_all();
+    m_asked.notify_all();
     for (auto& t : m_threads)
         t.join();
 }
@@ -143,16 +232,71 @@ void Fleet::work()
 {
     for (size_t k; !m_stop && (k = m_next++) < m_wanted.size();) {
         auto m = std::make_unique<Model>();
-        if (m_wanted[k] >= kBikes) {
-            m->bike = m_wanted[k] - kBikes;
-            readBike(*m);
-        } else {
-            m->catalogue = m_wanted[k];
-            readCar(*m);
-        }
+        read(*m, m_wanted[k]);
         std::unique_lock<std::mutex> l(m_lock);
         m_room.wait(l, [&] { return m_stop || m_done.size() < 6; }); // (each is some 30 MB until it is on the card)
         m_done.push_back(std::move(m));
+    }
+    // From then on: whatever you come near, in full.
+    while (!m_stop) {
+        int which = -1, wanted = 0;
+        {
+            std::unique_lock<std::mutex> l(m_lock);
+            m_asked.wait(l, [&] { return m_stop || (!m_ask.empty() && m_came.size() < 4); });
+            if (m_stop)
+                return;
+            which = m_ask.front();
+            m_ask.pop_front();
+            wanted = m_models[size_t(which)].order;
+        }
+        auto m = std::make_unique<Model>();
+        read(*m, wanted);
+        std::lock_guard<std::mutex> l(m_lock);
+        m_came.push_back({which, std::move(m)});
+    }
+}
+
+// Made for a parking lot rather than its own trade: nothing crawls, nothing tips over, and everything turns.
+static void handy(Model& m)
+{
+    auto& p = m.data.physics;
+    if (p.gearRatios.empty())
+        return;
+    const float r = p.rearWheelRadius > 0 ? p.rearWheelRadius : p.wheelRadius, wanted = 7.0f; // m/s
+    float top = p.redlineRpm * 0.10472f * r / std::max(0.01f, p.finalDrive * p.gearRatios.back());
+    if (p.governedSpeed > 0)
+        top = std::min(top, p.governedSpeed);
+    if (top < wanted) {
+        const float k = wanted / top;
+        p.finalDrive /= k;
+        p.engineTorque *= k;
+        p.clutchStrength *= k;
+        if (p.governedSpeed > 0)
+            p.governedSpeed = wanted;
+    }
+    const float pull = p.engineTorque * p.finalDrive * p.gearRatios.front() / std::max(r, 0.1f) / p.mass;
+    if (pull < 2.5f)
+        p.engineTorque *= 2.5f / pull, p.clutchStrength *= 2.5f / pull;
+    p.centerOfMassHeight = std::min(p.centerOfMassHeight, 0.22f * (p.frontTrack + (p.rearTrack > 0 ? p.rearTrack : p.frontTrack)));
+    p.maxSteerDegrees = std::max(p.maxSteerDegrees, 30.0f);
+}
+
+void Fleet::read(Model& m, int wanted)
+{
+    m.order = wanted;
+    if (std::getenv("BAY_LOG"))
+        redline::log::info("bay: reading " + (wanted >= kBikes ? std::string("bike") : wanted >= kOwn ? m_own[size_t(wanted - kOwn)] : sandbox::carSlug(sandbox::carCatalogue()[size_t(wanted)])));
+    if (wanted >= kBikes) {
+        m.bike = wanted - kBikes;
+        readBike(m);
+    } else if (wanted >= kOwn) {
+        m.own = m_own[size_t(wanted - kOwn)];
+        readOwn(m);
+        handy(m);
+    } else {
+        m.catalogue = wanted;
+        readCar(m);
+        handy(m);
     }
 }
 
@@ -204,6 +348,37 @@ void Fleet::readCar(Model& m)
             keep.insert(keep.end(), {away.indices[t], away.indices[t + 1], away.indices[t + 2]});
     }
     away.indices = std::move(keep);
+    if (m.half.x > 1.85f)
+        m.group = Wide;
+    // A trailer: nothing tows it here, so it drives itself, steered from where its hitch would be held up.
+    if (m.data.physics.trailer) {
+        auto& p = m.data.physics;
+        const auto& all = sandbox::carCatalogue();
+        const float mass = std::max(300.0f, p.mass - d.cargoMass);
+        const auto like = std::find_if(all.begin(), all.end(), [&](const auto& x) { return x.slug == (mass > 4500 ? "freightlurker-roadhog-590" : "garland-haulmate-work-van"); });
+        const float r = p.wheelRadius, rr = p.rearWheelRadius > 0 ? p.rearWheelRadius : r;
+        const float a = p.axleCenter + p.wheelbase * 0.5f, b = p.axleCenter - p.wheelbase * 0.5f;
+        if (!m.data.wheelsHidden) {
+            m.spotData.push_back({m.data.wheel, m.data.wheelFar});
+            if (!m.data.wheelRear.empty())
+                m.spotData.push_back({m.data.wheelRear, m.data.wheelRearFar});
+            for (int k = 0; k < 4; ++k) {
+                const bool left = k % 2 == 0, back = k >= 2;
+                if (m.data.singleAxle && back)
+                    continue;
+                const float z = m.data.singleAxle ? p.axleCenter : back ? b : a, x = 0.5f * (back ? p.rearTrack : p.frontTrack);
+                const bool cart = p.dolly && !back;
+                m.spots.push_back({back ? int(m.spotData.size()) - 1 : 0, {left ? x : -x, back ? rr : r, z}, left, cart ? k : left ? 2 : 3, cart, back ? rr : r});
+            }
+        }
+        const float rear = p.dolly ? b : p.axleCenter, front = p.dolly ? a : std::clamp(m.half.z - 0.6f, rear + 1.0f, rear + 9.0f);
+        const auto hull = p.hullPoints;
+        p = rig(like->physics, mass, m.half.y, front, rear, std::max(p.frontTrack, p.rearTrack), p.dolly ? r : rr, rr, p.wheelWidth, 46, true);
+        p.hullPoints = hull;
+        lowNose(p, m.half);
+        m.engine = engineName(like->sound);
+        m.electric = false;
+    }
     // Solid: the physics hull, or a box.
     JPH::Array<JPH::Vec3> pts;
     for (const vec3& q : m.data.physics.hullPoints)
@@ -218,6 +393,123 @@ void Fleet::readCar(Model& m)
                                                        new JPH::BoxShape(JPH::Vec3(m.half.x, std::max(0.1f, m.half.y * 0.5f - 0.1f), m.half.z)))
                        .Create()
                        .Get();
+}
+
+// One of ours (tools/make_packs.py): a light pack, and a page of words about it.
+void Fleet::readOwn(Model& m)
+{
+    const std::string at = redline::assetPath("bay/" + m.own + "/" + m.own);
+    m.slug = m.name = m.own;
+    std::ifstream in(at + ".txt");
+    std::string line, like = "garland-g-650-mover-26", pack = at + ".carpack";
+    float mass = 2000, steer = 40, front = 1, rear = -1, track = 1.5f, tyres[3] = {0.35f, 0.35f, 0.25f};
+    bool towed = false;
+    std::vector<vec3> hull;
+    while (std::getline(in, line)) {
+        std::istringstream s(line);
+        std::string w;
+        s >> w;
+        if (w == "name")
+            std::getline(s >> std::ws, m.name);
+        else if (w == "group")
+            s >> w, m.group = groupNamed(w);
+        else if (w == "like")
+            s >> like;
+        else if (w == "pack")
+            s >> w, pack = redline::assetPath(w);
+        else if (w == "paint")
+            for (int k = 0; k < 3; ++k) {
+                s >> m.paint[k];
+                m.paint[k] = toLinear(m.paint[k]);
+            }
+        else if (w == "mass")
+            s >> mass;
+        else if (w == "steer")
+            s >> steer;
+        else if (w == "axles")
+            s >> front >> rear;
+        else if (w == "track")
+            s >> track;
+        else if (w == "tyres")
+            s >> tyres[0] >> tyres[1] >> tyres[2];
+        else if (w == "towed")
+            towed = true;
+        else if (w == "wheel") {
+            Model::Spot p;
+            s >> p.kind >> p.at.x >> p.at.y >> p.at.z >> p.left >> p.corner >> p.steers >> p.radius;
+            m.spots.push_back(p);
+        } else if (w == "hull") {
+            vec3 p;
+            s >> p.x >> p.y >> p.z;
+            hull.push_back(p);
+        }
+    }
+    m.paint.w = m.group == Future ? 8.0f : 0.0f;
+    auto join = [](redline::MeshData& to, redline::MeshData& from) {
+        const uint32_t base = uint32_t(to.vertices.size());
+        for (redline::Vertex v : from.vertices) {
+            v.position += from.origin - to.origin;
+            to.vertices.push_back(v);
+        }
+        for (uint32_t i : from.indices)
+            to.indices.push_back(base + i);
+    };
+    auto& d = m.data;
+    for (auto& [name, mesh] : sandbox::readOneOffPack(pack)) {
+        if (name == "body")
+            d.body = std::move(mesh);
+        else if (name == "glass")
+            d.glass = std::move(mesh);
+        else if (name == "mid")
+            d.bodyMid = std::move(mesh);
+        else if (name.rfind("lp1:", 0) == 0) // (these come after the bodies)
+            join(d.body, mesh);
+        else if (name.rfind("lp2:", 0) == 0)
+            join(d.bodyMid, mesh);
+        else if (name.rfind("wheel", 0) == 0) {
+            const bool far = name.find("_far") != std::string::npos;
+            const size_t k = name.rfind("wheel_", 0) == 0 ? (name.rfind("wheel_rear", 0) == 0 ? 1 : 0) : size_t(std::atoi(name.c_str() + 5));
+            if (m.spotData.size() <= k)
+                m.spotData.resize(k + 1);
+            m.spotData[k][far ? 1 : 0] = std::move(mesh);
+        }
+    }
+    vec3 lo(1e9f), hi(-1e9f);
+    for (const auto& v : d.bodyMid.vertices) {
+        lo = glm::min(lo, v.position + d.bodyMid.origin);
+        hi = glm::max(hi, v.position + d.bodyMid.origin);
+    }
+    m.half = {std::max(-lo.x, hi.x), hi.y, std::max(-lo.z, hi.z)};
+    if (m.half.x > 1.85f)
+        m.group = Wide;
+    if (hull.empty()) // the outermost points in some ninety directions, kept off the ground
+        for (int k = 0; k < 90; ++k) {
+            const float y = 1 - (float(k) + 0.5f) / 45.0f, a = 2.39996f * float(k), r = std::sqrt(1 - y * y);
+            const vec3 way = vec3(std::cos(a) * r, y, std::sin(a) * r) / m.half;
+            vec3 best(0.0f);
+            float most = -1e9f;
+            for (const auto& v : d.bodyMid.vertices)
+                if (const vec3 q = glm::max(v.position + d.bodyMid.origin, vec3(-1e9f, 0.32f, -1e9f)); glm::dot(q, way) > most)
+                    most = glm::dot(q, way), best = q;
+            hull.push_back(best);
+        }
+    const auto& all = sandbox::carCatalogue();
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& x) { return sandbox::carSlug(x) == like; });
+    const auto& base = it == all.end() ? all.front() : *it;
+    d.physics = rig(base.physics, mass, m.half.y, front, rear, track, tyres[0], tyres[1], tyres[2], steer, towed);
+    d.physics.hullPoints = hull;
+    if (towed)
+        lowNose(d.physics, m.half);
+    d.driverDoor.z = towed ? 0.0f : front * 0.5f;
+    m.engine = base.engineTable.empty() ? engineName(base.sound) : base.engineTable;
+    m.electric = base.sound == sandbox::EngineSound::Electric;
+    JPH::Array<JPH::Vec3> pts;
+    for (const vec3& q : hull)
+        pts.push_back(redline::physics::toJolt(q));
+    if (auto r = JPH::ConvexHullShapeSettings(pts, 0.03f).Create(); r.IsValid())
+        m.shape = r.Get();
+    else
+        m.shape = new JPH::BoxShape(JPH::Vec3(m.half.x, 0.5f, m.half.z));
 }
 
 void Fleet::readBike(Model& m)
@@ -256,14 +548,32 @@ void Fleet::readBike(Model& m)
 void Fleet::finish(Model& m)
 {
     auto& d = m.data;
-    m.body = up(d.body);
-    m.glass = up(d.glass);
+    // Farther off, its separate pieces are part of the body (a digger has a hundred, and each would be a draw).
+    if (!d.bodyMid.empty() && !d.lightPieces.empty()) {
+        std::vector<glm::mat3> turn;
+        std::vector<vec3> shift;
+        sandbox::posePieces(d, sandbox::OneOffPose{}, turn, shift);
+        for (const auto& p : d.lightPieces)
+            if (p.level == 2 && p.part >= 0 && size_t(p.part) < turn.size()) {
+                const uint32_t base = uint32_t(d.bodyMid.vertices.size());
+                const glm::mat3& r = turn[size_t(p.part)];
+                for (redline::Vertex v : p.mesh.vertices) {
+                    v.position = r * (v.position + p.mesh.origin) + shift[size_t(p.part)] - d.bodyMid.origin;
+                    v.normal = r * v.normal;
+                    d.bodyMid.vertices.push_back(v);
+                }
+                for (uint32_t i : p.mesh.indices)
+                    d.bodyMid.indices.push_back(base + i);
+            }
+    }
     m.mid = up(d.bodyMid);
-    m.far = up(d.bodyFar);
-    m.wheel[0] = up(d.wheel);
-    m.wheelFar[0] = up(d.wheelFar);
-    m.wheel[1] = up(d.wheelRear);
-    m.wheelFar[1] = up(d.wheelRearFar);
+    if (!m.mid) // (too small for two: always drawn in full)
+        keepNear(m, m), m.near = {2, 1e18};
+    m.wheelFar[0] = up(d.wheelFar.empty() ? d.wheel : d.wheelFar);
+    m.wheelFar[1] = up(d.wheelRearFar.empty() ? d.wheelRear : d.wheelRearFar);
+    for (auto& w : m.spotData)
+        m.spotWheel.push_back({nullptr, up(w[1].empty() ? w[0] : w[1])});
+    m.spotData.clear();
     if (m.bike >= 0) {
         d.bodyFar = redline::MeshData{};
         std::vector<redline::MeshInstance> none; // (asking to draw it is what reads it in)
@@ -277,12 +587,70 @@ void Fleet::finish(Model& m)
         sandbox::posePieces(d, sandbox::OneOffPose{}, turn, shift);
         for (const auto& p : d.lightPieces)
             if (p.part >= 0 && size_t(p.part) < turn.size())
-                m.pieces.push_back({p.level, up(p.mesh), turn[size_t(p.part)], shift[size_t(p.part)]});
+                m.pieces.push_back({p.part, p.level, p.level == 1 && !m.mid ? up(p.mesh) : nullptr, turn[size_t(p.part)], shift[size_t(p.part)]});
     }
     for (redline::MeshData* x : {&d.body, &d.glass, &d.bodyMid, &d.bodyFar, &d.wheel, &d.wheelFar, &d.wheelRear, &d.wheelRearFar, &d.wheelRim,
                                  &d.wheelRimFar, &d.tyreFlat, &d.tyreFlatFar, &d.caliper, &d.caliperRear})
         *x = redline::MeshData{};
     d.lightPieces = {};
+}
+
+// The close-up meshes of `from` (the same model, just read) onto the card, as m's.
+void Fleet::keepNear(Model& m, Model& from)
+{
+    auto& d = from.data;
+    m.body = up(d.body);
+    m.glass = up(d.glass);
+    m.wheel[0] = up(d.wheel);
+    m.wheel[1] = up(d.wheelRear);
+    if (&m == &from)
+        return;
+    for (size_t k = 0; k < m.spotWheel.size() && k < from.spotData.size(); ++k)
+        m.spotWheel[k][0] = up(from.spotData[k][0]);
+    size_t k = 0;
+    for (const auto& p : d.lightPieces)
+        if (p.part >= 0 && p.part < int(d.parts.size()) && k < m.pieces.size()) {
+            if (m.pieces[k].level == 1)
+                m.pieces[k].mesh = up(p.mesh);
+            ++k;
+        }
+}
+
+void Fleet::update(float dt)
+{
+    m_bikes.update(dt);
+    m_clock += dt;
+    std::pair<int, std::unique_ptr<Model>> one{-1, nullptr}; // (one a frame: each takes a millisecond or two to put on the card)
+    {
+        std::lock_guard<std::mutex> l(m_lock);
+        if (!m_came.empty()) {
+            one = std::move(m_came.front());
+            m_came.pop_front();
+        }
+    }
+    if (!one.second)
+        return;
+    m_asked.notify_all();
+    Model& m = m_models[size_t(one.first)];
+    keepNear(m, *one.second);
+    m.near.state = 2;
+    size_t held = 0;
+    Model* oldest = nullptr;
+    for (Model& o : m_models)
+        if (o.near.state == 2 && o.mid) {
+            ++held;
+            if (o.near.used < m_clock - 1 && (!oldest || o.near.used < oldest->near.used))
+                oldest = &o;
+        }
+    if (held > kNearMost && oldest) {
+        oldest->near.state = 0;
+        oldest->body = oldest->glass = oldest->wheel[0] = oldest->wheel[1] = nullptr;
+        for (auto& w : oldest->spotWheel)
+            w[0] = nullptr;
+        for (auto& p : oldest->pieces)
+            if (p.level == 1)
+                p.mesh = nullptr;
+    }
 }
 
 bool Fleet::load()
@@ -301,6 +669,8 @@ bool Fleet::load()
         if (!m)
             break;
         finish(*m);
+        if (std::getenv("BAY_LOG"))
+            redline::log::info("bay: in " + m->slug);
         m_loadingName = m->name;
         m_models.push_back(std::move(*m));
         ++m_taken;
@@ -309,7 +679,7 @@ bool Fleet::load()
         return false;
     // The order the workers finished in is chance: back to the catalogue's.
     std::sort(m_models.begin(), m_models.end(), [](const Model& a, const Model& b) {
-        return (a.bike >= 0 ? kBikes + a.bike : a.catalogue) < (b.bike >= 0 ? kBikes + b.bike : b.catalogue);
+        return a.order < b.order;
     });
     return true;
 }
@@ -323,7 +693,7 @@ int Fleet::find(const std::string& slug) const
 }
 
 void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const vec3& at, const glm::quat& turn, int lights,
-                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels) const
+                 const vec3& eye, const std::array<redline::physics::WheelState, 4>* wheels, bool isNear) const
 {
     if (m.bike >= 0) {
         sandbox::bikes::BikePackPose stood;
@@ -333,7 +703,19 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
     const auto& md = m.data;
     const float dist = std::max(0.0f, glm::length(at - eye) - std::max(0.0f, m.half.z - 2.5f));
     const glm::mat3 r = glm::mat3_cast(turn);
-    const int level = forceLevel ? forceLevel : dist < 24.0f || !m.mid ? 1 : 2; // (never the farthest model: on many it is torn)
+    // Never the farthest model: on many it is torn.
+    int level = !m.mid ? 1 : forceLevel ? std::min(forceLevel, 2) : dist < kNear || isNear ? 1 : 2;
+    if (m.mid && (level == 1 || dist < kAsk) && forceLevel != 2) {
+        m.near.used = m_clock;
+        if (m.near.state == 0) {
+            m.near.state = 1;
+            std::lock_guard<std::mutex> l(m_lock);
+            m_ask.push_back(int(&m - m_models.data()));
+            m_asked.notify_one();
+        }
+    }
+    if (m.near.state != 2)
+        level = std::max(level, 2);
     auto add = [&](const Mesh* mesh, const glm::mat3& rot, const vec3& pos, const glm::vec4& params) -> redline::MeshInstance* {
         if (!mesh)
             return nullptr;
@@ -346,19 +728,53 @@ void Fleet::draw(std::vector<redline::MeshInstance>& out, const Model& m, const 
         return &out.back();
     };
     const glm::vec4 params(vec3(m.paint), m.paint.w + float(lights));
-    const Mesh* body = (level == 1 && m.body ? m.body : level <= 2 && m.mid ? m.mid : m.far).get();
+    const Mesh* body = (level == 1 && m.body ? m.body : m.mid).get();
     if (auto* i = add(body, r, at, params); i && level == 1) {
-        i->shadowMesh = (m.mid ? m.mid : m.far).get(); // (the modelled cabin is hidden in the shell)
+        i->shadowMesh = (m.mid ? m.mid : m.body).get(); // (the modelled cabin is hidden in the shell)
         i->shadowMeshEverywhere = m.mid != nullptr;
     }
     if (level == 1)
         add(m.glass.get(), r, at, {0, 0, 0, 32});
+    // Its separate pieces; on the move, those that go with its wheels (a loader's wheels, a prop shaft) turn.
+    std::vector<glm::mat3> turns;
+    std::vector<vec3> shifts;
+    if (wheels && !m.pieces.empty()) {
+        sandbox::OneOffPose pose;
+        const glm::quat bars = glm::inverse(turn) * (*wheels)[0].steering;
+        const vec3 f = bars * vec3(0, 0, 1);
+        pose.steer = std::atan2(f.x, f.z);
+        pose.wheelTurn = pose.driveTurn = std::fmod(glm::degrees((*wheels)[2].spinAngle), 360.0f);
+        sandbox::posePieces(md, pose, turns, shifts);
+    }
     for (const auto& p : m.pieces)
-        if (p.level == (body == m.body.get() ? 1 : body == m.mid.get() ? 2 : 3))
-            add(p.mesh.get(), r * p.turn, at + r * p.shift, params);
+        if (p.mesh && p.level == (body == m.body.get() ? 1 : 2)) {
+            const bool posed = size_t(p.part) < turns.size();
+            add(p.mesh.get(), r * (posed ? turns[size_t(p.part)] : p.turn), at + r * (posed ? shifts[size_t(p.part)] : p.shift), params);
+        }
     if (dist > 220.0f)
         return;
     const auto& ps = md.physics;
+    if (!m.spotWheel.empty()) {
+        for (const auto& s : m.spots) {
+            vec3 p = s.at;
+            glm::quat way = turn;
+            float spin = 0;
+            if (wheels) {
+                const auto& w = (*wheels)[size_t(s.corner)];
+                const float own = s.corner >= 2 && ps.rearWheelRadius > 0 ? ps.rearWheelRadius : ps.wheelRadius;
+                p.y += std::clamp((glm::inverse(turn) * (w.position - at)).y - own, -0.12f, 0.12f);
+                spin = w.spinAngle * own / s.radius;
+                if (s.steers)
+                    way = w.steering;
+            }
+            const glm::quat flip = s.left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, vec3(0, 1, 0));
+            const auto& w = m.spotWheel[size_t(s.kind)];
+            add((level == 1 && w[0] ? w[0] : w[1]).get(), glm::mat3_cast(way * flip * glm::angleAxis(s.left ? spin : -spin, vec3(1, 0, 0))), at + turn * p, glm::vec4(0));
+        }
+        return;
+    }
+    if (md.wheelsHidden)
+        return;
     const vec3 along = turn * vec3(0, 0, 1);
     for (int i = 0; i < 4; ++i) {
         if (md.singleFront && i == 1)

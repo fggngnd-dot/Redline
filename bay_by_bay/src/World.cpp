@@ -1,6 +1,7 @@
 // What the lot looks like, and the camera looking at it.
 #include "Game.h"
 
+#include <redline/Profiler.h>
 #include <redline/Font.h>
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
@@ -439,7 +440,7 @@ void Game::draw(float dt)
             if (m_bike)
                 drawRidden(m, night);
             else
-                m_fleet.draw(m_instances, m, s.at, s.turn, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels());
+                m_fleet.draw(m_instances, m, s.at, s.turn, m_lightsOn | (night ? 1 : 0), m_eye, &m_vehicle->wheels(), true);
             if (night)
                 for (float e : {-0.7f, 0.7f}) {
                     if (m_bike && e < 0)
@@ -475,6 +476,7 @@ void Game::draw(float dt)
     if (m_hide & 8)
         m_renderer.groundOccluders.clear();
     hud();
+    redline::profile::Scope timed("renderer");
     m_renderer.render(m_meshes, m_instances, m_camera, m_env, m_window.framebufferSize());
     m_fleet.update(dt);
 }

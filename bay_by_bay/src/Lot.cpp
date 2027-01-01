@@ -25,7 +25,7 @@ bool overlap(const Box& a, const Box& b, float gap)
 
 void Lot::build(const std::vector<Size>& sizes)
 {
-    constexpr float kMedian = 2.4f, kAisle = 15.0f, kCross = 15.0f, kWidth = 190.0f, kEdge = 20.0f;
+    constexpr float kMedian = 2.4f, kAisle = 15.0f, kCross = 15.0f, kWidth = 290.0f, kEdge = 20.0f;
     sections.clear();
     bays.clear();
     int groupCount = 0;

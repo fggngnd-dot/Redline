@@ -9,6 +9,7 @@
 
 #include <redline/Graphics.h>
 #include <redline/Log.h>
+#include <redline/Profiler.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -101,6 +102,7 @@ int main(int argc, char** argv)
         int frames = 0;
         last = gfx.window->time();
         while (gfx.window->isOpen() && !game.quitting()) {
+            redline::profile::beginFrame();
             const double now = gfx.window->time();
             const float dt = o.script ? 1.0f / 60.0f : float(now - last);
             if (++frames > 120) {
@@ -131,7 +133,11 @@ int main(int argc, char** argv)
                     break;
                 wait = std::max(0, wait - 1);
             }
-            game.frame(dt);
+            {
+                redline::profile::Scope t("game");
+                game.frame(dt);
+            }
+            redline::profile::Scope t("present");
             gfx.window->endFrame();
         }
         if (!o.script)
