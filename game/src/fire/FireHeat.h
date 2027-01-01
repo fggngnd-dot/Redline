@@ -14,7 +14,7 @@
 // Numbers (SFPE handbook, car-park fire tests: Joyeux 1997, Mangs & Keski-Rahkonen 1994):
 //   a passenger car fire peaks at 2-8 MW (radiant share ~0.3, so ~1-2 MW radiated);
 //   ~2.5 kW/m² pain on skin in ~10 s, ~12.5 car paint and plastics start to char, ~20-30 the next car's
-//   tyres and trim ignite (car to car across a 1 m gap in a car park: ~5-15 min; quicker here, as games are).
+//   tyres and trim ignite (car to car across a 1 m gap in a car park: ~5-15 min; ~2 min here, as games are quicker).
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <unordered_map>
@@ -70,7 +70,9 @@ public:
 
     static constexpr float kChar = 12.5f;   // kW/m²: paint and plastics start to char
     static constexpr float kIgnite = 28.0f; // kW/m²: tyres, trim and seals catch
-    static constexpr float kIgniteAfter = 45.0f; // s past kIgnite before the car goes up (a game's minute, not ten)
+    // s past kIgnite before the car goes up: two minutes, not the ten of the tests (45 s set whole rows of parked
+    // cars going one after another before the fire engine came, CityServicesChecks 01-01).
+    static constexpr float kIgniteAfter = 120.0f;
     // Face centres and the outward direction of each (car frame, in half extents: y up from the ground).
     static const glm::vec3 kFaceAt[kFaces];
     static const glm::vec3 kFaceOut[kFaces];

@@ -674,6 +674,9 @@ void Simulation::resetAfterStressTest()
     m_cars->playerCarId = 0;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_heatSoak = fire::HeatExposure(); // (and what the fires had done to the cars round them)
+    m_fireHeat.clear();
+    m_lampPops.clear();
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
     m_encounters->clear(this);

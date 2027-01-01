@@ -2992,7 +2992,7 @@ int main()
                 };
                 const glm::vec3 side = next->current.position + glm::vec3(0.0f, 0.7f, -beside * 0.5f + 0.6f);
                 float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f;
-                for (int i = 0; i < 120 * 60; ++i) {
+                for (int i = 0; i < 240 * 60; ++i) {
                     hs.update(idle, Simulation::kStep);
                     const float t = float(i + 1) * Simulation::kStep;
                     if (i == 60)
@@ -3011,7 +3011,7 @@ int main()
                 check(qSide > 20.0f && qSide < 100.0f, "a burning car heats the side of the next car over to 20-100 kW/m2", qSide);
                 check(farHeat < 5.0f, "and one 14 m off under 5", farHeat);
                 check(charredAt > 5.0f && charredAt < 60.0f, "the next car's paint chars on the side facing the fire", charredAt);
-                check(caughtAt > charredAt && caughtAt < 120.0f, "and in the end it catches", caughtAt);
+                check(caughtAt > 60.0f && caughtAt < 240.0f, "and after a couple of minutes it catches too", caughtAt);
                 check(scorchOf(farId) <= 0.0f, "the car 14 m off is untouched", scorchOf(farId));
             }
         }
