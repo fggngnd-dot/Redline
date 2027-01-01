@@ -32,11 +32,14 @@
 #include "airport/Airport.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
+#include "buildings/FacadeKit.h"
 #include "buildings/Collection.h"
 #include "interiors/Interiors.h"
 #include "weather/Felled.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <array>
 #include <utility>
 #include <cmath>
@@ -2094,6 +2097,327 @@ void woodenRoof(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
     (void)far;
 }
 
+// ---- The facade kit (buildings/FacadeKit.h) ------------------------------------------------------
+//
+// Round 1 of the buildings rebuild: an ordinary walk-up, shop block, loft or office up to nine
+// storeys is put together entirely from pieces modelled in Blender (tools/buildings/make_facade_kit.py):
+// its walls bay by bay with their windows, the ground floor's shop fronts and doors, the corbelled
+// frieze, cornice, parapet and coping, the fire escape, downspouts, the roof deck and everything on
+// it. This code only chooses pieces, places and stretches them, and paints them with the building's
+// own textures. Far away (the mid and far layers) the building is still its textured box for now.
+
+// Can this building be built from the kit? (Today's city; the past years, Springfield's square,
+// high-rises, glass towers, wooden frames and shop lots with their own shells keep their own code.)
+bool kitEligible(const Lot& lot, const Massing& m, const FacadeLook& f, bool wooden)
+{
+    return buildings::facadeKitOn() && !g_buildingCollision && !g_midDetail && !m.glass && m.floors >= 2 &&
+           m.floors <= 9 && m.tiers.size() == 1 && !wooden && lot.front == Front::None && lot.shop == ShopKind::None &&
+           lot.year == 0 && !lot.springfield && f.style != Style::Clapboard;
+}
+
+buildings::KitPaint kitPaintFor(const FacadeLook& f)
+{
+    const Surfaces& s = surfaces();
+    buildings::KitPaint p;
+    p.trimTexture = f.trim;
+    p.trim = f.trimTint;
+    p.brickTexture = f.wall;
+    p.brick = f.tint;
+    p.ironTexture = s.metal;
+    p.iron = {0.07f, 0.07f, 0.075f};
+    p.frame = f.frame;
+    p.metalTexture = s.concrete; // galvanised sheet: a faint mottle, no tread plate
+    p.metal = {0.66f, 0.67f, 0.68f};
+    p.woodTexture = s.wood;
+    p.wood = {0.42f, 0.44f, 0.48f}; // the wood set is orange: tinted to weathered cedar
+    return p;
+}
+
+// Which upper-floor bay a building uses (its whole front alike, as built), and its ground-floor bay.
+struct KitStyle {
+    buildings::KitPiece bay = buildings::KitPiece::BayArch, bayAc = buildings::KitPiece::BayArchAc;
+    bool ac = false;          // window air conditioners in some flats
+    bool metalCornice = true; // pressed metal (brick walk-ups) or stone (stone fronts, offices)
+    bool corbel = true;       // a corbel table in the frieze
+};
+
+KitStyle kitStyleFor(const FacadeLook& f, const buildings::BuildingInfo& info, uint64_t seed)
+{
+    using buildings::KitPiece;
+    using buildings::Use;
+    KitStyle k;
+    Random r(hashOf(seed, 0x4B17));
+    const bool stone = f.style == Style::Limestone || f.style == Style::Concrete || f.style == Style::Plaster;
+    k.metalCornice = !stone && r.chance(0.8f);
+    k.corbel = !stone;
+    if (info.use == Use::Warehouse || (info.use == Use::Loft && r.chance(0.6f))) {
+        k.bay = k.bayAc = KitPiece::BaySteel;
+        k.metalCornice = false;
+    } else if (info.use == Use::Loft || info.use == Use::Office || info.use == Use::Hotel) {
+        k.bay = k.bayAc = r.chance(0.6f) ? KitPiece::BayChicago : KitPiece::BayLintel;
+        k.metalCornice = false;
+    } else if (info.use == Use::Greystone || f.style == Style::Limestone) {
+        k.bay = k.bayAc = KitPiece::BayCap;
+    } else if (stone) {
+        k.bay = k.bayAc = KitPiece::BayLintel;
+    } else {
+        const float u = r.unit();
+        if (u < 0.35f) {
+            k.bay = KitPiece::BayArch;
+            k.bayAc = KitPiece::BayArchAc;
+        } else if (u < 0.5f) {
+            k.bay = k.bayAc = KitPiece::BayArch3;
+        } else if (u < 0.7f) {
+            k.bay = k.bayAc = KitPiece::BayLintel;
+        } else {
+            k.bay = KitPiece::BaySoldier;
+            k.bayAc = KitPiece::BaySoldierAc;
+        }
+    }
+    k.ac = f.room == buildings::Room::Flat && k.bayAc != k.bay;
+    return k;
+}
+
+// Lays one floor's band of bay modules along a side (u from 0 to its length).
+void kitBand(MeshBuilder& mb, const Side& s, float y, buildings::KitPiece bay, buildings::KitPiece bayAc, bool ac,
+             const FacadeLook& f, buildings::KitPaint paint, uint64_t seed, float height = 0.0f)
+{
+    const float design = buildings::kitWidth(bay);
+    const int n = std::max(1, int(std::round(s.length / design)));
+    const float w = s.length / float(n);
+    for (int b = 0; b < n; ++b) {
+        const float c = w * (float(b) + 0.5f);
+        Random r(hashOf(seed, b));
+        paint.room = buildings::roomCode(f.room, r.unit()) + f.realCode(s.at(c, y + 1.0f));
+        const buildings::KitPiece piece = ac && r.chance(0.14f) ? bayAc : bay;
+        buildings::placeKit(mb, piece, s.at(c, y, 0.0f), s.t, s.n, w, paint, {}, height);
+    }
+}
+
+// The ground floor's storefronts: a pier at each end and between shops, display bays, one recessed
+// entry in each shop, the shop's sign on its band.
+void kitShopfronts(MeshBuilder& mb, const Side& s, float y, const FacadeLook& f, buildings::KitPaint paint, uint64_t seed)
+{
+    using buildings::KitPiece;
+    Random r(seed);
+    const int shops = std::max(1, int(std::round(s.length / 9.0f)));
+    const float pier = buildings::kitWidth(KitPiece::ShopPier), entry = buildings::kitWidth(KitPiece::ShopEntry);
+    const float shopW = (s.length - pier) / float(shops);
+    // Storefront paint: the classic dark greens, oxblood, black and bronze.
+    const glm::vec3 paints[] = {{0.06f, 0.16f, 0.1f}, {0.28f, 0.06f, 0.05f}, {0.05f, 0.05f, 0.055f},
+                                {0.2f, 0.14f, 0.08f}, {0.08f, 0.12f, 0.2f}, {0.75f, 0.73f, 0.68f}};
+    buildings::placeKit(mb, KitPiece::ShopPier, s.at(pier * 0.5f, y), s.t, s.n, pier, paint);
+    for (int k = 0; k < shops; ++k) {
+        Random sr(hashOf(seed, 31, k));
+        buildings::KitPaint sp = paint;
+        sp.frame = paints[sr.next() % 6];
+        sp.dark = sp.frame * 0.55f;
+        const float a = pier * 0.5f + shopW * float(k) + pier * 0.5f, b = a + shopW - pier;
+        // Display bays either side of the entry (entry to one side or the middle).
+        const float glass = b - a - entry;
+        const int bays = std::max(1, int(std::round(glass / 2.4f)));
+        const float bw = glass / float(bays);
+        const int entryAt = sr.chance(0.5f) ? bays / 2 : (sr.chance(0.5f) ? 0 : bays);
+        float u = a;
+        for (int i = 0; i <= bays; ++i) {
+            if (i == entryAt) {
+                sp.room = buildings::roomCode(buildings::Room::Shop, sr.unit()) + f.realCode(s.at(u + entry * 0.5f, y + 1.0f));
+                buildings::placeKit(mb, KitPiece::ShopEntry, s.at(u + entry * 0.5f, y), s.t, s.n, entry, sp);
+                u += entry;
+            }
+            if (i < bays) {
+                sp.room = buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, sr.unit()) +
+                          f.realCode(s.at(u + bw * 0.5f, y + 1.0f));
+                buildings::placeKit(mb, KitPiece::ShopDisplay, s.at(u + bw * 0.5f, y), s.t, s.n, bw, sp);
+                u += bw;
+            }
+        }
+        const float pc = b + pier * 0.5f;
+        buildings::placeKit(mb, KitPiece::ShopPier, s.at(pc, y), s.t, s.n, pier, paint);
+        // The shop's name on its sign band (the city's sign system lettering it).
+        const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
+        wallSign(mb, s.at((a + b) * 0.5f, y + 3.275f, 0.085f), s.n, 0.42f,
+                 own ? *own : shopSign(SignKind::Street, hashOf(seed, 7, k), f.year, s.origin.z, f.springfield),
+                 std::max(1.0f, b - a - 0.6f));
+    }
+    (void)r;
+}
+
+// The walk-up's ground floor: its street door in one bay, raised windows in the rest.
+void kitGroundFlats(MeshBuilder& mb, const Side& s, float y, const FacadeLook& f, buildings::KitPaint paint, uint64_t seed,
+                    bool door)
+{
+    using buildings::KitPiece;
+    const int n = std::max(1, int(std::round(s.length / 3.0f)));
+    const float w = s.length / float(n);
+    const int doorAt = door ? int(hashOf(seed, 5) % uint64_t(n)) : -1;
+    for (int b = 0; b < n; ++b) {
+        const float c = w * (float(b) + 0.5f);
+        Random r(hashOf(seed, b));
+        paint.room = buildings::roomCode(f.room, r.unit()) + f.realCode(s.at(c, y + 1.0f));
+        buildings::placeKit(mb, b == doorAt ? KitPiece::GroundEntry : KitPiece::GroundWindow, s.at(c, y), s.t, s.n, w, paint);
+    }
+}
+
+// What stands on a flat roof, placed so nothing overlaps and nothing sits on the parapet.
+void kitRoof(MeshBuilder& mb, const Lot& lot, const Massing& m, const FacadeLook& f, const buildings::KitPaint& paint,
+             bool roofDoor, bool residential)
+{
+    using buildings::KitPiece;
+    const glm::vec2 lo = m.roofMin, hi = m.roofMax, size = hi - lo, c = (lo + hi) * 0.5f;
+    const float y = m.roofY;
+    buildings::KitPaint deck = paint; // the membrane: the roofing photo, pale
+    deck.metalTexture = surfaces().roofGravel;
+    deck.metal = glm::vec3(1.0f);
+    buildings::placeKit(mb, KitPiece::RoofDeck, {c.x, y + 0.02f, c.y}, {1, 0, 0}, {0, 0, 1}, size.x - 0.66f, deck, {}, 0.0f,
+                        size.y - 0.66f);
+    Random r(hashOf(lot.seed, 0x400F));
+    struct Spot { glm::vec2 p; float r; };
+    std::vector<Spot> taken;
+    auto place = [&](KitPiece piece, float radius, int tries = 14) {
+        for (int t = 0; t < tries; ++t) {
+            const glm::vec2 p{r.range(lo.x + 0.6f + radius, hi.x - 0.6f - radius), r.range(lo.y + 0.6f + radius, hi.y - 0.6f - radius)};
+            if (hi.x - lo.x < 2.0f * radius + 1.2f || hi.y - lo.y < 2.0f * radius + 1.2f)
+                return false;
+            bool clear = true;
+            for (const Spot& s : taken)
+                if (glm::length(s.p - p) < s.r + radius + 0.4f)
+                    clear = false;
+            if (!clear)
+                continue;
+            taken.push_back({p, radius});
+            static const glm::vec3 axes[4] = {{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}};
+            const int a = int(r.next() % 4u);
+            const glm::vec3 right = axes[a];
+            buildings::placeKit(mb, piece, {p.x, y + 0.03f, p.y}, right, glm::cross(right, glm::vec3(0, 1, 0)), 0.0f, paint);
+            return true;
+        }
+        return false;
+    };
+    const float area = size.x * size.y;
+    if (roofDoor || (area > 120.0f && r.chance(0.6f)))
+        place(KitPiece::StairBulkhead, 2.5f);
+    else
+        place(KitPiece::RoofHatch, 0.9f);
+    if (m.floors >= 5 && r.chance(0.35f))
+        place(KitPiece::WaterTank, 2.3f);
+    if (residential) {
+        const int condensers = 1 + int(area / 90.0f) + int(r.next() % 3u);
+        for (int i = 0; i < condensers; ++i)
+            place(KitPiece::Condenser, 0.65f);
+    } else {
+        const int units = 1 + int(area / 160.0f) + int(r.next() % 2u);
+        for (int i = 0; i < units; ++i)
+            place(KitPiece::RoofUnit, 1.6f);
+    }
+    for (int i = int(r.next() % 3u); i > 0; --i)
+        place(KitPiece::ExhaustFan, 0.45f);
+    for (int i = 2 + int(r.next() % 4u); i > 0; --i)
+        place(KitPiece::VentStack, 0.25f);
+    if (r.chance(0.5f))
+        place(KitPiece::Gooseneck, 0.4f);
+    if (f.style != Style::Concrete && r.chance(0.55f))
+        for (int i = 1 + int(r.next() % 2u); i > 0; --i)
+            place(KitPiece::Chimney, 0.6f);
+    if (r.chance(0.35f))
+        place(KitPiece::Skylight, 1.1f);
+    if (residential && r.chance(0.4f))
+        place(KitPiece::SatDish, 0.5f);
+}
+
+// The whole building from the kit. Returns false (and draws nothing) if it isn't one the kit builds.
+bool kitBuilding(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, const Massing& m, FacadeLook& f,
+                 const buildings::BuildingInfo& info, bool wooden)
+{
+    using buildings::KitPiece;
+    if (!kitEligible(lot, m, f, wooden))
+        return false;
+    if (std::getenv("REDLINE_KIT_LOG"))
+        std::fprintf(stderr, "[kit] lot %.1f %.1f .. %.1f %.1f floors %d storefront %d use %d\n", lot.x0, lot.z0, lot.x1, lot.z1,
+                     m.floors, f.storefront, int(info.use));
+    const StreetSides faces = streetSides(lot, block, info);
+    const bool roofAccess = info.access == buildings::Access::RoofOnly;
+    if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
+        f.fireEscape = true;
+    interiors::PlacedPlan inner;
+    const bool realInside = info.access == buildings::Access::Interior && interiors::planForLot(block, lot, baseY, inner);
+    if (realInside) {
+        f.realTop = baseY + inner.plan.floorY(inner.plan.floors) - 0.05f;
+        const glm::vec3 a = inner.frame.P(0.0f, 0.0f, 0.0f), b = inner.frame.P(inner.plan.shell.W, inner.plan.shell.D, 0.0f);
+        f.realMin = {std::min(a.x, b.x), std::min(a.z, b.z)};
+        f.realMax = {std::max(a.x, b.x), std::max(a.z, b.z)};
+    }
+    const buildings::KitPaint paint = kitPaintFor(f);
+    const KitStyle style = kitStyleFor(f, info, lot.seed);
+    const bool residential = f.room == buildings::Room::Flat;
+    const Massing::Tier& t = m.tiers[0];
+    const auto sides = sidesOf(t.min, t.max, 0.0f);
+    const float roofY = t.y1;
+    const float topBand = roofY - 0.6f;
+    for (int i = 0; i < 4; ++i) {
+        const Side& s = sides[size_t(i)];
+        const bool street = faces.street[size_t(i)];
+        const uint64_t seed = hashOf(lot.seed, 0x4B00, i);
+        // Ground floor.
+        float v = baseY;
+        if (i == faces.garage && faces.collection)
+            garageOpen(mb, s, v, f, faces.collectionDepth, faces.collectionDoor, hashOf(lot.seed, 95, i));
+        else if (i == faces.garage && s.length > 7.5f)
+            garageFront(mb, s, v, f, faces.loading, hashOf(lot.seed, 95, i)); // (kit garage doors: next round)
+        else if (realInside && i == inner.frame.facing)
+            interiorFront(mb, s, v, f, inner, hashOf(lot.seed, 91, i)); // the real plan's doors (next round: from the kit)
+        else if (street && f.storefront > 0)
+            kitShopfronts(mb, s, v, f, paint, hashOf(lot.seed, 91, i));
+        else if (street)
+            kitGroundFlats(mb, s, v, f, paint, seed, i == faces.first);
+        else
+            buildings::kitRun(mb, KitPiece::WallGround, s.at(0.0f, v), s.t, s.n, s.length, paint, false);
+        v += kGroundH;
+        if (street)
+            buildings::kitRun(mb, KitPiece::Belt, s.at(0.0f, v), s.t, s.n, s.length, paint, true);
+        // Upper floors: street sides all windows; the others mostly, as light wells and side yards allow.
+        for (int floor = 1; v + kFloorH <= topBand + 0.01f; ++floor, v += kFloorH) {
+            const uint64_t fs = hashOf(seed, floor);
+            if (f.blind || (!street && Random(fs).chance(0.35f)))
+                buildings::kitRun(mb, KitPiece::WallFloor, s.at(0.0f, v), s.t, s.n, s.length, paint, false);
+            else
+                kitBand(mb, s, v, style.bay, style.bayAc, style.ac, f, paint, fs);
+        }
+        if (v < topBand - 0.01f) // any odd height left (a lot's own floor count) as plain wall
+            buildings::kitRun(mb, KitPiece::WallFloor, s.at(0.0f, v), s.t, s.n, s.length, paint, false, 0.0f, 0, topBand - v);
+        // Frieze, cornice, parapet and coping.
+        buildings::kitRun(mb, street && style.corbel ? KitPiece::Frieze : KitPiece::FriezePlain, s.at(0.0f, topBand), s.t, s.n,
+                          s.length, paint, false);
+        if (street) {
+            buildings::kitRun(mb, style.metalCornice ? KitPiece::CorniceMetal : KitPiece::CorniceStone, s.at(0.0f, roofY), s.t,
+                              s.n, s.length, paint, true);
+            if (style.metalCornice)
+                for (float u : {0.18f, s.length - 0.18f})
+                    buildings::placeKit(mb, KitPiece::CorniceMetalEnd, s.at(u, roofY), s.t, s.n, 0.0f, paint);
+        }
+        buildings::kitRun(mb, KitPiece::Parapet, s.at(0.0f, roofY), s.t, s.n, s.length, paint, false);
+        buildings::kitRun(mb, KitPiece::Coping, s.at(0.0f, roofY + 0.9f), s.t, s.n, s.length, paint, true);
+        // A downspout at the back corners.
+        if (!street && s.length > 6.0f)
+            buildings::placeKit(mb, KitPiece::Downspout, s.at(0.45f, baseY), s.t, s.n, 0.0f, paint, {}, roofY + 0.3f - baseY);
+        // The fire escape.
+        if (street && f.fireEscape && m.floors >= 3 && i == faces.first && s.length > 9.0f) {
+            const float u0 = s.length * 0.5f - 2.3f;
+            for (int k = 0; k < m.floors - 1; ++k) {
+                const float y = baseY + kGroundH + float(k) * kFloorH + 0.05f;
+                buildings::placeKit(mb, KitPiece::FireLanding, s.at(u0, y), s.t, s.n, 0.0f, paint);
+                if (k + 2 < m.floors)
+                    buildings::placeKit(mb, k % 2 == 0 ? KitPiece::FireStairRight : KitPiece::FireStairLeft, s.at(u0, y), s.t, s.n,
+                                        0.0f, paint);
+            }
+            buildings::placeKit(mb, KitPiece::FireLadder, s.at(u0 + 3.9f, baseY + kGroundH + 0.05f), s.t, s.n, 0.0f, paint);
+        }
+    }
+    kitRoof(mb, lot, m, f, paint, roofAccess, residential);
+    mb.texture = -1;
+    return true;
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
@@ -2120,6 +2444,8 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     }
     Random rng(hashOf(lot.seed, 79));
 
+    if (!far && kitBuilding(mb, lot, block, baseY, m, f, info, wooden))
+        return;
     if (m.glass && !far) {
         glassTower(mb, lot, block, m, f, rng);
         return;

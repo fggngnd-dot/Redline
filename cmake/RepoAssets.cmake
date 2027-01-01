@@ -18,6 +18,8 @@
 #   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
 #   assets/walk-in/<slug>.walk  what the inside of a vehicle you walk in offers (tools/cars/walkin.py)
 #                               (tools/cars/build_car.py)
+#   assets/buildings            the facade kit: every part of an ordinary building's face, modelled in
+#                               Blender (tools/buildings/make_facade_kit.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
      "${CMAKE_SOURCE_DIR}/assets/textures/sentinel/*.jpg"
@@ -52,7 +54,8 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/cars/*.json"
      "${CMAKE_SOURCE_DIR}/assets/walk-in/*.walk"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.txt"
-     "${CMAKE_SOURCE_DIR}/assets/maps/*.heights")
+     "${CMAKE_SOURCE_DIR}/assets/maps/*.heights"
+     "${CMAKE_SOURCE_DIR}/assets/buildings/*.rfk")
 foreach(_file ${REDLINE_REPO_ASSETS})
     file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets" "${_file}")
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/${_rel}" COPYONLY)

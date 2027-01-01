@@ -1,0 +1,322 @@
+#include "buildings/FacadeKit.h"
+
+#include <redline/Log.h>
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace sandbox::buildings {
+
+namespace {
+
+enum Part : uint8_t { Trim = 0, Brick = 1, Iron = 2, Frame = 3, Dark = 4, Galv = 5, Wood = 6, Glass = 7 };
+
+struct KitVertex {
+    glm::vec3 p, n;
+    glm::vec2 uv, ex;
+    uint8_t part;
+    float shade;
+};
+
+struct Piece {
+    std::string name;
+    float designWidth = 0.0f, cap = 0.0f, centreHalf = 0.0f, designHeight = 0.0f, capY = 0.0f, designDepth = 0.0f;
+    float xMin = 0.0f, xMax = 0.0f, yMax = 0.0f, zMax = 0.0f;
+    std::vector<KitVertex> verts;
+    std::vector<uint32_t> indices;
+};
+
+const char* const kNames[int(KitPiece::Count)] = {
+    "cornice_metal", "cornice_metal_end", "cornice_stone", "coping", "belt", "sill",
+    "arch2_10", "arch2_13", "arch2_18", "arch2_24", "arch3_18", "arch3_24",
+    "lintel_keystone", "window_cap", "fe_landing", "fe_stair_r", "fe_stair_l", "fe_ladder",
+    "bay_dh_arch", "bay_dh_arch3_22", "bay_dh_lintel", "bay_dh_cap", "bay_dh_soldier", "bay_dh_arch_ac",
+    "bay_dh_soldier_ac", "bay_chicago", "bay_steel", "gf_dh_lintel", "gf_entry", "sf_display", "sf_pier", "sf_entry",
+    "wall_floor", "wall_ground", "frieze", "frieze_plain", "parapet", "roof_deck", "rtu", "condenser", "exhaust_fan",
+    "vent_stack", "gooseneck", "roof_hatch", "chimney", "sat_dish", "skylight", "stair_bulkhead", "water_tank",
+    "downspout"};
+
+struct Kit {
+    bool ok = false;
+    Piece pieces[int(KitPiece::Count)];
+};
+
+Kit g_kit;
+std::once_flag g_once;
+
+template <typename T>
+bool readValue(const std::vector<uint8_t>& b, size_t& at, T& v)
+{
+    if (at + sizeof(T) > b.size())
+        return false;
+    std::memcpy(&v, b.data() + at, sizeof(T));
+    at += sizeof(T);
+    return true;
+}
+
+void load()
+{
+    const std::string path = redline::assetPath("buildings/facade_kit.rfk");
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        redline::log::warn("Facade kit: " + path + " not found, old procedural faces");
+        return;
+    }
+    std::vector<uint8_t> b;
+    uint8_t buf[65536];
+    for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;)
+        b.insert(b.end(), buf, buf + n);
+    std::fclose(f);
+    size_t at = 4;
+    uint32_t count = 0;
+    if (b.size() < 8 || std::memcmp(b.data(), "RFK2", 4) != 0 || !readValue(b, at, count)) {
+        redline::log::warn("Facade kit: " + path + " is not a kit file (RFK2)");
+        return;
+    }
+    int found = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t len = 0;
+        if (!readValue(b, at, len) || at + len > b.size())
+            return;
+        Piece p;
+        p.name.assign(reinterpret_cast<const char*>(b.data() + at), len);
+        at += len;
+        uint32_t nv = 0, ni = 0;
+        if (!readValue(b, at, p.designWidth) || !readValue(b, at, p.cap) || !readValue(b, at, p.centreHalf) ||
+            !readValue(b, at, p.designHeight) || !readValue(b, at, p.capY) || !readValue(b, at, p.designDepth) ||
+            !readValue(b, at, nv) || !readValue(b, at, ni))
+            return;
+        p.verts.resize(nv);
+        p.xMin = 1e9f, p.xMax = -1e9f;
+        for (KitVertex& v : p.verts) {
+            float q[10];
+            uint8_t part = 0, shade = 0;
+            for (float& x : q)
+                if (!readValue(b, at, x))
+                    return;
+            if (!readValue(b, at, part) || !readValue(b, at, shade))
+                return;
+            v.p = {q[0], q[1], q[2]};
+            v.n = {q[3], q[4], q[5]};
+            v.uv = {q[6], q[7]};
+            v.ex = {q[8], q[9]};
+            v.part = part;
+            v.shade = float(shade) / 255.0f * 1.25f;
+            p.xMin = std::min(p.xMin, v.p.x);
+            p.xMax = std::max(p.xMax, v.p.x);
+            p.yMax = std::max(p.yMax, v.p.y);
+            p.zMax = std::max(p.zMax, v.p.z);
+        }
+        p.indices.resize(ni);
+        for (uint32_t& x : p.indices)
+            if (!readValue(b, at, x) || x >= nv)
+                return;
+        for (int k = 0; k < int(KitPiece::Count); ++k)
+            if (p.name == kNames[k]) {
+                g_kit.pieces[k] = std::move(p);
+                ++found;
+                break;
+            }
+    }
+    g_kit.ok = found == int(KitPiece::Count);
+    redline::log::info("Facade kit: " + std::to_string(found) + " of " + std::to_string(int(KitPiece::Count)) + " pieces");
+}
+
+const Piece* piece(KitPiece k)
+{
+    if (!facadeKitReady())
+        return nullptr;
+    return &g_kit.pieces[int(k)];
+}
+
+// Fits a coordinate centred on 0 (x) to a new width: caps at both ends and the middle keep their size.
+float fitCentred(float x, float design, float cap, float centreHalf, float width, float& stretch)
+{
+    stretch = 1.0f;
+    if (width <= 0.0f || design <= 0.0f)
+        return x;
+    const float halfD = design * 0.5f, halfW = width * 0.5f;
+    const float a = std::abs(x), s = x < 0.0f ? -1.0f : 1.0f;
+    if (cap <= 0.0f && centreHalf <= 0.0f) {
+        stretch = width / design;
+        return x * stretch;
+    }
+    if (a <= centreHalf)
+        return x;
+    const float innerD = halfD - cap, innerW = std::max(halfW - cap, centreHalf + 0.01f);
+    if (a >= innerD)
+        return s * (innerW + (a - innerD));
+    const float span = innerD - centreHalf;
+    stretch = span > 1e-4f ? (innerW - centreHalf) / span : 1.0f;
+    return s * (centreHalf + (a - centreHalf) * stretch);
+}
+
+// Fits a coordinate from 0 up (y) to a new height: capY at the bottom and top keep their size.
+float fitUp(float y, float design, float cap, float height, float& stretch)
+{
+    stretch = 1.0f;
+    if (height <= 0.0f || design <= 0.0f)
+        return y;
+    if (cap <= 0.0f) {
+        stretch = height / design;
+        return y * stretch;
+    }
+    if (y <= cap)
+        return y;
+    if (y >= design - cap)
+        return height - (design - y);
+    const float span = design - 2.0f * cap;
+    stretch = span > 1e-4f ? std::max(height - 2.0f * cap, 0.0f) / span : 1.0f;
+    return cap + (y - cap) * stretch;
+}
+
+} // namespace
+
+bool facadeKitReady()
+{
+    std::call_once(g_once, load);
+    return g_kit.ok;
+}
+
+bool facadeKitOn()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("REDLINE_FACADE_KIT");
+        return e && e[0] == '0';
+    }();
+    return !off && facadeKitReady();
+}
+
+float kitWidth(KitPiece k)
+{
+    const Piece* p = piece(k);
+    return p ? (p->designWidth > 0.0f ? p->designWidth : p->xMax - p->xMin) : 1.0f;
+}
+
+float kitHeight(KitPiece k)
+{
+    const Piece* p = piece(k);
+    return p ? (p->designHeight > 0.0f ? p->designHeight : p->yMax) : 1.0f;
+}
+
+size_t kitTriangles(KitPiece k)
+{
+    const Piece* p = piece(k);
+    return p ? p->indices.size() / 3 : 0;
+}
+
+KitPiece archFor(float width, int rings)
+{
+    if (rings >= 3)
+        return width < 2.1f ? KitPiece::Arch3_18 : KitPiece::Arch3_24;
+    if (width < 1.15f)
+        return KitPiece::Arch2_10;
+    if (width < 1.55f)
+        return KitPiece::Arch2_13;
+    return width < 2.1f ? KitPiece::Arch2_18 : KitPiece::Arch2_24;
+}
+
+void placeKit(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
+              float width, const KitPaint& paint, const KitMitre& mitre, float height, float depth)
+{
+    const Piece* p = piece(k);
+    if (!p || p->verts.empty())
+        return;
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const auto base = uint32_t(mb.vertexCount());
+    std::vector<uint32_t> remap(p->verts.size(), UINT32_MAX);
+    const float zScale = depth > 0.0f && p->designDepth > 0.0f ? depth / p->designDepth : 1.0f;
+    uint32_t written = 0;
+    for (size_t i = 0; i < p->verts.size(); ++i) {
+        const KitVertex& v = p->verts[i];
+        if (v.part == Glass && !paint.glass)
+            continue;
+        float sx = 1.0f, sy = 1.0f;
+        float x = fitCentred(v.p.x, p->designWidth, p->cap, p->centreHalf, width, sx);
+        x = std::clamp(x, mitre.xMin - v.p.z, mitre.xMax + v.p.z);
+        const float y = fitUp(v.p.y, p->designHeight, p->capY, height, sy);
+        const float z = v.p.z * zScale;
+        glm::vec3 n = glm::normalize(glm::vec3{v.n.x / sx, v.n.y / sy, v.n.z / zScale});
+        redline::Vertex o{};
+        o.position = origin + right * x + up * y + out * z;
+        o.normal = glm::normalize(right * n.x + up * n.y + out * n.z);
+        o.material = float(redline::Material::Plain);
+        int tex = -1;
+        glm::vec3 c{1.0f};
+        switch (v.part) {
+        case Brick: tex = paint.brickTexture; c = paint.brick; break;
+        case Iron: tex = paint.ironTexture; c = paint.iron; break;
+        case Frame: c = paint.frame; break;
+        case Dark: c = paint.dark; break;
+        case Galv: tex = paint.metalTexture; c = paint.metal; break;
+        case Wood: tex = paint.woodTexture; c = paint.wood; break;
+        case Glass: break;
+        default: tex = paint.trimTexture; c = paint.trim; break;
+        }
+        if (v.part == Glass) {
+            // The room shader: colour = (room code, pane width / 4 m, height / 4 m), uv 0..1 over the pane.
+            o.material = float(redline::Material::Window);
+            o.color = {paint.room, v.ex.x * sx, v.ex.y * sy};
+            o.uv = v.uv;
+            o.layer = -1.0f;
+        } else {
+            o.color = c * v.shade;
+            o.uv = redline::MeshBuilder::planarUV(o.position, o.normal) + mb.textureOffset;
+            o.layer = float(tex);
+        }
+        remap[i] = base + written++;
+        mb.vertex(o);
+    }
+    auto& idx = mb.data().indices;
+    idx.reserve(idx.size() + p->indices.size());
+    const auto& vs = mb.data().vertices;
+    for (size_t i = 0; i + 2 < p->indices.size(); i += 3) {
+        const uint32_t a = remap[p->indices[i]], b = remap[p->indices[i + 1]], c = remap[p->indices[i + 2]];
+        if (a == UINT32_MAX || b == UINT32_MAX || c == UINT32_MAX)
+            continue;
+        // Mitred-away triangles collapse to nothing: skip them.
+        if (glm::length(glm::cross(vs[b].position - vs[a].position, vs[c].position - vs[a].position)) < 1e-7f)
+            continue;
+        idx.insert(idx.end(), {a, b, c});
+    }
+}
+
+void kitRun(redline::MeshBuilder& mb, KitPiece k, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& out,
+            float length, const KitPaint& paint, bool mitreEnds, float missing, uint64_t gapSeed, float height)
+{
+    const Piece* p = piece(k);
+    if (!p || length <= 0.05f)
+        return;
+    const float reach = mitreEnds ? p->zMax + 0.05f : 0.0f;
+    const float from = -reach, to = length + reach;
+    const float design = p->designWidth > 0.0f ? p->designWidth : 1.0f;
+    const int n = std::max(1, int(std::round((to - from) / design)));
+    const float w = (to - from) / float(n);
+    KitMitre m;
+    if (mitreEnds) {
+        m.xMin = 0.0f;
+        m.xMax = length;
+    }
+    for (int i = 0; i < n; ++i) {
+        if (missing > 0.0f && i > 0 && i + 1 < n) {
+            uint64_t h = gapSeed ^ (uint64_t(i) * 0x9E3779B97F4A7C15ull);
+            h ^= h >> 31;
+            h *= 0xBF58476D1CE4E5B9ull;
+            h ^= h >> 29;
+            if (float(h >> 40) / float(1ull << 24) < missing)
+                continue;
+        }
+        const float c = from + w * (float(i) + 0.5f);
+        KitMitre local{m.xMin - c, m.xMax - c};
+        placeKit(mb, k, origin + right * c, right, out, w, paint, local, height);
+    }
+}
+
+} // namespace sandbox::buildings
