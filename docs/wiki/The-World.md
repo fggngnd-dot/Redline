@@ -83,7 +83,26 @@ colours, bridges, river walls and a lakeshore.
   stand still and carry on where they were (`REDLINE_ALL_LIFTS_LIVE=1` runs them all). The
   interiors layer (shop fittings, building insides) reaches 60 m at Low world detail and 100 m at
   Medium (150 m at High and Ultra).
-  `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut.
+- **Portal files** (hand-built interiors with no generated floor plan: a Blender model, a landmark's
+  insides): a small text file beside the model, in the model's own space (metres, +Y up), read by
+  `interiors/PortalFile.h` into the same graph the generated buildings use:
+
+  ```
+  # redline portals 1
+  cell lobby   -6 0 -4   6 4.2 4      # a room: an axis-aligned box, min x y z then max x y z
+  cell lobby    6 0 -1   9 4.2 1      # more boxes with the same name: the room is their union
+  cell stair   -8 0 -4  -6 12 -1
+  court yard   10 0 -4  18 20 4       # open to the sky: seeing into it counts as seeing outside
+  portal lobby outside  -1 0 -4  1 0 -4  1 2.4 -4  -1 2.4 -4  door front   # 4 corners round the opening
+  portal lobby outside   3 1 4   5 1 4   5 2.6 4   3 2.6 4   window
+  portal lobby stair    -6 0 -3 -6 0 -2 -6 2.1 -2 -6 2.1 -3
+  ```
+
+  A portal joins two cells, or a cell and `outside`. `door NAME` ties it to a door leaf, so it
+  blocks the view while that door is shut; leave glazed doors without a name. Make openings a few
+  centimetres bigger than the hole: a portal that is too big only shows more, one that is too small
+  hides what's behind it. Errors name the line. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on

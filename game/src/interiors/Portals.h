@@ -46,6 +46,7 @@ struct PortalGraph {
     std::vector<Portal> portals;
     std::vector<std::vector<int>> byRoom;   // portals out of each room
     std::vector<redline::Bounds> roomBox;   // each room's volume (world, inside its walls, floor to ceiling)
+    std::vector<uint8_t> openToSky;         // per room: a light court (seen into, it counts as the outside)
     std::vector<int> leafOf;                // per plan door: its swinging leaf's index among the building's leaves (-1: none)
     redline::Bounds box;                    // the whole planned building
 };
@@ -117,7 +118,7 @@ bool clip(const Portal& p, const glm::vec3& eye, const glm::mat4& viewProj, cons
 } // namespace portals_detail
 
 template <class Open>
-PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const glm::mat4& viewProj,
+PortalView seeFrom([[maybe_unused]] const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const glm::mat4& viewProj,
                    const Open& open)
 {
     using namespace portals_detail;
@@ -149,7 +150,7 @@ PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const g
             if (!clip(p, eye, viewProj, s.rect, r))
                 continue;
             const int to = p.a == s.room ? p.b : p.a;
-            const bool court = to >= 0 && pp.plan.rooms[size_t(to)].kind == RoomKind::LightCourt;
+            const bool court = to >= 0 && g.openToSky[size_t(to)];
             if (to < 0 || court) {
                 // Out into the open (a light court is open to the sky).
                 v.outsideRect = v.outside ? glm::vec4(glm::min(glm::vec2(v.outsideRect), glm::vec2(r)),
@@ -167,14 +168,14 @@ PortalView seeFrom(const PlacedPlan& pp, const PortalGraph& g, int room, const g
 }
 
 template <class Open>
-PortalView seeInFrom(const PlacedPlan& pp, const PortalGraph& g, const glm::vec3& eye, const glm::mat4& viewProj,
+PortalView seeInFrom([[maybe_unused]] const PlacedPlan& pp, const PortalGraph& g, const glm::vec3& eye, const glm::mat4& viewProj,
                      const Open& open)
 {
     using namespace portals_detail;
     PortalView v;
     v.seen.assign(g.roomBox.size(), 0);
     v.outside = true;
-    auto isOut = [&](int to) { return to < 0 || pp.plan.rooms[size_t(to)].kind == RoomKind::LightCourt; };
+    auto isOut = [&](int to) { return to < 0 || g.openToSky[size_t(to)] != 0; };
     std::vector<Step> stack;
     const glm::vec4 full(-1.0f, -1.0f, 1.0f, 1.0f);
     for (size_t pi = 0; pi < g.portals.size(); ++pi) {
@@ -220,13 +221,13 @@ PortalView seeInFrom(const PlacedPlan& pp, const PortalGraph& g, const glm::vec3
 }
 
 template <class Open>
-void reachOutside(const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const Open& open, PortalView& v)
+void reachOutside([[maybe_unused]] const PlacedPlan& pp, const PortalGraph& g, int room, const glm::vec3& eye, const Open& open, PortalView& v)
 {
     v.hopsOut = -1;
     v.exitMetres = 1e9f;
     if (room < 0 || room >= int(g.roomBox.size()))
         return;
-    auto isOut = [&](int to) { return to < 0 || pp.plan.rooms[size_t(to)].kind == RoomKind::LightCourt; };
+    auto isOut = [&](int to) { return to < 0 || g.openToSky[size_t(to)] != 0; };
     for (const Portal& p : g.portals) {
         if (!(isOut(p.a) || isOut(p.b)))
             continue;
