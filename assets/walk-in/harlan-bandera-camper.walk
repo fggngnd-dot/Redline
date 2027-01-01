@@ -1,0 +1,16 @@
+# harlan-bandera-camper: tools/cars/walkin.py (car frame, metres)
+box -1.135 0.280 -2.905 1.135 2.940 2.905
+floor 0.880
+door 3 -0.020 1.004 -2.737 0.595 2.796 -2.643
+doorpiece trunk
+ramp 0.288 0.000 -4.135 0.288 1.044 -2.603 0.615
+outside 0.288 0 -4.535
+nowheel
+use sink_door 0.321 1.042 -0.532 0.370 1.808 -0.174 the cupboard under the sink
+use cutlery_drawer 0.321 1.621 -1.252 0.980 1.808 -0.898 the cutlery drawer
+use galley_locker 0.701 2.629 -0.532 0.750 2.957 -0.174 the galley locker
+use fridge_door 0.447 1.550 -1.785 0.560 2.147 -1.285 the fridge
+use wardrobe_door 0.531 1.027 -2.336 0.580 2.907 -1.898 the wardrobe
+use dinette_locker -0.770 2.689 -1.531 -0.721 2.957 -1.083 the locker under the seat
+usedoor bath_door -0.175 1.171 -2.450 -0.055 2.917 -1.900
+use toilet_lid -0.682 1.594 -2.505 -0.180 1.628 -2.125 the toilet lid

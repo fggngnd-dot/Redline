@@ -66,7 +66,43 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). When no window or open door in view shows the outside, the street's cars and people
+  aren't posed or drawn and only the building and a 25 m margin cast sun shadows (same picture; in a
+  two-flat's upstairs hall the shadow maps drew 1,165 draws and 3.1M triangles instead of 5,443 and
+  11.6M). Deep inside (no window or street door in this room or the next, none within 5 m, nothing
+  of the outside on screen) for 3 s, the outside streams down: the world's detailed level reaches only
+  40 m and the rest drops to the mid level, the detailed meshes moving to the video memory cache the
+  budget can take back (a two-flat's back room: 238 MB of world meshes down to 192, same picture). It
+  lifts at once a room before a way out, so the street is back before it shows.
+  `REDLINE_NO_INDOOR_STREAMING=1` keeps it off, `REDLINE_INDOOR_LOG=1` logs the rooms and reach,
+  `REDLINE_INDOOR_SETTLE=S` changes the 3 s.
+  From the street (portals P3), a near building's furniture, fittings, props and people are drawn
+  only in the rooms its windows, glazed street doors and open doors on screen show, and a few rooms
+  on through them (in front of a shop: 215 fewer pieces sent to the renderer and 6% fewer shadow
+  draws, same picture; `REDLINE_NO_PORTALS_OUTSIDE=1` off). Lifts more than 80 m from the player
+  stand still and carry on where they were (`REDLINE_ALL_LIFTS_LIVE=1` runs them all). The
+  interiors layer (shop fittings, building insides) reaches 60 m at Low world detail and 100 m at
+  Medium (150 m at High and Ultra).
+  `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut.
+- **Portal files** (hand-built interiors with no generated floor plan: a Blender model, a landmark's
+  insides): a small text file beside the model, in the model's own space (metres, +Y up), read by
+  `interiors/PortalFile.h` into the same graph the generated buildings use:
+
+  ```
+  # redline portals 1
+  cell lobby   -6 0 -4   6 4.2 4      # a room: an axis-aligned box, min x y z then max x y z
+  cell lobby    6 0 -1   9 4.2 1      # more boxes with the same name: the room is their union
+  cell stair   -8 0 -4  -6 12 -1
+  court yard   10 0 -4  18 20 4       # open to the sky: seeing into it counts as seeing outside
+  portal lobby outside  -1 0 -4  1 0 -4  1 2.4 -4  -1 2.4 -4  door front   # 4 corners round the opening
+  portal lobby outside   3 1 4   5 1 4   5 2.6 4   3 2.6 4   window
+  portal lobby stair    -6 0 -3 -6 0 -2 -6 2.1 -2 -6 2.1 -3
+  ```
+
+  A portal joins two cells, or a cell and `outside`. `door NAME` ties it to a door leaf, so it
+  blocks the view while that door is shut; leave glazed doors without a name. Make openings a few
+  centimetres bigger than the hole: a portal that is too big only shows more, one that is too small
+  hides what's behind it. Errors name the line. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
@@ -94,9 +130,9 @@ colours, bridges, river walls and a lakeshore.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
   rob tiers and a GPS route over the real streets (`game/src/map/`).
   The full map draws every building's footprint; **V** tilts it into 3D and the buildings rise at
-  their real heights. Land Teo hasn't visited stays under a fog of war (saved with the game; Settings >
-  Gameplay: Map fog, Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
-  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`, `map/MapFog.cpp`).
+  their real heights. The whole state shows from the start, with no fog of war (Settings >
+  Gameplay: Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
+  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`).
 
 ## Springfield, Missouri
 

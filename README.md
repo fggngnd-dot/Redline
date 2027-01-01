@@ -320,7 +320,6 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 ![The full map over Shy Town](docs/screenshots/latest/map-city.jpg)
 ![The full map zoomed out to the whole island of Kaskaw](docs/screenshots/latest/map-island.jpg)
 ![On foot with the HUD: minimap, health, the street you're on](docs/screenshots/latest/minimap.jpg)
-![The pause map: Shy Town under the fog of war, building footprints](docs/screenshots/map-pause-2d.jpg)
 ![The pause map in 3D: the buildings rise at their real heights](docs/screenshots/map-pause-3d.jpg)
 
 - **Minimap** (bottom left): turns with the camera and pulls back as you drive faster. Roads, water, parks and blocks, icons for the places around you, the **GPS route** to your waypoint (with the distance), police cars and their **search area** while you're wanted (the frame flashes red and blue while they can see you), your **health**, and the street and district you're in.
@@ -330,7 +329,7 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
   - **Filter rail** on the left: You (recentre), Everything, Money, Activities, Sights and wilds, Cars, Services, Shops, Food and drink, Homes.
   - **Buildings**: zoomed in, every building's real footprint (taller ones lighter); landmarks drawn from their own models.
   - **3D** (**V**, from district zoom in): the map tilts back and every building rises up off it at its real height, block by block outward from the middle; right-drag turns the view, scroll zooms. Zoom right out and it lies flat again.
-  - **Fog of war**: land Teo hasn't been near stays under a dark navy fog (cleared 220 m round you on foot, 320 m driving), with the county outlines and names on top so the state's shape always reads. Saved with the game. Settings > Gameplay: Map fog, Map colours (Day, Pale, or Night, where the towers light their windows), Open map in 3D. Dev menu WORLD: Reveal the whole map.
+  - **The whole state from the start**: no fog of war, with the county outlines and names on top so the state's shape always reads. Settings > Gameplay: Map colours (Day, Pale, or Night, where the towers light their windows), Open map in 3D.
   - **Markers**: X drops a marker at the cursor (X again on one lifts it).
   - **BRIEF** (Tab, or click it in the top bar): a log of what's been said to Teo, help and objectives, newest first, with filters (All, Dialogue, Help text, Objective text).
   - **PROGRESS** (Tab again): how much of Kaskaw is done, as a weighted percentage, with every category (story missions, strangers, bounties, gig jobs, homes, The Collection, legendary animals) and its items ticked off; click one with a place to see it on the map. The last page holds Teo's stats, group by group.

@@ -154,6 +154,7 @@ struct TrafficAgent {
     uint32_t waitOn = 0;
     float lastReplan = 0.0f;
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
+    bool chauffeur = false; // Teo's vehicle, a driver at its wheel while he walks about inside (adopt): always a physics car
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
     float noseIn = 0.0f;    // seconds a chasing car has pushed against something without moving
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
@@ -190,6 +191,10 @@ public:
     const std::vector<std::unique_ptr<TrafficAgent>>& agents() const { return m_agents; }
     // The player took this car (carjacking): it stops being traffic.
     void release(const Car* car);
+    // A driver takes this car's wheel (Teo's RV while he walks about inside it, vehicles/WalkIn.h): it joins the
+    // nearest road the way it faces and drives on like traffic, never turned into a ghost, until release().
+    // nullptr when there's no road under it.
+    TrafficAgent* adopt(const World& world, Car& car);
     TrafficAgent* agentFor(const Car* car);
     std::vector<HornEvent> takeHorns();
 

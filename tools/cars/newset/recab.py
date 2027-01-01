@@ -158,6 +158,41 @@ SPECS = {
     # the wood console and the tan-and-black wheel as vvslov made them.
     "fraud-f-1500-ridgeback": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.80, .48, .16), crease=44, lo=.05, hi=.62,
                                    carpet=.11, wheel=LEATHER, cluster=(.85, .95, 1.0), headliner=(.66, .63, .56)),
+    # batch 5: the city's work trucks. The medium-duty conventional cab (rear packer, patcher, plow, rollback, bucket
+    # truck) is one shared cabin: hard-wearing grey cloth inserts in vinyl bolsters, rubber mats over the carpet, and
+    # each truck's own working kit on the dash.
+    # Autoscar Xpeditious rear packer (the garbage truck): the route sheet on a clipboard, the crew radio.
+    "autoscar-xpeditious-packer": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Internationale Workstir patcher (the pothole truck): the job sheet and the radio.
+    "internationale-workstir-patcher": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Internationale Snowstir 7400 plow: the salt route sheet and the yard radio.
+    "internationale-snowstir-7400-plow": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Garland G-650 rollback (the tow truck): the tow sheet on a clipboard, the dispatch radio.
+    "fraud-f-650-rollback": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Garland G-750 bucket truck (the line crew's): the work order and the crew radio.
+    "fraud-f-750-halt-tek-bucket": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Hollis Overhand 28 front loader and Sidewinder 28 recycling truck: the low-entry refuse cab-over, wipe-clean
+    # vinyl for a crew in and out all day, the route tablet's radio.
+    "hollis-overhand-28": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                               cluster=(.85, .95, 1.0), body_part="cab", floor=1.04, roof=4.0, gear=("radio",), dash_top_even=True, dash_top_dy=.15,
+                               mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    "hollis-sidewinder-28": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                                 cluster=(.85, .95, 1.0), body_part="cab", floor=1.04, roof=4.0, gear=("radio",), dash_top_even=True, dash_top_dy=.15,
+                                 mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Halberd Skyline 107 ladder truck: the pumper's fire cab (its tilt cab its own piece), black vinyl crew seats
+    # with the red stitch, the fire radio.
+    "halberd-skyline-107": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.60, .10, .08), lo=.05, hi=.62, carpet=.22,
+                                wheel=SOFT, cluster=(1.0, .80, .45), gear=(), body_part="cab", floor=1.06, dash_top_even=True, dash_top_dy=.15, dash_low=SOFT, roof=4.0, headliner_code=False,
+                                mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Fraud Econo-Lie kennel van (animal control, the ambulance's van): wipe-clean vinyl, the call sheet and radio.
+    "fraud-econo-lie-kennel-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+                                       wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
     # batch 4: supercars (vvslov's own cabins kept; the bay's shared stand-in engine is replaced by rebay.py)
     "falke-one": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.10, .62, .60), crease=44, lo=.05, hi=.62, carpet=.10, wheel=SUEDE,
                       gear=(), mat=(.045, .045, .048), mat_edge=(.03, .26, .26)),
@@ -386,6 +421,10 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         # onto its sloped front, in big dark triangles and sawteeth along the model's coarse faces
         cs = ins & ~seat & ~floor & ~head & (np.abs(cen[:, 0]) < .17) & (cen[:, 2] > cab.zr) & (cen[:, 2] < cab.z1) & \
             (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .6)
+        # (and its sloped front where it rises off the floor: the toe board's carpet reached up it in big dark
+        # triangles beside the GTX's stick)
+        cs |= ins & ~seat & ~head & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zf) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] > cab.floor + .06) & (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .9)
         code[cs] = MOULDED
     if spec.get("door_tops"):
         # the door tops and sills face up and took the shader's dust as moulded plastic: pale grey patches where the
@@ -421,7 +460,13 @@ def classify_door(P, N, C, M, U, T, cab, spec, side):
     code[card & ~tinted & (cen[:, 1] > belt - .10)] = SOFT
     if card.any():
         mid = np.median(sl[card])
-        code[card & ~tinted & (cen[:, 1] > cab.hipy + .02) & (cen[:, 1] < belt - .10) & (sl > mid + .06)] = spec["seat"][1]
+        if not spec.get("card_insert", True):
+            # (and one finish over the whole card: the soft top's line across that strip cut it in teeth too)
+            code[card & ~tinted] = SOFT
+        if spec.get("card_insert", True):
+            # (not on the work cabs: their card's pale strip is one shaded piece, and picking its lighter triangles
+            # as the cloth insert cut it in a sawtooth along the coarse faces)
+            code[card & ~tinted & (cen[:, 1] > cab.hipy + .02) & (cen[:, 1] < belt - .10) & (sl > mid + .06)] = spec["seat"][1]
         code[card & (fn[:, 1] > .55) & (cen[:, 1] > cab.hipy) & (cen[:, 1] < belt - .05)] = SOFT   # the armrest
     if spec.get("door_tops"):
         # the door's top rail under the glass faces up, not in, so it wasn't part of the card: same finish as the card's top
