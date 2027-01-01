@@ -60,6 +60,32 @@ bool onFoot(Pedestrian::State s)
     return s != S::Ragdoll && s != S::Down && s != S::GettingUp && s != S::Carried;
 }
 
+} // namespace
+
+int responderLookNamed(const std::string& name)
+{
+    using R = ResponderLook;
+    static const std::pair<const char*, R> names[] = {
+        {"OfficerMale", R::OfficerMale},       {"OfficerFemale", R::OfficerFemale},   {"OfficerMale2", R::OfficerMale2},
+        {"ParamedicMale", R::ParamedicMale},   {"ParamedicFemale", R::ParamedicFemale}, {"Firefighter", R::Firefighter},
+        {"Firefighter2", R::Firefighter2},     {"SwatMale", R::SwatMale},             {"SwatMale2", R::SwatMale2},
+        {"DetectiveMale", R::DetectiveMale},   {"DetectiveFemale", R::DetectiveFemale},
+        {"FirefighterStation", R::FirefighterStation}, {"Firefighter2Station", R::Firefighter2Station},
+    };
+    for (const auto& [n, l] : names)
+        if (name == n)
+            return responderLook(l);
+    return -1;
+}
+
+bool lookIsSculpted(int look)
+{
+    const auto& looks = pedLooks();
+    return look >= 0 && look < int(looks.size()) && !looks[size_t(look)].look.pack.empty();
+}
+
+namespace {
+
 // The uniforms of the emergency services (after the everyday looks).
 void addResponderLooks(std::vector<PedLook>& out)
 {
@@ -159,6 +185,15 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
         {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
         {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
+        // SWAT (without their packs): black tactical shirt under an olive-black carrier, black trousers and boots.
+        {"caucasian-male-young", false, srgb(0.82f, 0.63f, 0.50f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, black, srgb(0.10f, 0.11f, 0.09f), black, black, true, false},
+        {"african-male-young", false, srgb(0.40f, 0.26f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, black, srgb(0.10f, 0.11f, 0.09f), black, black, true, false},
+        // Detectives: a charcoal jacket over a pale blue shirt, grey trousers; a navy blazer over a white top, black trousers.
+        {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.14f, 0.11f, 0.09f), 0.0f, 3, srgb(0.66f, 0.76f, 0.88f), srgb(0.17f, 0.17f, 0.19f), srgb(0.30f, 0.30f, 0.32f), black, true, false},
+        {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.10f, 0.08f, 0.06f), 0.35f, 1, srgb(0.92f, 0.92f, 0.90f), navy, black, black, true, false},
+        // Firefighters' station wear: a navy tee, navy work trousers, black boots.
+        {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, navy, navy, navy, black, false, true},
+        {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, navy, navy, navy, black, false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -434,6 +469,41 @@ const std::vector<PedLook>& pedLooks()
                 l.top = s.top, l.over = s.over, l.legs = s.legs;
             }
         }
+        // The emergency services sculpted the same way (responders.txt): each dresses its uniform's look, keeping the
+        // uniform's colours for what a witness or the radio says. Their skeletons come after the street's, one for
+        // each outfit but the winter ones (which are the same person, the same build, in a jacket).
+        for (const ResponderPerson& s : responderPeople()) {
+            const int at = responderLookNamed(s.look);
+            const CharacterPack* pack = characterPack(s.pack);
+            const int own = s.winter ? -1 : rig++;
+            if (at < 0 || at >= int(out.size()) || !pack || pack->bodyFile.empty())
+                continue;
+            PedLook& l = out[size_t(at)];
+            if (s.winter) {
+                if (!l.look.pack.empty())
+                    l.winterPack = s.pack;
+                continue;
+            }
+            const CharacterLook uniform = l.look;
+            l.before = l.look;
+            l.beforeRig = l.rig;
+            l.female = s.female;
+            l.older = s.older;
+            l.rig = own;
+            l.look = CharacterLook{};
+            l.look.pack = s.pack;
+            l.look.female = s.female;
+            l.look.groom = true;
+            l.look.hair = uniform.hair;
+            l.look.hairLength = uniform.hairLength;
+            l.look.shirt = uniform.shirt;
+            l.look.jacket = uniform.jacket;
+            l.look.wearsJacket = uniform.wearsJacket;
+            l.look.shortSleeves = uniform.shortSleeves;
+            l.look.pants = uniform.pants;
+            l.look.shoes = uniform.shoes;
+            l.style = 'o';
+        }
         return out;
     }();
     return looks;
@@ -573,7 +643,10 @@ std::vector<PedLook> dressedLooks(DressTier tier)
         for (size_t i = 0; i < out.size(); ++i) {
             PedLook& l = out[i];
             const std::vector<CharacterLook>& same = l.female ? women : men;
-            if (!l.look.pack.empty() && l.beforeRig >= 0 && !same.empty()) {
+            if (int(i) >= kCivilianLooks && !l.look.pack.empty() && l.beforeRig >= 0) {
+                l.look = l.before; // a sculpted responder: the old uniform's body, which the period dresses for the job
+                l.winterPack.clear();
+            } else if (!l.look.pack.empty() && l.beforeRig >= 0 && !same.empty()) {
                 const LookStyle style = lookStyle(l);
                 l.look = same[i % same.size()];
                 l.style = style == LookStyle::Office ? 'o' : style == LookStyle::Sporty ? 's' : 'c';
@@ -583,8 +656,15 @@ std::vector<PedLook> dressedLooks(DressTier tier)
         }
         return out;
     }
-    for (size_t i = 0; i < out.size(); ++i)
-        dressForWeather(out[i], tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
+    for (size_t i = 0; i < out.size(); ++i) {
+        PedLook& l = out[i];
+        if (!l.winterPack.empty() && tier >= DressTier::Cool) { // (a sculpted responder's winter jacket)
+            l.look.pack = l.winterPack;
+            l.look.wearsJacket = true;
+            l.look.shortSleeves = false;
+        }
+        dressForWeather(l, tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
+    }
     return out;
 }
 
@@ -595,6 +675,12 @@ PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
     for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
         m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
     for (const StreetPerson& s : streetPeople()) {
+        const CharacterBuild b = characterBuild(s.pack);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
+    }
+    for (const ResponderPerson& s : responderPeople()) { // (after the street's, in the order pedLooks() counts them)
+        if (s.winter)
+            continue;
         const CharacterBuild b = characterBuild(s.pack);
         m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
     }

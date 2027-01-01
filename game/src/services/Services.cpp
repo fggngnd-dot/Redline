@@ -879,6 +879,8 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
             if (u.army) {
                 const ResponderLook l[3] = {ResponderLook::Soldier, ResponderLook::Soldier2, ResponderLook::SoldierFemale};
                 look = responderLook(l[(u.id + uint32_t(i)) % 3]);
+            } else if (u.detective && lookIsSculpted(responderLook(i == 1 ? ResponderLook::DetectiveFemale : ResponderLook::DetectiveMale))) {
+                look = responderLook(i == 1 ? ResponderLook::DetectiveFemale : ResponderLook::DetectiveMale); // (their own sculpts)
             } else if (u.detective) {
                 // Plain clothes: a jacket, no denim (one man, one woman when the looks allow).
                 const auto& looks = pedLooks();
@@ -888,6 +890,9 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
                         if (found < 0 || int((u.id * 7u + uint32_t(n++)) % 3u) == 0)
                             found = k;
                 look = found >= 0 ? found : int((u.id + uint32_t(i)) % uint32_t(kCivilianLooks));
+            } else if (u.kind == UnitKind::Police && u.incident == 0 && m_wanted.stars() >= 5 && u.id % 2 == 0 && !u.k9) {
+                // Five stars, "tactical teams are rolling": every other car in the manhunt is SWAT.
+                look = responderLook(i % 2 == 0 ? ResponderLook::SwatMale : ResponderLook::SwatMale2);
             } else if (u.kind == UnitKind::Police) {
                 const ResponderLook l[3] = {ResponderLook::OfficerMale, ResponderLook::OfficerFemale, ResponderLook::OfficerMale2};
                 look = responderLook(l[(u.id + uint32_t(i)) % 3]);
@@ -896,7 +901,13 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
                 look = responderLook(i == 0 ? ResponderLook::ParamedicMale : ResponderLook::ParamedicFemale);
             } else {
                 role = Pedestrian::Role::Firefighter;
-                look = responderLook(i % 2 == 0 ? ResponderLook::Firefighter : ResponderLook::Firefighter2);
+                // Turnout gear for a fire; a call that's no fire (a hoax) they answer in station wear.
+                bool fire = true;
+                for (const Incident& inc : m_incidents)
+                    if (inc.id == u.incident)
+                        fire = inc.type != Incident::Type::Hoax;
+                look = fire ? responderLook(i % 2 == 0 ? ResponderLook::Firefighter : ResponderLook::Firefighter2)
+                            : responderLook(i % 2 == 0 ? ResponderLook::FirefighterStation : ResponderLook::Firefighter2Station);
             }
             Pedestrian* p = people.spawnResponder(w, role, look, pos, yaw, u.id);
             p->hidden = true;

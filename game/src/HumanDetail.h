@@ -146,6 +146,15 @@ struct StreetPerson {
     glm::vec3 topColour{0.8f}, overColour{0.1f}, legsColour{0.2f, 0.2f, 0.3f};
 };
 const std::vector<StreetPerson>& streetPeople();
+// The emergency services sculpted like the street's people (characters/responders.txt: "pack female older look
+// [winter]"): each dresses the uniform named by look (ResponderLook in Pedestrians.h, e.g. OfficerMale) whenever they
+// are on duty, and never walks the streets as a passer-by. A line ending "winter" is that look's cold-weather outfit.
+struct ResponderPerson {
+    std::string pack, look;
+    bool female = false, older = false, winter = false;
+};
+const std::vector<ResponderPerson>& responderPeople();
+// A sculpted pack that the crowd draws (a street person's or a responder's): it gets their level of detail and atlas.
 bool isStreetPack(const std::string& name);
 // How big the person in a pack is ("build" in the .char: height in metres, weight in kg, shoulder width against the
 // reference rig's). Reads the file itself, so it works before the packs are registered.
