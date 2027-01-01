@@ -30,7 +30,7 @@
   his arms keep the carry instead of flailing, and the gun turns in his hand to sit as carried. Falling,
   his gun hand keeps hold while the other hand catches him. People carrying a knife, bat or pistol keep
   it down at their side when shoved. The gun turns into the carry where it is in the world, not with his dropping
-  forearm, and stays within 20 degrees of level while he's thrown (a launcher used to tip up 40 degrees as he went
+  forearm, and stays within 20 degrees of level while he's thrown (a launcher used to tip up 30 degrees as he went
   back). (`REDLINE_OLD_STAGGER_ARMS=1`: the old way; `REDLINE_OLD_STAGGER_TUBE=1`: only the tube as before.)
 - **Teo running into people.** Walking into someone is a shoulder bump: they stagger a step and catch
   themselves. Jogging into them is a real stagger that can put them down. Flat out, they're knocked off
