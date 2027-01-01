@@ -3514,8 +3514,22 @@ bool D3D12Renderer::createStreamedTextures(uint32_t size, uint32_t mips, uint32_
     for (uint32_t i = 0; i < 3; ++i) {
         D3D12_RESOURCE_DESC d = surfaceDesc(i, size, mips, layers);
         d.Layout = D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE;
-        if (FAILED(m_device->CreateReservedResource(&d, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&made[i])))) {
-            log::warn("Texture streaming off: the card wouldn't make a reserved texture array");
+        const HRESULT hr = m_device->CreateReservedResource(&d, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&made[i]));
+        if (FAILED(hr)) {
+            // Say what the card reports, so the reason can be found from a player's log (a GTX 1050 laptop hit this).
+            D3D12_FEATURE_DATA_D3D12_OPTIONS o{};
+            D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT va{};
+            m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof o);
+            m_device->CheckFeatureSupport(D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT, &va, sizeof va);
+            UINT64 bytes = 0;
+            m_device->GetCopyableFootprints(&d, 0, mips * layers, 0, nullptr, nullptr, nullptr, &bytes);
+            char why[320];
+            std::snprintf(why, sizeof why,
+                          "Texture streaming off: the card wouldn't make a reserved texture array (array %u, %ux%u, %u mips, %u "
+                          "layers, %.0f MB; error 0x%08X; tiled resources tier %d, %u address bits a resource, %u a process)",
+                          i, size, size, mips, layers, double(bytes) / (1024.0 * 1024.0), unsigned(hr),
+                          int(o.TiledResourcesTier), va.MaxGPUVirtualAddressBitsPerResource, va.MaxGPUVirtualAddressBitsPerProcess);
+            log::warn(why);
             m_residentTileHeaps.clear();
             m_residentTileBytes = 0;
             return false;

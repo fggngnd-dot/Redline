@@ -2696,9 +2696,26 @@ int run(int argc, char** argv, bool timeTravel)
         return renderer.hasOwnTextureCache(id);
     };
     sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
+    // The size the settings ask for (the default --textures 2048 means "what the settings say"; a test run's own
+    // size wins). Built once at that size: building at 2048 first and again at the settings' size after the menu
+    // cost a first launch on a GTX 1050 about 4 minutes of texture packing.
+    // A card under 3 GB can't hold 2048 px sets unless texture streaming works there, so 1024 is the most it gets.
+    auto texturePixelsFor = [](int quality) {
+        int px = sandbox::ui::textureSizeFor(quality);
+        const auto& gpu = sandbox::ui::gpuInfo();
+        if (px > 1024 && gpu.memoryMB > 0 && gpu.memoryMB < 3000) {
+            redline::log::info("Textures: 1024 px at most on a card with " + std::to_string(gpu.memoryMB) +
+                               " MB (2048 px sets take about 2.7 GB)");
+            px = 1024;
+        }
+        return uint32_t(px);
+    };
+    const bool texturesFromSettings = opt.textureSize == 2048;
+    const int initialTextureQuality = texturesFromSettings ? settings.textureQuality : -1;
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
-        const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
+        const uint32_t size = texturesFromSettings ? texturePixelsFor(settings.textureQuality)
+                                                   : std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
         renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         // The meter runs for texture streaming (Direct3D 12: top mips on the card only while their surfaces come
         // close), and for --texture-use's report.
@@ -4221,7 +4238,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     bool streamingFrozen = false;
     // --- Settings: applied now, and again whenever the menus change them ---
-    int appliedTextures = -1;
+    int appliedTextures = initialTextureQuality; // (already built at this quality while loading)
     bool appliedDisplay = false;
     // The handling file: reloaded when saved (or from the dev menu), every car retuned on the spot.
     sandbox::HandlingWatch handlingWatch(sandbox::handlingPath());
@@ -4322,14 +4339,10 @@ int run(int argc, char** argv, bool timeTravel)
         follow.fovY = settings.fov;
         chase.baseFov = settings.fov - 2.0f;
         // Textures: rebuilt only when their quality changes (takes a few seconds), not in test runs that set their own.
-        if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
-            if (appliedTextures >= 0) {
-                const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
-                redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
-            } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
-            }
+        if (texturesFromSettings && appliedTextures != settings.textureQuality) {
+            const uint32_t px = texturePixelsFor(settings.textureQuality);
+            renderer.setTextures(textureLibrary.build(px, ownTextureCache));
+            redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             appliedTextures = settings.textureQuality;
         }
         if (!appliedDisplay && !testRun) {

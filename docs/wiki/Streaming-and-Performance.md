@@ -222,4 +222,5 @@ have `graphics.preset`, one lower; they load on the same preset.
 To try a smaller card on a big one: `--gpu-profile 1050` pretends the card is a GTX 1050 2 GB (the video memory
 budget capped at 1,640 MB) and `--gpu-profile 1060` a GTX 1060 6 GB (5,632 MB); neither has DLSS, Frame
 Generation or ray tracing, and the memory budget shrinks things as it would there. `--preset 0..4` runs on
-Minimum/Low/Medium/High/Ultra for that run only. `tests/PresetChecks.cpp` checks the choices.
+Minimum/Low/Medium/High/Ultra for that run only. Textures are built once while loading, at the preset's size; a card
+under 3 GB gets 1024 px at most, since 2048 px sets take about 2.7 GB. `tests/PresetChecks.cpp` checks the choices.
