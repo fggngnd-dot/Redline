@@ -1069,10 +1069,36 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         out.push_back({m_flashSmall.get(), basis(m_flashCarDir, glm::vec3(0, 1, 0)), m_flashCarPos});
     }
 
-    // A rocket loaded in the launcher.
-    if (combat.current() == WeaponId::Rocket && combat.magazine(WeaponId::Rocket) > 0 && !combat.reloading() &&
+    // A rocket loaded in the launcher (from the moment it is pushed home in a reload).
+    const float reloadAt = combat.reloading() ? combat.reloadProgress() : 1.0f;
+    if (combat.current() == WeaponId::Rocket && (combat.reloading() ? reloadAt >= 0.66f : combat.magazine(WeaponId::Rocket) > 0) &&
         weaponTransform(sim, blend, gunPos, gunRot))
         out.push_back({m_rocketMesh.get(), gunRot, gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle});
+    // Reloading it: the next rocket in the left hand (WeaponPose's launcher reload), from the pouch at his back
+    // to the muzzle. Carried in the palm, then brought onto the bore line a rocket's length out and slid home
+    // along it (on the palm alone it sat a hand's width off the bore and never went in: 12-31 PC check).
+    if (combat.current() == WeaponId::Rocket && combat.reloading() && reloadAt > 0.3f && reloadAt < 0.66f &&
+        weaponTransform(sim, blend, gunPos, gunRot)) {
+        const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
+        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::vec3 inHand = palm + gunRot * glm::vec3(0.0f, 0.03f, -0.08f);
+        const glm::vec3 bore = gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle;
+        const glm::vec3 out1 = bore + gunRot * glm::vec3(0.0f, 0.0f, 0.24f);
+        const auto smooth01 = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+        glm::vec3 at = inHand;
+        if (reloadAt >= 0.56f)
+            at = glm::mix(out1, bore, smooth01((reloadAt - 0.56f) / 0.1f));
+        else if (reloadAt >= 0.46f)
+            at = glm::mix(inHand, out1, smooth01((reloadAt - 0.46f) / 0.1f));
+        // Drawn from the pouch nose up along his back, turned onto the tube's line as it comes round (along the
+        // tube all the way, it stuck out a metre behind him at the pouch).
+        const glm::vec3 side = gunRot[0];
+        const glm::mat3 noseUp(side, glm::normalize(glm::cross(glm::vec3(0, 1, 0), side)), glm::vec3(0, 1, 0));
+        const float turn = smooth01((reloadAt - 0.36f) / 0.14f);
+        const glm::quat q = glm::slerp(glm::quat_cast(noseUp), glm::quat_cast(gunRot), turn);
+        // (nose up, held by the middle: the hand is at its warhead's base, the motor below it)
+        out.push_back({m_rocketMesh.get(), glm::mat3_cast(q), at + glm::vec3(0.0f, 0.35f * (1.0f - turn), 0.0f)});
+    }
     // Grenades in the air and on the ground, charges stuck to walls and
     // cars, rockets in flight.
     for (const Ordnance& o : combat.ordnance()) {

@@ -3951,21 +3951,22 @@ LitOut LitPS(LitVSOut i)
             // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): see GLShaders.inl.
             // No outline of its own: a soft falloff torn by one field of rising turbulence in world space,
             // shared by the overlapping puffs so they merge into one column.
-            // Its fade into what stands behind it: over 3 m, against the farthest of five points round
-            // the pixel (per pixel it traced window recesses through dense smoke as sharp dark lines).
+            // Its fade into what stands behind it: over 3 m, averaged over the pixel and a ring of eight points
+            // 8 px round it (see GLShaders.inl: per pixel it traced blown-out window edges as sharp dark lines
+            // after DLSS; the farthest of four taps 12 px out drew hard pale stairs round rubble).
             {
                 uint dw, dh;
                 tSrc3.GetDimensions(dw, dh);
                 int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    int2 o = int2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    int2 q2 = clamp(sp + o, int2(0, 0), sz);
+                float sum = behind > 0.0 ? saturate((behind - here) / 3.0) : 1.0;
+                const int2 ring[8] = {int2(8, 0), int2(6, 6), int2(0, 8), int2(-6, 6), int2(-8, 0), int2(-6, -6), int2(0, -8), int2(6, -6)};
+                [unroll] for (int t = 0; t < 8; ++t) {
+                    int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
                     float d2 = tSrc3.Load(int3(q2, 0)).r;
                     float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                    sum += b2 > 0.0 ? saturate((b2 - here) / 3.0) : 1.0;
                 }
-                soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = sum / 9.0 * smoothstep(0.3, 1.2, here);
             }
             float turn = -drawParams.y - 1.0;
             // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
@@ -4123,6 +4124,25 @@ LitOut LitPS(LitVSOut i)
             float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
+        }
+        if (i.mat != MAT_RAIN) {
+            // Soft where it meets what stands behind it, averaged over the pixel and a ring of eight points 6 px
+            // round it (see GLShaders.inl: unfaded, it drew blown-out window edges as thin dark lines).
+            float here = length(i.rel);
+            uint dw, dh;
+            tSrc3.GetDimensions(dw, dh);
+            int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
+            float d0 = tSrc3.Load(int3(sp, 0)).r;
+            float b0 = d0 > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, d0)) : 0.0;
+            float sum = b0 > 0.0 ? saturate((b0 - here) / 0.6) : 1.0;
+            const int2 ring[8] = {int2(6, 0), int2(4, 4), int2(0, 6), int2(-4, 4), int2(-6, 0), int2(-4, -4), int2(0, -6), int2(4, -4)};
+            [unroll] for (int t = 0; t < 8; ++t) {
+                int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
+                float d2 = tSrc3.Load(int3(q2, 0)).r;
+                float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
+                sum += b2 > 0.0 ? saturate((b2 - here) / 0.6) : 1.0;
+            }
+            paneAlpha *= sum / 9.0;
         }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));

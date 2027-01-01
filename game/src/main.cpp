@@ -11543,12 +11543,17 @@ int run(int argc, char** argv, bool timeTravel)
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
-        serviceView.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
+        // (With the day cycle running, `environment` keeps the preset it started from: the hour's real dark is
+        // lightNow's. Read from `environment`, a blast at 23:00 in a day-cycle game counted as broad day and its
+        // light was cut to the daytime share: 12-31 PC check.)
+        const float nightNow = std::clamp(dayCycle ? lightNow.nightLights : environment.nightLights, 0.0f, 1.0f);
+        serviceView.darkness = nightNow;
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
         explosionFx.wind = opt.wind ? opt.windVector : sim.weather().at(viewPos).wind;
         explosionFx.step(float(sim.time()));
+        explosionFx.darkness = nightNow;
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         if (opt.smokeTest) {
             // Still smoke volumes across the view at the spot (left to right along +z): a fire's black
