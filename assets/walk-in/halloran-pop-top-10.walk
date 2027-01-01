@@ -1,0 +1,12 @@
+# halloran-pop-top-10: tools/cars/walkin.py (car frame, metres)
+box -1.044 0.040 -2.859 1.044 2.391 1.699
+floor 0.500
+camp
+door 1 -1.084 0.479 -1.399 -1.004 0.968 -0.781
+ramp -1.884 0.000 -1.090 -1.044 0.517 -1.090 0.618
+duck
+outside -2.284 0 -1.090
+nowheel
+sit seat1 0.500 1.054 0.950 -90
+use chest_drawer -0.950 0.743 0.411 -0.491 0.922 0.773 
+use wardrobe_door 0.431 0.560 -1.315 0.480 0.930 -0.961 the wardrobe

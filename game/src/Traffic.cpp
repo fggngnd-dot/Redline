@@ -97,6 +97,36 @@ void TrafficSystem::release(const Car* car)
         }
 }
 
+TrafficAgent* TrafficSystem::adopt(const World& w, Car& car)
+{
+    if (TrafficAgent* had = agentFor(&car))
+        return had;
+    auto agent = std::make_unique<TrafficAgent>();
+    TrafficAgent& a = *agent;
+    a.car = &car;
+    a.chauffeur = true;
+    a.model = car.model;
+    a.paint = car.paintPick;
+    a.driverSeed = uint32_t(hashOf(car.id, 5151));
+    a.speedFactor = 0.9f; // (a careful driver: the people in the back are walking about)
+    a.gap = 2.6f;
+    const CarModelData& md = m_models[size_t(car.model)];
+    a.halfLength = md.halfExtents.z;
+    a.halfWidth = md.halfExtents.x;
+    const glm::vec3 f = car.current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    a.position = a.previousPosition = car.current.position;
+    a.yaw = a.previousYaw = std::atan2(f.x, f.z);
+    a.speed = std::max(0.0f, car.vehicle->state().forwardSpeed);
+    rejoin(w, a);
+    if (a.path.empty())
+        return nullptr;
+    a.id = m_nextId++;
+    car.traffic = true;
+    car.aiDriving = true;
+    m_agents.push_back(std::move(agent));
+    return m_agents.back().get();
+}
+
 // ---- Routes -------------------------------------------------------------------
 
 bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, Heading h, uint32_t seed)
@@ -868,7 +898,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             makeGhost(a);
             a.squeeze = 8.0f;
             a.blockedTime = 0.0f;
-        } else if (a.car && (dist > ghostAgainRange ||
+        } else if (a.car && !a.chauffeur && (dist > ghostAgainRange ||
                              (a.mode == TrafficAgent::Mode::Driving && !a.hold && !a.orders.chase && !solidAhead(a)))) {
             const bool healthy = a.unit || (a.mode == TrafficAgent::Mode::Driving && a.car->damage < 0.15f && a.lostTime == 0.0f &&
                                             (a.car->current.rotation * glm::vec3(0, 1, 0)).y > 0.9f);
@@ -1413,21 +1443,33 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                            !a.orders.chase && a.backUp <= 0.0f; // (going round something and not moving: still stuck)
         a.stuckTime = still ? a.stuckTime + dt : 0.0f;
         if (speed > 4.0f)
-            a.backOffs = 0; // (on its way again)
+            a.backOffs = a.backOffWaits = 0; // (on its way again)
         const char* why = "";
         // (A bus or an ambulance sooner: everyday traffic sorts most knots out by itself in a minute.)
         if (a.car && a.stuckTime > (a.unit ? 20.0f : 60.0f) && a.waitWhy == 2 && a.backOffs < 2 && !oncomingNear() &&
             deadlocked(a, &why)) {
-            ++a.backOffs;
-            a.stuckTime = 0.0f;
             const float room = roomBehind();
             const bool side = sideClear();
             if (room < 2.0f || !side) {
-                // No room to back off, or none to get by: it waits (it tries twice at most, then gives up).
-                std::printf("[traffic] %s %u stuck behind car %x at %.1f %.1f: no room to back off and go round (%.1f m behind, %s), waits (%s)\n",
-                            a.unit ? "unit" : "car", a.id, a.waitOn, double(pos.x), double(pos.y), double(std::min(room, 99.0f)),
-                            side ? "clear beside" : "a car beside", why);
+                // No room to back off, or none to get by just now (a car going by in the next lane, one pulled up
+                // close behind): it looks again in a few seconds, for a couple of minutes. A look that finds no room
+                // isn't one of its two tries: on Windows the next lane's traffic used both of them up while the bus
+                // never moved (PRs 395 and 320, CityServicesChecks "A bus held up behind a car").
+                const float wait = a.unit ? 20.0f : 60.0f;
+                a.stuckTime = wait - 4.0f;
+                if (++a.backOffWaits > 30) {
+                    a.backOffs = 2; // (gives up: it waits on the car ahead)
+                    a.stuckTime = 0.0f;
+                }
+                // (Said the first time and when it gives up, not at every look.)
+                if (a.backOffWaits == 1 || a.backOffWaits > 30)
+                    std::printf("[traffic] %s %u stuck behind car %x at %.1f %.1f: no room to back off and go round (%.1f m behind, %s), %s (%s)\n",
+                                a.unit ? "unit" : "car", a.id, a.waitOn, double(pos.x), double(pos.y), double(std::min(room, 99.0f)),
+                                side ? "clear beside" : "a car beside", a.backOffWaits > 30 ? "gives up and waits" : "looks again", why);
             } else {
+                ++a.backOffs;
+                a.backOffWaits = 0;
+                a.stuckTime = 0.0f;
                 a.backUp = 3.5f;
                 a.workingFree = true;
                 std::printf("[traffic] %s %u stuck behind car %x at %.1f %.1f: backing off to go round (%s)\n", a.unit ? "unit" : "car",

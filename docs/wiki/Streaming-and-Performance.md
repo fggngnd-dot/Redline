@@ -100,11 +100,41 @@ the few near the camera need their detailed meshes on the card:
   at most a quarter full; when the others have room, its meshes move across on the copy queue (24 MB a round,
   never stalling a frame), and the empty block goes back to the driver. The log says `Geometry heaps:
   emptying heap N to give it back`. `REDLINE_NO_COMPACTION=1` turns it off. A block left empty (after a
-  teleport, say) goes back after 4 seconds.
+  teleport, say) goes back after 4 seconds. When the blocks are nearly full (under 48 MB free), the next one is
+  made ahead, in a frame of its own, rather than in the frame whose meshes need it; that spare isn't given back
+  while the others stay nearly full. A block that takes over 5 ms to make is logged (`Streaming: a geometry heap
+  took N ms to make`), and so is any frame whose submit takes 50 ms or more (`Slow submit:`, with the video
+  memory, the budget and the heaps at that moment).
 - **Car and aircraft models share those blocks** (Direct3D 12). A model put on the card during play (a car's
   near body or full-detail cabin, an aircraft's pack) goes into the same blocks as the streamed city, copied on
   the copy queue. It used to get two buffers of its own and, past 128 MB in a frame, a wait for the GPU: a
   120-136 ms frame each time a car's full model came in. `REDLINE_OLD_MESH_UPLOADS=1` goes back to that.
+
+## Textures by distance
+
+At 2048 px every texture set takes about 10.7 MB, and three quarters of that is its top mip. That mip only shows
+on surfaces within a few metres of the camera. So on Direct3D 12, when the card has tiled resources (tier 2,
+every recent NVIDIA, AMD and Intel card), a set's top mip is on the card only while something close needs it:
+
+- **What's wanted** (`engine/include/redline/TextureUse.h`). Every other frame, the game works out for each
+  drawn mesh how finely it uses each of its sets (Mesh::layerDensity: uv per metre, and the box round that
+  set's own triangles), how far that box is from the camera, and so the finest mip a pixel there reads. It
+  looks 1.5 s ahead along the camera's speed, so a fast drive asks for the next street's sets early.
+- **What's kept.** Every set's mips from 1 down stay on the card all the time (~2.7 MB a set). A wanted top mip
+  is read back from the texture cache on a worker thread and copied in ahead of a frame. It fades in over a
+  third of a second, through a per-set clamp on the finest mip the shaders may read, so it sharpens instead
+  of popping. Ten seconds after nothing wanted it, it fades out and its memory goes back to the pool.
+- **Inside the budget.** The pool is a category of the card's memory budget (`textures: top mips`). When the
+  card runs short, the sets wanted longest ago fade back to mip 1 first.
+
+Measured in the cloud with the screen taken as 1440p: the sports-car showroom wants 7 of 204 sets' top mips,
+Terminal 1 at the airport 6, and downtown on foot 14. That is 0.6-0.7 GB instead of 2.2 GB.
+The log's `Texture use:` lines say how many are wanted and held.
+
+The texture cache keeps each set's top mip apart from the rest (cache version 2, rebuilt once). Without
+DirectStorage it is kept uncompressed, so streaming still works. `REDLINE_NO_TEXTURE_STREAMING=1` or
+`--no-texture-streaming` keeps every mip on the card as before. `--texture-use 2048` logs the wanted sets on
+any renderer, `--texture-use-height 1440` measures as if the screen were 1440 px tall, and the list comes at exit.
 
 ## Test drives
 
@@ -133,11 +163,12 @@ set `REDLINE_NO_CACHE=1`.
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `effect_puffs`, `effect_dropped` and `effect_screens` show smoke, spray and fire: how many puffs were drawn, how many the effect budget left out, and how many screens of overdraw they covered (the budget is 5, see `game/src/fx/EffectBudget.h`); `effect_detail` is the share of smoke puffs and flame cards drawn (it drops below 1 when effects run over budget, far fires first, so the budget seldom has to leave anything out). `--no-live-stats` turns it off |
 | `Video memory:` lines in `bin\logs\redline.log` | At 10 s, every 30 s, whenever the total climbs 200 MB, and at exit: what the card holds and what Windows moved out to system RAM, then meshes by kind (cars' near and far bodies, wheels, full-detail cars, boats, aircraft, motorcycles, world chunks by level, and anything else by the loading stage or frame section that made it), textures, render targets, ray tracing, and the rest (DLSS, the driver, free space in the geometry heaps). The same numbers are live-stats columns `vram_meshes_mb`, `vram_textures_mb`, `vram_targets_mb`, `vram_raytracing_mb` and `vram_mesh_kinds`. The `Cars on the card:` line at loading says how much the cars keep for good and which models are biggest |
 | Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
-| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload`. On Direct3D 12 the frame's `render` time is split further into `render: gather`, `render: DLSS`, `render: frame generation`, `render: side lists` and `render: submit`. The first game frames count too (marked `game frame 0`, `1`, `2`). Test runs (`--frames`) leave it off unless `REDLINE_HITCH_MS` is set |
+| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on (the top 6 sections; `REDLINE_HITCH_SECTIONS=N` for more) and any mesh built for the first time. A deliberate wait is named: `area preload`, `collision preload`. On Direct3D 12 the frame's `render` time is split further into `render: gather`, `render: DLSS`, `render: frame generation`, `render: side lists` and `render: submit`. The first game frames count too (marked `game frame 0`, `1`, `2`). A hitch that spent 80 ms or more in `gpu wait` is followed by four `gpu:` lines (Direct3D 12): the card's time for each of the next frames with its six slowest passes, and the video memory, budget and system RAM share then. The pass times come back a few frames late, so one of those lines is the slow frame's own. A slow pass points at the GPU work, and an even spread with memory near the budget points at Windows paging. Test runs (`--frames`) leave it off unless `REDLINE_HITCH_MS` is set |
 | First frames after loading | The loading screen stays over the game's first frames (up to 3, until one draws in under 100 ms): after a game update the graphics driver can take seconds to get new shaders ready on the first frame, and a loading screen at 100% doesn't look like a hang. The log says how long: `Loading: first frames drawn behind the loading screen in N ms`. DLSS sets itself up on its first frame (the first launch after an update: about 10 s on an RTX 5060 Ti), which happens behind the loading screen: `Loading: the slowest loading frame took N ms` says so when it's over half a second. Test runs show none of this unless `REDLINE_LOADING_SCREEN=1`; without it they still draw one DLSS frame before the game's first |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
 | Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
+| Smoke volumes off (`--no-smoke-volumes`, or Dev menu → STRESS TESTS → *Smoke volumes*) | Blasts, building dust and fire columns go back to camera-facing puff cards instead of the half-size ray-marched smoke pass, to see what it costs. Its steps follow the *Clouds* setting (16 / 24 / 32) and it marches at most the 16 volumes that look biggest |
 
 ## Performance checks in CI
 
@@ -159,3 +190,27 @@ a busy runner can't fail them. See [[Testing and CI|Testing-and-CI]].
   step, how many falling pieces, how many people get full detail).
 - When a pull request legitimately costs more, say so and update the baseline in the same pull
   request.
+
+## Graphics presets and the minimum card
+
+The minimum card is a **GTX 1060 6 GB** (1080p, Low, 30+ fps); the **RTX 5060 / 5060 Ti** is about the top
+the game is tuned for (Ultra). On a first launch (no `settings.ini` yet) the game reads the card and picks the
+preset itself (`ui::presetForGpu`); after that it is the player's choice in Settings → Graphics.
+
+| Card | First-launch preset |
+|---|---|
+| Under 7 GB, no RTX (GTX 1060 6 GB, the minimum) | Low |
+| Under 7 GB with RTX, or 7 GB+ without DLSS (RTX 2060, GTX 1070/1080) | Medium |
+| RTX with 7 GB or more (RTX 5060, 5060 Ti) | Ultra |
+| Memory not known (OpenGL) | High |
+
+**Low** draws at 77% and upscales, with 1024 px textures, short shadows, low clouds, no ambient occlusion,
+screen-space reflections, volumetric light or lens effects, subtle local exposure and a 512 MB vehicle budget.
+**Medium** is native size, 1024 px textures, a 768 MB vehicle budget. **High** and **Ultra** are the look the game
+was built on. NVIDIA DLSS, Frame Generation and ray-traced shading are greyed out in the menu on cards that
+can't run them.
+
+To try a smaller card on a big one: `--gpu-profile 1060` pretends the card is a GTX 1060 6 GB (no DLSS, Frame
+Generation or ray tracing; the video memory budget capped at 5,632 MB, so the memory budget shrinks things as it
+would there), and `--preset 0..3` runs on Low/Medium/High/Ultra for that run only. `tests/PresetChecks.cpp`
+checks the choices.

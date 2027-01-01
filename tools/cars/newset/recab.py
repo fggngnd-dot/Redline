@@ -170,13 +170,38 @@ SPECS = {
     "vargr-v8": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.85, .45, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
                      gear=(), mat=(.06, .06, .065), mat_edge=(.40, .18, .02), dash_low=SOFT, toe_board=True),
     "serafino-lama": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.80, .62, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
-                          gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                          gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_metal=True, console_even=True),
     "valdoro-umbra-v12": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.45, .68, .12), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
-                              gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                              gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True),
     "redfield-stormhawk-gtx": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
-                                   gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                                   gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True, door_tops=SOFT),
     "redfield-stormhawk-05": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
-                                  gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                                  gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True, door_tops=SOFT),
+    # group 4: vvslov's colours kept; neutral mats until each car's own accent is picked from its sheet
+    "lancet-lt": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "valdoro-kestrel-terra": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "serafino-aperta": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "vargr-longtail": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.55, .30, .75), dash_low=SOFT, toe_board=True),
+    "serafino-67-p": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "minato-hayate-n6": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.75, .10, .08), dash_low=SOFT, toe_board=True),
+    "halcyon-grace": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.72, .40, .16), dash_low=SOFT, toe_board=True, console_metal=True),
+    "sovrano-w16": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .10, .08), dash_low=SOFT, toe_board=True, console_metal=True),
+    "lancet-s1": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.22, .66, .22), dash_low=SOFT, toe_board=True),
+    "minato-hayate-r4": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "halcyon-turbine": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                            gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "falke-k12": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.20, wheel=LEATHER,
+                      gear=(), mat=(.09, .09, .10), mat_edge=(.24, .24, .25), dash_low=SOFT, toe_board=True),
     "halcyon-seraph": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
                            gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
 }
@@ -337,7 +362,8 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         code[painted_roof] = HEADLINER
     chrome_console = (M[T[:, 0]] == 12) & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zr + .15) & \
         (cen[:, 2] < cab.z1) & (cen[:, 1] > cab.floor) & (cen[:, 1] < cab.hipy + .40)
-    code[chrome_console] = SATIN
+    if not spec.get("console_metal"):     # (the Lama's console stays the bright metal vvslov made it)
+        code[chrome_console] = SATIN
     if painted_roof.any() and "headliner" not in spec:
         hc = C[T[head, 0]].mean(0) if head.sum() > 20 else np.array([.16, .16, .155])
         spec["headliner"] = tuple(np.clip(hc, .10, .45))     # the model's own headliner tone, a little lifted from black
@@ -355,6 +381,20 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         # one colour across the dash top: the van's own has a darker patch in the middle with a stair-stepped edge
         # (vertex colours on coarse triangles) that read as a jagged seam once the hole beyond it was closed
         spec["_even"] = dash & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + spec.get("dash_top_dy", .30))
+    if spec.get("console_even"):
+        # the console's sides one finish from the floor up: the toe-board carpet and the dash's lower code both reached
+        # onto its sloped front, in big dark triangles and sawteeth along the model's coarse faces
+        cs = ins & ~seat & ~floor & ~head & (np.abs(cen[:, 0]) < .17) & (cen[:, 2] > cab.zr) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .6)
+        # (and its sloped front where it rises off the floor: the toe board's carpet reached up it in big dark
+        # triangles beside the GTX's stick)
+        cs |= ins & ~seat & ~head & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zf) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] > cab.floor + .06) & (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .9)
+        code[cs] = MOULDED
+    if spec.get("door_tops"):
+        # the door tops and sills face up and took the shader's dust as moulded plastic: pale grey patches where the
+        # model is dark; the make's soft-touch finish there instead
+        code[other & (fn[:, 1] > .45) & (np.abs(cen[:, 0]) > cab.halfw - .22)] = spec["door_tops"]
     console = other & (np.abs(cen[:, 0]) < .14) & (cen[:, 2] > cab.zr) & (fn[:, 1] > .6) & (cen[:, 1] < cab.hipy + .30)
     code[console] = SOFT                                                          # the armrest, the console's top
     # the coloured bands (the Serene's wood, the Pace's red across the dash and down the console): the make's finish
@@ -387,6 +427,9 @@ def classify_door(P, N, C, M, U, T, cab, spec, side):
         mid = np.median(sl[card])
         code[card & ~tinted & (cen[:, 1] > cab.hipy + .02) & (cen[:, 1] < belt - .10) & (sl > mid + .06)] = spec["seat"][1]
         code[card & (fn[:, 1] > .55) & (cen[:, 1] > cab.hipy) & (cen[:, 1] < belt - .05)] = SOFT   # the armrest
+    if spec.get("door_tops"):
+        # the door's top rail under the glass faces up, not in, so it wasn't part of the card: same finish as the card's top
+        code[plain & ~tinted & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + .15) & (cen[:, 1] < belt + .20) & (xo < np.abs(P[:, 0]).max() - .02)] = spec["door_tops"]
     return code
 
 

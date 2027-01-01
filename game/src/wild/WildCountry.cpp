@@ -3,6 +3,7 @@
 #include "Foliage.h"
 
 #include "GroundMeshes.h"
+#include "Island.h"
 #include "Random.h"
 #include "Signs.h"
 #include "Surfaces.h"
@@ -103,6 +104,30 @@ float padBase(const World& w, glm::vec2 centre, float yaw, glm::vec2 half)
 
 // ---------------------------------------------------------------------------
 
+float approachClearing(const World& world, glm::vec2 p)
+{
+    float best = 0.0f;
+    float jitter = -1.0f; // (worked out only near a fan)
+    for (const AirportRunwayLine& r : kAirportRunways)
+        for (int end = 0; end < 2; ++end) {
+            const float d = end ? p.x - r.x1 : r.x0 - p.x;
+            if (d <= 0.0f || d > 3300.0f)
+                continue;
+            const float side = std::abs(p.y - r.z) - (150.0f + 0.15f * d);
+            if (side > 160.0f)
+                continue;
+            if (jitter < 0.0f) {
+                const uint64_t seed = world.settings().seed;
+                jitter = noise2(p / 70.0f, seed + 77) * 0.7f + noise2(p / 23.0f, seed + 78) * 0.3f;
+            }
+            // The edge wanders 40-150 m out from the fan; the far end fades out past 3 km.
+            const float edge = 40.0f + 110.0f * jitter;
+            const float c = (1.0f - smooth(edge - 50.0f, edge, side)) * (1.0f - smooth(3000.0f, 3300.0f, d));
+            best = std::max(best, c);
+        }
+    return best;
+}
+
 float forestCover(const World& world, glm::vec2 p)
 {
     const uint64_t seed = world.settings().seed;
@@ -120,6 +145,7 @@ float forestCover(const World& world, glm::vec2 p)
     cover *= 1.0f - smooth(430.0f, 600.0f, h);
     if (world.density(p) > 0.05f)
         cover *= 0.3f;
+    cover *= 1.0f - approachClearing(world, p); // mown under the runway approaches
     return std::clamp(cover, 0.0f, 1.0f);
 }
 

@@ -15,6 +15,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace sandbox {
@@ -48,6 +49,8 @@ enum class VehicleClass {
     Quad,          // quads and side-by-sides
     Aircraft,      // planes and helicopters
     Special,       // the time car, show trucks, anything else
+    Airport,       // the airport's ground machines: tugs, loaders, stairs, catering, fuel, de-icing, apron buses
+    Camper,        // motorhomes, camper vans, pickup campers (and, when they come, the caravans they tow)
     Count
 };
 // Its name in menus ("Sedans & wagons"); "" for None.
@@ -134,7 +137,10 @@ enum class PieceDriver : uint8_t {
     Work,       // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
     Aim,        // a ram's barrel or rod: turns on its own pin to point at its partner's pin (part `which`), wherever
                 // the parts they're pinned to have gone
-    Level       // hangs level about its axis however its parents turn (a bucket truck's bucket)
+    Level,      // hangs level about its axis however its parents turn (a bucket truck's bucket)
+    // Walk-in vehicles (vehicles/WalkIn.h): a locker, drawer, the fridge or a door inside, opened by hand;
+    // `which` its place in the model's walk-in plan (Car::use).
+    Use
 };
 struct PiecePart {
     std::string name;
@@ -241,6 +247,19 @@ struct CarDesign {
     // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
     // memory at start, for cars that are each only a small share of traffic.
     bool lazyLight = false;
+    // On a drawbar: a cart towed by its drawbar's eye (physics.trailer and physics.dolly; the airport's power cart),
+    // or a tug that pulls one at its pin (not a trailer). fifthWheelZ and couplingHeight are the eye or the pin.
+    bool drawbar = false;
+    // A drawbar cart that pulls the next one in a train by the pin at its tail (the tug's baggage carts): the pin's
+    // place (car frame z, height; 0: none), and how many of it a tug brings when one is spawned (`train`).
+    float rearPinZ = 0.0f, rearPinHeight = 0.0f;
+    int train = 0;
+    // A caravan, camper or toy hauler (physics.trailer, `hitch` in its .parts): towed behind a pickup by its coupler on
+    // the pickup's ball (1), or by its pin box on a fifth wheel in the pickup's bed (2). fifthWheelZ and couplingHeight
+    // are the ball's middle or the kingpin. 0: not one. towPartner() names the pickup.
+    int hitch = 0;
+    // A trailer on one axle (the Dewdrop, the Pop-Top): its two physics pairs stand either side of it, drawn as one.
+    bool singleAxle = false;
     // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
     bool astride = false;
     // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
@@ -379,6 +398,11 @@ struct CarModelData {
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
     bool tractor = false, trailer = false;
+    bool drawbar = false;  // CarDesign::drawbar: coupling is the eye of the cart's drawbar or the tug's pin
+    glm::vec3 rearPin{0.0f}; // CarDesign::rearPinZ: a cart's pin at its tail, for the next cart (zero: none)
+    int train = 0;           // CarDesign::train: carts in the train a tug brings
+    int hitch = 0;         // CarDesign::hitch: a trailer on a pickup's ball (1) or bed fifth wheel (2); coupling is its coupler
+    bool singleAxle = false; // CarDesign::singleAxle: the two physics pairs drawn as the one axle between them
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;
     bool duals = false;
@@ -394,6 +418,8 @@ struct CarModelData {
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
     std::vector<LightPiece> lightPieces;
+    // A vehicle you walk about inside (vehicles/WalkIn.h): its plan (null: none).
+    std::shared_ptr<struct WalkInPlan> walk;
     // A trike's one front wheel (its physics front pair stands at the middle, track ~0): drawn once, between them.
     bool singleFront = false;
     // Ridden astride (CarDesign::astride; NewSetCars.cpp works it out from the pack's pieces): car frame at rest.
@@ -417,11 +443,22 @@ std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.
 // Where road grime collects on a body's paint (uv.y of its Paint vertices; see the car shaders).
+// A walk-in vehicle's pale cabin (walls, floor, upholstery near white) held a little under white (CarModels.cpp).
+void tonePaleCabin(redline::MeshData& m, const CarShape& shape);
 void addGrime(redline::MeshData& m, const CarShape& shape, float wheelRadius);
 bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
+// A tug and its cart on a drawbar (CarDesign::drawbar): the cart a drawbar tractor pulls when it's spawned or
+// driven, or the tug that pulls a drawbar cart; -1 when the model isn't either.
+int drawbarPartner(int model);
+// The pickup that tows a caravan or camper (CarDesign::hitch): -1 for anything else.
+int towPartner(int model);
+// Where a towing vehicle's ball or bed hitch is for a trailer (car frame): its own coupling for a semi tractor or the
+// airport's tug; for a pickup and a hitch trailer, a ball just behind its back bumper or a fifth wheel a little ahead of
+// its back axle, at the trailer's coupler height (an adjustable ball mount, a hitch's legs set to the trailer).
+glm::vec3 towPoint(const CarModelData& tower, const CarModelData& trailer);
 // What it does for a living: its livery, or a period car's duty.
 Livery serviceOf(const CarDesign& design);
 // The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.

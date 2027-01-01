@@ -72,6 +72,15 @@ private:
     uint32_t m_cloudWeatherVersion = ~0u;
     glm::vec2 m_cloudFrameRange{0.0f};
     glm::vec4 m_cloudMapInfo{0.0f};
+    struct SmokeTarget {
+        GLuint fbo = 0, light = 0, depth = 0;
+        int width = 0, height = 0;
+    } m_smokeTarget;
+    std::unique_ptr<Shader> m_smokeShader;
+    bool m_smokeDrawn = false;      // the smoke pass ran this frame (the resolve lays it over the scene)
+    uint32_t m_smokeFrame = 0;
+    void drawSmoke(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize);
+    void releaseSmokeTarget();
     struct CloudTarget {
         GLuint fbo = 0, light = 0, depth = 0;
         int width = 0, height = 0;

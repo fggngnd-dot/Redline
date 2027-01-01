@@ -187,7 +187,7 @@ constexpr float kAirDensity = 1.225f; // kg/m³
 // on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
 float steerLimit(const VehicleSettings& s, bool front)
 {
-    if (s.trailer || front == s.rearSteer)
+    if ((s.trailer && !(s.dolly && front)) || front == s.rearSteer)
         return 0.0f;
     return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
 }
@@ -932,6 +932,7 @@ void Vehicle::retune(const VehicleSettings& in)
     s.rideHeight = m_settings.rideHeight;
     s.drive = m_settings.drive;
     s.trailer = m_settings.trailer;
+    s.dolly = m_settings.dolly;
     s.frontWheelLoad = m_settings.frontWheelLoad;
     s.rearWheelLoad = m_settings.rearWheelLoad;
     s.rearAirRide = m_settings.rearAirRide;
@@ -1307,7 +1308,20 @@ void Vehicle::tow(const Vehicle& tractor, float dt)
     // The air line: the trailer's brakes apply with the tractor's pedal (a touch
     // later and a touch harder on a real rig; the same here, which keeps it straight).
     const float brake = tractor.brakeInput();
-    m_controller->SetDriverInput(0.0f, 0.0f, brake, 0.0f);
+    if (m_settings.dolly) {
+        // The turntable turns its axle the way the drawbar pulls it: the way the axle's middle is moving, seen
+        // from the cart (rolling, its tyres don't slide sideways). Held where it was at a standstill.
+        JPH::BodyInterface& b = m_world.bodies();
+        const glm::vec3 axle = m_state.position + m_state.rotation * glm::vec3(0.0f, m_settings.wheelRadius, m_settings.axleCenter + 0.5f * m_settings.wheelbase);
+        const glm::vec3 v = glm::inverse(m_state.rotation) * toGlm(b.GetPointVelocity(m_body, JPH::RVec3(toJolt(axle))));
+        if (std::abs(v.z) > 0.3f) {
+            const float lock = std::max(m_settings.maxSteerDegrees, 1.0f) * kPi / 180.0f;
+            const float left = std::atan2(v.x, std::abs(v.z)); // + = moving off to its left
+            m_dollySteer = std::clamp(-left / lock, -1.0f, 1.0f);
+        }
+        m_steer = m_dollySteer;
+    }
+    m_controller->SetDriverInput(0.0f, m_steer, brake, 0.0f);
     m_state.throttle = 0.0f;
     m_state.braking = brake > 0.0f && std::abs(m_state.forwardSpeed) > 0.5f;
     JPH::BodyInterface& bi = m_world.bodies();

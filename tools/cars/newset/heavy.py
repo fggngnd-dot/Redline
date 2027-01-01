@@ -442,7 +442,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     still = lambda p: not p.startswith(("wheel_", "knuckle_")) and p not in work  # noqa: E731  (lift wheels: in work)
     body1 = join(*[s for p, (s, gl) in lod[1].items() if still(p)])
     glass1 = join(*[gl for p, (s, gl) in lod[1].items() if still(p)])
-    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]))
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if still(p) for m in (s, gl)]), "drop")
     far = opaque(join(*[m for p, (s, gl) in lod[3].items() if still(p) for m in (s, gl)]))
     light = [("body", body1.arrays())]
     if glass1.P:
@@ -452,7 +452,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     for level in (1, 2, 3):
         for p, (s, gl) in sorted(lod[level].items()):
             if p in work:
-                m = (join(s, gl) if level == 1 else opaque(join(s, gl)))
+                m = (join(s, gl) if level == 1 else opaque(join(s, gl), "drop" if level == 2 else "tint"))
                 if m.P:
                     light.append(("lp%d:%s" % (level, p), m.arrays()))
                     cut[level] += m.triangles()
@@ -482,14 +482,17 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
         # The file's bump: the least of its axles' (a truck's travel is mostly droop: the axle hangs on its springs).
         "travel": min(min(a["bump"] for a in r["axles"]), r["suspension_travel"]),
         "mass": r.get("mass_kg", 0), "load": r.get("load_mass_kg", 0), "towed": towed, "tandem": tandem,
-        "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) or towed else "all",
+        "hitch": r.get("hitch", 0), "single_axle": bool(r.get("single_axle")),
+        # (front only when nothing behind is driven: the Pathway 26's front drive, its back tandem rolling free)
+        "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) and not front["driven"] or towed else
+                 "front" if front["driven"] and not any(a["driven"] for a in r["axles"] if a is not front) else "all",
         "all_axles": r["axles"], "lift": lift,
         "paint": paint_colour(full), "beacons": beacons_of(full), "seats": r["seats"], "points": r["points"], "pieces": pieces,
         "stretches": stretches,
         "triangles": {"near": int(near_tris), "light": int(body1.triangles() + glass1.triangles()), "mid": int(mid.triangles()),
                       "far": int(far.triangles()), "work_cut": cut},
     }
-    if any(a["driven"] for a in r["axles"] if a.get("steering_lock_deg", 0) > 0):
+    if any(a["driven"] for a in r["axles"] if a.get("steering_lock_deg", 0) > 0) and info["drive"] != "front":
         info["drive"] = "all"
     write_heavy_parts(os.path.join(out, slug + ".parts"), info)
     return info
@@ -503,6 +506,10 @@ def write_heavy_parts(path, i):
          "mass %.5g" % i["mass"], "drive " + i["drive"], "heavy 1"]
     if i["towed"]:
         L.append("towed 1")
+    if i.get("hitch"):
+        L.append("hitch %d" % i["hitch"])  # (a trailer's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed)
+    if i.get("single_axle"):
+        L.append("single_axle 1")  # (one real axle: the physics pairs stand either side of it, drawn as one)
     if i["load"]:
         L.append("load %.5g" % i["load"])
     if i["tandem"]:
