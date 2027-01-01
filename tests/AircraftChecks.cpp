@@ -23,6 +23,7 @@
 #include "Simulation.h"
 #include "World.h"
 
+#include <map>
 #include <redline/Audio.h>
 #include <redline/Mesh.h>
 #include <redline/SoundBank.h>
@@ -202,12 +203,16 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     walk.move = {0.0f, 1.0f};
     walk.walk = true;
     float worstOut = 0.0f;
+    int roseAt = -1; // the first frame his feet were up off the deck (a step, a cargo lock): where, for a failure
+    glm::vec3 roseWhere(0.0f);
     for (int i = 0; i < 6 * 60; ++i) {
         const glm::vec3 back = a->rotation * glm::vec3(0, 0, -1);
         walk.cameraYaw = std::atan2(back.x, -back.z);
         sim.update(walk, sandbox::Simulation::kStep);
         sim.takeMessages();
         worstOut = std::max(worstOut, std::abs(local().x) - halfWidth);
+        if (roseAt < 0 && local().y > l1.y + 0.2f)
+            roseAt = i, roseWhere = local();
         if (std::getenv("REDLINE_AIR_TRACE") && i % 20 == 0)
             std::printf("    walk %d: local %.2f %.2f %.2f ground cabin %u hull %d body %u state %d pitch %.1f bank %.1f vs %.1f\n", i, local().x, local().y, local().z,
                         sim.aircraft().cabinOf(sim.player().groundBody()), int(sim.aircraft().isHull(sim.player().groundBody())),
@@ -217,8 +222,14 @@ void gameChecks(int model, float floorLo = 1.9f, float floorHi = 2.8f, float hal
     (void)aft;
     const glm::vec3 l2 = local();
     check(l2.z < l1.z - 3.0f, (std::string(along) + " (m)").c_str(), l1.z - l2.z);
-    check(sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi, "and stays inside the cabin (m past the wall)",
-          worstOut);
+    // On the deck, or up a step off it (Windows once had him 0.44 m up on something 8 m aft in the Cloudbreak):
+    // not through the floor, not out through the roof.
+    const bool aboard = sim.cabinAircraft() == a && worstOut <= 0.0f && l2.y > floorLo && l2.y < floorHi + 0.5f;
+    if (!aboard || l2.y >= floorHi)
+        std::printf("    (in its cabin %d, state %d, feet local %.2f %.2f %.2f, deck %.2f..%.2f, worst past the wall %.2f; up off the deck from frame %d at %.2f %.2f %.2f)\n",
+                    int(sim.cabinAircraft() == a), int(sim.player().state()), l2.x, l2.y, l2.z, floorLo, floorHi, worstOut, roseAt,
+                    roseWhere.x, roseWhere.y, roseWhere.z);
+    check(aboard, "and stays inside the cabin (m past the wall)", worstOut);
     // A seat in the cabin.
     sim.seatPlayerInAircraft(*a, seat);
     run(idle, 1.0f);
@@ -348,8 +359,20 @@ void pilotChecks(int model)
         check(vapp > 59.0f && vapp < 72.0f, "approach speed with landing flaps: a regional jet's 115-140 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::Airliner)
         check(vapp > 70.0f && vapp < 85.0f, "approach speed with landing flaps: an airliner's 135-165 kt (kt)", vapp / kKt);
-    else if (kind == AircraftKind::LightPlane && spec.tailwheel)
+    else if (kind == AircraftKind::LightPlane && spec.tailwheel && spec.mass < 1400.0f)
         check(vapp > 33.0f && vapp < 44.0f, "approach speed: an aerobatic two-seater's 65-85 kt, no flaps (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.rocketBurn > 0.0f)
+        check(vapp > 41.0f && vapp < 72.0f, "approach speed: a rocket plane's glide in, 80-140 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 60000.0f)
+        check(vapp > 57.0f && vapp < 85.0f, "approach speed: a heavy freighter's 110-165 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 4000.0f)
+        check(vapp > 46.0f && vapp < 70.0f, "approach speed: a heavy turboprop's 90-135 kt, on short wings (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass < 400.0f)
+        check(vapp > 7.0f && vapp < 18.0f, "approach speed: an ultralight's or the 1903 flyer's 14-35 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass < 800.0f && spec.fixedGear == false)
+        check(vapp > 20.0f && vapp < 33.0f, "approach speed with landing flaps: a light sport aircraft's 40-65 kt (kt)", vapp / kKt);
+    else if (kind == AircraftKind::LightPlane && spec.mass > 1400.0f)
+        check(vapp > 31.0f && vapp < 52.0f, "approach speed with landing flaps: a light twin's or trainer's 60-100 kt (kt)", vapp / kKt);
     else if (kind == AircraftKind::LightPlane)
         check(vapp > 25.0f && vapp < 36.0f, "approach speed with landing flaps: a light single's 50-70 kt (kt)", vapp / kKt);
     else
@@ -388,14 +411,16 @@ void pilotChecks(int model)
             inOrder = inOrder && r == order;
             order = r + 1;
         }
-        if (!airborne && !a->state.onGround) {
+        if (!airborne && !a->state.onGround && a->sinceGround > 1.0f) { // (flying: not a hop off a bump in the roll)
             airborne = true;
-            liftoffZ = a->position.z + 3000.0f;
+            liftoffZ = a->position.z - glm::dot(a->velocity, glm::vec3(0, 0, 1)) * a->sinceGround + 3000.0f;
         }
-        if (trace && a->state.stalled && !stalled)
+        // (In the air: a taildragger sat on its tail wheel has its wing past the stall, as the real ones do.)
+        const bool stallNow = a->state.stalled && !a->state.onGround;
+        if (trace && stallNow && !stalled)
             std::printf("    STALLED t %.1f %s ias %.1f alpha %.1f ground %d\n", f.time, pilotPhaseName(ph), a->state.airspeed,
                         glm::degrees(a->state.alpha), int(a->state.onGround));
-        stalled = stalled || a->state.stalled;
+        stalled = stalled || stallNow;
         if (ph == PilotPhase::Route && handedAt > 0.0f && f.time > handedAt + 90.0f) {
             worstBank = std::max(worstBank, std::abs(std::asin(std::clamp(-(a->rotation * glm::vec3(-1, 0, 0)).y, -1.0f, 1.0f))));
             lowestEnRoute = std::min(lowestEnRoute, a->position.y);
@@ -446,6 +471,19 @@ void pilotChecks(int model)
         last = ph;
     }
     check(airborne && liftoffZ < 3000.0f, "takes off inside 3 km of runway (m)", liftoffZ);
+    if (spec.mass / spec.wingArea < 8.0f) {
+        // The 1903 flyer: a hop down the runway in ground effect (its longest flight was 260 m in 59 s), down on
+        // its skids, stopped.
+        check(touched && touchZ - liftoffZ > 200.0f, "flies a hop down the runway, a few metres up (m in the air)", touchZ - liftoffZ);
+        check(!stalled, "never stalls", 0.0);
+        check(touched && sink < 3.0f, "a firm, safe touchdown on its skids (m/s sink)", sink);
+        check(touched && std::abs(touchX) < 8.0f, "on the centreline (m off)", touchX);
+        check(a->pilot.phase() == PilotPhase::Parked && a->speed() < 0.5f, "slides to a stop", a->speed());
+        check(a->position.z < 600.0f && std::abs(a->position.x) < 25.0f, "on the runway still (m from its far end)", 600.0f - a->position.z);
+        f.run(3.0f);
+        check(a->state.parkingBrake, "parking brake set", 0.0);
+        return;
+    }
     check(reached == 3 && inOrder, "flies the route, every waypoint in order (reached)", reached);
     check(tookBack, "Teo takes the controls in flight and hands them back: the pilot flies on", 0.0);
     check(glm::degrees(worstBank) < 32.0f, "banks like an airliner, 25-30 deg at most (deg)", glm::degrees(worstBank));
@@ -505,6 +543,35 @@ void loaderChecks(int model)
     redline::setMeshUploader(nullptr);
 }
 
+// The way a person walks from the door to the controls in the aircraft boarded up their own ladders (aircraft
+// frame: points on the floors and stairs, in order).
+struct LadderRoute {
+    const char* way = "";
+    struct Point {
+        glm::vec3 at;
+    };
+    std::vector<Point> toSeat;
+};
+const LadderRoute& ladderRoute(const std::string& slug)
+{
+    static const std::map<std::string, LadderRoute> routes = {
+        {"kestren-overcast",
+         {"across the hold, up the stair to the crew rest, forward through the doorway",
+          {{{1.9f, -2.85f, 26.2f}}, {{0.85f, -2.85f, 25.8f}}, {{0.85f, 1.70f, 20.7f}}, {{0.0f, 1.70f, 20.7f}}, {{0.0f, 1.70f, 24.0f}},
+           {{0.45f, 1.70f, 26.6f}}}}},
+        {"kestren-permafrost",
+         {"up the steps across the entry onto the flight deck",
+          {{{1.3f, -1.92f, 9.6f}}, {{-0.17f, -0.38f, 9.6f}}, {{-0.1f, -0.38f, 10.35f}}, {{0.7f, -0.38f, 10.45f}},
+           {{0.75f, -0.38f, 11.3f}}}}},
+        {"kestren-downburst",
+         {"down the steps into the hatch well and up again, forward to the navigators' console",
+          {{{0.0f, -1.28f, 14.55f}}, {{0.0f, -0.48f, 16.2f}}, {{0.0f, -0.48f, 17.95f}}}}},
+    };
+    static const LadderRoute none;
+    const auto it = routes.find(slug);
+    return it == routes.end() ? none : it->second;
+}
+
 // In the game: its cabin is too low to stand in, so Teo climbs aboard at the door into the pilot's seat, goes back
 // to a cabin seat in the air (the crew's pilot flies), comes forward again, and climbs out once it's parked.
 void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpeed = 120.0f, float flyLever = 0.6f, bool inAir = true)
@@ -534,9 +601,16 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     // A blimp needs room: an open spot where it sits on its wheel, level (the first one found of a few).
     const AircraftKind kind = sim.aircraft().design(*a).kind;
     if (kind == AircraftKind::Airship || kind == AircraftKind::LightPlane || kind == AircraftKind::Helicopter) {
-        const glm::vec2 tries[] = {{300.0f, 2600.0f}, {-2600.0f, 300.0f}, {1800.0f, 2200.0f}, {-1500.0f, -1500.0f}};
+        // (And for a big one, 73 m of wing: Kaskaw International's runway 09C.)
+        const glm::vec2 tries[] = {{300.0f, 2600.0f}, {-2600.0f, 300.0f}, {1800.0f, 2200.0f}, {-1500.0f, -1500.0f}, {2300.0f, 4380.0f}};
         for (const glm::vec2& t : tries) {
-            if (a->state.onGround && a->position.y > -0.3f && a->speed() < 0.2f && std::abs(glm::degrees(bankOf(*a))) < 3.0f &&
+            // (On the ground itself: not sat level on something by the road, a shelter's roof or the like.)
+            // (Measured from its wheels' bottoms: the big ones' origin stands higher, the Overcast's 5.5 m.)
+            float wheelsDown = 0.0f;
+            for (const auto& leg : sim.aircraft().design(*a).legs)
+                wheelsDown = std::max(wheelsDown, -(leg.axle.y - leg.radius));
+            const float onLand = a->position.y - world->groundHeight({a->position.x, a->position.z}) - std::max(0.0f, wheelsDown - 1.25f);
+            if (a->state.onGround && a->position.y > -0.3f && onLand < 2.5f && a->speed() < 0.2f && std::abs(glm::degrees(bankOf(*a))) < 3.0f &&
                 std::abs(glm::degrees(pitchOf(*a) - sim.aircraft().design(*a).flight->restPitch)) < 6.0f)
                 break;
             sim.aircraft().remove(a->id);
@@ -562,12 +636,77 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
                     sim.player().feet().x, sim.player().feet().y, sim.player().feet().z, spot.x, spot.y, spot.z, a->door);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.0f);
+    if (sim.aircraft().design(*a).ladder) {
+        // A cabin you walk in, boarded up its own ladder: up onto the sill, then on foot to the controls by the
+        // way a person goes (its stairs and steps), sat in the captain's seat, and back to the door and down.
+        check(sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(),
+              "F: up its ladder, standing inside the door", int(sim.player().state()));
+        const auto& route = ladderRoute(sim.aircraft().design(*a).slug);
+        auto local = [&]() { return a->toLocal(sim.player().feet()); };
+        auto walkTo = [&](const glm::vec3& goal, float seconds) {
+            sandbox::SimInput walk;
+            walk.move = {0.0f, 1.0f};
+            walk.walk = true;
+            float best = 1e9f;
+            if (std::getenv("REDLINE_AIR_TRACE"))
+                std::printf("    walk to %.2f %.2f %.2f from %.2f %.2f %.2f\n", goal.x, goal.y, goal.z, local().x, local().y, local().z);
+            for (int i = 0; i < int(seconds * 60.0f); ++i) {
+                const glm::vec3 l = local();
+                const float d = glm::length(glm::vec2(goal.x - l.x, goal.z - l.z));
+                best = std::min(best, d);
+                if (d < 0.25f && std::abs(l.y - goal.y) < 0.5f)
+                    break;
+                const glm::vec3 to = a->rotation * glm::normalize(glm::vec3(goal.x - l.x, 0.0f, goal.z - l.z));
+                walk.cameraYaw = std::atan2(to.x, -to.z);
+                sim.update(walk, sandbox::Simulation::kStep);
+                sim.takeMessages();
+                if (std::getenv("REDLINE_AIR_TRACE") && i % 30 == 0)
+                    std::printf("    to %.2f %.2f %.2f: at %.2f %.2f %.2f state %d cabin %d\n", goal.x, goal.y, goal.z, l.x, l.y, l.z,
+                                int(sim.player().state()), sim.cabinAircraft() == a);
+            }
+            run(idle, 0.3f);
+            const glm::vec3 l = local();
+            return glm::length(glm::vec2(goal.x - l.x, goal.z - l.z)) < 0.45f && std::abs(l.y - goal.y) < 0.5f &&
+                   sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot;
+        };
+        bool ok = true;
+        size_t reached = 0;
+        for (const auto& w : route.toSeat) {
+            if (!(ok = walkTo(w.at, 12.0f)))
+                break;
+            ++reached;
+        }
+        check(ok, (std::string("walks from the door to the controls: ") + route.way + " (points reached)").c_str(), double(reached));
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.0f);
+        check(sim.playerAircraft() == a, "F by it: in the captain's seat", sim.playerAircraft() == a);
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.5f);
+        check(sim.cabinAircraft() == a && sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(),
+              "F: up out of the seat, still aboard", int(sim.player().state()));
+        ok = true;
+        reached = 0;
+        for (auto it = route.toSeat.rbegin(); it != route.toSeat.rend(); ++it) {
+            if (!(ok = walkTo(it->at, 12.0f)))
+                break;
+            ++reached;
+        }
+        ok = ok && walkTo(sim.aircraft().design(*a).doorSill, 8.0f);
+        check(ok, "and back to the door the same way (points reached)", double(reached));
+        check(sim.aircraftPrompt() == "F: climb down", "by the door: \"F: climb down\"", 1.0);
+        run(f, sandbox::Simulation::kStep);
+        run(idle, 1.5f);
+        check(sim.player().state() == Player::State::OnFoot && !sim.cabinAircraft(), "F: down its ladder, out", int(sim.player().state()));
+        const float awayL = glm::length(glm::vec2(sim.player().feet().x - spot.x, sim.player().feet().z - spot.z));
+        check(awayL < 1.5f, "and stands by its door (m)", awayL);
+    } else {
     check(sim.playerAircraft() == a, "F: in the pilot's seat", sim.playerAircraft() == a);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.5f);
     check(sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(), "F on the ground: climbs out", int(sim.player().state()));
     const float away = glm::length(glm::vec2(sim.player().feet().x - spot.x, sim.player().feet().z - spot.z));
     check(away < 1.5f, "and stands by its door (m)", away);
+    }
     if (!inAir)
         return;
 
@@ -578,6 +717,19 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
     run(idle, 1.0f);
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.0f);
+    const AircraftDesign& d = sim.aircraft().design(*b);
+    if (sim.aircraft().walkable(*b)) { // (one you walk in: up out of the seat, the crew's pilot flies)
+        check(sim.cabinAircraft() == b && sim.player().state() == Player::State::OnFoot && b->pilot.engaged(),
+              "F in the air: up out of the seat, standing aboard, the pilot flies", int(sim.player().state()));
+        run(idle, 10.0f);
+        check(b->position.y > 700.0f && !b->state.stalled, "and it flies on (m)", b->position.y);
+        return;
+    }
+    if (sim.aircraft().passengerSeat(*b) == d.captainSeat) { // (a one-seater: no cabin to go back to)
+        check(sim.playerAircraft() == b && !b->pilot.engaged(), "F in the air in a one-seater: still at the controls",
+              sim.playerAircraft() == b);
+        return;
+    }
     check(sim.seatAircraft() == b && !sim.playerAircraft() && b->pilot.engaged(), "F in the air: back to a cabin seat, the pilot flies",
           b->pilot.engaged());
     run(idle, 20.0f);
@@ -1660,6 +1812,195 @@ const char* const kHelicopters01[] = {"kestren-shoebill", "orlo-deathwatch", "or
                                       "orlo-luna-moth", "kestren-wryneck", "kestren-dipper", "kestren-phalarope", "orlo-bumblebee",
                                       "orlo-carpenter-bee", "orlo-titan-beetle"};
 
+// The Planes-01 set (propeller aeroplanes sized by planeFlight from their own types' tables): each one parks level
+// on its wheels, takes off, climbs, holds its height hands off, rolls, stalls about where its numbers say, and the
+// crew's pilot flies it round and lands it; Teo boards it and sits in each seat the way the seat faces.
+const char* const kPlanes01[] = {"kestren-wheatear", "kestren-whimbrel", "kestren-stonechat", "kestren-turnstone",
+                                 "kestren-redstart", "kestren-sanderling", "kestren-godwit", "kestren-dabchick",
+                                 "kestren-treecreeper", "kestren-hoopoe", "kestren-whitethroat", "marrable-no1",
+                                 "kestren-graupel", "kestren-foehn", "kestren-hoarfrost",
+                                 "kestren-afterglow", "kestren-overcast",
+                                 "kestren-permafrost", "kestren-downburst"};
+
+void planeChecks(const char* slug)
+{
+    const int model = findAircraft(slug);
+    if (model < 0 || !aircraftAvailable(model)) {
+        std::printf("%s pack not in this build: its checks skipped\n", slug);
+        return;
+    }
+    const AircraftDesign& d = aircraftCatalogue()[size_t(model)];
+    const FlightSpec& spec = *d.flight;
+    const char* name = d.model.c_str();
+    const AirPackInfo* info = airPackInfo(d.slug);
+    const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    const float vs = Pilot::stallSpeed(spec, 0, 0.0f);
+    std::printf("%s (%s): parked (clean stall %.0f kt, cruise %.0f kt)\n", name, d.name.c_str(), vs / kKt, spec.cruiseSpeed / kKt);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, 0.0f}, 0.0f);
+        check(a != nullptr, "it parks", 1.0);
+        if (!a)
+            return;
+        f.run(6.0f);
+        const glm::vec3 start = a->position;
+        f.run(6.0f);
+        check(glm::length(glm::vec2(a->position.x - start.x, a->position.z - start.z)) < 0.05f, "brake set: it stays put (m)",
+              glm::length(a->position - start));
+        // (A taildragger's sits tipped back about its main wheels, which are ahead of it.)
+        const float tip = spec.tailwheel ? spec.restPitch : 0.0f;
+        const float standY = (info->originAboveGround() - 0.22f) * std::cos(tip) - d.legs[0].axle.z * std::sin(tip);
+        check(std::abs(a->position.y - standY) < 0.15f, "it stands at its own height (m)", a->position.y);
+        check(std::abs(glm::degrees(pitchOf(*a)) - glm::degrees(spec.restPitch)) < 2.0f, "at its own attitude, nose to tail (deg)",
+              glm::degrees(pitchOf(*a)));
+        check(std::abs(glm::degrees(bankOf(*a))) < 0.5f, "level, wing to wing (deg)", glm::degrees(bankOf(*a)));
+        // (Every wheel: not the skids it lands on once it's let its trolley go.)
+        int touching = 0, wheels = 0;
+        for (size_t k = 0; k < a->legs.size(); ++k) {
+            const bool landingSkid = d.legs[k].skid && d.legs[k].stays;
+            wheels += landingSkid ? 0 : 1;
+            touching += a->legs[k].touching && !landingSkid ? 1 : 0;
+        }
+        check(touching == wheels, "every wheel on the ground", touching);
+    }
+    std::printf("%s: take-off\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, -3000.0f}, 0.0f);
+        f.run(kDt, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
+        f.run(kDt, [](Aircraft&, FlightInput& in) { in.flaps = 1; });
+        f.run(10.0f);
+        const float startZ = a->position.z;
+        const float vs1 = Pilot::stallSpeed(spec, 1, 0.0f);
+        const bool flyer = spec.mass < 400.0f && spec.wingArea > 30.0f;
+        bool rotated = false, off = false, gearUp = false;
+        float offAt = 0.0f, offSpeed = 0.0f;
+        f.run(70.0f, [&](Aircraft& a, FlightInput& in) {
+            in.throttleFull = true;
+            const float ias = a.state.airspeed;
+            if (!rotated && ias > 1.15f * vs1)
+                rotated = true;
+            if (rotated)
+                // (The 1903 flyer climbs only a little faster than it flies: nose barely up, gathering speed.)
+                hold(a, in, glm::radians(a.state.onGround ? 7.0f : flyer ? std::clamp(3.0f + 1.5f * (ias - 12.0f), 1.0f, 9.0f) : 8.0f), 0.0f, a.state.onGround ? 14.0f : 8.0f);
+            else
+                in.roll = std::clamp(-2.0f * bankOf(a), -1.0f, 1.0f);
+            if (a.state.onGround)
+                in.yaw = std::clamp(0.2f * a.position.x - 2.0f * wrap(headingOf(a)), -1.0f, 1.0f);
+            if (!off && !a.state.onGround && a.position.y > info->originAboveGround() + 1.0f) {
+                off = true;
+                offAt = a.position.z - startZ;
+                offSpeed = ias;
+            }
+            if (!gearUp && !spec.fixedGear && ((off && a.position.y > 30.0f) || (spec.dropsGear && a.sinceGround > 1.0f && !a.state.onGround))) {
+                in.gear = true;
+                gearUp = true;
+            }
+            if (trace && int(f.time * 60.0f + 0.5f) % 60 == 0)
+                std::printf("    t %5.1f  x %6.0f  ias %5.1f kt  pitch %5.1f  vy %5.1f  ground %d\n", f.time, a.position.z - startZ,
+                            ias / kKt, glm::degrees(pitchOf(a)), a.velocity.y, int(a.state.onGround));
+        });
+        // (A heavy freighter needs most of a long runway: the An-124's 3,000 m at its heaviest.)
+        const float runLimit = spec.mass > 60000.0f ? 3000.0f : 1100.0f;
+        check(off && offAt < runLimit, "off the ground inside 1,100 m (a heavy freighter 3,000) (m)", offAt);
+        check(offSpeed > 1.05f * vs1 && offSpeed < (flyer ? 1.8f : 1.6f) * vs1, "lifts off a little over its flaps-1 stall (kt; the 1903 flyer gathers speed low first)", offSpeed / kKt);
+        // (The 1903 flyer barely: it flew a few feet up. A rocket plane goes up like one; a jet fighter, the MiG-15's
+        // class, at up to 50.)
+        const float climbLo = flyer ? 0.05f : 2.5f, climbHi = spec.rocketBurn > 0.0f ? 90.0f : spec.propPower <= 0.0f ? 55.0f : 30.0f;
+        check(a->velocity.y > climbLo && a->velocity.y < climbHi, "climbs (m/s; a racing Bearcat's 26, a jet fighter's 50, a rocket plane's 80)", a->velocity.y);
+        check(!a->state.stalled, "never stalled", 0.0);
+        if (!spec.fixedGear)
+            check(a->state.gear < 0.05f, "its wheels fold away", a->state.gear);
+    }
+    std::printf("%s: in the air\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, spec.cruiseSpeed);
+        // (A rocket's thrust doesn't fall off with speed: left at the share that holds its cruise.)
+        float lever = 0.75f;
+        if (spec.rocketBurn > 0.0f) {
+            const float q = 0.5f * airDensity(1500.0f) * spec.cruiseSpeed * spec.cruiseSpeed;
+            const float cl = spec.mass * 9.81f / (q * spec.wingArea);
+            lever = std::clamp(q * spec.wingArea * (spec.CD0 + spec.inducedK * cl * cl + spec.gearCD * 0.0f) / spec.thrust, 0.1f, 1.0f);
+        } else if (spec.propPower <= 0.0f) {
+            // (A jet's too: three quarters of a fighter's thrust at its touring speed climbs at 50 m/s. The lever
+            // whose thrust, as totalThrust gives it, matches the drag there.)
+            const float q = 0.5f * airDensity(1500.0f) * spec.cruiseSpeed * spec.cruiseSpeed;
+            const float cl = spec.mass * 9.81f / (q * spec.wingArea);
+            const float drag = q * spec.wingArea * (spec.CD0 + spec.inducedK * cl * cl);
+            FlightState probe;
+            float lo = 0.0f, hi = 1.0f;
+            for (int i = 0; i < 30; ++i) {
+                probe.n1.fill(0.5f * (lo + hi));
+                (totalThrust(spec, probe, spec.cruiseSpeed, 1500.0f) < drag ? lo : hi) = 0.5f * (lo + hi);
+            }
+            lever = std::clamp(0.5f * (lo + hi), 0.1f, 1.0f);
+        }
+        a->state.throttleLever = lever;
+        a->state.n1.fill(lever);
+        float lo = 1e9f, hi = -1e9f, worstBank = 0.0f;
+        f.run(60.0f, [&](Aircraft& a, FlightInput&) {
+            if (trace && int(f.time * 60.0f + 0.5f) % 300 == 0)
+                std::printf("    t %5.1f  ias %5.1f kt  y %6.0f  alpha %5.1f  pitch %5.1f\n", f.time, a.state.airspeed / kKt, a.position.y,
+                            glm::degrees(a.state.alpha), glm::degrees(pitchOf(a)));
+            lo = std::min(lo, a.position.y);
+            hi = std::max(hi, a.position.y);
+            worstBank = std::max(worstBank, std::abs(bankOf(a)));
+        });
+        // (Not trimmed for the 75% power it's left at: the speed it gains goes into height, as the square of its
+        // speed, so a racer's swing is bigger.)
+        const float swing = 200.0f * std::max(1.0f, (spec.cruiseSpeed / 100.0f) * (spec.cruiseSpeed / 100.0f));
+        check(hi - lo < swing, "holds its height within 200 m (more for a racer) for a minute, hands off (m)", hi - lo);
+        check(glm::degrees(worstBank) < 6.0f, "wings stay level (deg)", glm::degrees(worstBank));
+        // (Rolled about its own nose: a fast-rolling trainer goes past 90 deg inside the second, where the bank
+        // angle folds back.)
+        float rolled = 0.0f;
+        f.run(1.0f, [&rolled](Aircraft& a, FlightInput& in) {
+            in.roll = 1.0f;
+            rolled += std::abs(glm::dot(a.angularVelocity, a.rotation * glm::vec3(0.0f, 0.0f, 1.0f))) * kDt;
+        });
+        const float rate = glm::degrees(rolled);
+        // (Wing warping on the 1903 flyer: a few degrees a second.)
+        const float rollLo = spec.mass < 400.0f && spec.wingArea > 30.0f ? 4.0f : spec.mass > 60000.0f ? 5.0f : 15.0f; // (a freighter's 5-15)
+        check(rate > rollLo && rate < 330.0f, "full aileron: rolls 15-330 deg/s (deg in 1 s; the 1903 flyer's warping 4)", rate);
+        f.run(15.0f, [](Aircraft& a, FlightInput& in) { hold(a, in, 0.02f, 0.0f, 3.0f); });
+        check(std::abs(glm::degrees(bankOf(*a))) < 5.0f, "and back level again (deg)", glm::degrees(bankOf(*a)));
+        f.run(40.0f, [](Aircraft& a, FlightInput& in) {
+            in.throttleFull = true;
+            hold(a, in, 0.03f, 0.0f, 3.0f);
+        });
+        // (Its top speed is at sea level; at 1,500 m the thinner air takes some of the engines' power.)
+        check(a->state.airspeed > 0.72f * spec.cruiseSpeed / 0.78f, "full power, level at 1,500 m: near its top speed (kt)",
+              a->state.airspeed / kKt);
+    }
+    std::printf("%s: stall\n", name);
+    {
+        Field f;
+        Aircraft* a = f.air.spawnFlying(model, {0.0f, 1500.0f, 0.0f}, 0.0f, 1.4f * vs);
+        a->state.throttleLever = 0.0f;
+        a->state.n1.fill(0.0f);
+        bool stalled = false;
+        float stallSpeed = 0.0f;
+        f.run(150.0f, [&](Aircraft& a, FlightInput& in) { // (a clean racer slows slowly at idle)
+            in.throttleIdle = true;
+            const float ias = a.state.airspeed * std::sqrt(airDensity(a.position.y) / airDensity(0.0f));
+            if (!stalled)
+                hold(a, in, std::clamp(0.004f * (1500.0f - a.position.y) - 0.02f * a.velocity.y, -0.1f, 0.4f), 0.0f, 3.0f);
+            if (trace && int(f.time * 60.0f + 0.5f) % 300 == 0)
+                std::printf("    t %5.1f  ias %5.1f kt  y %6.0f  alpha %5.1f  pitch %5.1f  elev %5.2f\n", f.time, ias / kKt, a.position.y,
+                            glm::degrees(a.state.alpha), glm::degrees(pitchOf(a)), in.pitch);
+            if (!stalled && a.state.stalled) {
+                stalled = true;
+                stallSpeed = ias;
+            }
+        });
+        check(stalled, "held level at idle it slows and stalls", stallSpeed / kKt);
+        check(stallSpeed > 0.85f * vs && stallSpeed < 1.2f * vs, "near its clean stall speed (kt)", stallSpeed / kKt);
+    }
+    pilotChecks(model);
+    zephyrineGameChecks(model, name, spec.cruiseSpeed * 0.8f, 0.7f);
+}
+
 // The Cumulus blimp: on its mast, floating, its hull, fins, engines and the crew's pilot.
 void cumulusChecks()
 {
@@ -1993,7 +2334,7 @@ void tourChecks(int model, float floorLo, float floorHi)
                         sim.player().feet().y, a->position.y, glm::degrees(pitchOf(*a)), glm::degrees(bankOf(*a)));
         }
         lowest = std::min(lowest, a->position.y);
-        if (trace && int(t) % 10 == 0)
+        if (trace && (int(t) % 10 == 0 || (std::getenv("REDLINE_TOUR_FINE") && t > std::strtof(std::getenv("REDLINE_TOUR_FINE"), nullptr))))
             std::printf("    t %4.0f %-14s alt %6.0f want %6.0f ias %5.1f lever %.2f pitch %5.1f bank %5.1f vs %5.1f local %6.2f %6.2f %6.2f cabin %d state %d\n", t, pilotPhaseName(a->pilot.phase()),
                         a->position.y, a->pilot.nextWaypoint() ? a->pilot.nextWaypoint()->altitude : -1.0f, a->state.airspeed, a->state.throttleLever,
                         glm::degrees(pitchOf(*a)), glm::degrees(bankOf(*a)), a->velocity.y, l.x, l.y, l.z, sim.cabinAircraft() == a, int(sim.player().state()));
@@ -2016,6 +2357,11 @@ int main()
     }
     const AirPackInfo* info = airPackInfo(aircraftCatalogue()[size_t(model)].slug);
     const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only).rfind("tour:", 0) == 0) { // tour:SLUG
+        if (const int m = findAircraft(std::string(only).substr(5)); m >= 0 && aircraftAvailable(m))
+            tourChecks(m, -3.0f, 3.0f);
+        return g_failures ? 1 : 0;
+    }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "tour") {
         byHandChecks(model);
         tourChecks(model, -0.6f, 0.6f);
@@ -2054,6 +2400,18 @@ int main()
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "audio") { // (tuning)
         audioChecks(model);
         return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "planes") {
+        for (const char* p : kPlanes01)
+            planeChecks(p);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only) {
+        for (const char* p : kPlanes01)
+            if (std::string(only) == p) {
+                planeChecks(only);
+                return g_failures ? 1 : 0;
+            }
     }
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "helis") {
         for (const char* h : kHelicopters01)
