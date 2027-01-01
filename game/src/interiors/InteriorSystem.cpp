@@ -1,5 +1,6 @@
 #include "interiors/InteriorSystem.h"
 
+#include <cstdlib>
 #include <ostream>
 #include <sstream>
 #include "interiors/Furnish.h"
@@ -396,6 +397,7 @@ void InteriorSystem::assemble()
     const PlacedPlan* in = inside();
     const uint64_t inSeed = in ? in->lotSeed : 0;
     m_near.clear();
+    m_outViews.clear(); // (worked out again by see())
     m_doors.clear();
     m_furniture.clear();
     m_furnitureKeys.clear();
@@ -1228,6 +1230,7 @@ void InteriorSystem::see(const glm::vec3& eye, const glm::mat4& viewProj)
 {
     m_viewBuilding = -1;
     m_view = PortalView{};
+    m_outViews.assign(m_near.size(), PortalView{});
     for (size_t i = 0; i < m_near.size(); ++i) {
         const Building& b = m_near[i];
         if (!b.portals)
@@ -1256,12 +1259,55 @@ void InteriorSystem::see(const glm::vec3& eye, const glm::mat4& viewProj)
         m_viewBuilding = int(i);
         return;
     }
+    // Outside: each near building's rooms as its windows show them.
+    static const bool noOutside = std::getenv("REDLINE_NO_PORTALS_OUTSIDE") != nullptr;
+    if (noOutside)
+        return;
+    for (size_t i = 0; i < m_near.size(); ++i) {
+        const Building& b = m_near[i];
+        if (!b.portals)
+            continue;
+        const redline::Bounds& box = b.portals->box;
+        const glm::vec3 nearest = glm::clamp(eye, box.min, box.max);
+        if (glm::length(nearest - eye) > kOutsideViewReach)
+            continue;
+        const PortalGraph& g = *b.portals;
+        auto open = [&](int door) {
+            const Door& d = b.pp.plan.doors[size_t(door)];
+            if (d.kind == DoorKind::Street)
+                return true;
+            const int leaf = g.leafOf[size_t(door)];
+            if (leaf < 0)
+                return true;
+            const size_t li = b.firstDoor + size_t(leaf);
+            if (li >= m_doors.size() || size_t(leaf) >= b.doorCount)
+                return true;
+            const DoorLeaf& l = m_doors[li];
+            return l.open > 0.04f || l.target > 0.04f || l.broken;
+        };
+        m_outViews[i] = seeInFrom(b.pp, g, eye, viewProj, open);
+    }
 }
 
 bool InteriorSystem::hiddenFromView(const glm::vec3& p) const
 {
-    if (m_viewBuilding < 0)
+    if (m_viewBuilding < 0) {
+        // Outside (portals P3): in a room of a near building that no window on screen shows.
+        for (size_t i = 0; i < m_outViews.size() && i < m_near.size(); ++i) {
+            const PortalView& v = m_outViews[i];
+            if (v.seen.empty() || !m_near[i].portals)
+                continue;
+            const redline::Bounds& box = m_near[i].portals->box;
+            if (p.x < box.min.x || p.x > box.max.x || p.z < box.min.z || p.z > box.max.z || p.y < box.min.y - 0.5f ||
+                p.y > box.max.y)
+                continue;
+            const int room = roomContaining(m_near[i].pp, p);
+            if (room < 0 || size_t(room) >= v.seen.size())
+                return false; // in a wall, on the stairs' edge: keep it
+            return !v.seen[size_t(room)];
+        }
         return false;
+    }
     const Building& b = m_near[size_t(m_viewBuilding)];
     const redline::Bounds& box = b.portals->box;
     const bool in = p.x >= box.min.x && p.x <= box.max.x && p.z >= box.min.z && p.z <= box.max.z && p.y >= box.min.y - 0.5f &&

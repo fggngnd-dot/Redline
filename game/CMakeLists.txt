@@ -159,6 +159,7 @@ add_library(RedlineGame STATIC
     src/interiors/InteriorLifts.cpp
     src/interiors/InteriorPieces.cpp
     src/interiors/Portals.cpp
+    src/interiors/PortalFile.cpp
     src/interiors/Wear.cpp
     src/interiors/Wear.h
     src/interiors/Portals.h
