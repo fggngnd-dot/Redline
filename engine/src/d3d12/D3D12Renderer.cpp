@@ -4304,11 +4304,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), lensPacked};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         prepareSmoke(camPos, &fc.smokeInfo);
-        // Under DLSS the smoke volumes go over the particle layer, after DLSS (w 2: ParticleOverPS lays them,
-        // the composite doesn't): laid under it, the puffs and steam in that layer showed in front of a cloud the
-        // camera stood inside, as bright white blotches (PC 12-28).
+        // Under DLSS the smoke volumes are laid by the composite, before DLSS (w 3), so DLSS sees them with the
+        // scene. Laid after it (w 2, the old way: ParticleOverPS put them over the particle layer and DLSS's
+        // picture), their half-size picture was spread over DLSS's sharpened one and drew thin dark lines round
+        // every edge seen through smoke (PC 12-31, edgepc-: gone with the volumes before DLSS, nothing else
+        // mattered). The particle layer still goes on after DLSS, so ParticleOverPS dims it by what the smoke
+        // lets through: else puffs and steam inside a cloud the camera stood in showed in front of it, as bright
+        // white blotches (PC 12-28). REDLINE_SMOKE_AFTER_DLSS=1 brings back the old order, for comparing.
+        static const bool smokeAfterDlss = [] {
+            const char* e = std::getenv("REDLINE_SMOKE_AFTER_DLSS");
+            return e && e[0] == '1';
+        }();
         if (particleLayer && fc.smokeInfo.x > 0.5f)
-            fc.smokeInfo.w = 2.0f;
+            fc.smokeInfo.w = smokeAfterDlss ? 2.0f : 3.0f;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
@@ -5127,7 +5135,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // The layer still carries this frame's sub-pixel jitter (DLSS takes it out of the
         // scene): read it that much over, so rain and snowflakes hold still.
         // The smoke volumes go over them here too (see prepareSmoke's caller): z = the layer was drawn this frame.
-        const bool smokeOver = particleLayer && m_smokeDrawn;
+        const bool smokeOver = particleLayer && m_smokeDrawn; // (laid, or only dimming the layer: w 2 / 3)
         if (particlesDrawn || smokeOver) {
             const float shift[4] = {-m_taa.jitter.x / float(m_width), m_taa.jitter.y / float(m_height), particlesDrawn ? 1.0f : 0.0f, 0.0f};
             if (smokeOver) {
