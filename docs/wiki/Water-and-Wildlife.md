@@ -70,7 +70,8 @@
 - **Bodies** built from each species' real proportions, a smooth loft of fur over muscle, or sculpted
   in Blender (`tools/wildlife/`); they walk, trot and gallop, go limp as real ragdolls when shot or hit.
 - **Behaviour**: herds graze at the woods' edge and flee, packs work the mountains, legendary animals
-  by their dens; real calls carry as far as they would outdoors.
+  by their dens; real calls carry as far as they would outdoors. They keep out of towns and off the
+  fenced airfield at Kaskaw International.
 - **Hunting**: seasons and a licence, wind and scent, the hunter's eye (hold **C**), skinning, pelts
   graded by how clean the shot was, the outdoors store.
 
