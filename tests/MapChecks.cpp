@@ -26,6 +26,7 @@
 #include "save/Stats.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -291,6 +292,31 @@ int main()
         ui.draw(out, screen, live, false);
         check(!font || !out.empty(), "minimap drawn (vertices)", double(out.size()));
         check(out.size() < 300000, "minimap stays light (vertices)", double(out.size()));
+        {
+            // What the minimap costs the CPU every frame while you play (it was ~1.9 ms of the
+            // draw list on vvslov's PC on 12-30, the biggest single thing in it): the flat and
+            // the 3D view, the camera turning a little each frame as it does driving.
+            for (const bool threeD : {false, true}) {
+                live.buildings3d = threeD;
+                ui.set3d(threeD);
+                ui.settle();
+                const int kFrames = 120;
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int f = 0; f < kFrames; ++f) {
+                    const float a = 0.01f * float(f);
+                    live.cameraForward = {std::sin(a), -std::cos(a)};
+                    out.clear();
+                    ui.draw(out, screen, live, false);
+                }
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kFrames;
+                std::printf("  minimap %s: %.3f ms a frame, %zu vertices\n", threeD ? "3D" : "flat", ms, out.size());
+                // (held loosely: a CI runner is slower than a gaming PC and shares its cores)
+                check(!font || ms < 4.0, std::string("minimap ") + (threeD ? "3D" : "flat") + " draws in under 4 ms (ms)", ms);
+            }
+            live.buildings3d = false;
+            ui.set3d(false);
+            live.cameraForward = {0.0f, -1.0f};
+        }
         check(ui.route().active() && ui.route().metres() > 500.0f, "route to the waypoint (m)", double(ui.route().metres()));
         ui.open(live);
         size_t worst = 0;
