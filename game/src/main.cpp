@@ -10947,9 +10947,30 @@ int run(int argc, char** argv, bool timeTravel)
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
         bool heavyPiecesDrawn = false; // its full model drew them already
+        // Rooms and portals: inside one of the generated buildings, only the rooms seen through its
+        // doors, stair wells and windows are drawn, and the street only where a window or an open
+        // door shows it: cars, people and their props out there aren't posed or drawn when none does,
+        // and only the building and a margin cast sun shadows (the walls also go into the occlusion
+        // buffer below). REDLINE_NO_PORTALS=1 turns it all off, to compare.
+        if (interiorSys)
+            interiorSys->see(view.position, view.projection * view.view);
+        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr;
+        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
+        crowd.hidden = unseen;
+        ambientView.hidden = unseen;
+        renderer.indoorCasters.active = false;
+        static const bool allCasters = std::getenv("REDLINE_PORTAL_ALL_CASTERS") != nullptr; // (every sun shadow caster, to compare)
+        if (!noPortals && !allCasters && interiorSys && interiorSys->viewInside() && !interiorSys->view().outside)
+            if (const redline::Bounds* box = interiorSys->viewBuildingBox()) {
+                renderer.indoorCasters.active = true;
+                renderer.indoorCasters.box.min = box->min - glm::vec3(25.0f, 2.0f, 25.0f);
+                renderer.indoorCasters.box.max = box->max + glm::vec3(25.0f, 40.0f, 25.0f);
+            }
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
+            if (unseen(pos))
+                return; // (the portals: a car in a street no window shows)
             // A long truck or trailer is near when any of it is: its distance from the nearer part of its length.
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
@@ -11643,8 +11664,6 @@ int run(int argc, char** argv, bool timeTravel)
         // Rooms and portals: inside one of the generated buildings, only the rooms seen
         // through its doors, stair wells and windows are drawn (and the street only where a
         // window shows it: the walls go into the occlusion buffer below).
-        if (interiorSys)
-            interiorSys->see(view.position, view.projection * view.view);
         if (interiorSys && opt.interior >= 0 && frame == 7) {
             int holding = 0;
             for (const auto& v : renderer.indoorVolumes)
@@ -11658,8 +11677,6 @@ int run(int argc, char** argv, bool timeTravel)
                         interiorSys->viewInside() ? "camera inside" : "camera not in a room", pv.roomsSeen, pv.portalsTested,
                         pv.outside ? "visible" : "hidden", walls.size());
         }
-        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr; // compare with it off
-        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
         if (interiorSys)
             for (const sandbox::interiors::DoorLeaf& leaf : interiorSys->doors()) {
                 const glm::vec3 d = leaf.hinge - viewPos;

@@ -667,6 +667,20 @@ public:
     // Rooms near the camera whose lights matter this frame (at most kMaxIndoorVolumes are used).
     static constexpr size_t kMaxIndoorVolumes = 16;
     std::vector<IndoorVolume> indoorVolumes;
+    // Inside a building with no window or open door to the outside in view (the game's portals,
+    // interiors/Portals.h): only what's in this box casts sun shadows (the building and a margin, so
+    // sunlight through a window behind the camera still falls right). The rest of the world can't be
+    // seen and its shadows can't fall anywhere that can. active = false: every caster as usual.
+    struct ShadowCasterBox {
+        bool active = false;
+        Bounds box;
+    } indoorCasters;
+    bool shadowCasterAllowed(const Bounds& b) const
+    {
+        return !indoorCasters.active ||
+               (b.max.x >= indoorCasters.box.min.x && b.min.x <= indoorCasters.box.max.x && b.max.y >= indoorCasters.box.min.y &&
+                b.min.y <= indoorCasters.box.max.y && b.max.z >= indoorCasters.box.min.z && b.min.z <= indoorCasters.box.max.z);
+    }
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
