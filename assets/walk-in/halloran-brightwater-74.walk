@@ -1,0 +1,18 @@
+# halloran-brightwater-74: tools/cars/walkin.py (car frame, metres)
+box -1.404 0.230 -3.304 1.404 2.731 3.304
+floor 0.840
+door 1 -1.233 0.554 0.550 -1.060 2.476 1.213
+ramp -2.085 0.000 0.882 -1.193 0.597 0.882 0.663
+outside -2.485 0 0.882
+wheel 0.297 0.847 1.057
+sit front_seat -0.737 0.696 1.577 0
+bed bed1 0.050 1.772 -2.750 90
+use cutlery_drawer 0.559 1.506 -0.920 1.083 1.693 -0.496 the cutlery drawer
+use oven_door 0.551 0.936 -1.450 0.623 1.611 -0.936 the oven
+use sink_door 0.559 0.927 -1.900 0.593 1.693 -1.462 the cupboard under the sink
+use galley_locker 0.779 2.306 -0.940 0.813 2.694 -0.502 the galley locker
+use fridge_door 0.490 1.004 -0.468 0.603 1.990 0.082 the fridge
+use wardrobe_door 0.558 1.248 0.400 0.593 2.642 0.688 the wardrobe
+usedoor bath_door -0.500 0.852 -1.898 -0.380 2.546 -1.298
+use toilet_lid -1.015 1.304 -2.343 -0.513 1.338 -1.963 the toilet lid
+use dinette_locker -0.813 2.306 -0.870 -0.779 2.694 -0.412 the locker under the seat

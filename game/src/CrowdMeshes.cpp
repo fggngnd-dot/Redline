@@ -297,7 +297,7 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         redline::Bounds b;
         b.include(p->bones[Pelvis].position - glm::vec3(1.1f));
         b.include(p->bones[Pelvis].position + glm::vec3(1.1f));
-        if (!view.intersects(b))
+        if (!view.intersects(b) || (hidden && hidden(p->bones[Pelvis].position)))
             continue;
         items.push_back({p.get(), d});
     }

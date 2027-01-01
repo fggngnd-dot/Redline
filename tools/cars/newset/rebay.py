@@ -270,12 +270,37 @@ def _lowered(q, dy):
     return r
 
 
+def brace_look(slug):
+    """The strut brace's bar and end plates, and whether the bar is flat, by make: vvslov's painted cover colour where
+    he painted the stand-in's cam covers; else Falke burnt titanium, Lancet carbon on polished ends, Serafino polished
+    alloy on the car's accent ends, Valdoro gold anodised, Vargr black powder coat on polished ends (flat), Minato
+    gunmetal on accent ends, Halcyon brushed alloy on black ends, Sovrano chrome on black ends (flat), Redfield the
+    accent anodised."""
+    if slug in STANDIN_ACCENT:
+        c = tone(STANDIN_ACCENT[slug])
+        return c, c, False
+    acc = metal(accent_of(slug), .30)
+    POL, BLACK = metal((.86, .86, .87), .10), metal((.05, .05, .055), .45)
+    looks = {
+        "falke": (metal((.52, .45, .42), .22), metal((.52, .45, .42), .22), False),
+        "lancet": (CARB, POL, False),
+        "serafino": (POL, acc, False),
+        "valdoro": (metal((.80, .60, .22), .25), metal((.80, .60, .22), .25), False),
+        "vargr": (metal((.04, .04, .045), .55), POL, True),
+        "minato": (metal((.30, .31, .33), .30), acc, False),
+        "halcyon": (metal((.70, .70, .71), .32), BLACK, False),
+        "sovrano": (metal((.92, .92, .93), .05), BLACK, True),
+    }
+    return looks.get(slug.split("-")[0], (acc, acc, False))
+
+
 def strut_brace(slug, shut, bay0, bay1, axle_z, top):
     """An anodised strut brace across the bay over the rear axle (accent colour), between the bay's own side walls:
     each end plate bolted flat to its wall, the bar clear of everything and under the lid when it is shut. None where
     the bay has no walls at that height (the bar would lie on the bodywork) or no room."""
-    # powder-coated in vvslov's cover colour where he painted them (an anodised orange read red beside orange covers)
-    acc = tone(STANDIN_ACCENT[slug]) if slug in STANDIN_ACCENT else metal(accent_of(slug), .30)
+    # powder-coated in vvslov's cover colour where he painted them (an anodised orange read red beside orange covers);
+    # elsewhere each make's own finish (one accent-red bar on every car read as one kit)
+    acc, ends, flat = brace_look(slug)
     BOLT = metal((.80, .80, .81), .18)
     for dy in (-.05, -.08, -.11, -.14, -.17):
         for dz in (0, .06, -.06, .12, -.12):
@@ -289,9 +314,12 @@ def strut_brace(slug, shut, bay0, bay1, axle_z, top):
                 continue
             q = Part("q")
             xl, xr = walls[0] - .012, walls[1] - .012
-            cyl(q, (-xl + .010, y, z), (xr - .010, y, z), .016, acc, 20, bevel=.003)
+            if flat:   # a machined flat bar, on its edge
+                box(q, (0, y, z), ((xr + xl) / 2 - .010, .022, .008), acc, None, .004)
+            else:
+                cyl(q, (-xl + .010, y, z), (xr - .010, y, z), .016, acc, 20, bevel=.003)
             for sgn, x in ((-1, xl), (1, xr)):
-                box(q, (sgn * (x - .004), y, z), (.004, .040, .045), acc, None, .003)       # end plate on the wall
+                box(q, (sgn * (x - .004), y, z), (.004, .040, .045), ends, None, .003)      # end plate on the wall
                 for by in (-.025, .025):
                     for bz in (-.025, .025):
                         cyl(q, (sgn * (x - .008), y + by, z + bz), (sgn * (x - .014), y + by, z + bz), .005, BOLT, 8)

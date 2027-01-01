@@ -98,6 +98,7 @@ cbuffer FrameConstants : register(b0)
     float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
     float4 gSmokeD[16];      // x edge (-1 soft .. 1 firm)
     TextureLayerParams gLayers[512]; // TextureLibrary::kMaxLayers
+    float4 gLayerMinLod[128];        // per layer (4 a row): the finest mip it may read (texture streaming: 0 = all)
 };
 
 // The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
@@ -136,7 +137,28 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
-Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
+Texture2DArray tProbe : register(t9);
+
+// Reads of the surface textures, held off mips that aren't there (texture streaming: a set's top mip comes and
+// goes; its clamp fades between 1 and 0 so it sharpens and softens instead of popping).
+float layerMinLod(float layer)
+{
+    uint l = (uint)max(layer + 0.5, 0.0);
+    return l < 512 ? gLayerMinLod[l >> 2][l & 3] : 0.0; // (TextureLibrary::kMaxLayers)
+}
+float4 SampleL(Texture2DArray t, SamplerState s, float3 tc) { return t.Sample(s, tc, int2(0, 0), layerMinLod(tc.z)); }
+float4 SampleBiasL(Texture2DArray t, SamplerState s, float3 tc, float bias)
+{
+    return t.SampleBias(s, tc, bias, int2(0, 0), layerMinLod(tc.z));
+}
+float4 SampleGradL(Texture2DArray t, SamplerState s, float3 tc, float2 gx, float2 gy)
+{
+    return t.SampleGrad(s, tc, gx, gy, int2(0, 0), layerMinLod(tc.z));
+}
+float4 SampleLevelL(Texture2DArray t, SamplerState s, float3 tc, float lod)
+{
+    return t.SampleLevel(s, tc, max(lod, layerMinLod(tc.z)));
+}     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
 // The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
 // transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
@@ -1167,7 +1189,7 @@ ShadowVSOut ShadowVS(VSIn i)
 void ShadowPS(ShadowVSOut i)
 {
     if (i.cutout >= 0 && gIndoorInfo.y > 0.5 &&
-        tArm.Sample(sAniso, float3(i.uv * gLayers[i.cutout].uvScale, i.cutout)).r < 0.5)
+        SampleL(tArm, sAniso, float3(i.uv * gLayers[i.cutout].uvScale, i.cutout)).r < 0.5)
         discard;
 }
 
@@ -1386,9 +1408,9 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
 {
     TextureLayerParams lp = gLayers[layer];
     float3 tc = float3(uvMetres * lp.uvScale, layer);
-    albedo = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
-    nxy = (tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
-    arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+    albedo = SampleBiasL(tAlbedo, sAniso, tc, gUpscale.x).rgb;
+    nxy = (SampleBiasL(tNormalMap, sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = SampleBiasL(tArm, sAniso, tc, gUpscale.x).rgb;
     arm.g *= lp.roughness;
 }
 
@@ -1979,7 +2001,7 @@ float gridPower(float2 p)
 // Weathering (look step 10): one tileable set of masks baked in Blender
 // (tools/blender/bake_grime.py): R rain streaks, G stains, B grit.
 // gBounce.y is the masks' texture layer (-1 = off), gBounce.z the strength.
-float3 grimeMasks(float2 uv) { return tArm.Sample(sAniso, float3(uv, gBounce.y)).rgb; }
+float3 grimeMasks(float2 uv) { return SampleL(tArm, sAniso, float3(uv, gBounce.y)).rgb; }
 
 // Outside walls: dirt washed down in streaks, soot stains, grit, and the
 // grime splashed up from the street along the bottom metre.
@@ -2167,7 +2189,7 @@ LitOut LitPS(LitVSOut i)
         float3 nl = i.objNrm;
         float3 w = pow(abs(nl) / max(length(nl), 1e-12), 4.0);
         w /= max(w.x + w.y + w.z, 1e-6);
-        float meanL = max(dot(tAlbedo.SampleLevel(sLinear, float3(0.5, 0.5, i.layer), 14.0).rgb, float3(0.2126, 0.7152, 0.0722)), 0.02);
+        float meanL = max(dot(SampleLevelL(tAlbedo, sLinear, float3(0.5, 0.5, i.layer), 14.0).rgb, float3(0.2126, 0.7152, 0.0722)), 0.02);
         float detail = 0.0;
         float3 arm = 0.0, Nt = 0.0;
         float nearK = 1.0 - smoothstep(0.9, 2.5, length(i.rel)); // within arm's reach the grain stands out more
@@ -2177,11 +2199,11 @@ LitOut LitPS(LitVSOut i)
             float2 gx = a == 0 ? dLx.zy : a == 1 ? dLx.xz : dLx.xy;
             float2 gy = a == 0 ? dLy.zy : a == 1 ? dLy.xz : dLy.xy;
             float3 tc = float3(tuv, i.layer);
-            detail += wa * dot(tAlbedo.SampleGrad(sAniso, tc, gx, gy).rgb, float3(0.2126, 0.7152, 0.0722));
-            float2 nxy = (tNormalMap.SampleGrad(sAniso, tc, gx, gy).xy * 2.0 - 1.0) * lp.normalStrength * (1.0 + 0.5 * nearK);
+            detail += wa * dot(SampleGradL(tAlbedo, sAniso, tc, gx, gy).rgb, float3(0.2126, 0.7152, 0.0722));
+            float2 nxy = (SampleGradL(tNormalMap, sAniso, tc, gx, gy).xy * 2.0 - 1.0) * lp.normalStrength * (1.0 + 0.5 * nearK);
             float3 tn = normalize(float3(nxy, 1.0)); // (scaled up, a unit z would clip: steep grain went flat and streaky)
             Nt += wa * perturbNormal(N, P, tuv, tn);
-            arm += wa * tArm.SampleGrad(sAniso, tc, gx, gy).rgb;
+            arm += wa * SampleGradL(tArm, sAniso, tc, gx, gy).rgb;
         }
         albedo *= clamp(1.0 + (1.6 + 0.8 * nearK) * (detail / meanL - 1.0), 0.35, 1.8);
         N = normalize(Nt);
@@ -2319,16 +2341,16 @@ LitOut LitPS(LitVSOut i)
         float2 tdx = ddx(tuv), tdy = ddy(tuv);
         float3 pdx = ddx(P), pdy = ddy(P);
         float gs = exp2(gUpscale.x);
-        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        float3 arm = SampleBiasL(tArm, sAniso, tc, gUpscale.x).rgb;
         if (leaves && arm.r < 0.5) discard;
-        float3 a = tAlbedo.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).rgb; // BC1 sRGB: already linear here
+        float3 a = SampleGradL(tAlbedo, sAniso, tc, tdx * gs, tdy * gs).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.SampleGrad(sAniso, tc, tdx * gs, tdy * gs).xy * 2.0 - 1.0;
+        float2 nxy = SampleGradL(tNormalMap, sAniso, tc, tdx * gs, tdy * gs).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         if (skinDetail) {
             float3 dc = float3(tuv, i.layer + 1);
-            float3 dm = tAlbedo.SampleBias(sAniso, dc, gUpscale.x).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
-            float2 wn = tNormalMap.SampleBias(sAniso, dc, gUpscale.x).xy * 2.0 - 1.0;
+            float3 dm = SampleBiasL(tAlbedo, sAniso, dc, gUpscale.x).rgb; // r blood, g thin, b cavity (stored gamma-encoded: reads back linear)
+            float2 wn = SampleBiasL(tNormalMap, sAniso, dc, gUpscale.x).xy * 2.0 - 1.0;
             float strain = i.skinDetail.x;
             float crease = smoothstep(0.03, 0.45, strain);
             float smooth_ = saturate(-strain);
@@ -2339,7 +2361,7 @@ LitOut LitPS(LitVSOut i)
             albedo *= lerp(float3(1.0, 1.0, 1.0), float3(1.10, 0.90, 0.91), flushed);  // haemoglobin: more red, less green and blue
             albedo *= lerp(float3(1.0, 1.0, 1.0), float3(0.97, 1.02, 1.03) * 1.05, pale); // blood pushed out: lighter, less red
             skinThin = dm.g;
-            float fold = tArm.SampleBias(sAniso, dc, gUpscale.x).r; // detail ARM red: 1 open skin, 0 deepest part of a fold
+            float fold = SampleBiasL(tArm, sAniso, dc, gUpscale.x).r; // detail ARM red: 1 open skin, 0 deepest part of a fold
             skinFold = lerp(1.0, fold, 0.35 * crease); // a fold shades its own crease (grey: ambient only, see ao3)
             skinCavity = lerp(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
@@ -2363,7 +2385,7 @@ LitOut LitPS(LitVSOut i)
                 // A lash or brow hair is narrower than a pixel up close: thicken each
                 // strand with its own blurred coverage (a mip up), so
                 // the row reads as hairs in a soft band rather than scattered dots.
-                float soft = tArm.SampleBias(sAniso, tc, gUpscale.x + 1.0).r;
+                float soft = SampleBiasL(tArm, sAniso, tc, gUpscale.x + 1.0).r;
                 float a = max(arm.r, soft * 1.15) * (1.0 + 0.25 * lod);
                 float cov = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
                 if (cov <= 0.02 + 0.96 * hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0)) discard;
@@ -2714,7 +2736,7 @@ LitOut LitPS(LitVSOut i)
                 rM = mX * bw.x + mY * bw.y + mZ * bw.z;
             }
             // A second, much larger repeat of the grass hides the tiling.
-            float3 big = tAlbedo.Sample(sAniso, float3(guv * gLayers[i.layer].uvScale * 0.11, i.layer)).rgb;
+            float3 big = SampleL(tAlbedo, sAniso, float3(guv * gLayers[i.layer].uvScale * 0.11, i.layer)).rgb;
             gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
         }
         float gLum = luminance(gA);
@@ -2749,7 +2771,7 @@ LitOut LitPS(LitVSOut i)
         // and steep faces show their bedding as faint level bands.
         rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
         if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
-            float3 bigR = tAlbedo.Sample(sAniso, float3(ruv * gLayers[rockL].uvScale * 0.09 + float2(0.37, 0.11), rockL)).rgb;
+            float3 bigR = SampleL(tAlbedo, sAniso, float3(ruv * gLayers[rockL].uvScale * 0.09 + float2(0.37, 0.11), rockL)).rgb;
             rA *= clamp(luminance(bigR) / max(luminance(rA), 0.02), 0.6, 1.6) * 0.55 + 0.45;
         }
         rA *= 1.0 - 0.14 * (1.0 - smoothstep(0.55, 0.85, N.y)) * smoothstep(0.35, 0.9, sin(P.y * 0.55 + valueNoise(P.xz * 0.02) * 6.0) * 0.5 + 0.5);
@@ -3049,7 +3071,7 @@ LitOut LitPS(LitVSOut i)
                 e += float2(dot(R, X), dot(R, Y)) * (deep / max(-dot(R, axis), 0.35));
             }
             float2 euv = float2(e.x * 0.5 + 0.5, 0.5 - e.y * 0.5);
-            albedo = tAlbedo.SampleGrad(sAniso, float3(euv, i.layer), ddx(i.uv), ddy(i.uv)).rgb;
+            albedo = SampleGradL(tAlbedo, sAniso, float3(euv, i.layer), ddx(i.uv), ddy(i.uv)).rgb;
             float2 q = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
             occ = 1.0 - 0.62 * smoothstep(-0.02, 0.50, q.y); // the upper lid and its lashes shade the top
             occ *= 1.0 - 0.25 * smoothstep(0.55, 0.9, abs(q.x));
@@ -3931,12 +3953,12 @@ LitOut LitPS(LitVSOut i)
         float2 tsz = float2((float)tw, (float)th) * cell;
         float2 dxu = ddx(fuv) * tsz, dyu = ddy(fuv) * tsz;
         float lod = clamp(0.5 * log2(max(max(dot(dxu, dxu), dot(dyu, dyu)), 1e-6)), 0.0, 3.0);
-        float2 mv = (tNormalMap.SampleLevel(sLinear, float3(c0 + fuv * cell, Lr), lod).xy * 2.0 - 1.0) * 0.08;
+        float2 mv = (SampleLevelL(tNormalMap, sLinear, float3(c0 + fuv * cell, Lr), lod).xy * 2.0 - 1.0) * 0.08;
         float2 ua = saturate(fuv - mv * fa), ub = saturate(fuv + mv * (1.0 - fa));
-        float3 glow = lerp(tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
-                           tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
-        float3 fm = lerp(tArm.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
-                         tArm.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float3 glow = lerp(SampleLevelL(tAlbedo, sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                           SampleLevelL(tAlbedo, sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float3 fm = lerp(SampleLevelL(tArm, sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                         SampleLevelL(tArm, sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
         float here = length(i.rel);
         float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r; // reversed: 0 = sky
         float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
@@ -3953,21 +3975,22 @@ LitOut LitPS(LitVSOut i)
             // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)): see GLShaders.inl.
             // No outline of its own: a soft falloff torn by one field of rising turbulence in world space,
             // shared by the overlapping puffs so they merge into one column.
-            // Its fade into what stands behind it: over 3 m, against the farthest of five points round
-            // the pixel (per pixel it traced window recesses through dense smoke as sharp dark lines).
+            // Its fade into what stands behind it: over 3 m, averaged over the pixel and a ring of eight points
+            // 8 px round it (see GLShaders.inl: per pixel it traced blown-out window edges as sharp dark lines
+            // after DLSS; the farthest of four taps 12 px out drew hard pale stairs round rubble).
             {
                 uint dw, dh;
                 tSrc3.GetDimensions(dw, dh);
                 int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    int2 o = int2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    int2 q2 = clamp(sp + o, int2(0, 0), sz);
+                float sum = behind > 0.0 ? saturate((behind - here) / 3.0) : 1.0;
+                const int2 ring[8] = {int2(8, 0), int2(6, 6), int2(0, 8), int2(-6, 6), int2(-8, 0), int2(-6, -6), int2(0, -8), int2(6, -6)};
+                [unroll] for (int t = 0; t < 8; ++t) {
+                    int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
                     float d2 = tSrc3.Load(int3(q2, 0)).r;
                     float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                    sum += b2 > 0.0 ? saturate((b2 - here) / 3.0) : 1.0;
                 }
-                soft = (far > 0.0 ? saturate((far - here) / 3.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = sum / 9.0 * smoothstep(0.3, 1.2, here);
             }
             float turn = -drawParams.y - 1.0;
             // A blast's fireball (z = 4 + its heat): the same puff burnt from inside (see GLShaders.inl).
@@ -4050,8 +4073,8 @@ LitOut LitPS(LitVSOut i)
             float torn = valueNoise(tq) * 0.45 + valueNoise(tq * 2.3 + 5.1) * 0.35 + lerp(0.5, valueNoise(tq * 5.1 - 2.7), tornAA) * 0.2;
             soft *= 1.0 - smoothstep(0.6, 1.05, abs(fuv.x - 0.5) / halfW + (torn - 0.5) * 1.0);
             cover = saturate(fm.r * opacity * soft * fadeY * (3.6 + 2.6 * fuv.y)) * fade; // (denser low down) // (thick soot: opaque well inside its outline)
-            float3 shares = tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb * (1.0 - fa) +
-                            tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb * fa;
+            float3 shares = SampleLevelL(tAlbedo, sLinear, float3(c0 + ua * cell, Lr), lod).rgb * (1.0 - fa) +
+                            SampleLevelL(tAlbedo, sLinear, float3(c1 + ub * cell, Lr), lod).rgb * fa;
             float3 sunPart = indoors ? roomLight * 1.1 * (0.3 + 0.7 * shares.r)
                                      : gSunColor * gSunIntensity * PI * 0.12 * (0.45 + 0.55 * max(L.y, 0.0)) * (0.3 + 0.7 * shares.r); // (light gets in past the column's rim too)
             float3 skyPart = indoors ? roomLight * 0.5 * shares.g : gSkyZenith * gAmbientIntensity * 0.6 * shares.g;
@@ -4125,6 +4148,25 @@ LitOut LitPS(LitVSOut i)
             float3 q3 = P * 3.2 + float3(gTime * 0.22, -gTime * 0.4, gTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
+        }
+        if (i.mat != MAT_RAIN) {
+            // Soft where it meets what stands behind it, averaged over the pixel and a ring of eight points 6 px
+            // round it (see GLShaders.inl: unfaded, it drew blown-out window edges as thin dark lines).
+            float here = length(i.rel);
+            uint dw, dh;
+            tSrc3.GetDimensions(dw, dh);
+            int2 sp = int2(i.svPos.xy), sz = int2((int)dw - 1, (int)dh - 1);
+            float d0 = tSrc3.Load(int3(sp, 0)).r;
+            float b0 = d0 > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, d0)) : 0.0;
+            float sum = b0 > 0.0 ? saturate((b0 - here) / 0.6) : 1.0;
+            const int2 ring[8] = {int2(6, 0), int2(4, 4), int2(0, 6), int2(-4, 4), int2(-6, 0), int2(-4, -4), int2(0, -6), int2(4, -4)};
+            [unroll] for (int t = 0; t < 8; ++t) {
+                int2 q2 = clamp(sp + ring[t], int2(0, 0), sz);
+                float d2 = tSrc3.Load(int3(q2, 0)).r;
+                float b2 = d2 > 0.0 ? length(relFromDepth((float2(q2) + 0.5) * gInvScreenSize, d2)) : 0.0;
+                sum += b2 > 0.0 ? saturate((b2 - here) / 0.6) : 1.0;
+            }
+            paneAlpha *= sum / 9.0;
         }
         if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
@@ -4518,7 +4560,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     // between towers cut sharp holes through a puff, PC one-puff test 12-28.)
     if (sceneDepth <= 0.0)
         c.rgb = c.rgb * saturate(seeThrough.a) + seeThrough.rgb;
-    if (gSmokeInfo.x > 0.5 && gSmokeInfo.w < 1.5) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; under DLSS ParticleOverPS lays them)
+    if (gSmokeInfo.x > 0.5 && (gSmokeInfo.w < 1.5 || gSmokeInfo.w > 2.5)) // smoke volumes, in front of the clouds (D3D12SmokeShaders.inl; w 2 = ParticleOverPS lays them after DLSS)
         c = applySmoke(c, i.uv, sceneDepth > 0.0 ? length(relFromDepth(i.uv, sceneDepth)) : 0.0);
     return c;
 }
@@ -4731,7 +4773,10 @@ float4 ParticleOverPS(FullscreenOut i) : SV_Target
         // behind shows by s.a, the layer's own light too. (t1 = depth, t6 / t14 = the smoke's, render size)
         float depth = tSrc1.SampleLevel(sPoint, uv, 0).r;
         float4 s = smokeOver(uv, depth > 0.0 ? length(relFromDepth(uv, depth)) : 0.0);
-        c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
+        if (gSmokeInfo.w > 2.5)
+            c *= s.a; // w 3: the smoke is already in DLSS's picture; only dim the layer by what it lets through
+        else
+            c = float4(c.rgb * s.a + s.rgb, 1.0 - (1.0 - c.a) * s.a);
     }
     return c;
 }
