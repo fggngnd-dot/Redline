@@ -248,7 +248,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the tipper's tub, the hauler's decks and ramps) are its job controls. The jet truck's thrust drives its back
   wheels (held to 250 km/h).
 - **Military, wheeled** (vvslov's Round 1 military set, catalogue numbers 264-272, `addMilitarySet` in
-  `NewSetCars.cpp`; the set's seven tracked vehicles follow at 273-279, its four aircraft go to the aircraft work):
+  `NewSetCars.cpp`; the set's tracked vehicles follow at 273-279, its four aircraft go to the aircraft work):
   the Harlan Packrat Cargo, Gunner and Skylance 4x4s, Bastion Outrider, Harlan Haymaker Six 6x6, Harlan Ironback 8x8
   with its crane, Corvane Volley 6x6 rocket launcher, Severnik Bobr amphibious 8x8 and Corvane Palisade 8x8. The
   files come with a game section of their own, not centred: `tools/cars/newset/military_prep.py` thins each like
@@ -260,6 +260,17 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Suspension arms swing with their wheels, beam axles roll with theirs, and a second steered axle's wheels turn on
   their own knuckles. Front wheels on geared hubs steer about their kingpin (`kingpin` in the `.parts`), not their
   own centre, as the model's tie rods and arms expect.
+- **Military, tracked** (catalogue numbers 273-278, in `addMilitarySet`): the Corvane Redoubt Mk I (1944), Rhenwald
+  Keiler (1943), Severnik Rosomakha (1943) and Corvane Redoubt VI (2008) tanks, the Ardent Portage tracked carrier
+  (1962) and the Ardent Sabreur infantry fighting vehicle (1988). The Bastille fortress (279) comes later.
+  `tools/cars/newset/tracked_prep.py` renames the first and last road wheels of each side `wheel_F`/`wheel_R` (the
+  four physics wheels) and the rest `roadwheel_N`, splits each track into its shoes and writes the loop they run
+  round; `military.py` converts it as for the wheeled ones (`tracked 1` and `track_length` in the `.parts`).
+  They drive with `VehicleSettings::tracked` (`physics/Vehicle.cpp`): no wheel steering. The steering asks for a turn
+  rate, which the tracks give as a twist on the hull: on the spot full lock turns it where it stands (one track
+  forward, one back), and under way the turn is wider the faster it goes. The tracks' sideways grip eases as they're
+  steered, and the brakes are sized for the vehicle's own weight. Each side's sprocket, idler and road wheels spin
+  with that side's track, and the shoes run round the loop at the track's speed.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **vvslov's everyday cars** (the first 24, `addRealisticCars` in `game/src/NewSetCars.cpp`): 23 cars from the

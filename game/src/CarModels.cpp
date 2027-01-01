@@ -5598,7 +5598,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         if (d.tailpipe.y > 0.0f)
             out.exhausts.push_back(d.tailpipe);
     }
-    out.paintedWheels = d.steelWheels;
+    out.paintedWheels = d.steelWheels || d.physics.tracked; // (a tank's road wheels are painted with its hull)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.oneOff || d.piecePack) {
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
