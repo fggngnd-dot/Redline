@@ -2638,9 +2638,20 @@ void tourLandingChecks(int model, bool standing, bool fullTour = true)
     run(8.0f);
     sandbox::SimInput f;
     f.enterExit = true;
+    auto sayState = [&](const char* when) {
+        if (trace)
+            std::printf("    %s: aircraft speed %.2f turning %.2f rad/s on the ground %d moored %d; Teo state %d at %.1f %.1f %.1f seat %d cabin %d\n", when,
+                        a->speed(), glm::length(a->angularVelocity), int(a->state.onGround), int(a->moored), int(sim.player().state()),
+                        sim.player().feet().x, sim.player().feet().y, sim.player().feet().z, int(sim.seatAircraft() == a), int(sim.cabinAircraft() == a));
+    };
+    sayState("before getting up");
     if (sim.seatAircraft() == a) {
         sim.update(f, sandbox::Simulation::kStep);
-        run(2.0f);
+        sayState("getting up");
+        for (int k = 0; k < 4; ++k) {
+            run(0.5f);
+            sayState("after");
+        }
     }
     if (sim.cabinAircraft() == a) {
         const AircraftDesign& d = sim.aircraft().design(*a);

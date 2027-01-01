@@ -146,6 +146,10 @@ bool WildlifeSystem::walkable(const World& world, glm::vec2 p) const
         return false;
     if (world.density(p) > 0.06f)
         return false; // they keep out of towns
+    // Nor on Kaskaw International: an airfield is fenced (a bison grazing by the runways charged Teo as he stepped
+    // down from the blimp).
+    if (World::airportAt(p, 0.0f))
+        return false;
     const float bs = world.pitch() * float(world.blocksPerSide());
     const glm::vec2 rel = p - world.origin();
     return rel.x > 10.0f && rel.y > 10.0f && rel.x < bs - 10.0f && rel.y < bs - 10.0f;
