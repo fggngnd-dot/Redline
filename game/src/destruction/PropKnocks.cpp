@@ -68,7 +68,7 @@ LooseSpec looseSpec(const StreetProp& p)
 const JPH::Shape* looseShape(const StreetProp& p)
 {
     static std::array<JPH::RefConst<JPH::Shape>, size_t(StreetPropKind::Count)> shapes;
-    static std::vector<JPH::RefConst<JPH::Shape>> pieceShapes(size_t(streetkit::pieceCount()));
+    static std::vector<JPH::RefConst<JPH::Shape>> pieceShapes = std::vector<JPH::RefConst<JPH::Shape>>(size_t(streetkit::pieceCount()));
     JPH::RefConst<JPH::Shape>& s = streetkit::available(p.piece) ? pieceShapes[size_t(p.piece)] : shapes[size_t(p.kind)];
     if (!s) {
         const LooseSpec l = looseSpec(p);
