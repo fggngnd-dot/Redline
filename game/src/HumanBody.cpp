@@ -19,6 +19,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -36,11 +37,16 @@ namespace {
 bool readFile(const std::string& path, std::string& out)
 {
     // Every person is built from the same few files: read each once.
+    // (Guarded: the crowd redresses on a worker thread, CrowdMeshes::load.)
     static std::map<std::string, std::string> cache;
-    auto it = cache.find(path);
-    if (it != cache.end()) {
-        out = it->second;
-        return true;
+    static std::mutex guard;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        auto it = cache.find(path);
+        if (it != cache.end()) {
+            out = it->second;
+            return true;
+        }
     }
     std::ifstream f(redline::assetPath(path), std::ios::binary);
     if (!f)
@@ -48,7 +54,10 @@ bool readFile(const std::string& path, std::string& out)
     std::stringstream ss;
     ss << f.rdbuf();
     out = ss.str();
-    cache[path] = out;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        cache[path] = out;
+    }
     return true;
 }
 

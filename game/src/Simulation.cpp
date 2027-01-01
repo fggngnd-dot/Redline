@@ -682,6 +682,9 @@ void Simulation::resetAfterStressTest()
     m_cars->playerCarId = 0;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_heatSoak = fire::HeatExposure(); // (and what the fires had done to the cars round them)
+    m_fireHeat.clear();
+    m_lampPops.clear();
     m_city->clear(m_traffic.get(), m_peds.get());
     m_dice->clear(m_peds.get(), m_physics.get());
     m_encounters->clear(this);
@@ -773,9 +776,51 @@ void Simulation::putPlayerInWater(float x, float z, float yaw)
     m_player->startSwimming();
 }
 
+// The turn of the piece a machine's cab sits on (an excavator's upper on its swing lever), about its pivot: the
+// identity when the seat is on the body. A cab that slides instead (a pushback tug's, raised to see over a nose)
+// gives its rise in `shift`.
+static glm::quat seatTurn(const CarModelData& md, const Car& car, glm::vec3& pivot, glm::vec3* shift = nullptr)
+{
+    pivot = glm::vec3(0.0f);
+    if (shift)
+        *shift = glm::vec3(0.0f);
+    if (md.seatPiece < 0 || size_t(md.seatPiece) >= md.parts.size())
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const PiecePart& p = md.parts[size_t(md.seatPiece)];
+    if (p.driver != PieceDriver::Work || p.which < 0 || p.which >= 8)
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const float v = std::clamp(car.work[size_t(p.which)], -1.0f, 1.0f);
+    float at = v; // (its table: lever -1..1 to degrees, or to a share of a slide's travel)
+    if (p.table.size() >= 2) {
+        at = p.table.back().y;
+        for (size_t i = 1; i < p.table.size(); ++i)
+            if (v <= p.table[i].x) {
+                const float k = (v - p.table[i - 1].x) / std::max(p.table[i].x - p.table[i - 1].x, 1e-6f);
+                at = p.table[i - 1].y + (p.table[i].y - p.table[i - 1].y) * std::clamp(k, 0.0f, 1.0f);
+                break;
+            }
+    }
+    pivot = p.pivot;
+    if (p.slide != 0.0f) {
+        if (shift)
+            *shift = glm::normalize(p.axis) * (at * p.slide);
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+    return glm::angleAxis(glm::radians(at * p.degrees), glm::normalize(p.axis));
+}
+
 glm::vec3 Simulation::seatPosition(const Car& car) const
 {
-    return car.current.position + car.current.rotation * m_carModels[size_t(car.model)].driverSeat;
+    const CarModelData& md = m_carModels[size_t(car.model)];
+    glm::vec3 pivot, shift;
+    const glm::quat turn = seatTurn(md, car, pivot, &shift);
+    return car.current.position + car.current.rotation * (pivot + turn * (md.driverSeat - pivot) + shift);
+}
+
+glm::quat Simulation::seatRotation(const Car& car) const
+{
+    glm::vec3 pivot;
+    return car.current.rotation * seatTurn(m_carModels[size_t(car.model)], car, pivot);
 }
 
 void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float yaw)
@@ -2507,7 +2552,26 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->id == m_cars->lastCarId)
                 c->controls.command(vehicles::Command::LeaveRunning);
+    if (m_playerCar)
+        m_playerCar->levers = input.levers;
+    {
+        // A working machine's levers, shown for its first ten seconds at the controls.
+        const CarModelData* md = m_playerCar ? &m_carModels[size_t(m_playerCar->model)] : nullptr;
+        const uint32_t id = md && md->levers ? m_playerCar->id : 0u;
+        if (id != m_machineHintCar) {
+            m_machineHintCar = id;
+            m_machineHintUntil = m_time + 10.0f;
+        }
+        m_machinePrompt.clear();
+        if (id && m_time < m_machineHintUntil) {
+            static const char* keys[6] = {"I/K", "Q/E", "T/G", "Shift+I/K", "Shift+Q/E", "Shift+T/G"};
+            for (size_t k = 0; k < 6; ++k)
+                if (!md->leverNames[k].empty())
+                    m_machinePrompt += (m_machinePrompt.empty() ? "" : "    ") + std::string(keys[k]) + ": " + md->leverNames[k];
+        }
+    }
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, boardingInput(input.drive), kStep); }
+    { RL_SIM_SCOPE("sim: amphibians"); stepAmphibians(boardingInput(input.drive)); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
@@ -3636,6 +3700,7 @@ void Simulation::stepDestruction()
     // Cars driven into breakable buildings (and gas pumps).
     const std::vector<CrashEvent> crashes = m_cars->stepCrashes();
     stepFuel(crashes);
+    stepFireHeat();
     for (const CrashEvent& e : crashes) {
         // Plate glass gives at a walking-pace knock from a car: shop fronts, bus shelters, house windows down low.
         if (e.speed >= 3.0f)
@@ -3886,10 +3951,63 @@ void Simulation::stepFuel(const std::vector<CrashEvent>& crashes)
                 m_fuelCarsLit.push_back(car->id);
             }
         }
-    // The heat: radiant from the pools and jets, the fireball itself. About
-    // 5 kW/m² hurts within seconds, 35 kills in a minute, in the flames far less.
+    // (Their heat on Teo and the people round them: stepFireHeat, with every other fire's.)
+}
+
+float Simulation::fireHeatAt(const glm::vec3& p, uint32_t skipCar) const
+{
+    return m_fuel->heatAt(p) + m_fireHeat.at(p, skipCar);
+}
+
+void Simulation::stepFireHeat()
+{
+    // The fires as heat sources, each step (cheap: a few dozen points at most).
+    m_fireHeat.clear();
+    for (const CarFire& f : m_services->fires()) {
+        if (f.out || f.smoulder > 0.0f || f.intensity <= 0.0f)
+            continue;
+        // Where the car is now (CarFire's own copy of it is only kept up for the cars the fire view draws).
+        const Car* car = nullptr;
+        for (const auto& c : m_cars->cars())
+            if (c && c->id == f.carId) {
+                car = c.get();
+                break;
+            }
+        if (!car)
+            continue;
+        const glm::vec3 half = m_carModels[size_t(car->model)].halfExtents;
+        // A fully caught car fire radiates ~2 MW (of 4-8 MW released), shared by its spots as they catch.
+        for (const CarFireSpot& sp : carFireSpots()) {
+            const float k = carFireSpotStrength(sp, f.burning) * sp.flames * f.intensity;
+            if (k <= 0.01f)
+                continue;
+            fire::HeatSource h;
+            h.at = car->current.position + car->current.rotation * (sp.at * half + sp.out * 0.35f);
+            h.kw = 280.0f * k;
+            h.flameRadius = 0.35f + 0.5f * k;
+            h.carId = f.carId;
+            m_fireHeat.add(h);
+        }
+    }
+    for (const StructureFire& b : m_services->structureFires()) {
+        if (!b.burning || b.roomsAlight <= 0)
+            continue;
+        // Rooms alight: ~1.5 MW each out of its windows (a flashed-over room), radiated from the worst of them.
+        fire::HeatSource h;
+        h.at = b.hottest;
+        h.kw = 450.0f * float(std::min(b.roomsAlight, 8));
+        h.flameRadius = 2.0f;
+        m_fireHeat.add(h);
+    }
+    const bool fuelFire = !m_fuel->stations().empty() || !m_fuel->fireballs().empty();
+    if (!m_fireHeat.any() && !fuelFire) {
+        m_heatSoak.prune(m_time);
+        return;
+    }
+
+    // Teo: about 5 kW/m² hurts within seconds, 35 kills in a minute, in the flames far less.
     const glm::vec3 me = m_playerCar ? m_playerCar->current.position + glm::vec3(0.0f, 0.8f, 0.0f) : m_player->feet() + glm::vec3(0.0f, 1.0f, 0.0f);
-    const float q = m_fuel->heatAt(me);
+    const float q = fireHeatAt(me, m_playerCar ? m_playerCar->id : 0);
     if (q > 4.0f && !godMode && m_wastedTimer <= 0.0f) {
         const float shield = m_playerCar ? 0.4f : 1.0f; // the car's body takes some of it
         const float dps = shield * std::min(60.0f, (q - 4.0f) * 0.25f + (q > 100.0f ? 15.0f : 0.0f));
@@ -3897,24 +4015,92 @@ void Simulation::stepFuel(const std::vector<CrashEvent>& crashes)
             m_body->hurt(body::Body::Cause::Crash, dps * kStep * 0.3f);
         changeHealth(-dps * kStep);
         if (m_health <= 0.0f)
-            redline::log::info("Fuel: Teo burned (" + std::to_string(int(q)) + " kW/m2)");
+            redline::log::info("Fire: Teo burned (" + std::to_string(int(q)) + " kW/m2)");
     }
-    m_fuelHeatTimer -= kStep;
-    if (m_fuelHeatTimer <= 0.0f && pedestriansEnabled) {
-        m_fuelHeatTimer = 0.5f;
+
+    // Twice a second: the people round the fires, and the cars soaking up its heat.
+    m_heatSoakTimer -= kStep;
+    if (m_heatSoakTimer > 0.0f)
+        return;
+    const float dt = 0.5f;
+    m_heatSoakTimer = dt;
+    if (pedestriansEnabled)
         for (const auto& p : m_peds->people()) {
             if (p->hidden || p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried)
                 continue;
-            const float h = m_fuel->heatAt(p->position + glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::vec3 at = p->position + glm::vec3(0.0f, 1.0f, 0.0f);
+            const float h = fireHeatAt(at);
             if (h > 45.0f) {
-                glm::vec3 away(0.0f, 1.5f, 0.0f);
+                // Thrown down by it (how people burn and react is the pedestrian side's).
+                glm::vec3 away = -m_fireHeat.from(at) * 6.0f + glm::vec3(0.0f, 1.5f, 0.0f);
                 for (const fuel::Fireball& f : m_fuel->fireballs())
                     if (glm::length(p->position - f.centre) < f.radius * 2.0f)
                         away += glm::normalize(p->position - f.centre + glm::vec3(0.0f, 0.1f, 0.0f)) * 6.0f;
                 m_peds->injure(*p, away, std::min(1.0f, h / 120.0f));
             }
         }
+    for (const auto& car : m_cars->cars()) {
+        if (!car || m_services->hasFire(car->id))
+            continue; // (a burning or smouldering car's own fire chars it: EmergencyServices::updateFires)
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        // Near any fire at all? (Cheap test first: most cars are nowhere near one.)
+        bool near = fuelFire;
+        for (const fire::HeatSource& h : m_fireHeat.sources())
+            near = near || glm::length(h.at - car->current.position) < 14.0f + md.halfExtents.z;
+        if (!near)
+            continue;
+        float qf[fire::HeatExposure::kFaces];
+        for (int f = 0; f < fire::HeatExposure::kFaces; ++f) {
+            const glm::vec3 out = car->current.rotation * fire::HeatExposure::kFaceOut[f];
+            const glm::vec3 at = car->current.position + car->current.rotation * (fire::HeatExposure::kFaceAt[f] * md.halfExtents) + out * 0.05f;
+            // What reaches that face: the heat there, as much of it as comes from outside (a side faces its fire).
+            const float heat = fireHeatAt(at, car->id);
+            const glm::vec3 from = m_fireHeat.from(at, car->id);
+            const float facing = glm::length(from) > 0.5f ? std::max(0.0f, glm::dot(from, out)) : 0.6f; // (fuel heat: no direction, most)
+            qf[f] = heat * (0.25f + 0.75f * facing);
+        }
+        bool changed = false;
+        int popped = 0;
+        const bool catches = m_heatSoak.soak(car->id, qf, dt, m_time, changed, popped);
+        if (changed) {
+            Car& c = *car;
+            const fire::HeatExposure::CarSoak* soak = m_heatSoak.find(car->id);
+            for (int f = 0; f < fire::HeatExposure::kFaces && soak; ++f) {
+                if (soak->scorch[f] <= 0.0f)
+                    continue;
+                const glm::vec3 point = fire::HeatExposure::kFaceAt[f] * md.halfExtents;
+                auto it = std::find_if(c.dents.begin(), c.dents.end(), [&](const Dent& d) {
+                    return d.scorch > 0.0f && d.depth <= 0.0f && d.shatter <= 0.0f && glm::length(d.point - point) < 1e-3f;
+                });
+                if (it != c.dents.end()) {
+                    it->scorch = soak->scorch[f];
+                } else if (c.dents.size() < 60) {
+                    Dent d;
+                    d.point = point;
+                    d.direction = -fire::HeatExposure::kFaceOut[f];
+                    d.scorch = soak->scorch[f];
+                    c.dents.push_back(d);
+                }
+                if (popped & (1 << f)) {
+                    // The lamps at that end burst: a dent that shatters the lenses there (no depth).
+                    Dent d;
+                    d.point = point;
+                    d.direction = -fire::HeatExposure::kFaceOut[f];
+                    d.shatter = std::min(0.9f, md.halfExtents.x * 0.9f);
+                    c.dents.push_back(d);
+                    if (m_lampPops.size() < 64)
+                        m_lampPops.push_back({car->id, f});
+                }
+            }
+            ++c.damageVersion;
+        }
+        if (catches) {
+            m_services->igniteCar(*car, 3.0f);
+            m_heatSoak.forget(car->id);
+            redline::log::info("Fire: car " + std::to_string(car->id) + " caught from the heat of a fire beside it");
+        }
     }
+    m_heatSoak.prune(m_time);
 }
 
 std::vector<nuclear::ReactorEvent> Simulation::takeReactorEvents()
@@ -4383,6 +4569,39 @@ int Simulation::groundKindAt(glm::vec2 p) const
 
 bool Simulation::pavedAt(glm::vec2 p) const { return groundKindAt(p) != 2; }
 
+void Simulation::stepAmphibians(const redline::physics::DriverInput& drive)
+{
+    // Which models float (looked up once).
+    static const std::vector<const vehicles::AmphibianDesign*> designs = [] {
+        std::vector<const vehicles::AmphibianDesign*> out;
+        for (const CarDesign& d : carCatalogue())
+            out.push_back(vehicles::amphibianFor(d.slug));
+        return out;
+    }();
+    for (const auto& c : m_cars->cars()) {
+        const size_t model = size_t(c->model);
+        if (!c->vehicle || model >= designs.size() || !designs[model])
+            continue;
+        const glm::vec3 at = c->current.position;
+        const glm::vec2 xz{at.x, at.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(xz, &level);
+        const bool sea = !inland && m_sea && m_world->groundHeight(xz) < kWaterLevel && !m_world->dugBelowSea(xz);
+        if (!inland && !sea) {
+            m_amphibians.erase(c->id);
+            continue;
+        }
+        water::FlatWater lake; // (a lake inland lies flat at its own level)
+        lake.level = level;
+        water::WaterSampler& w = inland ? static_cast<water::WaterSampler&>(lake) : static_cast<water::WaterSampler&>(*m_sea);
+        const bool player = c.get() == m_playerCar;
+        const float throttle = player ? drive.throttle - drive.brake : 0.0f; // (the brake pedal backs the propeller)
+        const float steer = player ? drive.steer : 0.0f;
+        vehicles::stepAmphibian(*m_physics, *c->vehicle, carCatalogue()[model].physics.mass, *designs[model],
+                                m_amphibians[c->id], w, throttle, steer, kStep);
+    }
+}
+
 void Simulation::stepRoadGrip()
 {
     if (!m_weather)
@@ -4412,7 +4631,11 @@ void Simulation::stepRoadGrip()
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);
-            c->vehicle->setWheelSurface(i, g.surface);
+            redline::physics::WheelSurface under = g.surface;
+            // (How much of it is snow or ice, for a snowmobile's skis and track: VehicleSettings::snowRunner.)
+            under.snow = std::clamp(g.snow + 0.6f * g.slush + g.ice + (g.onIce || in.kind == weather::Ground::LakeIce ? 1.0f : 0.0f),
+                                    0.0f, 1.0f);
+            c->vehicle->setWheelSurface(i, under);
             WheelRoad& r = c->road[size_t(i)];
             r.wet = g.wet;
             r.snow = g.snow;

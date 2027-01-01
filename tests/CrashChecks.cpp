@@ -520,7 +520,11 @@ int main()
         // cab back 20 cm and leave the engine untouched under it. A medium truck's long nose, 1.1 m from bumper to
         // block on the G-550 Bluewater, takes up to 25 cm on its bumper, grille and radiator: then the radiator has to
         // be the thing that's hurt.)
-        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f));
+        // A machine whose cab rides on a moving part (an excavator's turning house, a wheel loader's front frame:
+        // CarDesign::seatOn) carries its engine at the back, behind the cab and over the counterweight, so a wall
+        // in front folds the boom, blade and cab and leaves the engine alone, as on the real ones.
+        const bool engineAtBack = heavy && !cat[m].seatOn.empty();
+        const bool stiffFront = engineAtBack || (heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f)));
         check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
