@@ -186,8 +186,8 @@ GLRenderer::GLRenderer(Window& window)
     frameGenStatus = "needs the Direct3D 12 renderer";
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const auto shaderStart = std::chrono::steady_clock::now();
-    m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
-    m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "scene probe", "#define PROBE 1\n");
+    m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment.c_str(), "lit");
+    m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment.c_str(), "scene probe", "#define PROBE 1\n");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
     m_ssaoShader = makeShader(shaders::kPostVertex, shaders::kSsaoFragment, "ambient occlusion");
@@ -205,8 +205,8 @@ GLRenderer::GLRenderer(Window& window)
     m_localBlurShader = makeShader(shaders::kPostVertex, shaders::kLocalBlurFragment, "local exposure");
     m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
-    m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "volumetric clouds");
-    m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "cloud shadows", "#define CLOUD_SHADOW 1\n");
+    m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment.c_str(), "volumetric clouds");
+    m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment.c_str(), "cloud shadows", "#define CLOUD_SHADOW 1\n");
     m_smokeShader = makeShader(shaders::kPostVertex, shaders::kSmokeFragment, "smoke volumes");
     m_cloudShadowTex = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, kCloudShadowSize, kCloudShadowSize, GL_LINEAR);
     glGenFramebuffers(1, &m_cloudShadowFbo);

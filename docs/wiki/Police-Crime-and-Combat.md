@@ -51,7 +51,9 @@ come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked 
   launcher's back-blast comes out of the back of the tube as soft grey smoke that hangs for a few
   seconds, and the rocket leaves a soft smoke trail; smoke and sparks right at the camera fade out
   so they never fill the screen. The rocket goes off against whatever it
-  hits, however close: fired point-blank at a wall, the blast catches Teo too. Reloading it, Teo brings the tube down across his waist, draws the next
+  hits, however close: fired point-blank at a wall, the blast catches Teo too. Bullets and rockets also stop at
+  far traffic that has no physics body yet (cars past about 105 m are only drawn): the car they hit
+  becomes a real one, so the blast wrecks it instead of the rocket flying through. Reloading it, Teo brings the tube down across his waist, draws the next
   rocket from the pouch at the small of his back, lines it up and slides it into the muzzle.
 - **Hand-to-hand** (`fight/`): martial-art styles with combos, kicks, knees, elbows, throws, clinches
   and the ground game; blows measured against real impact data decide what they do to the head, the

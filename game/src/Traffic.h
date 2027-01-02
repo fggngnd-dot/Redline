@@ -39,6 +39,8 @@ struct TrafficObstacle {
     bool serviceDriving = false; // an emergency vehicle on its way somewhere (people step out of its way)
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
+    bool burning = false;        // a car on fire: ordinary drivers stop well back or go wide round it (its heat, and
+                                 // it may go up); emergency vehicles still drive up to it
 };
 
 // A car at `pos` facing `fwd` (half sizes `halfLength`, `halfWidth`) squeezing past a jam: is `seen`
@@ -189,6 +191,13 @@ public:
     void afterPhysics();
 
     const std::vector<std::unique_ptr<TrafficAgent>>& agents() const { return m_agents; }
+    // The ghost car (drawn, but with no physics body: further out than physicsRange, or waiting for room or for
+    // the road's collision to load) that a ray meets first within `range`, as its body box: its agent id (0 =
+    // none), how far along, and the box face's outward normal. Bullets and rockets test these too, so they
+    // don't fly through a car that's there on screen (playtest 01-02: a rocket through a bus).
+    uint32_t raycastGhost(const glm::vec3& from, const glm::vec3& dir, float range, float& distance, glm::vec3& normal) const;
+    // Make that ghost a physics car now (it was hit): the car, or null if it can't be one yet (no ground under it).
+    Car* makeSolid(uint32_t agentId);
     // The player took this car (carjacking): it stops being traffic.
     void release(const Car* car);
     // A driver takes this car's wheel (Teo's RV while he walks about inside it, vehicles/WalkIn.h): it joins the
@@ -250,7 +259,7 @@ private:
     float project(const TrafficAgent& a, glm::vec2 p, float s0, float s1, float& lateral) const;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
     void drive(const World& world, TrafficAgent& a, const std::vector<TrafficObstacle>& obstacles, float time, float dt);
-    void makePhysical(const World& world, TrafficAgent& a);
+    void makePhysical(TrafficAgent& a);
     bool solidAhead(const TrafficAgent& a) const;
     void makeGhost(TrafficAgent& a);
 

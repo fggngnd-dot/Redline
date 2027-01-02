@@ -215,6 +215,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/props/StreetKit.cpp
+    src/props/StreetKit.h
     src/CityGlow.cpp
     src/CityGlow.h
     src/StreetProps.h
@@ -872,9 +874,12 @@ endif()
 set_source_files_properties(src/save/GameSave.cpp PROPERTIES COMPILE_DEFINITIONS "REDLINE_BUILD_COMMIT=\"${REDLINE_BUILD_COMMIT}\"")
 
 # Bakes the hero collapses (destruction/HeroModels.h) into assets/collapses/ (run by hand, results committed).
+# (It and the animal guide below are built with the checks: not in the x64-ship preset.)
+if(REDLINE_BUILD_CHECKS)
 add_executable(RedlineBakeHeroes ${CMAKE_SOURCE_DIR}/tools/bake/BakeHeroes.cpp)
 target_link_libraries(RedlineBakeHeroes PRIVATE RedlineGame)
 set_target_properties(RedlineBakeHeroes PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+endif()
 
 # Compiles every Direct3D 12 shader into bin/cache after each build (Windows
 # with DXC), so the first launch reads them instead of compiling. Only shaders
@@ -892,7 +897,9 @@ if(REDLINE_SHADER_BAKE)
 endif()
 
 # Wildlife W2: dumps a species' code-built body for tools/wildlife/build_animal.py (Blender).
+if(REDLINE_BUILD_CHECKS)
 add_executable(RedlineAnimalGuide ${CMAKE_SOURCE_DIR}/tools/wildlife/AnimalGuide.cpp)
 target_link_libraries(RedlineAnimalGuide PRIVATE RedlineGame)
 target_include_directories(RedlineAnimalGuide PRIVATE ${CMAKE_SOURCE_DIR}/game/src)
 set_target_properties(RedlineAnimalGuide PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+endif()

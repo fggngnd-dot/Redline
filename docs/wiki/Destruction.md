@@ -22,9 +22,10 @@
 - **Heat from fires** (`fire/FireHeat.h`): every burning car (each spot of it that has caught), building
   and fuel fire radiates heat, about 2 MW from a car fully alight, falling off with the square of the
   distance (`Simulation::fireHeatAt`, kW/m²). A car next to a fire soaks it up face by face: past about
-  12.5 kW/m² its paint blisters and chars on the side facing the fire, the lamps at that end burst, and
+  12.5 kW/m² its paint blisters and chars on the side facing the fire, the lamps at the corners on that side burst (about 10 s that close), and
   after two minutes over 28 kW/m² it catches too (a car 1.2 m beside a burning one: charred in
-  about 7 s, alight in about two minutes, so the fire engine usually gets there first). Teo and people round a fire take the same heat.
+  about 7 s, alight in about two minutes, so the fire engine usually gets there first). Teo and people round a fire take the same heat. Ordinary drivers stop
+  4 m short of a burning car or pass it 2 m wide; fire engines still drive right up to it.
 - **Bridges and the El** (`Spans.h`): deck spans and El bents that come down and lie across the street.
 - **Hero collapses** (`HeroSystem.h`, baked offline by `tools/bake/`): Kaskaw Point's 150 m cooling
   towers and vent stack, old smokestacks and water towers, falling the way real ones fail.

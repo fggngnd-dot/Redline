@@ -377,7 +377,7 @@ glm::vec3 Combat::muzzlePosition(const Player& player, const Car* playerCar, glm
     // A bow is held in the left hand; the arrow leaves from its rest.
     const bool bow = w.hold == HoldStyle::Bow;
     const BoneTransform& fore = bones[bow ? ForeArmL : ForeArmR];
-    const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    const glm::vec3 palm = m_hold.hands.world(fore, bow, m_rig.scale());
     const glm::quat facing = yawRotation(player.yaw());
     forward = glm::normalize(facing * m_hold.forwardModel);
     const glm::vec3 up = glm::normalize(facing * m_hold.upModel);
@@ -452,6 +452,19 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
             }
         }
     }
+    // Cars drawn out there with no body yet (traffic ghosts): a shot or a rocket stops at them too.
+    if (ghostRay) {
+        float t = bestDist;
+        glm::vec3 n(0.0f, 1.0f, 0.0f);
+        if (const uint32_t g = ghostRay(from, dir, bestDist, t, n); g != 0 && t < bestDist) {
+            best = Hit{};
+            best.hit = true;
+            best.distance = bestDist = t;
+            best.point = from + dir * t;
+            best.normal = n;
+            best.ghost = g;
+        }
+    }
     if (best.hit && best.dummy == SIZE_MAX && best.person == 0 && !best.body.IsInvalid()) {
         int bone = -1;
         size_t d = 0;
@@ -469,8 +482,13 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
     return best;
 }
 
-void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee)
+void Combat::applyHit(const Hit& landed, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee)
 {
+    Hit hit = landed;
+    if (hit.ghost && !hit.car && solidGhost)
+        hit.car = solidGhost(hit.ghost); // (a traffic ghost hit: a physics car from now on, so the hit shows)
+    if (hit.car && hit.body.IsInvalid())
+        hit.body = hit.car->vehicle->body();
     ImpactEvent ev;
     ev.point = hit.point;
     ev.normal = hit.normal;
@@ -793,7 +811,7 @@ void Combat::throwHeld(Player& player)
     if (slot.magazine <= 0)
         return;
     const auto& bones = player.bones();
-    const glm::vec3 hand = bones[ForeArmR].position + bones[ForeArmR].rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    const glm::vec3 hand = m_hold.hands.world(bones[ForeArmR], false, m_rig.scale());
     // Toward the aim point, lobbed: aiming flattens the arc a little (a
     // harder, straighter throw), hip-throws go up more.
     glm::vec3 dir = m_aimPoint - hand;
@@ -916,6 +934,8 @@ void Combat::stepOrdnance(float dt)
             // Contact fuze: goes off against whatever it meets (a person, a car, a wall), however close to the
             // tube. (It used to arm 5 m out like a real PG-7 round, a closer hit a dud; vvslov 01-01: a rocket
             // always explodes. Fired point-blank, the blast catches Teo too: Simulation::blastAt.)
+            if (h.ghost && solidGhost)
+                solidGhost(h.ghost); // (a car with no body yet: one now, so the blast wrecks it)
             detonate(o, h.point - dir * 0.15f);
             continue;
         }

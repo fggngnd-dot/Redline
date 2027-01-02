@@ -64,6 +64,9 @@ void trafficLightsNear(const World& w, glm::vec3 centre, float radius, float tim
                 t.position = {p.x, y, p.y};
                 t.yaw = std::atan2(d.x, d.y);
                 t.signal = streets::signalFor(w, lx, lz, alongX(h), time);
+                t.lx = lx;
+                t.lz = lz;
+                t.corner = int(h);
                 out.push_back(t);
             }
         }
