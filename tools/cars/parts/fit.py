@@ -111,8 +111,32 @@ MAKES.update({
                          dict(part="ecu2", near=(-.06, .469, -1.743), on=True, args=dict(plate="ZUNDMODUL"))]),
 })
 
+# Batch 2 (01-02): police, taxis and the Hoshida traffic cars; the Thimble is a 1995 car (coil and leads under the
+# distributor cap, no coil-on-plug), so it takes its own line before the make's.
+_HOSHIDA_FLUID = (.78, .34, .50)    # long-life pink
+_HOSHIDA_BAT = dict(kind="flooded", brand="SEIRYU", spec="12V  38Ah  340 CCA", case_rgb=(.78, .78, .74), lid_rgb=(.14, .15, .15), accent=(.12, .42, .22))
+MAKES.update({
+    "garland": dict(fluid=(.85, .42, .12), battery=dict(kind="flooded", brand="STEADFAST", spec="12V  70Ah  770 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.16, .16, .17), accent=(.80, .12, .10)),
+                    airbox=dict(kind="panel", brand="GARLAND   5.3  V8", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils="us"),
+    # (the Hoshida bay carries a second dark box beside the air box: an engine computer on a bracket; on the hybrid
+    # it is the inverter's control unit)
+    "hoshida-haven-access-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   2.4  VVT"), fusebox=dict(kind="jp"), coils="jp",
+                                     skip=[(.351, .816, 1.938)], swaps=[dict(part="ecu2", near=(.351, .816, 1.938), on=True, args=dict(plate="HOSHIDA  ECM"))]),
+    "hoshida-serene-hybrid-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   1.8  HYBRID"), fusebox=dict(kind="jp"), coils="jp",
+                                      swaps=[dict(part="ecu2", near=(.332, .757, 1.785), on=True, args=dict(plate="HV  CONTROL"))]),
+    "hoshida-fernway": dict(fluid=_HOSHIDA_FLUID, battery=dict(_HOSHIDA_BAT, spec="12V  55Ah  500 CCA"), airbox=dict(kind="panel", brand="HOSHIDA   3.5  V6"), fusebox=dict(kind="jp"), coils="jp",
+                            swaps=[dict(part="ecu2", near=(.351, .785, 1.925), on=True, args=dict(plate="HOSHIDA  ECM"))]),
+    "hoshida": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   2.4  VVT"), fusebox=dict(kind="jp"), coils="jp"),
+    "hoshida-thimble": dict(fluid=_HOSHIDA_FLUID, battery=dict(_HOSHIDA_BAT, spec="12V  32Ah  280 CCA"), airbox=dict(kind="panel", brand="HOSHIDA   1.3  SOHC"), fusebox=dict(kind="jp"), coils=None),
+    "regent": dict(fluid=(.72, .30, .46), battery=dict(kind="euro", brand="ASHDOWN", spec="12V  105Ah  950A EN", accent=(.70, .62, .35), holddown="foot"),
+                   airbox=dict(kind="long", brand="REGENT   6.75  V12"), fusebox=dict(kind="de"), coils="de",
+                   # the Laureate's kit boxes are drawn 5 % small, so the finder misses its air box and fuse box
+                   force=[("airbox", (-.448, .83, 2.278)), ("fusebox", (.486, .94, 2.283))],
+                   swaps=[dict(part="bottle2", near=(.486, .898, 2.483), on=True, args=dict(rgb=(.90, .89, .85), fluid=(.72, .30, .46), level=.6), ports=True)]),
+})
+
 def make_of(slug):
-    return MAKES.get(slug.split("-")[0])
+    return MAKES.get(slug) or MAKES.get(slug.split("-")[0])
 
 # The handed-over cars' engine kit repeats the same stand-in boxes (sorted sizes, m), placed per car.
 KIT = {"battery": (.169, .179, .249), "airbox": (.129, .199, .239), "fusebox": (.079, .119, .219)}
@@ -127,6 +151,8 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
     red = (col[:, 0] > .45) & (col[:, 1] < .25)
     ops = []
     found = [(kind, k) for kind, dims in KIT.items() for k in np.nonzero(inbay & (np.abs(np.sort(s, 1) - np.array(dims)).max(1) < tol) & (col.max(1) < .2))[0]]
+    skip = [np.asarray(q) for q in (make or {}).get("skip", [])]   # kit-sized boxes that are something else (swapped by hand)
+    found = [(kind, k) for kind, k in found if all(np.linalg.norm(c[k] - q) > .05 for q in skip)]
     for kind, near in (make or {}).get("force", []):         # named by hand: the dark box piece nearest that point
         ok = (col.max(1) < .2) & (cnt <= 700) & (s.max(1) > .08) & (s.max(1) < .45)
         d = np.linalg.norm(c - np.asarray(near), axis=1); d[~ok] = 9
@@ -520,7 +546,18 @@ def fit(slug, src, parts_path, dst):
             added += new; hit = clash(new, P[kv])
             report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off"), letters=b.get("letters")) for b in banks],
                                took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
-    for sw in (mk or {}).get("swaps", []):
+    # the engine kit's white fluid bottle (one size in every kit bay): a moulded bottle with its fluid showing, in its room
+    swaps = list((mk or {}).get("swaps", []))
+    if mk is not None and mk.get("kit_bottle", True):
+        n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
+        np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); c_ = (lo_ + hi_) / 2
+        cn_ = np.bincount(tl, minlength=n_); cl_ = np.zeros((n_, 3)); np.add.at(cl_, tl, C[T].mean(1)); cl_ /= np.maximum(cn_, 1)[:, None]
+        hit_ = (np.abs(np.sort(hi_ - lo_, 1) - np.array([.119, .136, .149])).max(1) < .012) & (cl_.min(1) > .78) & (np.abs(c_[:, 0]) < .85) & (c_[:, 1] > .3)
+        for k in np.nonzero(hit_)[0]:
+            if any(np.linalg.norm(c_[k] - np.asarray(sw["near"])) < .05 for sw in swaps): continue
+            swaps.append(dict(part="bottle2", near=tuple(c_[k]), on=True, ports=True,
+                              args=dict(rgb=(.90, .89, .85), fluid=mk.get("fluid", (.30, .55, .22)), level=.6)))
+    for sw in swaps:
         # a box named by hand (the car's own stand-in for a part): out, with what lies on it if asked; the part in its room
         n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
         np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); s_ = hi_ - lo_; c_ = (lo_ + hi_) / 2
@@ -538,6 +575,7 @@ def fit(slug, src, parts_path, dst):
         args = dict(sw.get("args", {}))
         if sw["part"] != "aircleaner2":
             args.update(L=float(s_[k][0]), W=float(s_[k][2]), H=float(s_[k][1]))
+            if sw["part"] == "bottle2" and sw.get("cap_in", True): args["H"] -= .028   # its neck and cap inside the old box's height
         else:
             args["neck_drop"] = float(base[1] - a0[1])
         if sw.get("ports"):
