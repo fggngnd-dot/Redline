@@ -401,6 +401,7 @@ add_library(RedlineGame STATIC
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
     src/vehicles/CarFences.cpp
+    src/vehicles/SchoolBus.cpp
     src/vehicles/Amphibian.cpp
     src/vehicles/Amphibian.h
     src/vehicles/WalkIn.cpp

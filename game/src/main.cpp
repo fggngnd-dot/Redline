@@ -68,6 +68,7 @@
 #include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
+#include "vehicles/SchoolBus.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
 #include "vehicles/WalkIn.h"
@@ -3696,6 +3697,7 @@ int run(int argc, char** argv, bool timeTravel)
     std::vector<std::unique_ptr<sandbox::buildings::TowerView>> towerViews;
     // The Collection: one-off cars in Marina Towers' east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
+    std::unique_ptr<sandbox::vehicles::SchoolBusUnique> schoolBus; // the one keepable school bus (vehicles/SchoolBus.h)
     // Marina Towers' big-vehicle garage: buses, semis, RVs left in its bays are kept (buildings/MarinaGarage.h).
     std::unique_ptr<sandbox::buildings::MarinaGarageKeeper> bigGarage;
     sandbox::buildings::CollectionView collectionView;
@@ -3967,6 +3969,7 @@ int run(int argc, char** argv, bool timeTravel)
             return places && places->inRoom(p);
         };
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
+        schoolBus = std::make_unique<sandbox::vehicles::SchoolBusUnique>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
         sim.beforePhysicsStep = [&towers, &interiorSys, &lean, &tt, &sim, &periodTraffic, &periodHarbour](float s) {
@@ -9414,6 +9417,8 @@ int run(int argc, char** argv, bool timeTravel)
                 redline::profile::Scope s("sim: collection");
                 std::vector<std::string> said;
                 collection->update(sim, story, said);
+                if (schoolBus && schoolBus->update(sim, story, sim.body().clock(), said))
+                    places->persist(); // the school bus was just kept: autosave
                 if (bigGarage && opt.marinaGarage && frame == 3) {
                     // A full garage for the pictures: by slug, in the bays the garage numbers (its school bus bay too).
                     auto bySlug = [](const char* slug) {

@@ -31,6 +31,8 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 # clear, the scrapyards hold the old school buses, colleges stay open.
 add_executable(RedlineSchoolChecks SchoolChecks.cpp)
 target_link_libraries(RedlineSchoolChecks PRIVATE RedlineGame)
+add_executable(RedlineSchoolBusChecks SchoolBusChecks.cpp)
+target_link_libraries(RedlineSchoolBusChecks PRIVATE RedlineGame)
 
 add_executable(RedlineMapChecks MapChecks.cpp)
 target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
