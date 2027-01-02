@@ -41,6 +41,7 @@
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatPacks.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include "weather/IceMesh.h"
@@ -67,6 +68,47 @@ namespace sandbox {
 using namespace redline::physics;
 
 namespace {
+
+// At a boat's helm: seated, both hands round its wheel's rim (its pack's "steering_wheel", the rim measured off the
+// full model), or the near hand on the tiller's grip of an outboard steered by hand. A boat with neither (a jet ski,
+// one drawn from code) keeps the plain seat. (First person showed his hands down in his lap, off the wheel.)
+HumanoidPose helmPose(const sandbox::water::BoatSystem& boats, const sandbox::water::Boat& b, const HumanoidRig& rig)
+{
+    using namespace sandbox;
+    const water::BoatDesign& d = boats.design(b);
+    const float steer = d.maxSteer > 1e-3f ? std::clamp(b.steer / d.maxSteer, -1.0f, 1.0f) : 0.0f;
+    HumanoidPose pose = Occupants::driving(steer, 0.0f);
+    const water::BoatPackInfo* info = d.pack.empty() ? nullptr : water::boatPackInfo(d.pack);
+    if (!info)
+        return pose;
+    const glm::vec3 toHull = info->packToHull(d.keel);
+    if (const int w = info->piece("steering_wheel"); w >= 0) {
+        const water::BoatPiece& p = info->pieces[size_t(w)];
+        const float rim = water::helmWheelRim(d.pack);
+        const float lock = std::max(std::abs(p.lo), std::abs(p.hi));
+        Occupants::gripRim(rig, pose, p.pivot + toHull, p.axis, lock, rim > 0.0f ? rim : 0.17f, d.helmSeat, steer);
+        return pose;
+    }
+    const int grip = info->piece("throttle_grip"), tiller = info->piece("tiller"), motor = info->piece("outboard_C");
+    if (grip >= 0 && tiller >= 0) {
+        glm::vec3 at = info->pieces[size_t(grip)].pivot;
+        const glm::vec3 from = info->pieces[size_t(tiller)].pivot;
+        glm::vec3 along = glm::normalize(at - from);
+        at += along * 0.1f; // (the middle of the twist grip)
+        if (motor >= 0) { // the tiller swings with the motor
+            const water::BoatPiece& m = info->pieces[size_t(motor)];
+            const float lo = std::min(m.lo, m.hi), hi = std::max(m.lo, m.hi);
+            const glm::quat turn = glm::angleAxis(glm::radians(std::clamp(glm::degrees(b.steer), lo, hi)), glm::normalize(m.axis));
+            at = m.pivot + turn * (at - m.pivot);
+            along = turn * along;
+        }
+        at += toHull;
+        // The hand on the tiller's side of him (it comes in along the middle of the boat).
+        const bool left = at.x > d.helmSeat.x;
+        Occupants::gripTiller(rig, pose, at, -along, d.helmSeat, left);
+    }
+    return pose;
+}
 
 constexpr float kPi = 3.14159265f;
 constexpr float kPropDespawnDistance = 260.0f; // props further than this from the player are tidied away
@@ -922,7 +964,7 @@ void Simulation::putPlayerInBoat(water::Boat& boat)
     m_boatTraffic.erase(std::remove_if(m_boatTraffic.begin(), m_boatTraffic.end(),
                                        [&](const BoatTraffic& t) { return t.boat == &boat; }),
                         m_boatTraffic.end());
-    m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation);
+    m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation, helmPose(*m_boats, boat, m_player->rig()));
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
     const water::BoatDesign& d = m_boats->design(boat);
@@ -2732,8 +2774,13 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: fight after"); stepFight(input, false, true); }
     { RL_SIM_SCOPE("sim: boats after"); m_boats->afterPhysics(kStep); }
     { RL_SIM_SCOPE("sim: bikes after"); stepBikesAfter(); }
-    if (m_playerBoat)
-        m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+    if (m_playerBoat) {
+        static const bool oldHelm = std::getenv("REDLINE_OLD_WHEEL_HANDS") != nullptr;
+        if (oldHelm)
+            m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+        else
+            m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation, helmPose(*m_boats, *m_playerBoat, m_player->rig()));
+    }
     RL_SIM_SECTION_BEGIN(deckSection, "sim: deck + swim");
     stepDeck();
     m_boatPrompt.clear();

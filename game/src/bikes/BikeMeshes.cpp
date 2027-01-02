@@ -465,6 +465,18 @@ BikeMeshes scooterMeshes(const BikeDesign& d)
 
 } // namespace
 
+glm::vec3 bicycleGrip(const BikeDesign& d, float side)
+{
+    // (the shapes buildBars draws in bikeMeshes below: keep the two in step)
+    const float hw = d.barWidth * 0.5f;
+    if (d.frame == FrameStyle::Road)
+        return d.grips + glm::vec3(side * (hw * 0.75f + 0.06f), 0.0f, 0.08f);
+    const bool dock = d.frame == FrameStyle::DockBike, bmx = d.frame == FrameStyle::Bmx;
+    const float rise = bmx ? 0.2f : dock ? 0.07f : 0.02f;
+    const float sweep = dock ? -0.12f : bmx ? -0.03f : -0.02f;
+    return d.grips + glm::vec3(side * (hw - 0.06f), rise, sweep);
+}
+
 BikeMeshes bikeMeshes(int model)
 {
     const BikeDesign& d = bikeCatalogue()[size_t(std::clamp(model, 0, int(bikeCatalogue().size()) - 1))];

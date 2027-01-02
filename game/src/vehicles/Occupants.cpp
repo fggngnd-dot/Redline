@@ -82,6 +82,14 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
             pivot = h.pivot, axis = h.axis, degrees = h.degrees, found = true;
     if (!found || glm::dot(axis, axis) < 1e-6f)
         return 0.0f;
+    static const bool oldRim = std::getenv("REDLINE_OLD_WHEEL_RIM") != nullptr; // (the guess alone)
+    const float radius = m.steeringRim > 0.0f && !oldRim ? m.steeringRim : m.tractor || m.driverSeat.y > 1.3f ? 0.215f : 0.185f;
+    return gripRim(rig, pose, pivot, axis, degrees, radius, hips, steer);
+}
+
+float Occupants::gripRim(const HumanoidRig& rig, HumanoidPose& pose, const glm::vec3& pivot, const glm::vec3& axis, float degrees,
+                         float radius, const glm::vec3& hips, float steer)
+{
     // The column, pointing out of the wheel's face toward the driver.
     glm::vec3 a = glm::normalize(axis);
     if (glm::dot(hips - pivot, a) < 0.0f)
@@ -95,8 +103,6 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
     const glm::vec3 right = glm::dot(across, glm::vec3(-1, 0, 0)) >= 0.0f ? across : -across; // car frame: +x is the left
     // The rim's size: a car's about 37 cm across, a big truck's or a bus's wider. A wheel turned past what the hands
     // follow, they let the rim slide under them (a shuffle the pose doesn't do).
-    static const bool oldRim = std::getenv("REDLINE_OLD_WHEEL_RIM") != nullptr; // (the guess alone)
-    const float radius = m.steeringRim > 0.0f && !oldRim ? m.steeringRim : m.tractor || m.driverSeat.y > 1.3f ? 0.215f : 0.185f;
     const float follow = 45.0f - 20.0f * std::clamp((std::abs(a.y) - 0.6f) / 0.3f, 0.0f, 1.0f); // (less on a flat bus wheel)
     const float turned = std::clamp(steer * std::max(degrees, 90.0f), -follow, follow);
     const glm::vec3 feet = hips - rig.restJoint(Pelvis);
@@ -194,6 +200,75 @@ float Occupants::gripWheel(const HumanoidRig& rig, HumanoidPose& pose, const Car
     }
     pose = tried;
     return worst;
+}
+
+float Occupants::gripTiller(const HumanoidRig& rig, HumanoidPose& pose, const glm::vec3& grip, const glm::vec3& handle,
+                            const glm::vec3& hips, bool leftHand)
+{
+    static const bool off = std::getenv("REDLINE_OLD_WHEEL_HANDS") != nullptr;
+    if (off)
+        return 0.0f;
+    using namespace redline::anim;
+    const glm::vec3 feet = hips - rig.restJoint(Pelvis);
+    const glm::quat facing(1.0f, 0.0f, 0.0f, 0.0f);
+    const Side sd = leftHand ? Side::Left : Side::Right;
+    const int upper = leftHand ? UpperArmL : UpperArmR, fore = leftHand ? ForeArmL : ForeArmR;
+    static const DetailPose fists = [] {
+        DetailPose d;
+        d.left = gripPose(Grip::Handle, Side::Left);
+        d.right = gripPose(Grip::Handle, Side::Right);
+        return d;
+    }();
+    // A tiller behind his hip (an outboard's, he sits just ahead of it): he turns his shoulders toward it, as far as
+    // it takes, a few degrees at a time.
+    {
+        std::array<BoneTransform, BoneCount> world{};
+        rig.poseToWorld(pose, feet, facing, world);
+        const glm::vec3 fromShoulder = grip - world[size_t(upper)].position;
+        if (fromShoulder.z < 0.0f) {
+            const float twist = std::clamp(-fromShoulder.z / 0.4f, 0.0f, 1.0f) * glm::radians(28.0f) * (leftHand ? 1.0f : -1.0f);
+            pose.local[Spine] = glm::angleAxis(twist * 0.45f, glm::vec3(0, 1, 0)) * pose.local[Spine];
+            pose.local[Chest] = glm::angleAxis(twist * 0.55f, glm::vec3(0, 1, 0)) * pose.local[Chest];
+            pose.local[Head] = glm::angleAxis(-twist, glm::vec3(0, 1, 0)) * pose.local[Head]; // (still looking ahead)
+        }
+    }
+    glm::vec3 nudge(0.0f);
+    float miss = 0.0f;
+    for (int pass = 0; pass < 4; ++pass) {
+        std::array<BoneTransform, BoneCount> world{};
+        rig.poseToWorld(pose, feet, facing, world);
+        const glm::vec3 shoulder = world[size_t(upper)].position;
+        const glm::vec3 wrist = grip - glm::normalize(grip - shoulder) * 0.075f * rig.height() / 1.78f + nudge;
+        // (The elbow out to the side, and back when the grip is behind him.)
+        const glm::vec3 elbow = shoulder + glm::vec3(leftHand ? 0.25f : -0.25f, -0.3f, std::min(0.0f, (grip - shoulder).z) * 0.5f);
+        miss = solveArmIK(rig, pose, feet, facing, sd, wrist, elbow, 1.0f);
+        // The fist rolled round the grip (as round a wheel's rim), then the wrist moved until the fist is on it.
+        rig.poseToWorld(pose, feet, facing, world);
+        std::array<BoneTransform, DetailCount> detail{};
+        detailTransforms(world, fists, defaultDetailRig(), detail);
+        glm::vec3 hand = gripSocket(detail, sd).position;
+        const glm::vec3 line = glm::normalize(hand - world[size_t(fore)].position);
+        glm::vec3 now = detail[size_t(leftHand ? IndexL1 : IndexR1)].position - detail[size_t(leftHand ? PinkyL1 : PinkyR1)].position;
+        glm::vec3 want = handle;
+        now -= line * glm::dot(now, line);
+        want -= line * glm::dot(want, line);
+        if (glm::length(now) > 1e-4f && glm::length(want) > 1e-4f) {
+            now = glm::normalize(now);
+            want = glm::normalize(want);
+            const float roll = std::clamp(std::atan2(glm::dot(glm::cross(now, want), line), glm::dot(now, want)), -1.5f, 1.5f);
+            pose.local[size_t(fore)] = glm::normalize(glm::inverse(world[size_t(upper)].rotation) *
+                                                      glm::angleAxis(roll, line) * world[size_t(fore)].rotation);
+            rig.poseToWorld(pose, feet, facing, world);
+            detailTransforms(world, fists, defaultDetailRig(), detail);
+            hand = gripSocket(detail, sd).position;
+        }
+        const glm::vec3 off = grip - hand;
+        if (glm::length(off) < 0.005f)
+            break;
+        nudge += off;
+        miss = std::max(miss, glm::length(off));
+    }
+    return miss;
 }
 
 HumanoidPose Occupants::riding(uint64_t seed, float look)

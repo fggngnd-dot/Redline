@@ -258,7 +258,12 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
             grip += -aim * (0.06f * hold.kick * s) + aimUp * (0.035f * hold.kick * s);
             axis = safeNormalize(aim + aimUp * (0.22f * hold.kick), aim);
             up = safeNormalize(aimUp - aim * (0.22f * hold.kick), aimUp);
-            leftHand = grip + left * (0.045f * s) - aim * (0.03f * s) - aimUp * (0.03f * s);
+            // The support hand's fist round the shooting hand (its middle 3 cm to the left of the grip, a little lower
+            // and back: its fingers over the shooting hand's, the heel of the palm on the grip's side). It stood 4.5 cm
+            // out, fingers closing on air beside the gun. REDLINE_OLD_SUPPORT_HAND=1: as before.
+            static const bool oldSupport = std::getenv("REDLINE_OLD_SUPPORT_HAND") != nullptr;
+            leftHand = oldSupport ? grip + left * (0.045f * s) - aim * (0.03f * s) - aimUp * (0.03f * s)
+                                  : grip + left * (0.03f * s) - aim * (0.02f * s) - aimUp * (0.04f * s);
             useLeft = true;
             indexL = up; // the support hand's fingers wrap round the shooting hand's, under the trigger guard
         } else {

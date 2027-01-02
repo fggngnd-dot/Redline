@@ -2,10 +2,14 @@
 
 #include "OneOffCars.h"
 
+#include <algorithm>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
+
+#include <glm/geometric.hpp>
 
 namespace sandbox::water {
 
@@ -88,9 +92,42 @@ const BoatPackInfo* boatPackInfo(const std::string& slug)
     return it->second.get();
 }
 
+namespace {
+std::mutex g_rimLock;
+std::map<std::string, float> g_rims; // slug -> the wheel's rim radius (m)
+} // namespace
+
 std::vector<std::pair<std::string, redline::MeshData>> readBoatPack(const std::string& slug, bool near)
 {
-    return readOneOffPack(packFile(slug, slug + (near ? ".near.boatpack" : ".boatpack")));
+    auto meshes = readOneOffPack(packFile(slug, slug + (near ? ".near.boatpack" : ".boatpack")));
+    // The helm wheel's rim, where hands go round it: its farthest reach from the column less half the rim's thickness
+    // (the full model's, read once it's in).
+    const BoatPackInfo* info = near ? boatPackInfo(slug) : nullptr;
+    const int wheel = info ? info->piece("steering_wheel") : -1;
+    if (wheel >= 0) {
+        const BoatPiece& p = info->pieces[size_t(wheel)];
+        const glm::vec3 a = glm::dot(p.axis, p.axis) > 1e-6f ? glm::normalize(p.axis) : glm::vec3(0, 0, 1);
+        float far = 0.0f;
+        for (const auto& [name, m] : meshes)
+            if (name.rfind("steering_wheel@", 0) == 0)
+                for (const redline::Vertex& v : m.vertices) {
+                    glm::vec3 d = v.position - p.pivot;
+                    d -= a * glm::dot(d, a);
+                    far = std::max(far, glm::length(d));
+                }
+        if (far > 0.1f && far < 0.5f) {
+            std::lock_guard<std::mutex> lock(g_rimLock);
+            g_rims[slug] = far - 0.013f;
+        }
+    }
+    return meshes;
+}
+
+float helmWheelRim(const std::string& slug)
+{
+    std::lock_guard<std::mutex> lock(g_rimLock);
+    const auto it = g_rims.find(slug);
+    return it == g_rims.end() ? 0.0f : it->second;
 }
 
 } // namespace sandbox::water

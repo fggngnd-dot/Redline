@@ -33,9 +33,12 @@ struct BikeMeshes {
     redline::MeshData beaconA, beaconB;
 };
 
+struct BikeDesign;
+// The middle of a drawn bicycle's grip (side +1 = left, -1 = right), in the bike's frame with the bars straight:
+// the rubber sleeve's centre on flat and riser bars, the brake hood on drop bars. The rider's fists close there.
+glm::vec3 bicycleGrip(const BikeDesign& d, float side);
 BikeMeshes bikeMeshes(int model);
 
-struct BikeDesign;
 // A motorbike, moped or dirt bike (fleet F3, MotoMeshes.cpp): bikeMeshes() hands engine bikes to it.
 BikeMeshes motoMeshes(const BikeDesign& d);
 

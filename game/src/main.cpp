@@ -10655,9 +10655,9 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 if (sim.aircraftPassenger())
                     g = {redline::anim::Grip::Flat, redline::anim::Grip::Flat}; // palms down on his thighs
-                // At the wheel or on the bars: both hands round the rim (they were open, fingers spread, which first
+                // At the wheel (a car's or a boat's helm) or on the bars: both hands round the rim (they were open, fingers spread, which first
                 // person shows right in front of you).
-                if ((sim.playerCar() || sim.playerBike()) && sim.combat().current() == sandbox::combat::WeaponId::Fists &&
+                if ((sim.playerCar() || sim.playerBike() || sim.playerBoat()) && sim.combat().current() == sandbox::combat::WeaponId::Fists &&
                     sim.player().state() == sandbox::Player::State::InCar)
                     g = {redline::anim::Grip::Handle, redline::anim::Grip::Handle};
                 playerGrips.set(g.left, g.right);

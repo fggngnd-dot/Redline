@@ -5,6 +5,7 @@
 #include "Simulation.h"
 #include "vehicles/Occupants.h"
 #include "bikes/BikePacks.h"
+#include "bikes/BikeMeshes.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "city/CitySchedule.h"
@@ -214,7 +215,15 @@ void Simulation::stepBikeRider(bool snap)
     const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 1.0f, -std::tan(rake)));
     const glm::vec3 pivot(0.0f, d.frontRadius, 0.5f * d.wheelbase);
     const glm::quat turn = glm::angleAxis(b.wheels[0].steer, axis);
-    auto grip = [&](float side) { return pos + rot * (pivot + turn * (d.grips + glm::vec3(side * d.barWidth * 0.47f, 0.0f, 0.0f) - pivot)); };
+    // Each fist round the middle of its grip as the bars are drawn (the hood on drop bars; a BMX's grips 20 cm up on
+    // its risers). They were put on the bar's straight line 3 cm inside the bar ends, off the rubber and, on the risers
+    // and drops, in the air. REDLINE_OLD_BIKE_GRIPS=1: as before.
+    static const bool oldGrips = std::getenv("REDLINE_OLD_BIKE_GRIPS") != nullptr;
+    const bool drawnBars = d.pack.empty() && d.frame != bikes::FrameStyle::CargoBox && !oldGrips;
+    auto grip = [&](float side) {
+        const glm::vec3 g = drawnBars ? bikes::bicycleGrip(d, side) : d.grips + glm::vec3(side * d.barWidth * 0.47f, 0.0f, 0.0f);
+        return pos + rot * (pivot + turn * (g - pivot));
+    };
     ride.handL = grip(1.0f);
     ride.handR = grip(-1.0f);
     // Feet on the pedals, going round with the cranks (right arm down at crank angle 0).

@@ -63,5 +63,8 @@ struct BoatPackInfo {
 const BoatPackInfo* boatPackInfo(const std::string& slug);
 // The pack's meshes, "<piece>@<lod>" (near = the full model). Empty if missing.
 std::vector<std::pair<std::string, redline::MeshData>> readBoatPack(const std::string& slug, bool near);
+// The helm's steering wheel rim radius where hands hold it (m), measured off the full model once it's been read;
+// 0 until then, or with no wheel.
+float helmWheelRim(const std::string& slug);
 
 } // namespace sandbox::water
