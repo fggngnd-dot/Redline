@@ -567,6 +567,23 @@ bool AircraftSystem::insideHull(const Aircraft& a, const glm::vec3& world, float
            l.z < d.insideHi.z + margin;
 }
 
+bool AircraftSystem::sheltered(const Aircraft& a, const glm::vec3& world) const
+{
+    if (insideHull(a, world, 0.3f))
+        return true;
+    const AirPackInfo* i = info(a);
+    if (!i || !i->hasCabin)
+        return false;
+    // An upper deck: seats higher than the walkable box's floor, with headroom over them.
+    float top = i->cabinHiY;
+    for (const auto& [name, p] : i->points)
+        if (name.rfind("seat_", 0) == 0)
+            top = std::max(top, p.y + 2.4f);
+    const glm::vec3 l = a.toLocal(world);
+    return std::abs(l.x) < i->cabinHalfWidth + 0.3f && l.y > i->cabinLoY - 0.9f && l.y < top && l.z > i->cabinLoZ - 0.3f &&
+           l.z < i->cabinHiZ + 0.3f;
+}
+
 glm::vec3 AircraftSystem::seatEye(const Aircraft& a, const std::string& seat) const
 {
     const AirPackInfo* i = info(a);

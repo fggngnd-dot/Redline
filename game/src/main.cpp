@@ -12962,7 +12962,11 @@ int run(int argc, char** argv, bool timeTravel)
             const float moved = glm::length(viewPos - lastLensPos); // a jump to another world or place isn't speed
             const float speed = dt > 0.0f && moved < 500.0f ? moved / dt : 0.0f;
             lastLensPos = viewPos;
-            lensWater.update(sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
+            // In a cabin (walking it or in a passenger seat) there's no lens in the cloud: it dries off. At the
+            // controls the beads stay, on the windscreen.
+            const sandbox::aircraft::Aircraft* cabinNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+            const bool lensIndoors = cabinNow && !sim.playerAircraft() && sim.aircraft().sheltered(*cabinNow, viewPos);
+            lensWater.update(lensIndoors ? 0.0f : sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
             if (opt.lensWater >= 0.0f) {
                 lensWater.water = opt.lensWater;
                 lensWater.streak = opt.lensStreak;
@@ -13347,6 +13351,9 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(line);
                 }
             }
+            // The camera in an aircraft's cabin, under its roof (no rain, snow or cloud fog in there).
+            const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft() ? sim.seatAircraft() : sim.playerAircraft();
+            const bool viewInAircraft = aboardNow && sim.aircraft().sheltered(*aboardNow, viewPos);
             {
                 // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
                 // the rain; while it rains, a box of falling drops goes with the camera.
@@ -13354,8 +13361,7 @@ int run(int argc, char** argv, bool timeTravel)
                 frameEnv.wind = {wv.x, wv.z};
                 // Indoors: no rain or snow falling in the vehicle showroom, or in an aircraft's cabin round the camera
                 // (the box of drops goes with the camera, through the hull).
-                const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                if (vehicleShowroom.contains(viewPos) || (aboardNow && sim.aircraft().insideCabin(*aboardNow, viewPos, 0.3f))) {
+                if (vehicleShowroom.contains(viewPos) || viewInAircraft) {
                     frameEnv.rain = 0.0f;
                     frameEnv.snow = glm::vec4(0.0f);
                 }
@@ -13382,6 +13388,18 @@ int run(int argc, char** argv, bool timeTravel)
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
+            // Inside an aircraft the air is clear: flying in cloud (a wet day's deck comes down to ~600 m) set the
+            // fog to 50 m of sight and filled the Solstice's lounge with grey haze (vvslov's PC, 01-02). The windows
+            // still show the cloud greyed by the dull sky; only the air in the cabin is clear.
+            if (viewInAircraft) {
+                frameEnv.fogDensity = std::min(frameEnv.fogDensity, 0.0012f);
+                // Dry in here too: the wet look (drops on every glossy surface, soaked, glossy floors) is for outside.
+                frameEnv.wetness = 0.0f;
+                frameEnv.wetFx.x = frameEnv.wetFx.y = 0.0f;
+                frameEnv.rainFx.z = frameEnv.rainFx.w = 0.0f;
+                if (frameEnv.fogEnd > 0.0f && frameEnv.fogEnd < 400.0f)
+                    frameEnv.fogEnd = 400.0f;
+            }
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame) {
                     // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):

@@ -634,6 +634,10 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 - **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
   it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
   airstairs roll up to door 1L when it's parked with the brake on.
+- **Out of the weather inside**: in the cabin, the upper-deck lounge or at the controls there is no rain or snow
+  falling, nothing wet, and the cloud fog of a low deck (50 m of sight when flying in it) thins to clear air, so
+  the cabin stays clear while the windows show the grey outside (`AircraftSystem::sheltered`). In a seat or on foot
+  the lens dries off too; at the controls the beads stay, on the windscreen.
 - **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
   a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
   flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the

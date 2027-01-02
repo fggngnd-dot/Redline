@@ -272,6 +272,9 @@ public:
     bool insideCabin(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
     // Inside its fuselage, where its cabin is heard from: the cabin you walk in, or the seats of a small one.
     bool insideHull(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Under its roof, out of the weather: inside the hull, or on an upper deck over the walkable box (the
+    // Solstice's lounge and flight deck sit ~4 m up, over the main cabin's 5 m top). No rain, cloud or fog in here.
+    bool sheltered(const Aircraft& a, const glm::vec3& world) const;
     // Can you walk about inside (it has a cabin to stand in), or only sit in its seats?
     bool walkable(const Aircraft& a) const;
     // The best seat to ride in as a passenger (the lounge, first class, or any seat away from the controls).
