@@ -524,6 +524,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 
 Simulation::~Simulation()
 {
+    m_others.clear(); // (their bodies are in the physics world)
     carpacks::detach(&m_carModels);
     m_walkIn.reset(); // (its cabins go with the physics world)
     m_playerCar = nullptr;
@@ -572,6 +573,7 @@ Simulation::~Simulation()
 
 void Simulation::setWorld(std::shared_ptr<const World> world)
 {
+    m_others.clear(); // a new world: the other players join again
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();
@@ -2646,6 +2648,7 @@ void Simulation::step(const SimInput& rawInput)
     if (walkingToCar())
         stepWalkToCar(input); // (steers his feet to the door)
     { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
+    if (!m_others.empty()) { RL_SIM_SCOPE("sim: other players"); stepOtherPlayers(); }
     {
         RL_SIM_SCOPE("sim: combat");
         m_combat->afterPlayer(*m_player, m_playerCar);
@@ -2678,22 +2681,27 @@ void Simulation::step(const SimInput& rawInput)
 
     // Keep solid ground under the player, and ahead of a fast car.
     RL_SIM_SECTION_BEGIN(collisionSection, "sim: collision");
+    std::vector<glm::vec3> focus;
     if (m_playerCar) {
         const glm::vec3 p = m_playerCar->current.position, v = m_playerCar->vehicle->state().velocity;
-        m_collision->update({p, p + v * 1.5f});
+        focus = {p, p + v * 1.5f};
     } else if (m_playerBoat) {
         const glm::vec3 p = m_playerBoat->current.position, v = m_playerBoat->velocity;
-        m_collision->update({p, p + v * 1.5f});
+        focus = {p, p + v * 1.5f};
     } else if (m_playerBike) {
         const glm::vec3 p = m_playerBike->current.position, v = m_playerBike->velocity;
-        m_collision->update({p, p + v * 1.5f});
+        focus = {p, p + v * 1.5f};
     } else if (const aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft ? m_pilotAircraft : m_cabinAircraft)) {
         // Its wheels need the ground ahead: a takeoff run covers 70 m a second.
         const glm::vec3 p = a->position, v = a->velocity;
-        m_collision->update({p, p + v * 1.5f, p + v * 3.0f});
+        focus = {p, p + v * 1.5f, p + v * 3.0f};
     } else {
-        m_collision->update({m_player->feet()});
+        focus = {m_player->feet()};
     }
+    // Solid ground under every other player too (Redline Online: one update takes every focus at once).
+    for (const OtherPlayer& o : m_others)
+        focus.push_back(o.body->feet());
+    m_collision->update(focus);
     RL_SIM_SECTION_END(collisionSection);
 
     if (beforePhysicsStep) {
@@ -2704,6 +2712,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: aircraft after"); stepAircraftAfter(); } // (before the player's: it carries him)
     { RL_SIM_SCOPE("sim: walk-in after"); stepWalkInAfter(); }
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
+    if (!m_others.empty()) afterOtherPlayers();
     // Standing still in a flying aircraft's cabin: the floor banks and pitches with it, and a real one's people
     // feel the pull square to the floor (a turn flown properly), so they don't slide. Ours feels the world's
     // gravity, so he crept down the slope of every turn and out through the wall: held where he stopped.
@@ -6902,6 +6911,75 @@ bool Simulation::stageFeud(bool blows)
     if (m_feudScene.a)
         m_feudScene = {};
     return startFeudScene(*a, *b, int(blows ? memory::Clash::Blows : kind == memory::Clash::Blows ? memory::Clash::Words : kind));
+}
+
+// --- Redline Online (N0): the other players ---------------------------------
+
+uint32_t Simulation::addPlayer(const glm::vec3& feet, float yaw)
+{
+    m_collision->preload(feet, 40.0f);
+    OtherPlayer o;
+    o.id = m_nextPlayerId++;
+    o.body = std::make_unique<Player>(*m_physics, m_rig, feet, yaw);
+    m_others.push_back(std::move(o));
+    return m_others.back().id;
+}
+
+bool Simulation::removePlayer(uint32_t id)
+{
+    for (auto it = m_others.begin(); it != m_others.end(); ++it)
+        if (it->id == id) {
+            m_others.erase(it);
+            return true;
+        }
+    return false;
+}
+
+bool Simulation::setPlayerInput(uint32_t id, const PlayerInput& input)
+{
+    for (OtherPlayer& o : m_others)
+        if (o.id == id) {
+            o.input = input;
+            return true;
+        }
+    return false;
+}
+
+const Player* Simulation::otherPlayer(uint32_t id) const
+{
+    for (const OtherPlayer& o : m_others)
+        if (o.id == id)
+            return o.body.get();
+    return nullptr;
+}
+
+Player* Simulation::otherPlayer(uint32_t id)
+{
+    for (OtherPlayer& o : m_others)
+        if (o.id == id)
+            return o.body.get();
+    return nullptr;
+}
+
+std::vector<uint32_t> Simulation::otherPlayerIds() const
+{
+    std::vector<uint32_t> ids;
+    ids.reserve(m_others.size());
+    for (const OtherPlayer& o : m_others)
+        ids.push_back(o.id);
+    return ids;
+}
+
+void Simulation::stepOtherPlayers()
+{
+    for (OtherPlayer& o : m_others)
+        o.body->step(o.input, kStep);
+}
+
+void Simulation::afterOtherPlayers()
+{
+    for (OtherPlayer& o : m_others)
+        o.body->afterPhysics();
 }
 
 } // namespace sandbox
