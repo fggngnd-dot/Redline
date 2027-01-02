@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -245,7 +247,13 @@ int main()
             Simulation fresh(world); // (a street of its own: nothing left over from the scenes above)
             for (int i = 0; i < 180; ++i)
                 fresh.update({}, Simulation::kStep);
-            fresh.spawnPlayerInCar(model, fresh.player().feet(), fresh.player().yaw());
+            // (The street's collision first: on a loaded Windows runner it came in late and the car fell through the
+            // road, 14.8 m/s "without the boost" after 1.5 s, which is g: PR 404's checks-1.)
+            const glm::vec3 at = fresh.player().feet();
+            const auto from = std::chrono::steady_clock::now();
+            while (!fresh.warmCollision(at, 40.0f) && std::chrono::steady_clock::now() - from < std::chrono::seconds(30))
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            fresh.spawnPlayerInCar(model, at, fresh.player().yaw());
             for (int i = 0; i < 30; ++i)
                 fresh.update({}, Simulation::kStep);
             SimInput go; // (on the throttle: a car standing still holds itself on its brakes)
@@ -253,10 +261,15 @@ int main()
             go.carBoost = boost;
             for (float t = 0.0f; t < 1.0f; t += Simulation::kStep)
                 fresh.update(go, Simulation::kStep);
-            return fresh.playerCar() && fresh.playerCar()->vehicle ? glm::length(fresh.playerCar()->vehicle->state().velocity) : -1.0f;
+            // Along the road only: a fall (or a bounce) isn't the boost.
+            if (!fresh.playerCar() || !fresh.playerCar()->vehicle)
+                return -1.0f;
+            const glm::vec3 v = fresh.playerCar()->vehicle->state().velocity;
+            return glm::length(glm::vec2(v.x, v.z));
         };
         const float still = run(false), boosted = run(true);
         std::printf("    (after 1 s: %.2f m/s without, %.1f m/s with the boost held)\n", still, boosted);
+        check(still < 9.0f, "without it, no faster than an everyday launch (m/s after 1 s; the engine may still be starting)", still);
         check(boosted > still + 4.0f, "the boost held shoves the car forward from a standstill", boosted);
     }
     if (g_failures)
