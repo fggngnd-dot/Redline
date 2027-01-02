@@ -54,6 +54,23 @@
   up at a dock, at anchor or adrift) and puts him back at the helm if he saved there (save block
   `boats`: `owned <uid> <model key> <damage> <fuel> world x y z yaw <tied|anchor|adrift> [home ...]
   [aboard]`). A marina boat he took out is the same boat on load, not a second copy.
+- **Boats through the year** (`BoatSeasons.h`, `SimBoatSeasons.cpp`): the lake freezes in winter, so
+  boats are for the warm months, the way Shy Town's real harbours run (slips let 1 May to 31 October).
+  Every slip at Navel Pier, the coast piers and out of town is a berth with its own two dates: out
+  through October (a few stragglers into mid November while the water stays open), back in from late
+  April through May once the ice is out and the water is over 4 C. Ice in a slip always keeps its boat
+  out. Trailerable boats (up to 8.7 m) go onto the Tollgate Slipway 24 trailer in the harbour's winter
+  yard (rows of trailers on open parkland or the lakefront by each harbour); the big ones (cruisers,
+  yachts, the water taxi, the River Cat) are laid up away and the canoe is racked in a garage. The Bulwark
+  tug, the fireboat and the hovercraft work all year where the water is open. Boats come and go where
+  the player can't see (over 260 m away), or all at once when the date jumps (a new game, a load).
+  Trailers with their boats stand in the world within 150 m of the player (the boat's weight on the
+  trailer's axles, the two not pushing each other); a trailer backed into the water far enough floats
+  its boat off. Lake traffic only goes out in season. **Teo's boats never freeze in**: ice round one he
+  left in the water and the harbour hauls it out onto a trailer in the nearest yard and tells him;
+  frozen in at the helm for 12 s, it hauls him and the boat out together. In spring the yard puts his
+  boat back at its own slip. Save lines `... yard` (on a trailer) and `... laidup`. Without the
+  Slipway's pack the trailerable boats are laid up away too. `RedlineBoatChecks season` runs a year.
 - **Swimming** (`Swimmer.h`): float, tread water, swim, dive and run out of breath, shoved about by
   waves and wakes.
 - Every engine, splash and slap of water is a real recording.

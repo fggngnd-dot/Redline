@@ -268,6 +268,10 @@ struct Boat {
     uint32_t uid = 0;          // its number in the save (ids change from run to run)
     glm::vec3 home{0.0f};      // where it was put in the world (a marina slip), and its heading
     float homeYaw = 0.0f;
+    // Out of the water on its trailer (water/BoatSeasons.h): the game sets it onto the trailer's bunks each
+    // step (Simulation::stepCarriedBoats); no water forces, no gravity of its own. 0: not on one.
+    uint32_t carrier = 0;      // the trailer's car id
+    glm::vec3 carriedAt{0.0f}; // its hull frame origin in the trailer's car frame
 };
 
 class BoatSystem {
@@ -333,6 +337,9 @@ public:
     void standUp(Boat& b);
     // Tied up where it lies (bow and stern lines to its own spot).
     void moor(Boat& b);
+    // Onto a trailer's bunks (carrier = the trailer's car id, at = where the hull's origin sits in the trailer's
+    // frame) or off them (carrier 0: back to the water's forces and its own weight, where it is).
+    void carry(Boat& b, uint32_t carrier, const glm::vec3& at);
     // The anchor: down (it falls to the bottom, the rode pays out) or up (weighed in).
     void dropAnchor(Boat& b);
     void raiseAnchor(Boat& b);

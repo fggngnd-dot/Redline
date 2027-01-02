@@ -209,6 +209,7 @@ add_library(RedlineGame STATIC
     src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/SimBoatSeasons.cpp
     src/ExcavatorRide.cpp
     src/CarBoarding.cpp
     src/Simulation.h
@@ -369,6 +370,7 @@ add_library(RedlineGame STATIC
     src/water/BoatPackView.cpp
     src/water/BoatPackView.h
     src/water/Boats.cpp
+    src/water/BoatSeasons.cpp
     src/water/BoatWalk.cpp
     src/water/Boats.h
     src/water/BoatAudio.cpp
