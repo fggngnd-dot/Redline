@@ -151,7 +151,7 @@ private:
     // the first crash, whichever comes first; the other waits for it).
     void build(int model, int variant, bool parallel = true);
     // Cuts a split's variant from `src` (any thread: it reads only what it's given).
-    static void addBacking(Piece& piece);
+    static void addBacking(Piece& piece, bool shell = false);
     static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
                         bool parallel, bool fine, const DoorCut* doors = nullptr);
     // A handed-over car's real doors, hood and trunk for that variant (DoorCuts.h), if matched to its light copy.

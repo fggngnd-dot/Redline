@@ -684,8 +684,8 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
             WorkerPool::shared().parallelFor(d.vertices.size(), 4096, bindRange);
         else
             bindRange(0, d.vertices.size());
-        if (p > 0 && !glass)
-            addBacking(piece);
+        if (!glass)
+            addBacking(piece, p == 0);
     }
 }
 
@@ -693,7 +693,11 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
 // from one side only, and from behind it vanished (vvslov 01-02: the police car's loose driver's door was see-through,
 // a fire truck's back step half invisible). Its inner face: the same triangles turned round, 4 mm in, the colour of a
 // panel's inside (bare primer and seam sealer, a bumper cover's black plastic), bent by the same nodes.
-void DamageView::addBacking(Piece& piece)
+//
+// The shell (shell true) gets one under its painted skin only: a fender, the roof, a quarter panel torn open at a seam or
+// folded over showed the world through it from behind too (vvslov 01-02: "it happens on most of them"). Its trim,
+// underside and cabin are solid things already, and doubling them would only cost.
+void DamageView::addBacking(Piece& piece, bool shell)
 {
     MeshData& d = piece.data;
     const size_t n = d.vertices.size(), tris = d.indices.size() / 3;
@@ -701,9 +705,35 @@ void DamageView::addBacking(Piece& piece)
     piece.backIndices = d.indices.size();
     if (n == 0 || tris == 0)
         return;
-    d.vertices.reserve(n * 2);
-    piece.skin.reserve(n * 2);
-    for (size_t i = 0; i < n; ++i) {
+    const auto skinned = [&](uint32_t i) {
+        const redline::Vertex& v = d.vertices[i];
+        return v.material == float(redline::Material::Paint) && v.uv.y > -0.5f;
+    };
+    std::vector<uint32_t> keep; // the triangles that get a back
+    keep.reserve(tris);
+    std::vector<int32_t> to(n, -1); // a front vertex -> its back one
+    for (size_t t = 0; t < tris; ++t) {
+        const uint32_t a = d.indices[t * 3], b = d.indices[t * 3 + 1], c = d.indices[t * 3 + 2];
+        if (shell && !(skinned(a) && skinned(b) && skinned(c)))
+            continue;
+        keep.push_back(uint32_t(t));
+    }
+    if (keep.empty()) {
+        piece.backVertices = 0; // (none: nothing to strip later either)
+        return;
+    }
+    size_t backs = 0;
+    for (uint32_t t : keep)
+        for (int k = 0; k < 3; ++k)
+            if (to[d.indices[t * 3 + uint32_t(k)]] < 0)
+                to[d.indices[t * 3 + uint32_t(k)]] = int32_t(n + backs++);
+    d.vertices.reserve(n + backs);
+    piece.skin.reserve(n + backs);
+    std::vector<uint32_t> order(backs);
+    for (size_t i = 0; i < n; ++i)
+        if (to[i] >= 0)
+            order[size_t(to[i]) - n] = uint32_t(i);
+    for (uint32_t i : order) {
         redline::Vertex v = d.vertices[i];
         v.position -= v.normal * 0.004f;
         v.normal = -v.normal;
@@ -714,10 +744,10 @@ void DamageView::addBacking(Piece& piece)
         d.vertices.push_back(v);
         piece.skin.push_back(piece.skin[i]);
     }
-    d.indices.reserve(d.indices.size() * 2);
-    for (size_t t = 0; t < tris; ++t) {
+    d.indices.reserve(d.indices.size() + keep.size() * 3);
+    for (uint32_t t : keep) {
         const uint32_t a = d.indices[t * 3], b = d.indices[t * 3 + 1], c = d.indices[t * 3 + 2];
-        d.indices.insert(d.indices.end(), {uint32_t(a + n), uint32_t(c + n), uint32_t(b + n)});
+        d.indices.insert(d.indices.end(), {uint32_t(to[a]), uint32_t(to[c]), uint32_t(to[b])});
     }
 }
 
@@ -726,6 +756,9 @@ size_t DamageView::backingTriangles(int model, int variant) const
     if (model < 0 || size_t(model) >= m_split.size())
         return 0;
     size_t t = 0;
+    const auto& shell = m_split[size_t(model)].shell;
+    if (size_t(variant) < shell.size() && shell[size_t(variant)].backVertices > 0)
+        t += (shell[size_t(variant)].data.indices.size() - shell[size_t(variant)].backIndices) / 3;
     for (const auto& part : m_split[size_t(model)].parts)
         if (size_t(variant) < part.size() && part[size_t(variant)].backVertices > 0)
             t += (part[size_t(variant)].data.indices.size() - part[size_t(variant)].backIndices) / 3;
@@ -1048,9 +1081,12 @@ bool DamageView::shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>&
     const Bent& b = it->second.shell[0];
     if (b.vertices.size() != piece.data.vertices.size() || b.vertices.empty())
         return false;
-    built = piece.data.vertices;
-    bent = b.vertices;
-    indices.assign(piece.data.indices.begin(), piece.data.indices.end());
+    // (its painted skin only, not the inner face addBacking gave it)
+    const size_t nv = piece.backVertices > 0 ? piece.backVertices : piece.data.vertices.size();
+    const size_t ni = piece.backVertices > 0 ? piece.backIndices : piece.data.indices.size();
+    built.assign(piece.data.vertices.begin(), piece.data.vertices.begin() + std::ptrdiff_t(nv));
+    bent.assign(b.vertices.begin(), b.vertices.begin() + std::ptrdiff_t(nv));
+    indices.assign(piece.data.indices.begin(), piece.data.indices.begin() + std::ptrdiff_t(ni));
     return true;
 }
 
