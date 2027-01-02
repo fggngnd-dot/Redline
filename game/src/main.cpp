@@ -3325,16 +3325,6 @@ int run(int argc, char** argv, bool timeTravel)
     std::vector<std::unique_ptr<redline::Mesh>> propMeshes;
     for (int k = 0; k < int(sandbox::PropKind::Count); ++k)
         propMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::propMesh(sandbox::PropKind(k))));
-    // Boats (water/): hull and outboard per model.
-    struct BoatMeshSet {
-        std::unique_ptr<redline::Mesh> hull, engine;
-        glm::vec3 pivot{0.0f};
-    };
-    std::vector<BoatMeshSet> boatMeshes;
-    for (size_t m = 0; m < sandbox::water::boatCatalogue().size(); ++m) {
-        sandbox::water::BoatMeshes bm = sandbox::water::boatMeshes(int(m));
-        boatMeshes.push_back({std::make_unique<redline::Mesh>(bm.hull), std::make_unique<redline::Mesh>(bm.engine), bm.enginePivot});
-    }
 
     // Bikes (bikes/): every moving part its own mesh, per model; and the share-bike dock's bay and kiosk.
     struct BikeMeshSet {
@@ -10675,34 +10665,24 @@ int run(int argc, char** argv, bool timeTravel)
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
         drawLap("dl: props");
-        // --- Boats: vvslov's models (every piece moving, BoatPackView.h), else the hull and the outboard turned by the helm ---
+        // --- Boats: vvslov's models, every piece moving (BoatPackView.h). Nothing else: no boat is built in code (a boat
+        // whose model isn't read yet isn't drawn until it is) ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
             if (glm::dot(pos - viewPos, pos - viewPos) > 1500.0f * 1500.0f)
                 continue;
             const glm::quat rot = glm::slerp(b->previous.rotation, b->current.rotation, blend);
             const bool aboardBoat = sim.playerBoat() == b.get() || sim.deckBoat() == b.get();
-            if (boatPackView.draw(instances, *b, sim.boats().design(*b), pos, rot, glm::length(pos - viewPos), aboardBoat,
-                                  float(sim.time())))
-                continue;
-            const BoatMeshSet& m = boatMeshes[size_t(b->model)];
-            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
-            instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
-            const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
-            instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
+            boatPackView.draw(instances, *b, sim.boats().design(*b), pos, rot, glm::length(pos - viewPos), aboardBoat, float(sim.time()));
         }
         // The vehicle showroom's boats, up on their cradles (on show only: there's no water in there).
         for (const auto& b : vehicleShowroom.boatsOnShow()) {
-            if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f || size_t(b.model) >= boatMeshes.size())
+            if (glm::dot(b.position - viewPos, b.position - viewPos) > 600.0f * 600.0f ||
+                size_t(b.model) >= sandbox::water::boatCatalogue().size())
                 continue;
             const glm::quat rot = glm::angleAxis(b.yaw, glm::vec3(0, 1, 0));
-            if (boatPackView.drawStill(instances, sandbox::water::boatCatalogue()[size_t(b.model)], b.position, rot,
-                                       glm::length(b.position - viewPos)))
-                continue;
-            const BoatMeshSet& m = boatMeshes[size_t(b.model)];
-            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
-            instances.push_back({m.hull.get(), glm::mat3_cast(rot), b.position, gelcoat});
-            instances.push_back({m.engine.get(), glm::mat3_cast(rot), b.position + rot * m.pivot, gelcoat});
+            boatPackView.drawStill(instances, sandbox::water::boatCatalogue()[size_t(b.model)], b.position, rot,
+                                   glm::length(b.position - viewPos));
         }
         drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,

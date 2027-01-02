@@ -893,6 +893,175 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.stripeColour = {0.1f, 0.25f, 0.6f};
             d.bottomColour = {0.12f, 0.12f, 0.13f};
         }
+        {
+            // Skagen Kystvagt 45 (vvslov's lake work boats, 01-01): a 2011 coast guard response boat, an aluminium deep-vee
+            // with a foam collar, two 825 hp diesels on water jets with reverse buckets, a heated cabin for four on shock seats, a
+            // fire monitor, rescue platforms both sides. Numbers after the 45 ft response boats its sheet follows (13.9 m, 4 m beam,
+            // ~17 t, 42 knots) and the model (13.68 m hull, 3.83 m, 66 cm draft).
+            BoatDesign& d = v[size_t(BoatModel::Kystvagt45)];
+            d.tuning.pressureQuadratic = 400.0f; // a planing hull runs on a sliver of water
+            d.name = "Kystvagt 45";
+            d.maker = "Skagen";
+            d.style = "coast guard response boat";
+            d.pack = "skagen-kystvagt-45";
+            d.hull = hullOf(13.681f, 3.828f, 2.8f, 22.0f, 50.0f, 1.9f, 0.3f, 0.6f, 0.4f, 0.5f, 0.9f);
+            d.mass = 11500.0f; // boat, fuel, four crew and the rescue gear
+            d.centreOfMass = {0.0f, 0.5f, -1.2f};
+            d.power = 1230000.0f;
+            d.propEfficiency = 0.55f;
+            d.staticThrust = 110000.0f;
+            d.propeller = {0.0f, 0.04f, -5.6f}; // the jets' intakes in the bottom, ahead of the transom
+            d.inboard = true; // the diesels are under the cabin floor
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.5f;
+            d.steerRate = 1.0f;
+            d.throttleRate = 0.8f;
+            d.spoolTime = 1.2f;
+            d.reverseShare = 0.6f; // the reverse buckets
+            d.finArea = 0.3f;
+            d.appendageDrag = 0.03f;
+            d.windageFront = 12.0f, d.windageSide = 34.0f, d.windageHeight = 2.2f, d.windageForward = 0.8f;
+            d.helmSeat = {-0.84f, 2.22f, 0.71f};
+            d.deckY = 1.66f;
+            d.maxRpm = 2300.0f;
+            d.topSpeed = 21.0f;
+        }
+        {
+            // Skagen Isbjorn 28 (vvslov's lake work boats, 01-01): a 2020 ice-class harbour tug, two diesels on two azimuth
+            // thrusters aft (they turn the whole push, no rudder), escort winches, a tow hook, a deck crane, a wheelhouse with
+            // windows all round, mess, galley and cabins below. Numbers after the 28 m ASD tugs its sheet follows (28 m, 12-13 m
+            // beam, two of ~2,500 kW, 80 t bollard pull, 13 knots) and the model (28.22 m hull, 12.9 m, 4.05 m draft).
+            BoatDesign& d = v[size_t(BoatModel::Isbjorn28)];
+            d.name = "Isbjorn 28";
+            d.maker = "Skagen";
+            d.style = "harbour tug";
+            d.pack = "skagen-isbjorn-28";
+            d.hull = hullOf(28.222f, 12.9f, 11.6f, 16.0f, 38.0f, 6.0f, 0.6f, 1.2f, 0.4f, 0.85f, 0.95f);
+            d.mass = 830000.0f;
+            d.centreOfMass = {0.0f, 3.0f, -1.0f};
+            d.power = 5000000.0f;
+            d.propEfficiency = 0.65f; // propellers in nozzles
+            d.staticThrust = 785000.0f;
+            d.propeller = {0.0f, 0.1f, -10.55f};
+            d.inboard = true;  // the diesels are in the engine room
+            d.azimuth = true;  // and the thrusters under the stern turn the push
+            d.maxSteer = 1.1f;
+            d.lockAtSpeed = 1.0f;
+            d.steerRate = 0.6f;
+            d.throttleRate = 0.4f;
+            d.spoolTime = 2.0f;
+            d.reverseShare = 0.9f;
+            d.finArea = 2.0f;
+            d.appendageDrag = 0.27f;
+            d.windageFront = 80.0f, d.windageSide = 160.0f, d.windageHeight = 5.0f, d.windageForward = 1.2f;
+            d.helmSeat = {0.0f, 11.27f, -0.664f};
+            d.deckY = 10.69f;
+            d.maxRpm = 1800.0f;
+            d.topSpeed = 6.2f;
+        }
+        {
+            // Pell Riverlight 98 (vvslov's lake work boats, 01-01): a 2014 river tour boat, a steel hull under a glazed saloon
+            // with a bar and an open top deck, two diesels on shafts and rudders, a bow thruster, lamp posts along the rails. Numbers
+            // after the 98 ft architecture tour boats its sheet follows (30 m, 7.5 m beam, ~150 t, 10 knots) and the model (30.24 m
+            // hull, 7.41 m, 1.46 m draft). Low and long to get under the river's bridges.
+            BoatDesign& d = v[size_t(BoatModel::Riverlight98)];
+            d.name = "Riverlight 98";
+            d.maker = "Pell";
+            d.style = "river tour boat";
+            d.pack = "pell-riverlight-98";
+            d.hull = hullOf(30.241f, 7.41f, 6.9f, 6.0f, 30.0f, 2.6f, 0.3f, 0.6f, 0.6f, 0.75f, 0.95f);
+            d.mass = 190000.0f;
+            d.centreOfMass = {0.0f, 1.8f, -1.0f};
+            d.power = 600000.0f;
+            d.propEfficiency = 0.55f;
+            d.staticThrust = 90000.0f;
+            d.propeller = {0.0f, 0.51f, -12.873f};
+            d.inboard = true;
+            d.rudder = {0.0f, 0.6f, -13.9f};
+            d.propDisc = 1.6f;
+            d.maxSteer = 0.6f;
+            d.lockAtSpeed = 1.0f;
+            d.steerRate = 0.4f;
+            d.throttleRate = 0.5f;
+            d.spoolTime = 1.5f;
+            d.finArea = 2.0f;
+            d.appendageDrag = 0.3f;
+            d.windageFront = 30.0f, d.windageSide = 140.0f, d.windageHeight = 3.0f, d.windageForward = 0.5f;
+            d.helmSeat = {0.0f, 2.97f, 9.896f};
+            d.deckY = 2.41f;
+            d.maxRpm = 1800.0f;
+            d.topSpeed = 5.2f;
+        }
+        {
+            // Skagen Fjordland 62 (vvslov's lake work boats, 01-01): a 2016 car and passenger ferry, drive-through with a bow
+            // visor and ramps at both ends, a car deck, lounges and a cafe above, a bridge on top, two diesels on shafts and a bow
+            // thruster. Numbers after the 60 m island ferries its sheet follows (62 m, 15 m beam, 30 cars, ~1,600 t, 12 knots) and
+            // the model (60.2 m hull, 14.96 m, 3.22 m draft).
+            BoatDesign& d = v[size_t(BoatModel::Fjordland62)];
+            d.name = "Fjordland 62";
+            d.maker = "Skagen";
+            d.style = "car and passenger ferry";
+            d.pack = "skagen-fjordland-62";
+            d.hull = hullOf(60.202f, 14.961f, 14.2f, 6.0f, 30.0f, 7.0f, 0.5f, 1.0f, 0.6f, 0.75f, 0.95f);
+            d.mass = 1700000.0f;
+            d.centreOfMass = {0.0f, 5.0f, -2.0f};
+            d.power = 4500000.0f;
+            d.propEfficiency = 0.65f;
+            d.staticThrust = 560000.0f;
+            d.propeller = {0.0f, 1.499f, -25.301f};
+            d.inboard = true;
+            d.rudder = {0.0f, 1.8f, -26.8f};
+            d.propDisc = 6.0f;
+            d.maxSteer = 0.6f;
+            d.lockAtSpeed = 1.0f;
+            d.steerRate = 0.25f;
+            d.throttleRate = 0.3f;
+            d.spoolTime = 2.5f;
+            d.finArea = 9.0f;
+            d.appendageDrag = 1.2f;
+            d.windageFront = 180.0f, d.windageSide = 760.0f, d.windageHeight = 8.0f, d.windageForward = 1.0f;
+            d.helmSeat = {-0.95f, 16.119f, 12.249f};
+            d.deckY = 15.519f;
+            d.maxRpm = 900.0f;
+            d.topSpeed = 6.0f;
+        }
+        {
+            // Ironport 730 Halvor Brandt (vvslov's lake work boats, 01-01): a 1971 self-unloading lake freighter, a long hold
+            // under 20 hatches, belts in tunnels under the hold feeding a boom that swings over the side, the pilothouse forward
+            // and the engine, galley and cabins aft, one screw and a bow thruster. Numbers after the 730 ft lakers its sheet follows
+            // (222-230 m, 23 m beam, ~8.5 m laden draft, ~7,000 hp, 12-14 knots) and the model (229.9 m hull, 22.98 m). Laden: she
+            // takes a mile to stop.
+            BoatDesign& d = v[size_t(BoatModel::Laker730)];
+            // A ship's long, fair entry and run (HydroTuning::fairShare): her resistance is mostly skin friction and
+            // waves, ~600 kN at 14 knots, not water piled on flat panels.
+            d.tuning.fairShare = 0.2f;
+            d.name = "Halvor Brandt";
+            d.maker = "Ironport";
+            d.style = "lake freighter";
+            d.pack = "ironport-halvor-brandt";
+            d.hull = hullOf(229.9f, 22.98f, 22.6f, 2.0f, 12.0f, 13.6f, 0.6f, 0.8f, 0.8f, 0.55f, 0.9f);
+            d.mass = 38000000.0f;
+            d.centreOfMass = {0.0f, 7.0f, 0.0f};
+            d.power = 5200000.0f;
+            d.propEfficiency = 0.6f;
+            d.staticThrust = 1100000.0f;
+            d.propeller = {0.0f, 3.6f, -111.5f};
+            d.inboard = true;
+            d.rudder = {0.0f, 4.5f, -113.6f};
+            d.propDisc = 24.0f;
+            d.maxSteer = 0.6f;
+            d.lockAtSpeed = 1.0f;
+            d.steerRate = 0.1f;
+            d.throttleRate = 0.15f;
+            d.spoolTime = 4.0f;
+            d.finArea = 40.0f;
+            d.appendageDrag = 4.0f;
+            d.windageFront = 420.0f, d.windageSide = 2300.0f, d.windageHeight = 10.0f, d.windageForward = -60.0f;
+            d.helmSeat = {-2.05f, 18.349f, 95.591f};
+            d.deckY = 17.749f;
+            d.maxRpm = 110.0f;
+            d.topSpeed = 6.2f; // 12 knots laden (14 in ballast)
+        }
         // What each is built of and what keeps it up once holed (water milestone 4). US rules have
         // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
         // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
@@ -930,6 +1099,11 @@ const std::vector<BoatDesign>& boatCatalogue()
         damage(BoatModel::SkirlH6, HullMaterial::Aluminium, 1.2f, true, 0.0024f); // the raft's sealed buoyancy tanks
         damage(BoatModel::Nautilid3, HullMaterial::Steel, 0.0f, true, 0.0f);
         damage(BoatModel::Warden25, HullMaterial::Aluminium, 0.0f, false, 0.0024f, 3.0f);
+        damage(BoatModel::Kystvagt45, HullMaterial::Aluminium, 0.0f, false, 0.0063f, 6.0f);
+        damage(BoatModel::Isbjorn28, HullMaterial::Steel, 0.0f, false, 0.025f);
+        damage(BoatModel::Riverlight98, HullMaterial::Steel, 0.0f, false, 0.025f);
+        damage(BoatModel::Fjordland62, HullMaterial::Steel, 0.0f, false, 0.05f);
+        damage(BoatModel::Laker730, HullMaterial::Steel, 0.0f, false, 0.1f);
         return v;
     }();
     return list;

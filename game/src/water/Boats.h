@@ -176,6 +176,11 @@ enum class BoatModel : int {
     // Batch 4 (01-02, the lake work boats): the Skua 3, Portage 16, Maestrale 42, Crosstown 43 and Cascade 90 took the
     // Wave Weasel's, Paddle Duck's, Gold Coast 42's, water taxi's and fireboat's places above.
     Warden25,         // police RIB
+    Kystvagt45,       // coast guard response boat
+    Isbjorn28,        // harbour tug
+    Riverlight98,     // river tour boat
+    Fjordland62,      // car and passenger ferry
+    Laker730,         // self-unloading lake freighter
     Count
 };
 const std::vector<BoatDesign>& boatCatalogue();

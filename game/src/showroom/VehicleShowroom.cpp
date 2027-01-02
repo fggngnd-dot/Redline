@@ -7,6 +7,7 @@
 #include "Surfaces.h"
 #include "bikes/Bikes.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatPacks.h"
 #include "water/Boats.h"
 
 #include <redline/MeshBuilder.h>
@@ -61,13 +62,14 @@ const std::vector<ShowroomLayout::BoatSize>& boatSizes()
     static std::vector<ShowroomLayout::BoatSize> sizes;
     if (sizes.empty())
         for (size_t m = 0; m < water::boatCatalogue().size(); ++m) {
-            const redline::MeshData hull = water::boatMeshes(int(m)).hull;
+            // The model's frame, in the hull frame (keel at 0), else the hull's numbers.
+            const water::BoatDesign& d = water::boatCatalogue()[m];
+            const water::BoatPackInfo* info = d.pack.empty() ? nullptr : water::boatPackInfo(d.pack);
             glm::vec3 lo(1e9f), hi(-1e9f);
-            for (const redline::Vertex& v : hull.vertices) {
-                lo = glm::min(lo, v.position);
-                hi = glm::max(hi, v.position);
-            }
-            if (hull.vertices.empty()) {
+            if (info) {
+                lo = info->hullLo + info->packToHull(d.keel);
+                hi = info->hullHi + info->packToHull(d.keel);
+            } else {
                 const water::HullShape& h = water::boatCatalogue()[m].hull;
                 lo = {-h.beam * 0.5f, 0.0f, -h.length * 0.5f};
                 hi = {h.beam * 0.5f, h.depth + h.sheerRise, h.length * 0.5f};
@@ -78,15 +80,14 @@ const std::vector<ShowroomLayout::BoatSize>& boatSizes()
             b.arm = std::min(b.width * 0.32f, 1.6f);
             for (int k = 0; k < 2; ++k) {
                 b.stationZ[k] = b.centre.y + (k == 0 ? -0.28f : 0.28f) * b.length;
-                float keel = 1e9f, bilge = 1e9f;
-                for (const redline::Vertex& v : hull.vertices) {
-                    if (std::abs(v.position.z - b.stationZ[k]) > 0.6f)
-                        continue;
-                    if (std::abs(v.position.x - b.centre.x) < 0.3f)
-                        keel = std::min(keel, v.position.y);
-                    if (std::abs(std::abs(v.position.x - b.centre.x) - b.arm) < 0.25f)
-                        bilge = std::min(bilge, v.position.y);
-                }
+                // (From the hull the physics floats: the same shape as the model's below the waterline.)
+                const water::HullModel& hull = water::boatHull(int(m));
+                const float len = std::max(hull.shape.length, 0.1f);
+                const water::HullModel::Station st = hull.station(std::clamp(b.stationZ[k] / len + 0.5f, 0.0f, 1.0f));
+                float keel = st.keelY, bilge = 1e9f;
+                for (float y = st.keelY; y <= st.sheerY && bilge > 1e8f; y += 0.02f)
+                    if (water::HullModel::halfWidthAt(st, y) >= b.arm)
+                        bilge = y;
                 b.keelAt[k] = keel < 1e8f ? keel : lo.y;
                 b.bilgeAt[k] = bilge < 1e8f ? bilge : b.keelAt[k];
             }

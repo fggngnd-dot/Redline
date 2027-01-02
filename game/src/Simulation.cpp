@@ -1227,23 +1227,25 @@ void Simulation::placeMarina()
     // dock, each tied up in the nearest water deep enough for it. (Until the map's swamp and river water are in
     // the ground, that's the lake shore nearest them.)
     const map::MapPlaces places(*m_world);
-    auto tieUpNear = [&](const char* placeName, BoatModel model, float reach) {
-        for (const map::MapPlace& pl : places.all()) {
-            if (pl.name != placeName)
-                continue;
+    auto tieUpAt = [&](const char* placeName, glm::vec2 near, BoatModel model, float reach) {
+        {
             const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
             const float draft = water::boatRestWaterline(int(model));
             const float need = kWaterLevel - (draft + 0.3f); // (an airboat runs in a hand's depth of water)
             for (float r = 0.0f; r <= reach; r += r < 200.0f ? 4.0f : 10.0f)
                 for (int k = 0; k < (r > 0.0f ? 24 : 1); ++k) {
                     const float a = float(k) * 0.2618f;
-                    const glm::vec2 at = pl.position + glm::vec2(std::cos(a), std::sin(a)) * r;
+                    const glm::vec2 at = near + glm::vec2(std::cos(a), std::sin(a)) * r;
                     const glm::vec2 fore(std::cos(a + 1.5708f), std::sin(a + 1.5708f)); // along the shore
                     bool deep = true;
                     for (float t : {-0.5f, 0.0f, 0.5f})
                         for (float w : {-0.5f, 0.5f})
                             deep = deep && m_world->island().heightAt(at + fore * (t * d.hull.length) +
                                                                        glm::vec2(fore.y, -fore.x) * (w * water::overallBeam(d.hull))) < need;
+                    // Clear of the boats already tied up here (the tug and the freighter share the port).
+                    for (const Berth& o : m_berths)
+                        deep = deep && glm::distance(glm::vec2(o.at.x, o.at.z), at) >
+                                           0.5f * (d.hull.length + water::boatCatalogue()[size_t(o.model)].hull.length) + 6.0f;
                     if (!deep)
                         continue;
                     layBerth(int(model), {at.x, kWaterLevel - draft, at.y}, std::atan2(fore.x, fore.y), 2, m_marina);
@@ -1252,13 +1254,30 @@ void Simulation::placeMarina()
                     return;
                 }
             redline::log::info(std::string("No water deep enough for the ") + d.name + " near " + placeName);
-            return;
         }
+    };
+    auto tieUpNear = [&](const char* placeName, BoatModel model, float reach) {
+        for (const map::MapPlace& pl : places.all())
+            if (pl.name == placeName) {
+                tieUpAt(placeName, pl.position, model, reach);
+                return;
+            }
     };
     tieUpNear("Saltmarsh Airboat Tours", BoatModel::GladeRunner17, 3000.0f);
     tieUpNear("Pike's Landing Fuel Dock", BoatModel::RiverCat31, 3000.0f);
     tieUpNear("Elm Street Beach", BoatModel::SkirlH6, 3000.0f);
     tieUpNear("Deep Lake Divers Dock", BoatModel::Nautilid3, 3000.0f);
+    // The lake work boats (01-02): the coast guard by Navel Pier, the tug and the freighter at the port, the tour boat
+    // on the river, the car ferry at its own dock on the Dam Fine line.
+    tieUpNear("Navel Pier", BoatModel::Kystvagt45, 1500.0f);
+    tieUpNear("Port of Calder", BoatModel::Isbjorn28, 3000.0f);
+    tieUpNear("Port of Calder", BoatModel::Laker730, 4000.0f);
+    tieUpNear("Kessick Riverwalk", BoatModel::Riverlight98, 3000.0f);
+    for (const roads::FerryLine& f : roads::RoadNetwork::ferries())
+        if (f.carsAboard) {
+            tieUpAt(f.name.c_str(), f.from, BoatModel::Fjordland62, 1500.0f);
+            break;
+        }
     // Where the trailerable ones spend the winter (water/BoatSeasons.h).
     findBoatYards();
     if (!m_marina.empty())
