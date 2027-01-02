@@ -36,7 +36,10 @@ On Windows, CI splits them between two jobs side by side (`checks-1` and `checks
 then the rest by name, dealt out in turn, so MissionChecks and AircraftChecks land in different halves;
 the crash-report test runs in `checks-2`). Each runs them four at a time, longest first; the ones that time
 themselves (CPU budgets, streaming, parallel jobs) run alone so a busy runner can't fail them. On Linux, `tools/ci/run_checks.sh` does
-this (run it from the build's `bin` folder; `JOBS=N` sets how many at once). Put a check that measures
+this (run it from the build's `bin` folder; `JOBS=N` sets how many at once). On the runner it runs every
+check inside one memory cap (`MEMORY_CAP`, default `13G` of the runner's 16 GB, through `sudo systemd-run --scope`),
+so a check that runs out of memory is killed alone with exit 137 and its log, instead of taking the runner down with
+no logs at all. Locally, without password-less sudo and systemd, it runs as before; `MEMORY_CAP=off` turns it off. Put a check that measures
 time or fails under load in the "alone" list of both `run_checks.sh` and the Windows job.
 
 Good checks:
