@@ -58,6 +58,7 @@
 #include <functional>
 #include <memory>
 #include <iosfwd>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -223,6 +224,10 @@ public:
         Moving motion;
     };
     const std::vector<Prop>& props() const { return m_props; }
+    // The road and line crews' cones near the player are loose physics cones (a car or a blast sends them
+    // flying, bullets knock them): where cone `i` of crew `crew` stands now, its foot (false: not a body, drawn
+    // on its spot).
+    bool crewConePose(uint32_t crew, int i, float blend, glm::vec3& foot, glm::quat& rotation) const;
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
@@ -1020,6 +1025,22 @@ private:
         uint64_t signature = 0;
         uint32_t version = 0;
     };
+    // Construction sites near the player, solid as drawn (ConstructionView::siteMesh): one static mesh body each.
+    struct SiteBody {
+        JPH::BodyID body;
+        uint32_t version = 0;
+        int step = -1;
+    };
+    std::unordered_map<uint32_t, SiteBody> m_siteBodies; // by site id
+    struct CrewCone {
+        JPH::BodyID body;
+        Moving motion;
+    };
+    std::map<std::pair<uint32_t, int>, CrewCone> m_crewCones; // by (crew, cone)
+    void syncCrewCones(const glm::vec3& me);
+    void clearCrewCones();
+    void updateSiteCollision(const glm::vec3& me);
+    void clearSiteCollision();
     std::unordered_map<uint64_t, IceBody> m_iceBodies; // 64 m squares of ice you can stand on, round the player
     float m_iceTimer = 0.0f;
     std::vector<weather::IceCamp> m_iceSigns;

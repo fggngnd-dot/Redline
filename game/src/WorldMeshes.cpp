@@ -1,5 +1,6 @@
 #include "ShyTown.h"
 #include "WorldMeshes.h"
+#include "TrafficLights.h"
 #include "springfield/HouseSurfaces.h"
 #include "springfield/Square.h"
 #include "springfield/StreetDressing.h"
@@ -2825,6 +2826,31 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     buildings::buildingColliders(world, chunkX, chunkZ, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
+    // Traffic signals whose pole stands in this chunk: pole, mast arm and heads (main.cpp draws them as instances,
+    // so nothing of them was in the chunk's own geometry: Teo, bullets and rockets went straight through).
+    {
+        std::vector<redline::Bounds> pole;
+        float turn = 0.0f;
+        if (streetkit::signalColliders(world, pole))
+            turn = streetkit::kSignalYaw; // vvslov's mast arm, as main.cpp turns it
+        else
+            trafficLightColliders(world, pole);
+        std::vector<TrafficLightPlacement> lights;
+        const float cs = world.chunkSize();
+        trafficLightsNear(world, out.origin + glm::vec3(cs * 0.5f, 0.0f, cs * 0.5f), cs * 0.75f + world.pitch(), 0.0f, lights);
+        for (const TrafficLightPlacement& t : lights) {
+            if (t.position.x < out.origin.x || t.position.x >= out.origin.x + cs || t.position.z < out.origin.z ||
+                t.position.z >= out.origin.z + cs)
+                continue; // another chunk's
+            const float c = std::cos(t.yaw + turn), sn = std::sin(t.yaw + turn);
+            const glm::mat3 R{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)}; // as main.cpp draws them
+            for (const redline::Bounds& b : pole) {
+                const size_t first = boxes.vertexCount();
+                boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
+                boxes.transformFrom(first, R, t.position - out.origin);
+            }
+        }
+    }
     // Substation yards whose middle is in this chunk: fence, control house, transformers (turned with the yard).
     for (const UtilitySite& site : world.utilitySites()) {
         const glm::vec3 o = power::yardToWorld(world, site, glm::vec3(0.0f));

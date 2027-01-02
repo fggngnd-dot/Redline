@@ -430,6 +430,25 @@ bool looseBox(const StreetProp& p, glm::vec3& half, float& height)
     return true;
 }
 
+bool signalColliders(const World& world, std::vector<redline::Bounds>& out)
+{
+    // The same test as signalAt's, without its district cache (chunk collision is built on other threads). The
+    // heritage arm's boxes are the 9 m arm's, with a wider foot.
+    const WorldSettings& st = world.settings();
+    if (st.year != 0 || st.town != Town::ShyTown || world.springfield())
+        return false;
+    const int arm = firstAvailable({"signal_mast_arm_9m"});
+    if (arm < 0)
+        return false;
+    for (const Box& b : parts(arm).boxes) {
+        redline::Bounds r;
+        r.include(b.centre - b.half);
+        r.include(b.centre + b.half);
+        out.push_back(r);
+    }
+    return !parts(arm).boxes.empty();
+}
+
 PieceLook signalAt(const World& world, int lx, int lz, int corner)
 {
     const WorldSettings& st = world.settings();

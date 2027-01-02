@@ -124,6 +124,26 @@ redline::MeshData buildTrafficLightPole(const World& w)
     return std::move(mb.data());
 }
 
+void trafficLightColliders(const World& w, std::vector<redline::Bounds>& out)
+{
+    auto add = [&](glm::vec3 lo, glm::vec3 hi) {
+        redline::Bounds b;
+        b.include(lo);
+        b.include(hi);
+        out.push_back(b);
+    };
+    if (hanging(w)) {
+        add({-0.19f, 0.0f, -0.19f}, {0.19f, 7.8f, 0.19f});
+        return;
+    }
+    add({-0.2f, 0.0f, -0.2f}, {0.2f, 0.35f, 0.2f});     // the base
+    add({-0.12f, 0.0f, -0.12f}, {0.12f, 6.5f, 0.12f});  // the pole
+    const auto hs = heads(w);
+    add({0.0f, 5.86f, -0.09f}, {hs[0].centre.x + 0.6f, 6.04f, 0.09f}); // the mast arm
+    for (const Head& h : hs)
+        add(h.centre - glm::vec3(0.38f, 0.64f, kHeadD * 0.5f + 0.2f), h.centre + glm::vec3(0.38f, 0.64f, kHeadD * 0.5f + 0.03f));
+}
+
 redline::MeshData buildTrafficLightLamps(const World& w, Signal colour)
 {
     MeshBuilder mb;

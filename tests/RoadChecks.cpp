@@ -24,6 +24,7 @@
 #include "coast/CoastFeatures.h"
 #include "GroundMeshes.h"
 #include "WorldMeshes.h"
+#include "TrafficLights.h"
 
 #include <algorithm>
 #include <chrono>
@@ -557,6 +558,49 @@ int main()
             }
             check(hits > 0, "the Kennerly's pavement is in its chunk's collision", hits);
         }
+    }
+
+    std::printf("Traffic signals\n");
+    {
+        // Each signal's pole and mast arm are in its chunk's collision (playtest 01-02: Teo, bullets and rockets
+        // went through them): a level ray at chest height hits the pole, a falling one the arm.
+        auto rayHits = [](const redline::MeshData& col, glm::vec3 from, glm::vec3 to) {
+            const glm::vec3 d = to - from;
+            for (size_t i = 0; i + 2 < col.indices.size(); i += 3) {
+                const glm::vec3 a = col.vertices[col.indices[i]].position + col.origin;
+                const glm::vec3 e1 = col.vertices[col.indices[i + 1]].position + col.origin - a;
+                const glm::vec3 e2 = col.vertices[col.indices[i + 2]].position + col.origin - a;
+                const glm::vec3 p = glm::cross(d, e2);
+                const float det = glm::dot(e1, p);
+                if (std::abs(det) < 1e-9f)
+                    continue;
+                const glm::vec3 t = from - a;
+                const float u = glm::dot(t, p) / det;
+                const glm::vec3 q = glm::cross(t, e1);
+                const float v = glm::dot(d, q) / det, k = glm::dot(e2, q) / det;
+                if (u >= 0 && v >= 0 && u + v <= 1 && k >= 0 && k <= 1)
+                    return true;
+            }
+            return false;
+        };
+        std::vector<TrafficLightPlacement> lights;
+        trafficLightsNear(world, glm::vec3(0.0f), 1500.0f, 0.0f, lights);
+        int tried = 0, poles = 0, arms = 0;
+        for (size_t i = 0; i < lights.size() && tried < 24; i += std::max<size_t>(1, lights.size() / 24)) {
+            const TrafficLightPlacement& t = lights[i];
+            const int cx = int(std::floor((t.position.x - world.origin().x) / world.chunkSize()));
+            const int cz = int(std::floor((t.position.z - world.origin().y) / world.chunkSize()));
+            const redline::MeshData col = buildChunkCollision(world, cx, cz);
+            const glm::vec3 across(std::cos(t.yaw), 0.0f, -std::sin(t.yaw)); // the pole's local +X: out along its arm
+            const glm::vec3 along(std::sin(t.yaw), 0.0f, std::cos(t.yaw));
+            ++tried;
+            poles += rayHits(col, t.position + glm::vec3(0, 1.4f, 0) - along * 1.0f, t.position + glm::vec3(0, 1.4f, 0) + along * 1.0f);
+            const glm::vec3 overRoad = t.position + across * 3.0f;
+            arms += rayHits(col, overRoad + glm::vec3(0, 8.0f, 0), overRoad + glm::vec3(0, 5.5f, 0));
+        }
+        std::printf("    %zu signal poles round the middle, %d tried\n", lights.size(), tried);
+        check(tried > 10 && poles == tried, "every signal pole stops what runs into it", poles);
+        check(arms == tried, "and its mast arm what falls on it", arms);
     }
 
     std::printf("Railways\n");

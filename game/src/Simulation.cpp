@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "construction/ConstructionView.h"
 #include "coast/CoastFeatures.h"
 #include "map/MapPlaces.h"
 #include "vehicles/CarFences.h"
@@ -562,6 +563,8 @@ Simulation::~Simulation()
     m_heroes.reset();
     m_propKnocks.reset(); // its loose props are physics bodies: before the physics world goes
     m_destruction.reset();
+    clearSiteCollision();
+    clearCrewCones();
     m_construction.reset();
     m_fuel.reset();
     m_reactor.reset();
@@ -605,6 +608,8 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_stealth->clear(*m_physics);
     m_fight->clear();
     m_fuel.reset(); // it looks at the old world
+    clearSiteCollision();
+    clearCrewCones();
     m_construction.reset();
     m_constructionEvents.clear();
     m_ruinQuiet.clear();
@@ -2625,6 +2630,8 @@ void Simulation::step(const SimInput& rawInput)
         m.previous = m.current;
     for (Prop& p : m_props)
         p.motion.previous = p.motion.current;
+    for (auto& [key, c] : m_crewCones)
+        c.motion.previous = c.motion.current;
 
     // F belongs to stealth (a takedown, a dumpster) when it has something to offer.
     m_stealthAct = false;
@@ -3048,6 +3055,7 @@ void Simulation::step(const SimInput& rawInput)
 
     JPH::BodyInterface& bi = m_physics->bodies();
     const glm::vec3 playerPos = m_player->feet();
+    syncCrewCones(playerPos);
     for (size_t i = 0; i < m_props.size();) {
         Prop& p = m_props[i];
         JPH::RVec3 pos;
@@ -5412,9 +5420,142 @@ void Simulation::clearConstruction()
             rebuildChunksAround(s.centre - s.halfSize, s.centre + s.halfSize);
         }
     }
+    clearSiteCollision();
     m_construction->clear();
     m_constructionEvents.clear();
     m_ruinQuiet.clear();
+}
+
+namespace {
+constexpr float kConeHalf = 0.355f; // the cone's hull (Props.cpp) is centred: its foot is this far below the body
+constexpr float kCrewConeRange = 120.0f;
+} // namespace
+
+void Simulation::clearCrewCones()
+{
+    for (auto& [key, c] : m_crewCones)
+        m_physics->removeAndDestroy(c.body);
+    m_crewCones.clear();
+}
+
+void Simulation::syncCrewCones(const glm::vec3& me)
+{
+    // A crew's standing cones (conesOut of its coneSpots) within range are bodies; picked up, gone or far: removed.
+    JPH::BodyInterface& bi = m_physics->bodies();
+    std::map<std::pair<uint32_t, int>, CrewCone> keep;
+    if (m_city)
+        for (const auto& c : m_city->crews()) {
+            if (c->kind != city::CrewKind::Pothole && c->kind != city::CrewKind::LineCrew)
+                continue;
+            for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
+                const glm::vec2 spot = c->coneSpots[size_t(i)];
+                if (glm::length(spot - glm::vec2(me.x, me.z)) > kCrewConeRange)
+                    continue;
+                const std::pair<uint32_t, int> key{c->id, i};
+                auto it = m_crewCones.find(key);
+                if (it == m_crewCones.end()) {
+                    const glm::vec3 at(spot.x, std::max(0.0f, m_world->groundHeight(spot)) + kConeHalf + 0.01f, spot.y);
+                    const glm::quat rot = glm::angleAxis(float(i) * 0.9f, glm::vec3(0, 1, 0)); // (as CityView turned them)
+                    const PropInfo& info = propInfo(PropKind::TrafficCone);
+                    CrewCone cone;
+                    cone.body = m_physics->addDynamic(propShape(PropKind::TrafficCone), at, rot, info.mass, info.friction, info.restitution);
+                    cone.motion.previous = cone.motion.current = {at, rot};
+                    keep[key] = cone;
+                    continue;
+                }
+                JPH::RVec3 pos;
+                JPH::Quat rot;
+                bi.GetPositionAndRotation(it->second.body, pos, rot);
+                it->second.motion.current = {toGlm(pos), toGlm(rot)};
+                keep[key] = it->second;
+                m_crewCones.erase(it);
+            }
+        }
+    for (auto& [key, c] : m_crewCones) // picked up, or out of range
+        m_physics->removeAndDestroy(c.body);
+    m_crewCones = std::move(keep);
+}
+
+bool Simulation::crewConePose(uint32_t crew, int i, float blend, glm::vec3& foot, glm::quat& rotation) const
+{
+    const auto it = m_crewCones.find({crew, i});
+    if (it == m_crewCones.end())
+        return false;
+    const redline::physics::BoneTransform t = it->second.motion.at(blend);
+    rotation = t.rotation;
+    foot = t.position + t.rotation * glm::vec3(0.0f, -kConeHalf, 0.0f);
+    return true;
+}
+
+void Simulation::clearSiteCollision()
+{
+    for (auto& [id, b] : m_siteBodies)
+        if (!b.body.IsInvalid())
+            m_physics->removeAndDestroy(b.body);
+    m_siteBodies.clear();
+}
+
+void Simulation::updateSiteCollision(const glm::vec3& me)
+{
+    // Sites were only drawn (ConstructionView): Teo, cars, bullets and rockets went through their fences,
+    // scaffolding, skips and frames. Each site near the player gets a static body of what is drawn of it now
+    // , built again when its stage or progress changes, like the view's mesh.
+    constexpr float kNear = 260.0f;
+    std::unordered_map<uint32_t, SiteBody> keep;
+    int budget = 2; // rebuilt a check (a site's mesh and shape take a few ms)
+    for (const construction::Site& s : m_construction->sites()) {
+        if (glm::length(glm::vec2(me.x, me.z) - s.centre) > kNear + glm::length(s.halfSize))
+            continue;
+        const int step = int(s.progress() * 8.0f);
+        auto it = m_siteBodies.find(s.id);
+        if (it != m_siteBodies.end() && it->second.version == s.version && it->second.step == step) {
+            keep[s.id] = it->second;
+            m_siteBodies.erase(it);
+            continue;
+        }
+        if (budget <= 0) {
+            if (it != m_siteBodies.end()) { // keep the old one till its turn
+                keep[s.id] = it->second;
+                m_siteBodies.erase(it);
+            }
+            continue;
+        }
+        --budget;
+        if (it != m_siteBodies.end()) {
+            if (!it->second.body.IsInvalid())
+                m_physics->removeAndDestroy(it->second.body);
+            m_siteBodies.erase(it);
+        }
+        SiteBody body;
+        body.version = s.version;
+        body.step = step;
+        const redline::MeshData mesh = construction::ConstructionView::siteMesh(s, *m_world);
+        const glm::vec3 o(s.centre.x, s.baseY, s.centre.y);
+        JPH::VertexList vertices;
+        JPH::IndexedTriangleList triangles;
+        vertices.reserve(mesh.vertices.size());
+        for (const redline::Vertex& v : mesh.vertices) {
+            const glm::vec3 p = v.position + mesh.origin - o;
+            vertices.push_back(JPH::Float3(p.x, p.y, p.z));
+        }
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const auto m = redline::Material(int(mesh.vertices[mesh.indices[i]].material + 0.5f));
+            if (m == redline::Material::Emissive || m == redline::Material::Water)
+                continue; // lamps' glow, puddles
+            triangles.push_back(JPH::IndexedTriangle(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2], 0));
+        }
+        if (!triangles.empty()) {
+            JPH::Ref<JPH::MeshShapeSettings> settings = new JPH::MeshShapeSettings(std::move(vertices), std::move(triangles));
+            JPH::ShapeSettings::ShapeResult result = settings->Create();
+            if (!result.HasError())
+                body.body = m_physics->addStatic(result.Get().GetPtr(), o);
+        }
+        keep[s.id] = body;
+    }
+    for (auto& [id, b] : m_siteBodies) // gone, or too far now
+        if (!b.body.IsInvalid())
+            m_physics->removeAndDestroy(b.body);
+    m_siteBodies = std::move(keep);
 }
 
 void Simulation::applyConstructionLots()
@@ -5567,6 +5708,7 @@ void Simulation::stepConstruction()
     const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
     m_construction->keepCityBusy(me, m_body->clock());
     m_construction->step(m_body->clock());
+    updateSiteCollision(me);
     if (m_destruction) {
         m_destruction->craters().step(m_body->clock(), me); // coned, plated, patched; grass back
         m_destruction->facades().upkeep(m_body->clock(), me); // boarded up, then rebuilt
