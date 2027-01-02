@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -34,7 +34,9 @@ SPECS = {
 
 def build(part, args):
     clear()
-    if part == "battery": _bat.battery(**args)
+    if part == "battery2": _bat2.battery2(**args)
+    elif part == "airbox2": _abx2.airbox2(**args)
+    elif part == "battery": _bat.battery(**args)
     elif part == "airbox": _abx.airbox(**args)
     elif part == "fusebox": _uh.fusebox(**args)
     elif part == "alternator": _uh.alternator(**args)
@@ -67,10 +69,27 @@ def welded(P, T):
     _, lab = connected_components(coo_matrix((np.ones(len(r)), (r, c)), shape=(n, n)), directed=False)
     return lab[WT[:, 0]]
 
+# Round 2: what each make fits (kind, maker's name, size print, colours). Makes and eras differ: Japanese cars carry
+# pale translucent flooded batteries, American ones black top-posts, German ones low AGM boxes with the posts sunk in.
+MAKES = {
+    "toyoyo": dict(battery=dict(kind="flooded", brand="ARATA", spec="12V  45Ah  430 CCA", case_rgb=(.74, .74, .70), lid_rgb=(.20, .20, .21), accent=(.10, .30, .65)),
+                   airbox=dict(kind="panel", brand="TOYOYO   2.5  DOHC")),
+    "hondont": dict(battery=dict(kind="flooded", brand="KOMORI", spec="12V  40Ah  390 CCA", case_rgb=(.80, .80, .78), lid_rgb=(.12, .12, .13), accent=(.75, .10, .08)),
+                    airbox=dict(kind="panel", brand="HONDONT   i-VT", rgb=(.045, .045, .05))),
+    "dodgy": dict(battery=dict(kind="agm", brand="MAXWELL", spec="12V  80Ah  800 CCA", accent=(.80, .10, .08)),
+                  airbox=dict(kind="panel", brand="DODGY   5.7  V8")),
+    "fraud": dict(battery=dict(kind="flooded", brand="TRUCORE", spec="12V  75Ah  750 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.10, .22, .50), accent=(.92, .92, .90)),
+                  airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT", rgb=(.05, .05, .055))),
+    "bmv": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  90Ah  900A EN", accent=(.75, .75, .78), holddown="foot"),
+                airbox=dict(kind="long", brand="BMV   M-SIX")),
+}
+def make_of(slug):
+    return MAKES.get(slug.split("-")[0])
+
 # The handed-over cars' engine kit repeats the same stand-in boxes (sorted sizes, m), placed per car.
 KIT = {"battery": (.169, .179, .249), "airbox": (.129, .199, .239), "fusebox": (.079, .119, .219)}
 
-def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008):
+def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
     """Spec entries for every kit stand-in found in the bay: each is taken out with whatever lies on it (lid, ribs,
     clips, terminal caps) and the library part goes on the same footing, sized to the same room."""
     n = tl.max() + 1; lo = np.full((n, 3), 9.); hi = np.full((n, 3), -9.)
@@ -89,7 +108,13 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008):
             sx, sz = s[k][0], s[k][2]; along_z = sz > sx; room = top - a[1]
             if kind == "battery":
                 L, W = (sz, sx) if along_z else (sx, sz); H = room - .036
-                op = dict(part="battery", take=take, at=tuple(base), args=dict(L=L - .004, W=W - .004, H=H, leads="neg"))
+                if make:
+                    op = dict(part="battery2", take=take, at=tuple(base), args=dict(make["battery"], L=L - .004, W=W - .004, H=H + .012))
+                    pk = op["args"]["kind"]   # (the car's red lead comes into the back of the + boot)
+                    postf = lambda L, W, H: (L * .5 - (.035 if pk == "euro" else .045) - .07, W * .5 - (.024 if pk == "euro" else .03), H - (.018 if pk == "euro" else 0) + .0105)
+                else:
+                    op = dict(part="battery", take=take, at=tuple(base), args=dict(L=L - .004, W=W - .004, H=H, leads="neg"))
+                    postf = lambda L, W, H: (-L * .38, W * .28, H + .02)
                 # which way round: the positive post under the car's own red lead, whose end is then brought onto it
                 lead = None
                 for j in np.nonzero(red & inbay)[0]:
@@ -101,13 +126,18 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008):
                 best = None
                 for yaw in ((90, 270) if along_z else (0, 180)):
                     for mi in (False, True):
-                        post = to_car(np.array([[-L * .38, W * .28, H + .02]]), yaw, base, mi)[0]
+                        post = to_car(np.array([postf(L, W, H)]), yaw, base, mi)[0]
                         d = 0 if lead is None else np.linalg.norm((post - lead)[[0, 2]])
                         if best is None or d < best[0]: best = (d, yaw, mi, post)
                 op.update(yaw=best[1], mirror=best[2])
-                if lead is not None: op["bend"] = [(tuple(lead), .09, tuple(best[3] + np.r_[0, .008, 0] - lead))]
+                if lead is not None:
+                    op["bend"] = [(tuple(lead), .09, tuple(best[3] + np.r_[0, .008, 0] - lead))]
+                    if make: op["args"]["pos_cable"] = False
             elif kind == "airbox":
-                op = dict(part="airbox", take=take, at=tuple(base), yaw=0, args=dict(L=sx, W=sz, H=room * .97, bellows=False, snorkel=False))
+                if make:
+                    op = dict(part="airbox2", take=take, at=tuple(base), yaw=0, args=dict(make["airbox"], L=sx, W=sz, H=room * .97, snorkel=False, boot_len=.05))
+                else:
+                    op = dict(part="airbox", take=take, at=tuple(base), yaw=0, args=dict(L=sx, W=sz, H=room * .97, bellows=False, snorkel=False))
             else:
                 L, W = (sz, sx) if along_z else (sx, sz)
                 op = dict(part="fusebox", take=take, at=tuple(base), yaw=90 if along_z else 0, args=dict(L=L - .02, W=W, H=room * .92))
@@ -144,7 +174,7 @@ def fit(slug, src, parts_path, dst):
     spec = SPECS.get(slug)
     if spec is None:
         hz = hood[0][:, 2]
-        spec = auto_spec(P, C, T, tl, np.array([-.85, .15, hz.min() - .05]), np.array([.85, 1.4, hz.max() + .05]))
+        spec = auto_spec(P, C, T, tl, np.array([-.85, .15, hz.min() - .05]), np.array([.85, 1.4, hz.max() + .05]), make=make_of(slug))
     for op in spec:
         lo, hi = map(np.asarray, op["take"])
         inside = np.all((P >= lo) & (P <= hi), 1)
@@ -160,7 +190,7 @@ def fit(slug, src, parts_path, dst):
             if g is None or g >= .008 or "H" not in op["args"]: break
             op["args"]["H"] += g - .008; new = place(op)
         # clear of the pieces that stay: slide it up to 8 cm along the floor until nothing of theirs is inside it
-        if op["part"] != "airbox":                          # (the car's own ducts run into an air box: meant)
+        if op["part"] not in ("airbox", "airbox2"):                          # (the car's own ducts run into an air box: meant)
             base = np.asarray(op["at"], float); best = None
             for r in (0, .01, .02, .03, .04, .05, .06, .08):
                 for dx, dz in ((0, 0),) if r == 0 else ((r, 0), (-r, 0), (0, r), (0, -r)):
@@ -171,6 +201,26 @@ def fit(slug, src, parts_path, dst):
             if op["at"] != best[1]: op["at"] = best[1]; new = place(op)
             if "bend" in op and tuple(base) != tuple(op["at"]):
                 sh = np.asarray(op["at"]) - base; op["bend"] = [(c, r, tuple(np.asarray(d) + sh)) for c, r, d in op["bend"]]
+        if op["part"] == "airbox2" and "duct_at" not in op["args"]:
+            # The car's own intake duct runs into the box: find where it enters (the biggest kept piece inside it) and
+            # give it a collar, its hose clamp and a plug-in MAF sensor there.
+            sol = [x for x in new if x["name"] in ("ab2_shell", "ab2_lid")]
+            if sol:
+                a = np.min([x["P"].min(0) for x in sol], 0); b = np.max([x["P"].max(0) for x in sol], 0)
+                Q = P[kv]; ins = np.all((Q > a + .004) & (Q < b - .004), 1)
+                if ins.sum() > 30:
+                    pid = tl[keep][np.isin(T[keep], kv[ins]).any(1)]; big = np.bincount(pid).argmax()
+                    V = P[np.unique(T[keep][tl[keep] == big].ravel())]
+                    vin = np.all((V > a + .004) & (V < b - .004), 1); grow = np.all((V > a - .03) & (V < b + .03), 1) & ~vin
+                    if vin.sum() > 10 and grow.sum() > 10:
+                        e = V[grow].mean(0); dv = e - V[vin].mean(0); dv /= max(np.linalg.norm(dv), 1e-6)
+                        at = np.asarray(op["at"]); lib = lambda q: (-(q[0]), q[2], q[1])
+                        op["args"].update(duct_at=lib(e - at), duct_dir=lib(dv), duct_r=float(min(.045, max(.025, np.ptp(V[grow], 0)[[0, 1, 2]].min() / 2))))
+                        new = place(op)
+                        for _ in range(6):                   # (the sensor on top counts for the hood too)
+                            g = hood_gap(new, hood)
+                            if g is None or g >= .008: break
+                            op["args"]["H"] += g - .008; op["args"]["duct_at"] = tuple(np.add(op["args"]["duct_at"], (0, 0, g - .008))); new = place(op)
         for c, rad, d in op.get("bend", ()):               # a kept cable or hose end brought onto its new fitting
             ax = np.asarray(d) == 0                         # distance measured square to the move, so a cable's cross-section moves as one
             if not ax.any(): ax = ~ax
