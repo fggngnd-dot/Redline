@@ -24,6 +24,9 @@ boat-yacht-saloon | Inside the Fulgore 118: its saloon, walked through | --camer
 boat-tug | Teo at the helm of the Skagen Bulwark harbour tug | --boat 10 --hour 12.5 | at=40
 boat-airboat | The Bayou Craft Glade Runner 17 airboat | --boat 22 --hour 12.5 | at=40
 boat-hovercraft | The Skagen Skirl H6 hovercraft off Elm Street Beach | --boat 23 --hour 12.5 | at=40
+boat-ferry | The Skagen Fjordland 62 car ferry at its dock on the Dam Fine line | --boat 29 --hour 12.5 | at=40
+boat-laker | The laker Halvor Brandt off the Port of Calder | --boat 30 --hour 12.5 | at=40
+boat-jet-ski | Teo on the Halcyon Skua 3 jet ski at Navel Pier | --boat 0 --hour 12.5 | at=40
 boat-submarine | The Abyssal Nautilid 3 submarine by the Deep Lake Divers dock | --boat 24 --hour 12.5 | at=40
 boat-sailboat | Teo at the wheel of the Marisol Solenne 40 sailing yacht | --boat 19 --hour 12.5 | at=40
 bike-ride | Riding a Lake Cycle share bike through Shy Town | --bike 0 --throttle 0.5 --bike-cam 170 2.6 -90 1.2 --hour 12.5 | at=180

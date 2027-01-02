@@ -13,7 +13,8 @@ engine work may use AI as normal.
 | Surface textures | Photo-scanned CC0 sets (Poly Haven, ambientCG) | Listed with URLs and hashes in `assets/assets.txt`, downloaded at configure time by `cmake/Assets.cmake`; `tools/make_asset_list.py` regenerates the list and `assets/CREDITS.md` |
 | Fire and smoke effects | Real fire simulations (Blender's Mantaflow gas + fire solver) baked into flipbooks, and noise in the shaders | `tools/fire/` → `assets/textures/fire/` |
 | Furniture and props | CC0 models (Poly Haven) and our own Blender kits | glTF via `Model.h`; Blender scripts in `tools/blender/` |
-| Buildings, cars, weapons, boats, animals | Built in code at true size, or in Blender (headless `bpy`) | Code in `game/src/`; Blender outputs committed under `assets/` so a fresh clone builds without Blender |
+| Boats | vvslov's own Blender models, every one (nothing of a boat is built in code) | Converted by `tools/boats/convert_boat.py` into the vehicle packs (private storage, fetched by `cmake/VehiclePacks.cmake`) |
+| Buildings, cars, weapons, animals | Built in code at true size, or in Blender (headless `bpy`) | Code in `game/src/`; Blender outputs committed under `assets/` so a fresh clone builds without Blender |
 | People | MakeHuman / MPFB (CC0) bases, our own shapes, faces, groom and wardrobe | `tools/characters/` → `assets/characters/` |
 | Motion | CMU Graphics Lab Motion Capture Database | `tools/mocap/` → `assets/motion/*.rmc` |
 | Sounds | Real recordings, CC0 or commercial-OK (Freesound and others), our own | Cut by `tools/sounds/` into `assets/sounds/**/*.flac`, credited in `assets/sounds/CREDITS.md` |
