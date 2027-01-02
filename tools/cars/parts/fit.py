@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -37,6 +37,7 @@ def build(part, args):
     if part == "battery2": _bat2.battery2(**args)
     elif part == "airbox2": _abx2.airbox2(**args)
     elif part == "fusebox2": _fb2.fusebox2(**args)
+    elif part == "radiator2": _rad2.radiator2(**args)
     elif part == "battery": _bat.battery(**args)
     elif part == "airbox": _abx.airbox(**args)
     elif part == "fusebox": _uh.fusebox(**args)
@@ -92,6 +93,17 @@ MAKES = {
     "bmv": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  90Ah  900A EN", accent=(.75, .75, .78), holddown="foot"),
                 airbox=dict(kind="long", brand="BMV   M-SIX"), fusebox=dict(kind="de"), coils="de"),
 }
+# Bays without the engine kit's stand-in sizes (checked by hand 01-02): "force" names the stand-in boxes to swap
+# by kind and rough centre (car space), "radiator" a flat slab standing in for the radiator.
+MAKES.update({
+    "checkered": dict(battery=dict(kind="flooded", brand="HARTWELL", spec="12V  60Ah  540 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.07, .07, .075), accent=(.85, .72, .15)),
+                      fusebox=dict(kind="us"), coils=None, force=[("battery", (-.43, .735, 1.767))], radiator=dict(near=(0, .639, 1.992), kind="downflow")),
+    "tezla": dict(battery=dict(kind="agm", brand="VOLTAIC", spec="12V  LOW VOLTAGE  45Ah", accent=(.75, .75, .78)),
+                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .662, 1.32))]),
+    "porch": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  44Ah  210A DIN", accent=(.75, .75, .78), holddown="foot"),
+                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .647, 1.147))]),
+})
+
 def make_of(slug):
     return MAKES.get(slug.split("-")[0])
 
@@ -107,8 +119,13 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
     cnt = np.bincount(tl, minlength=n); col = np.zeros((n, 3)); np.add.at(col, tl, C[T].mean(1)); col /= np.maximum(cnt, 1)[:, None]
     red = (col[:, 0] > .45) & (col[:, 1] < .25)
     ops = []
-    for kind, dims in KIT.items():
-        for k in np.nonzero(inbay & (np.abs(np.sort(s, 1) - np.array(dims)).max(1) < tol) & (col.max(1) < .2))[0]:
+    found = [(kind, k) for kind, dims in KIT.items() for k in np.nonzero(inbay & (np.abs(np.sort(s, 1) - np.array(dims)).max(1) < tol) & (col.max(1) < .2))[0]]
+    for kind, near in (make or {}).get("force", []):         # named by hand: the dark box piece nearest that point
+        ok = (col.max(1) < .2) & (cnt <= 700) & (s.max(1) > .08) & (s.max(1) < .45)
+        d = np.linalg.norm(c - np.asarray(near), axis=1); d[~ok] = 9
+        if d.min() < .05: found.append((kind, int(np.argmin(d))))
+    for kind, k in found:
+        if True:
             a, b = lo[k].copy(), hi[k].copy()
             # what lies on it goes with it: pieces whose footprint is inside its own (+1.2 cm) and sit within 6 cm above its top
             on = inbay & np.all((lo[:, [0, 2]] > a[[0, 2]] - .012) & (hi[:, [0, 2]] < b[[0, 2]] + .012), 1) & (lo[:, 1] > b[1] - .03) & (hi[:, 1] < b[1] + .06)
@@ -496,6 +513,42 @@ def fit(slug, src, parts_path, dst):
             added += new; hit = clash(new, P[kv])
             report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off"), letters=b.get("letters")) for b in banks],
                                took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
+    if mk and mk.get("radiator") and not os.environ.get("FIT_NO_RADIATOR"):
+        # a flat dark slab standing in for the radiator: out with its side strips; a real one in its place, necks to the hoses
+        n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
+        np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); s_ = hi_ - lo_; c_ = (lo_ + hi_) / 2
+        cn_ = np.bincount(tl, minlength=n_); co_ = np.zeros((n_, 3)); np.add.at(co_, tl, C[T].mean(1)); co_ /= np.maximum(cn_, 1)[:, None]
+        alive = np.bincount(tl, weights=keep.astype(float), minlength=n_) == cn_
+        d_ = np.linalg.norm(c_ - np.asarray(mk["radiator"]["near"]), axis=1); d_[~(alive & (co_.max(1) < .15) & (cn_ <= 200))] = 9
+        k = int(np.argmin(d_))
+        if d_[k] < .05:
+            a0, b0 = lo_[k], hi_[k]
+            side = alive & (co_.max(1) < .15) & (s_[:, 0] < .04) & (s_[:, 1] > .7 * s_[k, 1]) & (np.abs(c_[:, 2] - c_[k, 2]) < .06) & (np.abs(np.abs(c_[:, 0] - c_[k, 0]) - s_[k, 0] / 2) < .04)
+            ids = [k] + np.nonzero(side)[0].tolist(); gone_ = np.isin(tl, ids); keep &= ~gone_
+            A = np.r_[min(lo_[i][0] for i in ids), a0[1], a0[2]]; Bv = np.r_[max(hi_[i][0] for i in ids), b0[1], b0[2]]
+            ctr = (A + Bv) / 2; w_, h_, dz_ = Bv[0] - A[0], Bv[1] - A[1], max(Bv[2] - A[2], .04)
+            # the car's hoses that end just behind it
+            kv_ = np.unique(T[keep].ravel()); Q = P[kv_]
+            near_ = (Q[:, 2] > A[2] - .07) & (Q[:, 2] < A[2] + .01) & (np.abs(Q[:, 0] - ctr[0]) < w_ / 2) & (np.abs(Q[:, 1] - ctr[1]) < h_ / 2 + .03)
+            necks = []
+            tw = tl_vert = None
+            if near_.any():
+                vt = np.full(len(P), -1); vt[T.ravel()] = np.repeat(tl, 3); pid = vt[kv_][near_]
+                for j in np.unique(pid):
+                    if co_[j].max() > .15 or cn_[j] < 40 or s_[j].max() < .1: continue
+                    V = Q[near_][pid == j]; e = V[np.argmax(V[:, 2])]; ring = V[np.linalg.norm(V - e, axis=1) < .03]
+                    r = float(np.clip(np.linalg.norm(ring[:, :2] - ring[:, :2].mean(0), axis=1).max(), .014, .03))
+                    necks.append((ring.mean(0), r))
+            necks = sorted(necks, key=lambda x: -x[0][1])[:2]
+            clear()
+            _rad2.radiator2(at=tuple(to_lib(ctr, 0, (0, 0, 0))[0]), w=w_, h=h_, d=dz_, kind=mk["radiator"]["kind"],
+                            necks=[(tuple(to_lib(q, 0, (0, 0, 0))[0]), r) for q, r in necks])
+            new = []
+            for ob in list(bpy.data.objects):
+                p_, n_2, t_, col, metal = arrays(ob)
+                new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_2, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=(0.0, -1.0)))
+            added += new
+            report.append(dict(part="radiator2", at=np.round(ctr, 3).tolist(), size=[round(w_, 3), round(h_, 3), round(dz_, 3)], took=len(ids), necks=[np.round(q, 3).tolist() for q, _ in necks], tris=int(sum(len(x["T"]) for x in new))))
     if mk and not os.environ.get("FIT_NO_PULLEYS"):
         rings = slat_rings(P, C, T, tl, keep)
         if rings:
