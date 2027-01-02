@@ -3103,15 +3103,22 @@ LitOut LitPS(LitVSOut i)
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
         // uv.x -1 - flake: a fixed colour (a police car's white doors), not tinted either, with its own flake.
-        bool second = i.uv.x > 1.5;
+        // uv.x 3 (or -3, a fixed colour): flat army paint, no clear coat (see the GL twin).
+        bool flatPaint = (i.uv.x > 2.5 && i.uv.x < 3.5) || i.uv.x < -2.5;
+        bool second = i.uv.x > 1.5 && !flatPaint;
         bool fixedPaint = i.uv.x < -0.5;
         float3 tint = (!second && !fixedPaint && any(drawParams.rgb > 0.0)) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = second ? 0.0 : fixedPaint ? saturate(-1.0 - i.uv.x) : (((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x));
+        float flake = (second || flatPaint) ? 0.0 : fixedPaint ? saturate(-1.0 - i.uv.x) : (((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x));
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (flatPaint) { // flat army paint (see the GL twin)
+            metal = 0.0;
+            roughness = 0.62;
+            mirror = 0.02;
+        }
         if (i.uv.y < -0.5 && i.uv.y > -1.5) { // a skin's inner face: body colour in a thin satin coat, no flake (see the GL twin)
             flake = 0.0;
             metal = 0.0;

@@ -172,11 +172,61 @@ def section_of(spec, lo, hi, shift, loops, shoes_made, shoes):
     return section
 
 
+# The light copy (what the game draws past ~9 m from the hull) of the hull and the turret. The handover's LOD1 thinned
+# the 1.73M-triangle fortress to 150k, the hull alone to 74k: over 20 m of flat plates, doors and rivets that left
+# shards, slivers and gaps (vvslov, 01-01: "why are the textures so messed up"). Ours is the full model (already
+# thinned to --budget) thinned again, by the same share on both.
+OWN_LOD1 = ("body", "turret")
+
+
+def own_lod1(path, budget):
+    """Thins this scene's (the full model's) hull and turret to budget triangles together and saves them as X_LOD1."""
+    keep = [o for o in sp.mesh_objects() if o.name in OWN_LOD1]
+    for o in sp.mesh_objects():
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    ratio = min(1.0, budget / max(sp.world_tris(keep), 1))
+    for o in keep:
+        if ratio < 1.0:
+            mod = o.modifiers.new("thin", "DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = ratio
+            mod.use_collapse_triangulate = True
+            with bpy.context.temp_override(object=o, active_object=o):
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+        mw = o.matrix_world.copy()
+        o.parent = None  # (the file's root goes; the piece keeps its place in the world)
+        o.matrix_world = mw
+        o.name = o.name + "_LOD1"
+    print("own LOD1: %s, %d triangles (ratio %.3f)" % (", ".join(o.name for o in keep), sp.world_tris(keep), ratio))
+    sp.export(path)
+
+
+def put_own_lod1(path):
+    """Swaps this scene's (the LOD file's) hull and turret LOD1 meshes for ours, each kept on its own object (its
+    place, parent and children stay)."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    for src in new:
+        dst = bpy.data.objects.get(src.name.split(".")[0])
+        if dst is None or dst is src:
+            dst = next((o for o in bpy.data.objects if o not in new and o.name == src.name.rsplit(".", 1)[0]), None)
+        assert dst is not None, src.name
+        mesh = src.data.copy()
+        mesh.transform(dst.matrix_world.inverted() @ src.matrix_world)
+        dst.data = mesh
+    for o in [o for o in bpy.data.objects if o not in before]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    os.remove(path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("out")
     ap.add_argument("--budget", type=int, default=850000)
+    ap.add_argument("--lod1", type=int, default=280000, help="the light body's hull and turret, thinned from the full model")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     spec = json.load(open(os.path.join(a.src, KEY + ".json")))
     dst = os.path.join(a.out, KEY)
@@ -203,11 +253,15 @@ def main():
     section = section_of(spec, lo, hi, shift, loops, made, shoes)
     sp.export(os.path.join(dst, KEY + ".glb"))
 
+    own = os.path.join(dst, "_own_lod1.glb")
+    own_lod1(own, a.lod1)
+
     sp.load(os.path.join(a.src, KEY + "_lods.glb"))
     sp.centre(shift)
     rename()
     l2, h2 = sp.bounds()
     mp.lens_lamps(*tp.hull(l2, h2, allP))
+    put_own_lod1(own)
     sp.export(os.path.join(dst, KEY + "_lods.glb"))
 
     spec["redline"] = section

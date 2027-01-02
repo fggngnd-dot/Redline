@@ -24,6 +24,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 
+import convert  # noqa: E402
 import service  # noqa: E402
 import semis  # noqa: E402,F401  (its rest/stretch hooks on service)
 
@@ -103,6 +104,15 @@ def jobs_of(moving, poses):
         if name.startswith("axle_"):
             out[name] = ("wheel:axle_" + ("front" if name[5:].startswith("F") else "rear"), None)
             continue
+        if re.match(r"^arm_(tie_rod|drag_link|relay_rod)(_\d)?$", name):
+            # The steering's linkage: slides across with the steering, along the line the file gives it (riding on
+            # its beam axle where it's hung from one).
+            out[name] = ("steerslide", None)
+            continue
+        if re.match(r"^arm_(drop|relay)$", name):
+            # The drop arm (and a second axle's relay lever): swings with the steering, as far as the file turns it.
+            out[name] = ("steer", None)
+            continue
         if name.startswith("arm_"):
             out[name] = ("wheel:arm_" + name[4:], None)
             continue
@@ -130,18 +140,99 @@ def finish(r, pieces, full, index):
             p["axis"] = [0.0, 0.0, 1.0]
             p.pop("slide", None)
         if d.startswith("wheel:arm"):
-            m = re.match(r"^arm_(?:upper|lower)_([FR])_([LR])$", p["name"])
-            if not m:
+            # (An 8x8's: its first and last axles' arms swing with the physics wheels; the middle two axles' wheels
+            # ride fixed, and so do their arms.)
+            m = re.match(r"^arm_(?:upper|lower)_([FR])(1|2)?_([LR])$", p["name"])
+            if not m or (m.group(2) == "2" and m.group(1) == "F") or (m.group(2) == "1" and m.group(1) == "R"):
                 p["driver"] = "fixed"
                 continue
-            corner = m.group(1) + m.group(2)
+            corner = m.group(1) + m.group(3)
+            if m.group(2) and "wheel_" + corner not in index:
+                corner = m.group(1) + m.group(2) + m.group(3)
             wn = full.world[index["wheel_" + corner]][:3, 3]
             pv = np.asarray(p["pivot"], float)
             reach = max(float(np.hypot(wn[0] - pv[0], wn[1] - pv[1])), 0.05)
             up = np.cross(np.asarray(p["axis"], float), wn - pv)[1]
-            p["corner"] = ("FL", "FR", "RL", "RR").index(corner)
+            p["corner"] = ("FL", "FR", "RL", "RR").index(m.group(1) + m.group(3))
             p["reach"] = reach if up >= 0 else -reach
+    for p in pieces:
+        if p["driver"] == "steer" and re.match(r"^arm_(drop|relay)$", p["name"]):
+            # (The game turns a steer piece by -degrees at full lock one way, where the file's pose turns it +degrees
+            # with its knuckles' +lock: the same way as them.)
+            p["degrees"] = -abs(float(p.get("degrees", 0.0)))
+    rams(r, pieces)
     return pieces
+
+
+# The hydraulic rams: (barrel, rod, the piece the rod's pin is on, barrel's and rod's lengths along the ram, m). The file
+# swings a barrel and slides its rod at fixed rates, which leaves the rod off its pin part way (a crane boom lifting,
+# a launcher raising) or pulled out of its barrel: instead each aims at the other's pin (the game's `aim:`), and a rod
+# too short to stay in its barrel at full reach stretches from its pin (`stretch`, on the ram's job control).
+RAMS = {
+    "corvane-volley": [("lift_ram_L", "lift_rod_L", "launcher", 0.98, 0.93), ("lift_ram_R", "lift_rod_R", "launcher", 0.98, 0.93),
+                       ("cab_ram_L", "cab_ram_rod_L", "cab", 0.335, 0.33), ("cab_ram_R", "cab_ram_rod_R", "cab", 0.335, 0.33)],
+    "harlan-ironback": [("crane_ram", "crane_ram_rod", "crane_boom", 0.56, 0.26)],
+}
+# Pieces that hang plumb from their pin however the arm above them turns (a crane's hook block): `level`.
+HANG = {"harlan-ironback": ["crane_hook"]}
+OVERLAP = 0.08  # (a rod's end kept this far inside its barrel)
+_SLUG = [""]  # (the one being converted)
+
+
+def _rest_to(pieces, by, name, v):
+    """Where the piece `name` carries a point, at job share v of every moving piece's travel: (3x3, shift) in the car
+    frame, from its own moves and its parents' (hinges and slides; enough for a ram's two pins)."""
+    R, t = np.eye(3), np.zeros(3)
+    chain = []
+    while name and name in by:
+        chain.append(by[name])
+        name = by[name]["parent"]
+    for p in chain:  # (innermost first: a child's move, then its parent's on top)
+        share = v
+        tab = p.get("table") or []
+        if tab:
+            share = float(np.interp(v, [row[0] for row in tab], [row[1] for row in tab]))
+        ax = np.asarray(p["axis"], float)
+        ax = ax / max(np.linalg.norm(ax), 1e-9)
+        pv = np.asarray(p["pivot"], float)
+        if p.get("slide"):
+            R, t = R, t + ax * float(p["slide"]) * share
+        if p.get("degrees") and not p["driver"].startswith(("spin", "aim", "level", "steer", "wheel")):
+            a = np.radians(float(p["degrees"]) * share)
+            K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            Q = np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
+            R, t = Q @ R, Q @ (t - pv) + pv
+    return R, t
+
+
+def rams(r, pieces):
+    slug = _SLUG[0]
+    by = {p["name"]: p for p in pieces}
+    for barrel, rod, on, blen, rlen in RAMS.get(slug, []):
+        if barrel not in by or rod not in by or on not in by:
+            continue
+        b, d = by[barrel], by[rod]
+        job = d["driver"]
+        b["driver"], d["driver"] = "aim:" + rod, "aim:" + barrel
+        d["parent"] = on
+        for q in (b, d):
+            q["degrees"], q["slide"] = 0.0, 0.0
+            q.pop("table", None)
+        base, pin = np.asarray(b["pivot"], float), np.asarray(d["pivot"], float)
+        rows = []
+        for v in np.linspace(0.0, 1.0, 11):
+            Rb, tb = _rest_to(pieces, by, b["parent"], v)
+            Rd, td = _rest_to(pieces, by, on, v)
+            reach = np.linalg.norm((Rd @ pin + td) - (Rb @ base + tb))
+            rows.append([float(v), max(1.0, (reach - blen + OVERLAP) / rlen)])
+        if max(s for _, s in rows) > 1.001 and job.startswith("work:"):
+            line = (base - pin) / max(np.linalg.norm(base - pin), 1e-9)
+            r.setdefault("_stretches", []).append((rod, job[5:], [float(x) for x in pin], [float(x) for x in line], rows))
+        print("ram %s/%s on %s: reach rows %s" % (barrel, rod, on, " ".join("%.2f" % s for _, s in rows)))
+    for name in HANG.get(slug, []):
+        if name in by:
+            by[name]["driver"], by[name]["degrees"], by[name]["slide"] = "level", 0.0, 0.0
+            by[name].pop("table", None)
 
 
 service.finish = finish
@@ -176,6 +267,8 @@ def stage(prep, key):
 
 def convert_military(prep, key, out_root, slug):
     tmp, d = stage(prep, key)
+    _SLUG[0] = slug
+    convert.FLAT_PAINT[0] = True  # (army paint is flat: no clear coat)
     try:
         info = service.convert_service(d, out_root, slug)
         r = json.load(open(os.path.join(d, key + ".json")))["redline"]
@@ -191,6 +284,7 @@ def convert_military(prep, key, out_root, slug):
             open(parts, "w").write(text)
         return info
     finally:
+        convert.FLAT_PAINT[0] = False
         shutil.rmtree(tmp)
 
 

@@ -2941,15 +2941,25 @@ void main()
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
         // uv.x -1 - flake: a fixed colour under the same clear coat (a police car's white doors), which the
         // car's own paint colour doesn't tint either, with its own flake.
-        bool second = vUV.x > 1.5;
+        // uv.x 3 (or -3, a fixed colour): flat army paint, no clear coat at all (see below).
+        bool flatPaint = (vUV.x > 2.5 && vUV.x < 3.5) || vUV.x < -2.5;
+        bool second = vUV.x > 1.5 && !flatPaint;
         bool fixedPaint = vUV.x < -0.5;
         vec3 tint = !second && !fixedPaint && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
-        float flake = second ? 0.0 : fixedPaint ? clamp(-1.0 - vUV.x, 0.0, 1.0) : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        float flake = second || flatPaint ? 0.0 : fixedPaint ? clamp(-1.0 - vUV.x, 0.0, 1.0) : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (flatPaint) {
+            // Military vehicles' paint is flat (chemical-resistant, made not to shine). Under a car's clear coat
+            // every plate of a big armoured hull mirrored the street at its own angle: a patchwork of dark and
+            // bright panels (the Corvane Bastille's stern, 01-01).
+            metal = 0.0;
+            roughness = 0.62;
+            mirror = 0.02;
+        }
         if (vUV.y < -0.5 && vUV.y > -1.5) { // (uv.y -2: a cabin part in a full clear coat, e.g. carbon trim: gloss, never weathered)
             // uv.y -1: the inner face of a door or lid skin (its shut face and inner panel), painted body
             // colour in a thin satin coat with no flake: the full clear coat, facing the dark cabin and road,
