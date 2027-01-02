@@ -350,6 +350,17 @@ struct CarLampSpots {
     glm::vec3 head[2]{}, tail[2]{}, reverse[2]{};
 };
 CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& center);
+// Every headlamp and work light of a machine or a big rig, one beam each (vvslov 01-02: a loader's lights are on its
+// cab, roof bar and grille, facing front and back, not two spots at its bucket): the lit headlamp faces (Lamp kinds 0
+// and 5) of its light body and its pieces, grouped by lamp, each with the way its lens faces (car frame).
+struct LampBeam {
+    glm::vec3 at{0.0f};             // the lens's middle
+    glm::vec3 dir{0.0f, 0.0f, 1.0f}; // the way it shines
+    float size = 0.0f;              // how much lens (its lit points): the biggest lamps first
+    int kind = 0;                   // its faces' Lamp kind (0 a headlamp, 5 a white LED)
+    glm::vec3 color{1.0f};          // their colour (sRGB)
+};
+std::vector<LampBeam> findLampBeams(const struct CarModelData& md, size_t most = 12);
 
 // How far each axle's tyres can rise from rest before a point of the body is in their way: (front, rear) metres, 0
 // where nothing of the body is over them within their travel (an open wheel, a tall truck arch). Each tyre a

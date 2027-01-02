@@ -10,6 +10,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <unordered_map>
 #include <mutex>
 #include <array>
 #include <cctype>
@@ -5850,6 +5851,13 @@ bool loadCarPack(const std::string& slug, CarModelData& out)
     return true;
 }
 
+// A lamp face lit white (a headlamp or a white LED), not an amber or blue one (a beacon, a marker).
+static bool whiteLamp(const glm::vec3& c)
+{
+    const float hi = std::max(c.r, std::max(c.g, c.b)), lo = std::min(c.r, std::min(c.g, c.b));
+    return hi > 0.2f && lo > 0.75f * hi;
+}
+
 CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& center)
 {
     CarLampSpots out;
@@ -5876,6 +5884,8 @@ CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& cente
             for (const redline::Vertex& v : body.vertices) {
                 if (int(v.material + 0.5f) != int(redline::Material::Lamp) || kindOf(v.uv.x) != which)
                     continue;
+                if (which == 0 && std::floor(v.uv.x + 1e-4f) >= 5.0f && !whiteLamp(v.color))
+                    continue; // (an amber or blue LED: a beacon, not a headlamp)
                 const glm::vec3 p = v.position + body.origin;
                 if ((front ? p.z < zHi - endReach : p.z > zLo + endReach) || p.y < 0.2f)
                     continue;
@@ -5906,6 +5916,111 @@ CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& cente
                 std::swap(at[0], at[1]); // (left, +X, first)
         }
     }
+    return out;
+}
+
+std::vector<LampBeam> findLampBeams(const CarModelData& md, size_t most)
+{
+    // The headlamp faces' points, of the body and of the pieces drawn with it, in the car frame.
+    struct P { glm::vec3 at, n, c; int k; };
+    std::vector<P> pts;
+    auto take = [&](const redline::MeshData& m) {
+        for (const redline::Vertex& v : m.vertices) {
+            if (int(v.material + 0.5f) != int(redline::Material::Lamp))
+                continue;
+            const float k = std::floor(v.uv.x + 1e-4f);
+            if (k == 0.0f || (k >= 5.0f && k < 6.0f && whiteLamp(v.color))) // (an amber or blue LED is a beacon)
+                pts.push_back({v.position + m.origin, v.normal, v.color, int(k)});
+        }
+    };
+    take(!md.body.empty() ? md.body : md.bodyFar);
+    for (const auto& lp : md.lightPieces)
+        if (lp.level == 1)
+            take(lp.mesh);
+    // Grouped lamp by lamp: points within a cell (12 cm) of each other, flooded.
+    const float cell = 0.12f;
+    auto key = [&](const glm::vec3& p) {
+        const glm::ivec3 c = glm::ivec3(glm::floor(p / cell));
+        return (int64_t(c.x + 100000) << 40) ^ (int64_t(c.y + 100000) << 20) ^ int64_t(c.z + 100000);
+    };
+    std::unordered_map<int64_t, std::vector<int>> cells;
+    for (size_t i = 0; i < pts.size(); ++i)
+        cells[key(pts[i].at)].push_back(int(i));
+    std::vector<int> group(pts.size(), -1);
+    std::vector<LampBeam> beams;
+    std::vector<glm::vec3> sums, lows, highs;
+    for (size_t i = 0; i < pts.size(); ++i) {
+        if (group[i] >= 0)
+            continue;
+        const int g = int(beams.size());
+        beams.push_back({});
+        sums.push_back(glm::vec3(0.0f));
+        lows.push_back(glm::vec3(1e9f));
+        highs.push_back(glm::vec3(-1e9f));
+        std::vector<int> todo{int(i)};
+        group[i] = g;
+        while (!todo.empty()) {
+            const int j = todo.back();
+            todo.pop_back();
+            beams[size_t(g)].at += pts[size_t(j)].at;
+            sums[size_t(g)] += pts[size_t(j)].n;
+            lows[size_t(g)] = glm::min(lows[size_t(g)], pts[size_t(j)].at);
+            highs[size_t(g)] = glm::max(highs[size_t(g)], pts[size_t(j)].at);
+            beams[size_t(g)].size += 1.0f;
+            beams[size_t(g)].kind = pts[size_t(j)].k;
+            beams[size_t(g)].color = pts[size_t(j)].c;
+            const glm::ivec3 c = glm::ivec3(glm::floor(pts[size_t(j)].at / cell));
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        const auto it = cells.find(key((glm::vec3(c + glm::ivec3(dx, dy, dz)) + 0.5f) * cell));
+                        if (it == cells.end())
+                            continue;
+                        for (int q : it->second)
+                            if (group[size_t(q)] < 0) {
+                                group[size_t(q)] = g;
+                                todo.push_back(q);
+                            }
+                    }
+        }
+    }
+    std::vector<LampBeam> out;
+    for (size_t g = 0; g < beams.size(); ++g) {
+        LampBeam b = beams[g];
+        if (b.size < 4.0f)
+            continue;
+        b.at /= b.size;
+        // The way the lens faces: its points' normals together (a lamp whose faces point every way, a bulb inside,
+        // doesn't say; then straight out from the end of the vehicle it's nearer).
+        glm::vec3 n = sums[g] / b.size;
+        if (glm::length(n) < 0.3f) {
+            // (no say from its normals, a closed lens: it faces across its thin side. A lens far thinner across
+            // the car than along it is on the side (a fire engine's scene lights), else it faces its end.)
+            const glm::vec3 ext = highs[g] - lows[g];
+            n = ext.x < 0.6f * ext.z ? glm::vec3(b.at.x >= md.center.x ? 1.0f : -1.0f, 0.0f, 0.0f)
+                                     : glm::vec3(0.0f, 0.0f, b.at.z >= md.center.z ? 1.0f : -1.0f);
+        }
+        n = glm::normalize(n);
+        n.y = std::clamp(n.y, -0.35f, 0.1f); // (a roof lamp aimed at the ground ahead, never up at the sky)
+        b.dir = glm::normalize(n);
+        if (b.at.y < 0.15f)
+            continue;
+        out.push_back(b);
+    }
+    // Twin lenses of one lamp (an LED headlamp's cells): one beam, where they stand together, facing the same way.
+    for (size_t a = 0; a < out.size(); ++a)
+        for (size_t b = a + 1; b < out.size(); ++b)
+            if (glm::distance(out[a].at, out[b].at) < 0.35f && glm::dot(out[a].dir, out[b].dir) > 0.8f) {
+                const float w = out[a].size + out[b].size;
+                out[a].at = (out[a].at * out[a].size + out[b].at * out[b].size) / w;
+                out[a].dir = glm::normalize(out[a].dir * out[a].size + out[b].dir * out[b].size);
+                out[a].size = w;
+                out.erase(out.begin() + std::ptrdiff_t(b));
+                b = a;
+            }
+    std::sort(out.begin(), out.end(), [](const LampBeam& x, const LampBeam& y) { return x.size > y.size; });
+    if (out.size() > most)
+        out.resize(most);
     return out;
 }
 

@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <fstream>
 #include <memory>
@@ -288,6 +289,44 @@ int main()
         for (const std::string& n : boxBeams)
             std::printf(" %s;", n.c_str());
         std::printf("\n");
+        // A machine's or a big rig's headlights come from every headlamp it has (findLampBeams, main.cpp drawCar):
+        // each lamp on the vehicle (inside its body's box, off the ground), shining out from it, not back through it.
+        {
+            int lit = 0, dark = 0;
+            bool ok = true;
+            for (size_t mi = 0; mi < models.size(); ++mi) {
+                const sandbox::CarModelData& m = models[mi];
+                const redline::MeshData& body = !m.body.empty() ? m.body : m.bodyFar;
+                if (!(m.levers || m.heavy) || body.vertices.empty())
+                    continue;
+                const std::vector<sandbox::LampBeam> beams = sandbox::findLampBeams(m);
+                if (beams.empty()) {
+                    ++dark;
+                    continue;
+                }
+                ++lit;
+                redline::Bounds bb;
+                for (const redline::Vertex& v : body.vertices)
+                    bb.include(v.position + body.origin);
+                const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+                std::printf("      %s %s: %zu lamps", d.make.c_str(), d.model.c_str(), beams.size());
+                for (const sandbox::LampBeam& b : beams) {
+                    const glm::vec3 grow(0.1f);
+                    const bool on = glm::all(glm::greaterThan(b.at, bb.min - grow)) && glm::all(glm::lessThan(b.at, bb.max + grow)) && b.at.y > 0.15f;
+                    // (Out from the vehicle: along the way from its middle to the lamp, at its end or its side. A lamp on
+                    // the roof, a light bar's, may face any way over it.)
+                    const glm::vec3 from = b.at - m.center;
+                    const bool roof = b.at.y > bb.max.y - 0.5f;
+                    const bool out = roof || glm::dot(glm::vec2(b.dir.x, b.dir.z), glm::normalize(glm::vec2(from.x, from.z))) > -0.2f;
+                    ok = ok && on && out;
+                    std::printf(" (%.2f %.2f %.2f > %.2f %.2f %.2f)%s", double(b.at.x), double(b.at.y), double(b.at.z), double(b.dir.x),
+                                double(b.dir.y), double(b.dir.z), on && out ? "" : " WRONG");
+                }
+                std::printf("\n");
+            }
+            std::printf("      %d machines and big rigs shine from their own lamps, %d have none marked (no beams)\n", lit, dark);
+            check(ok, "every machine's and big rig's headlights are on it, shining out from it", lit);
+        }
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
         // The Collection's one-offs (tools/cars/oneoffs): a light pack that's always loaded, and the full car.
         int oneOffs = 0;

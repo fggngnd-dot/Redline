@@ -499,7 +499,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   don't count; a lamp found on one side only gets its twin across the middle). A body with no lit lamp faces
   keeps the old spots its body box gives. `RedlineDrivingChecks` checks each car's headlamps are a pair at its
   nose, and lists the cars that still light from the box (about 47 handed-over cars whose packs mark no
-  headlamp faces: a job for their packs).
+  headlamp faces: a job for their packs). White LEDs count; an amber or blue one (a beacon, a marker) doesn't.
+- **A machine or a big rig shines from every headlamp it has** (`findLampBeams`, the same as Bay by Bay's): its
+  light body's and pieces' lit white lamp faces, grouped lamp by lamp (twin LED cells as one), each beam aimed
+  the way its lens faces: a loader's cab, roof bar and grille lights, front and back, not two spots at its
+  bucket. The smaller lenses throw less; past 120 m only its two biggest shine. A car whose body doesn't show a
+  plain pair of headlamps does the same. `RedlineDrivingChecks` checks every such lamp is on the vehicle and
+  shines out from it.
 - **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at
   full bump, full lock or hanging. `extra_droop` lets a wheel hang past the spring's free length
   (positive) or stops it short on a droop strap (negative) where the arch is tight.

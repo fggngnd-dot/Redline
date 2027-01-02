@@ -3403,8 +3403,10 @@ int run(int argc, char** argv, bool timeTravel)
         // Heavy trucks: their work pieces cut out of the light bodies (CarModelData::lightPieces), posed at any distance.
         struct LightPiece { int part = -1, level = 1; std::shared_ptr<redline::Mesh> mesh; };
         std::vector<LightPiece> lightPieces;
-        // Where its lamps are (findLampSpots), worked out from the body the first time its lights are on.
+        // Where its lamps are (findLampSpots), worked out from the body the first time its lights are on; a machine's
+        // or a big rig's every headlamp (findLampBeams), each aimed the way its lens faces.
         sandbox::CarLampSpots lamps;
+        std::vector<sandbox::LampBeam> beams;
         bool lampsFound = false;
         bool in() const { return bodyFar != nullptr; } // the model is in (a supercar's light copy may still be on its way)
     };
@@ -11113,10 +11115,31 @@ int run(int argc, char** argv, bool timeTravel)
             CarMeshes& lampMeshes = carMeshes[size_t(model)];
             if ((carLights & 7 || highBeams) && !lampMeshes.lampsFound) {
                 lampMeshes.lamps = sandbox::findLampSpots(!md.body.empty() ? md.body : md.bodyFar, md.center);
+                // A machine or a big rig shines from every headlamp it has (vvslov 01-02: a loader's lights are on its
+                // cab, roof bar and grille, facing front and back, not two spots at its bucket); so does anything
+                // whose body doesn't show a plain pair.
+                if ((md.levers || md.heavy || lampMeshes.lamps.heads != 2))
+                    lampMeshes.beams = sandbox::findLampBeams(md);
                 lampMeshes.lampsFound = true;
             }
             const sandbox::CarLampSpots& lamps = lampMeshes.lamps;
-            if ((carLights & 1 || highBeams) && dist < (highBeams ? 420.0f : 260.0f)) {
+            if ((carLights & 1 || highBeams) && !lampMeshes.beams.empty() && dist < (highBeams ? 420.0f : 260.0f)) {
+                // Every lamp its own beam, aimed the way its lens faces, a little down (high beams level and further);
+                // the smaller lenses (fog and marker-sized) throw less. Past 120 m only its two biggest.
+                const size_t count = dist > 120.0f ? std::min<size_t>(2, lampMeshes.beams.size()) : lampMeshes.beams.size();
+                for (size_t k = 0; k < count; ++k) {
+                    const sandbox::LampBeam& b = lampMeshes.beams[k];
+                    redline::LocalLight beam;
+                    beam.position = pos + rot * (b.at + b.dir * 0.04f);
+                    beam.direction = rot * glm::normalize(b.dir + glm::vec3(0.0f, highBeams ? -0.025f : -0.09f, 0.0f));
+                    const float power = std::clamp(b.size / 40.0f, 0.5f, 1.0f);
+                    beam.radius = highBeams ? 95.0f : 40.0f;
+                    beam.color = glm::vec3(1.0f, 0.96f, 0.9f) * ((highBeams ? 150.0f : 75.0f) * power);
+                    beam.cosOuter = highBeams ? 0.86f : 0.78f;
+                    beam.cosInner = highBeams ? 0.975f : 0.95f;
+                    renderer.localLights.push_back(beam);
+                }
+            } else if ((carLights & 1 || highBeams) && dist < (highBeams ? 420.0f : 260.0f)) {
                 // Headlights: a beam from each lamp, a little down and splayed out. High beams
                 // reach about twice as far, level and narrower (a real high beam lights ~100 m).
                 // Thrown from each headlamp's own lens, 4 cm ahead of it; a car whose body has no lit headlamp
