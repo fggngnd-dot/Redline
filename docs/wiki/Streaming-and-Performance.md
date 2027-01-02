@@ -217,7 +217,8 @@ was built on. NVIDIA DLSS, Frame Generation and ray-traced shading are greyed ou
 can't run them.
 
 The preset is saved as `graphics.quality` (0 Minimum .. 4 Ultra, 5 Custom). Files from before Minimum came in
-have `graphics.preset`, one lower; they load on the same preset.
+have `graphics.preset`, one lower; they load on the same preset. A saved preset (not Custom) is put on
+again at every start, so when a preset's settings change in an update, players on it get the new ones.
 
 To try a smaller card on a big one: `--gpu-profile 1050` pretends the card is a GTX 1050 2 GB (the video memory
 budget capped at 1,640 MB) and `--gpu-profile 1060` a GTX 1060 6 GB (5,632 MB); neither has DLSS, Frame

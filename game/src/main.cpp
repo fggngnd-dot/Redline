@@ -2602,6 +2602,11 @@ int run(int argc, char** argv, bool timeTravel)
                                (gpu.name.empty() ? std::string("this graphics card") : gpu.name) +
                                (gpu.memoryMB > 0 ? " (" + std::to_string(gpu.memoryMB) + " MB)" : std::string()));
         }
+        // A saved preset (not Custom: changing any graphics option makes it Custom) is put on again at every start,
+        // so a preset the game has since changed comes with it (01-02: the laptop's settings.ini from a first launch
+        // kept Minimum's old 67% and its depth of field through four updates).
+        if (settingsExisted && opt.preset < 0 && settings.preset >= 0 && settings.preset < sandbox::ui::kPresetCustom)
+            settings.applyPreset(settings.preset);
         if (opt.preset >= 0)
             settings.applyPreset(opt.preset);
         if (gpu.faked || opt.preset >= 0)
