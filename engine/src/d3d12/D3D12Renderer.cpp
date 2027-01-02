@@ -4181,7 +4181,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // --- Shadow cascades ---
     const uint32_t shadowSize = m_shadowMap.width;
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
-    CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
+    // The cascades are fitted to the sun they were last drawn with until it has turned ~0.26 degrees (then all
+    // five are redrawn at once, below). Fitted to the live sun, every cascade's rotation changed a little each
+    // frame and the test below redrew all five every frame: on the GTX 1050 that was the forest's 50 ms shadow pass.
+    const glm::vec3 sunLive = glm::normalize(env.sunDirection);
+    const bool sunTurned = glm::dot(sunLive, m_cascadeSun) < 0.99999f; // ~0.26 degrees
+    CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width,
+                                 sunTurned ? sunLive : m_cascadeSun);
     // Far cascades kept between redraws (m_cascadeKept): they use the light
     // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
@@ -4194,8 +4200,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         static constexpr uint32_t kPhaseLean[kCascades] = {0, 0, 1, 3, 6}; // (1 and 2 on alternate frames)
         const uint32_t* kEvery = leanShadows ? kEveryLean : kEveryUsual;
         const uint32_t* kPhase = leanShadows ? kPhaseLean : kPhaseUsual;
-        const glm::vec3 sunNow = glm::normalize(env.sunDirection);
-        const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
+        const glm::vec3 sunNow = sunLive;
         ++m_cascadeFrame;
         for (uint32_t c = 0; c < kCascades; ++c) {
             bool draw = everyFrame || !shadowsEnabled || !m_cascadeKept[c] || sunTurned ||

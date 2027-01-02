@@ -11080,8 +11080,11 @@ int run(int argc, char** argv, bool timeTravel)
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             if (mdl.lazyPack)
                 vehicleMemory.use(carPackGroup, uint64_t(model));
-            // (A card under 3 GB reads a near body in only 15 m before it shows, not 60: the sports room held 2.3 GB.)
-            if (dist < (sandbox::OneOffDetail::lean ? kCarDetailDistance + 15.0f : kCarNearReach)) {
+            // (A card under 3 GB reads a near body in only 10-15 m before it shows, not 60: the sports room held
+            // 2.3 GB. A Blender-built body's near model only shows inside kCarMidDistance: its mid model draws past it.)
+            const float nearReach = !sandbox::OneOffDetail::lean ? kCarNearReach
+                                    : cm.bodyMid ? kCarMidDistance + 10.0f : kCarDetailDistance + 15.0f;
+            if (dist < nearReach) {
                 // Its near model: on the card before the car is close enough to show it (or this frame, in a
                 // screenshot run: the same picture whatever the machine's speed).
                 vehicleMemory.use(carNearGroup, uint64_t(model));
