@@ -13,6 +13,7 @@
 #include "WeaponPose.h"
 #include "Weapons.h"
 
+#include <functional>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -193,6 +194,10 @@ public:
 
     // Pedestrians (or anyone else) to shoot at; null for none.
     void setTargets(ShotTargets* targets) { m_targets = targets; }
+    // Cars that are drawn but have no physics body yet (traffic "ghosts", TrafficSystem::raycastGhost): the one a
+    // ray meets first (its id, 0 = none), and making one a physics car once it's hit (null if it can't be yet).
+    std::function<uint32_t(const glm::vec3& from, const glm::vec3& dir, float range, float& distance, glm::vec3& normal)> ghostRay;
+    std::function<Car*(uint32_t ghost)> solidGhost;
     TargetDummies& dummies() { return *m_dummies; }
     const TargetDummies& dummies() const { return *m_dummies; }
 
@@ -212,6 +217,7 @@ private:
         int bone = -1;
         Car* car = nullptr;
         int tyre = -1;
+        uint32_t ghost = 0; // a traffic ghost's id (no body yet: solidGhost makes it one)
     };
 
     Hit traceBullet(const glm::vec3& from, const glm::vec3& dir, float range) const;

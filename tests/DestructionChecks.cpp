@@ -1504,6 +1504,54 @@ int main()
         }
     }
 
+    // A rocket at a far car (traffic past physicsRange has no physics body: drawn only). Playtest 01-02: a rocket
+    // flew through a bus at the end of the street and blew out a facade behind it.
+    {
+        std::printf("Rocket at far traffic:\n");
+        Simulation rt(world);
+        rt.pedestriansEnabled = false;
+        rt.dropPlayerAt(920.0f, -532.0f, 90.0f);
+        for (int i = 0; i < 60 * 8; ++i)
+            rt.update(idle, Simulation::kStep);
+        // A ghost well out, driving.
+        const TrafficAgent* ghost = nullptr;
+        const glm::vec3 me = rt.player().feet();
+        for (const auto& a : rt.traffic().agents()) {
+            const float d = glm::length(glm::vec2(a->position.x - me.x, a->position.z - me.z));
+            if (!a->car && a->mode == TrafficAgent::Mode::Driving && d > rt.traffic().physicsRange + 15.0f && d < 250.0f) {
+                ghost = a.get();
+                break;
+            }
+        }
+        check(ghost != nullptr, "a ghost car out past the physics range", ghost ? 1.0 : 0.0);
+        if (ghost) {
+            const uint32_t id = ghost->id;
+            const float hy = rt.carModels()[size_t(ghost->model)].halfExtents.y;
+            const glm::vec3 fwd(std::sin(ghost->yaw), 0.0f, std::cos(ghost->yaw));
+            // From 12 m up and off to one side, at where it will be in a tenth of a second.
+            const glm::vec3 aim = ghost->position + fwd * (ghost->speed * 0.12f) + glm::vec3(0.0f, hy, 0.0f);
+            const glm::vec3 from = aim + glm::vec3(3.0f, 12.0f, 0.0f);
+            float t = 0.0f;
+            glm::vec3 n(0.0f);
+            const uint32_t seen = rt.traffic().raycastGhost(from, glm::normalize(aim - from), 30.0f, t, n);
+            check(seen == id, "a ray down onto it meets its body box", double(seen == id));
+            rt.combat().launch(combat::WeaponId::Rocket, from, glm::normalize(aim - from) * 117.0f);
+            bool flying = true;
+            for (int i = 0; i < 60 && flying; ++i) {
+                rt.update(idle, Simulation::kStep);
+                flying = false;
+                for (const combat::Ordnance& o : rt.combat().ordnance())
+                    flying = flying || o.kind == combat::WeaponId::Rocket;
+            }
+            const TrafficAgent* after = rt.traffic().findAgent(id);
+            const Car* car = after ? after->car : nullptr;
+            std::printf("    rocket at ghost %u from 12 m up: %s, %s\n", id, flying ? "still flying" : "went off",
+                        !after ? "the car is gone (wrecked)" : car ? "a physics car now" : "still a ghost");
+            check(!flying, "the rocket goes off on it (not through it)", flying ? 0.0 : 1.0);
+            check(!after || car, "and the car it hit is a real car now (so the blast wrecks it)", (!after || car) ? 1.0 : 0.0);
+        }
+    }
+
     // Storm hook (for the weather thread's tornadoes): wind over a house by EF scale.
     {
         std::printf("Wind:\n");
