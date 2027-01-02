@@ -982,6 +982,10 @@ def l90(r):
     w[10] = "34"
     r.parts.lines[i] = " ".join(w)
     r.note("engine hood opens 34 degrees (was 42): the stack stays clear of the cab")
+    # (and the hood's side skirts came down over the rear fenders' inner stays, so the skirts swept through those
+    # two bars as the hood rose: the stays go, the fenders hang on their outer brackets)
+    drop_parts(r, "body", [((0.40, 1.38, -2.40), (0.86, 1.87, -2.32)), ((-0.86, 1.38, -2.40), (-0.40, 1.87, -2.32))],
+               "fender stays under the hood skirts")
     # Its round work lamps on the front frame had no lens, and their reflector bowls faced backwards: see-through.
     for x in (1.02, -1.02):
         lamp_lens(r, "front_frame", (x, 2.40, 0.676), (0.0, 0.0, 1.0), 0.099, kind=0)
@@ -1022,6 +1026,23 @@ def relamp(r, lo, hi, kind_from, kind_to, mirror_x=True, pieces=None):
         if pieces is None or k.split(":", 1)[-1] in pieces:
             LIGHT[k] = fix(LIGHT[k])
     return changed
+
+
+def drop_parts(r, holder, boxes, why):
+    """Loose parts of `holder` lying wholly inside one of `boxes` ((lo), (hi)) taken out: braces modelled across
+    the path of a moving piece, with nothing else of the machine resting on them."""
+    lab, T, W = pieces_of(r.near[holder])
+    m = r.near[holder]
+    P = points(m)
+    cut = np.zeros(len(m["T"]), bool)
+    for c in np.unique(lab):
+        tris = lab == c
+        X = P[np.unique(m["T"][tris])]
+        if any(np.all(X.min(0) > np.asarray(lo)) and np.all(X.max(0) < np.asarray(hi)) for lo, hi in boxes):
+            cut |= tris
+    if cut.any():
+        r.near[holder] = take(m, cut)[0]
+    r.note("%s: %d faces of %s taken out" % (why, int(cut.sum()), holder))
 
 
 def disc(centre, normal, radius, colour, look, uv, sides=28):
