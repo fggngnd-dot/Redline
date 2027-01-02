@@ -741,7 +741,9 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
             const glm::vec2 from = q.tread->point(q.treadAt, &was);
             // (from the unwrapped run, brought inside one loop in double: a wrapped turn would jump every shoe)
             const double loopLen = q.tread->at.empty() ? 0.0 : double(q.tread->at.back());
-            const double run = loopLen > 0.0 ? std::fmod(pose.wheelRun * double(q.tread->perDegree), loopLen) : 0.0;
+            // (a caller that only keeps the wrapped turn, wheelRun 0: that, as before)
+            const double turned = pose.wheelRun != 0.0 ? pose.wheelRun : double(pose.wheelTurn);
+            const double run = loopLen > 0.0 ? std::fmod(turned * double(q.tread->perDegree), loopLen) : 0.0;
             const glm::vec2 to = q.tread->point(q.treadAt + float(run), &now);
             const float a = std::atan2(-now.x, now.y) - std::atan2(-was.x, was.y);
             turn = glm::mat3_cast(glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)));
