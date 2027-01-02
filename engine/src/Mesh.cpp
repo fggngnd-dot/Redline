@@ -240,6 +240,20 @@ std::vector<LayerDensity> layerDensities(const MeshData& data)
     return out;
 }
 
+std::unique_ptr<PreparedUpload> prepareMeshUploadInRoom(const MeshData& data)
+{
+    if (data.indices.empty())
+        return nullptr;
+    std::shared_lock lock(uploaderLock());
+    return g_uploader ? g_uploader->prepareInRoom(data) : nullptr;
+}
+
+bool meshUploadsPrepared()
+{
+    std::shared_lock lock(uploaderLock());
+    return g_uploader && g_uploader->preparesUploads();
+}
+
 void flushMeshUploads()
 {
     if (g_uploader)

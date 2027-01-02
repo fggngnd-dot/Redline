@@ -526,8 +526,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   jolt alone folded the far crumple zone.) A re-bend of the drawn body redoes only the vertices whose
   nodes or dents changed since the last one. A car's pieces, when the start-up thread hasn't cut them yet
   (and always for a handed-over car), are cut on a thread of their own at its first hit (it shows as it was
-  for a frame or two meanwhile). First bends and the meshes of thrown panels wait for room in the frame's
-  budgets, so a blast among eight cars costs at most ~35 ms in any frame instead of ~470 ms in one. Where the
+  for a frame or two meanwhile). The bend itself is worked out on a thread of its own too, and its meshes
+  go in one a frame within the frame's budget (a car's last shape, or the car as it was before its first
+  bend, stands until then). The meshes of thrown panels wait for room in the frame's budget too, so a blast
+  among eight cars no longer costs tens of ms of bending in any one frame. Each bent piece is a still mesh
+  in the geometry heaps, packed on the bend's thread: the frame only queues its copy, and a re-bend only
+  touches the pieces whose vertices moved (a loose panel swinging used to re-send them all). Updates of a
+  re-bend share the frame's 3 ms budget too, at most 12 MB of pieces go onto the card a frame, and they
+  only take room the geometry heaps already have (a new 256 MB heap near the card's budget stalled the GPU). Bent pieces used to be dynamic meshes (three CPU-side copies
+  of their vertices and their motion plus a copy on the card, four buffers made on the frame): the
+  sports-car room's blasts held ~1.5 GB of those copies on vvslov's PC and cost 30-340 ms frames.
+  `REDLINE_BEND_DYNAMIC=1` goes back to them (they then settle into still meshes 2 s after their last
+  change, a few a frame, packed on other threads). A thrown panel is bowed,
+  twisted and rippled all one way (its painted skin's mean facing), so its skin and its inner frame bend
+  together, and it is backed only a few mm deep (its frame and trim are in its mesh already): before, the
+  frame's dark back came up through a thrown hood's paint in streaks. Where the
   metal folded hard the paint cracks and scrapes off: the vertices carry how much (paint uv.y 2..3), and the
   paint shader breaks it into ragged bare steel with scorched, crazed paint round it. Folded paint loses
   its clear coat's mirror, and bare steel is dull and scored, so a crumpled silver car doesn't read as

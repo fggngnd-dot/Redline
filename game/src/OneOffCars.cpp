@@ -734,7 +734,7 @@ const redline::Mesh* OneOffDetail::bay(int model, const CarModelData& data, floa
 {
     if (!data.oneOff || data.nearPack.empty() || dist > kLoadPieces)
         return nullptr;
-    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
+    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist, true});
     if (!first)
         want->second.dist = std::min(want->second.dist, dist);
     const auto it = m_cars.find(model);
@@ -926,8 +926,15 @@ void OneOffDetail::beginFrame(double now)
     m_now = now;
     // The nearest few of the models seen near last frame.
     std::vector<std::pair<float, int>> near;
-    for (const auto& [model, w] : m_wanted)
-        near.push_back({w.dist, model});
+    for (const auto& [model, w] : m_wanted) {
+        // A model held (or on its way) counts as a little nearer than it is: after a blast the wrecks' distances
+        // shuffle every frame, and near packs of 60-80 MB were read, put on the card and let go again, six in two
+        // seconds (~440 MB, bendpc5).
+        const bool held = m_cars.count(model) != 0;
+        if (w.bayOnly && !held)
+            continue; // (a wreck shows its own bay only if its full car is on the card already)
+        near.push_back({held ? w.dist * kHeldNearer - kHeldMetres : w.dist, model});
+    }
     std::sort(near.begin(), near.end());
     if (near.size() > kMost)
         near.resize(kMost);
@@ -944,6 +951,8 @@ void OneOffDetail::beginFrame(double now)
             cost = ec ? size_t(30) << 20 : size_t(onDisk) * 13;
             m_bytes[model] = cost;
         }
+        if (const auto held = m_cars.find(model); held != m_cars.end() && held->second.trimmed)
+            cost = held->second.bytes; // (only its bay on the card)
         if (keep > 0 && budget + cost > kBudgetBytes)
             break;
         budget += cost;
@@ -977,6 +986,24 @@ void OneOffDetail::beginFrame(double now)
             uploaded = true;
             if (e.waiting.empty())
                 m_bytes[it->first] = e.bytes; // its real size from now on
+        }
+        if (e.trimmed && std::abs(now - e.drawnAt) < 0.5) { // (a whole one wanted again: read in anew)
+            it = m_cars.erase(it);
+            continue;
+        }
+        // Wanted only for wrecks' engine bays a while: all but the bay goes.
+        if (e.ready && !e.trimmed && e.waiting.empty() && !e.loading.valid() && std::abs(now - e.drawnAt) > kTrimAfter) {
+            const auto w = m_wanted.find(it->first);
+            if (w != m_wanted.end() && w->second.bayOnly) {
+                redline::profile::Scope trim("full detail: trimmed to the bay");
+                e.pieces.clear();
+                for (int k = 0; k < 2; ++k) {
+                    e.wheel[k].reset();
+                    e.brake[k].reset();
+                }
+                e.bytes = e.bay ? e.bay->gpuBytes() : 0;
+                e.trimmed = true;
+            }
         }
         // Nobody near it for kIdleSeconds: give the memory back (a clock that jumped back counts as away, too).
         if (!e.loading.valid() && !chosen(it->first) && !e.failed && std::abs(now - e.used) > kIdleSeconds) {
@@ -1027,6 +1054,9 @@ void OneOffDetail::beginFrame(double now)
         tFind += ms(a, SteadyClock::now());
         if (!waitForLoads && busy >= 2)
             break;
+        if (!waitForLoads && m_wanted[model].dist > kShowPieces && std::abs(now - m_lastRead) < kReadEvery)
+            continue; // (one new pack every kReadEvery, but the car you're beside gets its cabin at once)
+        m_lastRead = now;
         const auto b = SteadyClock::now();
         Entry& e = m_cars[model];
         e.used = now;
@@ -1075,11 +1105,15 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
     const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
     if (!first)
         want->second.dist = std::min(want->second.dist, dist);
+    want->second.bayOnly = false;
     const auto it = m_cars.find(model);
     if (it == m_cars.end())
         return false;
     Entry& e = it->second;
     e.used = m_now;
+    e.drawnAt = m_now;
+    if (e.trimmed)
+        return false; // (only its bay was kept: read in whole again at the next beginFrame)
     // With a door, the hood or the trunk open, the full car shows as far as it is held (the light body's own
     // panels would be cut out and swung instead: at the 9 m line a door jumped between the two).
     const bool opening = std::any_of(pose.doors.begin(), pose.doors.end(), [](float d) { return d > 0.0f; }) || pose.hood > 0.0f || pose.trunk > 0.0f;

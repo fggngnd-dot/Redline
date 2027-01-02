@@ -112,6 +112,14 @@ public:
     // you stand beside); the 110k light body takes over beyond, and it already has the cabin.
     static constexpr float kLoadPieces = 20.0f, kShowPieces = 9.0f;
     static constexpr size_t kMost = 8; // only the nearest few are ever held (~30 MB each on the card)
+    static constexpr float kHeldNearer = 0.75f, kHeldMetres = 3.0f; // a held model ranks as if this much nearer
+    // A new near pack starts reading at most this often, unless the car is within kShowPieces (bendpc6: six
+    // 60-80 MB packs went on the card in two seconds after a blast, with the card near its budget).
+    static constexpr double kReadEvery = 2.0;
+    // A full car wanted only for wrecks' bays this long keeps only its bay (bendpc7: the four cars near before the
+    // blast kept ~250 MB on the card as wrecks, drawn from their bent pieces, with the card near its budget).
+    static constexpr double kTrimAfter = 3.0;
+    double m_lastRead = -1e30;
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
@@ -164,7 +172,9 @@ private:
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
         std::unique_ptr<redline::Mesh> bay; // cutBay's
         bool ready = false, failed = false;
+        bool trimmed = false; // only its bay kept (asked for by wrecks alone, kTrimAfter): read in again if drawn
         double used = 0.0; // the last time it was near (drawn or wanted)
+        double drawnAt = 0.0; // the last time draw() asked for it (a whole car, not a wreck's bay)
         size_t bytes = 0; // on the card so far
         int uploadFrames = 0, uploadPieces = 0; // for the log line once it's all on
         double uploadMs = 0.0, slowestUploadMs = 0.0;
@@ -193,6 +203,7 @@ private:
     struct Wanted {
         const CarModelData* data = nullptr;
         float dist = 0.0f;
+        bool bayOnly = false; // only a wreck's engine bay asks for it (bay()): never read in for that alone
     };
     std::unordered_map<int, Wanted> m_wanted; // the models near enough this frame
     std::unordered_map<int, const CarModelData*> m_data;

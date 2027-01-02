@@ -4163,6 +4163,7 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    damageView.inlineBends = false; // (bends worked out on a thread of their own, put in over the next frames)
     // A wreck with its hood sprung or gone shows the car's own engine bay when its full model is held.
     damageView.ownBay = [&](int model, float dist) -> const redline::Mesh* {
         return model >= 0 && size_t(model) < sim.carModels().size() ? oneOffDetail.bay(model, sim.carModels()[size_t(model)], dist) : nullptr;
@@ -6861,6 +6862,29 @@ int run(int argc, char** argv, bool timeTravel)
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
+        }
+        {
+            // A slow frame on the graphics card itself, pass by pass (its timestamps come in a couple of frames
+            // late, so this follows the "gpu wait" hitch it caused): bendpc5's 290-350 ms waits after a blast
+            // showed only in once-a-second samples. With what the effects drew in the frame just drawn.
+            const redline::RenderStats& gs = renderer.stats();
+            static float lastLogged = -1.0f;
+            if (frame > 2 && gs.gpuFrameMs >= 80.0f && gs.gpuFrameMs != lastLogged) {
+                lastLogged = gs.gpuFrameMs;
+                char v[96];
+                std::snprintf(v, sizeof v, "GPU frame %.0f ms:", double(gs.gpuFrameMs));
+                std::string what = v;
+                for (const redline::RenderStats::GpuPass& p : gs.gpuPasses)
+                    if (p.ms >= 0.5f) {
+                        std::snprintf(v, sizeof v, " %s %.1f", p.name, double(p.ms));
+                        what += v;
+                    }
+                std::snprintf(v, sizeof v, "; effects %zu see-through, %.2f screens kept, detail %.2f", effectBudget.puffs,
+                              double(effectBudget.kept), double(sandbox::fx::effectDetail()));
+                what += v;
+                redline::log::info(what.c_str());
+                liveStats.mark(now, what);
+            }
         }
 
         // --- Menus (they take the input while open; Esc opens the pause menu, ` the dev menu) ---

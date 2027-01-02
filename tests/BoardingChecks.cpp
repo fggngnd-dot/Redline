@@ -20,6 +20,9 @@
 #include "World.h"
 #include "vehicles/Occupants.h"
 
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -258,6 +261,62 @@ int main()
         const float still = run(false), boosted = run(true);
         std::printf("    (after 1 s: %.2f m/s without, %.1f m/s with the boost held)\n", still, boosted);
         check(boosted > still + 4.0f, "the boost held shoves the car forward from a standstill", boosted);
+    }
+    // Thrown through the windscreen, again and again (12-31: Windows CI lost the road cruise check right after the
+    // driver went out at 29.6 m/s; that was the check reading the car he'd left, but the game side gets its own test).
+    std::printf("Thrown through the windscreen, five times over:\n");
+    {
+        const bool god = sim.godMode;
+        sim.godMode = true; // (five crashes at 108 km/h would kill him: this is about the ragdoll and the car he leaves)
+        const int model = findModel(sim, [](const CarDesign& d, const CarModelData&) { return d.style == BodyStyle::Sedan; });
+        int thrown = 0, ragdolled = 0, gotUp = 0;
+        bool sane = true;
+        for (int round = 0; round < 5; ++round) {
+            const glm::vec3 me = sim.player().feet();
+            Car* car = sim.spawnCar(model, 5, me + glm::vec3(0.0f, 0.0f, 12.0f), 0.0f);
+            for (int i = 0; i < 30; ++i)
+                sim.update({}, Simulation::kStep);
+            sim.putPlayerInCar(*car);
+            sim.update({}, Simulation::kStep);
+            const glm::vec3 fwd = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            auto& bodies = sim.physics().bodies();
+            for (int i = 0; i < 3; ++i) { // (at 108 km/h for a moment)
+                bodies.SetLinearVelocity(car->vehicle->body(), JPH::Vec3(fwd.x * 30.0f, 0.0f, fwd.z * 30.0f));
+                sim.update({}, Simulation::kStep);
+            }
+            bodies.SetLinearVelocity(car->vehicle->body(), JPH::Vec3(0.0f, 0.0f, 0.0f));
+            sim.update({}, Simulation::kStep); // (stopped dead)
+            thrown += sim.playerCar() == nullptr;
+            bool down = false;
+            for (float t = 0.0f; t < 30.0f; t += Simulation::kStep) {
+                sim.update({}, Simulation::kStep);
+                down = down || sim.player().state() == Player::State::Ragdoll;
+                const glm::vec3 f = sim.player().feet();
+                sane = sane && std::isfinite(f.x) && std::isfinite(f.y) && std::isfinite(f.z) && f.y > -40.0f;
+                if (down && sim.player().state() == Player::State::OnFoot)
+                    break;
+            }
+            ragdolled += down;
+            gotUp += sim.player().state() == Player::State::OnFoot;
+            std::printf("    round %d: %s, %s, state %d, feet at %.1f %.1f %.1f\n", round + 1, sim.playerCar() ? "still in" : "thrown out",
+                        down ? "ragdolled" : "never ragdolled", int(sim.player().state()), sim.player().feet().x, sim.player().feet().y, sim.player().feet().z);
+            if (sim.playerCar()) { // (move on whatever happened)
+                SimInput out;
+                out.enterExit = true;
+                sim.update(out, Simulation::kStep);
+                for (int i = 0; i < 300 && sim.boarding(); ++i)
+                    sim.update({}, Simulation::kStep);
+            }
+            const glm::vec3 f = sim.player().feet();
+            sim.dropPlayerAt(f.x + 20.0f, f.z, 0.0f);
+            for (int i = 0; i < 30; ++i)
+                sim.update({}, Simulation::kStep);
+        }
+        sim.godMode = god;
+        check(thrown == 5, "a dead stop at 108 km/h throws him out every time (5 of 5)", thrown);
+        check(ragdolled == 5, "and he goes limp every time", ragdolled);
+        check(gotUp == 5, "and gets up again every time", gotUp);
+        check(sane, "his body never leaves the world (no NaN, not under the map)", sane ? 1.0 : 0.0);
     }
     if (g_failures)
         std::printf("%d boarding check(s) FAILED\n", g_failures);
