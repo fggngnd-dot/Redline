@@ -79,6 +79,13 @@ class Parts:
         self.lines.append("piece %s %s %s %.4f %.4f %.4f %.4f %.4f %.4f %g %.4f -1 0" % (
             name, parent, driver, pivot[0], pivot[1], pivot[2], axis[0], axis[1], axis[2], degrees, slide))
 
+    def put_before(self, first, second):
+        """Piece `first`'s line moved to just before piece `second`'s (a parent before its child)."""
+        i, _ = self.piece(first)
+        line = self.lines.pop(i)
+        j, _ = self.piece(second)
+        self.lines.insert(j, line)
+
     def add(self, line):
         self.lines.append(line)
 
@@ -589,6 +596,180 @@ def hose(r, holder, box, name, ends=None, segments=10, slack=1.04, colour=None, 
     return made
 
 
+def adopt(r, pieces=None, gap=0.004, max_size=0.35, holders=None):
+    """Fittings, hose stubs, brackets and bolts modelled into the frame that sit ON a moving piece (a ram's barrel or
+    rod, mostly): the frame held them while the piece they're fixed to turned away, so a hose end floated off its
+    fitting and the fitting was left sticking out of the frame. Each small loose part of a holder (the body, or the
+    piece's parent) that touches the piece's own surface at rest and stands off the holder's other parts is moved
+    on to the piece (in the near pack: the light steps are too far off to show it)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    spec = sm.parse_path_text("\n".join(r.parts.lines))
+    P = spec["pieces"]
+    if pieces is None:
+        pieces = [n for n, q in P.items() if str(q.get("driver", "")).startswith("aim:") and n in r.near
+                  and not n.startswith("tie_rod")]
+    moved = 0
+    for piece in pieces:
+        pin = np.asarray(P[piece]["pivot"], float)
+        for holder in (holders or ["body"]):
+            if holder not in r.near or holder == piece:
+                continue
+            pm = r.near[piece]
+            PP = points(pm)
+            tree = BVHTree.FromPolygons([Vector(x) for x in PP], [tuple(map(int, t)) for t in pm["T"]])
+            lab, T, W = pieces_of(r.near[holder])
+            hm = r.near[holder]
+            HP = points(hm)
+            grab = np.zeros(len(hm["T"]), bool)
+            for c in np.unique(lab):
+                tris = lab == c
+                idx = np.unique(hm["T"][tris])
+                X = HP[idx]
+                if np.linalg.norm(X.max(0) - X.min(0)) > max_size or len(idx) < 4:
+                    continue
+                if np.linalg.norm(X.mean(0) - pin) < 0.08:
+                    continue  # (the pin's own mount: it stays with what holds the pin)
+                d = np.array([tree.find_nearest(Vector(x))[3] or 9.0 for x in X[:: max(1, len(X) // 60)]])
+                if d.min() > gap or (d < 0.03).mean() < 0.5:
+                    continue
+                grab |= tris
+            if not grab.any():
+                continue
+            left, got = take(hm, grab)
+            base = (points(pm), decode_oct(pm["oct"]), pm["C"], pm["M"], pm["U"], pm["T"])
+            add = (points(got), decode_oct(got["oct"]), got["C"], got["M"], got["U"], got["T"])
+            r.near[piece] = mesh(*join(base, add))
+            r.near[holder] = left
+            moved += int(grab.sum())
+            r.note("  %s: %d triangles of fittings taken off %s" % (piece, int(grab.sum()), holder))
+    return moved
+
+
+def slot(r, holder, rod, pin, lever="steer", values=None, pad=0.006, box=None):
+    """A rod that slides through a part of the frame it's modelled through (the B3's tie rod through the axle's rear
+    pivot boss): a slot cut in that part, as wide as the rod and as long as it travels, so it slides in it rather
+    than through it. (rod: the moving piece, from its pivot to `pin`, a piece at its other end; box: where to cut.)"""
+    spec = sm.parse_path_text("\n".join(r.parts.lines))
+    values = values if values is not None else np.linspace(-1.0, 1.0, 21) * 0.7
+    Xr = points(r.near[rod])
+    a0, b0 = r.parts.pivot(rod), r.parts.pivot(pin)
+    u = (b0 - a0) / np.linalg.norm(b0 - a0)
+    d = Xr - a0
+    radius = float(np.percentile(np.linalg.norm(d - np.outer(d @ u, u), axis=1), 90))
+    hm = r.near[holder]
+    C = points(hm)[hm["T"]].mean(1)
+    lo, hi = (np.asarray(box[0]), np.asarray(box[1])) if box else (C.min(0), C.max(0))
+    inb = np.all((C > lo) & (C < hi), 1)
+    cut = np.zeros(len(C), bool)
+    for v in values:
+        po = sm.pose_pieces(spec, {lever: v})
+        A = po[rod][0] @ a0 + po[rod][1]
+        B = po[pin][0] @ b0 + po[pin][1]
+        w = B - A
+        t = np.clip(((C - A) @ w) / (w @ w), 0.0, 1.0)
+        dist = np.linalg.norm(C - (A + np.outer(t, w)), axis=1)
+        cut |= inb & (dist < radius + pad)
+    if cut.any():
+        r.near[holder] = take(hm, cut)[0]
+    r.note("slot for %s in %s: %d faces (rod %.0f mm across)" % (rod, holder, int(cut.sum()), radius * 2000))
+    return int(cut.sum())
+
+
+def subdivide(m, mask, max_edge=0.02, rounds=6):
+    """Mesh m with its triangles `mask` split in four (each edge halved) until no edge is longer than max_edge:
+    so a cut can follow a curve across a big flat face."""
+    P, N = points(m), decode_oct(m["oct"])
+    C, M, U, T = m["C"], m["M"], m["U"], m["T"].astype(np.int64)
+    mask = np.asarray(mask, bool)
+    for _ in range(rounds):
+        e = np.stack([np.linalg.norm(P[T[:, i]] - P[T[:, (i + 1) % 3]], axis=1) for i in range(3)], 1).max(1)
+        go = mask & (e > max_edge)
+        if not go.any():
+            break
+        S = T[go]
+        mids = {}
+        newP, newN, newC, newM, newU = [P], [N], [C], [M], [U]
+        count = len(P)
+
+        def mid(a, b):
+            nonlocal count
+            k = (min(a, b), max(a, b))
+            if k not in mids:
+                mids[k] = count
+                count += 1
+                newP.append(((P[a] + P[b]) / 2)[None])
+                n = N[a] + N[b]
+                newN.append((n / max(np.linalg.norm(n), 1e-9))[None])
+                newC.append(((C[a] + C[b]) / 2)[None])
+                newM.append(M[a:a + 1])
+                newU.append(((U[a] + U[b]) / 2)[None])
+            return mids[k]
+        out = []
+        for a, b, c in S:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            out += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+        P, N = np.concatenate(newP), np.concatenate(newN)
+        C, M, U = np.concatenate(newC), np.concatenate(newM), np.concatenate(newU)
+        T = np.concatenate([T[~go], np.array(out, np.int64)])
+        mask = np.concatenate([mask[~go], np.ones(len(out), bool)])
+    return mesh(P, N, C, M, U, T), mask
+
+
+def window(r, holder, mover, lever, values, pad=0.008):
+    """A lever that swings through the piece it hangs in (the B3's bellcrank through its loader arm's cross tube as
+    the arm rises): a window cut in that piece where the lever passes, as a real Z-bar's cross tube has. Every face
+    of `holder` that the moving piece's body passes over in the moves (in the holder's own frame) comes out."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    spec = sm.parse_path_text("\n".join(r.parts.lines))
+    hm, mm = r.near[holder], r.near[mover]
+    X = points(mm)
+    rest = sm.pose_pieces(spec, {})
+    # (the holder's faces near where the mover goes split fine first: the window follows the mover's edge)
+    C = points(hm)[hm["T"]].mean(1)
+    near = np.zeros(len(C), bool)
+    for v in values:
+        po = sm.pose_pieces(spec, v if isinstance(v, dict) else {lever: v})
+        Th, Sh = po[holder] if holder in po else (np.eye(3), np.zeros(3))
+        Tm, Sm = po[mover]
+        Y = ((X @ Tm.T + Sm) - Sh) @ Th
+        Tr = points(hm)[hm["T"]]
+        near |= np.all((Tr.max(1) > Y.min(0) - 0.03) & (Tr.min(1) < Y.max(0) + 0.03), 1)
+    hm, _ = subdivide(hm, near, max_edge=0.015)
+    C = points(hm)[hm["T"]].mean(1)
+    cut = np.zeros(len(C), bool)
+    for v in values:
+        po = sm.pose_pieces(spec, v if isinstance(v, dict) else {lever: v})
+        Th, Sh = po[holder] if holder in po else (np.eye(3), np.zeros(3))
+        Tm, Sm = po[mover]
+        # (the mover as the holder sees it)
+        Y = ((X @ Tm.T + Sm) - Sh) @ Th
+        lo, hi = Y.min(0) - pad, Y.max(0) + pad
+        cand = np.where(np.all((C > lo) & (C < hi), 1))[0]
+        if not len(cand):
+            continue
+        tree = BVHTree.FromPolygons([Vector(p) for p in Y], [tuple(map(int, t)) for t in mm["T"]])
+        for i in cand:
+            if cut[i]:
+                continue
+            q = tree.find_nearest(Vector(C[i]))
+            if (q[3] is not None and q[3] < pad) or sm.inside(tree, C[i]):
+                cut[i] = True
+    # (what the mover already passes through at rest is the file's own: leave that)
+    Tm, Sm = rest[mover]
+    Th, Sh = rest[holder] if holder in rest else (np.eye(3), np.zeros(3))
+    Y = ((X @ Tm.T + Sm) - Sh) @ Th
+    tree = BVHTree.FromPolygons([Vector(p) for p in Y], [tuple(map(int, t)) for t in mm["T"]])
+    for i in np.where(cut)[0]:
+        if sm.inside(tree, C[i]):
+            cut[i] = False
+    if cut.any():
+        r.near[holder] = take(hm, cut)[0]
+    r.note("window for %s in %s: %d faces" % (mover, holder, int(cut.sum())))
+    return int(cut.sum())
+
+
 def two_sided(r, lo, hi, mirror_x=True, names=None):
     """Faces that the game culls from where they're seen (a recess's walls, a step's treads modelled one-sided, so
     they show as holes): every triangle in the box given both faces (a reversed copy), in the near pack and the
@@ -755,6 +936,8 @@ def b3(r):
     got = linkage(r.parts, r.near, "bellcrank", "loader_tilt_rod", "loader_tilt_barrel", "loader_link", "loader_bucket",
                   "arm_tilt", "loader_arm")
     r.note("loader linkage: self-levelling, tilt ram %.2f-%.2f m" % got["stroke"])
+    window(r, "loader_arm", "bellcrank", None, [{"work:arm_lift": a, "work:arm_tilt": t}
+                                                for a in np.linspace(0.0, 1.0, 9) for t in (-1.0, -0.5, 0.0, 0.5, 1.0)])
 
 
 def b3_more(r):
@@ -766,6 +949,9 @@ def b3_more(r):
     r.parts.add_piece("tie_rod_pin", "kn_front_R", "fixed", pin)
     r.parts.set_piece("tie_rod", driver="aim:tie_rod_pin")
     r.note("tie rod: knuckle to knuckle")
+    # (and it ran through the axle's rear pivot boss as it went: a slot for it there)
+    slot(r, "body", "tie_rod", "tie_rod_pin", values=np.radians(np.linspace(-25.0, 25.0, 21)),
+         box=((-0.3, 0.42, 1.05), (0.35, 0.66, 1.25)))
     got = four_bar(r.parts, r.near, "rocker", "dig_bucket_ram_rod", "dig_bucket_ram_barrel", "dig_link", "dig_bucket",
                    "arm_swing2", want=(-75.0, 30.0))
     # (its curl held back while the stick is folded right in: there it would curl into the boom)
@@ -790,6 +976,15 @@ def l90(r):
             w[10] = "-30"
             r.parts.lines[k] = " ".join(w)
     r.note("front frame 45 cm longer ahead of the hitch, lock 30")
+    # The engine hood tilts up from its front edge, and its exhaust stack and air intake ride on it: at 42 degrees
+    # they swung up against the cab's back wall (4:40). 34 degrees keeps them a hand's width clear.
+    i, w = r.parts.piece("engine_hood")
+    w[10] = "34"
+    r.parts.lines[i] = " ".join(w)
+    r.note("engine hood opens 34 degrees (was 42): the stack stays clear of the cab")
+    # Its round work lamps on the front frame had no lens, and their reflector bowls faced backwards: see-through.
+    for x in (1.02, -1.02):
+        lamp_lens(r, "front_frame", (x, 2.40, 0.676), (0.0, 0.0, 1.0), 0.099, kind=0)
     got = linkage(r.parts, r.near, "bellcrank", "tilt_rod", "tilt_barrel", "link", "bucket", "arm_tilt", "boom",
                   rel=(-140.0, 45.0), bell_margin=25.0, stroke=(1.10, 0.16))
     r.note("loader linkage: self-levelling, tilt ram %.2f-%.2f m (barrel lengthened to suit)" % got["stroke"])
@@ -827,6 +1022,56 @@ def relamp(r, lo, hi, kind_from, kind_to, mirror_x=True, pieces=None):
         if pieces is None or k.split(":", 1)[-1] in pieces:
             LIGHT[k] = fix(LIGHT[k])
     return changed
+
+
+def disc(centre, normal, radius, colour, look, uv, sides=28):
+    """A flat round face (a lamp's lens) facing along `normal`, wound as the game's fronts: (P, N, C, M, U, T)."""
+    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    a = np.cross(n, [0.0, 1.0, 0.0] if abs(n[1]) < 0.9 else [1.0, 0.0, 0.0])
+    a /= np.linalg.norm(a)
+    b = np.cross(n, a)
+    ang = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+    P = np.vstack([centre, centre + radius * (np.outer(np.cos(ang), a) + np.outer(np.sin(ang), b))])
+    T = []
+    for k in range(sides):
+        t = (0, 1 + k, 1 + (k + 1) % sides)
+        g = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+        T.append(t if g @ n < 0 else (t[0], t[2], t[1]))
+    return (P, np.tile(n, (len(P), 1)), np.tile(colour, (len(P), 1)), np.full(len(P), look, np.uint8),
+            np.tile(uv, (len(P), 1)), np.array(T, np.uint32))
+
+
+def lamp_lens(r, piece, centre, normal, radius, kind=0, flip_box=None, steps=("", "lp1:")):
+    """A lamp modelled without its lens (a housing, a bezel and a reflector bowl wound the wrong way round, so the
+    game culled the bowl and you saw straight through the lamp): a lens across its front, a lamp of `kind` (0 the
+    headlight), and the bowl inside the box flip_box (lo, hi) turned to face out."""
+    made = 0
+    for step in steps:
+        key = step + piece
+        store = r.near if not step else LIGHT
+        if key not in store:
+            continue
+        m = store[key]
+        base = (points(m), decode_oct(m["oct"]), m["C"], m["M"], m["U"], m["T"])
+        if flip_box is not None:
+            lo, hi = np.asarray(flip_box[0]), np.asarray(flip_box[1])
+            C = base[0][base[5]].mean(1)
+            sel = np.all((C > lo) & (C < hi), 1) & (base[3][base[5][:, 0]] != 14)
+            Tn = base[5].copy()
+            Nn = base[1].copy()
+            # (only the faces that look back into the machine: those are the wrong way round)
+            Fn = np.cross(base[0][Tn[:, 1]] - base[0][Tn[:, 0]], base[0][Tn[:, 2]] - base[0][Tn[:, 0]])
+            back = sel & ((Fn @ np.asarray(normal, float)) > 0)
+            Tn[back] = Tn[back][:, [0, 2, 1]]
+            idx = np.unique(base[5][back].ravel())
+            Nn[idx] = -Nn[idx]
+            base = (base[0], Nn, base[2], base[3], base[4], Tn)
+        add = disc(np.asarray(centre, float), normal, radius, np.array([1.0, 1.0, 1.0]), 14, [float(kind), 0.0])
+        # (both ways round: lit from the front, and no hole seen from inside the housing either)
+        back = (add[0], -add[1], add[2], add[3], add[4], add[5][:, [0, 2, 1]])
+        store[key] = mesh(*join(base, add, back))
+        made += 1
+    r.note("lamp lens on %s at %s (%d packs)" % (piece, np.round(centre, 2), made))
 
 
 def block(lo, hi, colour, look, frame=None):
@@ -1033,6 +1278,9 @@ def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
     return made
 
 
+LIFT_OFF = 0.28
+
+
 def ox(r):
     crawler_tracks(r, 0.3)
     # Its sprockets turned with the engine's drive shaft (so too fast, then stopped): now at the track's speed
@@ -1041,6 +1289,17 @@ def ox(r):
         i, w = r.parts.piece("sprocket_" + tag)
         r.parts.set_piece("sprocket_" + tag, driver="spin:wheel", degrees=round(0.3 / 0.57, 4))
     r.note("sprockets at the track's speed (x%.3f)" % (0.3 / 0.57))
+    # Its engine side doors swung on their front edge straight into the fender deck and the grab handle behind
+    # them (0:48). A lift-off door's way: up off its seat first (over the handle), then round on its hinge.
+    for tag, sx in (("L", 1), ("R", -1)):
+        nm = "engine_door_" + tag
+        i, w = r.parts.piece(nm)
+        piv = [float(v) for v in w[4:7]]
+        r.parts.add_piece(nm + "_lift", "-", "hood", piv, axis=(0, 1, 0), degrees=0, slide=LIFT_OFF)
+        r.parts.set_piece(nm + "_lift", table=[(0, 0), (0.35, 1), (1, 1)])
+        r.parts.set_piece(nm, parent=nm + "_lift", table=[(0, 0), (0.35, 0), (1, 1)])
+        r.parts.put_before(nm + "_lift", nm)
+    r.note("engine doors lift %.2f m off their seats, then swing" % LIFT_OFF)
 
 
 def at60(r):
@@ -1081,7 +1340,13 @@ def at60(r):
     r.note("headlights + roof work lamps lit as headlights (%d lamp points)" % n)
 
 
-RIGS = {"grizzard-ox": [ox], "grizzard-at60": [at60], "grizzard-r12": [r12], "grizzard-b3": [b3, b3_more], "grizzard-l90": [l90]}
+def fittings(r):
+    # (last, once every ram is where it'll be: the fittings and hose stubs on each, off the frame and on to it)
+    adopt(r)
+
+
+RIGS = {"grizzard-ox": [ox], "grizzard-at60": [at60], "grizzard-r12": [r12, fittings], "grizzard-b3": [b3, b3_more, fittings],
+        "grizzard-l90": [l90, fittings]}
 
 
 def main(argv):
