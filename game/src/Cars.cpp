@@ -709,21 +709,22 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
         car->vehicle->lowerLandingGear(true);
     } else {
-        // Its bump stops at the inside of its arches (archRoom), measured once per model and pack version: from
-        // the near body once it is in, the far one until then.
+        // Its bump stops at the inside of its arches (archRoom), measured once per model and pack version from its
+        // body (the near one, or a light pack's own body), never the mid or far body: those simplified arches sag
+        // onto the tyre, a few millimetres off it, and would give a car met far away a needlessly hard stop. With
+        // no body in yet it keeps the travel's own stop (and is measured at its next spawn).
         auto& arch = m_archRoom[model];
-        const bool nearBody = !md.body.empty();
-        if (arch.version != md.packVersion || (nearBody && !arch.fromNear) || !arch.measured) {
-            arch.room = archRoom(nearBody ? md.body : md.bodyFar, md.physics);
+        if (!md.body.empty() && (arch.version != md.packVersion || !arch.measured)) {
+            arch.room = archRoom(md.body, md.physics);
             arch.version = md.packVersion;
-            arch.fromNear = nearBody;
             arch.measured = true;
         }
+        const glm::vec2 room = arch.measured && arch.version == md.packVersion ? arch.room : glm::vec2(0.0f);
         redline::physics::VehicleSettings s = md.physics;
         if (s.frontBumpRoom <= 0.0f)
-            s.frontBumpRoom = arch.room.x;
+            s.frontBumpRoom = room.x;
         if (s.rearBumpRoom <= 0.0f)
-            s.rearBumpRoom = arch.room.y;
+            s.rearBumpRoom = room.y;
         car->vehicle = std::make_unique<Vehicle>(m_physics, s, position, rot);
     }
     car->current = car->previous = {position, rot};

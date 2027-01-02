@@ -325,7 +325,7 @@ private:
     // A tractor backing under a trailer: the pairs whose bodies let each other through for now (car ids).
     std::vector<std::pair<uint32_t, uint32_t>> m_passing;
     std::vector<std::pair<uint32_t, uint32_t>> m_letGo; // just uncoupled, still lined up: not coupled again until they part
-    struct ArchRoom { glm::vec2 room{0.0f}; int version = 0; bool fromNear = false, measured = false; };
+    struct ArchRoom { glm::vec2 room{0.0f}; int version = 0; bool measured = false; };
     std::unordered_map<int, ArchRoom> m_archRoom; // per model: its tyres' room under their arches (archRoom)
     float m_highestPlate = 0.0f; // the highest fifth wheel of any tractor: standing trailers' kingpins wait just above it
 };

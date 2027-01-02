@@ -485,7 +485,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   tyres are measured against its own body when it spawns (the body over the tyre's width, above its top at
   rest), and the bump stop comes down to that room less 1 cm (never under 2 cm of bump), so a kerb or a
   pothole's far edge pushes a wheel up into its arch and no further. `RedlineDrivingChecks` prints each car's
-  room beside its travel; a car with only a few millimetres is a pack whose arch is too tight for its wheels.
+  room beside its travel; a car with only a few millimetres has fenders too tight for its wheels (today: the old builder bodies of the 920 Kestrel and Fulmine at the front, the Crestway family at the back). Only a car's own body is measured, never its simplified mid or far body, whose arches sag onto the tyre; a car spawned before its body is in keeps its travel's own stop.
 - **Springs, dampers and struts** in a pack (`spring_FL`, `coil_FL`, `shock_FL`, `damper_FL`, `strut_FL`, an
   optional `_1`, `_2` after: driver `wheel:spring_FL` and so on, `PieceDriver::Spring`): the pivot is the top
   mount and stays on the body, `pivot + axis * reach` is the bottom mount, which rides on that corner's
