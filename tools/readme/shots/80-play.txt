@@ -1,4 +1,5 @@
 @section Playing
+first-person | First person: looking down from Teo's own eyes at his jacket, his whole shadow on the crossing | --first-person-look 0 -60 --player-at -64 0.2 -50 --nopeople --notraffic --hour 11 | at=40
 map-city | The full map over Shy Town | --map-at 4
 map-3d | The pause map in 3D: every building rises at its real height | --map-at 4 --map-3d --map-reveal --map-view 986 -531 1.6 --map-yaw 0.6
 map-progress | The pause map's PROGRESS page: the 100% checklist, every story mission and collectible, and Teo's stats | --map-at 4 --map-tab 2

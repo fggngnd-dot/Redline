@@ -31,10 +31,13 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
         const glm::vec2 md = window.mouseDelta();
         const float slow = (1.0f - 0.4f * aimZoom) * (1.0f - 0.82f * std::clamp(scope, 0.0f, 1.0f)); // finer control when aiming
         yaw += md.x * mouseSensitivity * slow;
-        pitch = std::clamp(pitch - md.y * mouseSensitivity * slow, -75.0f, 60.0f);
+        pitch -= md.y * mouseSensitivity * slow;
     }
-    distance = std::clamp(distance - window.scrollDelta() * 0.4f, 1.2f, 12.0f);
-    pitch = std::clamp(pitch, -75.0f, 60.0f);
+    const float fp = std::clamp(firstPerson, 0.0f, 1.0f);
+    if (fp < 0.5f) // (the wheel zooms the camera behind him; from his eyes there's nothing to zoom)
+        distance = std::clamp(distance - window.scrollDelta() * 0.4f, 1.2f, 12.0f);
+    // From his eyes he can look further down (at his own feet) and up.
+    pitch = std::clamp(pitch, -75.0f - 10.0f * fp, 60.0f + 20.0f * fp);
     const float zoom = std::clamp(aimZoom, 0.0f, 1.0f);
     m_fov = fovY + (47.0f - fovY) * zoom;
     yaw = std::fmod(yaw, 360.0f);
@@ -122,6 +125,17 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const float ev = std::clamp(eyeView, 0.0f, 1.0f);
     if (ev > 0.0f)
         m_position = glm::mix(m_position, eye + f * 0.16f, ev);
+    // First person: right at his eyes (aiming narrows it a little, like leaning into the sights).
+    if (fp > 0.0f) {
+        m_position = glm::mix(m_position, eye, fp);
+        m_fov = glm::mix(m_fov, firstPersonFov + (firstPersonFov * 0.8f - firstPersonFov) * zoom, fp);
+    }
+}
+
+float ThirdPersonCamera::currentNear() const
+{
+    // (His chest and arms come within a hand's width of the eye when he looks down.)
+    return glm::mix(nearPlane, std::min(nearPlane, 0.05f), std::clamp(firstPerson, 0.0f, 1.0f));
 }
 
 glm::mat4 ThirdPersonCamera::view() const
@@ -131,7 +145,7 @@ glm::mat4 ThirdPersonCamera::view() const
 
 glm::mat4 ThirdPersonCamera::projection(float aspect) const
 {
-    return glm::perspective(glm::radians(m_fov), aspect, nearPlane, farPlane);
+    return glm::perspective(glm::radians(m_fov), aspect, currentNear(), farPlane);
 }
 
 } // namespace sandbox

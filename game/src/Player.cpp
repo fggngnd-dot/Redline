@@ -713,6 +713,13 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
         turn *= 0.2f; // no leaning into a strafe
+    } else if (faceCamera) {
+        // From his eyes: he faces where he looks (the view's heading, atan2 of its forward).
+        const float desired = std::atan2(std::sin(input.cameraYaw), -std::cos(input.cameraYaw));
+        const float diff = wrapAngle(desired - m_yaw);
+        turn = diff * std::min(1.0f, 16.0f * dt);
+        m_yaw = wrapAngle(m_yaw + turn);
+        turn *= 0.2f;
     } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
         const float diff = wrapAngle(desired - m_yaw);

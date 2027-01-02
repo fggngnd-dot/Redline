@@ -18,6 +18,7 @@
 #include "Tattoos.h"
 #include "CharacterGrime.h"
 #include "BodyLod.h"
+#include "CpuBody.h"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <cstdlib>
 #include <algorithm>
@@ -307,11 +308,72 @@ void hairMotionChecks()
           window.mean);
 }
 
+// First person (CpuBody.h headPinch): from between his eyes, nothing of his head is left in front of the
+// camera's near plane, and everything from the neck down is still there.
+void firstPersonChecks()
+{
+    using namespace sandbox;
+    std::printf("First person:\n");
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    CharacterLook look;
+    look.pack = "teo2";
+    const redline::physics::HumanoidRig rig;
+    redline::SkinnedMeshData body;
+    std::string error;
+    if (!loadHumanBody(rig, look, body, &error)) {
+        check(false, "Teo's sculpted body loads for first person", 0.0);
+        std::printf("%s\n", error.c_str());
+        return;
+    }
+    const std::vector<float> pinch = headPinch(body);
+    check(pinch.size() == body.bindPose.vertices.size(), "every vertex has a head share", double(pinch.size()));
+    // In the head's own space (metres): where the eyes are, and where each vertex ends up in the headless copy.
+    const glm::mat4& toHead = body.inverseBind[size_t(redline::physics::Head)];
+    glm::vec3 eye(0.0f);
+    int eyes = 0;
+    float eyesPinched = 1.0f;
+    std::vector<glm::vec3> at(pinch.size()), was(pinch.size());
+    for (size_t i = 0; i < pinch.size(); ++i) {
+        const redline::Vertex& v = body.bindPose.vertices[i];
+        was[i] = glm::vec3(toHead * glm::vec4(v.position, 1.0f));
+        at[i] = glm::mix(was[i], glm::vec3(0.0f), pinch[i]);
+        if (int(v.material + 0.5f) == int(redline::Material::Eye)) {
+            eye += was[i];
+            ++eyes;
+            eyesPinched = std::min(eyesPinched, pinch[i]);
+        }
+    }
+    check(eyes > 0, "his eyes are found (vertices)", double(eyes));
+    if (eyes == 0)
+        return;
+    eye /= float(eyes);
+    std::printf("  (eyes at %.3f %.3f %.3f m in head space)\n", double(eye.x), double(eye.y), double(eye.z));
+    check(eyesPinched > 0.99f, "his eyes are all pulled in (least share)", double(eyesPinched));
+    // Nothing within 10 cm of the eye (the near plane is 5 cm), in front of it or anywhere around it.
+    size_t close = 0, closeBefore = 0;
+    for (size_t i = 0; i < at.size(); ++i) {
+        close += glm::length(at[i] - eye) < 0.1f;
+        closeBefore += glm::length(was[i] - eye) < 0.1f;
+    }
+    std::printf("  (%zu vertices within 10 cm of the eye before, %zu after)\n", closeBefore, close);
+    check(closeBefore > 1000 && close < closeBefore / 200, "his head no longer crowds the eye (vertices within 10 cm)", double(close));
+    // From the neck down he's all there: nothing 15 cm or more below the head's joint moves.
+    size_t below = 0, moved = 0;
+    for (size_t i = 0; i < at.size(); ++i)
+        if (was[i].y < -0.15f) {
+            ++below;
+            moved += pinch[i] > 0.0f;
+        }
+    check(below > 1000 && moved == 0, "his neck, shoulders and body stay whole (vertices moved)", double(moved));
+}
+
 int main()
 {
     foldChecks();
     lightBodyChecks();
     hairMotionChecks();
+    firstPersonChecks();
     using namespace sandbox;
     redline::TextureLibrary lib;
     registerHumanTextures(lib);

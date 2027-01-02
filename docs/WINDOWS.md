@@ -105,7 +105,7 @@ debugger; F12 now does nothing in the game.)
 | **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, *Performance stats* |
 
 Handy keys any time: **F5** next town/landmark, **F7** next time of day,
-**F6** wet streets, **V** fly camera, **M** map. The window's title bar shows
+**F6** wet streets, **V** first person, **\\** (backslash) fly camera, **M** map. The window's title bar shows
 the FPS and video memory used.
 
 ## 5. Checklist for the RTX 5060

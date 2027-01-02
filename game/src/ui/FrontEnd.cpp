@@ -748,6 +748,10 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Camera shake", "How much the camera kicks when you fire or get hit, and how much cutscene cameras sway. Turn down if it makes you feel sick.", &s.cameraShake, 0.0f, 1.0f, 0.05f, percent), 1.0f));
         items.push_back(withReset(slider("Field of view", "How wide the camera sees on foot.", &s.fov, 50.0f, 90.0f, 1.0f,
                                          [](float v) { return std::to_string(int(v)); }), def.fov));
+        items.push_back(withReset(choice("Camera view", "On foot: behind him, or first person from Teo's own eyes (his arms, legs and shadow still there). The camera view key (V) switches it in the game.", &s.cameraView,
+                                         {"Behind him", "First person"}), 0));
+        items.push_back(withReset(slider("First-person field of view", "How wide you see from his eyes.", &s.firstPersonFov, 50.0f, 100.0f, 1.0f,
+                                         [](float v) { return std::to_string(int(v)); }), def.firstPersonFov));
         items.push_back(header("ASSISTS"));
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));

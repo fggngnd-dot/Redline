@@ -187,6 +187,8 @@ std::map<std::string, Field> fields(GameSettings& s)
     f["gameplay.units"] = {[&s] { return std::string(s.units == Units::Metric ? "metric" : "imperial"); },
                            [&s](const std::string& x) { s.units = x == "metric" ? Units::Metric : Units::Imperial; }};
     add("gameplay.camera_shake", &s.cameraShake);
+    add("gameplay.camera_view", &s.cameraView);
+    add("gameplay.first_person_fov", &s.firstPersonFov);
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
@@ -251,6 +253,8 @@ void clampAll(GameSettings& s)
     s.frameCap = std::clamp(s.frameCap, 0, 1000);
     s.vehicleMemoryMB = std::clamp(s.vehicleMemoryMB, 128, 8192);
     s.fov = std::clamp(s.fov, 45.0f, 100.0f);
+    s.cameraView = std::clamp(s.cameraView, 0, 1);
+    s.firstPersonFov = std::clamp(s.firstPersonFov, 50.0f, 100.0f);
     s.brightness = std::clamp(s.brightness, 0.5f, 1.5f);
     s.gamma = std::clamp(s.gamma, 0.6f, 1.6f);
     s.preset = std::clamp(s.preset, 0, 4);
@@ -290,6 +294,7 @@ bool loadSettings(GameSettings& out, const std::string& path)
     auto f = fields(out);
     std::string line;
     bool sawPhone = false;
+    bool sawView = false;
     while (std::getline(file, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
@@ -301,6 +306,19 @@ bool loadSettings(GameSettings& out, const std::string& path)
         if (it != f.end())
             it->second.read(trim(line.substr(eq + 1)));
         sawPhone = sawPhone || trim(line.substr(0, eq)) == "bind.phone";
+        sawView = sawView || trim(line.substr(0, eq)) == "bind.camera_view";
+    }
+    if (!sawView) {
+        // Settings saved before first person: V was the fly camera's. It switches the camera view now (as in most
+        // open-world games); the fly camera (a testing tool) moved to the backslash key (\\).
+        for (size_t i = 0; i < actions().size() && i < out.bindings.size(); ++i) {
+            redline::InputBinding& b = out.bindings[i];
+            if (std::string(actions()[i].id) != "fly")
+                continue;
+            for (int& k : b.keys)
+                if (k == redline::input::key(redline::Key::V))
+                    k = 92; // (\\)
+        }
     }
     if (!sawPhone) {
         // Settings saved before Teo had a phone: the Up arrow was a second key for
