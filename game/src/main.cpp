@@ -497,7 +497,7 @@ bool writeRadioDemo(const std::string& path)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
-//   --drive M                  start at the wheel of car model M (0-7) on the road by the start
+//   --drive M                  start at the wheel of car model M (its number or slug) on the road by the start
 //   --engine-on                ... with its engine running and its lights on (stills)
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --texture-use SIZE         log which texture sets come close enough for their top mip (as SIZE px sets) every
@@ -507,6 +507,7 @@ bool writeRadioDemo(const std::string& path)
 //   --cruise KMH               (with --drive) the car drives itself along the streets at KMH, turning every few
 //                              blocks and slowing for turns and cars ahead (fast-drive measurements)
 //   --brake-at N               stamp on the brakes from frame N
+//   --boost-at N               the dev menu's car boost on, held down from frame N
 //   --handbrake-at N           pull the handbrake from frame N for a second
 //   --enter-at N[,N...]        press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
@@ -843,6 +844,7 @@ struct Options {
     long leversFrom = 0;
     bool seatView = false; // --seat-view: with --drive and --fly-at F, from frame F the camera at the driver's eyes
     long brakeAt = -1;
+    long boostAt = -1;                 // --boost-at N: the dev boost on and held from frame N (driving checks)
     long handbrakeAt = -1;
     long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
@@ -1311,7 +1313,16 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--engine-on")) {
             o.engineOn = true;
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
-            o.drive = int(std::strtol(argv[++i], nullptr, 10));
+            const char* which = argv[++i];
+            char* end = nullptr;
+            o.drive = int(std::strtol(which, &end, 10));
+            if (end == which) { // a slug: pierced-arrogant-xt-pumper
+                o.drive = -1;
+                const auto& list = sandbox::carCatalogue();
+                for (size_t k = 0; k < list.size(); ++k)
+                    if (sandbox::carSlug(list[k]) == which)
+                        o.drive = int(k);
+            }
         } else if (!std::strcmp(argv[i], "--heavy-work") && i + 1 < argc) {
             sandbox::heavyWorkOverride() = argv[++i]; // the heavy trucks' job controls, "hoist=0.85,tarp=0" (Cars.h)
         } else if (!std::strcmp(argv[i], "--show-shot")) {
@@ -1668,6 +1679,8 @@ Options parseOptions(int argc, char** argv)
             o.facadeKg = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crater-stage") && i + 1 < argc) {
             o.craterStage = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--boost-at") && i + 1 < argc) {
+            o.boostAt = std::strtol(argv[++i], nullptr, 10);
         } else {
             matched = false;
         }
@@ -2404,6 +2417,7 @@ constexpr float kCarDetailDistance = 32.0f;
 // is a few dozen pixels across): at 32 m the swap to the far body's tinted windows and thinner shell showed.
 constexpr float kCarMidReach = 60.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
+constexpr float kCarBoostBurst = 1.0f;     // s: a tap of the dev boost key
 // A car model's near body comes onto the card when a car of it is this close (well before kCarDetailDistance: at
 // 200 km/h head-on that's still half a second), a few milliseconds of uploads a frame (CarMeshes, VehicleMemory).
 constexpr float kCarNearReach = kCarDetailDistance + 60.0f;
@@ -4149,6 +4163,10 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    // A wreck with its hood sprung or gone shows the car's own engine bay when its full model is held.
+    damageView.ownBay = [&](int model, float dist) -> const redline::Mesh* {
+        return model >= 0 && size_t(model) < sim.carModels().size() ? oneOffDetail.bay(model, sim.carModels()[size_t(model)], dist) : nullptr;
+    };
     // (Torn-off wheels are drawn with their model's wheel mesh, looked up every frame: a supercar's
     // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
     // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)
@@ -4354,6 +4372,8 @@ int run(int argc, char** argv, bool timeTravel)
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
     bool infiniteAmmo = false;
+    bool devCarBoost = opt.boostAt >= 0; // dev menu VEHICLES: "Boost for cars" (its key: Controls, "Boost")
+    float carBoostBurst = 0.0f;          // s left of a tapped burst
     struct Scheduled {
         float at;
         std::function<void()> run;
@@ -4893,6 +4913,10 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + vehicleName(model));
             };
+            dev.addToggle("VEHICLES", "Boost for cars",
+                          "The Boost key (Left Alt; change it in Settings > Controls, In vehicles) shoves the car you drive forward: "
+                          "a tap gives a burst of about a second, holding it keeps it going. Testing only.",
+                          [&] { return devCarBoost; }, [&](bool v) { devCarBoost = v; carBoostBurst = 0.0f; });
             dev.addHeader("VEHICLES", "SHOWROOM");
             dev.addButton("VEHICLES", "Go to the showroom", "A hall off the map with every vehicle in the game, row by row by class, all drivable.",
                           [&, enterShowroom] { enterShowroom(""); });
@@ -7841,8 +7865,15 @@ int run(int argc, char** argv, bool timeTravel)
                 in.vehicleCommands.insert(in.vehicleCommands.end(), keys.commands.begin(), keys.commands.end());
                 in.duck = keys.duck;
                 in.flashHighBeams = keys.flashHigh;
+                // The dev boost: a tap is a burst, a hold keeps it going (testing; off unless the dev menu turned it on).
+                if (devCarBoost && keys.boostTapped)
+                    carBoostBurst = std::max(carBoostBurst, kCarBoostBurst);
+                const bool scripted = opt.boostAt >= 0 && frame >= opt.boostAt;
+                in.carBoost = devCarBoost && !vehicleMenu.open() && (keys.boostHeld || carBoostBurst > 0.0f || scripted);
+                carBoostBurst = std::max(0.0f, carBoostBurst - dt);
             } else {
                 vehicleKeys.reset();
+                carBoostBurst = 0.0f;
             }
             if (vmOut.drive == sandbox::ui::DriveAction::CameraDistance) {
                 cameraDistancePick = (cameraDistancePick + 1) % 3;
@@ -10992,6 +11023,14 @@ int run(int argc, char** argv, bool timeTravel)
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
         bool heavyPiecesDrawn = false; // its full model drew them already
+        // Which car is being drawn (set by the car and traffic loops; null: no memory of it), and which detail each
+        // drew at last frame: a car swaps body and wheels only once it is well past the line, not back and forth
+        // on it. Standing about 14 m from a stopped car, the camera's sway crossed the wheels' line every few
+        // frames and the spokes jumped between the two wheel models (vvslov's 12-29 playtest, 0:57).
+        const void* drawKey = nullptr;
+        static std::unordered_map<const void*, uint8_t> detailWas, detailNow;
+        detailWas.swap(detailNow);
+        detailNow.clear();
         // Rooms and portals: inside one of the generated buildings, only the rooms seen through its
         // doors, stair wells and windows are drawn, and the street only where a window or an open
         // door shows it: cars, people and their props out there aren't posed or drawn when none does,
@@ -11048,11 +11087,23 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::CarModelData& mdl = sim.carModels()[size_t(model)];
             const float dist = mdl.heavy ? std::max(0.0f, glm::length(pos - viewPos) - std::max(0.0f, mdl.halfExtents.z - 2.5f))
                                          : glm::length(pos - viewPos);
+            // (Bit 1: within the near distance last frame; bit 2: within the mid distance.)
+            const auto was = drawKey ? detailWas.find(drawKey) : detailWas.end();
+            const uint8_t lastDetail = was != detailWas.end() ? was->second : uint8_t(0xff);
+            auto within = [&](float line, uint8_t bit) {
+                constexpr float kBand = 1.5f; // m either side of the line
+                if (lastDetail == 0xff)
+                    return dist < line;
+                return (lastDetail & bit) ? dist < line + kBand : dist < line - kBand;
+            };
             const CarMeshes& cm = carMeshes[size_t(model)];
-            const bool near = dist < (cm.bodyMid ? kCarMidReach : kCarDetailDistance);
+            const bool near = within(cm.bodyMid ? kCarMidReach : kCarDetailDistance, 1);
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
-            const bool wheelNear = dist < kCarMidDistance;
+            const bool wheelNear = within(kCarMidDistance, 2);
+            const bool pastMid = !wheelNear;
+            if (drawKey)
+                detailNow[drawKey] = uint8_t((near ? 1 : 0) | (wheelNear ? 2 : 0));
             // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
@@ -11076,7 +11127,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (!cm.lightPieces.empty() && !heavyPiecesDrawn) {
                 // A heavy truck's work pieces (landing legs, cargo doors, a dump body...), at the level its body is
                 // drawn at (a crashed or dented body is the near one), each where its job control has it.
-                const int level = bodyDrawn || bodyOverride ? 1 : !near ? 3 : (cm.bodyMid && dist > kCarMidDistance) ? 2 : 1;
+                const int level = bodyDrawn || bodyOverride ? 1 : !near ? 3 : (cm.bodyMid && pastMid) ? 2 : 1;
                 static const sandbox::OneOffPose rest;
                 std::vector<glm::mat3> turn;
                 std::vector<glm::vec3> shift;
@@ -11089,7 +11140,7 @@ int run(int argc, char** argv, bool timeTravel)
             heavyPiecesDrawn = false;
             if (!bodyDrawn) {
                 const redline::Mesh* bodyMesh = (near && cm.body ? cm.body : cm.bodyFar).get();
-                if (near && cm.bodyMid && (dist > kCarMidDistance || !cm.body))
+                if (near && cm.bodyMid && (pastMid || !cm.body))
                     bodyMesh = cm.bodyMid.get();
                 instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
                 if (near && !bodyOverride) {
@@ -11323,6 +11374,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Is the camera inside a car's cabin, or right at one of its open doors? (Lets the exposure open up
         // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
+            drawKey = &*c;
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
             if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
@@ -11520,6 +11572,7 @@ int run(int argc, char** argv, bool timeTravel)
         for (const auto& a : sim.traffic().agents()) {
             if (a->car)
                 continue; // a physics car: drawn above with the rest
+            drawKey = &*a;
             const glm::vec3 pos = glm::mix(a->previousPosition, a->position, blend);
             float dy = a->yaw - a->previousYaw;
             while (dy > 3.14159265f) dy -= 6.2831853f;
@@ -11529,6 +11582,7 @@ int run(int argc, char** argv, bool timeTravel)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawKey = nullptr; // (towed cars, show cars and the rest: no memory)
         drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
