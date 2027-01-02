@@ -922,6 +922,13 @@ private:
     int m_liveShots = 0, m_onlookers = 0, m_mastsRaised = 0, m_playerOnAir = 0;
     uint32_t m_newsSerial = 0;
     float m_yardCooldown = 0.0f;
+    // After a crew is driven off the job (its truck wrecked or taken, a parking aide scared off or hurt), seconds before
+    // that kind is sent out again (counted as a crew out), and the day a scared-off aide's street face was given up.
+    // Sent again at once, the next aide came to the same corner for the same car, ran off from the same trouble, and
+    // the next came: New Year playtest, eight of her in one lime jacket on one corner, standing, running, lying dead.
+    // REDLINE_OLD_CREW_RETURN=1: no wait, as before.
+    float m_crewWait[int(CrewKind::Count)] = {};
+    std::unordered_map<uint64_t, int> m_aideGaveUp; // street face -> day
     // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
     // a van is coming for.
     std::unordered_map<uint32_t, float> m_bodyLying;
