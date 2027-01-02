@@ -233,6 +233,7 @@ jobs:
             @{ name = "tower-fire"; part = 3; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
             @{ name = "solstice-takeover-by-hand"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 fly" } # 12-26 crash: the dev menu's "Fly it from here" over a street of parked cars, then Y (pilot), out of the seat, Y; no freed mesh may be drawn
             @{ name = "solstice-takeover-pilot"; part = 4; nofree = $true; args = "--textures 512 --render-scale 0.5 --shadows 1 --month 1 --player-at 900 -480 0 --frames 40 --takeover-at 12 pilot" } # the same with "Pilot flies you round Kaskaw", in January (the lake ice rebuilt its squares under the jump)
+            @{ name = "ironwood-minimum-1050"; part = 4; args = "--textures 512 --gpu-profile 1050 --preset 0 --player-at -5900 -270 300" } # the Minimum preset as a GTX 1050 2 GB gets it: plant-only tree shader, kept shadow cascades, flat clouds, 50% scale (in a forest)
             @{ name = "skyscraper-collapse"; part = 3; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
           # This runner's part: each scene names its part, balanced by how long it took on

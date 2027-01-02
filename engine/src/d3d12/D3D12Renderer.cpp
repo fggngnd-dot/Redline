@@ -500,6 +500,7 @@ private:
 
 const D3D_SHADER_MACRO kSkinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
 const D3D_SHADER_MACRO kProbeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
+const D3D_SHADER_MACRO kPlantDefines[] = {{"PLANT_ONLY", "1"}, {nullptr, nullptr}};
 
 // Every shader the renderer uses, in one place, so the build's bake step and
 // the renderer compile exactly the same list.
@@ -519,7 +520,7 @@ struct ShaderSources {
 };
 
 struct SceneShaders {
-    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
+    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *litPlantPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *particleOverPS, *stretchPS,
         *cloudPS, *cloudShadowPS, *smokePS;
@@ -532,6 +533,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.shadowPS = &b.add(src.scene, "ShadowPS", "ps_5_0");
     s.litVS = &b.add(src.scene, "LitVS", "vs_5_0");
     s.litPS = &b.add(src.scene, "LitPS", "ps_5_0");
+    s.litPlantPS = &b.add(src.scene, "LitPS", "ps_5_0", kPlantDefines);
     s.shadowSkinnedVS = &b.add(src.scene, "ShadowVS", "vs_5_0", kSkinnedDefines);
     s.litSkinnedVS = &b.add(src.scene, "LitVS", "vs_5_0", kSkinnedDefines);
     s.probeVS = &b.add(src.scene, "LitVS", "vs_5_0", kProbeDefines);
@@ -862,10 +864,26 @@ struct MeshLayout {
     uint32_t clusterCount = 0;
     bool skinned = false, gpuClusters = false;
     bool shadowCutout = true; // D3D12Mesh::shadowCutout
+    bool plantOnly = false;   // D3D12Mesh::plantOnly
 };
 
 // Does any vertex belong to a leaf or hair card with an outline texture (the
 // shadow pixel shader cuts those out; nothing else needs a pixel shader there)?
+bool hasShadowCutout(const MeshData& data);
+
+// Made only of plain bark, foliage and leaf cards, with some foliage or leaves (a tree, a bush, grass)?
+bool plantOnlyMesh(const MeshData& data)
+{
+    bool plant = false;
+    for (const Vertex& v : data.vertices) {
+        const int m = int(v.material + 0.5f);
+        if (m != 0 && m != 4 && m != 18)
+            return false;
+        plant = plant || m != 0;
+    }
+    return plant;
+}
+
 bool hasShadowCutout(const MeshData& data)
 {
     for (const Vertex& v : data.vertices)
@@ -893,6 +911,7 @@ MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
     l.total = l.gpuClusters ? l.clusterOffset + l.clusterBytes : meshEnd;
     // Dynamic meshes (CPU-skinned people, crumpled cars) may be rewritten with anything: keep the cut-out shader.
     l.shadowCutout = usage == MeshUsage::Dynamic || hasShadowCutout(data);
+    l.plantOnly = usage == MeshUsage::Static && !l.skinned && plantOnlyMesh(data);
     return l;
 }
 
@@ -980,6 +999,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
     mesh->shadowCutout = layout.shadowCutout;
+    mesh->plantOnly = layout.plantOnly;
     if (layout.gpuClusters) {
         mesh->clusterAddress = bufferAddress + layout.clusterOffset;
         mesh->clusterCount = layout.clusterCount;
@@ -1080,6 +1100,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
     mesh->skinView = skinView;
     mesh->shadowCutout = p->layout.shadowCutout;
+    mesh->plantOnly = p->layout.plantOnly;
     if (p->layout.gpuClusters) { // an absolute address: G2 binds it as a root SRV
         mesh->clusterAddress = bufferAddress + p->layout.clusterOffset;
         mesh->clusterCount = p->layout.clusterCount;
@@ -1757,6 +1778,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& shadowPS = *sh.shadowPS;
     const auto& litVS = *sh.litVS;
     const auto& litPS = *sh.litPS;
+    const auto& litPlantPS = *sh.litPlantPS;
     const auto& shadowSkinnedVS = *sh.shadowSkinnedVS;
     const auto& litSkinnedVS = *sh.litSkinnedVS;
     const auto& probeVS = *sh.probeVS;
@@ -1837,6 +1859,14 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.RTVFormats[2] = kAmbientFormat;
         d.RTVFormats[3] = kMotionFormat;
         make(d, m_litPso, "Scene pipeline");
+        if (litPlantPS) {
+            // The same with the plant-only build of LitPS (bark, foliage and leaf cards only): small cards draw
+            // trees, undergrowth and grass with it (D3D12Mesh::plantOnly), in far fewer registers.
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = d;
+            pd.PS = bytecode(litPlantPS);
+            if (FAILED(createPipeline(pd, m_litPlantPso, "Scene pipeline (plants only)")))
+                m_litPlantPso.Reset();
+        }
         {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC sd = d;
             sd.VS = bytecode(litSkinnedVS);
@@ -4181,13 +4211,25 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // --- Shadow cascades ---
     const uint32_t shadowSize = m_shadowMap.width;
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
-    // The cascades are fitted to the sun they were last drawn with until it has turned ~0.26 degrees (then all
-    // five are redrawn at once, below). Fitted to the live sun, every cascade's rotation changed a little each
-    // frame and the test below redrew all five every frame: on the GTX 1050 that was the forest's 50 ms shadow pass.
+    // The cascades are fitted to the sun they were last drawn with until it has turned ~0.26 degrees. Fitted to
+    // the live sun, every cascade's rotation changed a little each frame and the test below redrew all five every
+    // frame (on the GTX 1050 that was the forest's 50 ms shadow pass). When it has turned, the cascades move to
+    // the new sun one a frame (m_sunStep), closest first, so no frame redraws all five (a 26 ms spike there).
     const glm::vec3 sunLive = glm::normalize(env.sunDirection);
-    const bool sunTurned = glm::dot(sunLive, m_cascadeSun) < 0.99999f; // ~0.26 degrees
-    CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width,
-                                 sunTurned ? sunLive : m_cascadeSun);
+    const bool firstSun = glm::dot(m_cascadeSun, m_cascadeSun) < 0.5f;
+    if (firstSun || !shadowsEnabled) {
+        m_cascadeSun = m_sunTarget = sunLive;
+        m_sunStep = -1;
+    } else if (m_sunStep < 0 && glm::dot(sunLive, m_cascadeSun) < 0.99999f) {
+        m_sunTarget = sunLive;
+        m_sunStep = 0;
+    }
+    CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, m_cascadeSun);
+    if (m_sunStep >= 0) {
+        const CascadeFit moved = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, m_sunTarget);
+        for (int c = 0; c <= m_sunStep && c < int(kCascades); ++c)
+            fit.lightViewProj[c] = moved.lightViewProj[c]; // (splits and pixel sizes don't depend on the sun)
+    }
     // Far cascades kept between redraws (m_cascadeKept): they use the light
     // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all five every frame.
     static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
@@ -4200,10 +4242,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         static constexpr uint32_t kPhaseLean[kCascades] = {0, 0, 1, 3, 6}; // (1 and 2 on alternate frames)
         const uint32_t* kEvery = leanShadows ? kEveryLean : kEveryUsual;
         const uint32_t* kPhase = leanShadows ? kPhaseLean : kPhaseUsual;
-        const glm::vec3 sunNow = sunLive;
         ++m_cascadeFrame;
         for (uint32_t c = 0; c < kCascades; ++c) {
-            bool draw = everyFrame || !shadowsEnabled || !m_cascadeKept[c] || sunTurned ||
+            bool draw = everyFrame || !shadowsEnabled || !m_cascadeKept[c] || int(c) == m_sunStep ||
                         (m_cascadeFrame % kEvery[c]) == kPhase[c];
             if (!draw) {
                 // Moved by more than 1% of its width, or resized (field of view, shadow distance): redraw now.
@@ -4224,8 +4265,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 fit.lightViewProj[c] = m_cascadeDrawnWith[c];
             m_cascadeKept[c] = shadowsEnabled;
         }
-        if (shadowsEnabled && sunTurned) // (every cascade was redrawn for it)
-            m_cascadeSun = sunNow;
+        if (m_sunStep >= 0 && ++m_sunStep >= int(kCascades)) { // (every cascade is on the new sun now)
+            m_cascadeSun = m_sunTarget;
+            m_sunStep = -1;
+        }
     }
     const float* splits = fit.splits;
     const glm::mat4* lightViewProj = fit.lightViewProj;
@@ -4637,7 +4680,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // batches); the skinned ones (after the rest) with the skinned pipeline.
     // Shadow cascades pass solidPso: meshes without leaf or hair cards switch to it from the bound (cut-out) pipeline.
     auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso,
-                           ID3D12PipelineState* solidPso = nullptr, ID3D12PipelineState* cutoutPso = nullptr) {
+                           ID3D12PipelineState* solidPso = nullptr, ID3D12PipelineState* cutoutPso = nullptr,
+                           bool byPlant = false) { // byPlant: cutoutPso for D3D12Mesh::plantOnly (the scene pass)
         bool skinning = false, moving = false;
         ID3D12PipelineState* bound = cutoutPso;
         for (size_t b = begin; b < end; ++b) {
@@ -4652,7 +4696,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 cl->SetPipelineState(skinnedPso);
             }
             if (!skinning && solidPso && cutoutPso) {
-                ID3D12PipelineState* want = gm->shadowCutout ? cutoutPso : solidPso;
+                ID3D12PipelineState* want = (byPlant ? gm->plantOnly : gm->shadowCutout) ? cutoutPso : solidPso;
                 if (want != bound) {
                     cl->SetPipelineState(want);
                     bound = want;
@@ -4961,7 +5005,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(cl, 0);
-        drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        // (A small card: trees, undergrowth and grass with the plant-only LitPS. REDLINE_PLANT_SHADER=1/0 forces it.)
+        static const int plantEnv = std::getenv("REDLINE_PLANT_SHADER") ? std::atoi(std::getenv("REDLINE_PLANT_SHADER")) : -1;
+        const bool plantShader = !wireframe && m_litPlantPso && (plantEnv >= 0 ? plantEnv > 0 : leanShadows);
+        if (plantShader)
+            cl->SetPipelineState(m_litPlantPso.Get()); // (drawBatches starts from its cut-out pipeline bound)
+        drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get(),
+                    plantShader ? m_litPso.Get() : nullptr, plantShader ? m_litPlantPso.Get() : nullptr, true);
+        if (plantShader)
+            cl->SetPipelineState(m_litPso.Get()); // (what follows expects the usual one bound)
         if (gpuCull) {
             // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
             drawCulledClusters(0);
