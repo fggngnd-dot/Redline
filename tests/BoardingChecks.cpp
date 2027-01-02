@@ -308,7 +308,7 @@ int main()
                     sim.update({}, Simulation::kStep);
             }
             const glm::vec3 f = sim.player().feet();
-            sim.dropPlayerAt(f.x + 20.0f, f.z, 0.0f);
+            sim.dropPlayerAt(f.x + 20.0f, f.z, 0.0f, f.y + 2.5f); // (the street 20 m on, never a roof there: CI once put round 3 on one 86 m up)
             for (int i = 0; i < 30; ++i)
                 sim.update({}, Simulation::kStep);
         }
