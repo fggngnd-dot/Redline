@@ -71,7 +71,9 @@ go back behind him. **Settings → Gameplay → Camera** has the same choice (*C
   both hands on the gun, and the shot goes where the sights point (the aim is taken from his eye, not his chest).
   The kick pushes the gun back and up into the view.
 - A scope, binoculars and seats with their own eye view (tandem cockpits, jump seats) keep their views.
-  In vehicles, the camera stays the chase view for now; the driver's-seat view comes next.
+- In a car, on a bike or at a boat's helm, first person is the view from his eyes in the seat: the wheel, his
+  hands on it and the dash with its live speedometer and rev counter. The mouse turns his head (up to 135 degrees
+  either way); leave it alone while moving and the look eases back ahead. Aircraft keep their own seat views.
 - Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces).
 
 ## Fly camera

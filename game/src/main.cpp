@@ -4211,6 +4211,11 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::TrafficStopView stopView;
     stopView.dashCamAuto = opt.dashCam;
     redline::FlyCamera dashCamera;
+    // First person in a vehicle: from his eyes in the seat, looking where the mouse turns his head (about the
+    // vehicle's own frame), easing back ahead once you leave it and drive on.
+    redline::FlyCamera seatCamera;
+    float seatLookYaw = 0.0f, seatLookPitch = -6.0f, seatLookIdle = 0.0f;
+    bool seatEyeWas = false;
     dashCamera.fovY = 78.0f; // a wide in-car lens
     dashCamera.nearPlane = 0.08f;
     bool patrolsOn = true;
@@ -10037,6 +10042,54 @@ int run(int argc, char** argv, bool timeTravel)
             }
         }
         const bool freeCamera = flying || shotCam || titleShot;
+        // First person in a vehicle (the camera view setting, V): a car, a bike or a boat, from his eyes in the seat.
+        bool seatEyeNow = false;
+        if (settings.cameraView == 1 && chasing && !freeCamera && !dashNow && humanMesh && !sim.inExcavator() &&
+            (sim.playerCar() || sim.playerBike() || sim.playerBoat())) {
+            glm::quat ride(1.0f, 0.0f, 0.0f, 0.0f);
+            glm::vec3 rideVel(0.0f);
+            if (const sandbox::Car* c = sim.playerCar()) {
+                ride = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+                if (c->vehicle)
+                    rideVel = c->vehicle->state().velocity;
+            } else if (const sandbox::bikes::Bike* b = sim.playerBike()) {
+                // (Not the lean: a rider's head stays near level through a corner.)
+                const glm::vec3 f = glm::slerp(b->previous.rotation, b->current.rotation, blend) * glm::vec3(0, 0, 1);
+                ride = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0)) *
+                       glm::angleAxis(-std::asin(std::clamp(f.y, -1.0f, 1.0f)), glm::vec3(1, 0, 0));
+                rideVel = (b->current.position - b->previous.position) / sandbox::Simulation::kStep;
+            } else if (const sandbox::water::Boat* bt = sim.playerBoat()) {
+                ride = glm::slerp(bt->previous.rotation, bt->current.rotation, blend);
+                rideVel = (bt->current.position - bt->previous.position) / sandbox::Simulation::kStep;
+            }
+            if (!seatEyeWas) {
+                seatLookYaw = 0.0f; // (just got in, or just switched: look ahead, out of the windscreen)
+                seatLookPitch = -6.0f;
+            }
+            const float step = paused ? 0.0f : float(dt);
+            if (window.isCursorCaptured() && !paused) {
+                const glm::vec2 md = window.mouseDelta();
+                seatLookYaw = std::clamp(seatLookYaw + md.x * follow.mouseSensitivity, -135.0f, 135.0f);
+                seatLookPitch = std::clamp(seatLookPitch - md.y * follow.mouseSensitivity, -60.0f, 45.0f);
+                seatLookIdle = glm::length(md) > 0.5f ? 0.0f : seatLookIdle + step;
+            }
+            // Left alone while moving, the look comes back ahead (as the chase camera swings back behind).
+            if (seatLookIdle > 1.2f && glm::length(rideVel) > 3.0f) {
+                const float k = 1.0f - std::exp(-2.5f * step);
+                seatLookYaw -= seatLookYaw * k;
+                seatLookPitch += (-6.0f - seatLookPitch) * k;
+            }
+            const redline::physics::BoneTransform head = sim.playerBones()[redline::physics::Head].at(blend);
+            const float yr = glm::radians(seatLookYaw), pr = glm::radians(seatLookPitch);
+            const glm::vec3 dir = ride * glm::vec3(-std::sin(yr) * std::cos(pr), std::sin(pr), std::cos(yr) * std::cos(pr));
+            seatCamera.position = teoEyeAt(head);
+            seatCamera.lookAt(seatCamera.position + dir);
+            seatCamera.fovY = settings.firstPersonFov;
+            seatCamera.nearPlane = 0.05f;
+            seatCamera.farPlane = follow.farPlane;
+            seatEyeNow = true;
+        }
+        seatEyeWas = seatEyeNow;
         // In an excavator: over his shoulder as he climbs, blending (about a second, once he's at the
         // door) out to the operator's view, 12 m behind the cab and 6 m up, looking 30 degrees down,
         // turning with the cab. Climbing out cuts straight back to his shoulder.
@@ -10143,10 +10196,10 @@ int run(int argc, char** argv, bool timeTravel)
                 phoneLensAt = phoneCamera.position;
             }
         }
-        glm::vec3 playPos = exNow ? exCamera.position : phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        glm::vec3 playFwd = exNow ? exCamera.forward() : phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        glm::vec3 playPos = exNow ? exCamera.position : phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : seatEyeNow ? seatCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        glm::vec3 playFwd = exNow ? exCamera.forward() : phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : seatEyeNow ? seatCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Mid hand-off (just got in or out): somewhere between the two cameras.
-        const bool handing = handoff.active() && !exNow && !phoneCamNow && !diceNow && !dashNow && !freeCamera;
+        const bool handing = handoff.active() && !exNow && !phoneCamNow && !diceNow && !dashNow && !freeCamera && !seatEyeNow;
         float handFov = chasing ? chase.currentFov() : follow.currentFov();
         if (handing) {
             const sandbox::Car* hc = sim.playerCar();
@@ -10156,7 +10209,7 @@ int run(int argc, char** argv, bool timeTravel)
             playPos = p.position;
             playFwd = p.forward;
             handFov = p.fov;
-        } else if (freeCamera || dashNow || exNow) {
+        } else if (freeCamera || dashNow || exNow || seatEyeNow) {
             handoff.cancel();
         }
         // Killed or arrested: start (or end) the death screen, and take the camera for it.
@@ -10485,6 +10538,7 @@ int run(int argc, char** argv, bool timeTravel)
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : (handing || deathCam) ? redline::CameraView{glm::lookAt(playPos, playPos + playFwd, glm::vec3(0, 1, 0)),
                                             glm::perspective(glm::radians(handFov), aspect, follow.nearPlane, follow.farPlane), playPos}
+            : seatEyeNow ? redline::CameraView{seatCamera.view(), seatCamera.projection(aspect), seatCamera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
         // Blasts, collapses and crashes shake every camera but the dev fly-through.
@@ -10593,6 +10647,11 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 if (sim.aircraftPassenger())
                     g = {redline::anim::Grip::Flat, redline::anim::Grip::Flat}; // palms down on his thighs
+                // At the wheel or on the bars: both hands round the rim (they were open, fingers spread, which first
+                // person shows right in front of you).
+                if ((sim.playerCar() || sim.playerBike()) && sim.combat().current() == sandbox::combat::WeaponId::Fists &&
+                    sim.player().state() == sandbox::Player::State::InCar)
+                    g = {redline::anim::Grip::Handle, redline::anim::Grip::Handle};
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -10628,7 +10687,7 @@ int run(int argc, char** argv, bool timeTravel)
                     h.forwardModel = d * (facing * h.forwardModel);
                     h.upModel = d * (facing * h.upModel);
                 }
-                gearView.fromHisEyes = follow.firstPerson > 0.5f;
+                gearView.fromHisEyes = follow.firstPerson > 0.5f || seatEyeNow;
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
@@ -10781,7 +10840,7 @@ int run(int argc, char** argv, bool timeTravel)
                 parts.standIn = playerShadowMesh ? &playerShadowStandIn : nullptr;
                 parts.tattoos = inkMesh ? &ink : nullptr;
                 // First person: his body without its head, for the view from his eyes.
-                const bool headless = follow.firstPerson > 0.5f && !playerLight && !flying && !shotCam && humanMesh;
+                const bool headless = (follow.firstPerson > 0.5f || seatEyeNow) && !playerLight && !flying && !shotCam && humanMesh;
                 if (headless && headlessFor != humanMesh.get()) {
                     headlessMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
                     headPinch = sandbox::headPinch(humanSkin);
@@ -10805,7 +10864,7 @@ int run(int argc, char** argv, bool timeTravel)
                 teoAnchorBefore = anchor;
             }
             drawLap("dl: Teo: job started");
-            if (playerStrandMesh && follow.firstPerson <= 0.5f) { // (first person: his head isn't drawn, nor his hair)
+            if (playerStrandMesh && follow.firstPerson <= 0.5f && !seatEyeNow) { // (first person: his head isn't drawn, nor his hair)
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
                 redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
                                                                                        : playerStrandMesh.get(),
