@@ -115,6 +115,11 @@ public:
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
+    // A card under 3 GB (the GTX 1050 laptop held 180 MB of full-detail cars on a 1.6 GB card): one car at a time,
+    // at most 70 MB; the light body (which has the cabin) everywhere else.
+    static inline bool lean = false;
+    static size_t most() { return lean ? 1 : kMost; }
+    static size_t budgetBytes() { return lean ? size_t(70) << 20 : kBudgetBytes; }
     // Main-thread time a frame for putting a car's read pieces on the card (at least one piece a frame).
     static constexpr double kUploadMs = 2.0;
     // A held car nobody has been near this long goes even with room to spare; before that it goes only when

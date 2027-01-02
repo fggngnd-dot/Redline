@@ -795,8 +795,8 @@ void OneOffDetail::beginFrame(double now)
     for (const auto& [model, w] : m_wanted)
         near.push_back({w.dist, model});
     std::sort(near.begin(), near.end());
-    if (near.size() > kMost)
-        near.resize(kMost);
+    if (near.size() > most())
+        near.resize(most());
     // And only as many as fit the card's budget for them, nearest first (the car you're in or beside is the
     // nearest, so it always gets its cabin): a cabin at the detail raise's level is ~65 MB, so ten different
     // ones in a busy street would be ~650 MB. A car not loaded yet counts at its pack's size on disk times 13.
@@ -810,7 +810,7 @@ void OneOffDetail::beginFrame(double now)
             cost = ec ? size_t(30) << 20 : size_t(onDisk) * 13;
             m_bytes[model] = cost;
         }
-        if (keep > 0 && budget + cost > kBudgetBytes)
+        if (keep > 0 && budget + cost > budgetBytes())
             break;
         budget += cost;
         ++keep;
@@ -823,8 +823,8 @@ void OneOffDetail::beginFrame(double now)
     for (const auto& [model, e] : m_cars)
         if (!chosen(model))
             others += e.bytes;
-    const bool full = m_cars.size() + size_t(std::count_if(near.begin(), near.end(), [&](const auto& n) { return !m_cars.count(n.second); })) > kMost ||
-                      others + budget > kBudgetBytes;
+    const bool full = m_cars.size() + size_t(std::count_if(near.begin(), near.end(), [&](const auto& n) { return !m_cars.count(n.second); })) > most() ||
+                      others + budget > budgetBytes();
     bool uploaded = false;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         Entry& e = it->second;
@@ -865,7 +865,7 @@ void OneOffDetail::beginFrame(double now)
                     held += e.bytes;
             for (const auto& n : near)
                 missing += m_cars.count(n.second) ? 0 : 1;
-            if (m_cars.size() + missing <= kMost && held + budget <= kBudgetBytes)
+            if (m_cars.size() + missing <= most() && held + budget <= budgetBytes())
                 break;
             redline::profile::Scope gone("full detail: let go");
             m_cars.erase(model);
@@ -885,7 +885,7 @@ void OneOffDetail::beginFrame(double now)
     for (const auto& [dist, model] : near) {
         ++looked;
         const auto a = SteadyClock::now();
-        if (m_cars.count(model) || m_cars.size() >= kMost) {
+        if (m_cars.count(model) || m_cars.size() >= most()) {
             tFind += ms(a, SteadyClock::now());
             continue;
         }

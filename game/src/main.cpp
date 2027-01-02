@@ -2591,6 +2591,7 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.budgetCapMB = 1640.0f; // a laptop's 2 GB: the desktop is on the Intel chip, the driver and Windows keep some
         }
         sandbox::water::BoatPackView::lean = gpu.memoryMB > 0 && gpu.memoryMB < 3000;
+        sandbox::OneOffDetail::lean = sandbox::water::BoatPackView::lean;
         if (!settingsExisted && !testRun) {
             const int p = sandbox::ui::presetForGpu(gpu);
             settings.applyPreset(p);
@@ -3262,6 +3263,9 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const char* pin = std::getenv("REDLINE_TEO_BODY");
                 playerBodyPin = pin ? std::string(pin) : std::string();
+                // A card under 3 GB draws his light body (152k triangles, not 371k) close up too.
+                if (!pin && sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000)
+                    playerBodyPin = "light";
                 if (playerBodyPin != "full")
                     playerLod = sandbox::makeBodyLod(humanSkin, &playerClothRig, &playerFaceRig, sim.rig().height(), 0.25f, 0.002f);
             }
@@ -4310,8 +4314,12 @@ int run(int argc, char** argv, bool timeTravel)
             // volumetric clouds (and their shadow pass); about a third of the people and moving cars.
             const auto& card = sandbox::ui::gpuInfo();
             const bool lean = card.memoryMB > 0 && card.memoryMB < 3000;
-            if (lean && opt.worldDetail < 0)
+            if (lean && opt.worldDetail < 0) {
+                // Full detail 70 m out at the lowest world detail (the laptop drew 3.2M triangles at 100 m).
+                if (settings.worldDetail == 0)
+                    streamer.setLodRange(sandbox::LayerDetailed, 70.0f);
                 streamer.setLodRange(sandbox::LayerMid, 320.0f);
+            }
             if (lean) {
                 renderer.shadowMapLimit = 1024;
                 renderer.leanShadows = true;
@@ -4324,6 +4332,8 @@ int run(int argc, char** argv, bool timeTravel)
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
         renderer.shadowsEnabled = shadowSetting > 0;
         renderer.shadowDistance = shadowDistanceFor(shadowSetting);
+        if (sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000)
+            renderer.shadowDistance = std::min(renderer.shadowDistance, 200.0f); // (a small card: the laptop's casters were 7.9-12.8M triangles)
         renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
