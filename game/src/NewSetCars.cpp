@@ -40,6 +40,8 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     }
     if (word == "level")
         return PieceDriver::Level;
+    if (word == "crank")
+        return PieceDriver::Crank;
     if (word.rfind("aim:", 0) == 0)
         return PieceDriver::Aim; // (its partner is looked up by name once every piece is read)
     if (word.rfind("work:", 0) == 0) {
@@ -107,7 +109,7 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
     };
     if (s.mass > 0.0f && !s.towed)
         d.physics.mass = s.mass;
-    if (s.tracked) {
+    if (s.tracked && s.trackLength > 0.0f) {
         // Its brakes work on both sprockets through the final drives, sized for its own weight: a tracked
         // vehicle stops at about half a g on its long footprint, whatever it weighs. The four physics wheels
         // carry it all.
@@ -254,6 +256,40 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             out.tracked = true;
         else if (key == "track_length")
             in >> out.trackLength;
+        else if (key == "wear") {
+            int on = 0;
+            in >> on;
+            out.worn = on != 0;
+        }
+        else if (key == "wheels_hidden")
+            out.wheelsHidden = true;
+        else if (key == "top_speed")
+            in >> out.topSpeed;
+        else if (key == "seat_on")
+            in >> out.seatOn;
+        else if (key == "tip") {
+            std::pair<std::string, glm::vec3> t;
+            in >> t.first >> t.second.x >> t.second.y >> t.second.z;
+            if (in)
+                out.tips.push_back(t);
+        } else if (key == "lever_range") {
+            int n = -1;
+            float lo = -1.0f, hi = 1.0f;
+            in >> n >> lo >> hi;
+            if (n >= 0 && n < 6) {
+                out.leverLow[size_t(n)] = lo;
+                out.leverHigh[size_t(n)] = hi;
+            }
+        } else if (key == "swing_wraps") {
+            out.swingWraps = true;
+        } else if (key == "lever") {
+            int n = -1;
+            std::string name;
+            in >> n;
+            std::getline(in >> std::ws, name);
+            if (n >= 0 && n < 6)
+                out.leverNames[size_t(n)] = name;
+        }
         else if (key == "kneel")
             in >> out.kneel;
         else if (key == "work") {
@@ -1058,7 +1094,14 @@ bool applyNewSetCar(CarDesign& d)
     }
     d.physics.maxSteerDegrees = s.lock;
     d.physics.rearSteer = s.rearSteer;
-    d.physics.tracked = s.tracked;
+    if (s.tracked && s.trackLength > 0.0f)
+        d.physics.skidSteer = true; // a tank, a tracked carrier: driven through its gearbox, steered by its tracks
+    else if (s.tracked)
+        d.physics.tracked = true;   // a crawler: its tracks' own hydrostatic drive
+    d.wheelsHidden = (s.tracked && !d.physics.skidSteer) || s.wheelsHidden;
+    d.seatOn = s.seatOn;
+    if (s.topSpeed > 0.0f)
+        d.physics.governedSpeed = s.topSpeed / 3.6f;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.
@@ -1643,6 +1686,189 @@ void addAnyKindVehicles(std::vector<CarDesign>& list)
             d.hidden = true;
         if (d.paints.empty())
             d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+}
+
+void addAnyKindMachines(std::vector<CarDesign>& list)
+{
+    // vvslov's "any kind" set, its working machines (tools/cars/newset/machine.py), catalogue 380 on: none of them in
+    // town traffic, each in the colours vvslov gave it, in "Construction & work". The crawlers' tracks are their
+    // bodies' own (no wheels drawn); the wheeled ones' wheels are pieces of their own (on a loader's front frame, a
+    // crane's knuckles). Their top speed is the .parts' top_speed. Their working gear on the levers: I / K, Q / E,
+    // T / G, and with Shift (CarModelData::leverNames says which does what).
+    CarDesign truck;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::Garbage) {
+            truck = d;
+            break;
+        }
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque;  // Nm at the crank
+        float redline; // rpm (a machine's diesel: rated speed)
+        int cylinders;
+        float comHeight; // m: its centre of mass above the ground
+        // Which wheels drive: all, or only the big pair when the two axles' tyres differ (a tractor's back wheels, a
+        // combine's front ones) so the axles don't fight. Geared by the driven pair's tyres.
+        redline::physics::DriveLayout drive = redline::physics::DriveLayout::AllWheel;
+        EngineSound sound = EngineSound::Diesel;
+    };
+    static const Entry entries[] = {
+        // A 33 t crawler excavator: a 7 l six, about 200 kW at 2,000 rpm.
+        {"Grizzard", "GX33", "grizzard-gx33", 2024, 1150.0f, 2000.0f, 6, 1.25f},
+        // A 20 t crawler dozer: a 9 l six, about 150 kW.
+        {"Grizzard", "Ox", "grizzard-ox", 2022, 1000.0f, 2000.0f, 6, 1.10f},
+        // A 25 t wheel loader, articulated: a 9 l six, about 200 kW.
+        {"Grizzard", "L90", "grizzard-l90", 2023, 1300.0f, 2100.0f, 6, 1.30f},
+        // A 165 t mining haul truck (empty): a 32 l V12, about 1,700 kW.
+        {"Grizzard", "Colossus", "grizzard-colossus", 2024, 9000.0f, 1900.0f, 12, 2.60f},
+        // A 12 t soil compactor: a 4.5 l four, about 110 kW.
+        {"Grizzard", "R12", "grizzard-r12", 2023, 600.0f, 2200.0f, 4, 1.00f},
+        // A 5 t counterbalance forklift (8 t with its counterweight): a 3.6 l four.
+        {"Grizzard", "F50", "grizzard-f50", 2024, 400.0f, 2400.0f, 4, 0.70f},
+        // A 19 t motor grader: a 9 l six, about 190 kW.
+        {"Grizzard", "G14", "grizzard-g14", 2024, 1100.0f, 2000.0f, 6, 1.20f},
+        // A 60 t all-terrain crane (36 t on the road): an 8 l six, about 300 kW.
+        {"Grizzard", "AT60", "grizzard-at60", 2024, 2300.0f, 1900.0f, 6, 1.50f},
+        // An 8 t backhoe loader: a 4.4 l four, about 75 kW.
+        {"Grizzard", "B3", "grizzard-b3", 2023, 500.0f, 2200.0f, 4, 0.90f},
+        // A port straddle carrier, 62 t: a 13 l six, about 330 kW; its weight low in its legs' frame.
+        {"Grizzard", "Highlegs", "grizzard-highlegs", 2024, 1500.0f, 2100.0f, 6, 3.20f},
+        // Farm and forest (390-394). A 1951 row-crop tractor: a 4.2 l petrol four, 27 kW at 1,450 rpm; back wheels
+        // only, tall on its narrow front.
+        {"Hartland", "40", "hartland-40", 1951, 190.0f, 1450.0f, 4, 0.85f, redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
+        // A 2025 large tractor: a 9 l six, about 300 kW (its front axle's lead taken as the back's: back drive).
+        {"Hartland", "900", "hartland-900", 2025, 1650.0f, 2100.0f, 6, 1.20f, redline::physics::DriveLayout::RearWheel},
+        // A 2024 combine harvester: a 13 l six, about 400 kW; the big front pair drives.
+        {"Hartland", "Harvester", "hartland-harvester", 2024, 2200.0f, 2100.0f, 6, 1.90f, redline::physics::DriveLayout::FrontWheel},
+        // A 2024 forest harvester on six wheels: a 7 l six, about 210 kW; all of them drive.
+        {"Grizzard", "Timberjaw 8", "grizzard-timberjaw-8", 2024, 1250.0f, 2000.0f, 6, 1.35f},
+        // A 1922 steam traction engine: two-cylinder compound, about 30 kW on the drawbar at 200 rpm, geared down to
+        // the back wheels; its weight high in the boiler.
+        // Real steam traction engines chuffing (engines/steam), and a chime whistle for its horn.
+        {"Hartland", "Traction 8", "hartland-traction-8", 1922, 1400.0f, 260.0f, 2, 1.40f, redline::physics::DriveLayout::RearWheel, EngineSound::Steam},
+        // Airport, fire and the rink (395-398). A 2023 6x6 airport crash tender: a 16 l V8, about 520 kW.
+        {"Watchfire", "Firebreak 6x6", "watchfire-firebreak-6x6", 2023, 3300.0f, 2100.0f, 8, 1.45f},
+        // A 1934 open-cab pumper: a 12-cylinder of about 180 kW; its weight high in its tank and hose bed.
+        {"Watchfire", "Imperial 1000", "watchfire-imperial-1000", 1934, 700.0f, 3000.0f, 12, 0.95f,
+         redline::physics::DriveLayout::RearWheel, EngineSound::V12},
+        // A 2022 electric ice resurfacer: a 30 kW motor driving all four wheels.
+        {"Boreas", "Glaze", "boreas-glaze", 2022, 240.0f, 3000.0f, 0, 0.75f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Electric},
+        // A 2021 pushback tug: a 7 l six, about 200 kW, its 38 t of ballast low between the axles.
+        {"Kessel", "Pushline 40", "kessel-pushline-40", 2021, 1250.0f, 2100.0f, 6, 0.90f},
+        // Snow, war and the moon (399-404). A 1956 four-track polar crawler with bunks inside: a 7 l six, about
+        // 120 kW; its weight high in its cabin.
+        {"Boreas", "Longnight", "boreas-longnight", 1956, 900.0f, 2100.0f, 6, 1.45f},
+        // A 2022 snow groomer on two wide tracks: a 13 l six, about 370 kW.
+        {"Boreas", "600", "boreas-600", 2022, 1900.0f, 1900.0f, 6, 1.10f},
+        // A 1948 snow coach: a 4 l petrol six of about 70 kW; skis in front, so only its tracks behind drive.
+        {"Boreas", "Coach", "boreas-coach", 1948, 270.0f, 3400.0f, 6, 0.85f, redline::physics::DriveLayout::RearWheel,
+         EngineSound::Inline6},
+        // A 1942 armoured half-track: a 6.3 l petrol six of about 110 kW, the front wheels and the tracks driving.
+        {"Corvane", "M-Half", "corvane-m-half", 1942, 440.0f, 3000.0f, 6, 1.15f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Inline6},
+        // A 1943 amphibious light truck (on land: afloat comes with the boats): a 2.2 l petrol four, 45 kW.
+        {"Corvane", "Duckling", "corvane-duckling", 1943, 150.0f, 3600.0f, 4, 0.75f,
+         redline::physics::DriveLayout::AllWheel, EngineSound::Inline4},
+        // A 2034 pressurised moon rover on six wheels (driven on four here): hub motors, about 60 kW in all.
+        {"Selene", "Rover", "selene-rover", 2034, 600.0f, 3000.0f, 0, 1.40f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Electric},
+        // A 2025 crossover snowmobile (405), ridden astride: an 850 cc two-stroke twin, about 120 kW at 7,900 rpm,
+        // through a belt drive to its track.
+        {"Boreas", "Ermine 850", "boreas-ermine-850", 2025, 125.0f, 8000.0f, 2, 0.55f,
+         redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
+    };
+    size_t at = 380;
+    for (const Entry& e : entries) {
+        CarDesign d = truck;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = e.sound;
+        d.whistle = e.sound == EngineSound::Steam;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.idleRpm = std::min(750.0f, e.redline * 0.4f);
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = {6.0f};
+        d.physics.finalDrive = 10.0f;
+        d.vehicleClass = VehicleClass::Work;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        // One gear (a machine's powershift, as the game drives it): its drive geared to reach its top speed a little
+        // under its engine's rated speed. (A crawler's is its tracks'.)
+        // (Its tyres' size comes from the pack when the model is built: read it here.)
+        NewSetSpec spec;
+        if (!d.physics.tracked && d.physics.governedSpeed > 0.0f && readNewSetSpec(d.slug, spec) && spec.tyreRadius > 0.1f) {
+            const float driven = e.drive == redline::physics::DriveLayout::RearWheel && spec.rearTyreRadius > 0.1f
+                                     ? spec.rearTyreRadius : spec.tyreRadius;
+            // (One built for the road, an airport crash tender at 115 km/h: a six-speed automatic instead.)
+            if (d.physics.governedSpeed * 3.6f >= 90.0f)
+                d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
+            d.physics.finalDrive = e.redline / 60.0f * 6.2831853f * driven /
+                                   (d.physics.governedSpeed * 1.15f * d.physics.gearRatios.back());
+            // Its brakes: wet discs in the axles, about 0.7 g on a dry site whatever it weighs.
+            d.physics.brakeTorque = d.physics.mass * 9.81f * 0.7f * driven / 4.0f;
+            d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
+        }
+        // Its weight over the middle of its tracks (an excavator's counterweight balances its arm), low down.
+        d.physics.centerOfMassForward = 0.0f;
+        d.physics.centerOfMassHeight = e.comHeight;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.72f, 0.10f}};
+        // Used, not abandoned (vvslov 12-28): the pack carries its dust, worn steel and grease (wear.py); the paint's
+        // road grime and sun are the game's, kept under the mud wash (dirt 4 of 7 and over films the whole machine). Site machines muddy, farm and forest a little less, the kept ones (the ice
+        // resurfacer, the 1934 engine, the crash tender) clean, and the moon rover's dust is the pack's own grey.
+        {
+            static const std::map<std::string, std::pair<float, int>> kept = {
+                {"grizzard-gx33", {0.43f, 1}}, {"grizzard-ox", {0.43f, 1}}, {"grizzard-l90", {0.43f, 1}},
+                {"grizzard-colossus", {0.43f, 1}}, {"grizzard-r12", {0.29f, 1}}, {"grizzard-f50", {0.29f, 1}},
+                {"grizzard-g14", {0.43f, 1}}, {"grizzard-at60", {0.29f, 1}}, {"grizzard-b3", {0.43f, 1}},
+                {"grizzard-highlegs", {0.29f, 1}}, {"hartland-40", {0.43f, 1}}, {"hartland-900", {0.43f, 1}},
+                {"hartland-harvester", {0.43f, 1}}, {"hartland-traction-8", {0.29f, 0}}, {"grizzard-timberjaw-8", {0.43f, 1}},
+                {"watchfire-firebreak-6x6", {0.14f, 0}}, {"watchfire-imperial-1000", {0.0f, 0}}, {"boreas-glaze", {0.0f, 0}},
+                {"kessel-pushline-40", {0.29f, 1}}, {"boreas-longnight", {0.29f, 1}}, {"boreas-600", {0.29f, 1}},
+                {"boreas-coach", {0.29f, 1}}, {"boreas-ermine-850", {0.29f, 1}}, {"corvane-m-half", {0.43f, 1}},
+                {"corvane-duckling", {0.43f, 1}}, {"selene-rover", {0.0f, 0}}};
+            if (const auto w = kept.find(e.slug); w != kept.end()) {
+                d.workDirt = w->second.first;
+                d.workAge = w->second.second;
+            }
+        }
+        if (std::string(e.slug) == "hartland-40")
+            // The little row-crop tractor: engine and hood from the dash (in front of the steering column) to the
+            // grille, its driver out back over the rear axle. With the body's own windscreen line its crumple
+            // zone was the last 30 cm, and a wall at 56 km/h only broke its front axle.
+            d.hoodRear = -0.35f;
+        if (std::string(e.slug) == "boreas-ermine-850") {
+            // The snowmobile: ridden astride like a quad, among them; its skis and track want snow
+            // (VehicleSettings::snowRunner): on bare ground it steers poorly and is held to 35 km/h.
+            d.astride = true;
+            d.openCockpit = true;
+            d.vehicleClass = VehicleClass::Quad;
+            d.physics.snowRunner = true;
+            d.physics.bareSpeed = 35.0f / 3.6f;
+            d.physics.centerOfMassForward = 0.10f; // (the engine's over the skis)
+            d.physics.lateralLimitG = 0.7f;         // (a rider on it tips it near a quad's 0.7 g)
+            d.physics.frontalArea = 0.95f;          // (rider and windscreen, not the truck it was copied from)
+            d.physics.dragCoefficient = 0.75f;
+            d.physics.brakeTorque *= 1.4f;          // (a disc on the track's drive shaft, sized for a rider aboard)
+        }
         putAt(list, at++, d);
     }
 }

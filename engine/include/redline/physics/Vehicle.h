@@ -96,6 +96,15 @@ struct VehicleSettings {
     // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
     // runs straight, the back pair turns the other way for the same turn.
     bool rearSteer = false;
+    // A crawler (an excavator, a dozer): it goes on two tracks, steered by running one faster than the other (on the
+    // spot, one forward and one back). Its four wheels only carry it: Vehicle::driveTracked pushes each side by what
+    // its track would, toward governedSpeed (its top speed); the wheels don't steer, nor drive.
+    bool tracked = false;
+    // A snowmobile: skis in front, a track behind, made for snow (WheelSurface::snow). On bare ground its skis skate
+    // and scrape, so it steers poorly, its track's slide rails drag, and it's held to bareSpeed (m/s, 0 = no limit)
+    // as a rider would to keep the rails from melting: snowRunnerSurface.
+    bool snowRunner = false;
+    float bareSpeed = 0.0f;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel
@@ -138,10 +147,11 @@ struct VehicleSettings {
     // A full trailer on a drawbar (the airport's power cart): it stands on its own two axles and its front axle
     // turns on a turntable, free like a castor: Vehicle::tow points it the way that axle is moving.
     bool dolly = false;
-    // On tracks (a tank, a tracked carrier): the four physics wheels are its first and last road wheels, none of
-    // them steers, and it turns by skid steering: the steering slows one track and drives the other, swinging the
-    // hull on its tracks (on the spot when stopped), its tracks sliding sideways over the ground as it does.
-    bool tracked = false;
+    // A fast tracked vehicle (a tank, a tracked carrier), driven through its gearbox like a truck: the four physics
+    // wheels are its first and last road wheels, none of them steers, and it turns by skid steering: the steering
+    // slows one track and drives the other, swinging the hull on its tracks (on the spot when stopped), its tracks
+    // sliding sideways over the ground as it does. (A crawler at a walking pace, a dozer, is `tracked` instead.)
+    bool skidSteer = false;
     float pivotDegreesPerSecond = 32.0f; // how fast it can turn on the spot (a tank's neutral or pivot turn)
     bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
     bool stabilityControl = true; // brakes a wheel to pull the car straight when it slides sideways (off with the handbrake)
@@ -226,7 +236,12 @@ struct WheelState {
 struct WheelSurface {
     float grip = 1.0f;    // peak friction against dry asphalt (wet ~0.75, packed snow ~0.3, black ice ~0.1)
     float rolling = 0.0f; // extra rolling resistance coefficient (loose snow and slush to push through)
+    float snow = 0.0f;    // 0..1 how much of what's under it is snow or ice (a snowmobile's skis and track want it)
 };
+
+// What a snowmobile's ski (front) or track (back) gets from a surface: on snow the ski's keel and the track's paddles
+// bite better than a tyre does; on bare ground the ski skates and the track's slide rails drag.
+WheelSurface snowRunnerSurface(const WheelSurface& tyre, bool ski);
 
 struct VehicleState {
     glm::vec3 position{0.0f};
@@ -377,6 +392,8 @@ private:
     void updateTyres(float dt);
     std::array<bool, 4> m_detached{};
     std::array<WheelSurface, 4> m_surface{};
+    std::array<WheelSurface, 4> m_tyreSurface{}; // as the game set it (a snowmobile's m_surface is its runners' take on it)
+    bool m_trackTurn = false; // a crawler being steered this step (driveTracked): its wheels slide sideways
     std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
     std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     void applyDrivetrain();
@@ -399,6 +416,7 @@ private:
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
     void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
+    void driveTracked(const DriverInput& in, float dt); // a crawler's two tracks (VehicleSettings::tracked)
     bool m_rollingOn = false; // driven until now: left to roll on (park) rather than braked
     bool m_gearDown = false;
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).

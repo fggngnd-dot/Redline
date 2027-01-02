@@ -24,6 +24,7 @@ matches the game.
 | **Arrows, Enter, Backspace** (D-pad, A, B) | Phone out | Move, open, back. Backspace on the home screen puts the phone away |
 | **I** | On foot | Body panel: habits, pocket, build, looks |
 | **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
+| **Left Alt** (rebindable: *Boost*) | In a car, with the dev menu's VEHICLES > *Boost for cars* on | Boost: tap for a burst, hold to keep it going (testing) |
 | **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
 | **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
@@ -36,6 +37,7 @@ matches the game.
 | **Y** | In an RV or coach you can walk about in | At the wheel: a driver takes over and drives on round town while you get up into the back. Inside while they drive: stop, or drive on. **F** at the wheel takes it back. See [[Vehicles]] |
 | **F** | By a towed trailer's coupler, the rig standing | Unhitch it: it stands on its jack (back the pickup onto it to hitch it again). F at a Pop-Top's front, unhitched: set it up for camp, or pack it down for the road. See [[Vehicles]] |
 | **F**, **Left / Right** | Inside an RV, a coach, the Duchess or the Bastille | F at the door, a seat, a bed, a locker or the wheel: open, sit, lie down, open it, drive (F again gets up). F at a double-decker's stairs: up or down them; F at the Bastille's stern ladder: up or down it. Sitting on a bench or a row of seats, Left / Right shifts you over. See [[Vehicles]] |
+| **I/K, Q/E, T/G**, with **Shift** for three more | At a working machine's controls (excavator, dozer, loader, crane...) | Its levers: lift, swing, reach, then tilt, second swing, second reach. The machine's own list shows on screen for 10 s after you get in. See [[Vehicles]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)
@@ -77,7 +79,7 @@ To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
 | Tab | Useful things in it |
 | --- | --- |
 | **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here; the vehicle showroom and back |
-| **VEHICLES** | Every vehicle, one list per class (Compacts, Sedans & wagons, Sports cars, Muscle, Supercars, Classics, SUVs & off-road, Pickups, Emergency, Taxis & buses, City & service, Construction & work, Military, Semi trucks, Trailers, The Collection, Special...), each with its own spawn button; put me in the last pick on the road; drive a semi with a trailer; bicycles and scooters; boats off Navel Pier; the vehicle showroom (go there, go to one row, put every vehicle back, leave) |
+| **VEHICLES** | Every vehicle, one list per class (Compacts, Sedans & wagons, Sports cars, Muscle, Supercars, Classics, SUVs & off-road, Pickups, Emergency, Taxis & buses, City & service, Construction & work, Military, Semi trucks, Trailers, The Collection, Special...), each with its own spawn button; put me in the last pick on the road; drive a semi with a trailer; *Boost for cars* (testing: the **Boost** key, Left Alt unless you change it under Settings > Controls > In vehicles, shoves the car you drive forward; a tap is a burst of about a second, holding it keeps it going; off each time the game starts); bicycles and scooters; boats off Navel Pier; the vehicle showroom (go there, go to one row, put every vehicle back, leave) |
 | **SPAWN** | Animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
 | **PLAYER** | God mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal, HUD test pattern, test hits |
 | **STORY** | Start any mission, new story, give up, autoplay a mission, reload mission files, forget story flags, autosave |

@@ -2068,6 +2068,7 @@ LitOut LitPS(LitVSOut i)
     float4 drawParams = i.params; // this instance's MeshInstance::params
     gRelDx = ddx(i.rel);
     gRelDy = ddy(i.rel);
+    float localFootprint = length(fwidth(i.local)); // metres of the mesh's own frame across a pixel (car stone chips)
     float3 N = normalize(i.nrm);
     float dist = length(i.rel);
     float3 V = -i.rel / max(dist, 1e-4);
@@ -3142,13 +3143,17 @@ LitOut LitPS(LitVSOut i)
             albedo = lerp(albedo, lum * 1.1 + 0.035, sunFade * 0.5);
             roughness = lerp(roughness, 0.42, sunFade * 0.7);
             mirror *= 1.0 - sunFade * 0.6;
-            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
-            albedo = lerp(albedo, albedo * 0.72 + 0.02, peel);
-            roughness = lerp(roughness, 0.78, peel);
+            // Clear coat gone chalky in soft, ragged patches (a hard-edged dark blob pattern read as leopard spots
+            // on a roof: car damage PC checks 6 and 7).
+            float peel = smoothstep(0.56, 0.72, valueNoise3(Lp * 2.7) * 0.6 + valueNoise3(Lp * 11.0) * 0.25 + valueNoise3(Lp * 37.0) * 0.15) * up * smoothstep(0.5, 1.0, wear);
+            albedo = lerp(albedo, albedo * 0.86 + 0.012, peel);
+            roughness = lerp(roughness, 0.62, peel);
             mirror *= 1.0 - peel;
             flake *= 1.0 - peel;
-            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
-            albedo = lerp(albedo, float3(0.32, 0.32, 0.3), chip);
+            // Stone chips (4 mm): only where a chip is big enough on screen to be seen as one; smaller, they
+            // came out as fine white speckles over a dark car's hood (PC check 7).
+            float chip = step(1.0 - 0.012 * wear * (0.3 + mask), hash13(floor(Lp * 260.0))) * (1.0 - smoothstep(0.25, 0.6, localFootprint * 260.0));
+            albedo = lerp(albedo, float3(0.24, 0.24, 0.23), chip);
             roughness = lerp(roughness, 0.6, chip);
             float rn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 33.0) * 0.4;
             float r = mask * 0.85 + rn * 0.45 + (valueNoise3(Lp * 95.0) - 0.5) * 0.12 - (1.0 - wear) * 0.9 - 0.1; // ragged edges
@@ -3192,8 +3197,10 @@ LitOut LitPS(LitVSOut i)
             mirror *= 1.0 - 0.8 * craze;
             metal *= 1.0 - 0.6 * craze;
             flake *= 1.0 - 0.6 * craze;
-            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
-            albedo = lerp(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            // A thin rim of cracked, lifted paint round the bare steel. (A wide dark band, scorched-looking, read as
+            // grey camouflage blotches over a crumpled white hood with no fire anywhere: PC check 8.)
+            float soot = smoothstep(edge - 0.06, edge - 0.01, sn) - bare;
+            albedo = lerp(albedo, albedo * 0.62 + 0.01, soot * 0.7);
             roughness = lerp(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
@@ -3875,6 +3882,7 @@ LitOut LitPS(LitVSOut i)
     // filled the miss with black: the ragged black patches on the PC, which DLSS spread).
     if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
+    float3 reflTurnDx = ddx(R), reflTurnDy = ddy(R); // (outside any branch: car glass blurs its probe by them)
     if (indoors && i.mat == MAT_EYE) {
         // Nothing else indoors mirrors the room, but an eye that catches no light looks dead: the ceiling's strip lights
         // (a metre or so over his head, in rows) and the paler walls, bent small over the wet cornea.
@@ -4028,7 +4036,10 @@ LitOut LitPS(LitVSOut i)
             // (Faded out before the card's round rim: past it the field alone could still give the card some cover
             // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
             // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
-            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.8, rr);
+            // (And over its outer half, torn by the field: a thick puff on its own, with nothing of its column over
+            // it, had its cover saturate right out to rr 0.8 and read as a solid ball with a hard round outline,
+            // PC smokeceil 01-01.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.45, rr + (lump - 0.5) * 0.5);
             cover = saturate(min(max(drawParams.x, 0.0), 1.3) * soft * shape * 1.3);
             float nx = cq.x, ny = -cq.y;
             float3 Nw = normalize(Rh * nx * 0.45 + float3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -4181,6 +4192,19 @@ LitOut LitPS(LitVSOut i)
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
         float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
+        if (i.mat == MAT_CARGLASS && probeOn && !indoors) {
+            // Car glass reads the probe blurred, by how fast the reflection turns from pixel to pixel (a curved
+            // pane, a pack's slightly wavy glass) and never sharper than mip 1.5: read sharp from the small probe,
+            // a bright patterned shop front came back squeezed into a hard checker over parked cars' windows (car
+            // glass PC check 6: gone with the reflection off, the glass's own normals smooth). Five looks a few
+            // degrees apart soften the texel edges a single look draws.
+            float turn = sqrt(max(dot(reflTurnDx, reflTurnDx), dot(reflTurnDy, reflTurnDy)));
+            float glassLod = clamp(log2(max(turn * 81.0, 1.0)) + 1.5, 1.5, 4.5);
+            float3 gT = normalize(cross(R, abs(R.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+            float3 gB = cross(R, gT);
+            refl = probeLookup(R, glassLod) * 0.4 + 0.15 * (probeLookup(normalize(R + gT * 0.035), glassLod) + probeLookup(normalize(R - gT * 0.035), glassLod) +
+                                                             probeLookup(normalize(R + gB * 0.035), glassLod) + probeLookup(normalize(R - gB * 0.035), glassLod));
+        }
         color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
@@ -4189,7 +4213,7 @@ LitOut LitPS(LitVSOut i)
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
             // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
             // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
-            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.0 + 0.08) * reflScale)) + color * 0.2;
             paneAlpha = clamp((i.uv.x > 2.5 ? 0.58 : 0.36) + (i.uv.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;

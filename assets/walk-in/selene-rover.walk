@@ -1,0 +1,11 @@
+# selene-rover: tools/cars/walkin.py (car frame, metres)
+box -1.284 0.130 -2.264 1.284 2.850 2.264
+floor 1.180
+headroom 1.670
+door 2 0.869 1.274 -1.174 1.079 2.516 -0.322
+ramp 2.940 0.000 -0.748 1.039 1.303 -0.748 0.853
+duck
+outside 3.340 0 -0.748
+wheel 0.172 1.183 0.423
+sit front_seat -0.430 1.700 1.020 0
+bed bunk -0.660 2.550 -0.350 180

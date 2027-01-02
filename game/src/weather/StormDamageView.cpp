@@ -94,7 +94,7 @@ redline::MeshData StormDamageView::poleMesh(bool transformer)
 {
     // As PowerLines' pole() (without the lean), standing at the origin, the road along +X.
     MeshBuilder mb;
-    const float h = kPoleHeight;
+    const float h = poleHeight();
     const glm::vec3 across(0, 0, -1), along(1, 0, 0);
     mb.loft({{glm::vec3(0, -0.3f, 0), 0.165f, 0.165f, kWood * 0.8f},
              {glm::vec3(0, 0.35f, 0), 0.16f, 0.16f, kWood * 0.85f},

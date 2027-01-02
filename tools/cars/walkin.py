@@ -52,6 +52,23 @@ COACHES = {"alder-road-duchess", "grassland-silverliner"}
 # Built set up in camp and packed down for the road on its `camp` job control (the Pop-Top 10): the plan is the set-up
 # one, its roof and tents (pieces on that control, at rest) part of the cabin; it's walked only set up (`camp`).
 CAMP = {"halloran-pop-top-10"}
+# Its ceiling inside, where the top of its body isn't (a polar crawler's or a moon rover's roof rack, mast and lamps
+# over it: measured from the light body's downward faces over the floor); an open troop bay's sky.
+ROOF = {"boreas-longnight": 2.85, "selene-rover": 2.85, "boreas-coach": 1.90, "corvane-m-half": 3.20}
+# Seats and beds placed by hand, where cushions read wrongly (a snow coach's side benches and a half-track's troop
+# benches read as beds; a crawler's bunks over each other): (kind, name, x, y, z, yaw) in the car frame, from the
+# file's seat points and its bunks' own faces. They take the place of what the cushions found.
+SPOTS = {
+    "boreas-longnight": [("bed", "lower_bunk", 0.85, 1.77, -2.10, 180), ("bed", "upper_bunk", 0.67, 2.31, -2.10, 180)],
+    "selene-rover": [("sit", "front_seat", -0.43, 1.70, 1.02, 0), ("bed", "bunk", -0.66, 2.55, -0.35, 180)],
+    "boreas-coach": [("sit", "front_seat", -0.42, 0.98, 1.12, 0)]
+    + [("sit", "side%d_%s" % (i, s), y, 0.83, x + 0.044, -90 if y > 0 else 90)
+       for i, x in enumerate((0.33, 0.0, -0.33)) for s, y in (("L", 0.62), ("R", -0.62))]
+    + [("sit", "rear%d" % i, y, 0.83, -0.80 + 0.044, 0) for i, y in enumerate((0.56, 0.0, -0.56))],
+    "corvane-m-half": [("sit", "front_seat", -0.60, 1.33, 0.37, 0)]
+    + [("sit", "troop%d_%s" % (i, s), y, 1.47, x + 0.042, -90 if y > 0 else 90)
+       for i, x in enumerate((-1.0, -1.5, -2.0, -2.5)) for s, y in (("L", 0.73), ("R", -0.73))],
+}
 ENTRY = {
     "halloran-brightwater-34": ("door_front_R", 1), "halloran-brightwater-74": ("door_front_R", 1),
     "ostrander-meridienne-45": ("door_front_R", 1), "ostrander-nocturne": ("door_front_R", 1),
@@ -59,6 +76,8 @@ ENTRY = {
     "halloran-cresthaven-31": ("door_rear_R", 3), "halloran-second-bell": ("door_front_R", 1),
     "harlan-nomad-hightop": ("door_rear_R", 3), "hollweg-fernweh-4x4": ("door_rear_R", 3),
     "lindau-wander-e": ("door_rear_R", 3), "lindau-wander": ("door_rear_R", 3),
+    "boreas-longnight": ("rear_door", 3), "selene-rover": ("side_hatch", 2), "corvane-m-half": ("rear_door", 3),
+    "boreas-coach": ("door_R", 1),
     "minato-hako-camper": ("door_rear_R", 3), "nordlund-fjell-polar-6x6": ("door_rear_L", 2),
     "harlan-bandera-camper": ("trunk", 3),
     "alder-road-duchess": ("door_front_R", 1), "grassland-silverliner": ("entry_door", 1),
@@ -96,6 +115,18 @@ STOOP = 1.60  # m of head room to walk in stooped (else the inside is "low": in 
 def tris(m):
     P, N, C, M, U, T = m
     a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    # (A big triangle, a machine's cabin floor in two halves, is cut in four until no edge is over 0.4 m: what's
+    # under a point goes by triangle centres.)
+    for _ in range(5):
+        e = np.maximum(np.maximum(np.linalg.norm(b - a, axis=1), np.linalg.norm(c - b, axis=1)), np.linalg.norm(a - c, axis=1))
+        big = e > 0.4
+        if not big.any():
+            break
+        A, B, C = a[big], b[big], c[big]
+        ab, bc, ca = (A + B) / 2, (B + C) / 2, (C + A) / 2
+        a = np.concatenate([a[~big], A, ab, ca, ab])
+        b = np.concatenate([b[~big], ab, B, bc, bc])
+        c = np.concatenate([c[~big], ca, bc, C, ca])
     f = np.cross(b - a, c - a)
     ar = np.linalg.norm(f, axis=1) / 2
     n = f / np.maximum(2 * ar[:, None], 1e-12)
@@ -224,7 +255,7 @@ def plan(packs, slug):
             areas[y] = areas.get(y, 0.0) + w
         return max(areas, key=areas.get)
     main = min(biggest(0.35), biggest(half[0] - 0.3)) if slug not in FORTRESS else FORTRESS[slug]["main"]
-    roof = float(np.percentile(P[:, 1], 99.5)) - 0.12
+    roof = ROOF.get(slug, float(np.percentile(P[:, 1], 99.5)) - 0.12)
     lo = np.array([-half[0] + 0.12, min(sill, main) - 0.25, -half[2] + 0.12])
     plat = PLATFORM.get(slug)
     if plat:
@@ -418,6 +449,8 @@ def plan(packs, slug):
         # A teardrop: its whole floor is the mattress (no cushion over a floor under it): lie on its middle, the head
         # toward the end nearer the nose (the galley's at the back).
         spots.append(("bed", "bed1", np.array([0.0, main + 0.12, (lo[2] + hi[2]) / 2]), 0.0))
+    if slug in SPOTS:
+        spots = [(k, nm, np.array([x, y, z]), yaw) for k, nm, x, y, z, yaw in SPOTS[slug]]
     for kind, name, at, yaw in spots:
         if plat and at[1] < main + 0.3:
             continue  # (under the platform's stair: not a seat)
