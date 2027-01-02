@@ -877,7 +877,8 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
         const glm::vec3 size = d.bounds.max - d.bounds.min;
-        if (c > 0 && std::max({size.x, size.y, size.z}) < fit.texel[c] * 3.0f)
+        // (A small card, leanShadows: under ~10 of its pixels; the GTX 1050's forest shadow pass took 50 ms.)
+        if (c > 0 && std::max({size.x, size.y, size.z}) < fit.texel[c] * (leanShadows ? 10.0f : 3.0f))
             continue;
         picked.push_back(i);
     }

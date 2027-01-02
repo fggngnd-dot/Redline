@@ -68,6 +68,8 @@ public:
     // shadow: drawn into the cascades with the pixel shader that cuts them. Everything
     // else casts with no pixel shader at all (depth only, the GPU's fast path).
     bool shadowCutout = true;
+    // Only bark, foliage and leaf cards (trees, undergrowth, grass): a small card lights it with the plant-only LitPS.
+    bool plantOnly = false;
 
     // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
     // vertices into shared memory, one copy per frame in flight, and each
@@ -191,7 +193,7 @@ private:
         size_t lightGridBytes = 0;
     };
     // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
-    static constexpr uint32_t kMaxTimestamps = 16;
+    static constexpr uint32_t kMaxTimestamps = 24;
     ComPtr<ID3D12QueryHeap> m_timestamps;
     ComPtr<ID3D12Resource> m_timestampReadback; // mapped
     const uint64_t* m_timestampData = nullptr;
@@ -334,7 +336,7 @@ private:
     uint32_t m_rtvSize = 0, m_dsvSize = 0, m_srvSize = 0;
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
-    ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
+    ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litPlantPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_localLumPso, m_localBlurPso, m_taaPso,
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_particlePso;     // DLSS: smoke, flames, rain and snow into m_particles (glass's, own alpha)
@@ -571,6 +573,8 @@ private:
     // the camera moves them more than a little, the sun turns or the map resizes.
     glm::mat4 m_cascadeDrawnWith[kCascades]{};
     glm::vec3 m_cascadeSun{0.0f};
+    glm::vec3 m_sunTarget{0.0f}; // the sun the cascades are moving to, one a frame (m_sunStep: the next one; -1 none)
+    int m_sunStep = -1;
     bool m_cascadeKept[kCascades] = {};
     uint64_t m_cascadeFrame = 0;
     uint32_t m_width = 0, m_height = 0;               // render size (every scene target)

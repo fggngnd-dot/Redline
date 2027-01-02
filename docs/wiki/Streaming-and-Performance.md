@@ -195,24 +195,48 @@ a busy runner can't fail them. See [[Testing and CI|Testing-and-CI]].
 
 ## Graphics presets and the minimum card
 
-The minimum card is a **GTX 1060 6 GB** (1080p, Low, 30+ fps); the **RTX 5060 / 5060 Ti** is about the top
-the game is tuned for (Ultra). On a first launch (no `settings.ini` yet) the game reads the card and picks the
-preset itself (`ui::presetForGpu`); after that it is the player's choice in Settings → Graphics.
+The minimum card is a **GTX 1050 2 GB** (a laptop: about 720p drawn, Minimum, 30 fps is the aim); a **GTX 1060
+6 GB** runs Low at 1080p; the **RTX 5060 / 5060 Ti** is about the top the game is tuned for (Ultra). On a first
+launch (no `settings.ini` yet) the game reads the card and picks the preset itself (`ui::presetForGpu`); after
+that it is the player's choice in Settings → Graphics.
 
 | Card | First-launch preset |
 |---|---|
-| Under 7 GB, no RTX (GTX 1060 6 GB, the minimum) | Low |
+| Under 3 GB (GTX 1050 2 GB, the minimum) | Minimum |
+| Under 7 GB, no RTX (GTX 1060 6 GB) | Low |
 | Under 7 GB with RTX, or 7 GB+ without DLSS (RTX 2060, GTX 1070/1080) | Medium |
 | RTX with 7 GB or more (RTX 5060, 5060 Ti) | Ultra |
 | Memory not known (OpenGL) | High |
 
+**Minimum** draws at 50% and upscales (AMD FSR where it's built in), with 512 px textures, short shadows, low
+clouds and world detail, no ambient occlusion, screen-space reflections, volumetric light or lens effects, and a
+192 MB vehicle budget. More of it is coming for 2 GB cards (smaller shadow maps and cloud targets, a flat cloud
+layer, fewer people and cars, less system RAM).
 **Low** draws at 77% and upscales, with 1024 px textures, short shadows, low clouds, no ambient occlusion,
 screen-space reflections, volumetric light or lens effects, subtle local exposure and a 512 MB vehicle budget.
 **Medium** is native size, 1024 px textures, a 768 MB vehicle budget. **High** and **Ultra** are the look the game
 was built on. NVIDIA DLSS, Frame Generation and ray-traced shading are greyed out in the menu on cards that
 can't run them.
 
-To try a smaller card on a big one: `--gpu-profile 1060` pretends the card is a GTX 1060 6 GB (no DLSS, Frame
-Generation or ray tracing; the video memory budget capped at 5,632 MB, so the memory budget shrinks things as it
-would there), and `--preset 0..3` runs on Low/Medium/High/Ultra for that run only. `tests/PresetChecks.cpp`
-checks the choices.
+The preset is saved as `graphics.quality` (0 Minimum .. 4 Ultra, 5 Custom). Files from before Minimum came in
+have `graphics.preset`, one lower; they load on the same preset. A saved preset (not Custom) is put on
+again at every start, so when a preset's settings change in an update, players on it get the new ones.
+
+To try a smaller card on a big one: `--gpu-profile 1050` pretends the card is a GTX 1050 2 GB (the video memory
+budget capped at 1,640 MB) and `--gpu-profile 1060` a GTX 1060 6 GB (5,632 MB); neither has DLSS, Frame
+Generation or ray tracing, and the memory budget shrinks things as it would there. `--preset 0..4` runs on
+Minimum/Low/Medium/High/Ultra for that run only. Textures are built once while loading, at the preset's size; a card
+under 3 GB gets 1024 px at most, since 2048 px sets take about 2.7 GB. On a card under 3 GB the game
+also keeps memory lean whatever the preset: geometry heaps are made only when a mesh needs room (none made
+ahead), one handed-over boat at a time has its full model and none is drawn past 300 m, Teo's hair is only its
+light copy (every tenth strand), and the streets with simple buildings reach 320 m instead of 450. Shadow maps are 1024 px a side there,
+with the far cascades redrawn every 2-8 frames; at the lowest cloud setting the flat cloud layer stands in for the
+volumetric clouds; about a third of the people and moving cars are out; and smoke, fire and spray get two screens of
+cover a frame instead of five. Full detail reaches 70 m at the lowest world detail, shadows 200 m, Teo draws his light
+body close up, and one handed-over car at a time gets its full-detail model. Trees change level sooner, don't cross-fade and cast their distant shape in
+every shadow cascade; the far cascades also wait until the view has moved 5% of their width before they are
+redrawn, and leave out anything smaller than about ten of their pixels. A near car body is read in 4-15 m before it is
+needed instead of 60, cars wear their light wheels even close up, and a car's full detail is read only once
+it has been near for 3 s. Trees, undergrowth and grass are lit with a plant-only build of the scene shader
+(bark, foliage and leaf cards only; `REDLINE_PLANT_SHADER=1/0` forces it on or off on any card). Minimum itself draws at 50% with no
+depth of field. `tests/PresetChecks.cpp` checks the choices.

@@ -10,6 +10,22 @@
 
 namespace sandbox::ui {
 
+// The graphics presets, lowest first (GameSettings::preset, saved as graphics.quality).
+enum Preset : int {
+    kPresetMinimum = 0, // GTX 1050 2 GB laptop, the minimum card
+    kPresetLow = 1,     // GTX 1060 6 GB
+    kPresetMedium = 2,
+    kPresetHigh = 3,
+    kPresetUltra = 4,   // RTX 5060, the look the game was tuned on
+    kPresetCustom = 5,  // the player changed an option by hand
+};
+inline const char* presetName(int p)
+{
+    static const char* const names[] = {"Minimum", "Low", "Medium", "High", "Ultra", "Custom"};
+    return names[p < 0 ? 0 : p > 5 ? 5 : p];
+}
+
+
 enum class Units { Metric, Imperial };
 
 struct GameSettings {
@@ -23,7 +39,7 @@ struct GameSettings {
     float gamma = 1.0f;
 
     // --- Graphics ---
-    int preset = 3;               // 0 low .. 3 ultra, 4 custom
+    int preset = 4;               // kPresetMinimum .. kPresetUltra, kPresetCustom
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
     int vehicleMemoryMB = 1024;   // video memory for vehicles' near models (cars' near bodies, packs, boats, aircraft)
@@ -129,7 +145,8 @@ struct GpuInfo {
     bool faked = false;      // --gpu-profile: these are the pretend card's
 };
 GpuInfo& gpuInfo();
-// The preset a first launch starts on: Low for a 6 GB card without RTX (the GTX 1060, the minimum),
+// The preset a first launch starts on: Minimum for cards under 3 GB (the GTX 1050 2 GB, the minimum),
+// Low for a 6 GB card without RTX (the GTX 1060),
 // Medium for 6 GB RTX cards and 7 GB+ cards without DLSS, Ultra for RTX cards with 7 GB or more
 // (the RTX 5060 the game was tuned on). Unknown memory (OpenGL) = High.
 int presetForGpu(const GpuInfo& gpu);

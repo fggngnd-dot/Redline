@@ -105,6 +105,8 @@ public:
     // room's 321 ms "render: submit" came as the heaps grew by one, mid-load of the near car bodies.)
     void keepSpare();
     static constexpr uint64_t kSpareBytes = 48ull << 20;
+    // A small card (under 3 GB): no heap made ahead.
+    void setLean(bool lean) { m_lean = lean; }
 
     GpuMemoryStats stats() const;
 
@@ -120,6 +122,8 @@ public:
     int draining() const { return m_draining; }
 
 private:
+    bool m_lean = false;
+    std::mutex m_growMutex; // one heap made at a time when meshes run out of room (createBuffer)
     struct Heap {
         ComPtr<ID3D12Heap> heap;
         RangeAllocator ranges;

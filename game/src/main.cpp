@@ -937,8 +937,8 @@ struct Options {
     std::string crashTest;             // --crash-test segv|abort|throw|divide|stack: crash on purpose at frame 3
     int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
     int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
-    int gpuProfile = 0;                // --gpu-profile 1060: run as a GTX 1060 6 GB (no DLSS, Frame Generation or ray tracing; 5.5 GB budget)
-    int preset = -1;                   // --preset 0..3: this run on the Low/Medium/High/Ultra preset (not saved)
+    int gpuProfile = 0;                // --gpu-profile 1050 / 1060: run as a GTX 1050 2 GB (1.6 GB budget) or a GTX 1060 6 GB (5.5 GB); no DLSS, Frame Generation or ray tracing
+    int preset = -1;                   // --preset 0..4: this run on the Minimum/Low/Medium/High/Ultra preset (not saved)
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -1599,12 +1599,12 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--gpu-profile") && i + 1 < argc) {
             o.gpuProfile = int(std::strtol(argv[++i], nullptr, 10));
-            if (o.gpuProfile != 1060) {
-                std::fprintf(stderr, "--gpu-profile: only 1060 is known (the minimum card)\n");
+            if (o.gpuProfile != 1060 && o.gpuProfile != 1050) {
+                std::fprintf(stderr, "--gpu-profile: 1050 (the minimum card, 2 GB) or 1060 (6 GB)\n");
                 o.gpuProfile = 0;
             }
         } else if (!std::strcmp(argv[i], "--preset") && i + 1 < argc) {
-            o.preset = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
+            o.preset = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 4);
         } else if (!std::strcmp(argv[i], "--hidden")) {
             o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -2624,20 +2624,31 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.gpuProfile == 1060) {
             gpu = {"GTX 1060 6 GB (pretend: --gpu-profile 1060)", 6144, false, false, false, true};
             renderer.budgetCapMB = 5632.0f; // what Windows gives a game on a 6 GB card, roughly (the desktop keeps the rest)
+        } else if (opt.gpuProfile == 1050) {
+            gpu = {"GTX 1050 2 GB (pretend: --gpu-profile 1050)", 2048, false, false, false, true};
+            renderer.budgetCapMB = 1640.0f; // a laptop's 2 GB: the desktop is on the Intel chip, the driver and Windows keep some
         }
-        static const char* const presetNames[] = {"Low", "Medium", "High", "Ultra", "Custom"};
+        sandbox::water::BoatPackView::lean = gpu.memoryMB > 0 && gpu.memoryMB < 3000;
+        sandbox::OneOffDetail::lean = sandbox::water::BoatPackView::lean;
+        sandbox::trees::leanTrees = sandbox::water::BoatPackView::lean;
+        sandbox::trees::treeLodScale = sandbox::trees::leanTrees ? 1.6f : 1.0f;
         if (!settingsExisted && !testRun) {
             const int p = sandbox::ui::presetForGpu(gpu);
             settings.applyPreset(p);
             sandbox::ui::saveSettings(settings, settingsFile);
-            redline::log::info(std::string("First launch: the ") + presetNames[p] + " preset for " +
+            redline::log::info(std::string("First launch: the ") + sandbox::ui::presetName(p) + " preset for " +
                                (gpu.name.empty() ? std::string("this graphics card") : gpu.name) +
                                (gpu.memoryMB > 0 ? " (" + std::to_string(gpu.memoryMB) + " MB)" : std::string()));
         }
+        // A saved preset (not Custom: changing any graphics option makes it Custom) is put on again at every start,
+        // so a preset the game has since changed comes with it (01-02: the laptop's settings.ini from a first launch
+        // kept Minimum's old 67% and its depth of field through four updates).
+        if (settingsExisted && opt.preset < 0 && settings.preset >= 0 && settings.preset < sandbox::ui::kPresetCustom)
+            settings.applyPreset(settings.preset);
         if (opt.preset >= 0)
             settings.applyPreset(opt.preset);
         if (gpu.faked || opt.preset >= 0)
-            redline::log::info(std::string("Graphics: ") + presetNames[std::clamp(settings.preset, 0, 4)] + " preset on " + gpu.name);
+            redline::log::info(std::string("Graphics: ") + sandbox::ui::presetName(settings.preset) + " preset on " + gpu.name);
     }
     // The loading screen, from the first moment: the start takes a while
     // (textures, the island, the people, the cars, the streets around Teo),
@@ -2734,9 +2745,26 @@ int run(int argc, char** argv, bool timeTravel)
         return renderer.hasOwnTextureCache(id);
     };
     sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
+    // The size the settings ask for (the default --textures 2048 means "what the settings say"; a test run's own
+    // size wins). Built once at that size: building at 2048 first and again at the settings' size after the menu
+    // cost a first launch on a GTX 1050 about 4 minutes of texture packing.
+    // A card under 3 GB can't hold 2048 px sets unless texture streaming works there, so 1024 is the most it gets.
+    auto texturePixelsFor = [](int quality) {
+        int px = sandbox::ui::textureSizeFor(quality);
+        const auto& gpu = sandbox::ui::gpuInfo();
+        if (px > 1024 && gpu.memoryMB > 0 && gpu.memoryMB < 3000) {
+            redline::log::info("Textures: 1024 px at most on a card with " + std::to_string(gpu.memoryMB) +
+                               " MB (2048 px sets take about 2.7 GB)");
+            px = 1024;
+        }
+        return uint32_t(px);
+    };
+    const bool texturesFromSettings = opt.textureSize == 2048;
+    const int initialTextureQuality = texturesFromSettings ? settings.textureQuality : -1;
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
-        const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
+        const uint32_t size = texturesFromSettings ? texturePixelsFor(settings.textureQuality)
+                                                   : std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
         renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         // The meter runs for texture streaming (Direct3D 12: top mips on the card only while their surfaces come
         // close), and for --texture-use's report.
@@ -3296,6 +3324,9 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const char* pin = std::getenv("REDLINE_TEO_BODY");
                 playerBodyPin = pin ? std::string(pin) : std::string();
+                // A card under 3 GB draws his light body (152k triangles, not 371k) close up too.
+                if (!pin && sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000)
+                    playerBodyPin = "light";
                 if (playerBodyPin != "full")
                     playerLod = sandbox::makeBodyLod(humanSkin, &playerClothRig, &playerFaceRig, sim.rig().height(), 0.25f, 0.002f);
             }
@@ -3308,11 +3339,17 @@ int run(int argc, char** argv, bool timeTravel)
             if (!playerShadowStandIn.mesh.indices.empty())
                 playerShadowMesh = std::make_unique<redline::Mesh>(playerShadowStandIn.mesh, redline::MeshUsage::Dynamic);
             if (!playerStrandSkin.bindPose.indices.empty()) {
-                playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
-                if (playerLod.valid()) {
+                // A card under 3 GB keeps only the light copy of his hair (every tenth strand), close up too:
+                // the full head of 880,000 strand triangles is about 100 MB of a 1.6 GB card.
+                const auto& card = sandbox::ui::gpuInfo();
+                const bool leanHair = card.memoryMB > 0 && card.memoryMB < 3000 && playerBodyPin != "full";
+                if (!leanHair)
+                    playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
+                if (playerLod.valid() || leanHair) {
                     const redline::SkinnedMeshData light = sandbox::lightStrands(playerStrandSkin, 10);
                     if (!light.bindPose.indices.empty()) {
-                        playerLightStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(light));
+                        (leanHair ? playerStrandMesh : playerLightStrandMesh) =
+                            std::make_unique<redline::Mesh>(redline::skinnedMeshData(light));
                         float widest = 0.0f;
                         for (const redline::Vertex& v : light.bindPose.vertices)
                             widest = std::max(widest, std::abs(v.uv.x));
@@ -3516,23 +3553,26 @@ int run(int argc, char** argv, bool timeTravel)
                 cm.bodyMid = part(m.bodyMid);
         }
         redline::MeshKind kind(lazy ? "cars (packs): wheels, lights" : "cars (kept): wheels, lights");
-        cm.wheel = part(m.wheel);
+        // (A card under 3 GB: the light wheel close up too. The detailed one (~35k triangles) only shows inside
+        // 14 m, and the sports room's 89 cars held 185 MB of wheels on the GTX 1050's 1.6 GB.)
+        const bool lightWheels = sandbox::OneOffDetail::lean;
         cm.wheelFar = part(m.wheelFar);
+        cm.wheel = lightWheels ? cm.wheelFar : part(m.wheel);
         cm.wheelShadow = sharedPart(m.wheelFar, 1, [&] { return wheelShadowOf(m.wheelFar); });
         cm.caliper = part(m.caliper);
         if (!m.wheelRear.empty()) {
-            cm.wheelRear = part(m.wheelRear);
             cm.wheelRearFar = part(m.wheelRearFar);
+            cm.wheelRear = lightWheels ? cm.wheelRearFar : part(m.wheelRear);
             cm.wheelRearShadow = sharedPart(m.wheelRearFar, 1, [&] { return wheelShadowOf(m.wheelRearFar); });
             cm.caliperRear = part(m.caliperRear);
         }
         if (!m.wheelRim.indices.empty()) {
-            cm.wheelRim = part(m.wheelRim);
             cm.wheelRimFar = part(m.wheelRimFar);
+            cm.wheelRim = lightWheels ? cm.wheelRimFar : part(m.wheelRim);
         }
         if (!m.tyreFlat.indices.empty()) {
-            cm.tyreFlat = part(m.tyreFlat);
             cm.tyreFlatFar = part(m.tyreFlatFar);
+            cm.tyreFlat = lightWheels ? cm.tyreFlatFar : part(m.tyreFlat);
         }
         for (const auto& lp : m.lightPieces)
             if (lp.part >= 0 && !lp.mesh.indices.empty())
@@ -4277,7 +4317,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     bool streamingFrozen = false;
     // --- Settings: applied now, and again whenever the menus change them ---
-    int appliedTextures = -1;
+    int appliedTextures = initialTextureQuality; // (already built at this quality while loading)
     bool appliedDisplay = false;
     // The handling file: reloaded when saved (or from the dev menu), every car retuned on the spot.
     sandbox::HandlingWatch handlingWatch(sandbox::handlingPath());
@@ -4335,11 +4375,33 @@ int run(int argc, char** argv, bool timeTravel)
         // Portals P3: shop and building interiors (seen only through windows from the street) reach
         // 60 m at Low world detail and 100 m at Medium instead of 150 m.
         streamer.setExtraLayerRange(0, interiorsReachFor(settings.worldDetail));
+        {
+            // A card under 3 GB (the GTX 1050 laptop ran ~5 fps, GPU-bound, at 127 people and 109 cars): the streets
+            // with simple buildings reach 320 m, not 450 (simple shapes beyond); shadow maps 1024 px a side and the
+            // far cascades redrawn less often; at the lowest cloud setting the flat cloud layer instead of the
+            // volumetric clouds (and their shadow pass); about a third of the people and moving cars.
+            const auto& card = sandbox::ui::gpuInfo();
+            const bool lean = card.memoryMB > 0 && card.memoryMB < 3000;
+            if (lean && opt.worldDetail < 0) {
+                // Full detail 70 m out at the lowest world detail (the laptop drew 3.2M triangles at 100 m).
+                if (settings.worldDetail == 0)
+                    streamer.setLodRange(sandbox::LayerDetailed, 70.0f);
+                streamer.setLodRange(sandbox::LayerMid, 320.0f);
+            }
+            if (lean) {
+                renderer.shadowMapLimit = 1024;
+                renderer.leanShadows = true;
+                renderer.volumetricClouds = opt.volumetricClouds && settings.clouds > 0;
+                sim.streetLifeScale = 0.35f;
+            }
+        }
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)
         renderer.shadowsEnabled = shadowSetting > 0;
         renderer.shadowDistance = shadowDistanceFor(shadowSetting);
+        if (sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000)
+            renderer.shadowDistance = std::min(renderer.shadowDistance, 200.0f); // (a small card: the laptop's casters were 7.9-12.8M triangles)
         renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
@@ -4379,14 +4441,10 @@ int run(int argc, char** argv, bool timeTravel)
         follow.fovY = settings.fov;
         chase.baseFov = settings.fov - 2.0f;
         // Textures: rebuilt only when their quality changes (takes a few seconds), not in test runs that set their own.
-        if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
-            if (appliedTextures >= 0) {
-                const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
-                redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
-            } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
-            }
+        if (texturesFromSettings && appliedTextures != settings.textureQuality) {
+            const uint32_t px = texturePixelsFor(settings.textureQuality);
+            renderer.setTextures(textureLibrary.build(px, ownTextureCache));
+            redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             appliedTextures = settings.textureQuality;
         }
         if (!appliedDisplay && !testRun) {
@@ -11167,7 +11225,11 @@ int run(int argc, char** argv, bool timeTravel)
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             if (mdl.lazyPack)
                 vehicleMemory.use(carPackGroup, uint64_t(model));
-            if (dist < kCarNearReach) {
+            // (A card under 3 GB reads a near body in only 10-15 m before it shows, not 60: the sports room held
+            // 2.3 GB. A Blender-built body's near model only shows inside kCarMidDistance: its mid model draws past it.)
+            const float nearReach = !sandbox::OneOffDetail::lean ? kCarNearReach
+                                    : cm.bodyMid ? kCarMidDistance + 4.0f : kCarDetailDistance + 15.0f;
+            if (dist < nearReach) {
                 // Its near model: on the card before the car is close enough to show it (or this frame, in a
                 // screenshot run: the same picture whatever the machine's speed).
                 vehicleMemory.use(carNearGroup, uint64_t(model));
@@ -13494,12 +13556,15 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
-            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
+            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h). A card under 3 GB
+            // gets two screens of it, not five (the GTX 1050 laptop's burning pile-up: 280 puffs, scene pass 216 ms).
+            const float effectScreens = sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000
+                                            ? 2.0f : sandbox::fx::kEffectScreens;
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f,
-                                                      sandbox::fx::kEffectScreens,
+                                                      effectScreens,
                                                       -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
-            sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
+            sandbox::fx::steerEffectDetail(effectBudget.coverage, effectScreens); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
                 std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
                             effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),

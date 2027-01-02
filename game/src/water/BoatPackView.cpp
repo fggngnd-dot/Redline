@@ -188,7 +188,7 @@ void BoatPackView::update(float seconds, double budget)
             byDist.emplace_back(d, slug);
         std::sort(byDist.begin(), byDist.end());
         m_allowFull.clear();
-        for (size_t i = 0; i < byDist.size() && (int(i) < kMaxFull || byDist[i].first < 0.0f); ++i)
+        for (size_t i = 0; i < byDist.size() && (int(i) < (lean ? 1 : kMaxFull) || byDist[i].first < 0.0f); ++i)
             m_allowFull.insert(byDist[i].second);
         m_wantFull.clear();
     }
@@ -353,6 +353,8 @@ bool BoatPackView::draw(std::vector<redline::MeshInstance>& out, const Boat& b, 
 {
     if (d.pack.empty())
         return false;
+    if (lean && !aboard && dist > kLeanReach)
+        return true; // (drawn as nothing: see kLeanReach)
     Slot* s = slot(d.pack, fullWanted(d.pack, dist, aboard));
     if (!s || !s->lightReady)
         return false;
@@ -374,6 +376,8 @@ bool BoatPackView::drawStill(std::vector<redline::MeshInstance>& out, const Boat
 {
     if (d.pack.empty())
         return false;
+    if (lean && dist > kLeanReach)
+        return true;
     Slot* s = slot(d.pack, fullWanted(d.pack, dist, false));
     if (!s || !s->lightReady)
         return false;

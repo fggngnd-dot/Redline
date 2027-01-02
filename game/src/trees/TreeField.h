@@ -45,6 +45,11 @@ constexpr float kLodBand = 10.0f;
 // Blocks whose nearest point is further than this draw their trees merged
 // (every tree there is at level 2 by then).
 constexpr float kMergedFrom = 170.0f;
+// A card under 3 GB (the game sets it; the GTX 1050 laptop's forest: 2,591 draws, shadows 51 ms): levels change
+// this many times sooner (1.6: level 1 from 56 m, level 2 from 100 m), with no cross-fades (each fade is two
+// draws), and every shadow cascade draws the distant shape.
+inline float treeLodScale = 1.0f;
+inline bool leanTrees = false;
 
 // The level of detail for a tree `distance` metres away, and the fade toward
 // the next level: fade 0 = only `lod`; fade t in (0, 1) = `lod` drawn with

@@ -115,6 +115,12 @@ public:
     // ...and no more than this on the card all together (the nearest one always): cabins at the detail raise's
     // level take ~65 MB a car. Four of those, or eight older ones.
     static constexpr size_t kBudgetBytes = size_t(280) << 20;
+    // A card under 3 GB (the GTX 1050 laptop held 180 MB of full-detail cars on a 1.6 GB card): one car at a time,
+    // at most 70 MB; the light body (which has the cabin) everywhere else.
+    static inline bool lean = false;
+    static size_t most() { return lean ? 1 : kMost; }
+    static size_t budgetBytes() { return lean ? size_t(70) << 20 : kBudgetBytes; }
+    static constexpr double kLeanDwell = 3.0; // seconds near before a small card reads a car's full detail
     // Main-thread time a frame for putting a car's read pieces on the card (at least one piece a frame).
     static constexpr double kUploadMs = 2.0;
     // A held car nobody has been near this long goes even with room to spare; before that it goes only when
@@ -195,6 +201,7 @@ private:
         float dist = 0.0f;
     };
     std::unordered_map<int, Wanted> m_wanted; // the models near enough this frame
+    std::unordered_map<int, double> m_nearSince; // since when each wanted model has been wanted, without a break
     std::unordered_map<int, const CarModelData*> m_data;
     std::unordered_map<int, size_t> m_bytes; // each model's full car on the card (a guess until it has loaded once)
     double m_now = 0.0;

@@ -440,6 +440,10 @@ public:
     ~Renderer() override = default;
 
     bool shadowsEnabled = true;
+    // A small card (the game sets these under 3 GB): shadow maps no bigger than this a side (0: each renderer's
+    // own size), and the far cascades redrawn less often (Direct3D 12: cascades 1-4 every 2/2/4/8 frames).
+    int shadowMapLimit = 0;
+    bool leanShadows = false;
     bool wireframe = false;
     bool reflectionsEnabled = true; // reflections of the scene (probe below; plus screen-space ones on Direct3D 12)
     bool bloomEnabled = true;       // glow around bright lights

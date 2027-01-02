@@ -344,6 +344,9 @@ public:
     // tape goes up and detectives come out on the next investigation step. Returns the case id.
     uint32_t stageCrimeScene(const glm::vec3& at);
     bool trafficEnabled = true;
+    // How many people and moving cars, as a share of the usual (a card under 3 GB: 0.35, about 40 people and
+    // 38 cars; the GTX 1050 laptop drew 127 people and 109 cars at 5 fps).
+    float streetLifeScale = 1.0f;
     bool pedestriansEnabled = true;
     bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.

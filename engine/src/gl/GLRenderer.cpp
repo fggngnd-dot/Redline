@@ -959,6 +959,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                                      : glm::vec4(0.0f);
     const Frustum closeFrustum(closeFit.lightViewProj[0]);
 
+    if (shadowMapLimit > 0)
+        shadowMapSize = std::min(shadowMapSize, std::max(shadowMapLimit, 256));
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
 
