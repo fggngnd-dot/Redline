@@ -33,7 +33,7 @@ def physics_axles(r):
     """(front, back, tandem spread, lift axle or None): the axles the game's four physics wheels stand for."""
     ax = r["axles"]
     if r.get("towed"):
-        return ax[0], ax[1], 0.0, None
+        return ax[0], ax[-1], 0.0, None  # (a tri-axle's outer two: the middle one is drawn on its own arm)
     front = next(a for a in ax if a["steering_lock_deg"] > 0)
     driven = [a for a in ax if a is not front and not a.get("liftable")]
     lift = next((a for a in ax if a.get("liftable")), None)
@@ -258,7 +258,8 @@ def mixer_jobs(r, pieces, poses, world, index):
                                       table=[[c, 8.0 * swing(c) * float(pour[ch["swing"]])] for c in xs])
     la = r.get("lift_axle")
     if la and la["part"] in by:
-        full = float(r["moving"][la["part"]]["open"])
+        m = r["moving"][la["part"]]
+        full = float(m["open"] if "open" in m else m["slide"])  # (it swings up on its arms, or slides straight up)
         by[la["part"]].update(driver="work:lift", table=[[0, 0], [1, float(la["deg"]) / full]])
         for w in la.get("wheels", []):
             if w in index:
@@ -397,6 +398,11 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     groups = set(r["moving"]) | set(wheels) | {n for n in index if n.startswith("knuckle_")}
     la = r.get("lift_axle")
     lift_wheels = set(la.get("wheels", [])) if la else set()
+    # The game draws the front axle and the back pair (a trailer's front and back axles); any other axle's wheels (a
+    # tri-drive's third, a tri-axle trailer's middle) are pieces of the body, or of their axle's arm, that turn with
+    # the road.
+    drawn = {front["name"]} | ({"R", "R2"} if tandem else {back["name"]})
+    extra = [w for w in wheels if w[6:-1] not in drawn and w not in lift_wheels]
     if la and "axle_bags" in index:
         groups |= {"axle_bags"}
     pieces = body_jobs(r, pieces_of(r, full, poses, groups, driver))
@@ -408,14 +414,37 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
     if la and "axle_bags" in index:
         pieces.append({"name": "axle_bags", "parent": "", "pivot": [float(v) for v in full.world[index["axle_bags"]][:3, 3]],
                        "axis": [1.0, 0.0, 0.0], "driver": "work:lift", "degrees": 0.0})
+    # A second steered axle (an 8x8's): its wheels ride on knuckles of their own that turn with the steering, by
+    # that axle's own lock.
+    steered = {a["name"]: a["steering_lock_deg"] for a in r["axles"] if a.get("steering_lock_deg", 0) > 0 and a is not front}
+    knuckles = set()
+    for w in extra:
+        arm = "suspension_" + w[7:-1] if w[7:-1] else ""  # (a trailer's wheel rides on its axle's arm)
+        parent = arm if arm in r["moving"] else ""
+        kn = "knuckle_%s%s" % (w[6:-1], w[-1])
+        if w[6:-1] in steered and kn in index:
+            m = r["moving"].get(kn, {})
+            pivot = m.get("pivot") or [float(v) for v in full.world[index[kn]][:3, 3]]
+            # (The steer driver turns a piece by -degrees x the front wheels' angle / their lock.)
+            lock = float(steered[w[6:-1]])
+            pieces.append({"name": kn, "parent": "", "pivot": [float(v) for v in pivot], "axis": [0.0, 1.0, 0.0],
+                           "driver": "steer", "degrees": -lock})
+            knuckles.add(kn)
+            parent = kn
+        pieces.append({"name": w, "parent": parent, "pivot": [float(v) for v in full.world[index[w]][:3, 3]], "axis": [1.0, 0.0, 0.0],
+                       "driver": "spin:wheel", "degrees": 1.0})
+    lift_wheels |= knuckles
     if finish:
         pieces = finish(r, pieces, full, index)
+    lift_wheels |= set(extra)
     work = {p["name"] for p in pieces if p["driver"].startswith(("work:", "beam:", "aim:")) or p["driver"] == "level" or p["driver"] == "trunk" or p.get("track")
             or p.get("cut")} | lift_wheels
 
     fw, bw = wheel_name(front, "L"), wheel_name(back if not tandem else r["axles"][[a["name"] for a in r["axles"]].index("R")], "L")
     if towed:
         fw, bw = "wheel_%sL" % front["name"], "wheel_%sL" % back["name"]
+        if bw not in index:
+            bw = fw  # (one axle: both pairs of the game's are its wheels)
     centre = {n: full.world[index[n]][:3, 3].copy() for n in wheels}
 
     # The full model, piece by piece.
@@ -483,6 +512,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
         "travel": min(min(a["bump"] for a in r["axles"]), r["suspension_travel"]),
         "mass": r.get("mass_kg", 0), "load": r.get("load_mass_kg", 0), "towed": towed, "tandem": tandem,
         "hitch": r.get("hitch", 0), "single_axle": bool(r.get("single_axle")),
+        "kingpin": float(r.get("kingpin_inset", 0.0)),
         # (front only when nothing behind is driven: the Pathway 26's front drive, its back tandem rolling free)
         "drive": "rear" if any(a["driven"] for a in r["axles"] if a is not front) and not front["driven"] or towed else
                  "front" if front["driven"] and not any(a["driven"] for a in r["axles"] if a is not front) else "all",
@@ -514,6 +544,8 @@ def write_heavy_parts(path, i):
         L.append("load %.5g" % i["load"])
     if i["tandem"]:
         L.append("tandem %.5g" % i["tandem"])
+    if i.get("kingpin"):
+        L.append("kingpin %.5g" % i["kingpin"])
     for a in i["all_axles"]:
         # Every real axle, for the record (and the lift axle the game raises): name z track radius width twin spacing lock driven lift
         L.append("axle %s %.5g %.5g %.5g %.5g %d %.5g %.5g %d %d" % (a["name"], a["z"], a["track"], a["tyre_radius"], a["tyre_width"],

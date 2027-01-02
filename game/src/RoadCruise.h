@@ -18,8 +18,11 @@ namespace sandbox {
 class RoadCruise {
 public:
     explicit RoadCruise(float kmh) : m_speed(kmh / 3.6f) {}
-    // The controls for this step. `others`: the cars about (positions), to slow for one ahead in the lane.
-    redline::physics::DriverInput step(const World& w, const redline::physics::VehicleState& car, const std::vector<glm::vec2>& others);
+    // The controls for this step. `others`: the cars about (positions), to slow for one ahead in the lane;
+    // `velocities` (m/s, the same order; empty = not known, each taken as standing still) lets it follow a moving
+    // car a time gap back and brake as soon as that car does.
+    redline::physics::DriverInput step(const World& w, const redline::physics::VehicleState& car, const std::vector<glm::vec2>& others,
+                                       const std::vector<glm::vec2>& velocities = {});
     // Junctions passed, and the one it drives toward (for the log).
     int junctions() const { return m_passed; }
     glm::ivec2 heading() const { return {m_lx, m_lz}; }

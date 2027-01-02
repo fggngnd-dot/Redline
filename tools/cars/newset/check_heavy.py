@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 from check import read, sane, parts, rot, touches, REPO, pack_folder  # noqa: E402
 
 # Pieces that ride with the wheels or the steering, so never count against a tyre.
-WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|track_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear|arm_tie)")
+WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|arm_upper_|arm_lower_|drag_link|tie_rod|track_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear|arm_tie|arm_steer_ram)")
 DROOP = 0.09  # the files' droop on every axle (unless the .parts gives its own: a "droop" line)
 CLIP_MM = 6.0
 STEER_BUMP = 0.05  # how far up a steered tyre is tried
@@ -30,37 +30,56 @@ STEER_BUMP = 0.05  # how far up a steered tyre is tried
 
 def axles_of(slug):
     out = []
-    for line in open(os.path.join(pack_folder(slug), slug + ".parts")):
+    kingpin, knuckles = 0.0, {}
+    lines = open(os.path.join(pack_folder(slug), slug + ".parts")).read().splitlines()
+    for line in lines:
+        w = line.split()
+        if w and w[0] == "kingpin":
+            kingpin = float(w[1])
+        if len(w) > 6 and w[0] == "piece" and w[1].startswith("knuckle_") and w[1].endswith("L"):
+            knuckles[w[1][8:-1]] = float(w[4])
+    for line in lines:
         w = line.split()
         if w and w[0] == "axle":
             name = w[1]
             z, track, R, width, twin, spacing, lock = map(float, w[2:9])
             lift = int(w[10])
-            out.append(dict(name=name, z=z, track=track, R=R, w=width, twin=bool(int(twin)), spacing=spacing, lock=lock, lift=lift))
+            # How far inboard of the wheel's centre it steers about (the game draws it swung round that pin).
+            inset = kingpin if name == "F" else (0.5 * track - knuckles[name]) if name in knuckles and lock > 0 else 0.0
+            out.append(dict(name=name, z=z, track=track, R=R, w=width, twin=bool(int(twin)), spacing=spacing, lock=lock, lift=lift,
+                            inset=inset))
     return out
 
 
-def tyre_sweep(P, ax, bump, rim, droop=DROOP):
-    """Deepest point (mm) of P inside this axle's tyres, and a note."""
+def tyre_sweep(P, ax, bump, rim, beams=None, droop=DROOP):
+    """Deepest point (mm) of P inside this axle's tyres, and a note. `beams`: the axle beams (wheel:axle_*), which
+    ride up and down with the tyres but don't steer: tried with them at rest only (where they stay with a tyre
+    that bumps or droops)."""
     worst, note = 0.0, ""
     R, w = ax["R"], ax["w"]
     rubber_in = rim + 0.03
     for side in (1.0, -1.0):
         cx = side * ax["track"] * 0.5
         span = (ax["spacing"] + w) if ax["twin"] else w
-        near = P[(np.abs(P[:, 0] - cx) < span + R) & (np.abs(P[:, 2] - ax["z"]) < 1.6 * R) & (P[:, 1] < 2.0 * R + bump + 0.05)]
-        if not len(near):
+        box = lambda Q: Q[(np.abs(Q[:, 0] - cx) < span + R) & (np.abs(Q[:, 2] - ax["z"]) < 1.6 * R) & (Q[:, 1] < 2.0 * R + bump + 0.05)]  # noqa: E731
+        near = box(P)
+        rest = np.concatenate([near, box(beams)]) if beams is not None and len(beams) else near
+        if not len(rest):
             continue
         outboard = near[side * near[:, 0] > side * cx]
         lock = math.radians(ax["lock"])
         # Steered lock to lock at rest and pushed up 5 cm (a wheel at full lock is rarely at full bump too: the
         # handoff's own check, check_wheel_room.py, does the same); at full bump, within a third of the lock.
-        for lift, pts in ((-droop, outboard), (0.0, near), (min(bump, STEER_BUMP), near), (bump, near)):
+        for lift, pts in ((-droop, outboard), (0.0, rest), (min(bump, STEER_BUMP), near), (bump, near)):
+            if not len(pts):
+                continue
             reach = lock if lift <= STEER_BUMP else lock / 3.0
             for a in (np.linspace(-reach, reach, 9) if lock > 0 and lift >= 0 else [0.0]):
-                q = pts - np.array([cx, R + lift, ax["z"]])
+                # (Steered about its kingpin, ax["inset"] inboard: the points turned about the pin, seen from the wheel.)
+                k = side * ax.get("inset", 0.0)
+                q = pts - np.array([cx - k, R + lift, ax["z"]])
                 c, s_ = math.cos(a), math.sin(a)
-                x = q[:, 0] * c - q[:, 2] * s_
+                x = q[:, 0] * c - q[:, 2] * s_ - k
                 z = q[:, 0] * s_ + q[:, 2] * c
                 rad = np.hypot(q[:, 1], z)
                 band = (rad < R) & (rad > rubber_in)
@@ -87,13 +106,16 @@ def main(argv):
         spec = parts(slug)
         bump = spec["travel"][0]
         rim = spec["tyre"][2]
-        body = np.concatenate([m["P"] for nm, m in near.items() if not WITH_WHEEL.match(nm)])
+        beam = lambda nm: spec["pieces"].get(nm, {}).get("driver", "").startswith("wheel:axle")  # noqa: E731
+        body = np.concatenate([m["P"] for nm, m in near.items() if not WITH_WHEEL.match(nm) and not beam(nm)])
+        beams = [m["P"] for nm, m in near.items() if not WITH_WHEEL.match(nm) and beam(nm)]
+        beams = np.concatenate(beams) if beams else None
         clips = []
         deepest = 0.0
         for ax in axles_of(slug):
             # (a back axle on its own tyre size: its own rim)
             own = spec["tyre_rear"][2] if ax["name"] != "F" and "tyre_rear" in spec else rim
-            d, note = tyre_sweep(body, ax, bump, own, spec.get("droop", [DROOP])[0])
+            d, note = tyre_sweep(body, ax, bump, own, beams, spec.get("droop", [DROOP])[0])
             deepest = max(deepest, d)
             if d > CLIP_MM:
                 clips.append(note)

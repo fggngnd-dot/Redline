@@ -832,7 +832,7 @@ struct Options {
     bool engineOn = false; // --engine-on: the car driven with --drive has its engine running and lights on (stills)
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
-    float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1); with --show-only, its hood and trunk too
     float workAll = -1.0f;  // --work-all F: every car's job controls held there (a camper set up, a dump body up)
     bool showShot = false;  // --show-shot: the car show's cars take a bullet each (drawn as wrecks)
     float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
@@ -1349,7 +1349,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
             o.occupiedCar = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
-            // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
+            // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed, or a trailer's catalogue number), the
+            // player at the wheel; a --drive after it picks the tractor.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));
             o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
         } else if (!std::strcmp(argv[i], "--dive") && i + 1 < argc) {
@@ -2444,6 +2445,8 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w) { return san
 // The catalogue's trailer for a pick (0 dry van, 1 tanker, 2 flatbed).
 int semiTrailerModel(int pick)
 {
+    if (pick >= 3)
+        return pick; // (a trailer by its catalogue number: --semi 201 --drive 180)
     const sandbox::Livery kinds[] = {sandbox::Livery::DryVan, sandbox::Livery::Tanker, sandbox::Livery::Flatbed};
     return sandbox::carModelWithLivery(kinds[std::clamp(pick, 0, 2)]);
 }
@@ -6639,6 +6642,11 @@ int run(int argc, char** argv, bool timeTravel)
                         sim.spawnPlayer(car->current.position + car->current.rotation * plan->outside, 0.0f, false);
                         walkInCar = car->id;
                     }
+                    if (opt.doorsOpen > 0.0f && opt.showOnly >= 0) {
+                        // A look at what opens (--doors-open with --show-only): its hood and trunk or tailgate too.
+                        car->controls.command(sandbox::vehicles::Command::TrunkToggle);
+                        car->controls.command(sandbox::vehicles::Command::HoodToggle);
+                    }
                 } else {
                     std::printf("car show: model %zu, %s %s found no room\n", m, d.make.c_str(), d.model.c_str());
                 }
@@ -7795,12 +7803,15 @@ int run(int argc, char** argv, bool timeTravel)
             static sandbox::RoadCruise cruise(opt.cruiseKmh);
             // Every other car: traffic, parked ones, wrecks, service vans (12-28 on vvslov's PC: with traffic alone
             // it pulled out into parked cars).
-            std::vector<glm::vec2> others;
+            std::vector<glm::vec2> others, velocities;
             for (const auto& c : sim.cars().cars())
-                if (c.get() != sim.playerCar())
+                if (c.get() != sim.playerCar()) {
                     others.push_back({c->current.position.x, c->current.position.z});
+                    const glm::vec3 v = (c->current.position - c->previous.position) / sandbox::Simulation::kStep;
+                    velocities.push_back({v.x, v.z}); // (over the last step: current and previous are a step apart)
+                }
             const redline::physics::VehicleState& vs = sim.playerCar()->vehicle->state();
-            in.drive = cruise.step(*world.world, vs, others);
+            in.drive = cruise.step(*world.world, vs, others, velocities);
             if (frame % 300 == 0) {
                 char line[200];
                 std::snprintf(line, sizeof line, "Cruise: %.0f km/h at %.0f %.0f, %d junctions passed (%s)", double(vs.forwardSpeed * 3.6f),
@@ -11319,6 +11330,11 @@ int run(int argc, char** argv, bool timeTravel)
                         const auto& a1 = (*previousWheels)[size_t(i - 2)];
                         const auto& b1 = (*wheels)[size_t(i - 2)];
                         wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
+                    }
+                    if (i < 2 && md.kingpinInset > 0.0f) {
+                        // Swung round its kingpin, inboard of the wheel, not about its own centre.
+                        const glm::vec3 k = rot * glm::vec3((left ? -1.0f : 1.0f) * md.kingpinInset, 0.0f, 0.0f);
+                        wp += k - (steering * glm::inverse(rot)) * k;
                     }
                 } else {
                     const bool front = i < 2;

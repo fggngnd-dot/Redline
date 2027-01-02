@@ -33,7 +33,7 @@ JPH::Ref<JPH::GroupFilterTable> rigTable()
 } // namespace
 
 FifthWheel::FifthWheel(PhysicsWorld& world, Vehicle& tractorVehicle, Vehicle& trailerVehicle, const glm::vec3& kingpin,
-                       float pitchDegrees, float rollDegrees)
+                       float pitchDegrees, float rollDegrees, const glm::vec3* pin)
     : m_world(world), m_tractorVehicle(tractorVehicle), m_trailerVehicle(trailerVehicle), m_tractor(tractorVehicle.body()),
       m_trailer(trailerVehicle.body())
 {
@@ -63,6 +63,8 @@ FifthWheel::FifthWheel(PhysicsWorld& world, Vehicle& tractorVehicle, Vehicle& tr
     JPH::SixDOFConstraintSettings s;
     s.mSpace = JPH::EConstraintSpace::WorldSpace;
     s.mPosition1 = s.mPosition2 = JPH::RVec3(toJolt(kingpin));
+    if (pin)
+        s.mPosition2 = JPH::RVec3(toJolt(*pin));
     // Twist about the plate's vertical: the trailer's swing (free). Swing about
     // the tractor's left/right axis: the rocker. Swing about the length: the lash.
     s.mAxisX1 = s.mAxisX2 = toJolt(up);

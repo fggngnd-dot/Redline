@@ -415,6 +415,9 @@ def driver_for(key):
             return "wiper", {}
         if name.startswith("propshaft"):
             return "spin:drive", {"degrees": 1.0}
+        # The steering's linkage slides across with the wheels (a ram on a back axle that doesn't steer stays put).
+        if name.startswith(("arm_tie_rod", "arm_drag_link", "tie_rod", "drag_link", "arm_steer_ram")):
+            return ("fixed", {}) if name.endswith("_rear") else ("steerslide", {})
         if name in ("fan", "pump_fan") or name.startswith("radiator_fan"):
             return "spin:engine", {"degrees": 1.0}
         if name in ("axle_front", "axle_rear", "axle_rear2"):
@@ -484,6 +487,25 @@ TUCK["rvbw34"] = [((-0.82, 0.88, -2.92), (0.82, 1.37, -1.48), (0.0, 0.09, 0.0)),
                   ((0.65, 0.57, -2.03), (0.67, 0.98, -0.98), 0.025)]
 
 
+def loose_parts(P, T):
+    """A label per point of P: the same for points joined by triangles T (welded by position)."""
+    _, inv = np.unique(np.round(P, 5), axis=0, return_inverse=True)
+    inv = inv.ravel()
+    e = np.r_[T[:, [0, 1]], T[:, [1, 2]]]
+    a, b = inv[e[:, 0]], inv[e[:, 1]]
+    lab = np.arange(inv.max() + 1)
+    while True:
+        m = np.minimum(lab[a], lab[b])
+        new = lab.copy()
+        np.minimum.at(new, a, m)
+        np.minimum.at(new, b, m)
+        new = new[new]
+        if (new == lab).all():
+            break
+        lab = new
+    return lab[inv]
+
+
 def tuck(g, boxes, node="body"):
     """Moves each loose part (welded by position) of `node` that lies wholly inside a box in towards the middle."""
     orig = g._acc
@@ -499,21 +521,7 @@ def tuck(g, boxes, node="body"):
             P0 = orig(ia)
             P = P0 @ rot.T + off
             T = orig(prim["indices"]).reshape(-1, 3) if "indices" in prim else np.arange(len(P)).reshape(-1, 3)
-            _, inv = np.unique(np.round(P, 5), axis=0, return_inverse=True)
-            inv = inv.ravel()
-            e = np.r_[T[:, [0, 1]], T[:, [1, 2]]]
-            a, b = inv[e[:, 0]], inv[e[:, 1]]
-            lab = np.arange(inv.max() + 1)
-            while True:
-                m = np.minimum(lab[a], lab[b])
-                new = lab.copy()
-                np.minimum.at(new, a, m)
-                np.minimum.at(new, b, m)
-                new = new[new]
-                if (new == lab).all():
-                    break
-                lab = new
-            lab = lab[inv]
+            lab = loose_parts(P, T)
             move = np.zeros_like(P)
             for lo, hi, dx in boxes:
                 for side in (1.0, -1.0):
@@ -546,7 +554,7 @@ BODY_LIFT = {"akdoubledeck": 0.02, "akdecocoach": 0.02, "rvbell": 0.02, "rvfjell
              # The airport machines: the Kessels' small tyres sit in tight arches (9 cm of rise each over a 15 cm
              # kerb cut), the apron bus's back pair and the stair truck's back twins brush their lips at full bump.
              "bagtug": 0.03, "beltloader": 0.03, "uldloader": 0.03, "apronbus": 0.02, "stairs": 0.03}
-_AXLE_SIDE = re.compile(r"^(wheel_|knuckle_|axle_|arm_tie|brake_|tie_rod|track_rod|drag_link)")
+_AXLE_SIDE = re.compile(r"^(wheel_|knuckle_|axle_|arm_upper_|arm_lower_|arm_tie|arm_drag|arm_steer|brake_|tie_rod|track_rod|drag_link)")
 
 
 def lift_body(r, gs, dy):

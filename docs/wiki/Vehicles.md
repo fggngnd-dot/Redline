@@ -198,7 +198,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `tools/cars/newset/service.py`, which builds on `heavy.py`; checked by `check_heavy.py`). The 14 Redline service
   trucks replace the old drawn ones under the same numbers and names: ambulance, pumper, packer, sweeper, rollback,
   patcher, bucket truck, kennel van, removal van, mail truck, school bus, plow, ice cream van and the news live
-  trucks (one per station). New ones take catalogue numbers 170-219 (and 240-279 for the next sets); numbers up to
+  trucks (one per station). New ones take catalogue numbers 170-219 (240-263 are the pickups below, 264-279 the military set); numbers up to
   170 that no set has filled yet are hidden placeholders, and a vehicle whose pack is missing keeps its number the
   same way. So far: 170-175 the Garrity 3500 Parcel and Prisoner Transport vans, the Garland Haulmate work and
   passenger vans, the G-650 Mover 26 box truck with its liftgate and the Kazehara Hikari 16 cab-over; 176 the
@@ -221,6 +221,53 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   booms, the plow's blade, wing and spreader, the school bus's stop arm, the ice cream van's counter, the news
   masts aimed at the story, the city bus's kneel, doors and ramp, the pumper's pump and hoses, the ambulance's
   cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
+- **Pickups, off-roaders and utility trucks** (vvslov's Round 1 trucks set, 24, catalogue numbers 240-263; converted
+  by `tools/cars/newset/trucks.py` on top of `service.py`, checked by `check_heavy.py`). Everyday ones: the Harlan
+  Bandera 84 (lifted 1984 4x4) and Bandera HD (dually diesel), Dustwolf Hundred (1956) and Thunder (1993 street
+  truck), Kazehara Yamaneko 4WD, Voltra Haul (electric), Minato Pixel Hako (kei truck), Harlan Cayuse 71 and Talus,
+  Nordlund Kodiak B2. These turn up in traffic (about 1 car in 12, `pickupModelAt`, weighted by
+  `CarDesign::pickupShare`) and at the kerb (1 in 16), read in on demand. To buy or find only: the Dustwolf Baja
+  trophy truck and R6 six-wheeler, Harlan Gila rock racer and Mawler monster truck, Nordlund Kodiak A1 (1952),
+  Fjell Raid rally truck and Fjell Expedition camper, the Harlan Drudge army trucks (Drudge, Drudge Six, Drudge II,
+  Drudge Shield), the Redfield Interstate 89 sleeper tractor and Interstate COE car hauler, and the Kazehara Hikari
+  show truck. `trucks.py`'s tables: `MASS` (from the real truck each was studied from), `LOCK`, `DRIVE` (the file's
+  drive word where its shafts say otherwise), `CLEAR` (how far each one's tyres rise before they touch anything:
+  under 9 cm, the body is lifted off its axles by the difference), `HUBS` (hubs drawn on a beam axle end at the
+  tyre) and `SQUEEZE` (loose parts drawn in from a steered tyre's path). Engines, gearboxes, top speeds and
+  centres of mass are in `addTruckSet` (`NewSetCars.cpp`); the drive axles come from the pack's `drive` line.
+  Before 1975 they run on bias-ply grip. The steering's tie rods and drag links slide with the wheels
+  (`steerslide`). `--show-only N --doors-open 1` stills it with its doors, hood and trunk or tailgate open.
+- **Semis** (vvslov's Round 1 semis set, catalogue numbers 180-206, `addSemiSet` in `NewSetCars.cpp`): twenty
+  tractors from the 1939 Corliss Parade 39 streamliner to the 2026 Voltra Longhaul electric (Redfield Interstate
+  54, 78, Showline, Outback road train and Slipstream; Harlan Bullock 65, Bullock Heavy, Yardhand yard spotter and
+  Wildfire jet truck; Nordlund Fjell V8, Torp and GP race truck; Corliss Panorama 74; Hartwin Fernzug 73;
+  Montresca Autostrada; Ashcombe Drayman 59; Kazehara Kaido; Armorique Phare) and seven trailers (the Parade 39's
+  own, Tollgate Coldbox 53 reefer, Lowline 55 lowboy, Boxframe 40 container chassis, Sidecast 23 side tipper and
+  Autorack 8 car hauler, Hartwin Planwagen 136 curtainsider). The files are LOD0 models of about 2 million
+  triangles with no game section: `tools/cars/newset/semis_prep.py` (Blender's Python) thins each to the close-up
+  limit, centres it, names its pieces, gives its LEDs the game's lamp materials by where they sit and reads its
+  axles, tyres, lock, seats, kingpin and the trailers' points off the model; `semis.py` converts it (tractors
+  through `service.py`, trailers through `heavy.py`) with its tables: `LOCK`, `CLEAR` (tyre rise; under 9 cm the
+  body goes up off its axles by the difference), `STRETCH` (rear fender skirts eased out off a tyre's shoulder),
+  `DRIVERS` (what each piece answers to) and the files' own poses for how far each piece of a group goes. A
+  cab-over's cab tilts on the hood switch, its front panel first; luggage lockers stay on the trunk; a pusher
+  axle (Bullock Heavy) lifts when it runs without a trailer; a third drive axle (Outback) or a tri-axle trailer's
+  middle axle rolls on its own; a trailer's poses (the reefer's sliding tandem, the lowboy's neck and outriggers,
+  the tipper's tub, the hauler's decks and ramps) are its job controls. The jet truck's thrust drives its back
+  wheels (held to 250 km/h).
+- **Military, wheeled** (vvslov's Round 1 military set, catalogue numbers 264-272, `addMilitarySet` in
+  `NewSetCars.cpp`; the set's seven tracked vehicles follow at 273-279, its four aircraft go to the aircraft work):
+  the Harlan Packrat Cargo, Gunner and Skylance 4x4s, Bastion Outrider, Harlan Haymaker Six 6x6, Harlan Ironback 8x8
+  with its crane, Corvane Volley 6x6 rocket launcher, Severnik Bobr amphibious 8x8 and Corvane Palisade 8x8. The
+  files come with a game section of their own, not centred: `tools/cars/newset/military_prep.py` thins each like
+  the semis, centres it, renames its wheels by axle (a second steered axle is `F2`) and turns its lenses into lamps by
+  colour and where they sit; `military.py` converts it through `service.py` with `CLEAR`, `LOCK` and the families of
+  what each piece answers to. Doors and the hood are the game's own; tailgates, ramps, lockers and the troops' roof
+  hatches are the trunk switch, and so are the crew's hatches, the weapon mounts, the Ironback's crane and the
+  Bobr's wave board (job controls `hatches`, `aim`, `firing`, `crane`, `swimming`: a crew or mission sets each).
+  Suspension arms swing with their wheels, beam axles roll with theirs, and a second steered axle's wheels turn on
+  their own knuckles. Front wheels on geared hubs steer about their kingpin (`kingpin` in the `.parts`), not their
+  own centre, as the model's tie rods and arms expect.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **vvslov's everyday cars** (the first 24, `addRealisticCars` in `game/src/NewSetCars.cpp`): 23 cars from the

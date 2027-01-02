@@ -1460,6 +1460,9 @@ std::vector<CarDesign> makeCatalogue()
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
     addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
+    addTruckSet(list);            // vvslov's pickups and utility trucks (NewSetCars.h): numbers 240-263, in their placeholders
+    addSemiSet(list);             // vvslov's semis (NewSetCars.h): 180-206, in the placeholders held for them
+    addMilitarySet(list);         // vvslov's wheeled military vehicles (NewSetCars.h): 264-272
     bigEngines(luxury);
     return list;
 }
@@ -5598,6 +5601,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     out.driverSeat = {seatX, seatY, seatZ - 0.06f}; // hips a hand's width in front of the seat back's crease
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
     out.scissorDoors = d.scissorDoors;
+    out.kingpinInset = d.kingpinInset;
     out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
     // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
     // (Where the cabin's back row is: CarModels' interior, the same test.)

@@ -72,7 +72,7 @@ struct Rig {
         const glm::vec3 at{0.0f, 0.05f, 0.0f};
         tractor = std::make_unique<Vehicle>(track->world, tm.physics, at, glm::quat(1, 0, 0, 0));
         trailer = std::make_unique<Vehicle>(track->world, trailerSettings ? *trailerSettings : rm.physics,
-                                            at + glm::vec3(0.0f, 0.0f, tm.coupling.z - rm.coupling.z), glm::quat(1, 0, 0, 0));
+                                            at + glm::vec3(0.0f, tm.coupling.y - rm.coupling.y, tm.coupling.z - rm.coupling.z), glm::quat(1, 0, 0, 0));
         kingpinTractor = tm.coupling;
         kingpinTrailer = rm.coupling;
         hitch = std::make_unique<FifthWheel>(track->world, *tractor, *trailer, at + tm.coupling);
@@ -329,11 +329,29 @@ int main()
         // and vans are heavyPack. A Collection one-off over 3.5 t, the motorhome or the step van, is judged as one too.)
         // (An RV or camper van is judged as a van too: a 3-tonne high-top on a V8 takes ~15 s to 100 and tops out
         // near 145, as the real ones.)
-        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f) ||
+        // (vvslov's pickups, off-roaders and race trucks are heavyPack too, but drive like the cars they are: judged as
+        // an off-roader is, by its day. The army trucks, the rigs and the show truck are trucks.)
+        const sandbox::VehicleClass cls = d.vehicleClass;
+        const bool lightTruck = d.heavyPack && d.physics.mass < 6000.0f &&
+                                (cls == sandbox::VehicleClass::Pickup || cls == sandbox::VehicleClass::OffRoad ||
+                                 cls == sandbox::VehicleClass::Classic || cls == sandbox::VehicleClass::Special);
+        const bool truck = sandbox::heavyLivery(d.livery) || (d.heavyPack && !lightTruck) || (d.oneOff && s.mass > 3500.0f) ||
                            d.vehicleClass == sandbox::VehicleClass::Camper;
         // A Collection minicar (the bubble car, the first small hatch, the kei truck): under 900 kg on a small
         // engine. Real ones: a 1957 bubble car tops out near 90 km/h, a kei truck takes 20-25 s to 100.
         const bool minicar = d.oneOff && s.mass < 900.0f && s.engineTorque < 110.0f;
+        // A truck governed below 100 km/h (an army truck, an old cab-over): judged to 80, and to its governor.
+        const float governedKmh = s.governedSpeed * 3.6f;
+        // (A road train's 100 km/h is one too: it never quite gets to 100. So is an old truck with no governor,
+        // whose gears stop it at 65-90 km/h, as they did.)
+        const bool oldTruck = truck && d.heavyPack && d.year > 0 && d.year < 1975 && governedKmh <= 0.0f;
+        const bool slowTruck = truck && d.heavyPack && ((governedKmh > 0.0f && governedKmh <= 100.5f) || oldTruck);
+        // A race truck, a jet show truck or an electric tractor running empty: as quick off the line as the real ones
+        // (a racing truck is held to 160 km/h; an empty electric tractor does 0-100 in about 7 s).
+        // (Told by its torque for its weight: a race or jet truck has over 0.7 Nm a kilo, a highway tractor 0.2-0.45.)
+        const bool quickTruck = truck && d.heavyPack &&
+                                (cls == sandbox::VehicleClass::Special || d.sound == sandbox::EngineSound::Electric ||
+                                 s.engineTorque > 0.7f * s.mass);
         // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
         // (A period racer among the supercars, the 1970 flat-12 endurance car, is as quick as its real one: it's
         // judged as a supercar, not by its day.)
@@ -370,7 +388,7 @@ int main()
             check(r.car->state().wheelsOnGround == 4, name + ": all four wheels down", r.car->state().wheelsOnGround);
         }
         // Full throttle: 0-100 and top speed.
-        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, top = 0.0f;
+        float zeroTo100 = -1.0f, zeroTo80 = -1.0f, zeroTo60 = -1.0f, top = 0.0f;
         // A truck at its gross weight (a loaded dump truck or mixer, 25-30 t): real ones take 30-40 s to 80 km/h
         // (FHWA: about 1 m/s2 from rest, falling to nothing near 120 km/h) and roll over in a hard turn.
         const bool laden = truck && s.mass > 20000.0f;
@@ -395,6 +413,8 @@ int main()
                     zeroTo100 = float(i) * kStep;
                 if (zeroTo80 < 0.0f && r.kmh() >= 80.0f)
                     zeroTo80 = float(i) * kStep;
+                if (zeroTo60 < 0.0f && r.kmh() >= 60.0f)
+                    zeroTo60 = float(i) * kStep;
                 if (std::getenv("REDLINE_TRACE") && i % 60 == 0)
                     std::printf("    t=%ds %.1f km/h gear %d rpm %.0f wheels %d y %.2f slip %.2f %.2f %.2f %.2f\n", i / 60, double(r.kmh()), r.car->state().gear,
                                 double(r.car->state().rpm), r.car->state().wheelsOnGround, double(r.car->state().position.y),
@@ -416,10 +436,22 @@ int main()
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
+            } else if (slowTruck && governedKmh > 0.0f && governedKmh < 85.0f) {
+                // A yard spotter held to 40 km/h: up to its governor, briskly.
+                check(top > governedKmh - 10.0f && top < governedKmh + 2.0f, name + ": gets up to its governor (a yard truck)", top);
+            } else if (oldTruck) {
+                check(zeroTo60 > 6.0f && zeroTo60 < 45.0f, name + ": 0-60 km/h in a believable time (an old truck)", zeroTo60);
+                check(top > 60.0f && top < 110.0f, name + ": an old truck's top speed, its gears' (an old truck)", top);
+            } else if (slowTruck) {
+                check(zeroTo80 > 8.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a believable time (a slow truck)", zeroTo80);
+                check(top > governedKmh - 10.0f, name + ": gets up to its governor (a slow truck)", top);
             } else if (truck && vintage) {
                 // A coach or truck of the 1930s-50s (the 1937 Silverliner: about 95 km/h flat out on its petrol six).
                 check(zeroTo80 > 12.0f && zeroTo80 < 60.0f, name + ": 0-80 km/h in a believable time (an old coach or truck)", zeroTo80);
                 check(top > 80.0f && top < 140.0f, name + ": believable top speed (an old coach or truck)", top);
+            } else if (quickTruck) {
+                check(zeroTo100 > 3.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a race, show or electric truck)", zeroTo100);
+                check(top > 100.0f && top < 300.0f, name + ": believable top speed (a race, show or electric truck)", top);
             } else if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
@@ -431,8 +463,8 @@ int main()
                 // never reaches 100: held to its own class, 0-80 within 50 s and a top of 75-130.
                 check(zeroTo80 > 8.0f && zeroTo80 < 50.0f, name + ": 0-80 km/h in a believable time (a two-cylinder city car)", zeroTo80);
                 check(top > 75.0f && top < 130.0f, name + ": believable top speed (a two-cylinder city car)", top);
-            } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV) || slowUtility) {
-                check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
+            } else if (vintage || lightTruck || (d.oneOff && d.style == sandbox::BodyStyle::SUV) || slowUtility) {
+                check(zeroTo100 > (lightTruck ? 3.0f : 4.5f) && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);
             } else {
                 check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
@@ -467,8 +499,10 @@ int main()
             // A laden truck: FMVSS 121 allows a loaded single-unit truck 310 ft from 60 mph (about 100 m from 100 km/h).
             if (d.powersport && fromKmh < 99.0f) // (one that can't reach 100: from its top, scaled up as v squared)
                 stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
-            if (airside) // (from its airside top, scaled up the same way)
+            else if (airside) // (from its airside top, scaled up the same way)
                 stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+            else if (fromKmh < 97.0f && !crawler && !s.snowRunner) // (a slow truck: from its top speed, scaled the same way)
+                stopping *= (100.0f / std::max(fromKmh, 1.0f)) * (100.0f / std::max(fromKmh, 1.0f));
             if (crawler) { // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive;
                 // a quicker one, a snow groomer at 23 km/h, about as hard as a machine's brakes, 0.7 g)
                 const float v = fromKmh / 3.6f;
@@ -486,7 +520,7 @@ int main()
                 const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
                 check(stopping / scale < 2.5f, name + ": stops within a couple of metres from its top (m)", stopping / scale);
             } else
-            check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
+            check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : lightTruck ? 60.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
@@ -588,7 +622,7 @@ int main()
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
             // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
             const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
-            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage || lightTruck ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
                   name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
@@ -1293,6 +1327,49 @@ int main()
             const float stop = glm::length(r.tractor->state().position - from);
             check(stop > 40.0f && stop < 110.0f, "a loaded rig stops from 80 km/h in a truck's distance (m)", stop);
             check(worstArt < 5.0f, "straight-line braking with anti-lock brakes doesn't jackknife (degrees)", worstArt);
+        }
+        // Every tractor of vvslov's semis set on the van, and every trailer of it behind the fleet tractor: coupled, it
+        // stands on its wheels with the trailer's nose at the plate, and pulls away to 60 km/h on the coupling, the
+        // trailer tracking straight behind.
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+            const std::string name = d.make + " " + d.model;
+            const bool tractor = models[mi].tractor && d.heavyPack && d.year != 0 && &models[mi] != &tm;
+            const bool trailer = sandbox::trailerLivery(d.livery) && d.heavyPack && &models[mi] != &van && &models[mi] != &tank &&
+                                 &models[mi] != &flat;
+            if ((!tractor && !trailer) || d.slug == "reserved" || (only && name.find(only) == std::string::npos))
+                continue;
+            if (tractor && models[mi].coupling.y <= 0.0f)
+                continue; // (no fifth wheel: the jet truck)
+            Rig r(tractor ? models[mi] : tm, tractor ? van : models[mi]);
+            r.park(240);
+            const sandbox::CarModelData& front = tractor ? models[mi] : tm;
+            const float noseY = (r.trailer->state().position + r.trailer->state().rotation * r.kingpinTrailer).y;
+            if (std::getenv("REDLINE_TRACE"))
+                std::printf("    %s: tractor y %.3f (alone it parks at its design height), plate %.3f, nose %.3f, travel %.3f\n", name.c_str(),
+                            double(r.tractor->state().position.y), double((r.tractor->state().position + r.tractor->state().rotation * r.kingpinTractor).y),
+                            double(noseY), double(r.tractor->settings().suspensionTravel));
+            check(r.trailer->state().wheelsOnGround == 4 && r.tractor->state().wheelsOnGround == 4,
+                  name + ": coupled, the rig stands on all its wheels", r.trailer->state().wheelsOnGround + r.tractor->state().wheelsOnGround);
+            check(std::abs(noseY - front.coupling.y) < 0.12f, name + ": the trailer's nose rides at fifth-wheel height (m off)", noseY - front.coupling.y);
+            // (A yard spotter held to 40 km/h: to 35.)
+            const float governed = r.tractor->settings().governedSpeed * 3.6f;
+            const float aim = governed > 0.0f && governed < 65.0f ? governed - 5.0f : 60.0f;
+            float to60 = -1.0f, worstArt = 0.0f, roll = 0.0f;
+            DriverInput in;
+            in.throttle = 1.0f;
+            for (int i = 0; i < 60 * 120 && to60 < 0.0f; ++i) {
+                r.step(in);
+                worstArt = std::max(worstArt, std::abs(glm::degrees(r.hitch->articulation())));
+                roll = std::max({roll, rollOfV(*r.tractor), rollOfV(*r.trailer)});
+                if (r.kmh() >= aim)
+                    to60 = float(i) * kStep;
+            }
+            std::printf("%s rig: %.0f kg, 0-%.0f km/h %.1f s\n", name.c_str(), double(r.tractor->settings().mass + r.trailer->settings().mass),
+                        double(aim), double(to60));
+            check(to60 > 5.0f && to60 < 110.0f, name + ": the rig pulls away to 60 km/h, or its governor (s)", to60);
+            check(worstArt < 2.0f && roll < 5.0f, name + ": the trailer tracks straight behind, nothing leans (degrees)", std::max(worstArt, roll));
+            check(r.hitchGap() < 0.05f, name + ": the coupling holds at speed (gap m)", r.hitchGap());
         }
         // Left standing a while (the air bags level out and the bodies go to sleep), then away: the
         // rig rolls off smoothly. (The bags used to keep pumping while the tractor slept and kick it

@@ -726,6 +726,11 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         if (!w.springfield())
             if (const int ex = exoticModelAt(w, p, rng.range(0.0f, 1.0f), 1.0f / 40.0f); ex >= 0)
                 a.model = ex;
+        // A pickup (work trucks, old 4x4s, family off-roaders): about one car in twelve. (Rolled from the car's id, not the
+        // street's random sequence, so the rest of the traffic comes as it did before there were pickups.)
+        if (!w.springfield())
+            if (const int pk = pickupModelAt(float((a.id * 2654435761u) >> 8) / 16777216.0f, 0.08f); pk >= 0)
+                a.model = pk;
         // A van or truck at work (parcels, trades, a move, a box of stock): about one car in fourteen.
         if (!w.springfield())
             if (const int cm = commercialModelAt(rng.range(0.0f, 1.0f), 0.07f); cm >= 0)
