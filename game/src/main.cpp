@@ -10532,6 +10532,10 @@ int run(int argc, char** argv, bool timeTravel)
             drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
+            // Where his hands hold things, for the weapon, his aim, the muzzle, a throw and the bow string: his own
+            // hand skeleton (the default one at his size without one), in the grip it is in now.
+            sim.combat().setHands(sandbox::combat::handHoldFrom(
+                playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig().scaled(sim.rig().scale())));
             // The phone in his right hand.
             if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
