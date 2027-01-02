@@ -12,6 +12,7 @@
 #include "../game/src/vehicles/Handling.h"
 #include "../game/src/vehicles/Wipers.h"
 
+#include <map>
 #include <redline/physics/Coupling.h>
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -182,8 +183,42 @@ int main()
     }
     // Blender-built bodies (tools/cars/build_car.py): every everyday car has one, the same size as
     // its design (the crash structure and the seats come from the design), with its lighter copies.
+    {
+        // A coil-over on a lower arm (PieceDriver::Spring): its top stays on the body, its bottom stays on the arm
+        // as the wheel rises 8 cm, and it gets shorter by about what the arm lifts it.
+        sandbox::CarModelData m;
+        sandbox::PiecePart arm;
+        arm.name = "arm_FL";
+        arm.driver = sandbox::PieceDriver::Arm;
+        arm.which = 0;
+        arm.pivot = glm::vec3(0.35f, 0.3f, 1.3f);
+        arm.axis = glm::vec3(0.0f, 0.0f, 1.0f); // (+ turn about +z lifts its outer end, +x)
+        arm.reach = 0.45f;
+        arm.degrees = 20.0f;
+        sandbox::PiecePart coil;
+        coil.name = "spring_FL";
+        coil.driver = sandbox::PieceDriver::Spring;
+        coil.which = 0;
+        coil.pivot = glm::vec3(0.55f, 0.75f, 1.3f);
+        coil.axis = glm::vec3(0.0f, -1.0f, 0.0f);
+        coil.reach = 0.42f; // its bottom at (0.55, 0.33): on the arm, 0.2 m out from its pivot
+        coil.partner = 0;
+        m.parts = {arm, coil};
+        sandbox::OneOffPose pose;
+        pose.travel = {0.08f, 0.0f, 0.0f, 0.0f};
+        std::vector<glm::mat3> turn;
+        std::vector<glm::vec3> shift;
+        sandbox::posePieces(m, pose, turn, shift);
+        const glm::vec3 bottomRest = coil.pivot + coil.axis * coil.reach;
+        const glm::vec3 onArm = turn[0] * bottomRest + shift[0];
+        const glm::vec3 coilBottom = turn[1] * bottomRest + shift[1], coilTop = turn[1] * coil.pivot + shift[1];
+        check(glm::length(coilBottom - onArm) < 0.003f && glm::length(coilTop - coil.pivot) < 0.001f,
+              "a spring's bottom rides on its arm over a bump, its top stays on the body (m)", double(glm::length(coilBottom - onArm)));
+        check(glm::length(coilTop - coilBottom) < coil.reach - 0.02f, "and it squeezes up (m)", double(glm::length(coilTop - coilBottom)));
+    }
     if (!only) {
         int modelled = 0, everyday = 0;
+        std::vector<std::string> boxBeams; // (cars whose packs mark no headlamp faces)
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
             if (d.livery != sandbox::Livery::None || d.oneOff || d.heavyPack || d.slug == "reserved") // (a handed-over truck or van: the Trucks section; a number kept free)
@@ -224,7 +259,35 @@ int main()
             for (const glm::vec3& seat : m.seats)
                 seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
+            // Its headlight beams start at its own two headlamps (main.cpp drawCar): each lens at the nose, one a
+            // side, inside the body's width and height; the tail glow at its tail lamps.
+            const sandbox::CarLampSpots lamps = sandbox::findLampSpots(m.body, m.center);
+            // (A car whose body has no headlamp faces marked as lamps keeps the two spots its body box gives, as
+            // before: listed below, a job for its pack. A car with its red lamps only up front, a light bar's, keeps
+            // the tail glow its box gives.)
+            bool lampsOk = lamps.heads == 2 || lamps.heads == 0;
+            if (lamps.heads == 0)
+                boxBeams.push_back(name);
+            for (int k = 0; k < lamps.heads; ++k) {
+                const glm::vec3 h = lamps.head[k] - m.body.origin; // (b is of the stored positions)
+                lampsOk = lampsOk && h.z > b.max.z - 0.45f * (b.max.z - b.min.z) && h.y > 0.2f && h.y < b.max.y &&
+                          std::abs(h.x) < halfWide && (k == 0 ? h.x > 0.0f : h.x < 0.0f);
+            }
+            for (int k = 0; k < lamps.tails; ++k)
+                lampsOk = lampsOk && lamps.tail[k].z - m.body.origin.z < b.min.z + 0.45f * (b.max.z - b.min.z);
+            std::printf("      lamps: %d head (%.2f %.2f %.2f), %d tail, %d reversing\n", lamps.heads, double(lamps.head[0].x),
+                        double(lamps.head[0].y), double(lamps.head[0].z), lamps.tails, lamps.reverses);
+            // Its tyres stop at the inside of their arches (archRoom: the bump stop comes down to it).
+            const glm::vec2 room = sandbox::archRoom(m.body, m.physics);
+            std::printf("      arch room: front %.0f mm, rear %.0f mm (travel %.0f mm)\n", double(room.x) * 1e3, double(room.y) * 1e3,
+                        double(m.physics.suspensionTravel) * 1e3);
+            check(lampsOk, (name + ": its headlight beams start at its own headlamps, any tail glow at its tail lamps").c_str(), lamps.heads);
         }
+        // (Report only: their packs' headlamps aren't marked as lamps, so their beams start where the body box says.)
+        std::printf("      %zu cars light the road from their body box, no headlamp faces in their packs:", boxBeams.size());
+        for (const std::string& n : boxBeams)
+            std::printf(" %s;", n.c_str());
+        std::printf("\n");
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
         // The Collection's one-offs (tools/cars/oneoffs): a light pack that's always loaded, and the full car.
         int oneOffs = 0;

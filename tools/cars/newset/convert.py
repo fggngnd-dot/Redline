@@ -723,6 +723,8 @@ def driver_of(name, spec):
         return name.replace("pedal_", "pedal:")
     if name.startswith("arm_") or name.startswith("axle_"):
         return "wheel:" + name
+    if re.match(r"^(spring|coil|shock|damper|strut)_(FL|FR|RL|RR)(_\d)?$", name):
+        return "wheel:" + name  # top on the body, bottom with its wheel (the game squeezes it along its line)
     if name in ("spoiler", "wing", "rear_wing"):
         return "spoiler"
     if re.match(r"^wiper\d$", name):
@@ -768,7 +770,21 @@ def parts_json(spec, g, groups, key=""):
         if p["driver"].startswith("wheel:"):
             # How far out the arm reaches to its wheel: a wheel rising d metres turns it atan(d / reach).
             corner = name.split("_")[1] if name.startswith("arm_") else None
-            if corner in CORNERS:
+            spring = re.match(r"^(spring|coil|shock|damper|strut)_(FL|FR|RL|RR)", name)
+            if spring:
+                # A spring, damper or strut: pivot = its top mount (on the body), `bottom` = its bottom mount (on the
+                # arm or axle); without one, the far end of the piece along its axis from the pivot.
+                top = np.asarray(m["pivot"], float)
+                bottom = np.asarray(m["bottom"], float) if "bottom" in m else top + np.asarray(m["axis"], float) * float(m.get("length", 0.35))
+                line = bottom - top
+                length = max(float(np.linalg.norm(line)), 1e-3)
+                p["axis"] = list(map(float, line / length))
+                p["corner"] = CORNERS.index(spring.group(2))
+                p["reach"] = length
+                p.pop("degrees", None)
+                if "motion" in m:
+                    p["slide"] = float(m["motion"])  # (the game reads a spring's slide as its motion ratio)
+            elif corner in CORNERS:
                 wn = g.world[index["wheel_" + corner]][:3, 3]
                 reach = max(float(np.hypot(wn[0] - m["pivot"][0], wn[1] - m["pivot"][1])), 0.05)
                 # Signed so that a positive turn about the axis lifts the wheel's end.

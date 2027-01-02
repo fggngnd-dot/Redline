@@ -575,6 +575,26 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
                 if (d > -0.9999f)
                     turn = glm::mat3_cast(glm::normalize(glm::quat(1.0f + d, glm::cross(a, b))));
             }
+        } else if (q.driver == PieceDriver::Spring && q.reach > 1e-3f) {
+            // Top on the body, bottom with the wheel: turned onto the line between them and squeezed or stretched
+            // along it (a coil's turns close up, a damper's rod slides into its body; both stay joined at the ends).
+            const glm::vec3 axis = glm::normalize(q.axis);
+            const glm::vec3 top = q.pivot, bottom = q.pivot + axis * q.reach;
+            glm::vec3 now = bottom + glm::vec3(0.0f, pose.travel[size_t(q.which & 3)] * q.motion, 0.0f);
+            if (q.partner >= 0 && size_t(q.partner) < n && size_t(q.partner) != i) {
+                place(size_t(q.partner));
+                now = partTurn[size_t(q.partner)] * bottom + partShift[size_t(q.partner)];
+            }
+            glm::vec3 line = glm::transpose(parentTurn) * (now - parentShift) - top;
+            const float len = glm::length(line);
+            if (len > 1e-4f) {
+                line /= len;
+                const float d = glm::dot(axis, line);
+                if (d > -0.9999f)
+                    turn = glm::mat3_cast(glm::normalize(glm::quat(1.0f + d, glm::cross(axis, line))));
+                const float s = std::clamp(len / q.reach, 0.5f, 1.6f);
+                turn = turn * (glm::mat3(1.0f) + (s - 1.0f) * glm::outerProduct(axis, axis));
+            }
         } else if (q.driver == PieceDriver::Level) {
             // The car's up, seen from its parent's frame, flattened across its axis: turned back to it.
             const glm::vec3 ax = glm::normalize(q.axis);

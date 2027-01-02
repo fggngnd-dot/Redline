@@ -90,6 +90,9 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
         return PieceDriver::WiperClip;
     if (word.rfind("wheel:arm", 0) == 0)
         return PieceDriver::Arm;
+    if (word.rfind("wheel:spring", 0) == 0 || word.rfind("wheel:shock", 0) == 0 || word.rfind("wheel:strut", 0) == 0 ||
+        word.rfind("wheel:coil", 0) == 0 || word.rfind("wheel:damper", 0) == 0)
+        return PieceDriver::Spring;
     if (word.rfind("wheel:axle", 0) == 0) {
         which = word.find("front") != std::string::npos ? 0 : 2;
         return PieceDriver::Axle;
@@ -355,7 +358,7 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             const float len = std::sqrt(p.axis.x * p.axis.x + p.axis.y * p.axis.y + p.axis.z * p.axis.z);
             p.axis = len > 1e-6f ? p.axis / len : glm::vec3(0.0f, 1.0f, 0.0f);
             p.driver = driverOf(driver, p.which, out.workNames);
-            if (p.driver == PieceDriver::Arm)
+            if (p.driver == PieceDriver::Arm || p.driver == PieceDriver::Spring)
                 p.which = corner;
             glm::vec2 t;
             while (in >> t.x >> t.y)
@@ -376,6 +379,27 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (size_t i = 0; i < out.parts.size(); ++i)
         if (out.parts[i].driver == PieceDriver::Aim && (aims[i].empty() || out.parts[i].which == int(i) || out.parts[aims[i].empty() ? i : size_t(out.parts[i].which)].name != aims[i]))
             out.parts[i].driver = PieceDriver::Fixed; // (no partner by that name: it stays put)
+    // A spring or damper rides on its corner's arm (the one whose pivot is nearest its bottom, if there are two);
+    // with no arm, its bottom rises with the wheel by the share its distance from the axle's centreline gives
+    // (slide > 0: the pack's own motion ratio).
+    for (PiecePart& p : out.parts) {
+        if (p.driver != PieceDriver::Spring)
+            continue;
+        const glm::vec3 bottom = p.pivot + p.axis * p.reach;
+        float best = 1e9f;
+        for (size_t k = 0; k < out.parts.size(); ++k) {
+            const PiecePart& a = out.parts[k];
+            if (a.driver != PieceDriver::Arm || (a.which & 3) != (p.which & 3))
+                continue;
+            const float d = glm::length(a.pivot - bottom);
+            if (d < best) {
+                best = d;
+                p.partner = int(k);
+            }
+        }
+        p.motion = p.slide > 0.0f ? p.slide : 1.0f;
+        p.slide = 0.0f; // (not a sliding piece)
+    }
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;

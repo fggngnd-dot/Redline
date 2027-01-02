@@ -3473,6 +3473,9 @@ int run(int argc, char** argv, bool timeTravel)
         // Heavy trucks: their work pieces cut out of the light bodies (CarModelData::lightPieces), posed at any distance.
         struct LightPiece { int part = -1, level = 1; std::shared_ptr<redline::Mesh> mesh; };
         std::vector<LightPiece> lightPieces;
+        // Where its lamps are (findLampSpots), worked out from the body the first time its lights are on.
+        sandbox::CarLampSpots lamps;
+        bool lampsFound = false;
         bool in() const { return bodyFar != nullptr; } // the model is in (a supercar's light copy may still be on its way)
     };
     std::vector<CarMeshes> carMeshes;
@@ -11284,14 +11287,28 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
             const int carLights = int(params.w + 0.5f);
             const bool highBeams = (carLights & sandbox::vehicles::kLampHighBeam) != 0;
+            CarMeshes& lampMeshes = carMeshes[size_t(model)];
+            if ((carLights & 7 || highBeams) && !lampMeshes.lampsFound) {
+                lampMeshes.lamps = sandbox::findLampSpots(!md.body.empty() ? md.body : md.bodyFar, md.center);
+                lampMeshes.lampsFound = true;
+            }
+            const sandbox::CarLampSpots& lamps = lampMeshes.lamps;
             if ((carLights & 1 || highBeams) && dist < (highBeams ? 420.0f : 260.0f)) {
                 // Headlights: a beam from each lamp, a little down and splayed out. High beams
                 // reach about twice as far, level and narrower (a real high beam lights ~100 m).
+                // Thrown from each headlamp's own lens, 4 cm ahead of it; a car whose body has no lit headlamp
+                // faces (an old stand-in) keeps the two spots its body box gives.
                 const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
                 for (int s = -1; s <= 1; s += 2) {
+                    if (lamps.heads == 1 && s > 0)
+                        continue; // (one headlamp: a motorbike, a single searchlight)
                     redline::LocalLight beam;
-                    beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
-                                                          md.halfExtents.z + 0.05f);
+                    glm::vec3 lamp(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f, md.halfExtents.z + 0.05f);
+                    if (lamps.heads == 2)
+                        lamp = lamps.head[s > 0 ? 0 : 1] + glm::vec3(0.0f, 0.0f, 0.04f);
+                    else if (lamps.heads == 1)
+                        lamp = lamps.head[0] + glm::vec3(0.0f, 0.0f, 0.04f);
+                    beam.position = pos + rot * lamp;
                     beam.direction = glm::normalize(fwd + side * (float(s) * (highBeams ? 0.02f : 0.05f)) +
                                                     glm::vec3(0.0f, highBeams ? -0.025f : -0.09f, 0.0f));
                     beam.radius = highBeams ? 95.0f : 40.0f;
@@ -11338,7 +11355,17 @@ int run(int argc, char** argv, bool timeTravel)
                 // 5x over a wide cone, 25 cm off the tail, the running glow flooded the car behind, the fog and
                 // the tail itself with red, and burned the lit lamps out to white.)
                 redline::LocalLight tail;
-                tail.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.7f, -md.halfExtents.z - 0.6f);
+                // From between the car's own tail (or, reversing, reversing) lamps, a little behind them; a body
+                // with none keeps the spot its box gives.
+                glm::vec3 from(0.0f, md.center.y * 0.7f, -md.halfExtents.z - 0.6f);
+                const bool reversing = (carLights & 4) != 0;
+                const int n = reversing && lamps.reverses ? lamps.reverses : lamps.tails;
+                const glm::vec3* at = reversing && lamps.reverses ? lamps.reverse : lamps.tail;
+                if (n > 0) {
+                    glm::vec3 mid = n == 2 ? 0.5f * (at[0] + at[1]) : at[0];
+                    from = glm::vec3(mid.x, mid.y, mid.z - 0.5f);
+                }
+                tail.position = pos + rot * from;
                 tail.direction = glm::normalize(rot * glm::vec3(0.0f, -0.55f, -1.0f));
                 tail.cosOuter = 0.2f;
                 tail.cosInner = 0.7f;

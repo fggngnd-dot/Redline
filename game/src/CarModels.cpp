@@ -5850,6 +5850,93 @@ bool loadCarPack(const std::string& slug, CarModelData& out)
     return true;
 }
 
+CarLampSpots findLampSpots(const redline::MeshData& body, const glm::vec3& center)
+{
+    CarLampSpots out;
+    // kind 0 headlamp (and 5, one that's the running light too), 1 tail (and 7, a thin LED tail strip), 2 reversing; +0.25 on the right side (markLampSides).
+    auto kindOf = [](float u) {
+        const float k = std::floor(u + 1e-4f);
+        return k >= 7.0f && k < 8.0f ? 1 : k >= 5.0f && k < 6.0f ? 0 : int(k); // (5: a headlamp that's the running light too)
+    };
+    struct Side { glm::vec3 sum{0.0f}; float n = 0.0f; float end = 0.0f; bool any = false; };
+    // Only a lamp at its own end of the car counts: a headlamp in the front 45% of the body's length, a tail or
+    // reversing lamp in the rear 45%, over 20 cm up (a handed-over car's cabin bulbs and dash lamps share the kinds).
+    float zLo = 1e9f, zHi = -1e9f;
+    for (const redline::Vertex& v : body.vertices) {
+        zLo = std::min(zLo, v.position.z + body.origin.z);
+        zHi = std::max(zHi, v.position.z + body.origin.z);
+    }
+    const float endReach = 0.45f * (zHi - zLo);
+    for (int which = 0; which < 3; ++which) {
+        const bool front = which == 0;
+        // The lamp's face nearest its end of the car (a fog lamp or a work light further in doesn't count): the
+        // lens's middle across and up, at its outermost point along.
+        Side side[2];
+        for (int pass = 0; pass < 2; ++pass)
+            for (const redline::Vertex& v : body.vertices) {
+                if (int(v.material + 0.5f) != int(redline::Material::Lamp) || kindOf(v.uv.x) != which)
+                    continue;
+                const glm::vec3 p = v.position + body.origin;
+                if ((front ? p.z < zHi - endReach : p.z > zLo + endReach) || p.y < 0.2f)
+                    continue;
+                Side& s = side[p.x >= center.x ? 0 : 1];
+                if (pass == 0) {
+                    s.end = !s.any ? p.z : front ? std::max(s.end, p.z) : std::min(s.end, p.z);
+                    s.any = true;
+                } else if (std::abs(p.z - s.end) < 0.35f) {
+                    s.sum += p;
+                    s.n += 1.0f;
+                }
+            }
+        int& count = which == 0 ? out.heads : which == 1 ? out.tails : out.reverses;
+        glm::vec3* at = which == 0 ? out.head : which == 1 ? out.tail : out.reverse;
+        for (int k = 0; k < 2; ++k)
+            if (side[k].n >= 3.0f) {
+                glm::vec3 p = side[k].sum / side[k].n;
+                p.z = side[k].end;
+                at[count++] = p;
+            }
+        if (count == 1 && std::abs(at[0].x - center.x) > 0.15f) {
+            // One side's lamp only (the other side's faces weren't marked as a lamp): a car's lamps are a pair, so
+            // its twin across the middle. (A lamp on the middle line is a motorbike's, a searchlight's: one.)
+            glm::vec3 twin = at[0];
+            twin.x = 2.0f * center.x - twin.x;
+            at[count++] = twin;
+            if (at[0].x < at[1].x)
+                std::swap(at[0], at[1]); // (left, +X, first)
+        }
+    }
+    return out;
+}
+
+glm::vec2 archRoom(const redline::MeshData& body, const redline::physics::VehicleSettings& s)
+{
+    float room[4] = {1e9f, 1e9f, 1e9f, 1e9f};
+    const float reach = s.suspensionTravel + 0.05f;
+    for (const redline::Vertex& v : body.vertices) {
+        const glm::vec3 p = v.position + body.origin;
+        for (int w = 0; w < 4; ++w) {
+            const bool front = w < 2, left = (w % 2) == 0;
+            const float r = !front && s.rearWheelRadius > 0.0f ? s.rearWheelRadius : s.wheelRadius;
+            const float width = !front && s.rearWheelWidth > 0.0f ? s.rearWheelWidth : s.wheelWidth;
+            const float x = (left ? 0.5f : -0.5f) * (front ? s.frontTrack : s.rearTrack);
+            const float z = s.axleCenter + (front ? 0.5f : -0.5f) * s.wheelbase;
+            const float dz = p.z - z;
+            if (std::abs(p.x - x) > 0.5f * width - 0.01f || std::abs(dz) > r * 0.85f || p.y < r)
+                continue;
+            const float top = r + std::sqrt(r * r - dz * dz); // the tyre's face under this point, at rest
+            const float gap = p.y - top;
+            if (gap > 0.005f && gap < reach)
+                room[w] = std::min(room[w], gap);
+        }
+    }
+    auto axle = [&](int a) {
+        const float m = std::min(room[a], room[a + 1]);
+        return m < 1e8f ? m : 0.0f;
+    };
+    return {axle(0), axle(2)};
+}
+
 void markLampSides(redline::MeshData& mesh)
 {
     // The car's right side is -X (nose +Z, driver on the left at +X): its lamps
