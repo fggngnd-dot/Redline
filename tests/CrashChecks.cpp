@@ -58,7 +58,7 @@ std::vector<CarModelData>& editableModels()
     static std::vector<CarModelData> all = [] {
         std::vector<CarModelData> m;
         for (const CarDesign& d : carCatalogue())
-            m.push_back(buildCarModel(d));
+            m.push_back(buildCarModel(d, true)); // (as the game does: every model's light copy at once took 13 GB, more than a CI runner has)
         return m;
     }();
     return all;
