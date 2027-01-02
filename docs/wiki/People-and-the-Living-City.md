@@ -60,6 +60,9 @@ trucks with booms on the power lines, open hydrants in a heat wave, and city bus
 (`city/CityBuses.cpp`) from 5 AM to 1 AM: at each stop the bus kneels, opens both doors, flips its ramp out at
 about one stop in six, then closes up, rises and pulls away. A bus that can't reach a stop in four minutes skips it.
 Fire departments send their aerial ladder truck as the second company to a building fire (not a house).
+A parking aide scared off or hurt on her round leaves that street for the day, and no aide comes out
+again for four minutes, so trouble on the block doesn't draw the next one to the same car
+(`REDLINE_OLD_CREW_RETURN=1`: the old way, the next aide sent at once).
 
 No floating icons or caution symbols over people: awareness is a glow at the screen edge (see
 [[Police, Crime and Combat|Police-Crime-and-Combat]]).

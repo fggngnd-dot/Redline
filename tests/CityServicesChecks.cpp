@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <cstring>
 #include <cstdlib>
 #include <functional>
@@ -2101,6 +2102,55 @@ int main()
             city.setSnowRules(false, false, 196.0f);
             city.holdSnowRules = false;
         }
+    }
+
+    // (Last, so the days it passes don't move the clock under the checks above.)
+    std::printf("A parking aide scared off her round:\n");
+    stateSum(sim, "A parking aide scared off her round");
+    {
+        // New Year playtest: an aide writing up a car on a sweeping street ran from the trouble there (a five-star
+        // fight, cars burning), and the moment she was off the job the next aide was sent to the same car, and ran,
+        // and the next: eight of her in one lime jacket on one corner, standing, running, lying dead. Scared off,
+        // that street is left for the day and no aide comes out for a few minutes.
+        freshScene(sim);
+        const Car* parked = nullptr;
+        for (int day = 0; day < 7 && !parked; ++day) {
+            const float hour = float(std::fmod(sim.body().clock(), 24.0));
+            sim.body().passTime(std::fmod(9.5f - hour + 24.0f, 24.0f) + (day ? 24.0f : 0.0f), false);
+            if (weekday(sim.body().clock()) >= 5)
+                continue;
+            for (const auto& c : sim.cars().cars()) {
+                Face f;
+                if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f))
+                    continue;
+                if (sweepToday(w, f, sim.body().clock()) && faceGeometry(w, f).street) {
+                    parked = c.get();
+                    break;
+                }
+            }
+        }
+        check(parked != nullptr, "a car parked on a street swept today", parked != nullptr);
+        if (parked) {
+            const uint32_t car = parked->id;
+            sim.dropPlayerAt(parked->current.position.x + 3.0f, parked->current.position.z + 3.0f, 0.0f);
+            std::set<uint32_t> aides;
+            int scared = 0;
+            // Each aide that comes is scared off as soon as she's out.
+            run(sim, 150.0f, [&] {
+                for (const auto& c : city.crews())
+                    if (c->kind == CrewKind::ParkingAide && aides.insert(c->id).second)
+                        for (uint32_t id : c->people)
+                            if (Pedestrian* p = sim.pedestrians().find(id)) {
+                                p->state = Pedestrian::State::Fleeing;
+                                ++scared;
+                            }
+                return false;
+            });
+            std::printf("    (%zu aides came, %d scared off, car %u ticketed %d)\n", aides.size(), scared, car, int(city.ticketed(car)));
+            check(!aides.empty(), "an aide came for the car", double(aides.size()));
+            check(aides.size() <= 1, "scared off, no other aide is sent after her (150 s)", double(aides.size()));
+        }
+        run(sim, 10.0f);
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

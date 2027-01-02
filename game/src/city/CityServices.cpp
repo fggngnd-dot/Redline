@@ -265,6 +265,9 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
         removeCrew(*c, traffic, people);
     m_crews.clear();
     m_live.clear();
+    for (float& t : m_crewWait)
+        t = 0.0f;
+    m_aideGaveUp.clear();
     m_blocksClaimed.clear();
     m_facesClaimed.clear();
     m_towClaimed.clear();
@@ -297,7 +300,7 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
 
 int CityServices::crewsOut(CrewKind k) const
 {
-    int n = 0;
+    int n = m_crewWait[int(k)] > 0.0f ? 1 : 0; // (one was just driven off the job: the yard waits a while)
     for (const auto& c : m_crews)
         if (c->kind == k)
             ++n;
@@ -516,6 +519,8 @@ void CityServices::director(const World& w, const CityInput& in, TrafficSystem& 
                 Face f;
                 if (!faceAt(w, flat(p), f) || !sweepToday(w, f, m_clock))
                     continue;
+                if (const auto gave = m_aideGaveUp.find(faceKey(f)); gave != m_aideGaveUp.end() && gave->second == dayIndex(m_clock))
+                    continue; // (she was scared off this one today)
                 sendParkingAide(w, people, flat(p));
                 break;
             }
@@ -1122,6 +1127,13 @@ void CityServices::stepAide(const World& w, Crew& c, PedestrianSystem& people, C
 {
     Pedestrian* p = c.people.empty() ? nullptr : people.find(c.people.front());
     if (!working(p)) {
+        // Scared off or hurt on her round (not just done): that face is left for today, and no aide comes out for a
+        // few minutes.
+        static const bool oldReturn = std::getenv("REDLINE_OLD_CREW_RETURN") != nullptr;
+        if (!oldReturn && c.phase != Crew::Phase::Leaving) {
+            m_crewWait[int(CrewKind::ParkingAide)] = 240.0f;
+            m_aideGaveUp[faceKey(c.face)] = dayIndex(m_clock);
+        }
         if (p)
             p->keep = false;
         c.people.clear();
@@ -1564,6 +1576,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     stepNewsChopper(w, in, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);
+    for (float& t : m_crewWait)
+        t = std::max(0.0f, t - dt);
     for (size_t i = 0; i < m_crews.size();) {
         Crew& c = *m_crews[i];
         switch (c.kind) {
