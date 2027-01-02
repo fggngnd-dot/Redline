@@ -456,9 +456,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   traffic (`Simulation::step` asks for the light copy of every model on the road).
 - **Where vvslov's vehicles are kept**: not in this repository. Every handed-over vehicle lives in the private
   repository **Redline-Vehicles**: the models and Blender scripts it was made from (`models/`, `scripts/`) and the
-  game packs converted from them, one zip a vehicle in `packs/` (its `GAME-PACKS.md` lists them). This
+  game packs converted from them, one zip a vehicle: those from before 2027-01-02 in its `packs/` folder (its
+  `GAME-PACKS.md` lists them), newer ones as assets of dated releases `packs-YYMMDD` (the repository was near its
+  size quota, so new zips no longer go into git; originals go to releases the same way). This
   repository keeps only the lists, `assets/vehicles.txt` (the sets from before 12-25) and one small file a set from
-  then on in `assets/vehicle-lists/` (`<zip> <sha256> <bytes>` a line; one file a set, so two pull requests that
+  then on in `assets/vehicle-lists/` (`<zip> <sha256> <bytes>` a line, plus `release:<tag>` for a zip in a release; one file a set, so two pull requests that
   bring in different sets never edit the same lines), and `cmake/VehiclePacks.cmake` downloads what they list into `bin/assets/vehicles/<slug>/` with your own GitHub sign-in (see
   [Getting Started](Getting-Started)). The game reads a car's files from there first, then from `assets/cars/`.
   Without access a vehicle falls back to the car this repository has under its name, and the supercars are left
@@ -473,10 +475,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   folder; `check.py` also looks round from every seat and from all round outside (through the glass into the
   cabin, the showroom's view) the way the game draws, with `inside.py`, and fails a vehicle more than 2%
   see-through from a seat, or 1% looking up at the roof and pillars, or 2% from outside; `reface.py` runs the
-  facing fix over a finished pack, which is how 43 vehicles converted before it were fixed on 12-25), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list --set <set>`
+  facing fix over a finished pack, which is how 43 vehicles converted before it were fixed on 12-25), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --release packs-YYMMDD --slugs <slug> --write-list --set <set>`
   (a rebuilt vehicle takes its new line in whichever list has it; a new one goes in `assets/vehicle-lists/<set>.txt`),
-  add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
-  `GAME-PACKS.md`, push that, then commit the list here. Configure with
+  put the new zips in that release of Redline-Vehicles (`gh release create packs-YYMMDD --repo fggngnd-dot/Redline-Vehicles <zips>`,
+  or `gh release upload` to add to one; never over an old zip: a rebuilt vehicle has a new name; cloud sessions
+  can't change releases, so a PC does this step), download them back and check their sha256, then commit the list
+  here. Both kinds of line are checked against their sha256 when downloaded. Configure with
   `-DREDLINE_VEHICLE_PACKS_DIR=<folder>` to use your local packs without downloading.
 - **Launch control** on cars that have it (`launch_rpm` in the handling file): stop, hold the brake and
   the throttle together, and the engine holds at the launch rpm; let go of the brake to launch. Traction
