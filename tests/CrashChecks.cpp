@@ -530,6 +530,47 @@ int main()
     }
 
     std::printf("\nOther crashes (Hoshida-class sedan unless said):\n");
+    // Every wheel is one wheel (vvslov 01-02: wheels copied themselves in a crash): a tandem truck backed hard into a
+    // wall's end. A rear corner that tears off takes the axle behind it (wheels 4-7) with it, a wheel thrown for each
+    // wheel gone, none for one still on.
+    {
+        int model = -1;
+        for (size_t m = 0; m < models().size() && model < 0; ++m)
+            if (models()[m].tandemSpread > 0.0f && carCatalogue()[m].slug != "reserved")
+                model = int(m);
+        bool tried = false, pairs = true, counted = true;
+        int off = 0, partners = 0;
+        for (float kmh : {60.0f, 90.0f, 120.0f}) {
+            if (model < 0 || off > 0)
+                break;
+            Site site;
+            const float half = carCatalogue()[size_t(model)].length * 0.5f;
+            Car* car = site.cars->spawn(model, 1, {-2.5f - half, 0.05f, kWallHalfLength + 0.4f}, -1.5707963f);
+            site.steps(car, 20);
+            if (car->vehicle->wheelCount() <= 4)
+                break;
+            tried = true;
+            site.launch(car, {kmh / 3.6f, 0, 0});
+            site.steps(car, 90);
+            site.cars->finishCrashes();
+            for (int w = 0; w < car->vehicle->wheelCount(); ++w) {
+                int thrown = 0;
+                for (const auto& d : site.cars->crashes().debris())
+                    thrown += d.carId == car->id && d.wheel == w;
+                counted = counted && thrown == (car->vehicle->wheelDetached(w) ? 1 : 0) && car->wheels[size_t(w)].detached == car->vehicle->wheelDetached(w);
+                off += car->vehicle->wheelDetached(w);
+                if (w >= 2 && w < 4 && car->vehicle->wheelDetached(w))
+                    for (int k = w + 2; k < car->vehicle->wheelCount(); k += 2)
+                        pairs = pairs && car->vehicle->wheelDetached(k), partners += car->vehicle->wheelDetached(k);
+            }
+            std::printf("  %s backed into a wall's end at %.0f km/h: %d wheel(s) off, %d of them a tandem's second axle\n",
+                        carCatalogue()[size_t(model)].slug.c_str(), double(kmh), off, partners);
+        }
+        if (tried) {
+            check(counted, "every wheel is one wheel: a thrown wheel for each torn off, none for one still on", off);
+            check(pairs, "a rear corner torn off takes the tandem axle behind it", partners);
+        }
+    }
     // A nudge: barely a mark.
     {
         Site site;

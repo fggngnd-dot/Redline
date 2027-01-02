@@ -533,6 +533,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Every wheel is one wheel**: a torn-off wheel is thrown down the road and no longer drawn on the hub. A truck's
+  second and third rear axles (wheels 5-8, no hubs of their own in the lattice) go with the corner in front of them:
+  torn off together, a wheel thrown for each, or knocked out of line together. A machine whose wheels are its body's
+  pieces (`wheels_hidden`) throws none. `RedlineCrashChecks` backs a tandem truck into a wall's end.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
   reach. That's about 1 m plus 5 cm for every m/s of the hit, up to 3 m, and longer on trucks. Past that,
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h

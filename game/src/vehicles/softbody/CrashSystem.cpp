@@ -1150,6 +1150,21 @@ void CrashSystem::apply(Car& car, CarCrash& c)
             } else {
                 v.setWheelAlignment(w, wd.offset, wd.tilt);
             }
+            // A truck's other rear axles (wheels 4-7: a tandem's second axle, a tridem's third) have no hub of their own
+            // in the lattice: they go with the corner in front of them. Torn off, it takes the one behind on the same
+            // beam with it (a wheel thrown each); knocked out of line, they are too. Before, only wheels 0-3 could ever
+            // come off, so a wrecked tandem rode on with every rear tyre in place.
+            if (w >= 2)
+                for (int k = w + 2; k < v.wheelCount(); k += 2) {
+                    if (wd.off) {
+                        if (!v.wheelDetached(k)) {
+                            spawnWheelDebris(car, k);
+                            v.detachWheel(k);
+                        }
+                    } else {
+                        v.setWheelAlignment(k, wd.offset, wd.tilt);
+                    }
+                }
         }
     c.engineHealth = std::min(r.engineHealth, 1.0f - c.shotDamage);
     if (c.exploded)
@@ -1298,6 +1313,10 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
 
 void CrashSystem::spawnWheelDebris(Car& car, int wheel)
 {
+    // A crawler's tracks, a loader's wheels on its frame: its wheels are its body's pieces and stay with the body. A
+    // wheel thrown from it would be a second one (the drawn wheels are hidden: main.cpp drawCar).
+    if (size_t(car.model) < m_models.size() && m_models[size_t(car.model)].wheelsHidden)
+        return;
     const VehicleSettings& vs = car.vehicle->settings();
     Debris d;
     d.id = m_nextDebris++;
