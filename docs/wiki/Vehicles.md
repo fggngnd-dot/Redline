@@ -649,12 +649,27 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 - **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
   it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
   airstairs roll up to door 1L when it's parked with the brake on.
+- **Out of the weather inside**: in the cabin, the upper-deck lounge or at the controls there is no rain or snow
+  falling, nothing wet, and the cloud fog of a low deck (50 m of sight when flying in it) thins to clear air, so
+  the cabin stays clear while the windows show the grey outside (`AircraftSystem::sheltered`). In a seat or on foot
+  the lens dries off too; at the controls the beads stay, on the windscreen.
 - **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
   a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
   flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the
-  controls a person would, so the aircraft flies by the same flight model. The tour (**Y** in the cabin in the
-  air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
-  island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
+  controls a person would, so the aircraft flies by the same flight model. **Y** in the cabin or at the controls in
+  the air gives a short ride: the nearest two or three towns, as many as fit in about ten
+  minutes with the way back, then down at the airport. **Shift+Y** (also on a short ride, to stretch it), or the
+  dev menu's "Pilot flies you round Kaskaw", gives the whole tour: every town and the city once, in order round
+  the island (about 20 minutes in a light plane, an hour in the Solstice, hours in the blimp); getting up from
+  the controls to walk about also hands over for the whole tour. **Y** again on
+  either has the pilot head straight in to land. Either way it lands at Kaskaw International: a plane on the longest runway (toward the end with clear ground
+  under its approach), off at the first exit from where it has slowed, onto the taxiway and parked there with
+  its stairs or door open; a helicopter on the helipad; the blimp on the airfield's most open grass, coming in
+  along a line clear of the buildings. With Teo up and about, the seat-belt sign seats him for the landing.
+  After the last stop the pilot says where it's landing. A slow aircraft can't beat this game's wind up high
+  (it grows with height): the blimp comes down under it, gives up a stop it can't reach in ten minutes, and
+  lands where the wind lets it on the field. Teo walks off down the stairs, or F by the door climbs down.
+  Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
   hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
   wings near level and the turns gentle, and holds its height. Standing still in a flying cabin, Teo keeps his
   place on the floor through the turns (he doesn't slide down a banked floor); taking the tour, he starts in a
@@ -834,6 +849,38 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   lands it on the centreline in the touchdown zone. The Goldcrest: sits nose up on its tail wheel, turns on it, takes off
   tail up inside 400 m, climbs at 1,600-3,700 ft/min, rolls 250-400 deg/s, loops without stalling, stalls near
   57 kt, and the pilot flies it round and lands it.
+- **Flight assist** (`aircraft/FlightAssist.cpp`, K at the controls, on by default): with keys instead of a
+  stick, a tap rolled the plane steep and nothing pulled it round, so it dived instead of turning (12-29
+  playtest). Now A/D roll it (50 deg/s light, 15 deg/s heavy) up to a turn's 35 deg and no further, and let go
+  rolls it back to wings level at half that rate (holding the bank on let go took an airliner past 70 deg and
+  stalled it on the PC), W/S set the climb and the column pulls the extra g a banked turn needs, the rudder keeps the
+  ball centred; it never rolls past 35 deg or stalls. Off on the ground, under 1.05 x stall speed, in
+  helicopters and the blimp. Check: `REDLINE_AIR_ONLY=turn:SLUG` (all 26 winged aircraft).
+- **Assist off** (K): the keys go straight to the surfaces and the flight model flies it. The tilted lift
+  turns it at g tan(bank)/V, aileron alone yaws the nose out of the roll first (adverse yaw: the Whinchat's
+  and Goldcrest's signs were backwards and are fixed), a bank let go spirals down, a held turn bleeds speed,
+  the wing stalls when slow, and past the stall the roll damping turns round (autorotation) so a light plane
+  stalled with full rudder spins, 1-2 s a turn, and comes out with opposite rudder and the stick forward.
+  Wind blows it sideways: the weather's wind eased over about 12 s (the street-level field jumped tens of m/s
+  between neighbouring blocks, and each jump slewed an airliner sideways). Placed flying, an aircraft starts at
+  level-flight power with its speed through the air. Check: `REDLINE_AIR_ONLY=raw:SLUG`, and the PC check's
+  keyboard runs in the real world with `REDLINE_AIR_ONLY=keys` (or `keys:A|B|C`) (the Solstice and Goldcrest run in the full
+  suite). Test runs: `--flight-keys F0 F1 KEYS` holds W S A D Q E at the controls (K pressed at F0) and
+  `--flight-log` prints heading, bank, height, speed, angle of attack and sideslip once a second.
+- **Damage** (`aircraft/AircraftDamage.cpp`; the code-drawn Air One, Guard Six and the news helicopter in
+  `services/HeliDamage.cpp`): blasts and bullets hurt aircraft, much less than cars and less the bigger they
+  are (toughness mass / 3 t, 1..12; a light helicopter takes about a dozen rifle rounds through the cabin,
+  Guard Six twice that). Rotor blades, tail rotors and propellers tear off on their own (enough hits on the
+  rotor disc or by the hub, or a blast at the blade's middle) and fly off at the speed they were turning
+  (~100 m/s at mid-span), then lie where they fell for ten minutes. One main blade gone: no lift, it falls.
+  Tail rotor gone: it spins round its mast all the way down (~140 deg/s). A propeller gone: that engine's
+  thrust goes, the plane flies on. At full damage, or crashing into the ground, the fuel goes up in a
+  fireball sized to the aircraft (wing tanks after it on the big ones) and the wreck scorches black and
+  burns for a few minutes; into the water it just sinks. Shot-down police and Guard helicopters radio a
+  mayday; a new one comes in five minutes later. Checks: `REDLINE_AIR_ONLY=damage`. Sandbox:
+  `--blast-at FRAME --blast-spot X Z`, `--air FRAME --air-hit FRAME tail|rotor|rocket`.
+- **Seats**: `REDLINE_AIR_ONLY=seatfit:SLUG` casts rays through the model to measure each seat's cushion and
+  backrest and suggests the `kSeatCushion` numbers (`aircraft/Aircraft.cpp`).
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

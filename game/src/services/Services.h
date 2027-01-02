@@ -480,6 +480,12 @@ public:
     // The National Guard's gunship (AirSupport.h), at six stars.
     const AirUnit& armyAir() const { return m_armyAir; }
     void requestArmyAir() { m_armyAirRequest = true; } // dev menu, flags and checks: overhead right now
+    // Rounds and blasts reaching Air One and Guard Six (HeliDamage.h); the blades and tail rotors they shed.
+    void airBulletHit(const glm::vec3& muzzle, const glm::vec3& end, float damage, float time);
+    void airBlast(const glm::vec3& centre, float radius, float strength, float time);
+    const heli::Debris& airDebris() const { return m_airDebris; }
+    AirUnit& airForChecks() { return m_air; }
+    AirUnit& armyAirForChecks() { return m_armyAir; }
     // ... and a patrol car parked with its radar on, `blocks` junctions ahead.
     void requestSpeedTrap(int blocks) { m_trapRequest = blocks; }
     // Police dogs and the scent they follow.
@@ -546,6 +552,8 @@ private:
     void airGunner(AirUnit& a, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, float time, float dt, ServiceEvents& out);
     void stageSpeedTrap(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks);
     AirUnit m_air, m_armyAir;
+    heli::Debris m_airDebris;
+    uint32_t m_airHits = 0;
     bool m_airRequest = false, m_armyAirRequest = false;
     int m_trapRequest = 0;
 

@@ -211,6 +211,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "services/HelicopterModel.h"
 #include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
@@ -900,6 +901,12 @@ struct Options {
     bool aircraftCamSet = false;           //   (its frame, metres; yaw from the nose, + right; degrees)
     bool aircraftPilot = false;        // --aircraft-pilot: the crew's pilot flies it (a tour round Kaskaw)
     float flightThrottle = -1.0f;      // --flight-throttle F: the thrust levers set there at the start
+    struct FlightKeys {
+        long from = 0, to = 0;
+        std::string keys;
+    };
+    std::vector<FlightKeys> flightKeys; // --flight-keys F0 F1 KEYS: those keys held at the controls (W S A D Q E; K pressed at F0)
+    bool flightLog = false;            // --flight-log: a line a second at the controls (heading, bank, height, speed, assist)
     int flightFlaps = -1;              // --flight-flaps N: flap detent at the start
     bool bike = false;                 // --bike [MODEL]: on a bike (bikes/), by number or name
     std::string bikeModel;
@@ -1152,6 +1159,7 @@ struct Options {
     long trafficStopAt = -1;
     long roadblockAt = -1;
     long airAt = -1;
+    long airHitAt = -1; std::string airHit; // --air-hit FRAME tail|rotor|rocket: Air One (or Guard Six with --army-air) shot down, for pictures
     long armyAirAt = -1, armyBlockAt = -1; // six stars: Guard Six overhead / a Guard roadblock ahead, at that frame
     int armyBlockBlocks = 3;
     bool airCam = false;
@@ -1917,6 +1925,14 @@ Options parseOptions(int argc, char** argv)
             o.aircraftCamSet = true;
         } else if (!std::strcmp(argv[i], "--aircraft-pilot")) {
             o.aircraftPilot = true;
+        } else if (!std::strcmp(argv[i], "--flight-keys") && i + 3 < argc) {
+            Options::FlightKeys k;
+            k.from = std::atol(argv[++i]);
+            k.to = std::atol(argv[++i]);
+            k.keys = argv[++i];
+            o.flightKeys.push_back(k);
+        } else if (!std::strcmp(argv[i], "--flight-log")) {
+            o.flightLog = true;
         } else if (!std::strcmp(argv[i], "--flight-throttle") && i + 1 < argc) {
             o.flightThrottle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--flight-flaps") && i + 1 < argc) {
@@ -2160,6 +2176,9 @@ Options parseOptions(int argc, char** argv)
             o.roadblockBlocks = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--air") && i + 1 < argc) {
             o.airAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--air-hit") && i + 2 < argc) {
+            o.airHitAt = std::strtol(argv[++i], nullptr, 10);
+            o.airHit = argv[++i];
         } else if (!std::strcmp(argv[i], "--air-cam") && i + 3 < argc) {
             o.airCam = true;
             for (float& v : o.airCamAt) v = std::strtof(argv[++i], nullptr);
@@ -7654,9 +7673,70 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt))) {
             // Screenshot helper: the helicopter.
             const sandbox::AirUnit& heli = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
-            const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
+            // Shot down: the camera stops turning with it (a spinning helicopter whirled it round), stands further
+            // off and higher, and never under the ground or below the roofs it falls past, so the fall and the wreck
+            // stay in view (12-31 PC check: the wreck was hidden behind the tower's base).
+            // Round 2 only stood it further off, so on the PC the tower's base still hid it: now, from the moment
+            // it's hit until the wreck burns, it's watched from high above and to one side (about 50 deg down),
+            // from where it was when hit, over nothing taller than the roofs it falls to (01-01 PC check).
+            static float downYaw = 0.0f;
+            static bool wasHit = false;
+            const bool hit = heli.hurt.down || heli.hurt.wrecked;
+            if (hit && !wasHit)
+                downYaw = heli.yaw;
+            wasHit = hit;
+            const float a = (hit ? downYaw : heli.yaw) + glm::radians(opt.airCamAt[1]);
+            // (closer once hit: from 90 m it was a speck)
+            const float dist = opt.airCamAt[0] * (hit ? 0.6f : 1.0f);
             flying = true;
-            camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
+            camera.position = heli.position + glm::vec3(std::sin(a) * dist, opt.airCamAt[2], std::cos(a) * dist);
+            if (hit) {
+                const float floorY = sim.world().groundHeight({heli.position.x, heli.position.z});
+                camera.position.y = std::max(heli.position.y, floorY) + std::max(40.0f, 1.1f * dist);
+            }
+            // On the ground: from a side with a clear line to the wreck, picked once when it
+            // lands (round 3 on the PC: at 40 m up the tower's base stood between the camera and the wreck).
+            static bool wreckPicked = false;
+            static glm::vec3 wreckCam(0.0f);
+            if (heli.hurt.wrecked) {
+                if (!wreckPicked) {
+                    wreckPicked = true;
+                    // (Seen from the side, about 35 deg down, so it shows under its own smoke, which from straight
+                    // above covered the burnt hull; on a side where three rays from the wreck, its middle and 3 m each
+                    // way, all reach the camera, and of those the one most into the wind, the smoke blowing away.)
+                    const glm::vec3 look = heli.position + glm::vec3(0.0f, 0.5f, 0.0f);
+                    const glm::vec3 wind = sim.aircraft().windAt ? sim.aircraft().windAt(heli.position) : glm::vec3(0.0f);
+                    const glm::vec2 upwind = glm::length(glm::vec2(wind.x, wind.z)) > 0.5f ? -glm::normalize(glm::vec2(wind.x, wind.z)) : glm::vec2(0.0f);
+                    float best = -1e9f;
+                    bool anyClear = false;
+                    for (int k = 0; k < 12; ++k) {
+                        const float ak = a + float(k) * 0.5235988f;
+                        const glm::vec2 dir{std::sin(ak), std::cos(ak)};
+                        const glm::vec3 want = look + glm::vec3(dir.x * 40.0f, 28.0f, dir.y * 40.0f);
+                        const glm::vec3 side = glm::vec3(dir.y, 0.0f, -dir.x) * 3.0f;
+                        int clear = 0;
+                        for (const glm::vec3& from : {look, look + side, look - side})
+                            clear += sim.physics().castRay(from + glm::normalize(want - from) * 0.5f, want, false).hit ? 0 : 1;
+                        const float score = float(clear) * 10.0f + glm::dot(dir, upwind);
+                        if (score > best) {
+                            best = score;
+                            wreckCam = want;
+                            anyClear = clear == 3;
+                        }
+                    }
+                    std::printf("[air] wreck camera: %s (wreck %.0f %.0f %.0f, camera %.0f %.0f %.0f)\n", anyClear ? "clear line" : "partly blocked",
+                                heli.position.x, heli.position.y, heli.position.z, wreckCam.x, wreckCam.y, wreckCam.z);
+                }
+                camera.position = wreckCam;
+            } else {
+                wreckPicked = false;
+            }
+            if (hit && frame % 60 == 0 && !(heli.hurt.wrecked && frame > opt.airHitAt + 1800)) {
+                std::printf("[air] shot down: height %.0f over the ground, spinning %.0f deg/s, tail %s, %d blades, %s\n",
+                            heli.position.y - sim.world().groundHeight({heli.position.x, heli.position.z}), glm::degrees(heli.hurt.spin),
+                            heli.hurt.tailOn ? "on" : "off", heli.hurt.bladeCount(), heli.hurt.wrecked ? "wrecked" : "falling");
+                std::fflush(stdout);
+            }
             const glm::vec3 d = heli.position - camera.position;
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
@@ -8390,7 +8470,8 @@ int run(int argc, char** argv, bool timeTravel)
                 h.impulse = glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * (opt.shovePlayerStrength * 75.0f);
                 sim.player().stagger(h);
             }
-            if ((!flying && window.wasKeyPressed(redline::Key::K) && !(sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers)) ||
+            if ((!flying && !sim.playerAircraft() && window.wasKeyPressed(redline::Key::K) &&
+                 !(sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].levers)) ||
                 frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
             sim.services().scent().wet = wet; // rain washes a trail out faster
@@ -8402,6 +8483,22 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.services().requestAir();
             if (frame == opt.armyAirAt)
                 sim.services().requestArmyAir();
+            if (frame == opt.airHitAt) {
+                // Rifle rounds into its tail rotor or up through its main rotor, or a rocket: as a player's would.
+                const sandbox::AirUnit& u = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
+                const glm::mat3 r = sandbox::heli::frame(u.yaw, u.pitch, u.roll);
+                if (opt.airHit == "rocket") {
+                    sim.blastAt(u.position + r * glm::vec3(0.0f, -0.5f, 1.0f), 4.0f, 14.0f, true);
+                } else {
+                    const bool tail = opt.airHit == "tail";
+                    const glm::vec3 aim = u.position + r * (tail ? sandbox::heli::kTail : sandbox::heli::kHub + glm::vec3(3.0f, 0.0f, 0.0f));
+                    // (Until what it aimed at lets go: the rest of a burst went on through the boom and blew the
+                    // whole helicopter up, so the tail run never showed a tail-off spin. 01-01 PC check.)
+                    for (int k = 0; k < 40 && (tail ? u.hurt.tailOn : u.hurt.bladeCount() == 3); ++k)
+                        sim.services().airBulletHit(aim + glm::vec3(-60.0f, -90.0f, 0.2f * float(k % 3)), aim + glm::vec3(60.0f, 90.0f, 0.0f), 28.0f,
+                                                    float(sim.time()));
+                }
+            }
             if (frame == opt.armyBlockAt)
                 sim.services().requestRoadblock(opt.armyBlockBlocks, 3, true);
             if (frame == opt.trapAt)
@@ -8794,7 +8891,7 @@ int run(int argc, char** argv, bool timeTravel)
             // At an aircraft's controls: W/S push and pull (nose down / up), A/D roll (and the nosewheel
             // tiller while taxiing), Q/E the rudder pedals, Shift/Ctrl thrust up and down (held), Space the
             // brakes, P the parking brake, G the gear, X/Z flaps down/up a detent, B the speed brake (on the
-            // ground: arms the ground spoilers), R held: reverse thrust.
+            // ground: arms the ground spoilers), R held: reverse thrust, K the flight assist on/off.
             sandbox::aircraft::FlightInput& f = in.flight;
             f.pitch = float(window.isKeyDown(redline::Key::S)) - float(window.isKeyDown(redline::Key::W));
             f.roll = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
@@ -8807,6 +8904,30 @@ int run(int argc, char** argv, bool timeTravel)
             f.flaps = int(window.wasKeyPressed(redline::Key::X)) - int(window.wasKeyPressed(redline::Key::Z));
             f.spoilers = window.wasKeyPressed(redline::Key::B);
             f.reverse = window.isKeyDown(redline::Key::R);
+            f.assistToggle = window.wasKeyPressed(redline::Key::K); // flight assist on/off (FlightAssist.h)
+            for (const auto& k : opt.flightKeys) // (test runs: scripted keys, for hidden runs on the PC)
+                if (frame >= k.from && frame < k.to)
+                    for (const char c : k.keys) {
+                        const char u = char(std::toupper(static_cast<unsigned char>(c)));
+                        f.pitch += float(u == 'S') - float(u == 'W');
+                        f.roll += float(u == 'D') - float(u == 'A');
+                        f.yaw += float(u == 'E') - float(u == 'Q');
+                        if (u == 'K' && frame == k.from)
+                            f.assistToggle = true;
+                    }
+            f.pitch = std::clamp(f.pitch, -1.0f, 1.0f);
+            f.roll = std::clamp(f.roll, -1.0f, 1.0f);
+            f.yaw = std::clamp(f.yaw, -1.0f, 1.0f);
+            if (opt.flightLog && frame % 60 == 0)
+                if (const sandbox::aircraft::Aircraft* a = sim.playerAircraft()) {
+                    const glm::vec3 fw = a->rotation * glm::vec3(0, 0, 1), left = a->rotation * glm::vec3(1, 0, 0);
+                    std::printf("[flight] frame %ld heading %.1f track %.1f bank %.1f pitch %.1f height %.0f speed %.1f alpha %.1f beta %.1f stalled %d assist %s\n",
+                                frame, glm::degrees(-std::atan2(fw.x, fw.z)), glm::degrees(-std::atan2(a->velocity.x, a->velocity.z)),
+                                glm::degrees(std::asin(std::clamp(left.y, -1.0f, 1.0f))),
+                                glm::degrees(std::asin(std::clamp(fw.y, -1.0f, 1.0f))), a->position.y, a->state.airspeed,
+                                glm::degrees(a->state.alpha), glm::degrees(a->state.beta), int(a->state.stalled), a->assist.on ? "on" : "off");
+                    std::fflush(stdout);
+                }
             in.move = glm::vec2(0.0f);
             in.jump = in.sprint = in.crouch = false;
             in.drive = {};
@@ -8817,6 +8938,7 @@ int run(int argc, char** argv, bool timeTravel)
         in.askPilot = !flying && (sim.playerAircraft() || sim.cabinAircraft() || sim.seatAircraft() || sim.walkInCar() ||
                                   (sim.playerCar() && sim.carModels()[size_t(sim.playerCar()->model)].walk)) &&
                       window.wasKeyPressed(redline::Key::Y);
+        in.askPilotFull = window.isKeyDown(redline::Key::LeftShift) || window.isKeyDown(redline::Key::RightShift);
         if (opt.takeoverAt >= 0 && frame >= opt.takeoverAt) {
             const long t = frame - opt.takeoverAt;
             if (t == 0) {
@@ -9930,6 +10052,18 @@ int run(int argc, char** argv, bool timeTravel)
                         follow.yaw = glm::degrees(faces) * -1.0f + 180.0f;
                     }
                 }
+                // Sat in a walk-in cabin's seat with no room behind him (a first-class suite's shell, a seat back
+                // close behind): the camera, pulled in to keep out of it, ended up inside his jacket. From his eyes.
+                static bool seatBoxedIn = false;
+                if (const sandbox::aircraft::Aircraft* sa = sim.seatAircraft(); sa && sim.aircraft().walkable(*sa) && eyeWanted == 0.0f) {
+                    seatBoxedIn = follow.boom() < (seatBoxedIn ? 1.0f : 0.7f);
+                    if (seatBoxedIn) {
+                        eyeWanted = 1.0f;
+                        follow.eye = bones[redline::physics::Head].at(blend).position + glm::vec3(0.0f, 0.11f, 0.0f);
+                    }
+                } else if (!sim.seatAircraft()) {
+                    seatBoxedIn = false;
+                }
                 seatEyeView = eyeWanted > 0.0f;
                 // Standing in a cabin with a wall close behind him (the lounge bar, the galley): the camera, pulled in
                 // to his chest, looked out of his ribs. From his eyes instead, until there's room behind him again.
@@ -10966,6 +11100,62 @@ int run(int argc, char** argv, bool timeTravel)
                     ll.radius = 5.0f;
                     renderer.localLights.push_back(ll);
                 }
+            }
+        }
+        // Torn-off rotor blades and propellers; wrecks burning (a few minutes, dying down), smoke over them.
+        aircraftView.drawDebris(instances, sim.aircraft(), viewPos);
+        for (const auto& ap : sim.aircraft().aircraft()) {
+            const sandbox::aircraft::Aircraft& a = *ap;
+            if (!a.wrecked || a.wreckedBy == "into the water" || a.wreckedAt < 0.0f)
+                continue;
+            const float age = float(sim.time()) - a.wreckedAt;
+            const float burn = age < 0.0f ? 0.0f : age < 150.0f ? 1.0f : std::max(0.0f, 1.0f - (age - 150.0f) / 90.0f);
+            if (burn <= 0.0f || glm::length(a.position - viewPos) > 2500.0f)
+                continue;
+            const sandbox::aircraft::AirPackInfo* info = sim.aircraft().info(a);
+            const glm::vec3 lo = info ? info->boundsLo : glm::vec3(-3.0f), hi = info ? info->boundsHi : glm::vec3(3.0f);
+            const float len = hi.z - lo.z, span = hi.x - lo.x;
+            const float seed = float(a.id) * 3.7f;
+            // Fires out of the top of the burning fuselage, in the spilt fuel on the ground either side of it and
+            // out along the wings (where the tanks were). (Not under it: the hull hid those.)
+            const int fires = std::clamp(int((len + span) / 3.0f), 6, 24);
+            const float side = 1.4f + 0.06f * span;
+            for (int i = 0; i < fires; ++i) {
+                const float k = float(i);
+                const float u = std::fmod(k * 0.618f + 0.13f, 1.0f);
+                const int kind = i % 3;
+                glm::vec3 local;
+                if (kind == 0)
+                    local = glm::vec3(0.0f, lo.y + 0.6f * (hi.y - lo.y), lo.z + (0.15f + 0.7f * u) * len);
+                else if (kind == 1)
+                    local = glm::vec3((i % 2 ? side : -side) * (0.8f + 0.5f * u), 0.0f, lo.z + (0.1f + 0.8f * u) * len);
+                else
+                    local = glm::vec3((u - 0.5f) * std::max(span * 0.85f, 2.0f * side), 0.0f, 0.5f * (lo.z + hi.z) + (u - 0.5f) * 2.0f);
+                glm::vec3 at = a.toWorld(local);
+                if (kind != 0)
+                    at.y = sim.world().groundHeight({at.x, at.z}) + 0.05f;
+                const float h = std::clamp(0.4f * (len + span), 6.0f, 24.0f) * (kind == 0 ? 0.8f : 0.55f) * burn *
+                                (0.7f + 0.3f * std::sin(float(sim.time()) * (2.0f + 0.3f * k) + k));
+                const sandbox::fx::FireSim fs = kind == 0 || i % 2 ? sandbox::fx::FireSim::Engine : sandbox::fx::FireSim::Licks;
+                sandbox::fx::drawFireCard(fs, at, h / (2.0f * sandbox::fx::fireSimWidth(fs)), k * 7.3f + seed, i % 2 == 1, glm::vec3(0.0f), 0.95f * burn,
+                                          2.2f, viewPos, float(sim.time()), instances);
+            }
+            if (sandbox::fx::smokeColumnReady()) {
+                sandbox::fx::SmokeColumn col;
+                col.base = a.toWorld(0.5f * (lo + hi)) + glm::vec3(0.0f, 2.0f, 0.0f);
+                col.width = std::clamp(0.15f * (len + span), 2.0f, 10.0f);
+                col.glow = burn;
+                col.thickness = 0.4f + 0.6f * burn;
+                col.segments = std::clamp(int(9.0f + 0.1f * (len + span)), 10, 16);
+                col.seed = seed;
+                sandbox::fx::drawSmokeColumn(col, viewPos, sim.weather().at(col.base).wind, float(sim.time()), instances);
+            }
+            if (burn > 0.2f && glm::length(a.position - viewPos) < 300.0f) {
+                redline::LocalLight ll;
+                ll.position = a.toWorld(0.5f * (lo + hi)) + glm::vec3(0.0f, 2.0f, 0.0f);
+                ll.color = glm::vec3(1.0f, 0.5f, 0.18f) * (6.0f * burn);
+                ll.radius = std::clamp(0.4f * (len + span), 10.0f, 40.0f);
+                renderer.localLights.push_back(ll);
             }
         }
         aircraftView.update(dt);
@@ -12963,7 +13153,11 @@ int run(int argc, char** argv, bool timeTravel)
             const float moved = glm::length(viewPos - lastLensPos); // a jump to another world or place isn't speed
             const float speed = dt > 0.0f && moved < 500.0f ? moved / dt : 0.0f;
             lastLensPos = viewPos;
-            lensWater.update(sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
+            // In a cabin (walking it or in a passenger seat) there's no lens in the cloud: it dries off. At the
+            // controls the beads stay, on the windscreen.
+            const sandbox::aircraft::Aircraft* cabinNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
+            const bool lensIndoors = cabinNow && !sim.playerAircraft() && sim.aircraft().sheltered(*cabinNow, viewPos);
+            lensWater.update(lensIndoors ? 0.0f : sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
             if (opt.lensWater >= 0.0f) {
                 lensWater.water = opt.lensWater;
                 lensWater.streak = opt.lensStreak;
@@ -13348,6 +13542,9 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(line);
                 }
             }
+            // The camera in an aircraft's cabin, under its roof (no rain, snow or cloud fog in there).
+            const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft() ? sim.seatAircraft() : sim.playerAircraft();
+            const bool viewInAircraft = aboardNow && sim.aircraft().sheltered(*aboardNow, viewPos);
             {
                 // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
                 // the rain; while it rains, a box of falling drops goes with the camera.
@@ -13355,8 +13552,7 @@ int run(int argc, char** argv, bool timeTravel)
                 frameEnv.wind = {wv.x, wv.z};
                 // Indoors: no rain or snow falling in the vehicle showroom, or in an aircraft's cabin round the camera
                 // (the box of drops goes with the camera, through the hull).
-                const sandbox::aircraft::Aircraft* aboardNow = sim.cabinAircraft() ? sim.cabinAircraft() : sim.seatAircraft();
-                if (vehicleShowroom.contains(viewPos) || (aboardNow && sim.aircraft().insideCabin(*aboardNow, viewPos, 0.3f))) {
+                if (vehicleShowroom.contains(viewPos) || viewInAircraft) {
                     frameEnv.rain = 0.0f;
                     frameEnv.snow = glm::vec4(0.0f);
                 }
@@ -13383,6 +13579,18 @@ int run(int argc, char** argv, bool timeTravel)
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
+            // Inside an aircraft the air is clear: flying in cloud (a wet day's deck comes down to ~600 m) set the
+            // fog to 50 m of sight and filled the Solstice's lounge with grey haze (vvslov's PC, 01-02). The windows
+            // still show the cloud greyed by the dull sky; only the air in the cabin is clear.
+            if (viewInAircraft) {
+                frameEnv.fogDensity = std::min(frameEnv.fogDensity, 0.0012f);
+                // Dry in here too: the wet look (drops on every glossy surface, soaked, glossy floors) is for outside.
+                frameEnv.wetness = 0.0f;
+                frameEnv.wetFx.x = frameEnv.wetFx.y = 0.0f;
+                frameEnv.rainFx.z = frameEnv.rainFx.w = 0.0f;
+                if (frameEnv.fogEnd > 0.0f && frameEnv.fogEnd < 400.0f)
+                    frameEnv.fogEnd = 400.0f;
+            }
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame) {
                     // Reflections fill in over the first frames after a cut (a couple of probe faces a frame):

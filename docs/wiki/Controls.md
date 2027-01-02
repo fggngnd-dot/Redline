@@ -29,10 +29,11 @@ matches the game.
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
 | **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
 | **W/S, A/D, Q/E, Shift/Ctrl, G, X/Z, P, B, R, Space** | At an aircraft's controls | Pitch, roll, rudder, thrust, gear, flaps, parking brake, speed brake, reverse, brakes. See [[Vehicles]] |
+| **K** | At a winged aircraft's controls | Flight assist on or off (on by default). On: the keys set a bank and a climb, let go and it holds them, and it pulls round a banked turn by itself, as a fly-by-wire airliner does; it won't stall or roll past 67 deg. Off: the keys move the controls directly. See [[Vehicles]] |
 | **Shift/Ctrl, W/S/A/D, Q/E, G** | At a helicopter's controls (the Lacewing and the Helicopters-01 set) | Collective up and down (held), cyclic, pedals, wheels. See [[Vehicles]] |
 | **W/S, A/D or Q/E, Shift/Ctrl, R** | At a blimp's controls (the Cumulus) | Elevator wheel, rudders, throttles, reverse pitch (held, throttles closed). See [[Vehicles]] |
 | **Ctrl / Space** | At a submarine's controls | Dive (floods the tanks) / rise (blows them near the top); let go and she holds her depth. See [[Water and Wildlife|Water-and-Wildlife]] |
-| **Y** | Aboard an aircraft | At the controls: hand them to the crew's pilot. In the cabin, in the air: ask the pilot to fly you round Kaskaw. See [[Vehicles]] |
+| **Y** | Aboard an aircraft | At the controls: hand them to the crew's pilot. In the cabin, in the air: a short ride with the crew's pilot (Shift+Y: the whole island); Y again lands sooner. See [[Vehicles]] |
 | **F** | At a small aircraft's door (the Zephyrine, the Whinchat, the Goldcrest, the Lacewing and every other helicopter, the Cumulus) | Climb aboard into the pilot's seat; in the air F moves between the controls and the cabin, stopped on the ground it climbs out. See [[Vehicles]] |
 | **Y** | In an RV or coach you can walk about in | At the wheel: a driver takes over and drives on round town while you get up into the back. Inside while they drive: stop, or drive on. **F** at the wheel takes it back. See [[Vehicles]] |
 | **F** | By a towed trailer's coupler, the rig standing | Unhitch it: it stands on its jack (back the pickup onto it to hitch it again). F at a Pop-Top's front, unhitched: set it up for camp, or pack it down for the road. See [[Vehicles]] |

@@ -486,6 +486,43 @@ void AircraftView::prefetch(int model)
         finishLoads();
 }
 
+void AircraftView::drawDebris(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const glm::vec3& viewPos)
+{
+    for (const AircraftSystem::Debris& db : sys.debris()) {
+        if (glm::length(db.centre - viewPos) > 1500.0f)
+            continue;
+        Slot* s = slot(db.model, false);
+        if (!s || !s->lightReady)
+            continue;
+        const AirPackInfo* info = airPackInfo(aircraftCatalogue()[size_t(db.model)].slug);
+        if (!info || db.piece < 0 || size_t(db.piece) >= info->pieces.size() || size_t(db.piece) >= s->byPiece.size())
+            continue;
+        const int lod = glm::length(db.centre - viewPos) < kNear && s->nearReady ? 0 : 1;
+        // The piece and the ones under it, as they lie in the model, turned about the piece's pivot.
+        for (size_t i = 0; i < info->pieces.size(); ++i) {
+            bool under = false;
+            for (int k = int(i); k >= 0; k = info->pieces[size_t(k)].parentIndex)
+                if (k == db.piece) {
+                    under = true;
+                    break;
+                }
+            if (!under)
+                continue;
+            for (int g = 0; g < 2; ++g) {
+                const redline::Mesh* m = s->byPiece[i][size_t(lod)][size_t(g)];
+                if (!m)
+                    continue;
+                redline::MeshInstance inst;
+                inst.mesh = m;
+                inst.rotation = glm::mat3_cast(db.rotation);
+                inst.position = db.centre - db.rotation * db.pivot;
+                inst.params = g ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f);
+                out.push_back(inst);
+            }
+        }
+    }
+}
+
 bool AircraftView::fullModelReady(int model) const
 {
     auto it = m_slots.find(model);
@@ -557,8 +594,13 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
         inst.position = fromPos + fromRot * x.t;
         // (Its snow is its own, laid in its frame: see MeshInstance::params, z = -2 - load. None seen from inside:
         // the cabin's floor and seats face up too.)
-        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 1.0f);
-        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow, 0.0f);
+        // A wreck goes black as it burns (2 x soot steps on top of the snow, see the scene shader's ownSoot):
+        // scorched by the blast at once, burnt out over the next minute.
+        const float snow = inside ? 0.0f : std::clamp(a.snowLoad, 0.0f, 0.99f);
+        const float soot = a.wrecked && a.wreckedAt >= 0.0f && a.wreckedBy != "into the water"
+                               ? std::clamp(0.4f + 0.6f * (time - a.wreckedAt) / 60.0f, 0.4f, 1.0f) : 0.0f;
+        const float sootSteps = std::floor(soot * 20.0f + 0.5f);
+        inst.params = glass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : glm::vec4(0.0f, 0.0f, -2.0f - snow - 2.0f * sootSteps, 0.0f);
         if (lod <= 1 && !glass && shadow) {
             inst.shadowMesh = shadow;
             inst.shadowMeshEverywhere = true;
@@ -580,6 +622,9 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     for (size_t i = 0; i < n; ++i) {
         const Xf& x = solve(i);
         if (trolleyOff && !d.dropped.empty() && listed(i, d.dropped))
+            continue;
+        // (Torn off: flying on its own, drawn by drawDebris.)
+        if (!a.lost.empty() && listed(i, a.lost))
             continue;
         if (!d.leftBehind.empty() && listed(i, d.leftBehind)) {
             if (!a.stood || glm::length(a.stoodAt - a.position) > 400.0f)

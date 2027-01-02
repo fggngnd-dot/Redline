@@ -36,6 +36,8 @@ public:
     // few meshes a frame, so an aircraft coming close never stalls a frame.
     bool draw(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const Aircraft& a, float dist, bool inside,
               float time, bool aboard = false);
+    // The pieces torn off aircraft (rotor blades, propellers), flying or lying (AircraftSystem::debris).
+    void drawDebris(std::vector<redline::MeshInstance>& out, const AircraftSystem& sys, const glm::vec3& viewPos);
     // Whether this aircraft's full model (cabin and all) is on the card (for the checks and the boarding).
     bool fullModelReady(int model) const;
     // Reads and uploads a model's full pack now, waiting for it (a load screen: an aircraft placed at the start).

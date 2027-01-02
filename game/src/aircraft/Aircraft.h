@@ -14,6 +14,7 @@
 
 #include "aircraft/AircraftPacks.h"
 #include "aircraft/FlightModel.h"
+#include "aircraft/FlightAssist.h"
 #include "aircraft/Pilot.h"
 
 #include <redline/physics/PhysicsWorld.h>
@@ -113,9 +114,16 @@ struct Aircraft {
     glm::vec3 previousPosition{0.0f};
     glm::quat previousRotation{1, 0, 0, 0};
     glm::vec3 velocity{0.0f}, angularVelocity{0.0f}; // of the centre of mass (world)
+    // Placed flying: the wind it was given its airspeed in, matched again on its first step (the weather may
+    // only settle then: on the PC the Solstice started 5 deg sideslipped and swung 7 deg before any key).
+    glm::vec3 spawnWind{0.0f};
+    bool fitWind = false;
+    glm::vec3 airWind{0.0f}; // the wind it flies in (the weather's, eased)
+    bool airWindSet = false;
     FlightState state;
     FlightInput input;          // what the pilot (the player) asks this step
     bool piloted = false;       // the player at the controls
+    FlightAssist assist;        // what the player's keys do at its controls (FlightAssist.h)
     Pilot pilot;                // the crew's pilot, flying it while the player isn't (fleet A2, Pilot.h)
     // Gear.
     struct LegState {
@@ -156,6 +164,14 @@ struct Aircraft {
     float maxG = 1.0f;          // the most load factor felt lately
     // The stand it last taxied in to on a flight plan (FlightPlan::arrivalStand); empty until it has.
     std::string arrivedAt;
+    // Damage (AircraftSystem::blast, bulletHit): the airframe's, 0 .. 1 (at 1 it goes up, in the air or on the
+    // ground), and what has been torn off it: rotor blades, tail rotors, propellers (by piece name; every piece
+    // under one goes with it). Torn off, a piece flies on its own (AircraftSystem::debris) and pulls no more.
+    float damage = 0.0f;
+    float rotorDamage = 0.0f, tailDamage = 0.0f; // the main rotor's and the tail rotor's (or the propellers')
+    std::vector<std::string> lost;
+    bool impacted = false;       // a wreck that has hit the ground (gone up in the air, it goes up again there)
+    bool hasLost(const std::string& piece) const;
 
     glm::mat4 transform() const;
     glm::vec3 toWorld(const glm::vec3& local) const { return position + rotation * local; }
@@ -182,6 +198,36 @@ public:
     Aircraft* spawnFlying(int model, const glm::vec3& position, float yaw, float speed);
     void remove(uint32_t id);
     void clear();
+
+    // Damage. A blast (Simulation::blastAt: radius m, strength as there) and a bullet's hit (the game's damage
+    // figure, a rifle's 28): an aircraft takes far less than a car (its toughness goes with its size), its rotor
+    // blades and propellers tear off when hit hard or near, and at full damage it goes up (destroy).
+    void blast(const glm::vec3& centre, float radius, float strength);
+    void bulletHit(const glm::vec3& point, float damage);
+    // It goes up: a big fuel explosion (and more along the wings a moment later), torn apart, burning; whatever
+    // still turns flies off.
+    void destroy(Aircraft& a, const std::string& by);
+    // The explosions due (Simulation::blastAt), taken once.
+    struct Boom {
+        glm::vec3 at{0.0f};
+        float radius = 10.0f, strength = 16.0f, when = 0.0f;
+    };
+    std::vector<Boom> takeBooms();
+    // A piece torn off and flying on its own (or lying where it came down): drawn from its aircraft's model.
+    struct Debris {
+        uint32_t aircraft = 0;
+        int model = 0;
+        int piece = -1;            // into its AirPackInfo::pieces (it and the pieces under it)
+        glm::vec3 pivot{0.0f};     // the piece's pivot in its model (aircraft frame)
+        glm::vec3 centre{0.0f}, velocity{0.0f}; // the pivot (world) and its velocity
+        glm::quat rotation{1, 0, 0, 0};          // vertex (model frame, about the pivot) to world
+        glm::vec3 spin{0.0f};      // rad/s (world)
+        float born = 0.0f;
+        bool lying = false;
+    };
+    const std::vector<Debris>& debris() const { return m_debris; }
+    // Pieces that tear off: rotor blades, tail rotors, propellers.
+    static bool tearsOff(const std::string& piece);
 
     // The boarding door in the world, for a jet bridge or a stair truck: the middle of the sill at the skin's
     // outer face, which way is out of the door (level, unit), the opening's size, and whether it's open.
@@ -226,6 +272,9 @@ public:
     bool insideCabin(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
     // Inside its fuselage, where its cabin is heard from: the cabin you walk in, or the seats of a small one.
     bool insideHull(const Aircraft& a, const glm::vec3& world, float margin = 0.0f) const;
+    // Under its roof, out of the weather: inside the hull, or on an upper deck over the walkable box (the
+    // Solstice's lounge and flight deck sit ~4 m up, over the main cabin's 5 m top). No rain, cloud or fog in here.
+    bool sheltered(const Aircraft& a, const glm::vec3& world) const;
     // Can you walk about inside (it has a cabin to stand in), or only sit in its seats?
     bool walkable(const Aircraft& a) const;
     // The best seat to ride in as a passenger (the lounge, first class, or any seat away from the controls).
@@ -264,6 +313,11 @@ private:
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Aircraft>> m_aircraft;
     float m_time = 0.0f;
+    std::vector<Debris> m_debris;
+    std::vector<Boom> m_booms;
+    void tearOff(Aircraft& a, size_t piece, const glm::vec3& kick);
+    void stepDebris(float dt);
+    void stepDamageState(Aircraft& a);
     uint32_t m_nextId = 1;
     struct CabinShape {
         int model = -1;

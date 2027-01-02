@@ -502,6 +502,14 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
     m_aircraft = std::make_unique<aircraft::AircraftSystem>(*m_physics);
     m_aircraft->groundHeight = [this](float x, float z) { return m_world->groundHeight({x, z}); };
+    // The wind from the start, so an aircraft placed flying (a take-over, a test run) is given its speed through
+    // the air (the same law as each step sets in stepAircraft).
+    m_aircraft->windAt = [this](const glm::vec3& p) {
+        if (!m_weather)
+            return glm::vec3(0.0f);
+        const float h = std::max(10.0f, p.y - m_world->groundHeight({p.x, p.z}));
+        return m_weather->at(p).wind * std::pow(std::min(h, 600.0f) / 10.0f, 1.0f / 7.0f);
+    };
     placeMarina();
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
@@ -1961,6 +1969,14 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
         m_fuel->blast(centre, radius, strength);
     if (m_boats)
         m_boats->blast(centre, radius, strength);
+    // (An aircraft's own fuel going up doesn't hurt it again: AircraftSystem::destroy skips a wreck.)
+    if (m_aircraft)
+        m_aircraft->blast(centre, radius, strength);
+    // ... and the code-drawn helicopters: Air One, Guard Six, the news helicopter.
+    if (m_services)
+        m_services->airBlast(centre, radius, strength, m_time);
+    if (m_city)
+        m_city->newsChopperBlast(centre, radius, strength, m_time);
     if (m_reactor)
         m_reactor->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -2345,6 +2361,9 @@ void Simulation::stepCity(const SimInput& input)
         }
         m_cityEvents.push_back(std::move(e));
     }
+    // The news helicopter going up (shot down, or hitting the ground).
+    for (const glm::vec3& at : m_city->takeChopperBooms())
+        blastAt(at, heli::kBoomRadius, heli::kBoomStrength);
     potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
@@ -4354,7 +4373,13 @@ void Simulation::stepBody(const SimInput& input)
         return;
     body::Activity a;
     a.inCar = m_playerCar != nullptr;
-    const glm::vec3 v = m_player->velocity();
+    glm::vec3 v = m_player->velocity();
+    // Aboard an aircraft (seated, or standing in its cabin): his own pace is against its floor, not the 250 m/s
+    // it carries him at. (Taken as running, an hour's tour wore him out and killed him.)
+    if (const aircraft::Aircraft* ac = m_aircraft->find(m_seatAircraft ? m_seatAircraft : m_cabinAircraft)) {
+        v -= ac->velocity;
+        a.inCar = a.inCar || m_seatAircraft != 0;
+    }
     a.speed = a.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
     a.sprinting = input.sprint && !a.inCar && m_player->state() == Player::State::OnFoot;
     a.aiming = m_combat->aiming();
@@ -5176,6 +5201,12 @@ void Simulation::stepPower(const SimInput& input)
         if (damage > 0.0f) {
             m_grid->bulletHit(g.hitPoint, damage, m_time);
             m_fuel->bulletHit(g.hitPoint, damage);
+            m_aircraft->bulletHit(g.hitPoint, damage);
+            // (Their rounds, from where it was fired to where it landed: these have no bodies to stop it.)
+            if (m_services)
+                m_services->airBulletHit(g.position, g.hitPoint, damage, m_time);
+            if (m_city)
+                m_city->newsChopperBulletHit(g.position, g.hitPoint, damage, m_time);
         }
     }
     m_powerShotsUpTo = newest;

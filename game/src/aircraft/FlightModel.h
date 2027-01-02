@@ -152,6 +152,7 @@ struct FlightInput {
     int flaps = 0;        // pressed: +1 a detent down, -1 a detent up
     bool spoilers = false; // pressed: speed brake lever out / in (on the ground: arms the ground spoilers)
     bool reverse = false; // held: reverse thrust (on the ground, levers at idle)
+    bool assistToggle = false; // pressed: the flight assist on or off (FlightAssist.h; the player's keys only)
     float tug = 0.0f;     // the pushback tug at the nose wheel: how fast it pushes the aircraft backwards (m/s)
 };
 
@@ -190,6 +191,10 @@ struct FlightState {
     // Rotorcraft: the collective (0 down .. 1 up), the rotor's speed (0 stopped .. 1 flying), its blades' and the
     // tail rotor's turn (radians), and the disc's tilt (forward and to the right, radians) for the view.
     float collective = 0.0f, rotorSpeed = 0.0f, rotorAngle = 0.0f, tailRotorAngle = 0.0f;
+    // Damage (AircraftDamage.cpp): blades torn off the main rotor (it gives no lift worth having), the tail
+    // rotor gone (nothing holds the yaw against the rotor's torque), and the share of the propellers' pull left.
+    bool rotorGone = false, tailRotorGone = false;
+    float thrustLeft = 1.0f;
     float discForward = 0.0f, discRight = 0.0f, thrust = 0.0f;
     float wingAgl = 100.0f;      // the wing's height over the ground (ground effect), set by the aircraft each step
     float hubAgl = 100.0f;       // the hub's height over the ground (ground effect), set by the aircraft each step

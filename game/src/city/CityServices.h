@@ -31,6 +31,7 @@
 #include "../Pedestrians.h"
 #include "../PowerLines.h"
 #include "../Traffic.h"
+#include "../services/HeliDamage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,6 +132,7 @@ struct NewsChopper {
     float nextAt = 0.0f;       // can't go up again before this
     int sorties = 0;
     std::string what;
+    heli::Hurt hurt;           // shot up, blades gone, going down, a wreck (services/HeliDamage.h)
     static constexpr float kHeight = 260.0f;   // above the ground (about 850 ft: over the police helicopter)
     static constexpr float kRadius = 300.0f;   // its circle
     static constexpr float kFuel = 900.0f;     // on station
@@ -733,6 +735,12 @@ public:
                      const std::string& what, uint32_t lead = 0, int station = -1);
     void sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station = -1);
     const NewsChopper& newsChopper() const { return m_chopper; }
+    NewsChopper& newsChopperForChecks() { return m_chopper; }
+    // Rounds and blasts reaching the news helicopter (services/HeliDamage.h), the pieces it sheds and where it went up.
+    void newsChopperBulletHit(const glm::vec3& muzzle, const glm::vec3& end, float damage, float time);
+    void newsChopperBlast(const glm::vec3& centre, float radius, float strength, float time);
+    const heli::Debris& newsChopperDebris() const { return m_chopperDebris; }
+    std::vector<glm::vec3> takeChopperBooms() { return std::move(m_chopperBooms); }
     // What a reporter's saying on the air right now (CityAudio/main speak it near them).
     struct NewsLine {
         std::string who, text;
@@ -916,6 +924,9 @@ private:
     std::unordered_map<uint32_t, float> m_newsSeen; // lead id -> game seconds it was last handed over
     std::vector<NewsLead> m_leads; // this second's stories: the game's, and bodies lying in the street
     NewsChopper m_chopper;
+    heli::Debris m_chopperDebris;
+    std::vector<glm::vec3> m_chopperBooms;
+    uint32_t m_chopperHits = 0;
     NewsLine m_newsLine;
     std::vector<NewsStory> m_newsStories;
     float m_wantedFor = 0.0f, m_newsCooldown = 0.0f, m_chopperQuiet = 0.0f;

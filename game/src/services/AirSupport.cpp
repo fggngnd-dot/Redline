@@ -4,6 +4,7 @@
 
 #include "Places.h"
 #include "Services.h"
+#include "../Island.h"
 #include "../Random.h"
 #include "../Streets.h"
 
@@ -97,6 +98,45 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     a.previousYaw = a.yaw;
     a.previousLightAim = a.lightAim;
     a.phaseTime += dt;
+
+    // ---- Shot down: falling, then a wreck burning where it came down ----
+    if (!a.hurt.flying()) {
+        a.lightOn = a.eyesOn = false;
+        a.spotted = 0.0f;
+        if (a.hurt.down) {
+            if (!a.hurt.told) {
+                a.hurt.told = true;
+                dispatchSays(time + 0.5f, a.army ? "Mayday, mayday! Guard Six is hit, we're going down!"
+                                                 : "Mayday, mayday, Air One is going down! We're hit!", true);
+            }
+            const float ground = w.groundHeight(xz(a.position));
+            const bool water = ground < kWaterLevel - 0.3f;
+            // Roofs are solid round the player; further off, the ground.
+            float floorY = std::max(ground, kWaterLevel);
+            if (glm::length(xz(a.position) - me) < 200.0f) {
+                const RayHit hit = physics.castRay(a.position + glm::vec3(0.0f, -1.6f, 0.0f), {a.position.x, ground - 2.0f, a.position.z});
+                if (hit.hit)
+                    floorY = std::max(floorY, hit.point.y);
+            }
+            heli::stepDown(a.hurt, a.position, a.velocity, a.yaw, a.pitch, a.roll, a.rotor, floorY, water, dt, time, m_airDebris);
+        } else if (a.hurt.inWater) {
+            a.position.y = std::max(a.position.y - 0.4f * dt, kWaterLevel - 3.5f); // sinking
+        }
+        if (a.hurt.boom) {
+            a.hurt.boom = false;
+            out.explosions.push_back(a.position);
+        }
+        if (a.hurt.wrecked && time - a.hurt.wreckedAt > 300.0f) {
+            // The department gets another one in (and it takes a while before it flies).
+            a.hurt = heli::Hurt();
+            a.phase = P::Parked;
+            a.position = a.previousPosition = a.pad;
+            a.velocity = glm::vec3(0.0f);
+            a.pitch = a.roll = a.rotor = 0.0f;
+            a.nextAt = time + 600.0f;
+        }
+        return;
+    }
     const bool windy = glm::length(player.wind) > AirUnit::kTooWindy;
     auto go = [&](P p) {
         a.phase = p;
@@ -403,6 +443,25 @@ void EmergencyServices::airGunner(AirUnit& a, const PhysicsWorld& physics, const
         out.playerDamage += dmg;
         out.playerHits.push_back({dmg, z < 0.08f ? 0 : z < 0.6f ? 1 : z < 0.8f ? 2 : 3, muzzle, 0u});
     }
+}
+
+void EmergencyServices::airBulletHit(const glm::vec3& muzzle, const glm::vec3& end, float damage, float time)
+{
+    for (AirUnit* a : {&m_air, &m_armyAir}) {
+        if (!a->based || (a->phase == AirUnit::Phase::Parked && a->hurt.flying() && a->rotor <= 0.0f && glm::length(a->position - muzzle) > 300.0f))
+            continue;
+        // (The Guard's gunship is armoured: about twice what Air One takes.)
+        heli::bulletHit(a->hurt, a->position, heli::frame(a->yaw, a->pitch, a->roll), a->velocity, a->rotor, muzzle, end,
+                        a->army ? damage * 0.5f : damage, time, m_airDebris, ++m_airHits);
+    }
+}
+
+void EmergencyServices::airBlast(const glm::vec3& centre, float radius, float strength, float time)
+{
+    for (AirUnit* a : {&m_air, &m_armyAir})
+        if (a->based)
+            heli::blast(a->hurt, a->position, heli::frame(a->yaw, a->pitch, a->roll), a->velocity, a->rotor, centre, radius,
+                        a->army ? strength * 0.7f : strength, time, m_airDebris, ++m_airHits);
 }
 
 } // namespace sandbox
