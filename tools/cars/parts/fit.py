@@ -140,6 +140,14 @@ MAKES.update({
                    swaps=[dict(part="bottle2", near=(.486, .898, 2.483), on=True, args=dict(rgb=(.90, .89, .85), fluid=(.72, .30, .46), level=.6), ports=True)]),
 })
 
+# Batch 3 (01-02): the Chevrolay Excess 3500 news trucks (their own bays came out of the converter in shards: they
+# take the removal van's bay on the same chassis first, tools/cars/parts/transplant.py)
+MAKES.update({
+    "chevrolay": dict(fluid=(.85, .42, .12), battery=dict(kind="flooded", brand="BULWARK", spec="12V  90Ah  850 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.12, .12, .13), accent=(.85, .60, .10)),
+                      airbox=dict(kind="panel", brand="CHEVROLAY   6.0  V8", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils="us",
+                      swaps=[dict(part="airbox2", near=(-.326, .933, 2.914), max_tris=4000, args=dict(kind="panel", brand="CHEVROLAY   6.0  V8", rgb=(.05, .05, .055)), ports=False)]),   # (its coolant bottle is modelled: kept)
+})
+
 def make_of(slug):
     return MAKES.get(slug) or MAKES.get(slug.split("-")[0])
 
@@ -360,6 +368,9 @@ def place(op):
     objs = build(op["part"], op["args"]); new = []; mi = op.get("mirror", False)
     for ob in objs:
         p, n, t, col, metal = arrays(ob)
+        if mi and ob.name.startswith(("b2_brand", "b2_spec", "b2_warn", "b2_type", "b2_mark")):
+            # a part set down mirrored (its + post to the car's lead) keeps its lettering readable: mirrored first
+            cy = p[:, 1].mean(); p = p.copy(); p[:, 1] = 2 * cy - p[:, 1]; n = n.copy(); n[:, 1] *= -1; t = t[:, ::-1]
         q = to_car(p, op["yaw"], op["at"], mi); nn = to_car(n, op["yaw"], (0, 0, 0), mi)
         new.append(dict(P=q, N=nn, T=t[:, ::-1] if mi else t, col=col, metal=metal, name=ob.name))
     return new
@@ -623,7 +634,7 @@ def fit(slug, src, parts_path, dst):
         n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
         np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); s_ = hi_ - lo_; c_ = (lo_ + hi_) / 2
         cn_ = np.bincount(tl, minlength=n_); alive = np.bincount(tl, weights=keep.astype(float), minlength=n_) == cn_
-        d_ = np.linalg.norm(c_ - np.asarray(sw["near"]), axis=1); d_[~(alive & (cn_ <= 3000) & (s_.max(1) < .45))] = 9
+        d_ = np.linalg.norm(c_ - np.asarray(sw["near"]), axis=1); d_[~(alive & (cn_ <= sw.get("max_tris", 3000)) & (s_.max(1) < .45))] = 9
         k = int(np.argmin(d_))
         if d_[k] > .03: report.append(dict(part=sw["part"], missing=sw["near"])); continue
         a0, b0 = lo_[k].copy(), hi_[k].copy(); ids = [k]
@@ -652,7 +663,13 @@ def fit(slug, src, parts_path, dst):
                     r = float(np.clip(np.linalg.norm(ring - ring.mean(0), axis=1).max() * .8, .006, .016))
                     ports.append((ring.mean(0), r))
             args["ports"] = [(tuple(to_lib(q, 0, (0, 0, 0))[0]), r) for q, r in ports[:4]]
-        clear(); build(sw["part"], dict(args, at=tuple(to_lib(base, 0, (0, 0, 0))[0])))
+        at_ = tuple(to_lib(base, 0, (0, 0, 0))[0])
+        if sw["part"] == "airbox2":                      # (built standing on the origin: moved onto its footing)
+            args.pop("ports", None); clear(); build(sw["part"], args)
+            from mathutils import Matrix as _Mx
+            for ob in list(bpy.data.objects): ob.data.transform(_Mx.Translation(at_))
+        else:
+            clear(); build(sw["part"], dict(args, at=at_))
         new = []
         for ob in list(bpy.data.objects):
             p_, n_2, t_, col, metal = arrays(ob)
