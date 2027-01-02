@@ -704,6 +704,16 @@ void zephyrineGameChecks(int model, const char* name = "Zephyrine", float flySpe
         check(awayL < 1.5f, "and stands by its door (m)", awayL);
     } else {
     check(sim.playerAircraft() == a, "F: in the pilot's seat", sim.playerAircraft() == a);
+    if (kind == AircraftKind::Airship) {
+        // Off its mast at the controls, the wind rocks a blimp on its wheel and drifts it along: caught bobbing
+        // just off the wheel at walking pace, F still climbs out (it took him to the other seat: Windows CI 01-02).
+        sim.physics().bodies().SetLinearVelocity(a->body, JPH::Vec3(1.2f, 0.5f, 0.4f));
+        { JPH::BodyInterface& bi = sim.physics().bodies(); bi.SetPosition(a->body, bi.GetPosition(a->body) + JPH::Vec3(0.0f, 0.6f, 0.0f), JPH::EActivation::Activate); }
+        sim.update(idle, sandbox::Simulation::kStep);
+        sim.takeMessages();
+        if (std::getenv("REDLINE_AIR_TRACE"))
+            std::printf("    nudged: on ground %d speed %.2f\n", int(a->state.onGround), a->speed());
+    }
     run(f, sandbox::Simulation::kStep);
     run(idle, 1.5f);
     check(sim.player().state() == Player::State::OnFoot && !sim.seatAircraft(), "F on the ground: climbs out", int(sim.player().state()));

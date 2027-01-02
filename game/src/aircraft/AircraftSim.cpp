@@ -174,13 +174,23 @@ void Simulation::standUpInAircraft()
         m_messages.push_back("Just the one seat: you stay at the controls (Y and the pilot flies her).");
         return;
     }
+    // (A blimp isn't held by its brakes: at the controls it's off its mast, and the wind rocks it on its one
+    // wheel and drifts it along at walking pace. Bobbing on the wheel, or just off it, it's still down: F
+    // climbs out. Before, F then took Teo to the gondola's other seat some runs: Windows CI, 01-02.)
+    const bool airship = d.flight && d.flight->envelope.present;
+    bool down = a->state.onGround;
+    if (airship && !down)
+        for (const aircraft::AircraftDesign::Leg& leg : d.legs) { // its wheel within a metre of the ground
+            const glm::vec3 w = a->toWorld(leg.axle);
+            down = down || w.y - leg.radius - m_world->groundHeight({w.x, w.z}) < 1.0f;
+        }
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
-    if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
+    if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!down || !a->pilot.plan().route.empty()))
         askPilot(*a); // (getting up to walk about: the whole tour, no landing sprung on him; Y gives a short ride)
     if (!m_aircraft->walkable(*a)) {
         // A cabin too low to stand in: from the controls back to a cabin seat in the air, or out of the door
         // and down its steps on the ground.
-        if (!a->state.onGround || a->speed() > 0.5f) {
+        if (!down || a->speed() > (airship ? 2.0f : 0.5f)) {
             // (A blimp's gondola has only the seat beside the pilot's: that one.)
             const std::string to = m_aircraft->passengerSeat(*a);
             if (m_seatName == d.captainSeat && to != d.captainSeat)
