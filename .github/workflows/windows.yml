@@ -32,7 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, frames-1, frames-2, frames-3, frames-4]
+        # checks-1 / checks-2: the headless checks in two halves side by side (one job had reached the
+        # 150-minute limit on a busy runner: MissionChecks ~55 min, AircraftChecks ~40).
+        part: [checks-1, checks-2, frames-1, frames-2, frames-3, frames-4]
     # Build ~15 min; checks ~50 (four at a time) + crash reports ~5; each frames half ~60.
     timeout-minutes: 150
     steps:
@@ -85,8 +87,10 @@ jobs:
         run: cmake --build out/build/x64-release -- -k 0
 
       - name: Headless checks
-        if: ${{ matrix.part == 'checks' }}
+        if: ${{ startsWith(matrix.part, 'checks') }}
         shell: pwsh
+        env:
+          CHECKS_PART: ${{ matrix.part }}
         # Four at a time (the runner has 4 cores; ~48 min one by one, ~25 this
         # way: each check runs ~2x slower beside the others), longest first. Checks that time themselves (CPU budgets, build
         # speed, threads) run alone afterwards, so a busy runner can't fail them.
@@ -104,7 +108,20 @@ jobs:
                      "RedlineFightChecks", "RedlineBoatChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
-          $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
+          $every = @(Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name)
+          # This job's half: the long ones first, then the rest by name, dealt out in turn, so the
+          # long ones split between the halves (MissionChecks in 1, AircraftChecks in 2...). Checks
+          # that run alone are dealt the same way among themselves.
+          $half = [int]$env:CHECKS_PART.Substring(7) - 1
+          $dealOrder = @("RedlineMissionChecks", "RedlineAircraftChecks", "RedlineDiceChecks", "RedlineServicesChecks",
+                         "RedlineAmbientChecks", "RedlinePursuitChecks")
+          $deal = {
+            param($list)
+            $ordered = @($list | Sort-Object @{ Expression = { $i = $dealOrder.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
+            for ($k = 0; $k -lt $ordered.Count; ++$k) { if ($k % 2 -eq $half) { $ordered[$k] } }
+          }
+          $all = @(& $deal @($every | Where-Object { $alone -notcontains $_.BaseName })) + @(& $deal @($every | Where-Object { $alone -contains $_.BaseName }))
+          Write-Host "$($env:CHECKS_PART): $($all.Count) of $($every.Count) checks"
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
                         Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
           $results = @($together | ForEach-Object -ThrottleLimit 4 -Parallel {
@@ -342,7 +359,7 @@ jobs:
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
       - name: Crash reports (crash on purpose, check the report and minidump)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'checks' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'checks-2' }}
         shell: pwsh
         env:
           REDLINE_D3D12_WARP: "1"
@@ -395,6 +412,10 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      # The Windows job's MSVC (VS 2026) takes any string length; Visual Studio 2022, which the README
+      # still supports, stops at 16 KB a literal piece (C2026). A fresh clone must build in both.
+      - name: String literals fit Visual Studio 2022
+        run: python3 tools/ci/check_literals.py
       - name: Packages
         run: |
           sudo apt-get update -qq

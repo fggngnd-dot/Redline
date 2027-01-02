@@ -76,12 +76,11 @@ function(redline_pgo_target target)
             if(REDLINE_PGO_MODE STREQUAL "GEN")
                 target_link_options(${target} PRIVATE "/GENPROFILE:PGD=${REDLINE_PGO_DIR}/${target}.pgd")
                 # The counters' runtime (pgort140.dll) ships with the compiler; the instrumented game
-                # needs it beside it. Taken from the folder cl.exe is in.
+                # needs it beside it. Taken from the folder cl.exe is in, copied into bin/ at configure
+                # time (a POST_BUILD step can only be added in the folder that made the target).
                 get_filename_component(_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
                 if(EXISTS "${_cl_dir}/pgort140.dll")
-                    add_custom_command(TARGET ${target} POST_BUILD
-                        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_cl_dir}/pgort140.dll" "$<TARGET_FILE_DIR:${target}>"
-                        VERBATIM)
+                    file(COPY "${_cl_dir}/pgort140.dll" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
                 else()
                     message(WARNING "Redline: pgort140.dll not found beside ${CMAKE_CXX_COMPILER}: the training runs need it on PATH")
                 endif()

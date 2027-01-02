@@ -89,6 +89,10 @@ public:
     // Stealth (stealth/). Crouched: slower, lower, quieter and harder to see.
     bool crouched() const { return m_crouched && m_state == State::OnFoot; }
     void setCrouched(bool c) { m_crouched = c; }
+    // Head room where he walks (inside an RV or a double-decker lower than he is tall, vehicles/WalkIn.h): his
+    // walking capsule shrinks to fit and he stoops, walking, until there's room to straighten up. 0 = all he likes.
+    void setHeadroom(float metres) { m_headroom = metres; }
+    bool stooping() const { return m_stoop > 0.01f; }
     // Hiding (in a dumpster): the body is out of sight and the walking
     // capsule waits out of the way until you climb out at `feet`.
     void hide(const glm::vec3& spot, float yaw);
@@ -106,6 +110,9 @@ public:
     void sitInAsPassenger(const glm::vec3& hips, const glm::quat& rotation);
     // The same, in a given pose (at the wheel: vehicles/Occupants::driving).
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation, const redline::physics::HumanoidPose& pose);
+    // Lying face down along `rotation`'s forward, head first, hands out ahead on the levers (the 1903 flyer's
+    // pilot, in the hip cradle on the lower wing).
+    void lieProne(const glm::vec3& hips, const glm::quat& rotation);
     // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
     // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
     void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
@@ -281,6 +288,9 @@ private:
     float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
     bool m_wantsUp = false;
     bool m_crouched = false;
+    float m_headroom = 0.0f; // setHeadroom
+    float m_stoop = 0.0f;
+    // 0 upright .. 1 bent as low as a low inside makes him (eased)
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
     float m_atEase = 0.0f; // 0..1: standing relaxed, limbs hanging straighter than the captured idles

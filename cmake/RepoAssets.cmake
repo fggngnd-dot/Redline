@@ -1,6 +1,8 @@
 # Assets made for Redline and kept in the repository, copied next to the
 # game beside the downloaded ones (no Blender needed to build):
 #   assets/textures/...         e.g. the weathering masks (tools/blender/bake_grime.py)
+#   assets/props/street-names.png the street name signs' names, in the props project's sign lettering
+#                               (tools/props/print_street_names.py)
 #   assets/models/redline_props street props modelled and baked in Blender
 #                               (tools/blender/make_street_props.py)
 #   assets/models/redline_interior the interiors' fixture kit, one atlas
@@ -16,9 +18,11 @@
 #                               (tools/characters/build_character.py)
 #   assets/newspaper           photographs for the Courier: the game's own renders (timetravel/Newspaper.h)
 #   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
+#   assets/walk-in/<slug>.walk  what the inside of a vehicle you walk in offers (tools/cars/walkin.py)
 #                               (tools/cars/build_car.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
+     "${CMAKE_SOURCE_DIR}/assets/props/*.png"
      "${CMAKE_SOURCE_DIR}/assets/textures/sentinel/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.bin"
@@ -49,6 +53,7 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.parts"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.json"
+     "${CMAKE_SOURCE_DIR}/assets/walk-in/*.walk"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.heights")
 foreach(_file ${REDLINE_REPO_ASSETS})

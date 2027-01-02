@@ -1,4 +1,5 @@
 #include "CarModels.h"
+#include "vehicles/WalkIn.h"
 #include "OneOffCars.h"
 #include "NewSetCars.h"
 #include "MeshPack.h"
@@ -1457,7 +1458,8 @@ std::vector<CarDesign> makeCatalogue()
     addAirportSetCars(list);      // vvslov's airport set, its cars (NewSetCars.h): numbers 320-324
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
-    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379 (360-374 so far)
+    addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
+    addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
     bigEngines(luxury);
     return list;
 }
@@ -4660,8 +4662,35 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+int towPartner(int model)
+{
+    const auto& list = carCatalogue();
+    if (model < 0 || size_t(model) >= list.size() || list[size_t(model)].hitch == 0)
+        return -1;
+    // (A half-ton pickup with the tow package: rated for about 6 t, the heaviest of them laden.)
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].slug == "fraud-f-1500" && !list[i].hidden)
+            return int(i);
+    return -1;
+}
+
+glm::vec3 towPoint(const CarModelData& tower, const CarModelData& trailer)
+{
+    if (tower.physics.trailer && tower.rearPin.z != 0.0f)
+        return tower.rearPin; // (a cart pulling the next by the pin at its tail)
+    if (trailer.hitch == 0 || tower.coupling.z != 0.0f)
+        return tower.coupling;
+    if (trailer.hitch == 2) {
+        const float rearAxle = tower.physics.axleCenter - 0.5f * tower.physics.wheelbase;
+        return {0.0f, trailer.coupling.y, rearAxle + 0.12f};
+    }
+    return {0.0f, trailer.coupling.y, tower.center.z - tower.halfExtents.z - 0.16f};
+}
+
 int drawbarPartner(int model)
 {
+    if (const int pickup = towPartner(model); pickup >= 0)
+        return pickup; // (a caravan comes with its pickup: the same as the tug's cart)
     const auto& list = carCatalogue();
     if (model < 0 || size_t(model) >= list.size() || !list[size_t(model)].drawbar)
         return -1;
@@ -5173,6 +5202,13 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 // A Blender-built or handed-over body (assets/cars/<slug>/): its light pack, where the full one is read from, its
 // pieces, beacons and seats. buildCarModel and buildTrailerModel both use it.
+// A handed-over pack with wear and dirt baked in (`wear 1` in its .parts, tools/cars/newset/wear.py).
+static bool packWorn(const CarDesign& d)
+{
+    NewSetSpec spec;
+    return d.piecePack && readNewSetSpec(d.slug, spec) && spec.worn;
+}
+
 static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
 {
     if (lazy ? lazyOneOffModel(d, out) : loadOneOffModel(d, out)) {
@@ -5189,7 +5225,21 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 if (d.astride)
                     out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
+                out.bakedGrime = spec.worn;
+                for (size_t k = 0; k < out.parts.size(); ++k)
+                    if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
+                        out.seatPiece = int(k);
                 out.workNames = spec.workNames;
+                for (const std::string& w : out.workNames)
+                    out.levers = out.levers || w.rfind("arm_", 0) == 0;
+                out.leverNames = spec.leverNames;
+                out.leverLow = spec.leverLow;
+                out.leverHigh = spec.leverHigh;
+                out.swingWraps = spec.swingWraps;
+                for (const auto& t : spec.tips)
+                    for (size_t k = 0; k < out.parts.size(); ++k)
+                        if (out.parts[k].name == t.first)
+                            out.toolTips.push_back({int(k), t.second});
                 out.frontBrakes = spec.frontBrakes;
                 out.rearBrakes = spec.rearBrakes;
                 out.kneel = spec.kneel;
@@ -5202,6 +5252,11 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 }
                 // A trike: its one front wheel stands for the physics pair.
                 out.singleFront = spec.frontTrack < 0.1f;
+                // A vehicle you walk about inside: its plan, and its lockers, drawers and doors inside handed over.
+                if (std::shared_ptr<WalkInPlan> walk = readWalkInPlan(d.slug)) {
+                    applyWalkInPlan(*walk, out.parts);
+                    out.walk = walk;
+                }
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)
@@ -5475,7 +5530,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
             sh.sections.push_back({st.z, st.halfWidth, st.bottom, st.belt, st.top, st.cabin, st.roofHalf});
         sh.frontAxleZ = b.frontAxleZ();
         sh.rearAxleZ = b.rearAxleZ();
-        sh.hoodRearZ = b.zOf(dress.tWB() + 0.03f);
+        sh.hoodRearZ = d.hoodRear != 0.0f ? d.hoodRear : b.zOf(dress.tWB() + 0.03f);
         sh.trunkLid = dress.trunkLid();
         sh.tailgate = !sh.trunkLid;
         sh.bed = d.bed;
@@ -5517,7 +5572,16 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (d.drawbar) {
         out.drawbar = true;
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+        if (d.rearPinZ != 0.0f)
+            out.rearPin = {0.0f, d.rearPinHeight, d.rearPinZ};
+        out.train = d.train;
     }
+    if (d.hitch) {
+        out.hitch = d.hitch;
+        out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+    }
+    out.singleAxle = d.singleAxle;
+    out.wheelsHidden = d.wheelsHidden;
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;
@@ -5573,8 +5637,14 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.hasLightBar = out.beacon = true;
         out.lightBar = d.beacon;
     }
+    if (out.walk) {
+        for (redline::MeshData* m : {&out.body, &out.bodyMid})
+            tonePaleCabin(*m, out.shape);
+        for (auto& lp : out.lightPieces)
+            tonePaleCabin(lp.mesh, out.shape);
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, out.shape, d.wheelRadius);
+        addGrime(*m, out.shape, d.wheelRadius, out.bakedGrime || packWorn(d));
         markLampSides(*m);
     }
     return out;
@@ -5586,16 +5656,57 @@ bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& 
         return false;
     splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
     splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+    if (out.walk) {
+        for (redline::MeshData* m : {&out.body, &out.bodyMid})
+            tonePaleCabin(*m, shape);
+        for (auto& lp : out.lightPieces)
+            tonePaleCabin(lp.mesh, shape);
+    }
     if (trailerLivery(d.livery))
         return true; // (a trailer's body takes no road grime: buildTrailerModel)
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, shape, d.wheelRadius);
+        addGrime(*m, shape, d.wheelRadius, packWorn(d));
         markLampSides(*m);
     }
     return true;
 }
 
-void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
+void tonePaleCabin(redline::MeshData& m, const CarShape& shape)
+{
+    // A room you walk about in (an RV, a coach, vehicles/WalkIn.h): its walls and ceiling are a fixed coat of white
+    // body paint, its floor and upholstery near white too, and lit through big windows under the paint's clear coat
+    // they burned out to plain white with no shading at all (the 12-31 Meridienne still). The paint facing in (side
+    // walls facing the middle, ceilings facing down) becomes a plain finish, and every pale plain surface is held
+    // under kPale, its hue kept: a painted wall is never quite white, and the light has room to shade it. The
+    // outside paint (tinted or fixed), glass and lamps keep theirs.
+    (void)shape;
+    constexpr float kPale = 0.66f;
+    float y0 = 1e9f, y1 = -1e9f;
+    for (const redline::Vertex& v : m.vertices) {
+        y0 = std::min(y0, v.position.y + m.origin.y);
+        y1 = std::max(y1, v.position.y + m.origin.y);
+    }
+    const float midY = 0.5f * (y0 + y1);
+    for (redline::Vertex& v : m.vertices) {
+        const int mat = int(v.material + 0.5f);
+        if (mat == int(redline::Material::Glass) || mat == int(redline::Material::CarGlass) || mat == int(redline::Material::Emissive))
+            continue;
+        if (mat == int(redline::Material::Paint)) {
+            const glm::vec3 p = v.position + m.origin;
+            const bool fixedCoat = v.uv.x <= -0.5f; // (-1 - flake: its own colour, not the car's)
+            const bool facingIn = (std::abs(p.x) > 0.3f && v.normal.x * p.x < -0.5f * std::abs(p.x)) || (p.y > midY && v.normal.y < -0.5f);
+            if (!fixedCoat || !facingIn)
+                continue;
+            v.material = float(int(redline::Material::Plain));
+            v.uv = glm::vec2(0.0f, -1.0f); // (inside: no road grime)
+        }
+        const float top = std::max({v.color.r, v.color.g, v.color.b});
+        if (top > kPale)
+            v.color *= kPale / top;
+    }
+}
+
+void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius, bool keepBaked)
 {
     // Where road grime collects on the paint (the shader scales it by how dirty the car is):
     // thick along the sills and the bottom of the doors and bumpers, sprayed up behind each
@@ -5614,7 +5725,8 @@ void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
         }
         const float lum = std::max(v.color.r, std::max(v.color.g, v.color.b));
         const float crease = glm::clamp((0.5f - lum) / 0.35f, 0.0f, 1.0f);
-        v.uv.y = glm::clamp(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, 0.0f, 1.0f);
+        const float baked = keepBaked && v.uv.y > 0.0f ? v.uv.y : 0.0f; // a worn machine's own mask (the tools, low down)
+        v.uv.y = glm::clamp(std::max(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, baked), 0.0f, 1.0f);
     }
 }
 

@@ -82,7 +82,9 @@ the few near the camera need their detailed meshes on the card:
 - **Near bodies on demand.** A car model's near body (and its glass) only shows within 32 m, so it goes on the
   card when a car of that model comes within 92 m (from the copy kept in RAM, a few milliseconds of uploads a
   frame) and the far or mid body draws until then. Before this, every model's near body stayed on the card for
-  good: 1.2 GB in the cloud run.
+  good: 1.2 GB in the cloud run. A car swaps between its detail steps (near body at 32 m; detailed wheels and
+  a Blender car's full cabin at 14 m) only once it is 1.5 m past the line, so a camera swaying on the line
+  doesn't flick its wheels back and forth between the two wheel models (vvslov's 12-29 playtest).
 - **Shared parts.** A wheel, tyre, caliper or pane of glass that several models have exactly alike is one mesh
   on the card (976 MB of wheels, tyres and glass were 220 MB of different ones).
 - **One budget, oldest first** (`game/src/VehicleMemory.h`). Cars' near bodies and light packs, boats and
@@ -190,3 +192,27 @@ a busy runner can't fail them. See [[Testing and CI|Testing-and-CI]].
   step, how many falling pieces, how many people get full detail).
 - When a pull request legitimately costs more, say so and update the baseline in the same pull
   request.
+
+## Graphics presets and the minimum card
+
+The minimum card is a **GTX 1060 6 GB** (1080p, Low, 30+ fps); the **RTX 5060 / 5060 Ti** is about the top
+the game is tuned for (Ultra). On a first launch (no `settings.ini` yet) the game reads the card and picks the
+preset itself (`ui::presetForGpu`); after that it is the player's choice in Settings → Graphics.
+
+| Card | First-launch preset |
+|---|---|
+| Under 7 GB, no RTX (GTX 1060 6 GB, the minimum) | Low |
+| Under 7 GB with RTX, or 7 GB+ without DLSS (RTX 2060, GTX 1070/1080) | Medium |
+| RTX with 7 GB or more (RTX 5060, 5060 Ti) | Ultra |
+| Memory not known (OpenGL) | High |
+
+**Low** draws at 77% and upscales, with 1024 px textures, short shadows, low clouds, no ambient occlusion,
+screen-space reflections, volumetric light or lens effects, subtle local exposure and a 512 MB vehicle budget.
+**Medium** is native size, 1024 px textures, a 768 MB vehicle budget. **High** and **Ultra** are the look the game
+was built on. NVIDIA DLSS, Frame Generation and ray-traced shading are greyed out in the menu on cards that
+can't run them.
+
+To try a smaller card on a big one: `--gpu-profile 1060` pretends the card is a GTX 1060 6 GB (no DLSS, Frame
+Generation or ray tracing; the video memory budget capped at 5,632 MB, so the memory budget shrinks things as it
+would there), and `--preset 0..3` runs on Low/Medium/High/Ultra for that run only. `tests/PresetChecks.cpp`
+checks the choices.

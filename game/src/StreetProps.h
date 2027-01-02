@@ -31,6 +31,10 @@ struct StreetProp {
     StreetPropKind kind;
     glm::vec3 position; // where it stands (on the sidewalk or road)
     float yaw;          // radians, turning around +Y
+    // vvslov's model that stands here (props/StreetKit: -1 = the older one of its kind), its state (0 new,
+    // 1 worn) and paint variant (0 = the file's own). Chosen by streetPropsForBlock from the spot and district.
+    int16_t piece = -1;
+    uint8_t state = 0, variant = 0;
 };
 
 // The street furniture of one block: on its sidewalks, and on the roads

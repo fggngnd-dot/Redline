@@ -58,10 +58,13 @@ struct AircraftDesign {
         bool brakes = true;
         bool skid = false;      // a helicopter's skid (a point of one): no wheel, it slides on the ground like a
                                 // braked tyre would, always
+        bool stays = false;     // down whatever the gear does (the skid and tail wheel under a dropped trolley)
     };
     std::vector<Leg> legs;
     std::string door = "door_L1";      // the boarding door (front left)
     std::vector<std::string> doorsWith; // other pieces that open with it (a cockpit's sliding window)
+    std::vector<std::string> dropped;   // pieces (and theirs) drawn only while the dropping gear is on (FlightSpec::dropsGear)
+    std::vector<std::string> leftBehind; // pieces that stay where it last stood (the flyer's launch rail)
     glm::vec3 doorSill{0.0f};          // where you step in (aircraft frame, on the floor just inside)
     glm::vec3 doorOutside{0.0f};       // the top of the airstairs (aircraft frame); without airstairs: where you
                                        // stand on the ground to climb aboard (the door's own steps)
@@ -69,8 +72,15 @@ struct AircraftDesign {
     float doorHeight = 1.85f;          // the opening, sill to head (m)
     float doorFace = 0.0f;             // the skin's outer face at the door (aircraft frame x); 0: the sill + 0.55
     bool airstairs = true;             // a stair truck comes to the door when it's parked (the airliners)
+    bool ladder = false;               // a cabin you walk in, boarded by its door's own ladder or steps (no stair
+                                       // truck reaches it): F at doorOutside climbs up onto doorSill, F by the sill
+                                       // inside climbs back down
     // The seats at the controls (the pack's seat points).
     std::string captainSeat = "seat_captain", firstOfficerSeat = "seat_first_officer";
+    float seatReach = 1.1f;            // how near a seat F sits you in it (m, across the floor). (More where the
+                                       // seats are reached over something: the bomber's pilots past the console
+                                       // their navigators face.)
+    std::string proneSeat;             // a seat you lie in face down (the 1903 flyer's hip cradle)
     // Where a cabin you can't stand up in is (aircraft frame): there you hear it from inside. (A cabin you walk
     // in has its own box in the pack.)
     glm::vec3 insideLo{0.0f}, insideHi{0.0f};
@@ -96,6 +106,10 @@ struct Aircraft {
     JPH::BodyID body;
     glm::vec3 position{0.0f};    // aircraft-frame origin (world)
     glm::quat rotation{1, 0, 0, 0};
+    // Where it last stood still on its wheels (what it leaves behind there, the flyer's launch rail, stays put).
+    glm::vec3 stoodAt{0.0f};
+    glm::quat stoodRotation{1, 0, 0, 0};
+    bool stood = false;
     glm::vec3 previousPosition{0.0f};
     glm::quat previousRotation{1, 0, 0, 0};
     glm::vec3 velocity{0.0f}, angularVelocity{0.0f}; // of the centre of mass (world)

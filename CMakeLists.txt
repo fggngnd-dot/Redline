@@ -39,6 +39,7 @@ include(cmake/Handling.cmake)
 include(cmake/Population.cmake)
 include(cmake/RepoAssets.cmake)
 include(cmake/VehiclePacks.cmake) # vvslov's vehicles, from the private Redline-Vehicles (needs a GitHub sign-in)
+include(cmake/PropPacks.cmake) # vvslov's street props, from the private Redline-Environment-Props (same sign-in)
 
 # The headless checks. Off in the x64-ship preset: with link-time optimisation every check
 # would redo the whole-program step when it links (minutes each, ~90 of them).

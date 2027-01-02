@@ -208,6 +208,23 @@ public:
     // Time per frame for moving finished chunks to the GPU (StreamerSettings::uploadBudgetMs):
     // raised while a teleport's black screen hides the loading.
     void setUploadBudget(float ms) { m_settings.uploadBudgetMs = ms; }
+    // The detailed level reaches no further than this (metres; <= 0: no cap), on
+    // top of the memory budget's pull-in. Deep inside a building nothing outside
+    // can be seen, so the game caps it and the outside drops to its mid level.
+    void setDetailCap(float metres)
+    {
+        if (metres == m_detailCap)
+            return;
+        m_detailCap = metres;
+        applyDetailScale();
+    }
+    float detailCap() const { return m_detailCap; }
+    // An extra layer's reach (index into StreamerSettings::extraLayerRanges), metres.
+    void setExtraLayerRange(int i, float range)
+    {
+        if (i >= 0 && size_t(i) < m_settings.extraLayerRanges.size())
+            m_settings.extraLayerRanges[size_t(i)] = range;
+    }
     // Called over and over while preload() waits, with how much of the area
     // is ready (0..1): the game draws its loading screen from it, so the
     // window keeps answering while the area loads.
@@ -358,6 +375,7 @@ private:
     VideoMemoryBudget* m_budget = nullptr;
     int m_budgetId = 0;
     float m_detailScale = 1.0f;
+    float m_detailCap = 0.0f; // setDetailCap
 
     // Shared with the background threads; guarded by m_mutex.
     mutable std::mutex m_mutex;

@@ -14,7 +14,8 @@ namespace redline::shaders {
 // plus where the cloud starts and ends along the ray (for the composite, which
 // lets nearer things show in front). Then blends with last frame's result,
 // moved to where it is now (the march is jittered, so this smooths it).
-constexpr const char* kCloudFragment = R"GLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kCloudFragment = std::string(R"GLSL(
 in vec2 vUv;
 uniform sampler2D uSurface;       // full size: w = distance to the surface (0 = sky)
 uniform sampler2D uCloudWeather;  // the weather map: cover, type, base, water
@@ -199,7 +200,8 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     // An anvil is a smooth sheet of ice, not billows.
     float sheet = anv > 0.0 && anv >= field - 1e-4 ? 1.0 : 0.0;
     // A thunderhead reads as a few huge joined domes: its own field shapes it, the billows only texture the surface.
-    float towerShare = tower > 0.0 && tower >= field - 1e-4 ? 1.0 : 0.0;
+)GLSL") +
+R"GLSL(    float towerShare = tower > 0.0 && tower >= field - 1e-4 ? 1.0 : 0.0;
     heaped *= 1.0 - sheet;
     w.g = max(w.g, sheet); // and only its edges fray in the detail pass
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
@@ -410,7 +412,8 @@ void main()
                 // Rain shafts (C3): under a raining storm's base, grey curtains of rain down to the
                 // ground in streaks, slanting a little; thin at the edges, a dark wall in the core that hides what's behind.
                 if (h < 0.0 && w.a > 0.3 && w.r > 0.5) {
-                    // The rain slants with the wind: what falls here left the base upwind of here.
+)GLSL" +
+R"GLSL(                    // The rain slants with the wind: what falls here left the base upwind of here.
                     float fall = max(cloudBaseOf(w) - p.y, 0.0);
                     vec2 src = p.xz - uCloudAloft.xy * fall * 0.35;
                     vec4 wr = cloudWeather(src);

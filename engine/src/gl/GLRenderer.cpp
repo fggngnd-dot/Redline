@@ -186,8 +186,8 @@ GLRenderer::GLRenderer(Window& window)
     frameGenStatus = "needs the Direct3D 12 renderer";
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const auto shaderStart = std::chrono::steady_clock::now();
-    m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
-    m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "scene probe", "#define PROBE 1\n");
+    m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment.c_str(), "lit");
+    m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment.c_str(), "scene probe", "#define PROBE 1\n");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
     m_ssaoShader = makeShader(shaders::kPostVertex, shaders::kSsaoFragment, "ambient occlusion");
@@ -205,8 +205,8 @@ GLRenderer::GLRenderer(Window& window)
     m_localBlurShader = makeShader(shaders::kPostVertex, shaders::kLocalBlurFragment, "local exposure");
     m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
-    m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "volumetric clouds");
-    m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "cloud shadows", "#define CLOUD_SHADOW 1\n");
+    m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment.c_str(), "volumetric clouds");
+    m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment.c_str(), "cloud shadows", "#define CLOUD_SHADOW 1\n");
     m_smokeShader = makeShader(shaders::kPostVertex, shaders::kSmokeFragment, "smoke volumes");
     m_cloudShadowTex = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, kCloudShadowSize, kCloudShadowSize, GL_LINEAR);
     glGenFramebuffers(1, &m_cloudShadowFbo);
@@ -475,19 +475,9 @@ void GLRenderer::drawSmoke(const Environment& env, const CameraView& camera, con
             return;
         }
     }
-    // The kMaxSmokeVolumes that look biggest (see below).
+    // The kMaxSmokeVolumes that look biggest, held steady from frame to frame (Renderer::pickSmokeVolumes).
+    pickSmokeVolumes(camera.position);
     std::vector<SmokeVolume>& vols = smokeVolumes;
-    if (vols.size() > kMaxSmokeVolumes) {
-        // By how big each looks (its distance in its own radii, from its edge): by plain distance a few
-        // small dust puffs at the camera's feet pushed a blast's whole cloud down the street off the list.
-        auto look = [&](const SmokeVolume& v) {
-            const float r = std::max(v.radius * std::max(v.stretch, 1.0f), 0.05f);
-            return (glm::length(v.centre - camera.position) - r) / r;
-        };
-        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(),
-                          [&](const SmokeVolume& a, const SmokeVolume& b) { return look(a) < look(b); });
-        vols.resize(kMaxSmokeVolumes);
-    }
     glm::vec4 A[kMaxSmokeVolumes], B[kMaxSmokeVolumes], C[kMaxSmokeVolumes], D[kMaxSmokeVolumes];
     for (size_t i = 0; i < vols.size(); ++i) {
         A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));
@@ -984,7 +974,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && shadowCasterAllowed(d.bounds) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         // Clusters: only the pieces inside the shadow map's box cast.
@@ -1002,7 +992,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && closeFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && (d.proxyEverywhere ? !d.hasProxy : !d.shadowProxy) && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFurShellDraw(d.params) && !isFadingIn(d) && shadowCasterAllowed(d.bounds) && closeFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         ClusterPass closeClusters;

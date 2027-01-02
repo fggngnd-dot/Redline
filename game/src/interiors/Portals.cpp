@@ -87,9 +87,11 @@ PortalGraph portalGraph(const PlacedPlan& pp)
     PortalGraph g;
     g.byRoom.resize(p.rooms.size());
     g.roomBox.resize(p.rooms.size());
+    g.openToSky.assign(p.rooms.size(), 0);
     for (size_t i = 0; i < p.rooms.size(); ++i) {
         const Room& r = p.rooms[i];
         g.roomBox[i] = worldBox(fr, r.r.u0, r.r.v0, r.r.u1, r.r.v1, p.floorY(r.floor), p.ceilingY(r.floor));
+        g.openToSky[i] = r.kind == RoomKind::LightCourt ? 1 : 0;
     }
     g.box = worldBox(fr, 0.0f, 0.0f, p.shell.W, p.shell.D, p.floorY(0) - 0.5f, p.floorY(std::max(p.floors, 1)));
     auto add = [&](Portal portal) {

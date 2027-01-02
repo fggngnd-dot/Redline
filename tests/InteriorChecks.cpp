@@ -16,6 +16,8 @@
 #include <redline/physics/PhysicsWorld.h>
 #include "Simulation.h"
 #include "Pedestrians.h"
+#include "interiors/IndoorStreaming.h"
+#include "interiors/PortalFile.h"
 #include "interiors/Occupants.h"
 #include "interiors/Tenants.h"
 #include "life/Life.h"
@@ -1369,6 +1371,8 @@ int main()
 
     std::printf("Rooms and portals\n");
     {
+        int streetViews = 0, streetSeen = 0, streetRooms = 0, streetDoorRoomMissed = 0, streetBackSeen = 0;
+        int hopsWrong = 0, noWayOut = 0, deepRooms = 0, roomsReached = 0;
         int buildingsTried = 0, unreachable = 0, roomsTried = 0, selfUnseen = 0, noOutside = 0, hidesOutside = 0;
         int doorMissed = 0, tooManyBoxes = 0, eyeInBox = 0, views = 0, seenTotal = 0, roomsTotal = 0, noRoom = 0;
         double ms = 0.0;
@@ -1432,6 +1436,9 @@ int main()
                     if (!v.seen[i])
                         ++selfUnseen;
                     outsideAny = outsideAny || v.outside;
+                    // A way out that shows on screen is never counted as out of reach (portals P2).
+                    if (v.hopsOut < 1 || v.exitMetres > 1000.0f)
+                        ++hopsWrong;
                     if (!v.outside)
                         ++hidesOutside;
                     if (boxes.size() > 64)
@@ -1456,7 +1463,125 @@ int main()
                 if (!outsideAny)
                     ++noOutside;
             }
+            // Portals P3: from the street, 12 m out from the street door, looking at it.
+            {
+                float yawDeg = 0.0f;
+                const glm::vec3 in = interiors::InteriorSystem::entry(pp, 0, yawDeg);
+                const float yaw = glm::radians(yawDeg);
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw));
+                const glm::vec3 eye = in - fwd * 12.0f + glm::vec3(0.0f, 1.6f, 0.0f);
+                const glm::mat4 vp = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f) *
+                                     glm::lookAt(eye, eye + fwd, glm::vec3(0, 1, 0));
+                const interiors::PortalView v = interiors::seeInFrom(pp, g, eye, vp, [](int) { return true; });
+                ++streetViews;
+                streetSeen += v.roomsSeen;
+                streetRooms += int(p.rooms.size());
+                const int doorRoom = interiors::roomContaining(pp, in + glm::vec3(0.0f, 1.0f, 0.0f));
+                if (doorRoom >= 0 && !v.seen[size_t(doorRoom)])
+                    ++streetDoorRoomMissed;
+                // Behind the eye: nothing.
+                const glm::mat4 back = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f) *
+                                       glm::lookAt(eye, eye - fwd, glm::vec3(0, 1, 0));
+                if (interiors::seeInFrom(pp, g, eye, back, [](int) { return true; }).roomsSeen > 0)
+                    ++streetBackSeen;
+            }
+            // Portals P2: the rooms deep inside (no way out in them or the next room), where the
+            // outside streams down.
+            for (size_t i = 0; i < p.rooms.size(); ++i) {
+                const interiors::Room& room = p.rooms[i];
+                if (room.kind == interiors::RoomKind::LiftShaft || room.kind == interiors::RoomKind::LightCourt)
+                    continue;
+                const interiors::Rect in = interiors::innerRect(p, room.r);
+                const glm::vec3 eye = pp.frame.P(in.centre().x, in.centre().y, p.floorY(room.floor) + 1.6f);
+                if (interiors::roomContaining(pp, eye) != int(i))
+                    continue;
+                interiors::PortalView v;
+                interiors::reachOutside(pp, g, int(i), eye, [](int) { return true; }, v);
+                ++roomsReached;
+                if (v.hopsOut < 0)
+                    ++noWayOut;
+                else if (v.hopsOut >= 2)
+                    ++deepRooms;
+            }
         }
+        std::printf("  portals P2: %d of %d rooms are deep inside (no way out in them or the next)\n", deepRooms, roomsReached);
+        std::printf("  portals P3: from the street %.1f of %.1f rooms seen on average (%d views)\n",
+                    streetViews ? double(streetSeen) / streetViews : 0.0, streetViews ? double(streetRooms) / streetViews : 0.0, streetViews);
+        check(streetDoorRoomMissed == 0, "from the street, the room behind the glazed street door is seen", streetDoorRoomMissed);
+        check(streetBackSeen == 0, "with the building behind the camera, none of its rooms is seen", streetBackSeen);
+        check(streetViews > 0 && streetSeen * 5 < streetRooms * 3, "from the street, the rooms on the far sides aren't drawn (under 60% seen)",
+              streetViews ? double(streetSeen) / double(streetRooms) : 0.0);
+        check(noWayOut == 0, "every room has a way out through open doors (hopsOut >= 1)", noWayOut);
+        {
+            // Portals P4: a hand-built interior's .portals file.
+            const std::string text = "# redline portals 1\n"
+                                     "cell lobby   -6 0 -4   6 4.2 4\n"
+                                     "cell lobby    6 0 -1   9 4.2 1\n"
+                                     "cell stair   -8 0 -4  -6 12 -1\n"
+                                     "portal lobby outside  -1 0 -4  1 0 -4  1 2.4 -4  -1 2.4 -4  door front\n"
+                                     "portal lobby outside   3 1 4   5 1 4   5 2.6 4   3 2.6 4   window # street side\n"
+                                     "portal lobby stair    -6 0 -3 -6 0 -2 -6 2.1 -2 -6 2.1 -3\n";
+            interiors::PortalSet set;
+            std::string err;
+            const bool parsed = interiors::parsePortalFile(text, set.file, err);
+            // Placed turned a quarter round and moved.
+            set.place(glm::translate(glm::mat4(1.0f), glm::vec3(100.0f, 2.0f, 50.0f)) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 1, 0)));
+            auto world = [&](glm::vec3 m) { return glm::vec3(set.toWorld * glm::vec4(m, 1.0f)); };
+            const glm::vec3 eye = world({0.0f, 1.6f, 0.0f}), front = world({0.0f, 1.2f, -4.0f});
+            const glm::mat4 proj = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 2000.0f);
+            const glm::mat4 toFront = proj * glm::lookAt(eye, front, glm::vec3(0, 1, 0));
+            const interiors::PlacedPlan none{};
+            auto openAll = [](int) { return true; };
+            auto shut = [](int) { return false; };
+            const interiors::PortalView v = interiors::seeFrom(none, set.graph, set.cellContaining(eye), eye, toFront, openAll);
+            const interiors::PortalView vShut = interiors::seeFrom(none, set.graph, set.cellContaining(eye), eye, toFront, shut);
+            const glm::mat4 toBack = proj * glm::lookAt(eye, world({4.0f, 1.8f, 4.0f}), glm::vec3(0, 1, 0));
+            const interiors::PortalView vBack = interiors::seeFrom(none, set.graph, set.cellContaining(eye), eye, toBack, shut);
+            interiors::PortalView st;
+            const glm::vec3 inStair = world({-7.0f, 1.6f, -2.5f});
+            interiors::reachOutside(none, set.graph, set.cellContaining(inStair), inStair, openAll, st);
+            const glm::vec3 street = world({0.0f, 1.6f, -14.0f});
+            const interiors::PortalView in = interiors::seeInFrom(none, set.graph, street,
+                                                                  proj * glm::lookAt(street, front, glm::vec3(0, 1, 0)), openAll);
+            interiors::PortalFile bad;
+            std::string badErr;
+            const bool badFails = !interiors::parsePortalFile("cell a 0 0 0 1 1 1\nportal a b 0 0 0 1 0 0 1 1 0 0 1 0\n", bad, badErr) &&
+                                  badErr.find("line 2") != std::string::npos;
+            check(parsed && set.file.cells.size() == 2 && set.file.portals.size() == 3 && set.file.doors.size() == 1,
+                  "a .portals file reads: 2 cells (one of two boxes), 3 portals, 1 door" + (err.empty() ? "" : ": " + err), 0);
+            check(set.cellContaining(eye) == 0 && set.cellContaining(world({7.5f, 1.0f, 0.0f})) == 0 &&
+                      set.cellContaining(world({-7.0f, 5.0f, -2.0f})) == 1 && set.cellContaining(world({0.0f, 1.0f, -6.0f})) == -1,
+                  "turned and moved into the world, points fall in the right cells", 0);
+            check(v.outside && !vShut.outside, "looking at the front door: the street shows, and not with the door shut", 0);
+            check(vBack.outside, "looking at the window the other way: the street shows (a window has no door)", 0);
+            check(st.hopsOut == 2, "from the stair the way out is two rooms away", st.hopsOut);
+            check(in.roomsSeen >= 1 && in.seen[0] && !in.seen[1], "from the street the lobby shows through the door, the stair doesn't", in.roomsSeen);
+            check(badFails, "a portal to a cell that isn't there is refused, naming the line: " + badErr, 0);
+        }
+        {
+            // The streaming-down rule itself.
+            interiors::IndoorStreaming st;
+            for (int k = 0; k < 20; ++k)
+                st.step(0.1f, true, 2, 20.0f, false);
+            const bool waits = st.detailCap() == 0.0f; // 2 s: not yet
+            for (int k = 0; k < 15; ++k)
+                st.step(0.1f, true, 2, 20.0f, false);
+            const bool goesDown = st.detailCap() == interiors::IndoorStreaming::kDeepReach;
+            st.step(0.1f, true, 1, 20.0f, false); // a window in the next room: back up at once
+            const bool upAtOnce = st.detailCap() == 0.0f;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, true, 3, 4.0f, false); // a door 4 m away: never down
+            const bool nearExit = !st.down;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, true, -1, 30.0f, true); // the outside on screen: never down
+            const bool seenStaysUp = !st.down;
+            for (int k = 0; k < 40; ++k)
+                st.step(0.1f, false, 3, 30.0f, false);
+            check(waits && goesDown && upAtOnce && nearExit && seenStaysUp && !st.down,
+                  "the outside streams down after 3 s deep inside and back up at once near a way out", 0);
+        }
+        check(hopsWrong == 0, "from a habitable room a way out is always in reach (hopsOut >= 1, exit distance known)", hopsWrong);
         std::printf("  %d buildings, %d rooms stood in, %d views: %.1f of %.1f rooms seen on average, outside hidden in %d; %.3f ms a view\n",
                     buildingsTried, roomsTried, views, views ? double(seenTotal) / views : 0.0, views ? double(roomsTotal) / views : 0.0,
                     hidesOutside, views ? ms / views : 0.0);

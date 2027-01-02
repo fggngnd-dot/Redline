@@ -56,6 +56,20 @@ std::string clip(redline::OverlayCanvas& c, std::string text, float width, float
 
 } // namespace
 
+// What a finance company repossesses and a rollback carries: cars, SUVs, pickups and vans. Not an airport tug,
+// a motorhome, a caravan or a work truck (an RV on the rollback's deck, or a baggage cart, makes no repo order).
+static bool repoKind(VehicleClass c)
+{
+    switch (c) {
+    case VehicleClass::Compact: case VehicleClass::Sedan: case VehicleClass::Sports: case VehicleClass::Muscle:
+    case VehicleClass::Supercar: case VehicleClass::Classic: case VehicleClass::Luxury: case VehicleClass::OffRoad:
+    case VehicleClass::Pickup: case VehicleClass::Van:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool RepoBoard::roll(story::MissionSystem& missions, Simulation& sim, RepoOrder& o)
 {
     o = RepoOrder();
@@ -69,7 +83,8 @@ bool RepoBoard::roll(story::MissionSystem& missions, Simulation& sim, RepoOrder&
     // The car: an everyday civilian car (no liveries, nothing heavy).
     std::vector<int> civilian;
     for (int i = 0; i < int(carCatalogue().size()) && i < int(sim.carModels().size()); ++i)
-        if (everydayCar(carCatalogue()[size_t(i)]) && !carCatalogue()[size_t(i)].hidden && !carCatalogue()[size_t(i)].oneOff && !carCatalogue()[size_t(i)].paints.empty())
+        if (everydayCar(carCatalogue()[size_t(i)]) && repoKind(carCatalogue()[size_t(i)].vehicleClass) && !carCatalogue()[size_t(i)].hidden &&
+            !carCatalogue()[size_t(i)].oneOff && !carCatalogue()[size_t(i)].paints.empty())
             civilian.push_back(i);
     if (civilian.empty())
         return false;

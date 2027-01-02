@@ -20,6 +20,7 @@
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
 #include "fuel/FuelSystem.h"
+#include "fire/FireHeat.h"
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
@@ -43,6 +44,7 @@
 #include "weather/StormDamage.h"
 #include "weather/Hail.h"
 #include "weather/Floods.h"
+#include "vehicles/Amphibian.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "aircraft/Aircraft.h"
@@ -65,6 +67,7 @@
 
 namespace sandbox {
 class CarFences;
+class WalkIn;
 
 namespace memory {
 class MemoryStore;
@@ -90,6 +93,7 @@ struct SimInput : PlayerInput {
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
     float boatDive = 0.0f;               // a submarine's dive control (+1 down .. -1 up)
+    std::array<float, 6> levers{};       // a working machine's levers (-1..1: lift, swing, reach, tilt, swing2, reach2), Car::levers
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
@@ -106,6 +110,7 @@ struct SimInput : PlayerInput {
     std::vector<vehicles::Command> vehicleCommands;
     bool leaveRunning = false;   // a second press of exit just after getting out: the last car's engine stays on
     bool duck = false;           // held: duck behind the wheel
+    bool carBoost = false;       // testing (dev menu "Boost for cars"): a shove forward on the player's car this step
     bool flashHighBeams = false; // held: flash the high beams
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
@@ -258,6 +263,7 @@ public:
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
+    glm::quat seatRotation(const Car& car) const; // the way the driver faces (a machine's cab may swing)
 
     // Weapons and fighting. noise() is what pedestrian AI can read
     // (weapon drawn, aiming, shots fired and where).
@@ -553,6 +559,13 @@ public:
     std::string blowFacadeNear(float kg, float reach, glm::vec3* charge = nullptr, glm::vec3* facing = nullptr);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
+    // kW/m² of radiant heat at p from every fire: fuel pools, jets and fireballs, burning cars and buildings.
+    // `skipCar`: leave that burning car's own flames out (what it does to itself is its fire's business).
+    float fireHeatAt(const glm::vec3& p, uint32_t skipCar = 0) const;
+    const fire::FireHeat& fireHeat() const { return m_fireHeat; }
+    // Lamps burst by the heat since the last call (car id, corner: fire::HeatExposure::kCornerAt, car frame in half
+    // extents): for the pop and its little burst.
+    std::vector<std::pair<uint32_t, int>> takeLampPops() { std::vector<std::pair<uint32_t, int>> o; o.swap(m_lampPops); return o; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
     // Dev menu / --pump-fire: knock over the nearest pump with its valve failed and light it. Station or -1.
     int setNearestPumpOnFire(float reach);
@@ -724,6 +737,15 @@ public:
     void standPlayerInAircraft(aircraft::Aircraft& a, const glm::vec3& local, float yaw);
     // "F: take the captain's seat", or empty.
     const std::string& aircraftPrompt() const { return m_aircraftPrompt; }
+    // Walking about inside a road vehicle (vehicles/WalkIn.h): the cabins, the vehicle he's walking, sitting or
+    // lying in (null: none), what F would do there, and how far a camera ray gets before that vehicle's walls.
+    const WalkIn& walkIn() const { return *m_walkIn; }
+    const Car* walkInCar() const;
+    bool walkInDriverHas(const Car& car) const; // a driver has its wheel while Teo walks about (Y, TrafficSystem::adopt)
+    const std::string& walkInPrompt() const { return m_walkPrompt; }
+    float walkInCameraRay(const glm::vec3& from, const glm::vec3& to) const;
+    // Sitting or lying in one of its places (its plan's spot index; -1: not).
+    int walkInSpot() const { return m_walkSpot; }
     // The crew's pilot (aircraft/Pilot.h) flies it for you: a tour round Kaskaw, over every town and the city,
     // round and round until you take the controls (sit in the captain's seat) or ask to land. Picks up from
     // wherever it is; the plan carries on when you hand the controls back.
@@ -734,6 +756,8 @@ public:
     void climbOutOfAircraft(aircraft::Aircraft& a);
     // The parked small aircraft whose door the player stands at (F climbs aboard), or null.
     aircraft::Aircraft* aircraftToBoard();
+    // By the sill inside a cabin boarded up its own ladder, parked with the door open (F climbs down).
+    bool atLadderTop(const aircraft::Aircraft& a) const;
     // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
     const ExcavatorRide& excavatorRide() const { return m_ride; }
     bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
@@ -744,6 +768,8 @@ public:
     bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
     const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Just in a working machine (its first ten seconds at the controls): its levers' keys (CarModelData::leverNames).
+    const std::string& machinePrompt() const { return m_machinePrompt; }
     // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
     uint32_t parkExcavatorAhead(float ahead = 9.0f);
     // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
@@ -842,6 +868,7 @@ private:
     // Winter S2: the road under every car's tyres (wet, snow, slush, black
     // ice) as grip and drag for the physics, before each step.
     void stepRoadGrip();
+    void stepAmphibians(const redline::physics::DriverInput& drive); // an amphibious truck in the water: vehicles/Amphibian.h
     // Winter S5: the ice's collision round the player, what stands on it (and
     // breaks through), cold water, climbing out of a hole.
     void stepIce(const SimInput& input);
@@ -917,6 +944,13 @@ private:
     std::vector<std::pair<uint32_t, int>> m_fuelFireIds; // services' fire id -> station
     std::vector<uint32_t> m_fuelCarsLit;                 // cars a burning spill already set alight
     void stepFuel(const std::vector<CrashEvent>& crashes);
+    // Radiant heat from every fire (fire/FireHeat.h): cars near a fire char on the side facing it and in the end
+    // catch; Teo and the people round it take the heat (stepFireHeat, each step).
+    fire::FireHeat m_fireHeat;
+    fire::HeatExposure m_heatSoak;
+    float m_heatSoakTimer = 0.0f;
+    std::vector<std::pair<uint32_t, int>> m_lampPops; // (car, corner: fire::HeatExposure::kCornerAt): lamps the heat burst
+    void stepFireHeat();
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     weather::CloudSky m_clouds;
@@ -946,6 +980,7 @@ private:
     bool m_toldFrost = false;
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
+    std::unordered_map<uint32_t, vehicles::AmphibianState> m_amphibians; // by car id, while one's in the water
     // Into and out of the water (water milestone 5): after the physics step.
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;
@@ -994,6 +1029,19 @@ private:
     void stepAircraftBefore(const SimInput& input);
     void stepAircraftAfter();
     bool aircraftGetInOrOut(); // true: F was for an aircraft
+    std::unique_ptr<WalkIn> m_walkIn;
+    uint32_t m_walkCar = 0; // seated or lying in this walk-in vehicle (m_walkSpot)
+    float m_walkSlideWait = 0.0f;
+    uint32_t m_stairCar = 0;   // climbing (or coming down) this vehicle's stairs (WalkInPlan::stairs)
+    float m_stairS = 0.0f, m_stairDir = 0.0f, m_stairPhase = 0.0f; // how far along them, which way, the stride
+    int m_walkSpot = -1;
+    std::string m_walkPrompt;
+    void stepWalkInBefore(const SimInput& input);
+    void stepWalkInAfter();
+    bool walkInGetInOrOut(); // true: F was for walking about inside a vehicle (vehicles/WalkInSim.cpp)
+    void walkInDriver();     // Y: a driver takes the wheel (Teo gets up into the back), or pulls over / drives on
+    bool walkInStand(const Car& car, const glm::vec3& local, float faceYaw, const glm::vec3* from = nullptr);
+    Car* hitchedCaravanAt(const glm::vec3& feet); // a still, hitched caravan with him by its coupler (F unhitches it)
     void standUpInAircraft();
     std::unique_ptr<bikes::BikeSystem> m_bikes;
     bikes::Bike* m_playerBike = nullptr;
@@ -1027,6 +1075,9 @@ private:
     void finishLeaving(Car& car);
     void stepWalkToCar(SimInput& input); // walks him up to the door, then gets in
     std::string m_excavatorPrompt;
+    std::string m_machinePrompt;
+    uint32_t m_machineHintCar = 0;
+    float m_machineHintUntil = 0.0f;
     struct ExcavatorBodies {
         JPH::BodyID tracks, house;
         bool seen = false;

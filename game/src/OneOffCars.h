@@ -82,6 +82,8 @@ struct OneOffPose {
     float engineTurn = 0.0f;             // degrees the engine has turned (a fan), wrapped
     float driveTurn = 0.0f;              // degrees the prop shafts have turned, wrapped
     float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
+    // A walk-in vehicle's pieces opened by hand (Car::use; null: all shut).
+    const std::vector<float>* use = nullptr;
 };
 
 // Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]
@@ -123,6 +125,10 @@ public:
     size_t heldBytes() const;
     bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
               const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out);
+    // A wreck's own engine bay (the fixed body under its hood, cut when the full model is read), for DamageView to
+    // draw when the hood has sprung or torn off. Asks for the full model like draw() does (within kLoadPieces);
+    // null until it is loaded, or when the model has no separate hood.
+    const redline::Mesh* bay(int model, const CarModelData& data, float dist);
     // Its wheels and brakes, if it is loaded (null pointers if not).
     Wheels wheels(int model) const;
     // How many cars' full meshes are held just now.
@@ -147,14 +153,16 @@ private:
         std::unique_ptr<redline::PreparedUpload> prepared;
     };
     using ReadyPack = std::vector<Ready>;
-    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h)
+    // (cut: also matches the light bodies' triangles to the pack's real doors, hood and trunk, DoorCuts.h;
+    //  walkIn: a room to walk about in, its pale cabin toned)
     static ReadyPack readAndPrepare(const std::string& path, const CarShape& shape, float wheelRadius, const CarInsideRule& inside,
-                                    const DoorCutSource* cut = nullptr);
+                                    const DoorCutSource* cut = nullptr, bool baked = false, bool walkIn = false);
     struct Entry {
         std::future<ReadyPack> loading;
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
         std::vector<Piece> pieces;
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
+        std::unique_ptr<redline::Mesh> bay; // cutBay's
         bool ready = false, failed = false;
         double used = 0.0; // the last time it was near (drawn or wanted)
         size_t bytes = 0; // on the card so far
@@ -170,6 +178,8 @@ private:
         float wheelRadius = 0.0f;
         std::shared_ptr<const DoorCutSource> cut; // null: no door cut wanted with this read
         CarInsideRule inside;
+        bool baked = false; // CarModelData::bakedGrime
+        bool walkIn = false; // a room to walk about in: its pale cabin toned (tonePaleCabin)
         std::promise<ReadyPack> done;
     };
     std::future<ReadyPack> startRead(const CarModelData& data, std::shared_ptr<const DoorCutSource> cut = nullptr);

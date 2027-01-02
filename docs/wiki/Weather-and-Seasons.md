@@ -12,7 +12,8 @@
   kilometres across, grows, drifts with the wind and moves off.
 - **Storm skies** close into one low, dark blue-grey dome. Green appears only under a strong supercell,
   the sky before a tornado, and nowhere else. Rain hides the distance by how hard it falls, comes in
-  sheets the wind sweeps past, and bounces up as splash mist; cars throw spray on wet roads.
+  sheets the wind sweeps past, and bounces up as splash mist; cars throw spray on wet roads: a mist
+  off each tyre that grows with speed and with how hard it is raining, left trailing behind the car.
 - **Wind** by region (stronger in the mountains, on the lake shore and higher up) moves trees, grass,
   hair, clothes, flags and litter.
 - **Sound** from real recordings: rain by surface, on the car roof and at the window, storm wind,

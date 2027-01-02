@@ -278,22 +278,28 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
     // that fall back within a metre or two.
     const glm::vec3 back = -carVelocity / speed;
     const int mist = smokeColour(glm::vec3(0.74f, 0.77f, 0.78f));
-    float n = speed * water * 0.9f * dt;
+    // (12-31: at 50 km/h the mist was a few faint fist-sized wisps, close to invisible. Real spray off a wet
+    // road grows fast with speed: a plume as high as the wheel arch off each tyre at town speeds, a veil you
+    // can hardly see through behind traffic on the expressway. It is left behind, not carried along.)
+    const float pace = std::clamp((speed - 4.0f) / 10.0f, 0.0f, 1.0f); // next to nothing at a crawl
+    float n = water * pace * speed * (0.6f + 0.04f * speed) * dt;
+    const glm::vec3 side = glm::normalize(glm::cross(back, glm::vec3(0.0f, 1.0f, 0.0f)));
     while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
         if (n < 1.0f && random() > n)
             break;
         n -= 1.0f;
         Particle q;
         q.smoke = mist;
-        q.opacity = std::clamp(0.08f + 0.004f * speed, 0.08f, 0.22f) * (0.6f + 0.6f * water);
-        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.1f;
-        q.velocity = carVelocity * 0.45f + glm::vec3(0.0f, 0.5f + 0.8f * random(), 0.0f) + back * (0.4f + 0.04f * speed) + randomDir() * 0.5f;
+        q.opacity = std::clamp(0.05f + 0.011f * speed, 0.08f, 0.36f) * (0.5f + 0.7f * water);
+        q.position = contact + back * (0.4f + 0.2f * random()) + glm::vec3(0.0f, 0.18f + 0.15f * random(), 0.0f) + randomDir() * 0.12f;
+        q.velocity = carVelocity * 0.3f + glm::vec3(0.0f, 0.4f + 0.6f * random() + 0.02f * speed, 0.0f) + back * (0.3f + 0.03f * speed) +
+                     side * ((random() - 0.5f) * 1.2f) + randomDir() * 0.35f;
         q.color = glm::vec3(0.74f, 0.77f, 0.78f);
-        q.size = 0.08f + 0.06f * random();
-        q.grow = 0.45f + 0.012f * speed;
-        q.maxLife = 0.7f + 0.7f * random();
-        q.gravity = 0.4f; // the finest droplets hang as mist
-        q.drag = 2.6f;
+        q.size = 0.16f + 0.1f * random();
+        q.grow = 0.5f + 0.035f * speed;   // metres a second: about a metre and a half across by the time it fades
+        q.maxLife = 0.9f + 0.9f * random();
+        q.gravity = 0.3f; // the finest droplets hang as mist
+        q.drag = 2.2f;
         m_particles.push_back(q);
     }
     float d = speed * water * 3.0f * dt;
@@ -400,17 +406,21 @@ void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVeloci
                      glm::vec3(0.0f, 0.6f + 1.4f * random(), 0.0f) + randomDir() * 0.8f;
         q.color = glm::vec3(0.93f, 0.95f, 0.98f) * (0.9f + 0.1f * random());
         // Mostly a soft, faint powder cloud; one in four a fleck you can pick out.
-        if (random() < 0.75f) {
+        // (12-31: the powder puffs were small and short-lived, so they read as white blobs stuck at each wheel;
+        // real powder off a tyre spreads into a soft trail a metre or two across that drifts and settles.)
+        const bool powder = random() < 0.75f;
+        if (powder) {
             q.smoke = smokeColour(glm::vec3(0.94f, 0.96f, 0.99f));
-            q.opacity = 0.14f + 0.12f * std::clamp(slip / 10.0f, 0.0f, 1.0f);
-            q.size = 0.06f + 0.06f * random();
-            q.grow = 0.35f;
+            q.opacity = 0.1f + 0.1f * std::clamp(slip / 10.0f, 0.0f, 1.0f);
+            q.size = 0.1f + 0.08f * random();
+            q.grow = 0.55f + 0.02f * std::abs(along);
+            q.velocity = glm::mix(q.velocity, carVelocity * 0.2f + glm::vec3(0.0f, q.velocity.y * 0.6f, 0.0f), 0.4f); // left behind
         } else {
             q.size = 0.004f + 0.006f * random();
             q.stretch = 0.01f;
             q.grow = 0.0f;
         }
-        q.maxLife = 0.6f + 0.8f * random();
+        q.maxLife = powder ? 1.0f + 1.2f * random() : 0.6f + 0.8f * random();
         q.gravity = 1.6f; // powder: falls slowly, mostly blown along
         q.drag = 2.6f;
         m_particles.push_back(q);
@@ -1034,8 +1044,8 @@ bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& 
         return true;
     }
     const BoneTransform fore = bones[weaponInfo(id).hold == HoldStyle::Bow ? ForeArmL : ForeArmR].at(blend);
-    pos = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
     const WeaponHold& hold = combat.hold();
+    pos = hold.hands.world(fore, weaponInfo(id).hold == HoldStyle::Bow, m_rig.scale());
     if (player.state() == Player::State::OnFoot && hold.posed) {
         const glm::quat facing = yawRotation(player.yaw());
         rot = basis(facing * hold.forwardModel, facing * hold.upModel);
@@ -1080,7 +1090,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     if (combat.current() == WeaponId::Rocket && combat.reloading() && reloadAt > 0.3f && reloadAt < 0.66f &&
         weaponTransform(sim, blend, gunPos, gunRot)) {
         const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
-        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::vec3 palm = combat.hold().hands.world(fore, true, m_rig.scale());
         const glm::vec3 inHand = palm + gunRot * glm::vec3(0.0f, 0.03f, -0.08f);
         const glm::vec3 bore = gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle;
         const glm::vec3 out1 = bore + gunRot * glm::vec3(0.0f, 0.0f, 0.24f);
@@ -1312,7 +1322,7 @@ void CombatView::drawBow(const Simulation& sim, float blend, const glm::vec3& gu
     const bool drawn = combat.raised() && !combat.reloading() && sim.player().state() == Player::State::OnFoot;
     if (drawn) {
         const BoneTransform fore = sim.playerBones()[ForeArmR].at(blend);
-        nock = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        nock = combat.hold().hands.world(fore, false, m_rig.scale());
     }
     // The string: two thin rods meeting at the nock point.
     redline::MeshBuilder mb;

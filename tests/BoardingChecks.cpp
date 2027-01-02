@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Simulation.h"
 #include "World.h"
+#include "vehicles/Occupants.h"
 
 #include <algorithm>
 #include <cmath>
@@ -235,9 +236,57 @@ int main()
         check(rolling > 7.0f && !everDown && !sim.playerCar() && sim.player().state() == Player::State::OnFoot,
               "rolling at 30 km/h, F: he brakes to a stop and climbs out on his feet (not thrown down)", everDown ? 0.0 : 1.0);
     }
+    std::printf("The dev boost (dev menu \"Boost for cars\"):\n");
+    {
+        // A second from a standstill on the throttle, with and without the boost held: short, so the car
+        // is off and rolling before it can reach anything in the street.
+        const int model = findModel(sim, [](const CarDesign& d, const CarModelData& m) { return d.style == BodyStyle::Sedan && !m.tractor; });
+        auto run = [&](bool boost) {
+            Simulation fresh(world); // (a street of its own: nothing left over from the scenes above)
+            for (int i = 0; i < 180; ++i)
+                fresh.update({}, Simulation::kStep);
+            fresh.spawnPlayerInCar(model, fresh.player().feet(), fresh.player().yaw());
+            for (int i = 0; i < 30; ++i)
+                fresh.update({}, Simulation::kStep);
+            SimInput go; // (on the throttle: a car standing still holds itself on its brakes)
+            go.drive.throttle = 1.0f;
+            go.carBoost = boost;
+            for (float t = 0.0f; t < 1.0f; t += Simulation::kStep)
+                fresh.update(go, Simulation::kStep);
+            return fresh.playerCar() && fresh.playerCar()->vehicle ? glm::length(fresh.playerCar()->vehicle->state().velocity) : -1.0f;
+        };
+        const float still = run(false), boosted = run(true);
+        std::printf("    (after 1 s: %.2f m/s without, %.1f m/s with the boost held)\n", still, boosted);
+        check(boosted > still + 4.0f, "the boost held shoves the car forward from a standstill", boosted);
+    }
     if (g_failures)
         std::printf("%d boarding check(s) FAILED\n", g_failures);
     else
         std::printf("All boarding checks passed\n");
+    {
+        // Dead in the seat of a blown-up car (New Year playtest: the driver of a burning wreck sat up with his hands
+        // together on the wheel): slumped, the hands down off the wheel, the chin on the chest.
+        const phys::HumanoidRig& rig = sim.player().rig();
+        auto world = [&](const phys::HumanoidPose& pose) {
+            std::array<phys::BoneTransform, phys::BoneCount> w{};
+            rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), w);
+            return w;
+        };
+        const auto drive = world(Occupants::driving(0.0f, 0.0f));
+        float drop = 1e9f, chin = 0.0f;
+        for (uint64_t seed = 1; seed <= 20; ++seed) {
+            const auto dead = world(Occupants::deadInSeat(seed * 7919u));
+            for (int b : {int(phys::ForeArmL), int(phys::ForeArmR)}) {
+                auto hand = [&](const std::array<phys::BoneTransform, phys::BoneCount>& w) {
+                    return w[size_t(b)].position + w[size_t(b)].rotation * glm::vec3(0.0f, -0.27f * rig.scale(), 0.0f);
+                };
+                drop = std::min(drop, hand(drive).y - hand(dead).y);
+            }
+            chin += (dead[size_t(phys::Head)].rotation * glm::vec3(0, 0, 1)).y / 20.0f;
+        }
+        std::printf("dead in the seat (20 of them): hands at least %.2f m under the wheel hold, face pointing %.2f down\n", double(drop), double(-chin));
+        check(drop > 0.08f, "dead in a blown-up car: the hands have fallen off the wheel (m lower, least)", drop);
+        check(chin < -0.35f, "...and the chin is down on the chest (the face's forward, y)", chin);
+    }
     return g_failures ? 1 : 0;
 }

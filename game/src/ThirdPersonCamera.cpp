@@ -51,7 +51,9 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
 
     const glm::vec3 f = forward();
     const glm::vec3 right = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
-    const float shoulderNow = shoulder + (0.62f - shoulder) * zoom;
+    // (In a cabin, further over the shoulder: he stands to one side of the view, not in front of the aisle.)
+    const float shoulderBase = closeIn > 0.0f ? std::max(shoulder, 0.62f) : shoulder;
+    const float shoulderNow = shoulderBase + (0.62f - shoulderBase) * zoom;
     const glm::vec3 pivot = m_target + right * shoulderNow;
     // Pull in if a wall is in the way; ease back out when it's clear.
     const float back = closeIn > 0.0f ? std::min(distance, closeIn) : distance;
@@ -83,8 +85,31 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
         m_currentDistance = target; // snap in at once
     else
         m_currentDistance += (target - m_currentDistance) * (1.0f - std::exp(-4.0f * dt));
-    const float pull = std::clamp(m_currentDistance / std::max(wanted, 0.01f), 0.0f, 1.0f);
+    // (In a cabin the whole way over his shoulder even when pulled in, so he stands beside the aisle, not in it:
+    // the walls were tested out to that side.)
+    const float pull = closeIn > 0.0f && walls ? 1.0f : std::clamp(m_currentDistance / std::max(wanted, 0.01f), 0.0f, 1.0f);
     m_position = m_target + right * shoulderNow * pull - f * m_currentDistance;
+    // In a cabin too tight to stand back in (a double-decker's top deck, a van's aisle): his own eyes, so he never
+    // fills the view. Back out over his shoulder as soon as there's room.
+    {
+        bool tight = closeIn > 0.0f && walls && target < 1.6f;
+        // ...or where anything (a luggage rack, a pole, a locker) comes within 40 cm of where the camera would be.
+        if (closeIn > 0.0f && walls && !tight) {
+            const glm::vec3 upV = glm::normalize(glm::cross(right, f));
+            for (const glm::vec3& d : {right, -right, upV, -upV, f, -f})
+                if (walls(m_position, m_position + d * 0.4f) < 1.0f) {
+                    tight = true;
+                    break;
+                }
+        }
+        m_firstPerson += (float(tight) - m_firstPerson) * (1.0f - std::exp(-10.0f * dt));
+        if (closeIn <= 0.0f)
+            m_firstPerson = 0.0f;
+        if (m_firstPerson > 0.001f) {
+            const glm::vec3 eye = m_target + glm::vec3(0.0f, 0.14f, 0.0f) + f * 0.24f;
+            m_position = glm::mix(m_position, eye, m_firstPerson);
+        }
+    }
     // Through the scope: the view from just past the muzzle along the line
     // of sight (so neither the rifle nor the shooter's head is in the way).
     const float sc = std::clamp(scope, 0.0f, 1.0f);

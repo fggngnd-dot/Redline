@@ -23,7 +23,9 @@ function Run-Cmake { & cmake @args; if ($LASTEXITCODE -ne 0) { throw "cmake $arg
 
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
   # Not in a Developer PowerShell: find Visual Studio and load its x64 compiler environment.
-  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+  $vswhere = @("${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe",
+               "${env:ProgramFiles}\Microsoft Visual Studio\Installer\vswhere.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $vswhere) { throw "vswhere.exe (the Visual Studio Installer) wasn't found: run this from a Developer PowerShell for VS instead" }
   $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
   if (-not $vs) { throw "Visual Studio with the C++ tools wasn't found" }
   $vars = & cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
@@ -50,7 +52,7 @@ Push-Location (Join-Path $build "bin")
 foreach ($r in $runs) {
   Write-Host "  $($r.name)"
   & .\RedlineSandbox.exe @common @($r.args) *> "pgo-training.log"
-  if ($LASTEXITCODE -ne 0) { Write-Host "  (exit $LASTEXITCODE: its counts are kept all the same; see bin\pgo-training.log)" -ForegroundColor Yellow }
+  if ($LASTEXITCODE -ne 0) { Write-Host "  (exit $($LASTEXITCODE): its counts are kept all the same; see bin\pgo-training.log)" -ForegroundColor Yellow }
 }
 Pop-Location
 Remove-Item env:VCPROFILE_PATH

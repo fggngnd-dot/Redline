@@ -102,9 +102,9 @@ struct Ordnance {
     uint32_t stuckCar = 0;   // ...to a car (its id), riding along with it
     glm::vec3 carLocal{0.0f}, carLocalNormal{0.0f, 1.0f, 0.0f};
     float motor = 0.0f;      // rockets: seconds the motor has burned
-    glm::vec3 from{0.0f};    // where it was launched (rockets arm a few metres out)
+    glm::vec3 from{0.0f};    // where it was launched
     glm::vec3 heading{0.0f, 0.0f, 1.0f}; // the way it last flew (a rocket lying still points this way)
-    bool dud = false;        // a rocket that hit something before it armed: never goes off
+    bool dud = false;        // (no longer set: rockets always go off; kept for old saves and the dud clean-up)
 };
 
 // Small sounds ordnance makes before it goes off (GunAudio).
@@ -155,6 +155,9 @@ public:
     float sinceHit() const { return m_sinceHit; }      // seconds since a bullet hit a person (hit marker)
     bool lastHitKilled() const { return m_lastHitKilled; }
     const WeaponHold& hold() const { return m_hold; }
+    // Where Teo's hands hold things now (his own hand skeleton, the grip they're in): the weapon, his arms'
+    // aim, the muzzle and the throw all go by it. Set each frame by whoever poses his hands.
+    void setHands(const HandHold& h) { m_hold.hands = h; }
     // Where the shot would land (for the HUD to show it red over a person).
     bool aimOnPerson() const { return m_aimOnPerson; }
 

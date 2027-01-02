@@ -325,6 +325,8 @@ void WorldStreamer::applyDetailScale()
         return;
     float& detailed = m_settings.lodRanges[0];
     detailed *= m_detailScale;
+    if (m_detailCap > 0.0f)
+        detailed = std::min(detailed, m_detailCap);
     if (m_settings.lodRanges.size() > 1)
         detailed = std::min(detailed, m_settings.lodRanges[1] - 1.0f);
 }
@@ -751,7 +753,10 @@ void WorldStreamer::unloadFar(const glm::vec3& cameraPos)
         const float d = needDistance(cameraPos, c);
         LoadedChunk& slot = it->second;
         for (int l = 0; l < layerCount(); ++l) {
-            if (d <= layerRange(l) + m_settings.unloadMargin)
+            // (Under a detail cap, setDetailCap, the detailed level goes into the cache right past
+            // it: nothing of it can be seen, and the budget may then take it back.)
+            const float margin = l == 0 && m_detailCap > 0.0f ? 0.0f : m_settings.unloadMargin;
+            if (d <= layerRange(l) + margin)
                 continue;
             const size_t li = size_t(l);
             const uint64_t jk = jobKey(c, l);
