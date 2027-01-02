@@ -549,6 +549,7 @@ bool writeRadioDemo(const std::string& path)
 //   --vehicle-showroom [ROW]   start in the vehicle showroom (every vehicle, off the map), at that row if named
 //   --teleport-at N X Z        at frame N, the dev menu teleport to X Z (closes the vehicle showroom first)
 //   --open-up                  ... with every door, hood and trunk open
+//   --windows-down F           the car show's side windows this far down (0..1): looking at the glass in its door
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
@@ -960,6 +961,7 @@ struct Options {
     std::string vehicleShowroomRow;
     bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
     bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
+    float windowsDown = -1.0f; // --windows-down F: the car show's side windows this far down (0..1)
     float openDoors = -1.0f; // --open-doors F: the car show's doors this far open (0..1), lids shut
     bool newSetRow = false;  // --new-set: the same show, of vvslov's handed-over cars (NewSetCars.h)
     int showOnly = -1;       // --show-only N: the car show holds only catalogue model N, out in the open
@@ -1589,6 +1591,8 @@ Options parseOptions(int argc, char** argv)
             o.showPaint = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--open-up")) {
             o.oneOffOpen = true;
+        } else if (!std::strcmp(argv[i], "--windows-down") && i + 1 < argc) {
+            o.windowsDown = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--open-doors") && i + 1 < argc) {
             o.openDoors = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
@@ -11509,7 +11513,7 @@ int run(int argc, char** argv, bool timeTravel)
                 if (!cmd.parts.empty()) {
                     // A handed-over car's other pieces (NewSetCars.h): windows, needles, pedals, lever, wipers, arms.
                     for (int w = 0; w < 4; ++w)
-                        pose.windows[size_t(w)] = c->controls.window(w);
+                        pose.windows[size_t(w)] = opt.windowsDown >= 0.0f ? std::min(opt.windowsDown, 1.0f) : c->controls.window(w);
                     const bool live = c->controls.engineRunning();
                     const float kmh = std::abs(vs.forwardSpeed) * 3.6f;
                     pose.needles[0] = std::clamp(kmh / 260.0f, 0.0f, 1.0f); // a dial to 260 km/h (160 mph)

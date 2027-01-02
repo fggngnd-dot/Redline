@@ -168,6 +168,9 @@ private:
         size_t bytes = 0; // on the card so far
         int uploadFrames = 0, uploadPieces = 0; // for the log line once it's all on
         double uploadMs = 0.0, slowestUploadMs = 0.0;
+        // The side windows' glass and their doors, points and normals, kept until every piece is on so each
+        // window's run down its door can be measured (windowRun), then let go.
+        std::unordered_map<std::string, std::vector<std::pair<glm::vec3, glm::vec3>>> shapes;
     };
     void upload(Entry& e, const CarModelData& data, bool all);
     // The reads run on one loader thread of its own, fed from a queue: starting one is a push. (12-28 on vvslov's

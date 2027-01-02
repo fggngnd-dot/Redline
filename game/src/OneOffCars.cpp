@@ -595,7 +595,19 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
             shift = glm::vec3(row);
             turn = glm::mat3_cast(glm::angleAxis(glm::radians(row.w), glm::vec3(1.0f, 0.0f, 0.0f)));
         } else if (q.driver == PieceDriver::Window) {
-            shift = q.axis * (q.slide * std::clamp(pose.windows[size_t(q.which & 3)], 0.0f, 1.0f));
+            const float open = std::clamp(pose.windows[size_t(q.which & 3)], 0.0f, 1.0f);
+            if (q.run.size() >= 2) {
+                // Down the door's channel (windowRun): the glass's bottom edge point to the row's place, turned with
+                // the channel about the car's length.
+                const float f = open * float(q.run.size() - 1);
+                const size_t a = std::min(size_t(f), q.run.size() - 1), b = std::min(a + 1, q.run.size() - 1);
+                const glm::vec3 row = glm::mix(q.run[a], q.run[b], f - float(a));
+                turn = glm::mat3_cast(glm::angleAxis(row.z, glm::vec3(0.0f, 0.0f, 1.0f)));
+                const glm::vec3 from(q.runFrom, q.pivot.z), to(row.x, row.y, q.pivot.z);
+                shift = (to - turn * from) - (q.pivot - turn * q.pivot);
+            } else {
+                shift = q.axis * (q.slide * open);
+            }
         } else if (q.driver == PieceDriver::Axle) {
             // A beam axle: up with its wheels' mean, tipped by their difference.
             const size_t a = size_t(q.which), b = a + 1;
@@ -843,6 +855,132 @@ OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, co
     return out;
 }
 
+// A side window's run down its door (PiecePart::run), from the glass's and the door's shapes at rest. Across the car,
+// in a slice through the middle of the pane: the glass's bottom edge, the line its lower part leans on, and the door
+// below (its outer skin and inner face every centimetre down). The pane turns onto the door cavity's line and runs down it.
+// The travel takes the whole pane in, 3 cm past its highest point, but not past the bottom of the skin that was found.
+static void windowRun(const PiecePart& q, const std::vector<std::pair<glm::vec3, glm::vec3>>& glass,
+                      const std::vector<std::pair<glm::vec3, glm::vec3>>* door)
+{
+    q.runMeasured = true;
+    if (glass.size() < 12)
+        return;
+    float z0 = 1e9f, z1 = -1e9f, xs = 0.0f, top = -1e9f;
+    for (const auto& [p, n] : glass) {
+        top = std::max(top, p.y);
+        z0 = std::min(z0, p.z);
+        z1 = std::max(z1, p.z);
+        xs += p.x;
+    }
+    const float side = xs >= 0.0f ? 1.0f : -1.0f, zm = 0.5f * (z0 + z1), half = std::max(0.06f, 0.08f * (z1 - z0));
+    // The pane's outer face in the slice, as (u, y): u = x outward (+ on either side of the car).
+    std::vector<glm::vec2> face;
+    for (const auto& [p, n] : glass)
+        if (std::abs(p.z - zm) <= half && n.x * side > 0.2f)
+            face.emplace_back(p.x * side, p.y);
+    if (face.size() < 6)
+        return;
+    float yb = 1e9f, yt = -1e9f;
+    for (const glm::vec2& f : face) {
+        yb = std::min(yb, f.y);
+        yt = std::max(yt, f.y);
+    }
+    const float height = yt - yb;
+    if (height < 0.08f)
+        return;
+    glm::vec2 edge(0.0f);
+    int ne = 0;
+    for (const glm::vec2& f : face)
+        if (f.y < yb + 0.01f) {
+            edge += f;
+            ++ne;
+        }
+    edge /= float(ne);
+    // (All the way in: the pane's highest point, anywhere along it, 3 cm under where its bottom edge started.)
+    float travel = top - edge.y + 0.03f;
+    // The door below the edge, per centimetre: its outer skin (outermost point) and its inner face (innermost).
+    constexpr float kStep = 0.01f;
+    const int bins = int((travel + 0.06f) / kStep) + 1;
+    std::vector<float> skin(size_t(bins), -1e9f), card(size_t(bins), 1e9f);
+    if (door)
+        for (const auto& [p, n] : *door) {
+            if (std::abs(p.z - zm) > half)
+                continue;
+            const int k = int(std::floor((edge.y + 0.02f - p.y) / kStep));
+            if (k < 0 || k >= bins)
+                continue;
+            if (n.x * side >= 0.5f)
+                skin[size_t(k)] = std::max(skin[size_t(k)], p.x * side);
+            // (The door's inner face, towards the cabin: not the armrest or pull handle standing further in.)
+            if (n.x * side <= -0.3f && p.x * side > edge.x - 0.12f)
+                card[size_t(k)] = std::min(card[size_t(k)], p.x * side);
+        }
+    // (Gaps filled from their neighbours; where the skin runs out, the travel stops.)
+    int last = -1, found = 0;
+    for (int k = 0; k < bins; ++k)
+        if (skin[size_t(k)] > -1e8f) {
+            if (last >= 0)
+                for (int j = last + 1; j < k; ++j)
+                    skin[size_t(j)] = glm::mix(skin[size_t(last)], skin[size_t(k)], float(j - last) / float(k - last));
+            last = k;
+            ++found;
+        }
+    { // (Smoothed: the outermost within 2 cm either way, so a handle recess or a crease doesn't dent it.)
+        std::vector<float> wide = skin;
+        for (int k = 0; k <= last; ++k)
+            for (int j = std::max(0, k - 2); j <= std::min(last, k + 2); ++j)
+                wide[size_t(k)] = std::max(wide[size_t(k)], skin[size_t(j)]);
+        skin = std::move(wide);
+    }
+    std::vector<glm::vec3> rows;
+    constexpr int kRows = 9;
+    q.runFrom = glm::vec2(edge.x * side, edge.y);
+    const bool skinned = door && found >= 8 && last >= 6;
+    if (skinned)
+        travel = std::min(travel, float(last) * kStep - 0.03f);
+    // The door's cavity below the belt: the middle between its outer skin and its inner face, as a line (least
+    // squares over the travel). The pane turns about its bottom edge (the belt slot) until it lies along that line,
+    // over the first third of the travel, and slides down it: so a pane leaning in at the top (most are) goes into
+    // the door and not out behind the door card into the cabin, which is what a plain drop did.
+    double my = 0, mu = 0, myy = 0, myu = 0, n = 0;
+    if (skinned)
+        for (int k = 3; k <= last && float(k) * kStep <= travel + 0.02f; ++k)
+            if (card[size_t(k)] < 1e8f && card[size_t(k)] < skin[size_t(k)] - 0.01f) {
+                const double y = edge.y + 0.02f - (float(k) + 0.5f) * kStep, u = 0.5 * (card[size_t(k)] + skin[size_t(k)]);
+                my += y; mu += u; myy += y * y; myu += y * u; n += 1;
+            }
+    auto slopeOf = [](double n, double my, double mu, double myy, double myu) {
+        const double vy = n > 0 ? myy / n - (my / n) * (my / n) : 0.0;
+        return vy > 1e-8 ? std::clamp(float((myu / n - (my / n) * (mu / n)) / vy), -0.8f, 0.8f) : 0.0f; // du/dy
+    };
+    // The pane's own lean, over its lower third.
+    double gy = 0, gu = 0, gyy = 0, gyu = 0, gn = 0;
+    const float lower = yb + std::max(0.35f * height, 0.06f);
+    for (const glm::vec2& f : face)
+        if (f.y <= lower) {
+            gy += f.y; gu += f.x; gyy += f.y * f.y; gyu += f.y * f.x; gn += 1;
+        }
+    const float paneLean = slopeOf(gn, gy, gu, gyy, gyu);
+    const float cavityLean = n >= 6 ? slopeOf(n, my, mu, myy, myu) : paneLean;
+    // (Downward directions (du/dy taken going down is -lean); the turn takes the first onto the second.)
+    const float turnBy = std::clamp(std::atan2(-1.0f, -cavityLean) - std::atan2(-1.0f, -paneLean), -0.5f, 0.5f);
+    const glm::vec2 down = glm::normalize(glm::vec2(-cavityLean, -1.0f));
+    // (And over the same first third the edge moves across onto the cavity's middle line, clear of the inner face.)
+    const bool cavity = n >= 6;
+    const float midY = cavity ? float(my / n) : 0.0f, midU = cavity ? float(mu / n) : 0.0f;
+    for (int i = 0; i < kRows; ++i) {
+        const float f = float(i) / float(kRows - 1);
+        const float t = std::clamp(f / 0.33f, 0.0f, 1.0f), ease = t * t * (3.0f - 2.0f * t);
+        glm::vec2 at = edge + down * (travel * f);
+        if (cavity) {
+            const float across = std::clamp(midU + cavityLean * (at.y - midY) - at.x, -0.04f, 0.04f);
+            at.x += across * ease;
+        }
+        rows.emplace_back(at.x * side, at.y, turnBy * ease * side);
+    }
+    q.run = std::move(rows);
+}
+
 void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
 {
     static const char* const kDoors[4] = {"door_front_left", "door_front_right", "door_rear_left", "door_rear_right"};
@@ -877,6 +1015,13 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             for (size_t k = 0; k < data.parts.size(); ++k)
                 if (data.parts[k].name == part)
                     p.part = int(k);
+            // (Side windows' glass and the doors they run in: kept for windowRun.)
+            if (startsWith(name, "glass_window") || startsWith(name, "door_")) {
+                auto& keep = e.shapes[name];
+                keep.reserve(m.vertices.size());
+                for (const redline::Vertex& v : m.vertices)
+                    keep.emplace_back(v.position, v.normal);
+            }
             p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
             e.pieces.push_back(std::move(p));
             continue;
@@ -912,6 +1057,20 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
     e.uploadMs += ms;
     e.slowestUploadMs = std::max(e.slowestUploadMs, ms);
     if (e.waiting.empty()) {
+        // Every side window's run down its door, once the glass and the door are both in.
+        for (const PiecePart& q : data.parts) {
+            if (q.driver != PieceDriver::Window || q.runMeasured)
+                continue;
+            const auto g = e.shapes.find("glass_" + q.name);
+            if (g == e.shapes.end())
+                continue;
+            const std::vector<std::pair<glm::vec3, glm::vec3>>* door = nullptr;
+            if (q.parent >= 0 && size_t(q.parent) < data.parts.size())
+                if (const auto d = e.shapes.find(data.parts[size_t(q.parent)].name); d != e.shapes.end())
+                    door = &d->second;
+            windowRun(q, g->second, door);
+        }
+        e.shapes.clear();
         e.ready = !e.pieces.empty();
         char line[512];
         std::snprintf(line, sizeof line, "Full-detail car on the card: %s, %d pieces, %.0f MB, over %d frames (%.1f ms in all, slowest frame %.1f ms)",
