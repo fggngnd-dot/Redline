@@ -2058,6 +2058,8 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
+    if (streetLifeScale < 1.0f) // (otherwise left as set: the checks empty the street with it)
+        m_traffic->maxCars = std::max(8, int(110.0f * std::clamp(streetLifeScale, 0.1f, 1.0f)));
     if (trafficEnabled && !periodStreetLife(*m_world)) // old Shy Town's traffic is its own (PeriodTraffic.h)
         { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
@@ -2067,7 +2069,7 @@ void Simulation::lookAround(const SimInput& input)
         // Before the motor age took the streets, a downtown corner was packed on foot: 1920s photos of the
         // Loop show sidewalks full kerb to wall at the busy hours (PeriodTraffic.h has the rest of the street).
         const bool walkingCity = periodStreetLife(*m_world);
-        m_peds->maxPeople = walkingCity ? 300 : 120;
+        m_peds->maxPeople = std::max(8, int(float(walkingCity ? 300 : 120) * std::clamp(streetLifeScale, 0.1f, 1.0f)));
         m_peds->range = walkingCity ? 75.0f : 130.0f; // the same crowd kept closer in: a full sidewalk round Teo, not a thin one far off
         m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 2.8f : 3.6f;
         m_peds->packed = walkingCity;

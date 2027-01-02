@@ -41,7 +41,8 @@ void GameSettings::applyPreset(int p)
     switch (p) {
     case kPresetMinimum:
         textureQuality = 0; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = true; antiAliasing = true;
-        volumetricLight = false; lensEffects = false; localExposure = 1; renderScale = 2; vehicleMemoryMB = 192; rayTracing = false; frameGeneration = 0;
+        volumetricLight = false; lensEffects = false; localExposure = 1; renderScale = 3; vehicleMemoryMB = 192; rayTracing = false; frameGeneration = 0;
+        depthOfField = false; // (the laptop: drawn at 50% it still ran ~5 fps GPU-bound; every full-screen pass counts)
         break;
     case kPresetLow:
         textureQuality = 1; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = true; antiAliasing = true;

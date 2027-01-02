@@ -4106,6 +4106,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         return;
     }
 
+    if (shadowMapLimit > 0)
+        shadowMapSize = std::min(shadowMapSize, std::max(shadowMapLimit, 256));
     if (shadowMapSize != m_allocatedShadowSize) {
         flushUploads();
         signalAndWait();
@@ -4186,8 +4188,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
     bool drawCascade[kCascades];
     {
-        static constexpr uint32_t kEvery[kCascades] = {1, 1, 1, 2, 4};
-        static constexpr uint32_t kPhase[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
+        static constexpr uint32_t kEveryUsual[kCascades] = {1, 1, 1, 2, 4};
+        static constexpr uint32_t kPhaseUsual[kCascades] = {0, 0, 0, 1, 2}; // cascades 3 and 4 never on the same frame
+        static constexpr uint32_t kEveryLean[kCascades] = {1, 2, 2, 4, 8};
+        static constexpr uint32_t kPhaseLean[kCascades] = {0, 0, 1, 3, 6}; // (1 and 2 on alternate frames)
+        const uint32_t* kEvery = leanShadows ? kEveryLean : kEveryUsual;
+        const uint32_t* kPhase = leanShadows ? kPhaseLean : kPhaseUsual;
         const glm::vec3 sunNow = glm::normalize(env.sunDirection);
         const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
         ++m_cascadeFrame;
@@ -4704,6 +4710,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_dirtyMeshes.clear();
     }
 
+    stamp("mesh copies"); // (apart from the cloud shadows: on the GTX 1050 laptop this stamp read 52 ms)
     // 0) Cloud shadows (clouds C2): every sunlit pass below reads them (slot 15).
     drawCloudShadow(cl);
     if (m_cloudShadowDrawn && m_cloudsDrawn)

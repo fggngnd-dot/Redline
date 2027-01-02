@@ -4304,10 +4304,20 @@ int run(int argc, char** argv, bool timeTravel)
         // 60 m at Low world detail and 100 m at Medium instead of 150 m.
         streamer.setExtraLayerRange(0, interiorsReachFor(settings.worldDetail));
         {
-            // A card under 3 GB: the streets with simple buildings reach 320 m, not 450 (simple shapes beyond).
+            // A card under 3 GB (the GTX 1050 laptop ran ~5 fps, GPU-bound, at 127 people and 109 cars): the streets
+            // with simple buildings reach 320 m, not 450 (simple shapes beyond); shadow maps 1024 px a side and the
+            // far cascades redrawn less often; at the lowest cloud setting the flat cloud layer instead of the
+            // volumetric clouds (and their shadow pass); about a third of the people and moving cars.
             const auto& card = sandbox::ui::gpuInfo();
-            if (card.memoryMB > 0 && card.memoryMB < 3000 && opt.worldDetail < 0)
+            const bool lean = card.memoryMB > 0 && card.memoryMB < 3000;
+            if (lean && opt.worldDetail < 0)
                 streamer.setLodRange(sandbox::LayerMid, 320.0f);
+            if (lean) {
+                renderer.shadowMapLimit = 1024;
+                renderer.leanShadows = true;
+                renderer.volumetricClouds = opt.volumetricClouds && settings.clouds > 0;
+                sim.streetLifeScale = 0.35f;
+            }
         }
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting

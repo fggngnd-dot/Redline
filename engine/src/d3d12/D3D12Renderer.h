@@ -191,7 +191,7 @@ private:
         size_t lightGridBytes = 0;
     };
     // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
-    static constexpr uint32_t kMaxTimestamps = 16;
+    static constexpr uint32_t kMaxTimestamps = 24;
     ComPtr<ID3D12QueryHeap> m_timestamps;
     ComPtr<ID3D12Resource> m_timestampReadback; // mapped
     const uint64_t* m_timestampData = nullptr;

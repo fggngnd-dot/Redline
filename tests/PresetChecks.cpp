@@ -5,7 +5,7 @@
 //     the memory isn't known (OpenGL);
 //   * Low turns off what a 1060 can't afford (volumetric light, lens effects, ray tracing, Frame
 //     Generation), keeps 1024 textures and a 512 MB vehicle budget, and draws at 77%;
-//   * Minimum goes further for 2 GB: 512 px textures, 192 MB for vehicles, drawn at 67%;
+//   * Minimum goes further for 2 GB: 512 px textures, 192 MB for vehicles, drawn at 50%, no depth of field;
 //   * settings saved before Minimum came in (graphics.preset, one lower) load on the same preset;
 //   * Ultra keeps the look the game had before the presets learned those options.
 //
@@ -46,9 +46,9 @@ int main()
     GameSettings minimum;
     minimum.applyPreset(kPresetMinimum);
     check(minimum.preset == kPresetMinimum && textureSizeFor(minimum.textureQuality) == 512 && minimum.vehicleMemoryMB == 192 &&
-              renderScaleFor(minimum.renderScale) < 0.7f && !minimum.volumetricLight && !minimum.ambientOcclusion && !minimum.reflections &&
+              renderScaleFor(minimum.renderScale) <= 0.5f && !minimum.depthOfField && !minimum.volumetricLight && !minimum.ambientOcclusion && !minimum.reflections &&
               minimum.clouds == 0 && minimum.worldDetail == 0,
-          "Minimum: 512 px textures, 192 MB for vehicles, drawn at 67%, the costly options off");
+          "Minimum: 512 px textures, 192 MB for vehicles, drawn at 50%, the costly options off");
 
     GameSettings low;
     low.applyPreset(kPresetLow);

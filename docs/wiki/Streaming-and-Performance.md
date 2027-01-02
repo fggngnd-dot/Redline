@@ -206,7 +206,7 @@ that it is the player's choice in Settings → Graphics.
 | RTX with 7 GB or more (RTX 5060, 5060 Ti) | Ultra |
 | Memory not known (OpenGL) | High |
 
-**Minimum** draws at 67% and upscales (AMD FSR where it's built in), with 512 px textures, short shadows, low
+**Minimum** draws at 50% and upscales (AMD FSR where it's built in), with 512 px textures, short shadows, low
 clouds and world detail, no ambient occlusion, screen-space reflections, volumetric light or lens effects, and a
 192 MB vehicle budget. More of it is coming for 2 GB cards (smaller shadow maps and cloud targets, a flat cloud
 layer, fewer people and cars, less system RAM).
@@ -226,4 +226,7 @@ Minimum/Low/Medium/High/Ultra for that run only. Textures are built once while l
 under 3 GB gets 1024 px at most, since 2048 px sets take about 2.7 GB. On a card under 3 GB the game
 also keeps memory lean whatever the preset: geometry heaps are made only when a mesh needs room (none made
 ahead), one handed-over boat at a time has its full model and none is drawn past 300 m, Teo's hair is only its
-light copy (every tenth strand), and the streets with simple buildings reach 320 m instead of 450. `tests/PresetChecks.cpp` checks the choices.
+light copy (every tenth strand), and the streets with simple buildings reach 320 m instead of 450. Shadow maps are 1024 px a side there,
+with the far cascades redrawn every 2-8 frames; at the lowest cloud setting the flat cloud layer stands in for the
+volumetric clouds; and about a third of the people and moving cars are out. Minimum itself draws at 50% with no
+depth of field. `tests/PresetChecks.cpp` checks the choices.
