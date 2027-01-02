@@ -5,3 +5,4 @@ country-road | A country road at golden hour | --time 1 --player-at -305 3650 0 
 kaskaw-international | Kaskaw International from the south, Miami-sized: the South Terminal's piers, four runways and the cargo city on the new fill | --nopeople --month 7 --camera 2600 450 6400 0 -24
 kaskaw-approach | On final for 27R at Kaskaw International: approach lights over mown grass, the woods thinning and stepping down either side | --nopeople --month 7 --camera 4800 42 3520 -90 -3.5
 skyline-from-afar | Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland | --time 1 --nopeople --camera -3000 700 -2000 111 -9
+ironwood-minimum | The Ironwood woods on the Minimum preset, the preset a GTX 1050 2 GB laptop gets: 50% render scale, 1024 px shadow maps, flat clouds | --gpu-profile 1050 --preset 0 --player-at -5900 -270 300 --hour 12.5
