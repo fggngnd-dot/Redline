@@ -96,6 +96,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
   Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
   grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
+- **No stand-ins in engine bays** (from 01-02; vvslov's rule: no box or code stand-ins in any vehicle). The
+  parts library `tools/cars/parts/` builds real parts in Blender (Z up): radiator, batteries (`battery2.py`:
+  flooded, AGM or low euro box, raised maker lettering, bolted post clamps, boots, J-bolt or foot hold-down), air
+  boxes (`airbox2.py`: spring clips, seam, snorkel, MAF sensor and plug), fuse boxes by make (`fusebox2.py`, B+ stud
+  and cap), coil-on-plug rows (`coils2.py`: Japanese, American and German heads, connectors, loom), hose clamps
+  (`clamps2.py`: spring band or worm drive), turned pulleys with ribbed belts (`pulleys2.py`), the underhood bits and
+  suspension/drivetrain pieces. `fit.py SLUG SRC.near.carpack SRC.parts DST` takes the handed-over engine kit's
+  stand-ins out of a car's near pack and fits the library parts for its make (`MAKES`: battery kind and brand, air
+  box, fuse box layout, coil style) in the same room: the battery under the car's own red lead (the lead is cut and
+  joined), parts lowered to clear the shut hood by 8 mm and slid off the car's own pieces, coils on the plug line
+  with the cam cover lettering moved between them, clamps only where a real hose (1.3 cm radius or more) meets its
+  neck. Batch 1 (01-02): Toyoyo Calmly, Hondont Civic Duty, Dodgy Chargeback and its pursuit car, Fraud Exploiter,
+  Fraud F-1500, BMV 5 Serious.
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
