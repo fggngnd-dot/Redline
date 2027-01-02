@@ -1009,6 +1009,7 @@ std::vector<BikeDesign> buildCatalogue()
     // thumb): that leaves the fork the rest to soak up a hard stop's weight transfer without bottoming out.
     addRoundOneBikes(c);
     addMotorcyclesOne(c);
+    addCity3Bikes(c);
     for (BikeDesign& d : c)
         if (d.engine != EngineLayout::None) {
             d.frontHz = std::sqrt(kG / (0.3f * d.frontTravel)) / (2.0f * kPi);

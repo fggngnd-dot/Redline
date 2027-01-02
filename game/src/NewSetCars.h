@@ -78,6 +78,8 @@ void addLuxuryCars(std::vector<CarDesign>& list);
 void addTrueToLifeCars2(std::vector<CarDesign>& list);
 // vvslov's true-to-life cars, group 3, the last 20: catalogue numbers 300-319.
 void addTrueToLifeCars3(std::vector<CarDesign>& list);
+// vvslov's city set 3 (01-02): numbers 460-475.
+void addCity3Vehicles(std::vector<CarDesign>& list);
 // vvslov's airport set: its four everyday cars and the follow-me car at 320-324 (its ground vehicles after).
 void addAirportSetCars(std::vector<CarDesign>& list);
 // Its ground machines: catalogue numbers 325-334.

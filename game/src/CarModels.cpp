@@ -1460,6 +1460,7 @@ std::vector<CarDesign> makeCatalogue()
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
     addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
+    addCity3Vehicles(list);       // vvslov's city set 3: 460-475
     bigEngines(luxury);
     return list;
 }

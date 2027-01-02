@@ -1058,6 +1058,102 @@ void engine(BikeDesign& d, EngineLayout layout, int cylinders, float cc, float i
 
 } // namespace
 
+void addCity3Bikes(std::vector<BikeDesign>& c)
+{
+    // vvslov's city set 3 (01-02, release originals-city3-270102): four small scooters and mopeds and three
+    // Voltra e-bikes. Each starts from a drawn one of its kind (the Rondine Postino 125, the Lake Cycle E) and takes
+    // its class's published figures; wheels, wheelbase, rake, seat and bars come from its pack (fromPack).
+    const size_t first = c.size();
+    auto like = [&](const char* name) {
+        for (const BikeDesign& d : c)
+            if (d.name == std::string(name))
+                return d;
+        return c.front();
+    };
+    const BikeDesign scooter = like("Rondine Postino 125"), ebike = like("Lake Cycle E");
+    auto small = [&](const char* name, const char* maker, const char* year, const char* style, const char* pack) {
+        BikeDesign d = scooter;
+        d.name = name;
+        d.maker = maker;
+        d.year = year;
+        d.style = style;
+        d.pack = pack;
+        d.topBox = false;
+        return d;
+    };
+    {
+        // Suzume 50: a 50 cc four-stroke scooter (class: 49 cc air-cooled single, 2.6 kW at 8,000, 3.5 Nm at 6,500,
+        // 80 kg, CVT, governed about 60 km/h).
+        BikeDesign d = small("Suzume 50", "Minato", "2012", "50 cc scooter", "minato-suzume-50");
+        engine(d, EngineLayout::Single, 1, 49.0f, 1800.0f, 8500.0f, 9000.0f);
+        d.mass = 80.0f;
+        d.torqueCurve = {{1800, 2.2f}, {4000, 3.0f}, {6500, 3.5f}, {8000, 3.1f}, {9000, 2.2f}};
+        d.cvtLow = 24.0f;
+        d.cvtHigh = 9.0f;
+        d.speedLimiter = 60.0f / 3.6f;
+        d.frameColour = {0.93f, 0.93f, 0.91f};
+        c.push_back(d);
+    }
+    {
+        // Hashi 150: the commuter scooter (class: 149 cc liquid-cooled single, 10 kW at 8,500, 14 Nm at 6,500, 130 kg,
+        // CVT, about 105 km/h).
+        BikeDesign d = small("Hashi 150", "Minato", "2018", "150 cc scooter", "minato-hashi-150");
+        engine(d, EngineLayout::Single, 1, 149.0f, 1700.0f, 9000.0f, 9500.0f);
+        d.mass = 130.0f;
+        d.torqueCurve = {{1700, 8.0f}, {3500, 11.5f}, {5000, 13.2f}, {6500, 14.0f}, {8500, 11.8f}, {9500, 8.0f}};
+        d.abs = true;
+        d.frameColour = {0.08f, 0.08f, 0.09f};
+        c.push_back(d);
+    }
+    {
+        // Sparrow 50: the 1978 pedal moped (class: 49 cc two-stroke, 1.1 kW, one speed through a centrifugal clutch,
+        // 45 kg, about 48 km/h).
+        BikeDesign d = small("Sparrow 50", "Stelvar", "1978", "pedal moped", "stelvar-sparrow-50");
+        engine(d, EngineLayout::TwoStroke, 1, 49.0f, 2000.0f, 5500.0f, 6000.0f);
+        d.mass = 45.0f;
+        d.torqueCurve = {{2000, 1.6f}, {3500, 2.3f}, {4500, 2.4f}, {5500, 2.0f}, {6000, 1.4f}};
+        d.cvtLow = 18.0f;
+        d.cvtHigh = 14.0f;
+        d.speedLimiter = 48.0f / 3.6f;
+        d.abs = false;
+        d.frameColour = {0.78f, 0.52f, 0.16f};
+        c.push_back(d);
+    }
+    {
+        // Cicala 50: the 1999 step-through moped (class: 49 cc two-stroke, variator, 1.3 kW, 48 kg, 45 km/h).
+        BikeDesign d = small("Cicala 50", "Montresca", "1999", "moped", "montresca-cicala-50");
+        engine(d, EngineLayout::TwoStroke, 1, 49.0f, 2000.0f, 6500.0f, 7000.0f);
+        d.mass = 48.0f;
+        d.torqueCurve = {{2000, 1.8f}, {4000, 2.6f}, {5500, 2.7f}, {6500, 2.2f}, {7000, 1.5f}};
+        d.cvtLow = 20.0f;
+        d.cvtHigh = 12.0f;
+        d.speedLimiter = 45.0f / 3.6f;
+        d.abs = false;
+        d.frameColour = {0.62f, 0.10f, 0.10f};
+        c.push_back(d);
+    }
+    auto pedal = [&](const char* name, const char* year, const char* style, const char* pack, FrameStyle frame, float mass,
+                     float watts, float wh) {
+        BikeDesign d = ebike;
+        d.name = name;
+        d.maker = "Voltra";
+        d.year = year;
+        d.style = style;
+        d.pack = pack;
+        d.frame = frame;
+        d.mass = mass;
+        d.assistPower = watts;
+        d.assistCutoff = 20.0f * 0.44704f; // (a class 2: 20 mph)
+        d.batteryWh = wh;
+        return d;
+    };
+    c.push_back(pedal("Tiffin", "2024", "delivery e-bike", "voltra-tiffin", FrameStyle::Hybrid, 32.0f, 750.0f, 720.0f));
+    c.push_back(pedal("Magpie", "2024", "longtail e-bike", "voltra-magpie", FrameStyle::Hybrid, 38.0f, 750.0f, 1000.0f));
+    c.push_back(pedal("Hamper", "2025", "box e-bike", "voltra-hamper", FrameStyle::CargoBox, 52.0f, 750.0f, 1000.0f));
+    for (size_t k = first; k < c.size(); ++k)
+        fromPack(c[k]);
+}
+
 void addMotorcyclesOne(std::vector<BikeDesign>& c)
 {
     const size_t first = c.size();

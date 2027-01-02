@@ -1191,6 +1191,89 @@ void addTrueToLifeCars3(std::vector<CarDesign>& list)
     addBlock(list, entries, 300);
 }
 
+void addCity3Vehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's city set 3 (01-02, release originals-city3-270102): the everyday sedans, crossovers, minivans and
+    // vans of the needed list, catalogue numbers 460-470, then its vans, paratransit shuttle, heavy rescue and
+    // articulated bus on the city service set's running gear, 471-475.
+    static const HandedOver entries[] = {
+        {"Hoshida", "Almanac", "hoshida-almanac", 1998, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Garland", "Bivouac", "garland-bivouac", 2012, BodyStyle::SUV, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::OffRoad},
+        {"Voltaic", "Detour", "voltaic-detour", 2022, BodyStyle::SUV, EngineSound::Electric, 0, DriveLayout::AllWheel, false, true, false, VehicleClass::OffRoad},
+        {"Hoshida", "Foothill", "hoshida-foothill", 2021, BodyStyle::SUV, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::OffRoad},
+        {"Garland", "Jackdaw", "garland-jackdaw", 2018, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, false, false, VehicleClass::Van},
+        {"Garland", "Midland", "garland-midland", 2009, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Halden", "Parley", "halden-parley", 2016, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Sorano", "Quaver", "sorano-quaver", 2018, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Sorano", "Refrain", "sorano-refrain", 2024, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Halden", "Roundtrip", "halden-roundtrip", 2009, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Sorano", "Skipjack", "sorano-skipjack", 2015, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Compact},
+    };
+    addBlock(list, entries, 460);
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return list.front();
+    };
+    struct Service {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        Livery from;         // the old vehicle whose running gear it starts from
+        VehicleClass cls;
+        float torque, redline; // Nm, rpm
+        std::vector<float> gears;
+        float finalDrive, frontal, governed; // -, m2, km/h
+        int cylinders;
+    };
+    static const Service service[] = {
+        // High-roof cargo vans (a 2.0 l four-cylinder turbo diesel, 450 Nm, nine-speed automatic).
+        {"Hollweg", "Werktag", "hollweg-werktag", 2022, Livery::Ambulance, VehicleClass::Van, 450.0f, 4600.0f, {5.50f, 3.38f, 2.13f, 1.56f, 1.27f, 1.0f, 0.84f, 0.67f, 0.60f}, 3.92f, 6.4f, 145.0f, 4},
+        {"Halden", "Stevedore 2500", "halden-stevedore-2500", 2021, Livery::Ambulance, VehicleClass::Van, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.6f, 145.0f, 6},
+        // A high-roof paratransit shuttle with a wheelchair lift on the Haulmate's 3.5 l V6.
+        {"Garland", "Haulmate Paratransit", "garland-haulmate-paratransit", 2021, Livery::Ambulance, VehicleClass::Transit, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.10f, 7.0f, 130.0f, 6},
+        // A walk-in heavy rescue on a custom tilt cab: an 11.9 l six (450 hp, 2,030 Nm), a six-speed Allison.
+        {"Halberd", "Vanguard Heavy Rescue", "halberd-vanguard-heavy-rescue", 2023, Livery::FireEngine, VehicleClass::Emergency, 2030.0f, 2100.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.29f, 8.4f, 113.0f, 6},
+        // A 60 ft articulated low-floor bus: an 8.9 l six (330 hp, 1,490 Nm), a six-speed Allison.
+        {"Prairie Coach", "Metroline 60", "prairie-coach-metroline-60", 2023, Livery::SchoolBus, VehicleClass::Transit, 1490.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 6.20f, 8.6f, 105.0f, 6},
+    };
+    size_t at = 471;
+    for (const Service& e : service) {
+        CarDesign d = base(e.from);
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        // (Not on the bus routes or fire calls yet: the bus bends in the middle and the rescue has no crew job.
+        // Drivable and in the dev menu until those land.)
+        d.livery = Livery::None;
+        d.aerialLadder = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.commercial = e.cls == VehicleClass::Van;
+        d.vehicleClass = e.cls;
+        d.paints = {{0.93f, 0.93f, 0.91f}};
+        d.metallicShare = 0.1f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.cylinders;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = e.governed / 3.6f;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (keeps its number)
+        putAt(list, at++, d);
+    }
+}
+
 void addAirportSetCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;
