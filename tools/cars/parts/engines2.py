@@ -34,7 +34,7 @@ def _m(): return dict(
     coil=mat('e2_coil', (.05, .05, .055), 0, .6), conn=mat('e2_conn', (.22, .20, .17), 0, .7),
     loom=mat('e2_loom', (.025, .025, .027), 0, .8), letter=mat('e2_letter', (.15, .15, .16), .3, .45),
     shield=mat('e2_shield', (.36, .36, .35), .85, .4), accent=mat('e2_accent', (.10, .26, .55), 0, .5),
-    orange=mat('e2_orange', (.36, .12, .025), 0, .7), brass=mat('e2_brass', (.45, .36, .16), .8, .4))
+    orange=mat('e2_orange', (.20, .066, .016), 0, .75), brass=mat('e2_brass', (.45, .36, .16), .8, .4))
 
 def _in(bm, M, fn):
     """fn(bm) builds at the origin; its new verts are moved by M."""
@@ -233,7 +233,7 @@ def i4_open_top(c=(0, 1.75, .75), L=.40, air_at=None, tb_side=-1, brand='HOSHIDA
 
 def inverter(at=(0, 0, 0), L=.26, W=.20, H=.14, cables_to=(), rgb=(.46, .47, .48)):
     """A hybrid's power inverter on its foot: cast case with fins on the lid, lid bolts, the orange HV cables."""
-    m = _m(); a = Vector(at); case = mat('e2_inv', rgb, .45, .62)
+    m = _m(); a = Vector(at); case = mat('e2_inv', rgb, .15, .7)
     part('e2_inv_case', lambda bm: (rbox(bm, a + Vector((0, 0, H * .42)), (L, W, H * .84), .012, 3),
                                     rbox(bm, a + Vector((0, 0, H * .88)), (L * 1.02, W * 1.02, H * .08), .006, 2)), case)
     part('e2_inv_fins', lambda bm: [rbox(bm, a + Vector((-L * .42 + k * L * .085, 0, H * .94)), (.006, W * .86, H * .06), .002, 1) for k in range(11)], case)
@@ -244,7 +244,7 @@ def inverter(at=(0, 0, 0), L=.26, W=.20, H=.14, cables_to=(), rgb=(.46, .47, .48
         pts = _bez(p0, p0 + Vector((0, .10, -.01)), tgt + Vector((0, -.05, .02)), tgt, 14)
         part('e2_hv%d' % i, lambda bm, pts=pts: _tube(bm, pts, .0115, 14), m['orange'])
         part('e2_hv_rings%d' % i, lambda bm, pts=pts: [cyl(bm, pts[j] - (pts[j + 1] - pts[j]).normalized() * .002, pts[j] + (pts[j + 1] - pts[j]).normalized() * .002, .0125, 14) for j in range(1, len(pts) - 1)], m['orange'])
-        part('e2_hv_conn%d' % i, lambda bm, p0=p0: rbox(bm, p0 - Vector((0, .008, 0)), (.045, .03, .04), .005, 2), mat('e2_hv_c', (.32, .11, .025), 0, .7))
+        part('e2_hv_conn%d' % i, lambda bm, p0=p0: rbox(bm, p0 - Vector((0, .008, 0)), (.045, .03, .04), .005, 2), mat('e2_hv_c', (.18, .06, .015), 0, .75))
 
 if __name__ == "__main__" or "shoot" in sys.argv:
     clear(); v6_top(air_at=(-.35, 1.95, .80))

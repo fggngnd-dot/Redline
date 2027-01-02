@@ -124,7 +124,7 @@ MAKES.update({
                                      skip=[(.351, .816, 1.938)],
                                      engine_top=dict(kind="i4_open_top", c=(0, .75, 1.75), clear=((-.29, .66, 1.62), (.29, 1.0, 2.2)), badge="2.4  VVT  LPG", lpg_at=(-.37, .69, 1.92)),
                                      swaps=[dict(part="ecu2", near=(.351, .816, 1.938), on=True, args=dict(plate="HOSHIDA  ECM"))]),
-    "hoshida-serene-hybrid-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   1.8  HYBRID"), fusebox=dict(kind="jp"), coils=None,
+    "hoshida-serene-hybrid-cab": dict(dark_leads=True, fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   1.8  HYBRID"), fusebox=dict(kind="jp"), coils=None,
                                       skip=[(-.465, .61, 2.04)],
                                       engine_top=dict(kind="hybrid_top", c=(0, .705, 1.75), clear=((-.29, .66, 1.62), (.29, 1.0, 2.2)), mirror_exhaust=True, inverter=dict(near=(-.465, .61, 2.04))),
                                       swaps=[dict(part="ecu2", near=(.332, .757, 1.785), on=True, args=dict(plate="HV  CONTROL"))]),
@@ -513,7 +513,8 @@ def fit(slug, src, parts_path, dst):
         if inv:                                          # the hybrid's inverter where a 12 V battery would sit (the 12 V one is in the trunk)
             d_ = np.linalg.norm(c_ - np.asarray(inv["near"]), axis=1)
             d_[~((np.abs(np.sort(s_, 1) - np.array(KIT["battery"])).max(1) < .012) & (cn_ <= 700))] = 9; k = int(np.argmin(d_))
-            on = np.all((lo_[:, [0, 2]] > lo_[k][[0, 2]] - .012) & (hi_[:, [0, 2]] < hi_[k][[0, 2]] + .012), 1) & (lo_[:, 1] > hi_[k][1] - .03) & (hi_[:, 1] < hi_[k][1] + .06)
+            # (with the kit battery's own straps and hold-down beside it: anything small within 3 cm of its sides)
+            on = np.all((lo_[:, [0, 2]] > lo_[k][[0, 2]] - .03) & (hi_[:, [0, 2]] < hi_[k][[0, 2]] + .03), 1) & (lo_[:, 1] > lo_[k][1] - .02) & (hi_[:, 1] < hi_[k][1] + .06) & (s_.max(1) < .30)
             sel[k] = True; sel |= on & ~red_
             inv_room = (lo_[k], hi_[k])
         gone = keep & np.isin(tl, np.nonzero(sel)[0]); keep &= ~gone; kv = np.unique(T[keep].ravel())
@@ -543,6 +544,10 @@ def fit(slug, src, parts_path, dst):
         if os.environ.get("FIT_DEBUG"):
             for x in new: print("E2", x["name"], round(hood_gap([x], hood), 3), np.round(x["P"].min(0), 3).tolist(), np.round(x["P"].max(0), 3).tolist())
         report.append(dict(part="engine_top", kind=et["kind"], took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood), kept_pts_inside=int(hit.sum())))
+    if (mk or {}).get("dark_leads"):
+        # the car's own red leads, darker: saturated red read as lit under the bay's inside light
+        cl0 = C[T].mean(1); rt = (cl0[:, 0] > .45) & (cl0[:, 1] < .25); vr = np.unique(T[rt].ravel())
+        C = C.copy(); C[vr] = C[vr] * np.array([.22, .036, .030]) / np.maximum(C[vr].max(1, keepdims=True), 1e-3)
     if mk and mk.get("coils") and eng and not os.environ.get("FIT_NO_COILS"):
         take, banks = coil_banks(P, C, T, tl, eng)
         if banks:
