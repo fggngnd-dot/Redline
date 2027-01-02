@@ -193,6 +193,35 @@ SPECS = {
     "fraud-econo-lie-kennel-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
                                        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
         mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # batch 7: the trucks met around town. The four TV news trucks sit on the kennel van's box-van chassis (the same
+    # cab), so they take its finish; the quarry dump, the mixer and the boom truck share one tall heavy conventional cab
+    # (hip 1.745, floor ~1.12): the medium cab's work finish on its own floor. The cabin stops at the dash, .73 ahead of
+    # the hip (each truck sits its cab at its own place along the chassis).
+    "chevrolay-excess-3500-live-truck-wgn-ope-9": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True, floor_pan=(.735, .85, 1.10, 2.30, .87, .16), mark_rest=True, game_marks=True,
+        dash_top_dy=.08, dash_top_even=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    "chevrolay-excess-3500-live-truck-eyewitless-7": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True, floor_pan=(.735, .85, 1.10, 2.30, .87, .16), mark_rest=True, game_marks=True,
+        dash_top_dy=.08, dash_top_even=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    "chevrolay-excess-3500-live-truck-nbsee-5": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True, floor_pan=(.735, .85, 1.10, 2.30, .87, .16), mark_rest=True, game_marks=True,
+        dash_top_dy=.08, dash_top_even=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    "chevrolay-excess-3500-sng-truck-faux-32": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True, floor_pan=(.735, .85, 1.10, 2.30, .87, .16), mark_rest=True, game_marks=True,
+        dash_top_dy=.08, dash_top_even=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    "mack-n-cheese-granite-dump": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62,
+        carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=1.08, roof=4.0, mat=(.20, .20, .205), mat_edge=(.40, .40, .405),
+        mat_code=SOFT, gear=(), keep_sat=.30, leave_bright=.45, z1=2.70, mark_rest=True, game_marks=True),
+    "mcneilus-bueller-bridgemaster-mixer": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62,
+        carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=1.08, roof=4.0, mat=(.20, .20, .205), mat_edge=(.40, .40, .405),
+        mat_code=SOFT, gear=(), keep_sat=.30, leave_bright=.45, z1=3.00, mark_rest=True, game_marks=True),
+    "mani-tex-mex-40124-boom-truck": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62,
+        carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=1.08, roof=4.0, mat=(.20, .20, .205), mat_edge=(.40, .40, .405),
+        mat_code=SOFT, gear=(), keep_sat=.30, leave_bright=.45, z1=3.80, mark_rest=True, game_marks=True),
     # batch 6: the vans seen in everyday traffic (the mover, the box truck) and the supercars parked at the kerb in
     # the wealthy districts that weren't in batch 4.
     # Garland G-650 Mover 26: the packer's medium cab, a removal crew's; the day's inventory sheet on the dash.
@@ -508,6 +537,16 @@ def classify_door(P, N, C, M, U, T, cab, spec, side):
 def apply(mesh, code, spec, wear=None):
     """Sets the trim codes (splitting vertices shared by two codes) and tones the cabin's colours."""
     P, N, C, M, U, T = (np.array(a) for a in mesh)
+    if spec.get("leave_bright"):
+        # (the heavy trucks' dash: chrome knobs, vent rings and the glovebox's raised QUARRY letters went dark and smeared
+        # under a trim) anything near-white or chrome-bright is left exactly as the model had it
+        tl = C[T].mean(1).mean(1)
+        left = (tl > spec["leave_bright"]) & (code > 0)
+        code = np.where(left, 0, code)
+        # (still marked as inside, uv.y -1: unmarked, the game took them for the outside and caked road grime on them,
+        # which is what smeared the lettering)
+        vi = np.unique(T[left].ravel())
+        U[vi[U[vi, 1] > -1.5], 1] = -1.0
     sel = code > 0
     if not sel.any():
         return (P, N, C, M, U, T)
@@ -520,6 +559,11 @@ def apply(mesh, code, spec, wear=None):
     kc = (uk % 64).astype(np.float64)
     keep = kc >= KEEP
     kc[keep] -= KEEP
+    if spec.get("keep_sat"):
+        # (the heavy trucks' painted dash plates: toned, the orange glovebox plate went dull and its raised lettering
+        # smeared into it) strongly coloured parts keep their own colour under the trim
+        cs = C[src]
+        keep |= (cs.max(1) - cs.min(1)) > spec["keep_sat"]
     base = len(P)
     P = np.r_[P, P[src]]
     N = np.r_[N, N[src]]
@@ -1169,6 +1213,14 @@ def dress(m, cab, spec, body_code, parts_txt):
             box(q, c + (-.0016, 0, .0045), (.0020, .0003, .0007), wht, np.array([[.7, 0, .7], [0, 1, 0], [-.7, 0, .7]]).T, 0)
             n_marks += 1
     print("dress: screws", n_screws, "switch marks", n_marks)
+    if spec.get("floor_pan"):
+        # (the news trucks: built up from the kennel van, their pack lost the cab's floor pan and tunnel, so with the
+        # door open the road and the propshaft showed under the pedals) a ribbed rubber floor and the tunnel over it
+        from kit import box as box_
+        y, x, z0, z1, ty, tx = spec["floor_pan"]
+        rub = trim_look((.085, .085, .09), SOFT)
+        box_(out, (0, y - .012, (z0 + z1) / 2), (x, .012, (z1 - z0) / 2), rub, None, .004)
+        box_(out, (0, (y + ty) / 2, (z0 + .15 + z1) / 2), (tx, (ty - y) / 2, (z1 - z0 - .15) / 2), rub, None, .02)
     if spec.get("gear"):
         gear(out, P, T, cab, spec["gear"], spec)
     if spec.get("dash_fill"):
@@ -1378,6 +1430,51 @@ def tint_cluster(mesh, piv, tint):
     return (P, N, C, M, U, T)
 
 
+def game_marks(out, body0, parts_txt):
+    """The game's own guess at the inside (OneOffCars.cpp markCarInside), made here on what recab left unmarked. The
+    game makes that guess only on a pack with no marks at all; once recab marks the cabin it takes every unmarked
+    surface for the outside, so a truck's chrome fuel tank under the cab (the game's guess had it in) came out
+    road-grimed in streaks. Same rule as the game: above the sill, inside the body's outline less 5 cm, away from
+    the wheel arches; inward-facing paint and trim too."""
+    ln = {l.split()[0] + (" " + l.split()[1] if l.startswith("axle") else ""): l.split() for l in open(parts_txt) if l.strip()}
+    fz, rz = (float(v) for v in ln["axles"][1:3]) if "axles" in ln else (0.0, 0.0)
+    tr = [float(v) for v in ln.get("track", ["track", "0", "0"])[1:3]]
+    fr = float(np.abs(out["wheel_front"].ch[0][0][:, 1]).max()) if "wheel_front" in out else .34
+    rr = float(np.abs(out["wheel_rear"].ch[0][0][:, 1]).max()) if "wheel_rear" in out else fr
+    axles = ((fz, fr, tr[0] / 2), (rz, rr, (tr[1] if tr[1] > .1 else tr[0]) / 2))
+    z0, z1 = float(body0[:, 2].min()), float(body0[:, 2].max())
+    step = max(z1 - z0, 1e-3) / 40
+    B = np.vstack([c[0] for c in out["body"].ch])
+    ext = np.zeros(40)
+    np.maximum.at(ext, np.clip(((B[:, 2] - z0) / step).astype(int), 0, 39), np.abs(B[:, 0]))
+    n = 0
+    for name, q in out.items():
+        if name.startswith(("wheel_", "brake_", "glass")):
+            continue
+        chs = []
+        for (P, N, C, M, U, T) in q.ch:
+            P, N, M, U = (np.asarray(a) for a in (P, N, M, U))
+            wide = ext[np.clip(((P[:, 2] - z0) / step).astype(int), 0, 39)]
+            pm = (M == 0) | (M == 12)
+            inside = (P[:, 1] > .30) & (np.abs(P[:, 0]) < wide - .05) & (P[:, 2] > z0 + .15) & (P[:, 2] < z1 - .15)
+            for az, ar, ah in axles:
+                if fz == 0.0 and rz == 0.0:
+                    break
+                wx = ah if ah > .1 else wide - .15
+                inside &= ~(((P[:, 1] - ar) ** 2 + (P[:, 2] - az) ** 2 < (ar + .12) ** 2) & (np.abs(P[:, 0]) > wx - .30))
+            within = (np.abs(P[:, 0]) < wide + .02) & (P[:, 2] > z0 - .02) & (P[:, 2] < z1 + .02)
+            side = np.where(P[:, 0] < 0, -1.0, 1.0) * N[:, 0]
+            inner = within & (pm | (M == 11)) & (((N[:, 1] < -.4) & (P[:, 1] > .6)) | ((side < -.5) & (P[:, 1] > .30)))
+            sel = ((inside & pm) | inner) & (U[:, 1] > -.5)
+            if sel.any():
+                U = U.copy()
+                U[sel, 1] = -1.0
+                n += int(sel.sum())
+            chs.append((P, N, C, M, U, T))
+        q.ch = chs
+    print("game marks: %d vertices the game took for the inside" % n)
+
+
 def bake_cabin(out, added, first):
     """Ambient occlusion on the cabin: the trimmed surfaces of the body and doors, what dress() added and the wheel,
     baked with the whole car round them, lifted as our own cars' cabins are (.70 + .30 ao)."""
@@ -1554,6 +1651,20 @@ def main():
                     C[vs, :3] = _tone(C[vs, :3], spec["floor_lift"], 1.0, knee=1.0)
                     mesh = (P, N, C, M, U, T)
                 code = np.where(code == CARPET, 0, code)
+            if spec.get("mark_rest"):
+                # what stays untrimmed inside the cabin (chrome, lettering, the parts leave_bright keeps) is still the
+                # inside: uv.y -1, or the game takes it for the outside and cakes it in road grime
+                P_, N_, C_, M_, U_, T_ = (np.asarray(a_) for a_ in mesh)
+                ce = P_[T_].mean(1)
+                gx = float(np.abs(m["glass_body"][0][:, 0]).max()) if "glass_body" in m else cab.halfw
+                # (only within the glass's width and above the floor: the cabin box also takes in the fuel tank and
+                # steps under the doors, which went dark marked as inside)
+                rest = (code <= 0) & cab.inside(ce) & (np.abs(ce[:, 0]) < gx + .03) & (ce[:, 1] > cab.floor - .02)
+                vi = np.unique(T_[rest].ravel())
+                U_ = U_.copy()
+                U_[vi[U_[vi, 1] > -.5], 1] = -1.0
+                mesh = (P_, N_, C_, M_, U_, T_)
+                print("body: marked inside, untrimmed", int(rest.sum()))
             mesh = apply(mesh, code, spec)
             if spec.get("cluster"):
                 mesh = tint_cluster(mesh, read_pivots(parts)["steering_wheel"], spec["cluster"])
@@ -1601,6 +1712,8 @@ def main():
         out[dn].ch += q.ch
     if bp:
         out = {(bp if k == "body" else "body" if k == bp else k): v for k, v in out.items()}
+    if spec.get("game_marks"):
+        game_marks(out, pack.read(src)["body"][0], parts)
     lost = outside_lost(pack.read(src), out, cab)
     if lost:
         print("FAILED: geometry outside the cabin was lost:", ", ".join("%s %d of %d" % x for x in lost))
