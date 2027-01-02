@@ -196,6 +196,7 @@
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
 #include "buildings/Buildings.h"
+#include "buildings/KitField.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
 #include "buildings/Collection.h"
@@ -2836,6 +2837,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::trees::TreeField trees;
     sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::trees::RockField rocks;              // boulders, slabs, crags, scree
+    sandbox::buildings::KitField kitField;        // the facade kit's pieces, as shared copies
     sandbox::ClutterField clutter;
     sandbox::HolidayDecor holidayDecor; // seasons S12: Christmas lights, pumpkins, ofrendas on the houses
     sandbox::PorchFlags porchFlags;     // seasons S12: flags out on the houses, real cloth in the wind
@@ -2917,6 +2919,7 @@ int run(int argc, char** argv, bool timeTravel)
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
     double peakGpuMB = 0.0; // the most video memory the renderer reported in one frame (for the exit report)
+    sandbox::buildings::setKitInstancing(true); // (before any chunk is built: see buildings/KitField.h)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
     streamer.useBudget(&vram);
     sandbox::fx::EffectBudgetStats effectBudget; // live stats: smoke/spray/fire overdraw this frame
@@ -4511,6 +4514,7 @@ int run(int argc, char** argv, bool timeTravel)
             trees.clear();
             undergrowth.clear();
             rocks.clear();
+            kitField.clear();
             clutter.clear();
             streetPropCache.clear();
             neonSigns.removeChunk(kStreetNeon);
@@ -7303,6 +7307,7 @@ int run(int argc, char** argv, bool timeTravel)
             trees.clear();
             undergrowth.clear();
             rocks.clear();
+            kitField.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -12448,6 +12453,17 @@ int run(int argc, char** argv, bool timeTravel)
             trees.stepFallen(environment.time);
             rocks.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
             rocks.draw(viewPos, instances);
+            kitField.update(*world.world, streamer, viewPos, warming ? 1.0e6f : 4.0f);
+            kitField.draw(streamer, viewPos, instances);
+            static const bool kitLog = std::getenv("REDLINE_KIT_LOG") != nullptr;
+            if (kitLog && (frame % 30 == 0 || frame == 12)) {
+                const auto& ks = kitField.stats();
+                std::printf("kit: frame %d, %zu chunks, %zu placements, %zu drawn, %zu variants (%zu uploaded, %zu tris, %.1f MB), %zu waiting, %zu refetches\n",
+                            frame, ks.chunks, ks.placements, ks.drawn, ks.variants, ks.uploaded, ks.variantTriangles,
+                            double(ks.variantBytes) / 1048576.0, ks.waiting, ks.refetches);
+                if (frame % 300 == 0)
+                    std::printf("kit variants: %s\n", sandbox::buildings::kitVariantStats().byPiece.c_str());
+            }
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();

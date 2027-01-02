@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <redline/Textures.h>
 #include <string>
 #include <vector>
@@ -47,5 +48,8 @@ const SignRef& signFor(SignKind kind, uint64_t seed, int year = 0);
 const char* periodShopName(SignKind kind, uint64_t seed, int year);
 // A named sign (landmarks, the El): nullptr if there's no such sign.
 const SignRef* signNamed(const std::string& name);
+// A sign's brand colours as stored (sRGB 0..1: vertex colours are sRGB): its ground and its lettering.
+// False for a sign that isn't one of the lettered ones (nothing set).
+bool signColours(const SignRef& sign, glm::vec3& ground, glm::vec3& letters);
 
 } // namespace sandbox
