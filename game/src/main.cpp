@@ -2592,6 +2592,8 @@ int run(int argc, char** argv, bool timeTravel)
         }
         sandbox::water::BoatPackView::lean = gpu.memoryMB > 0 && gpu.memoryMB < 3000;
         sandbox::OneOffDetail::lean = sandbox::water::BoatPackView::lean;
+        sandbox::trees::leanTrees = sandbox::water::BoatPackView::lean;
+        sandbox::trees::treeLodScale = sandbox::trees::leanTrees ? 1.6f : 1.0f;
         if (!settingsExisted && !testRun) {
             const int p = sandbox::ui::presetForGpu(gpu);
             settings.applyPreset(p);

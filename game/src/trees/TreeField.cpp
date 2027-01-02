@@ -686,7 +686,12 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             if (anyDown && felled(FelledKind::Tree, treeKey(s.base)))
                 continue;
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
-            LodPick pick = pickLod(d);
+            LodPick pick = pickLod(d * treeLodScale);
+            if (leanTrees && pick.fade > 0.0f) {
+                if (pick.fade >= 0.5f)
+                    ++pick.lod;
+                pick.fade = 0.0f;
+            }
             if (chunkFade != 0.0f)
                 pick.fade = 0.0f; // handing over to the far chunks: that fade wins
             const glm::mat3 rot = spotRotation(s);
@@ -703,8 +708,10 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
                     return;
                 redline::MeshInstance mi{m, rot, s.base, params};
                 mi.fade = chunkFade != 0.0f ? chunkFade : fade;
-                if (lod < 2)
+                if (lod < 2) {
                     mi.shadowMesh = m_library.mesh(s.species, s.variant, 2); // far cascades: the distant shape
+                    mi.shadowMeshEverywhere = leanTrees && mi.shadowMesh; // (a small card: in every cascade)
+                }
                 instances.push_back(mi);
                 ++m_stats.copies[lod];
             };

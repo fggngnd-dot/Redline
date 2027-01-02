@@ -230,5 +230,6 @@ light copy (every tenth strand), and the streets with simple buildings reach 320
 with the far cascades redrawn every 2-8 frames; at the lowest cloud setting the flat cloud layer stands in for the
 volumetric clouds; about a third of the people and moving cars are out; and smoke, fire and spray get two screens of
 cover a frame instead of five. Full detail reaches 70 m at the lowest world detail, shadows 200 m, Teo draws his light
-body close up, and one handed-over car at a time gets its full-detail model. Minimum itself draws at 50% with no
+body close up, and one handed-over car at a time gets its full-detail model. Trees change level sooner, don't cross-fade and cast their distant shape in
+every shadow cascade. Minimum itself draws at 50% with no
 depth of field. `tests/PresetChecks.cpp` checks the choices.
