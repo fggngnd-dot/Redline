@@ -1253,4 +1253,58 @@ size_t OneOffDetail::loaded() const
     return size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.ready; }));
 }
 
+
+void swingHooks(const CarModelData& md, const OneOffPose& pose0, const glm::vec3& pos, const glm::quat& rot, float dt,
+                HookSwing& s, float groundY)
+{
+    if (md.dangles <= 0 || md.parts.empty() || dt <= 0.0f)
+        return;
+    OneOffPose pose = pose0;
+    pose.sway = nullptr; // (where each rope's top is doesn't depend on how the hooks hang)
+    std::vector<glm::mat3> turn;
+    std::vector<glm::vec3> shift;
+    posePieces(md, pose, turn, shift);
+    const size_t n = size_t(md.dangles);
+    const bool fresh = s.at.size() != n;
+    if (fresh) {
+        s.at.assign(n, glm::vec3(0.0f));
+        s.was.assign(n, glm::vec3(0.0f));
+        s.sway.assign(n, glm::vec3(0.0f, -1.0f, 0.0f));
+    }
+    // Small steps, so a quick slew or a hard stop can't throw it through its rope.
+    const int steps = std::clamp(int(std::ceil(dt / (1.0f / 240.0f))), 1, 16);
+    const float h = dt / float(steps);
+    for (size_t i = 0; i < md.parts.size(); ++i) {
+        const PiecePart& q = md.parts[i];
+        if (q.driver != PieceDriver::Dangle || q.which < 0 || size_t(q.which) >= n || i >= turn.size())
+            continue;
+        const size_t k = size_t(q.which);
+        const float rope = glm::length(q.hang - q.pivot);
+        if (rope < 1e-3f)
+            continue;
+        const glm::vec3 top = pos + rot * (turn[i] * q.pivot + shift[i]);
+        glm::vec3& at = s.at[k];
+        glm::vec3& was = s.was[k];
+        if (fresh || glm::length(at - top) > rope * 3.0f + 5.0f)
+            at = was = top + glm::vec3(0.0f, -rope, 0.0f); // (new, or the machine put somewhere else: hanging still)
+        for (int j = 0; j < steps; ++j) {
+            // Gravity and a little air drag (about 1.5 % of its swing lost each second): it keeps swinging a while.
+            glm::vec3 next = at + (at - was) * (1.0f - 0.015f * h) + glm::vec3(0.0f, -9.81f, 0.0f) * (h * h);
+            const glm::vec3 d = next - top;
+            if (glm::length(d) > rope)
+                next = top + glm::normalize(d) * rope; // the rope: it doesn't stretch, it slackens
+            glm::vec3 from = at;
+            if (next.y < groundY + 0.15f) { // on the ground: it rests there and drags
+                next.y = groundY + 0.15f;
+                from = glm::mix(from, next, 0.3f);
+                from.y = next.y;
+            }
+            was = from;
+            at = next;
+        }
+        const glm::vec3 hang = glm::conjugate(rot) * (at - top);
+        s.sway[k] = glm::length(hang) > 1e-4f ? glm::normalize(hang) : glm::vec3(0.0f, -1.0f, 0.0f);
+    }
+}
+
 } // namespace sandbox

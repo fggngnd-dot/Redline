@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -211,6 +212,61 @@ int main()
         const glm::vec3 dir = glm::normalize(at(t, s, 0, hook.hang) - hook.pivot);
         check(glm::dot(dir, sway[0]) > 0.9999f, "swung out, its weight hangs along the swing (cos)", glm::dot(dir, sway[0]));
         check(glm::length(at(t, s, 0, hook.pivot) - hook.pivot) < 0.001f, "still hanging from its rope's end (m off)", glm::length(at(t, s, 0, hook.pivot) - hook.pivot));
+    }
+
+    std::printf("A hook on its rope swings with the machine (swingHooks)\n");
+    {
+        CarModelData d;
+        PiecePart hook = piece("hook", -1, PieceDriver::Dangle, {0, 6, 0});
+        hook.hang = {0, 3, 0};
+        hook.which = 0;
+        d.parts.push_back(hook);
+        d.dangles = 1;
+        HookSwing swing;
+        OneOffPose pose;
+        const glm::quat still(1, 0, 0, 0);
+        glm::vec3 pos(0.0f);
+        const float dt = 1.0f / 60.0f;
+        for (int i = 0; i < 60; ++i)
+            swingHooks(d, pose, pos, still, dt, swing);
+        check(glm::dot(swing.sway[0], glm::vec3(0, -1, 0)) > 0.9999f, "standing still it hangs plumb (cos)", glm::dot(swing.sway[0], glm::vec3(0, -1, 0)));
+        // Drive off at 1.5 m/s^2 along +x for 2 s: it lags behind (hangs toward -x).
+        float v = 0.0f, lag = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            v += 1.5f * dt;
+            pos.x += v * dt;
+            swingHooks(d, pose, pos, still, dt, swing);
+            lag = std::min(lag, swing.sway[0].x);
+        }
+        check(lag < -0.05f, "pulled away, it swings back behind the machine (sway x)", lag);
+        // Stop dead: it swings on past plumb, ahead of the machine.
+        float ahead = -1.0f, rope = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            swingHooks(d, pose, pos, still, dt, swing);
+            ahead = std::max(ahead, swing.sway[0].x);
+            rope = std::max(rope, glm::length(swing.at[0] - (pos + hook.pivot)) - 3.0f); // (it may go slack, as a real rope does on a hard stop)
+        }
+        check(ahead > 0.05f, "stopped dead, it swings on ahead of the machine (sway x)", ahead);
+        check(rope < 0.01f, "its rope never stretches past its length (m over)", rope);
+        // Slewing round (the machine turning under it) throws it out too.
+        CarModelData jib = d; // (its rope hangs from a jib 4 m out from the slewing axis)
+        jib.parts[0].pivot = {0, 6, 4};
+        jib.parts[0].hang = {0, 3, 4};
+        HookSwing turning;
+        for (int i = 0; i < 60; ++i)
+            swingHooks(jib, pose, glm::vec3(0.0f), still, dt, turning);
+        float out = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            const glm::quat r = glm::angleAxis(0.6f * float(i) * dt, glm::vec3(0, 1, 0));
+            swingHooks(jib, pose, glm::vec3(0.0f), r, dt, turning);
+            out = std::max(out, std::sqrt(turning.sway[0].x * turning.sway[0].x + turning.sway[0].z * turning.sway[0].z));
+        }
+        check(out > 0.02f, "a slew with the rope off its pivot's axis swings it out (sideways share)", out);
+        // On the ground it rests there and doesn't fall through.
+        HookSwing low;
+        for (int i = 0; i < 120; ++i)
+            swingHooks(d, pose, glm::vec3(0.0f), still, dt, low, 4.0f);
+        check(low.at[0].y >= 4.15f - 1e-4f, "with the ground above its rope's length it rests on the ground (m)", low.at[0].y);
     }
 
     std::printf("Track shoes run round their loop\n");

@@ -94,6 +94,17 @@ struct OneOffPose {
 // (a point p of piece i goes to turn[i] * p + shift[i]). Parents first.
 void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<glm::mat3>& turn, std::vector<glm::vec3>& shift);
 
+// A machine's hooks swinging on their ropes, for callers that keep their own vehicles (Bay by Bay's lot and its
+// move demo; the game's CarSystem::stepSway does the same with the world's collision): each hook is a weight on a
+// rope that doesn't stretch, hung from where the pose puts its pivot, so it swings with every jolt, turn and boom
+// move, like a tetherball, and settles slowly. Feed pose.sway = &swing.sway before drawing.
+struct HookSwing {
+    std::vector<glm::vec3> at, was, sway; // world place now and a step ago, and the way it hangs (car frame)
+};
+// One step: pos/rot = the vehicle's world place this frame; groundY = the ground under it (the hook stops there).
+void swingHooks(const CarModelData& data, const OneOffPose& pose, const glm::vec3& pos, const glm::quat& rot, float dt,
+                HookSwing& swing, float groundY = -1.0e9f);
+
 // The full-detail cars that are near enough to matter, as meshes.
 class OneOffDetail {
 public:

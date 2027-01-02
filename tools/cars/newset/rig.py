@@ -676,6 +676,49 @@ def slot(r, holder, rod, pin, lever="steer", values=None, pad=0.006, box=None):
     return int(cut.sum())
 
 
+def plate_opening(r, holder, movers, lever, values, zlo, zhi, box, pad=0.012, wall=0.004):
+    """A plate the rams were modelled running through (the R12's steering rams through the rear frame's front plate,
+    1:09): a clean rectangular opening in it, as big as everything in `movers` needs as it swings through the plate's
+    depth (zlo..zhi, along z) over the moves, plus pad; its inner sides lined with thin walls so the cut reads as a
+    slot in a thick plate, not a hole in a skin. box = (lo, hi): only the plate's faces in it are cut."""
+    spec = sm.parse_path_text("\n".join(r.parts.lines))
+    lo2, hi2 = np.array([1e9, 1e9]), np.array([-1e9, -1e9])
+    for v in values:
+        po = sm.pose_pieces(spec, {lever: v})
+        for mv in movers:
+            Tm, Sm = po[mv]
+            Y = points(r.near[mv]) @ Tm.T + Sm
+            band = Y[(Y[:, 2] > zlo - pad) & (Y[:, 2] < zhi + pad)]
+            if len(band):
+                lo2, hi2 = np.minimum(lo2, band[:, :2].min(0)), np.maximum(hi2, band[:, :2].max(0))
+    if lo2[0] > hi2[0]:
+        return 0
+    lo2, hi2 = lo2 - pad, hi2 + pad
+    blo, bhi = np.asarray(box[0], float), np.asarray(box[1], float)
+    hm = r.near[holder]
+    C = points(hm)[hm["T"]].mean(1)
+    around = np.all((C > blo) & (C < bhi), 1) & np.all(C[:, :2] > lo2 - 0.05, 1) & np.all(C[:, :2] < hi2 + 0.05, 1)
+    hm, _ = subdivide(hm, around, max_edge=0.006)
+    C = points(hm)[hm["T"]].mean(1)
+    inbox = np.all((C > blo) & (C < bhi), 1)
+    cut = inbox & np.all(C[:, :2] > lo2, 1) & np.all(C[:, :2] < hi2, 1) & (C[:, 2] > zlo - 0.004) & (C[:, 2] < zhi + 0.004)
+    if not cut.any():
+        return 0
+    colour = np.median(hm["C"][hm["T"][cut].ravel()], 0)
+    look = int(np.bincount(hm["M"][hm["T"][cut].ravel()]).argmax())
+    kept = take(hm, cut)[0]
+    walls = []
+    (x0, y0), (x1, y1) = lo2, hi2
+    for a, b in (((x0 - wall, y0, zlo), (x0, y1, zhi)), ((x1, y0, zlo), (x1 + wall, y1, zhi)),
+                 ((x0 - wall, y0 - wall, zlo), (x1 + wall, y0, zhi)), ((x0 - wall, y1, zlo), (x1 + wall, y1 + wall, zhi))):
+        walls.append(block(a, b, colour, look))
+    add = join(*walls)
+    r.near[holder] = mesh(*join((points(kept), decode_oct(kept["oct"]), kept["C"], kept["M"], kept["U"], kept["T"]), add))
+    r.note("opening in %s for %s: x %.3f..%.3f y %.3f..%.3f, %d faces out" % (holder, "+".join(movers), x0, x1, y0, y1,
+                                                                             int(cut.sum())))
+    return int(cut.sum())
+
+
 def subdivide(m, mask, max_edge=0.02, rounds=6):
     """Mesh m with its triangles `mask` split in four (each edge halved) until no edge is longer than max_edge:
     so a cut can follow a curve across a big flat face."""
@@ -716,7 +759,7 @@ def subdivide(m, mask, max_edge=0.02, rounds=6):
     return mesh(P, N, C, M, U, T), mask
 
 
-def window(r, holder, mover, lever, values, pad=0.008):
+def window(r, holder, mover, lever, values, pad=0.008, keep_rest=True):
     """A lever that swings through the piece it hangs in (the B3's bellcrank through its loader arm's cross tube as
     the arm rises): a window cut in that piece where the lever passes, as a real Z-bar's cross tube has. Every face
     of `holder` that the moving piece's body passes over in the moves (in the holder's own frame) comes out."""
@@ -756,12 +799,13 @@ def window(r, holder, mover, lever, values, pad=0.008):
             q = tree.find_nearest(Vector(C[i]))
             if (q[3] is not None and q[3] < pad) or sm.inside(tree, C[i]):
                 cut[i] = True
-    # (what the mover already passes through at rest is the file's own: leave that)
+    # (what the mover already passes through at rest is the file's own: leave that, unless that is the fault: a
+    # ram built running through a plate, keep_rest=False)
     Tm, Sm = rest[mover]
     Th, Sh = rest[holder] if holder in rest else (np.eye(3), np.zeros(3))
     Y = ((X @ Tm.T + Sm) - Sh) @ Th
     tree = BVHTree.FromPolygons([Vector(p) for p in Y], [tuple(map(int, t)) for t in mm["T"]])
-    for i in np.where(cut)[0]:
+    for i in np.where(cut)[0] if keep_rest else ():
         if sm.inside(tree, C[i]):
             cut[i] = False
     if cut.any():
@@ -1045,6 +1089,26 @@ def drop_parts(r, holder, boxes, why):
     r.note("%s: %d faces of %s taken out" % (why, int(cut.sum()), holder))
 
 
+def move_parts(r, holder, box, by, why):
+    """Loose parts of `holder` lying wholly inside box ((lo), (hi)) moved by `by` (a step ladder standing where a
+    steered tyre swings)."""
+    lab, T, W = pieces_of(r.near[holder])
+    m = r.near[holder]
+    P = points(m)
+    lo, hi = np.asarray(box[0]), np.asarray(box[1])
+    pts = np.zeros(len(P), bool)
+    for c in np.unique(lab):
+        v = np.unique(m["T"][lab == c])
+        X = P[v]
+        if np.all(X.min(0) > lo) and np.all(X.max(0) < hi):
+            pts[v] = True
+    if pts.any():
+        P = P.copy()
+        P[pts] += np.asarray(by, float)
+        r.near[holder] = requant(m, P)
+    r.note("%s: %d points of %s moved by %s" % (why, int(pts.sum()), holder, tuple(by)))
+
+
 def disc(centre, normal, radius, colour, look, uv, sides=28):
     """A flat round face (a lamp's lens) facing along `normal`, wound as the game's fronts: (P, N, C, M, U, T)."""
     n = np.asarray(normal, float) / np.linalg.norm(normal)
@@ -1162,6 +1226,13 @@ def r12(r):
     for x in (0.27, -0.27):
         n = clevis(r, "-", (x, 0.76, -0.188), (0, 1, 0), (0, 0, 1), gap=0.092, face=0.05)
         r.note("steer ram clevis at x %.2f (%d faces)" % (x, n))
+    # 1:09 (critique 2): each steering ram ran through the rear frame's front plate (4.5 cm, z 0.177-0.222) even at
+    # rest. A clean opening in the plate where each ram passes, lock to lock, lined like a flame-cut slot.
+    locks = [math.radians(a) for a in range(-30, 31, 3)]
+    for sx in (1, -1):
+        side = "L" if sx > 0 else "R"
+        plate_opening(r, "body", ["steer_barrel_" + side, "steer_rod_" + side], "steer", locks, 0.177, 0.222,
+                      box=((min(0.15 * sx, 0.41 * sx), 0.5, 0.17), (max(0.15 * sx, 0.41 * sx), 1.12, 0.23)))
 
 
 def moved(m, rot, at_from, at_to):
@@ -1218,8 +1289,11 @@ def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
         small = [x for x in mine if x not in shoes and len(x[1]) < 700 and x[3].max() < 0.32]
         spinners = [x for x in mine if len(x[1]) >= 700 and x[3][0] < 0.45 and abs(x[3][1] - x[3][2]) < 0.02]
         # (a roller's own bolts and caps, not the track's)
-        hub = lambda y: any(np.linalg.norm(y[2][1:] - x[2][1:]) < x[3][1] / 2 * 0.8 and  # noqa: E731
-                            abs(y[2][0] - x[2][0]) < x[3][0] for x in spinners)
+        # (critique 2, 0:12: a shoe's link bolts lying near a roller's middle went round with the roller, swinging
+        # into the track: only what lies wholly inside a roller's round is its own)
+        within = lambda y, x: (np.linalg.norm(y[2][1:] - x[2][1:]) + np.linalg.norm(y[3][1:]) / 2  # noqa: E731
+                               < x[3][1] / 2 * 1.02 and abs(y[2][0] - x[2][0]) < x[3][0])
+        hub = lambda y: any(within(y, x) for x in spinners)  # noqa: E731
         own = {k: [shoes[k][1]] for k in range(len(shoes))}
         for x in small:
             if hub(x):
@@ -1286,7 +1360,7 @@ def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
             mask[x[1]] = True
             # (its hub's bolts and caps with it)
             for y in small:
-                if np.linalg.norm(y[2][1:] - c[1:]) < rad * 0.8 and abs(y[2][0] - c[0]) < x[3][0]:
+                if within(y, x):
                     mask[y[1]] = True
             mask &= ~taken
             taken |= mask
@@ -1347,6 +1421,9 @@ def ox(r):
                 src[k] = requant(m, P)
                 n += int(low.sum())
     r.note("engine doors: %d points of their feet raised to the fender line" % n)
+    # 0:30 (critique 2): the blade lift rams' hoses (along the frame from under the cab to each ram's lower port)
+    # stayed put as the rams swung with the blade: hoses from the frame to the ram.
+    hose(r, "body", ((-0.8, 1.3, 1.5), (0.8, 1.8, 2.3)), "lift_hose", ends=("-", "lift_barrel"))
 
 
 def at60(r):
@@ -1372,13 +1449,17 @@ def at60(r):
             g = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
             g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
             end = np.abs(P[:, 0]).max()
-            cap = (np.abs(g[:, 0]) > 0.9) & (np.abs(P[T].mean(1)[:, 0]) > end - 0.03) & (m["U"][T[:, 0], 1] < -0.5)
-            v = np.unique(T[cap])
-            m["C"] = m["C"].copy()
-            m["C"][v] = np.minimum(m["C"][v], 0.22)
-            src[k] = m
-            n += len(v)
-    r.note("outrigger beam end plates dark steel (%d points)" % n)
+            # (critique 2, 1:56: picked by their paint mask, only one of each end quad's two triangles went dark, and
+            # the shared corners smeared it: a black triangle. Now the whole end plate, on its own points.)
+            cap = (np.abs(g[:, 0]) > 0.9) & (np.abs(P[T].mean(1)[:, 0]) > end - 0.03)
+            if not cap.any():
+                continue
+            rest_m, plate = take(m, cap)
+            plate["C"] = np.minimum(plate["C"], 0.22)
+            src[k] = mesh(*join((points(rest_m), decode_oct(rest_m["oct"]), rest_m["C"], rest_m["M"], rest_m["U"], rest_m["T"]),
+                                (points(plate), decode_oct(plate["oct"]), plate["C"], plate["M"], plate["U"], plate["T"])))
+            n += int(cap.sum())
+    r.note("outrigger beam end plates dark steel (%d faces)" % n)
     # Its headlights (the two round lamps each side in the carrier's bumper) were tagged daytime lights, and the
     # work lamps on both cabs' roofs too: grey with the lights on, and no light on the road. Headlights now.
     n = relamp(r, (0.7, 0.7, 3.55), (0.99, 0.95, 3.75), 5, 0)
@@ -1390,6 +1471,30 @@ def at60(r):
     # (the inner one's housing plate runs slanting across its inner half, to z 3.657: its lens just proud of that)
     for x, z in ((0.80, 3.660), (0.94, 3.652), (-0.80, 3.660), (-0.94, 3.652)):
         lamp_lens(r, "body", (x, 0.82, z), (0.0, 0.0, 1.0), 0.052, kind=0)
+    # 3:07 (critique 2): a black part of the engine (by its fan) standing up through the engine box's lid, a
+    # slanted plate poking out of the top: inside the box, nothing of it is seen, so it comes out.
+    drop_parts(r, "body", [((-0.06, 1.94, 1.09), (0.27, 2.31, 1.28))], "engine part through the engine box lid")
+    # 1:56 (critique 2): the step ladders just ahead of the middle axle stood where its tyres swing when the
+    # axles steer, and the rear axle's tyres swung into the back of the middle fender. The ladders moved 7 cm
+    # forward, clear of the tyre at its lock; the rear axle's lock held to 8 degrees (it had 14), where it clears.
+    for sx in (1, -1):
+        lo, hi = sorted((0.5 * sx, 1.25 * sx))
+        move_parts(r, "body", ((lo, 0.9, -1.91), (hi, 1.44, -1.27)), (0.0, 0.0, 0.07), "step ladder ahead of the middle axle")
+    for tag in ("L", "R"):
+        r.parts.set_piece("kn_C_" + tag, degrees=8)
+    r.note("rear axle lock 8 degrees")
+
+
+def gx33(r):
+    # 3:35 (critique 2): it drove, but its tracks stood still under it. Its shoes made to run round their loops,
+    # its rollers and idlers to turn at the track's speed, as the Ox's; the sprockets at the track's speed too.
+    crawler_tracks(r, 0.3, side_x=1.0)
+    for tag in ("L", "R"):
+        r.parts.set_piece("sprocket_" + tag, driver="spin:wheel", degrees=round(0.3 / GX33_SPROCKET_RUN, 4))
+    r.note("sprockets at the track's speed (x%.3f)" % (0.3 / GX33_SPROCKET_RUN))
+
+
+GX33_SPROCKET_RUN = 0.43  # (the radius its shoes run round the sprocket at, measured off the shoes)
 
 
 def fittings(r):
@@ -1398,7 +1503,7 @@ def fittings(r):
 
 
 RIGS = {"grizzard-ox": [ox, fittings], "grizzard-at60": [at60, fittings], "grizzard-r12": [r12, fittings], "grizzard-b3": [b3, b3_more, fittings],
-        "grizzard-l90": [l90, fittings]}
+        "grizzard-l90": [l90, fittings], "grizzard-gx33": [gx33]}
 
 
 def main(argv):
