@@ -95,6 +95,45 @@ bool Occupants::wants(const Car& c, uint32_t playerCar, const glm::vec3& centre)
 void Occupants::update(CarSystem& cars, PedestrianSystem& people, const std::vector<CarModelData>& models,
                        const glm::vec3& centre, uint32_t playerCar)
 {
+    // A crash that stops the car dead: nobody in the traffic wears a belt here, so they go on with what the car was
+    // doing, the front seats out through the windscreen, as the player is (Simulation, "thrown out through the
+    // windscreen"; vvslov 01-02: "everything flys forward, like teo flying out of the car").
+    for (auto& [carId, ride] : m_rides) {
+        const Car* c = cars.byId(carId);
+        if (!c || !c->vehicle)
+            continue;
+        const glm::vec3 v = c->vehicle->state().velocity;
+        const glm::vec3 before = ride.lastV;
+        const bool had = ride.hasV;
+        ride.lastV = v;
+        ride.hasV = true;
+        const float hit = glm::length(before - v);
+        if (!had || hit < 17.0f || glm::length(before) < 18.0f || size_t(c->model) >= models.size() ||
+            size_t(c->model) >= carCatalogue().size())
+            continue;
+        const CarModelData& m = models[size_t(c->model)];
+        const CarDesign& d = carCatalogue()[size_t(c->model)];
+        const glm::quat rot = c->current.rotation;
+        const glm::vec3 side = rot * glm::vec3(1, 0, 0);
+        const uint64_t seed = mix(uint64_t(carId) * 0x9E3779B97F4A7C15ull + 0xE7EC);
+        for (int s = 0; s < 4; ++s) {
+            const uint32_t id = ride.who[size_t(s)];
+            Pedestrian* p = id ? people.find(id) : nullptr;
+            if (!p || p->seatedIn != carId || size_t(s) >= m.seats.size())
+                continue;
+            const glm::vec3 seatAt = c->current.position + rot * m.seats[size_t(s)];
+            // The front seats over the dash and out through the glass; the back seats into the seat backs and up.
+            const bool front = s < 2;
+            const glm::vec3 cowl = c->current.position +
+                                   rot * glm::vec3(m.seats[size_t(s)].x, d.roofHeight + 0.35f, d.length * 0.5f - d.windshieldBase + 0.2f);
+            const glm::vec3 hips = front ? cowl : seatAt + rot * glm::vec3(0.0f, 0.35f, 0.3f);
+            const float keep = front ? 0.8f : 0.55f;
+            const glm::vec3 throwV = before * keep + glm::vec3(0.0f, 2.5f, 0.0f) + side * ((unit(seed + uint64_t(s)) - 0.5f) * 2.0f);
+            const HumanoidPose pose = s == 0 ? driving(0.0f, 0.0f) : riding(seed + uint64_t(s), 0.0f);
+            people.throwFromSeat(*p, hips, rot, pose, throwV, std::clamp((hit - 9.0f) / 20.0f, 0.3f, 1.0f));
+            ride.who[size_t(s)] = 0;
+        }
+    }
     // Who goes: their car left range, was taken, parked, crashed out of traffic or is gone.
     for (auto it = m_rides.begin(); it != m_rides.end();) {
         const Car* c = cars.byId(it->first);

@@ -525,7 +525,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   glances up and to the side instead of on through. The lattice's crush motion, solved as if the other car stood
   still, is mostly dropped from a panel thrown in a car-to-car hit. `RedlineCrashChecks` runs a car into a parked
   one at 130 km/h (what tears off goes on at more than 45% of its speed) and into a wall at 110 km/h (nothing
-  flies on into it faster than 12 m/s).
+  flies on into it faster than 12 m/s). Glass and trim shards take the same speed. Nobody in the traffic is
+  belted: a crash that takes more than 17 m/s off a car doing over 18 m/s throws its driver and front passenger
+  out over the dash with 80% of the car's speed, and the back seats with 55% (`vehicles/Occupants`,
+  `PedestrianSystem::throwFromSeat`), as it already threw Teo. `RedlineTrafficChecks` stops a traffic car dead
+  from 108 km/h: its driver goes on about 4.8 m in the next 0.2 s.
 - **LED tails** (lamp kind 7) glow at their running level whenever the ignition is on, like kind 5 up front; the
   headlights keep them at that level and the brakes light them well above it.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can

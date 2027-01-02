@@ -1055,6 +1055,17 @@ void PedestrianSystem::seat(Pedestrian& p, const glm::vec3& hips, const glm::qua
     p.velocity = glm::vec2(0.0f);
 }
 
+void PedestrianSystem::throwFromSeat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const HumanoidPose& pose,
+                                     const glm::vec3& velocity, float severity)
+{
+    seat(p, hips, rotation, pose);
+    p.previousBones = p.bones;
+    p.seatedIn = 0;
+    p.hidden = false;
+    p.beforeStagger = Pedestrian::State::Fleeing; // (if they get up: away from the wreck)
+    knockDown(p, velocity, severity);
+}
+
 void PedestrianSystem::removeStaff(uint32_t id)
 {
     for (size_t i = 0; i < m_people.size(); ++i)

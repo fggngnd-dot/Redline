@@ -47,6 +47,8 @@ private:
     struct Ride {
         std::array<uint32_t, 4> who{}; // seat -> person (0 = empty)
         float look = 0.0f;             // the driver's head, eased
+        glm::vec3 lastV{0.0f};         // the car's velocity last step (a crash that stops it dead throws them out)
+        bool hasV = false;
     };
     bool wants(const Car& c, uint32_t playerCar, const glm::vec3& centre) const;
     std::unordered_map<uint32_t, Ride> m_rides;
