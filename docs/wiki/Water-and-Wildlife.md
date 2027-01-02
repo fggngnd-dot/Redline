@@ -10,22 +10,29 @@
   evaluate the same way, so a boat rides exactly the wave you see. The sea state comes from the wind
   blowing across the lake: choppier the further it blows and the harder a storm pushes it.
 - **Boats** (`Boats.h`, `BoatHull.h`): Jolt rigid bodies held up and pushed about by the water on their
-  real hull meshes (the method Just Cause 3 used), with engines, propellers and steering. Twenty-five of
-  them, from a jet ski and a canoe to a tug, an airboat, a hovercraft, a submarine, a sailing yacht and a 37 m motor yacht, plane, slam, roll in each other's wakes
+  real hull meshes (the method Just Cause 3 used), with engines, propellers and steering. Thirty-one of
+  them, from a jet ski and a canoe to tugs, an airboat, a hovercraft, a submarine, a sailing yacht, a 37 m motor yacht, a car ferry and a 230 m lake freighter, plane, slam, roll in each other's wakes
   (`Wakes.h`), throw spray, take holes from gunfire and blasts, flood and sink. You can walk aboard
   while they move (`BoatDeck.h`), tie up and anchor.
-- **Handed-over models** (`BoatPacks.h`, `BoatPackView.h`): twenty boats are drawn from vvslov's own models
+- **Handed-over models** (`BoatPacks.h`, `BoatPackView.h`): every boat is drawn from vvslov's own models
   (Marsh Hen 14, Heron 17, Jubilee 22, Gannet 21 Dual, Sciabola 38, Stormcrow 41; Breezeway 19 bowrider,
   Cormorant 23 cuddy, Tideway 21 centre console, Ondina 23 runabout, Lanzon 25 launch, Libeccio 33
   limousine tender, Solenne 40 sailing yacht, Fulgore 118 motor yacht; Skagen Bulwark harbour tug, Skagen
   Sentry RIB 85 rescue boat, Corvane River Cat 31 river patrol boat, Bayou Craft Glade Runner 17 airboat, Skagen Skirl H6 hovercraft,
-  Abyssal Nautilid 3 submarine),
+  Abyssal Nautilid 3 submarine; and the lake work boats of 01-01: Halcyon Skua 3 jet ski, Pell Portage 16 canoe, Marisol
+  Maestrale 42 express cruiser, Pell Crosstown 43 water taxi, Skagen Cascade 90 fireboat, Skagen Warden 25 police RIB,
+  Skagen Kystvagt 45 coast guard boat, Skagen Isbjorn 28 ice-class tug, Pell Riverlight 98 river tour boat, Skagen
+  Fjordland 62 car ferry and the Ironport 730 laker Halvor Brandt),
   streamed from the
   vehicle packs with three distance versions; their windows stay glass at every distance. Outboards,
   drives, propellers, the wheel, throttle and gear levers and the gauges move with the helm. Their hull,
   weight, power and seats follow the real boats each one is based on, and `RedlineBoatChecks` fails if a
-  model's hull, waterline, helm seat or deck drifts from the physics. Without the packs (a clone with no
-  access to the private storage) the same boats are drawn from code. Sailing yachts carry their fin keel
+  model's hull, waterline, helm seat or deck drifts from the physics. Nothing of a boat is built in code
+  (vvslov's rule, 01-02): a clone with no access to the private storage floats and sails the boats but draws none
+  of them. Old saves that name a boat by its old name (`wave-weasel`, `gold-coast-42` ...) load the boat in its
+  place. The transom runs dry by its own Froude number (speed over the square root of g times its depth), so a
+  runabout's clears past ~5 m/s and a laden ship's never does; a ship's fair entry takes a fifth of a small boat's
+  panel push fore and aft (`HydroTuning::fairShare`). Sailing yachts carry their fin keel
   in `BoatDesign::keel` (the physics' hull is the canoe body). The tug's two thrusters swing to push where
   they point (`BoatDesign::azimuth`); the airboat's propeller and rudders work in the air
   (`BoatDesign::airProp`): it steers only in its own wash and slides sideways. The hovercraft rides a cushion

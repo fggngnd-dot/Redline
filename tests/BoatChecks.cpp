@@ -612,20 +612,23 @@ void audioChecks()
 // water sees is sized from the model (length, beam, draft), the deck the player walks on is at the model's floor,
 // and the helm seat is the model's. Packs live in private storage: without them the boat is drawn from code.
 // Every boat floats on its own weight, sits level, and makes its top speed (from: only the boats from that model on).
-void rosterChecks(int from = 0)
+void rosterChecks(int from = 0, int to = int(BoatModel::Count))
 {
     std::printf("The roster: every boat floats, stands up and makes its speed\n");
-    for (int m = from; m < int(BoatModel::Count); ++m) {
+    for (int m = from; m < to; ++m) {
         const BoatDesign& r = boatCatalogue()[size_t(m)];
         Pond p;
+        p.bed = std::min(p.bed, -1.0f - boatRestWaterline(m) - 4.0f); // (a laden freighter draws 8.5 m: she'd run aground in 5)
         Boat* b = p.boats.spawn(m, {0.0f, -1.0f, 0.0f}, 0.0f);
-        p.run(r.mass > 20000.0f || r.submarine ? 45.0f : 20.0f, b); // (big ships, and a submarine's slow bob, settle slowly)
+        // (Big ships, and a submarine's slow bob, settle slowly; a laden freighter takes minutes.)
+        p.run(r.mass > 1.0e7f ? 240.0f : r.mass > 20000.0f || r.submarine ? 45.0f : 20.0f, b);
         const float share = b->last.displaced * kWaterDensity / r.mass;
         const float heelRest = std::abs(p.boats.heel(*b)), trimRest = p.boats.trim(*b);
         const float deck = b->current.position.y + boatHull(m).sheerAft - (-1.0f);
         p.boats.take(*b);
         b->controls.throttle = 1.0f;
-        const float runFor = r.mass > 20000.0f ? 120.0f : 50.0f;
+        // (A ferry takes minutes to come up to speed, a laden freighter a quarter of an hour: a mile to stop, a mile to go.)
+        const float runFor = r.mass > 1.0e7f ? 900.0f : r.mass > 1.0e6f ? 300.0f : r.mass > 20000.0f ? 120.0f : 50.0f;
         float worstHeel = 0.0f;
         for (int i = 0; i < int(runFor * 60.0f); ++i) {
             p.run(kDt, b);
@@ -1682,6 +1685,13 @@ int main(int argc, char** argv)
     }
     if (argc > 1 && std::string(argv[1]) == "cost") {
         costChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[1]) == "roster") {
+        // One boat's float, trim and speed (RedlineBoatChecks roster N), or N up to M.
+        const int from = std::atoi(argv[2]);
+        rosterChecks(from, argc > 3 ? std::atoi(argv[3]) : from + 1);
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }

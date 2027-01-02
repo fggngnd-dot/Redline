@@ -15,6 +15,9 @@ WinterKind winterKind(int model)
     case BoatModel::OreDog:    // the Bulwark: an icebreaking harbour tug
     case BoatModel::Brannigan: // the fireboat stays on call
     case BoatModel::SkirlH6:   // a hovercraft rides the ice like the water
+    case BoatModel::Kystvagt45:  // the coast guard keeps a boat on call
+    case BoatModel::Isbjorn28:   // an ice-class tug
+    case BoatModel::Fjordland62: // the island ferry runs all winter
         return WinterKind::YearRound;
     // Too big for a road trailer: laid up away for the winter.
     case BoatModel::Lightning39:
@@ -25,6 +28,8 @@ WinterKind winterKind(int model)
     case BoatModel::Solenne40:
     case BoatModel::Fulgore118:
     case BoatModel::RiverCat31:
+    case BoatModel::Riverlight98: // the tour season ends in October
+    case BoatModel::Laker730:     // lakers lay up when the locks close
     case BoatModel::PaddleDuck: // (racked in a garage)
         return WinterKind::Away;
     default:

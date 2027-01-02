@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <unordered_map>
 
 namespace sandbox {
@@ -83,6 +84,9 @@ void Simulation::layBerth(int model, const glm::vec3& at, float yaw, int group, 
     b.seed = hashOf(uint64_t(int64_t(std::floor(at.x * 4.0f))), uint64_t(int64_t(std::floor(at.z * 4.0f))), uint64_t(model));
     b.calendar = water::boatCalendar(b.seed);
     b.boat = m_boats->spawnMoored(model, at, yaw);
+    if (std::getenv("REDLINE_LOG_BERTHS")) // (where each boat lies, for framing pictures)
+        redline::log::info("Berth: " + water::boatCatalogue()[size_t(model)].name + " at " + std::to_string(at.x) + " " + std::to_string(at.y) +
+                           " " + std::to_string(at.z) + " yaw " + std::to_string(yaw));
     list.push_back(b.boat);
     m_berths.push_back(b);
 }

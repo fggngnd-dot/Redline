@@ -276,15 +276,19 @@ HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler
     const float reynolds = std::max(out.waterSpeed, 0.05f) * hull.length / kWaterViscosity;
     const float cf = ittcFriction(reynolds) * tuning.formFactor;
     constexpr float rhoG = kWaterDensity * 9.81f;
-    // Past ~0.4 of hull speed the water leaves the transom clean: no pressure, no suction there.
+    // Fast enough, the water leaves the transom clean: no pressure, no suction there. How fast goes by how deep the
+    // transom sits (its Froude number on that depth, v / sqrt(g T)): it starts to clear at 1.5 and runs dry by 3.5, so
+    // ~2.5-6 m/s for a runabout's 30 cm, never for a laden ship's 8 m (her stern wave keeps it wet at any speed she makes).
     // (Only while the transom breaks the surface: wholly under, as a sinking boat is, it's wet all over.)
     bool transomBreaks = false;
+    float transomDepth = 0.0f;
     for (const HullTriangle& tri : hull.triangles)
-        if (tri.transom && (above[tri.a] > 0.0f || above[tri.b] > 0.0f || above[tri.c] > 0.0f)) {
-            transomBreaks = true;
-            break;
+        if (tri.transom) {
+            transomBreaks = transomBreaks || above[tri.a] > 0.0f || above[tri.b] > 0.0f || above[tri.c] > 0.0f;
+            transomDepth = std::max({transomDepth, -above[tri.a], -above[tri.b], -above[tri.c]});
         }
-    const float transomWet = transomBreaks ? 1.0f - std::clamp((out.waterSpeed - 2.5f) / 3.5f, 0.0f, 1.0f) : 1.0f;
+    const float transomFroude = out.waterSpeed / std::sqrt(9.81f * std::max(transomDepth, 0.02f));
+    const float transomWet = transomBreaks ? 1.0f - std::clamp((transomFroude - 1.5f) / 2.0f, 0.0f, 1.0f) : 1.0f;
     glm::vec3 buoyMoment(0.0f);
     float buoyY = 0.0f;
 
@@ -385,6 +389,10 @@ HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler
             else if (!tri.transom)
                 fp = (tuning.suctionLinear * speed + tuning.suctionQuadratic * speed * speed) * wetArea *
                      std::pow(-cosT, tuning.suctionFalloff) * n;
+            if (tuning.fairShare < 1.0f) {
+                const glm::vec3 fore = R * glm::vec3(0.0f, 0.0f, 1.0f);
+                fp -= (1.0f - tuning.fairShare) * glm::dot(fp, fore) * fore;
+            }
             push(fp, wetCentre);
             out.dynamicLift += std::max(fp.y, 0.0f);
             // Slamming: this panel just went from dry to wet, fast, while driving into the water.

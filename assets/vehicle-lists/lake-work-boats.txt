@@ -1,0 +1,14 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set lake-work-boats. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-halcyon-skua-3-8e5a6a44.zip 8e5a6a44890387562613481687fca9b0d095660ccd55e849a7c4b99e56e7cefa 4280445
+vehicle-ironport-halvor-brandt-97fc778a.zip 97fc778aa79e2ddce4e4d40e3d94178c8a028d497c284400b1f67f7a5c3b9242 7349947
+vehicle-marisol-maestrale-42-f2e8056a.zip f2e8056a3bd82bdf7e7abb9672de8369a2659e72a78e17d18bf7a6814ef01e3e 5368522
+vehicle-pell-crosstown-43-21071fc0.zip 21071fc09fe4f7bf0d0d1fe276db79a710b1cbc3bc47bb4158eba24b2e41127b 4957411
+vehicle-pell-portage-16-205771f1.zip 205771f1a83c1f258dbf41c979f46139cc8c0eb6ea86712c7b12fe5f7d70863d 2852389
+vehicle-pell-riverlight-98-a0038cac.zip a0038cacb44b0fb2adb1fa53081a72e95f85558a8d40f35764fa548d6e61a9ca 5949142
+vehicle-skagen-cascade-90-241ab1ba.zip 241ab1ba3f4d59ba5c34d3cff724980da1885764fe4842e7a535dca5b475afdd 6360662
+vehicle-skagen-fjordland-62-e6b24a42.zip e6b24a42dbd03d5e1723c05f6da4929045e6e6b80b09ba3a1b755cc350265d27 6552969
+vehicle-skagen-isbjorn-28-79311f41.zip 79311f41325d20eb76d86cc2f38a0f6dde80889829dcd01cd69b99b08ed05e1d 6843280
+vehicle-skagen-kystvagt-45-61361f1d.zip 61361f1dd288a8ed4714d99a17a8458e4d42bb723b220cd5cd15fbb1113d77dc 4990645
+vehicle-skagen-warden-25-7714eaba.zip 7714eaba65c8383e68afefb0c715bdb9e0cee4b82b2ac438bcf8dd086e1e6f1b 4719225

@@ -107,6 +107,10 @@ struct HydroTuning {
     // Slamming: a panel going from dry to wet fast takes this extra share of the stopping force.
     float slam = 1.6f;
     float slamPower = 2.0f;
+    // The share of the panels' push and pull that acts fore and aft (1: all of it). A ship's long, fair entry and run
+    // part the water round her and close it in behind instead of piling it on flat panels, so her pressure resistance
+    // is a small part of the total; the up-and-down and sideways push (what damps her heave and roll) stays whole.
+    float fairShare = 1.0f;
     // Form factor (1 + k) on the ITTC friction line.
     float formFactor = 1.25f;
     // Wave-making: resistance / displaced weight = waveMaking * Fn^4 * exp(-(Fn / 0.55)^4), Fn on the

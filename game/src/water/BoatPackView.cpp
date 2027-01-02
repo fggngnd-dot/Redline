@@ -348,11 +348,24 @@ void BoatPackView::put(std::vector<redline::MeshInstance>& out, Slot& s, const B
     }
 }
 
+namespace {
+
+// How far a boat is for its detail: metres over its size. The distances above are a runabout's (12 m); a ship five
+// times as long fills the screen from five times as far, so she keeps her full model and near versions that much
+// further off (a ferry's full model from ~175 m, a laker's from ~210), capped at six times.
+float detailDistance(const BoatDesign& d, float dist)
+{
+    return dist / std::clamp(d.hull.length / 12.0f, 1.0f, 6.0f);
+}
+
+} // namespace
+
 bool BoatPackView::draw(std::vector<redline::MeshInstance>& out, const Boat& b, const BoatDesign& d, const glm::vec3& pos,
                         const glm::quat& rot, float dist, bool aboard, float time)
 {
     if (d.pack.empty())
         return false;
+    dist = detailDistance(d, dist);
     Slot* s = slot(d.pack, fullWanted(d.pack, dist, aboard));
     if (!s || !s->lightReady)
         return false;
@@ -374,6 +387,7 @@ bool BoatPackView::drawStill(std::vector<redline::MeshInstance>& out, const Boat
 {
     if (d.pack.empty())
         return false;
+    dist = detailDistance(d, dist);
     Slot* s = slot(d.pack, fullWanted(d.pack, dist, false));
     if (!s || !s->lightReady)
         return false;

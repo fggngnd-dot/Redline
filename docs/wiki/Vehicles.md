@@ -842,15 +842,18 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
 
 ## Boats
 
-Twenty-five boats, from a jet ski and a canoe to a tug, an airboat, a hovercraft, a submarine, a sailing yacht and a 37 m motor yacht,
-float on their real hull shapes. Twenty are vvslov's own models: Bayou Craft Marsh Hen 14 (tin boat), Halcyon
-Heron 17 (flats skiff), Bayou Craft Jubilee 22 (deck boat), Halcyon Gannet 21 Dual (dual console), Marisol
-Sciabola 38 and Halcyon Stormcrow 41 (go-fast catamarans), Kessick Breezeway 19 (bowrider), Halcyon
-Cormorant 23 (cuddy cabin), Halcyon Tideway 21 (centre console), Marisol Ondina 23 (runabout), Marisol
-Lanzon 25 (fishing launch), Marisol Libeccio Limousine 33 (yacht tender), Marisol Solenne 40 (sailing
-yacht), Marisol Fulgore 118 (motor yacht), Skagen Bulwark (harbour tug), Skagen Sentry RIB 85 (rescue
-boat), Corvane River Cat 31 (river patrol boat), Bayou Craft Glade Runner 17 (airboat), Skagen Skirl H6
-(hovercraft) and Abyssal Nautilid 3 (submarine: Ctrl dives, Space rises). Their cabins, saloons and decks can be walked while they
+Thirty-one boats, from a jet ski and a canoe to tugs, an airboat, a hovercraft, a submarine, a sailing yacht, a 37 m motor
+yacht, a car ferry and a 230 m lake freighter, float on their real hull shapes, and every one is vvslov's own model: Bayou
+Craft Marsh Hen 14 (tin boat), Halcyon Heron 17 (flats skiff), Bayou Craft Jubilee 22 (deck boat), Halcyon Gannet 21 Dual
+(dual console), Marisol Sciabola 38 and Halcyon Stormcrow 41 (go-fast catamarans), Kessick Breezeway 19 (bowrider), Halcyon
+Cormorant 23 (cuddy cabin), Halcyon Tideway 21 (centre console), Marisol Ondina 23 (runabout), Marisol Lanzon 25 (fishing
+launch), Marisol Libeccio Limousine 33 (yacht tender), Marisol Solenne 40 (sailing yacht), Marisol Fulgore 118 (motor
+yacht), Skagen Bulwark (harbour tug), Skagen Sentry RIB 85 (rescue boat), Corvane River Cat 31 (river patrol boat), Bayou
+Craft Glade Runner 17 (airboat), Skagen Skirl H6 (hovercraft), Abyssal Nautilid 3 (submarine: Ctrl dives, Space rises), Halcyon Skua 3 (jet ski), Pell Portage 16
+(canoe), Marisol Maestrale 42 (express cruiser), Pell Crosstown 43 (water taxi), Skagen Cascade 90 (fireboat), Skagen Warden
+25 (police RIB), Skagen Kystvagt 45 (coast guard), Skagen Isbjorn 28 (ice-class tug, Port of Calder), Pell Riverlight 98
+(river tour boat, Kessick Riverwalk), Skagen Fjordland 62 (car ferry, Dam Fine line) and the Ironport 730 laker Halvor
+Brandt (Port of Calder). Their cabins, saloons and decks can be walked while they
 move. Any boat Teo takes the helm of is his and stays where he leaves it after a
 reload. See [[Water and Wildlife|Water-and-Wildlife]].
 
