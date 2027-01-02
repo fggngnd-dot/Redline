@@ -54,25 +54,27 @@ const std::vector<BoatDesign>& boatCatalogue()
     static const std::vector<BoatDesign> list = [] {
         std::vector<BoatDesign> v(static_cast<size_t>(BoatModel::Count));
         {
-            // Wave Weasel: a three-seat jet ski. 230 hp through a jet pump, light as a
-            // car's engine, so it leaps, skips across chop and spins on a dime with the
-            // throttle on, and won't steer at all with it off (no rudder: the jet IS the helm).
+            // Halcyon Skua 3 (vvslov's lake work boats, 01-01; in the Wave Weasel's place): a three-seat jet ski, a supercharged
+            // triple in the hull on a jet pump with a steering nozzle and a reverse bucket. No rudder: the jet IS the helm, so it
+            // won't steer with the throttle off. Numbers after the three-seat touring skis its sheet follows (3.5 m, 1.25 m beam,
+            // ~390 kg dry, 300 hp) and the model (3.54 m hull, 1.22 m, 23 cm draft).
             BoatDesign& d = v[size_t(BoatModel::WaveWeasel)];
             d.tuning.pressureQuadratic = 450.0f; // a fast hull runs on a sliver of water
             d.tuning.formFactor = 1.1f;
-            d.name = "Wave Weasel";
-            d.maker = "Lakeshore Powersports";
+            d.name = "Skua 3";
+            d.maker = "Halcyon";
             d.style = "jet ski";
-            d.hull = hullOf(3.3f, 1.22f, 1.0f, 22.0f, 45.0f, 0.75f, 0.1f, 0.35f, 0.45f, 0.6f, 0.9f);
-            d.mass = 420.0f;
+            d.pack = "halcyon-skua-3";
+            d.hull = hullOf(3.541f, 1.217f, 1.0f, 22.0f, 45.0f, 0.75f, 0.1f, 0.35f, 0.45f, 0.6f, 0.9f);
+            d.mass = 480.0f;
             d.centreOfMass = {0.0f, 0.55f, -0.35f};
-            d.power = 170000.0f;
+            d.power = 220000.0f;
             d.propEfficiency = 0.60f; // a surfacing prop / jet at speed
-            d.staticThrust = 6800.0f;
+            d.staticThrust = 7600.0f;
             d.rollDamping = 0.6f;
             d.riderBalance = 1.5f;
             d.reverseShare = 0.25f;
-            d.propeller = {0.0f, -0.04f, -1.1f}; // the jet's intake grate, under the hull
+            d.propeller = {0.0f, 0.026f, -1.0f};
             d.maxSteer = 0.45f;
             d.lockAtSpeed = 0.8f;
             d.steerRate = 2.5f;
@@ -81,12 +83,12 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.finArea = 0.02f;
             d.appendageDrag = 0.001f;
             d.windageFront = 0.8f, d.windageSide = 1.6f, d.windageHeight = 0.9f, d.windageForward = 0.2f;
-            d.helmSeat = {0.0f, 0.85f, -0.2f};
+            d.helmSeat = {0.0f, 0.846f, -0.12f};
             d.deckY = 0.45f;
-            d.maxRpm = 7800.0f;
+            d.maxRpm = 8000.0f;
             d.topSpeed = 29.0f;
             d.hullColour = {0.94f, 0.94f, 0.94f};
-            d.stripeColour = {0.25f, 0.8f, 0.15f};
+            d.stripeColour = {0.1f, 0.45f, 0.75f};
             d.bottomColour = {0.1f, 0.1f, 0.11f};
         }
         {
@@ -130,13 +132,15 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.rodeWeight = 4.0f;
         }
         {
-            // Paddle Duck: a 16 ft tandem canoe, one paddler aboard. A strong paddler makes
-            // about 250 W, so it ghosts along at 1.5-2 m/s, and tips if you lean.
+            // Pell Portage 16 (vvslov's lake work boats, 01-01; in the Paddle Duck's place): a 1926 cedar-and-canvas tandem canoe,
+            // one paddler aboard. Numbers after the 16 ft wood-canvas canoes its sheet follows (4.9 m, 0.93 m beam, ~32 kg) and the
+            // model (13 cm draft). A strong paddler makes about 250 W, so it ghosts along at 1.5-2 m/s, and tips if you lean.
             BoatDesign& d = v[size_t(BoatModel::PaddleDuck)];
-            d.name = "Paddle Duck";
-            d.maker = "North Branch Canoe";
+            d.name = "Portage 16";
+            d.maker = "Pell";
             d.style = "canoe";
-            d.hull = hullOf(5.0f, 0.9f, 0.7f, 30.0f, 55.0f, 0.36f, 0.12f, 0.25f, 0.35f, 0.15f, 0.05f, 0.8f);
+            d.pack = "pell-portage-16";
+            d.hull = hullOf(4.908f, 0.934f, 0.7f, 30.0f, 55.0f, 0.36f, 0.12f, 0.25f, 0.35f, 0.15f, 0.05f, 0.8f);
             d.mass = 110.0f;
             d.centreOfMass = {0.0f, 0.24f, -0.3f};
             d.power = 150.0f;
@@ -154,10 +158,10 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.rollDamping = 0.2f;
             d.riderBalance = 0.6f;
             d.windageFront = 0.3f, d.windageSide = 0.8f, d.windageHeight = 0.3f, d.windageForward = 0.0f;
-            d.helmSeat = {0.0f, 0.22f, -1.3f};
+            d.helmSeat = {0.0f, 0.312f, -1.42f};
             d.deckY = 0.05f;
             d.topSpeed = 1.8f;
-            d.hullColour = {0.72f, 0.12f, 0.08f};
+            d.hullColour = {0.2f, 0.36f, 0.24f};
             d.stripeColour = {0.72f, 0.12f, 0.08f};
             d.bottomColour = {0.62f, 0.1f, 0.07f};
         }
@@ -335,20 +339,23 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.bottomColour = {0.06f, 0.06f, 0.07f};
         }
         {
-            // Gold Coast 42: an express cruiser on twin 550 hp diesels, shafts and rudders.
+            // Marisol Maestrale 42 (vvslov's lake work boats, 01-01; in the Gold Coast 42's place): a 2004 express cruiser, twin
+            // diesels on shafts and rudders, a saloon, galley and two cabins below. Numbers after the 42 ft express cruisers its
+            // sheet follows (12.8 m, 4.3 m beam, 11-12.5 t, two of ~550 hp) and the model (12.57 m hull, 4.41 m, 89 cm draft).
             // Twelve tonnes: it shoulders through a chop the small boats bounce over.
             BoatDesign& d = v[size_t(BoatModel::GoldCoast42)];
-            d.name = "Gold Coast 42";
-            d.maker = "Lake Shore Drive Yachts";
+            d.name = "Maestrale 42";
+            d.maker = "Marisol";
             d.style = "express cruiser";
-            d.hull = hullOf(12.8f, 4.1f, 3.4f, 17.0f, 50.0f, 2.1f, 0.45f, 1.1f, 0.45f, 0.55f, 0.95f);
-            d.mass = 12500.0f;
+            d.pack = "marisol-maestrale-42";
+            d.hull = hullOf(12.57f, 4.41f, 3.0f, 20.0f, 50.0f, 2.1f, 0.45f, 1.1f, 0.45f, 0.55f, 0.95f);
+            d.mass = 13000.0f; // 11 t dry, fuel, water and gear
             d.centreOfMass = {0.0f, 1.2f, -1.8f};
             d.inboard = true;
             d.power = 820000.0f;
             d.staticThrust = 40000.0f;
-            d.propeller = {0.0f, -0.35f, -3.8f};
-            d.rudder = {0.0f, -0.3f, -5.6f};
+            d.propeller = {0.0f, 0.046f, -5.465f};
+            d.rudder = {0.0f, 0.1f, -5.865f};
             d.propDisc = 0.8f;
             d.finArea = 0.35f;
             d.appendageDrag = 0.06f;
@@ -358,28 +365,31 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.throttleRate = 0.6f;
             d.spoolTime = 1.2f;
             d.windageFront = 10.0f, d.windageSide = 28.0f, d.windageHeight = 2.6f, d.windageForward = 1.0f;
-            d.helmSeat = {-0.6f, 2.6f, 0.5f};
-            d.deckY = 0.9f;
+            d.helmSeat = {-1.14f, 2.146f, -1.615f};
+            d.deckY = 1.586f;
             d.maxRpm = 2400.0f;
             d.topSpeed = 16.0f;
             d.stripeColour = {0.05f, 0.1f, 0.22f};
             d.bottomColour = {0.05f, 0.1f, 0.22f};
         }
         {
-            // Shy Town Water Taxi: a 43 ft river and harbour passenger boat, twin diesels.
+            // Pell Crosstown 43 (vvslov's lake work boats, 01-01; in the Shy Town Water Taxi's place): a 2019 river and harbour
+            // water taxi, twin diesels on shafts, a glazed cabin of 4-abreast seats and boarding gates both sides. Numbers after the
+            // 43 ft harbour taxis its sheet follows (13 m, 4.3 m beam, ~15 t) and the model (13.0 m hull, 4.29 m, 77 cm draft).
             // Semi-displacement: it pushes a big bow wave past 10 m/s and won't go faster.
             BoatDesign& d = v[size_t(BoatModel::WaterTaxi)];
-            d.name = "Shy Town Water Taxi";
-            d.maker = "Wacker Boat Works";
+            d.name = "Crosstown 43";
+            d.maker = "Pell";
             d.style = "water taxi";
-            d.hull = hullOf(13.0f, 4.3f, 3.8f, 10.0f, 40.0f, 1.8f, 0.4f, 0.9f, 0.55f, 0.7f, 0.95f);
+            d.pack = "pell-crosstown-43";
+            d.hull = hullOf(13.0f, 4.29f, 3.8f, 10.0f, 40.0f, 1.8f, 0.4f, 0.9f, 0.55f, 0.7f, 0.95f);
             d.mass = 15000.0f;
             d.centreOfMass = {0.0f, 1.3f, -0.8f};
             d.inboard = true;
             d.power = 450000.0f;
             d.staticThrust = 45000.0f;
-            d.propeller = {0.0f, -0.35f, -4.6f};
-            d.rudder = {0.0f, -0.3f, -6.0f};
+            d.propeller = {0.0f, 0.045f, -5.57f};
+            d.rudder = {0.0f, 0.1f, -6.02f};
             d.propDisc = 1.0f;
             d.finArea = 0.4f;
             d.appendageDrag = 0.08f;
@@ -389,8 +399,8 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.throttleRate = 0.5f;
             d.spoolTime = 1.5f;
             d.windageFront = 14.0f, d.windageSide = 35.0f, d.windageHeight = 3.0f, d.windageForward = 0.5f;
-            d.helmSeat = {0.0f, 2.6f, 3.5f};
-            d.deckY = 0.8f;
+            d.helmSeat = {-0.58f, 2.145f, 2.94f};
+            d.deckY = 1.605f;
             d.maxRpm = 2300.0f;
             d.topSpeed = 10.0f;
             d.hullColour = {0.95f, 0.75f, 0.1f};
@@ -431,21 +441,24 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.topSpeed = 6.4f;
         }
         {
-            // Fireboat Cornelius Brannigan: Shy Town's 92 ft fireboat, twin 1350 hp, 180
-            // tonnes. Built to break river ice and stand in the lake's worst.
+            // Skagen Cascade 90 (vvslov's lake work boats, 01-01; in the fireboat Cornelius Brannigan's place): Shy Town's 2011
+            // fireboat, two propulsion diesels on shafts and rudders, two more on the fire pumps, three water monitors, a hose room
+            // and a medical room. Numbers after the 90 ft fireboats its sheet follows (27-28 m, 7.9 m beam, ~180 t) and the model
+            // (28.08 m hull, 7.92 m, 1.86 m draft). Built to break river ice and stand in the lake's worst.
             BoatDesign& d = v[size_t(BoatModel::Brannigan)];
-            d.name = "Fireboat Cornelius Brannigan";
-            d.maker = "Shy Town Fire Department";
+            d.name = "Cascade 90";
+            d.maker = "Skagen";
             d.style = "fireboat";
-            d.hull = hullOf(28.0f, 7.5f, 6.5f, 18.0f, 45.0f, 3.6f, 1.0f, 1.8f, 0.45f, 0.6f, 0.9f);
-            d.mass = 180000.0f;
+            d.pack = "skagen-cascade-90";
+            d.hull = hullOf(28.083f, 7.917f, 6.5f, 18.0f, 45.0f, 3.6f, 1.0f, 1.8f, 0.45f, 0.6f, 0.9f);
+            d.mass = 162000.0f;
             d.centreOfMass = {0.0f, 2.4f, -1.5f};
             d.inboard = true;
             d.power = 2000000.0f;
             d.propEfficiency = 0.5f;
             d.staticThrust = 300000.0f;
-            d.propeller = {0.0f, 0.4f, -10.5f};
-            d.rudder = {0.0f, 0.6f, -12.4f};
+            d.propeller = {0.0f, 0.34f, -11.75f};
+            d.rudder = {0.0f, 0.5f, -12.6f};
             d.propDisc = 5.0f;
             d.finArea = 4.0f;
             d.appendageDrag = 0.6f;
@@ -455,8 +468,8 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.throttleRate = 0.4f;
             d.spoolTime = 2.0f;
             d.windageFront = 60.0f, d.windageSide = 170.0f, d.windageHeight = 7.0f, d.windageForward = 2.0f;
-            d.helmSeat = {0.0f, 8.0f, 5.0f};
-            d.deckY = 3.0f;
+            d.helmSeat = {-0.62f, 5.06f, 2.22f};
+            d.deckY = 4.48f;
             d.maxRpm = 1800.0f;
             d.topSpeed = 7.5f;
             d.hullColour = {0.6f, 0.06f, 0.04f};
@@ -850,6 +863,36 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.maxRpm = 1500.0f;
             d.topSpeed = 1.5f;
         }
+        {
+            // Skagen Warden 25 Police (vvslov's lake work boats, 01-01): a 2024 police RIB, an aluminium deep-vee under a
+            // foam collar, two 300 hp outboards, a console with shock-mounted seats for four under a radar arch, a tow
+            // post aft. Numbers after the 25 ft patrol RIBs its sheet follows (7.6-8 m hull, 2.8 m beam, ~3 t, two of
+            // 300 hp, 45 knots) and the model (8.02 m hull, 2.82 m, 47 cm draft).
+            BoatDesign& d = v[size_t(BoatModel::Warden25)];
+            d.name = "Warden 25";
+            d.maker = "Skagen";
+            d.style = "police RIB";
+            d.pack = "skagen-warden-25";
+            d.hull = hullOf(8.02f, 2.818f, 1.9f, 24.0f, 50.0f, 1.0f, 0.3f, 0.6f, 0.4f, 0.5f, 0.9f);
+            d.mass = 3000.0f; // boat, two outboards, fuel, four aboard
+            d.centreOfMass = {0.0f, 0.55f, -0.8f};
+            d.power = 447000.0f;
+            d.propEfficiency = 0.58f;
+            d.staticThrust = 12000.0f;
+            d.propeller = {0.0f, 0.02f, -4.65f}; // the two outboards' propellers
+            d.maxSteer = 0.5f;
+            d.lockAtSpeed = 0.55f;
+            d.finArea = 0.15f;
+            d.appendageDrag = 0.02f;
+            d.windageFront = 6.0f, d.windageSide = 15.0f, d.windageHeight = 1.5f, d.windageForward = 0.4f;
+            d.helmSeat = {0.27f, 1.39f, -0.35f};
+            d.deckY = 0.77f;
+            d.maxRpm = 6000.0f;
+            d.topSpeed = 22.0f;
+            d.hullColour = {0.15f, 0.16f, 0.2f};
+            d.stripeColour = {0.1f, 0.25f, 0.6f};
+            d.bottomColour = {0.12f, 0.12f, 0.13f};
+        }
         // What each is built of and what keeps it up once holed (water milestone 4). US rules have
         // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
         // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
@@ -886,6 +929,7 @@ const std::vector<BoatDesign>& boatCatalogue()
         damage(BoatModel::GladeRunner17, HullMaterial::Aluminium, 0.3f, false, 0.0f);
         damage(BoatModel::SkirlH6, HullMaterial::Aluminium, 1.2f, true, 0.0024f); // the raft's sealed buoyancy tanks
         damage(BoatModel::Nautilid3, HullMaterial::Steel, 0.0f, true, 0.0f);
+        damage(BoatModel::Warden25, HullMaterial::Aluminium, 0.0f, false, 0.0024f, 3.0f);
         return v;
     }();
     return list;
@@ -1048,6 +1092,18 @@ int boatModelByKey(const std::string& key)
     for (int m = 0; m < int(boatCatalogue().size()); ++m)
         if (boatModelKey(m) == key)
             return m;
+    // Saves from before a boat took an old one's place name the old one: it's the same boat now.
+    static const std::pair<const char*, BoatModel> before[] = {
+        {"wave-weasel", BoatModel::WaveWeasel},           {"muskrat-14", BoatModel::Muskrat14},
+        {"paddle-duck", BoatModel::PaddleDuck},           {"largemouth-20", BoatModel::Largemouth20},
+        {"lazy-susan-22", BoatModel::LazySusan22},        {"big-shoulders-25", BoatModel::BigShoulders25},
+        {"marine-unit-rib", BoatModel::MarineUnitRib},    {"lakefront-lightning-39", BoatModel::Lightning39},
+        {"gold-coast-42", BoatModel::GoldCoast42},        {"shy-town-water-taxi", BoatModel::WaterTaxi},
+        {"ore-dog", BoatModel::OreDog},                   {"fireboat-cornelius-brannigan", BoatModel::Brannigan},
+    };
+    for (const auto& [old, model] : before)
+        if (key == old)
+            return int(model);
     return -1;
 }
 

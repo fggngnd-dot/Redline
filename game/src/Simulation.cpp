@@ -1185,7 +1185,7 @@ void Simulation::placeMarina()
     using water::BoatModel;
     const BoatModel lineUp[] = {BoatModel::Muskrat14,    BoatModel::WaveWeasel,     BoatModel::BigShoulders25, BoatModel::Largemouth20,
                                 BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42,  BoatModel::Lightning39,
-                                BoatModel::Stormcrow41};
+                                BoatModel::Stormcrow41,  BoatModel::Warden25};
     const float zc = (pier->min.y + pier->max.y) * 0.5f;
     float x0 = pier->min.x;
     for (float x = pier->min.x - 60.0f; x < pier->max.x; x += 2.0f)
@@ -1423,7 +1423,7 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
             {BoatModel::Tideway21, 1.2f, 0.4f, 0.9f},      {BoatModel::Ondina23, 0.6f, 0.5f, 0.9f},
             {BoatModel::Lanzon25, 0.8f, 0.5f, 0.9f},       {BoatModel::Libeccio33, 0.3f, 0.4f, 0.8f},
             {BoatModel::Solenne40, 0.5f, 0.6f, 0.9f},      {BoatModel::Fulgore118, 0.15f, 0.4f, 0.6f},
-            {BoatModel::RiverCat31, 0.2f, 0.5f, 0.8f},
+            {BoatModel::RiverCat31, 0.2f, 0.5f, 0.8f},     {BoatModel::Warden25, 0.3f, 0.4f, 0.8f},
         };
         float total = 0.0f;
         for (const Pick& k : picks)
