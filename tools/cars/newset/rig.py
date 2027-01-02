@@ -1278,11 +1278,10 @@ def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
             c, rad = x[2], x[3][1] / 2
             d = np.linalg.norm(C - c[1:], axis=1)
             run_r = float(np.median(np.sort(d)[:3]))  # (the shoes' centres round it: an idler's, a sprocket's)
-            over = c[1] > mid[0]  # (a carrier roller: the top run passes over it, the other way round)
-            # (an idler the track wraps: at the radius its shoes go round; a roller under the rails: its own)
+            # (an idler the track wraps: at the radius its shoes go round; a roller under the rails: its own. A
+            # carrier roller turns the same way as the road rollers: the top run goes forward over its top as the
+            # bottom run goes back under theirs.)
             ratio = wheel_r / (run_r if rad > 0.3 and run_r < rad + 0.2 else rad)
-            if over:
-                ratio = -ratio
             mask = np.zeros(len(body["T"]), bool)
             mask[x[1]] = True
             # (its hub's bolts and caps with it)
@@ -1299,9 +1298,6 @@ def crawler_tracks(r, wheel_r, shoe_width=(0.5, 0.7), side_x=0.8, carry=None):
     return made
 
 
-LIFT_OFF = 0.28
-
-
 def ox(r):
     crawler_tracks(r, 0.3)
     # Its sprockets turned with the engine's drive shaft (so too fast, then stopped): now at the track's speed
@@ -1310,17 +1306,49 @@ def ox(r):
         i, w = r.parts.piece("sprocket_" + tag)
         r.parts.set_piece("sprocket_" + tag, driver="spin:wheel", degrees=round(0.3 / 0.57, 4))
     r.note("sprockets at the track's speed (x%.3f)" % (0.3 / 0.57))
-    # Its engine side doors swung on their front edge straight into the fender deck and the grab handle behind
-    # them (0:48). A lift-off door's way: up off its seat first (over the handle), then round on its hinge.
+    # Its engine side doors swung on their front hinges straight into the track fender and its step plate (0:48):
+    # each door's lower rear part runs down behind the fender's top (y 1.52, sloping down at its front end), where
+    # no door could swing out. The faces hidden under that top taken off: the door's edge follows the fender's
+    # line, as a real door's cut-out round a step does, and clears it swinging out.
+    # (the fender's top as it runs under the door: flat, then sloping down at its front end; per 2 cm of length)
+    bm = r.near["body"]
+    BT = points(bm)[bm["T"]]
+    BT = BT[(BT[:, :, 1].max(1) > 1.15) & (BT[:, :, 1].min(1) < 1.56) & (BT[:, :, 2].max(1) > 0.29)
+            & (BT[:, :, 2].min(1) < 1.07) & (np.abs(BT[:, :, 0]).max(1) > 0.62)]
+    g = np.linspace(0, 1, 13)
+    wa, wb = np.meshgrid(g, g)
+    keep = wa + wb <= 1
+    wa, wb = wa[keep], wb[keep]
+    # (its faces are few and big: points spread over each, not its corners alone)
+    B = (BT[:, None, 0] * (1 - wa - wb)[None, :, None] + BT[:, None, 1] * wa[None, :, None]
+         + BT[:, None, 2] * wb[None, :, None]).reshape(-1, 3)
+    zs = np.arange(0.3, 1.06, 0.02)
+    top = {}
+    for sx in (1, -1):
+        sel = (B[:, 0] * sx > 0.62) & (B[:, 0] * sx < 1.4) & (B[:, 1] > 1.15) & (B[:, 1] < 1.56) & (B[:, 2] > 0.29) \
+            & (B[:, 2] < 1.07)
+        Q = B[sel]
+        top[sx] = np.array([Q[np.abs(Q[:, 2] - z) < 0.011, 1].max() if (np.abs(Q[:, 2] - z) < 0.011).any() else 0.0
+                            for z in zs])
+    n = 0
     for tag, sx in (("L", 1), ("R", -1)):
-        nm = "engine_door_" + tag
-        i, w = r.parts.piece(nm)
-        piv = [float(v) for v in w[4:7]]
-        r.parts.add_piece(nm + "_lift", "-", "hood", piv, axis=(0, 1, 0), degrees=0, slide=LIFT_OFF)
-        r.parts.set_piece(nm + "_lift", table=[(0, 0), (0.35, 1), (1, 1)])
-        r.parts.set_piece(nm, parent=nm + "_lift", table=[(0, 0), (0.35, 0), (1, 1)])
-        r.parts.put_before(nm + "_lift", nm)
-    r.note("engine doors lift %.2f m off their seats, then swing" % LIFT_OFF)
+        for k in ["engine_door_" + tag] + ["lp%d:engine_door_%s" % (i, tag) for i in (1, 2, 3)]:
+            src = r.near if ":" not in k else LIGHT
+            if k not in src:
+                continue
+            m = src[k]
+            X = points(m)[m["T"]]
+            h = np.interp(X[:, :, 2].mean(1), zs, top[sx], left=0.0, right=0.0)
+            if ":" not in k:
+                # (the near door's big faces split fine along that line first, so its new edge follows it close)
+                m, _ = subdivide(m, (X[:, :, 1].min(1) < h + 0.01) & (h > 0), max_edge=0.015)
+                X = points(m)[m["T"]]
+                h = np.interp(X[:, :, 2].mean(1), zs, top[sx], left=0.0, right=0.0)
+            cut = X[:, :, 1].min(1) < h + (0.015 if ":" not in k else 0.02)
+            if cut.any():
+                src[k] = take(m, cut)[0]
+                n += int(cut.sum())
+    r.note("engine doors: %d faces hidden behind the track fenders taken off" % n)
 
 
 def at60(r):
@@ -1359,6 +1387,11 @@ def at60(r):
     n += relamp(r, (0.4, 2.3, 2.2), (1.3, 3.3, 3.3), 5, 0, pieces={"body"})
     n += relamp(r, (0.3, 2.8, -2.3), (1.3, 3.8, -0.8), 5, 0, pieces={"upper"})
     r.note("headlights + roof work lamps lit as headlights (%d lamp points)" % n)
+    # Those bumper headlamps are a 2 cm bulb in a black bowl behind a thin chrome ring: lit, still a dark hole with
+    # a dot in it. A lens across each, lit as the headlight it is.
+    # (the inner one's housing plate runs slanting across its inner half, to z 3.657: its lens just proud of that)
+    for x, z in ((0.80, 3.660), (0.94, 3.652), (-0.80, 3.660), (-0.94, 3.652)):
+        lamp_lens(r, "body", (x, 0.82, z), (0.0, 0.0, 1.0), 0.052, kind=0)
 
 
 def fittings(r):
@@ -1366,7 +1399,7 @@ def fittings(r):
     adopt(r)
 
 
-RIGS = {"grizzard-ox": [ox], "grizzard-at60": [at60], "grizzard-r12": [r12, fittings], "grizzard-b3": [b3, b3_more, fittings],
+RIGS = {"grizzard-ox": [ox, fittings], "grizzard-at60": [at60, fittings], "grizzard-r12": [r12, fittings], "grizzard-b3": [b3, b3_more, fittings],
         "grizzard-l90": [l90, fittings]}
 
 
