@@ -68,6 +68,11 @@ public:
     // And no more than this many full models at once, the nearest (the boat Teo is aboard always): along a
     // marina the rest show their LOD1 (~150,000 triangles), and the card holds ~200 MB of boats, not ~600.
     static constexpr int kMaxFull = 3;
+    // A card under 3 GB (the GTX 1050 laptop: 17 boats' light packs were 183 MB of its 1.6 GB): one full model
+    // at a time (the boat Teo is aboard always), and no boat drawn past kLeanReach (a few pixels at 1080p; its
+    // pack isn't read, and one already in goes when the vehicles' budget wants the room).
+    static inline bool lean = false;
+    static constexpr float kLeanReach = 300.0f;
 
     struct Slot;
 

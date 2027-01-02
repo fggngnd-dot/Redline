@@ -5518,6 +5518,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
             if (budgetCapMB > 0.0f) // (--gpu-profile: run as a smaller card)
                 m_stats.gpuBudgetMB = std::min(m_stats.gpuBudgetMB, budgetCapMB);
+            if (m_memory)
+                m_memory->setLean(m_stats.gpuBudgetMB > 0.0f && m_stats.gpuBudgetMB < 2500.0f);
         }
         DXGI_QUERY_VIDEO_MEMORY_INFO system{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))

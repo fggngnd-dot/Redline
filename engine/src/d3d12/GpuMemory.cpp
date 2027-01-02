@@ -77,12 +77,14 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
         // A range in a heap: try the ones there are, then make another
         // (outside the lock: making 256 MB takes the driver a while, and the
         // main thread retires into the same lists every frame).
-        for (int attempt = 0; attempt < 2; ++attempt) {
+        for (int attempt = 0; attempt < 4; ++attempt) {
             int heapIndex = -1;
             uint64_t offset = RangeAllocator::kInvalid;
             ID3D12Heap* heap = nullptr;
+            uint64_t madeBefore = 0;
             {
                 std::lock_guard lock(m_mutex);
+                madeBefore = m_heapsMade;
                 // The fullest heap that fits, so emptier ones can drain and be given back (never the one
                 // being emptied on purpose, compactStep()).
                 uint64_t best = 0;
@@ -118,9 +120,18 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
                 m_heaps[size_t(heapIndex)].ranges.free(offset);
                 break; // fall back to a resource of its own
             }
-            if (attempt == 1)
+            if (attempt == 3)
                 break;
-            // No room: one more heap.
+            // No room: one more heap, made by one thread at a time. The loader threads all ran out of room at once
+            // (the first GTX 1050 laptop run): each made a heap of its own, six in 0.4 s, 3 GB reserved for 1.3 GB
+            // of meshes on a 2 GB card. So a thread that waited here looks again first: a heap another thread made
+            // meanwhile may have room for it too.
+            std::lock_guard grow(m_growMutex);
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_heapsMade != madeBefore)
+                    continue;
+            }
             if (!makeHeap("a mesh needed room"))
                 break; // out of video memory: a resource of its own may still fit
         }
@@ -278,6 +289,11 @@ uint64_t GpuMemory::freeBytesLocked() const
 
 void GpuMemory::keepSpare()
 {
+    if (m_lean)
+        return; // (a card under 3 GB can't keep 256 MB standing empty: heaps come as meshes need them)
+    std::unique_lock grow(m_growMutex, std::try_to_lock);
+    if (!grow.owns_lock())
+        return; // a loader thread is making one right now
     {
         std::lock_guard lock(m_mutex);
         // (Before the first mesh there is nothing to keep ahead of; past it, short of room: one more.)

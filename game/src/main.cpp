@@ -2590,6 +2590,7 @@ int run(int argc, char** argv, bool timeTravel)
             gpu = {"GTX 1050 2 GB (pretend: --gpu-profile 1050)", 2048, false, false, false, true};
             renderer.budgetCapMB = 1640.0f; // a laptop's 2 GB: the desktop is on the Intel chip, the driver and Windows keep some
         }
+        sandbox::water::BoatPackView::lean = gpu.memoryMB > 0 && gpu.memoryMB < 3000;
         if (!settingsExisted && !testRun) {
             const int p = sandbox::ui::presetForGpu(gpu);
             settings.applyPreset(p);
@@ -3273,11 +3274,17 @@ int run(int argc, char** argv, bool timeTravel)
             if (!playerShadowStandIn.mesh.indices.empty())
                 playerShadowMesh = std::make_unique<redline::Mesh>(playerShadowStandIn.mesh, redline::MeshUsage::Dynamic);
             if (!playerStrandSkin.bindPose.indices.empty()) {
-                playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
-                if (playerLod.valid()) {
+                // A card under 3 GB keeps only the light copy of his hair (every tenth strand), close up too:
+                // the full head of 880,000 strand triangles is about 100 MB of a 1.6 GB card.
+                const auto& card = sandbox::ui::gpuInfo();
+                const bool leanHair = card.memoryMB > 0 && card.memoryMB < 3000 && playerBodyPin != "full";
+                if (!leanHair)
+                    playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
+                if (playerLod.valid() || leanHair) {
                     const redline::SkinnedMeshData light = sandbox::lightStrands(playerStrandSkin, 10);
                     if (!light.bindPose.indices.empty()) {
-                        playerLightStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(light));
+                        (leanHair ? playerStrandMesh : playerLightStrandMesh) =
+                            std::make_unique<redline::Mesh>(redline::skinnedMeshData(light));
                         float widest = 0.0f;
                         for (const redline::Vertex& v : light.bindPose.vertices)
                             widest = std::max(widest, std::abs(v.uv.x));
@@ -4296,6 +4303,12 @@ int run(int argc, char** argv, bool timeTravel)
         // Portals P3: shop and building interiors (seen only through windows from the street) reach
         // 60 m at Low world detail and 100 m at Medium instead of 150 m.
         streamer.setExtraLayerRange(0, interiorsReachFor(settings.worldDetail));
+        {
+            // A card under 3 GB: the streets with simple buildings reach 320 m, not 450 (simple shapes beyond).
+            const auto& card = sandbox::ui::gpuInfo();
+            if (card.memoryMB > 0 && card.memoryMB < 3000 && opt.worldDetail < 0)
+                streamer.setLodRange(sandbox::LayerMid, 320.0f);
+        }
         renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.smokeQuality = std::clamp(settings.clouds, 0, 2); // smoke volumes march 16 / 24 / 32 steps with the cloud setting
         const int shadowSetting = opt.shadows >= 0 ? opt.shadows : settings.shadows; // (--shadows: this run only, not saved)

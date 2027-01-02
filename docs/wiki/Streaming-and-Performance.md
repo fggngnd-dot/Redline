@@ -223,4 +223,7 @@ To try a smaller card on a big one: `--gpu-profile 1050` pretends the card is a 
 budget capped at 1,640 MB) and `--gpu-profile 1060` a GTX 1060 6 GB (5,632 MB); neither has DLSS, Frame
 Generation or ray tracing, and the memory budget shrinks things as it would there. `--preset 0..4` runs on
 Minimum/Low/Medium/High/Ultra for that run only. Textures are built once while loading, at the preset's size; a card
-under 3 GB gets 1024 px at most, since 2048 px sets take about 2.7 GB. `tests/PresetChecks.cpp` checks the choices.
+under 3 GB gets 1024 px at most, since 2048 px sets take about 2.7 GB. On a card under 3 GB the game
+also keeps memory lean whatever the preset: geometry heaps are made only when a mesh needs room (none made
+ahead), one handed-over boat at a time has its full model and none is drawn past 300 m, Teo's hair is only its
+light copy (every tenth strand), and the streets with simple buildings reach 320 m instead of 450. `tests/PresetChecks.cpp` checks the choices.
