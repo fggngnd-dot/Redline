@@ -25,7 +25,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -273,6 +275,12 @@ int main()
         bool sane = true;
         for (int round = 0; round < 5; ++round) {
             const glm::vec3 me = sim.player().feet();
+            // (The street's collision first: on a loaded Windows runner it came in late, the car sank into the road
+            // and the dead stop never threw him: round 2 of PR 445's checks, "still in", feet at -0.4.)
+            const auto from = std::chrono::steady_clock::now();
+            while (!sim.warmCollision(me + glm::vec3(0.0f, 0.0f, 12.0f), 40.0f) &&
+                   std::chrono::steady_clock::now() - from < std::chrono::seconds(30))
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
             Car* car = sim.spawnCar(model, 5, me + glm::vec3(0.0f, 0.0f, 12.0f), 0.0f);
             for (int i = 0; i < 30; ++i)
                 sim.update({}, Simulation::kStep);
