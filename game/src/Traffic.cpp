@@ -747,9 +747,8 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
     }
 }
 
-void TrafficSystem::makePhysical(const World& w, TrafficAgent& a)
+void TrafficSystem::makePhysical(TrafficAgent& a)
 {
-    (void)w;
     const glm::vec3 p = a.position;
     const RayHit hit = m_physics.castRay(p + glm::vec3(0, 2.5f, 0), p - glm::vec3(0, 3.0f, 0));
     if (!hit.hit || !solidAhead(a))
@@ -771,6 +770,75 @@ void TrafficSystem::makePhysical(const World& w, TrafficAgent& a)
     m_physics.bodies().SetLinearVelocity(car->vehicle->body(), toJolt(fwd * a.speed));
     a.car = car;
     a.lastDamage = car->damage;
+}
+
+uint32_t TrafficSystem::raycastGhost(const glm::vec3& from, const glm::vec3& dir, float range, float& distance,
+                                     glm::vec3& normal) const
+{
+    uint32_t best = 0;
+    distance = range;
+    for (const auto& ap : m_agents) {
+        const TrafficAgent& a = *ap;
+        if (a.car)
+            continue; // a physics car: the physics ray sees its body
+        const glm::vec3 hy(0.0f, m_models[size_t(a.model)].halfExtents.y, 0.0f);
+        // Its body box in the car's frame (the origin on the road, the roof at twice the half height).
+        const glm::vec3 lo(-a.halfWidth, 0.12f, -a.halfLength), hi(a.halfWidth, 2.0f * hy.y, a.halfLength);
+        const glm::vec3 rel = from - a.position;
+        const float reach = glm::length(glm::vec3(a.halfWidth, hy.y * 2.0f, a.halfLength));
+        const float along = -glm::dot(rel, dir);
+        if (along < -reach || along > distance + reach || glm::length(rel + dir * along) > reach)
+            continue;
+        // Into the car's frame (yaw only: ghosts keep upright).
+        const float c = std::cos(a.yaw), sn = std::sin(a.yaw); // forward = (sin, cos), right = (cos, -sin)
+        const auto local = [&](const glm::vec3& v) { return glm::vec3(v.x * c - v.z * sn, v.y, v.x * sn + v.z * c); };
+        const glm::vec3 o = local(rel), d = local(dir);
+        float t0 = 0.0f, t1 = distance;
+        int axis = -1;
+        float sign = 0.0f;
+        bool miss = false;
+        for (int k = 0; k < 3 && !miss; ++k) {
+            if (std::abs(d[k]) < 1e-6f) {
+                miss = o[k] < lo[k] || o[k] > hi[k];
+                continue;
+            }
+            float ta = (lo[k] - o[k]) / d[k], tb = (hi[k] - o[k]) / d[k];
+            float enterSign = -1.0f;
+            if (ta > tb) {
+                std::swap(ta, tb);
+                enterSign = 1.0f;
+            }
+            if (ta > t0) {
+                t0 = ta;
+                axis = k;
+                sign = enterSign;
+            }
+            t1 = std::min(t1, tb);
+            miss = t0 > t1;
+        }
+        if (miss || axis < 0 || t0 >= distance)
+            continue; // (axis < 0: the ray starts inside it)
+        glm::vec3 n(0.0f);
+        n[axis] = sign;
+        // Back to the world: the inverse of local().
+        normal = glm::vec3(n.x * c + n.z * sn, n.y, -n.x * sn + n.z * c);
+        distance = t0;
+        best = a.id;
+    }
+    return best;
+}
+
+Car* TrafficSystem::makeSolid(uint32_t agentId)
+{
+    for (const auto& ap : m_agents) {
+        TrafficAgent& a = *ap;
+        if (a.id != agentId)
+            continue;
+        if (!a.car)
+            makePhysical(a);
+        return a.car;
+    }
+    return nullptr;
 }
 
 bool TrafficSystem::solidAhead(const TrafficAgent& a) const
@@ -879,7 +947,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         // Ghost <-> physics car, as the player comes and goes.
         if (!a.car && dist < physicsRange && (conversions < 3 || a.unit) && a.mode == TrafficAgent::Mode::Driving &&
             a.squeeze <= 0.0f) {
-            makePhysical(w, a);
+            makePhysical(a);
             ++conversions;
         } else if (a.car && a.unit && !a.hold && ((a.wedgedTime > 10.0f && dist > 30.0f) || (a.wedgedTime > 40.0f && dist > 12.0f))) {
             // Wedged after a crash where the player isn't watching closely: it gets going again.
@@ -1328,8 +1396,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             glm::vec2 tan{0.0f, 1.0f};
             pointAt(a, so, &tan);
             const float c = std::abs(glm::dot(o.forward, tan)), sn = std::abs(glm::dot(o.forward, rightOf(tan)));
-            const float extentAcross = c * o.halfWidth + sn * o.halfLength;
-            const float extentAlong = c * o.halfLength + sn * o.halfWidth;
+            // A car on fire: keep 4 m back from it and pass it 2 m wide (ordinary drivers; crews drive right up).
+            const bool berth = o.burning && !a.unit;
+            const float extentAcross = c * o.halfWidth + sn * o.halfLength + (berth ? 2.0f : 0.0f);
+            const float extentAlong = c * o.halfLength + sn * o.halfWidth + (berth ? 4.0f : 0.0f);
             const float clearance = a.halfWidth + extentAcross + (o.person ? 0.6f : 0.35f);
 
             // Someone coming at us fast (the player): brake hard and dodge.
@@ -1345,7 +1415,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             if (alongMe <= 0.0f || std::abs(lateral) > clearance)
                 continue;
             const float edge = so - extentAlong; // its back, along my path
-            if (!o.person && (o.parkedService || o.stalled || (siren && glm::length(o.velocity) < 4.0f)) && alongMe < 30.0f &&
+            if (!o.person && (o.parkedService || o.stalled || berth || (siren && glm::length(o.velocity) < 4.0f)) && alongMe < 30.0f &&
                 a.overtake <= 0.0f && !a.orders.chase) {
                 // Stopped emergency vehicles (or, on a siren, traffic that won't move): go round on the other side.
                 bool oncoming = false;

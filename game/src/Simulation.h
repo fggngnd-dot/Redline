@@ -110,6 +110,7 @@ struct SimInput : PlayerInput {
     std::vector<vehicles::Command> vehicleCommands;
     bool leaveRunning = false;   // a second press of exit just after getting out: the last car's engine stays on
     bool duck = false;           // held: duck behind the wheel
+    bool carBoost = false;       // testing (dev menu "Boost for cars"): a shove forward on the player's car this step
     bool flashHighBeams = false; // held: flash the high beams
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
@@ -562,7 +563,8 @@ public:
     // `skipCar`: leave that burning car's own flames out (what it does to itself is its fire's business).
     float fireHeatAt(const glm::vec3& p, uint32_t skipCar = 0) const;
     const fire::FireHeat& fireHeat() const { return m_fireHeat; }
-    // Lamps burst by the heat since the last call (car id, 2 front / 3 back): for the pop and its little burst.
+    // Lamps burst by the heat since the last call (car id, corner: fire::HeatExposure::kCornerAt, car frame in half
+    // extents): for the pop and its little burst.
     std::vector<std::pair<uint32_t, int>> takeLampPops() { std::vector<std::pair<uint32_t, int>> o; o.swap(m_lampPops); return o; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
     // Dev menu / --pump-fire: knock over the nearest pump with its valve failed and light it. Station or -1.
@@ -947,7 +949,7 @@ private:
     fire::FireHeat m_fireHeat;
     fire::HeatExposure m_heatSoak;
     float m_heatSoakTimer = 0.0f;
-    std::vector<std::pair<uint32_t, int>> m_lampPops; // (car, face 2 front / 3 back): lamps the heat burst this step
+    std::vector<std::pair<uint32_t, int>> m_lampPops; // (car, corner: fire::HeatExposure::kCornerAt): lamps the heat burst
     void stepFireHeat();
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;

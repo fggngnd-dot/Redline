@@ -1504,6 +1504,54 @@ int main()
         }
     }
 
+    // A rocket at a far car (traffic past physicsRange has no physics body: drawn only). Playtest 01-02: a rocket
+    // flew through a bus at the end of the street and blew out a facade behind it.
+    {
+        std::printf("Rocket at far traffic:\n");
+        Simulation rt(world);
+        rt.pedestriansEnabled = false;
+        rt.dropPlayerAt(920.0f, -532.0f, 90.0f);
+        for (int i = 0; i < 60 * 8; ++i)
+            rt.update(idle, Simulation::kStep);
+        // A ghost well out, driving.
+        const TrafficAgent* ghost = nullptr;
+        const glm::vec3 me = rt.player().feet();
+        for (const auto& a : rt.traffic().agents()) {
+            const float d = glm::length(glm::vec2(a->position.x - me.x, a->position.z - me.z));
+            if (!a->car && a->mode == TrafficAgent::Mode::Driving && d > rt.traffic().physicsRange + 15.0f && d < 250.0f) {
+                ghost = a.get();
+                break;
+            }
+        }
+        check(ghost != nullptr, "a ghost car out past the physics range", ghost ? 1.0 : 0.0);
+        if (ghost) {
+            const uint32_t id = ghost->id;
+            const float hy = rt.carModels()[size_t(ghost->model)].halfExtents.y;
+            const glm::vec3 fwd(std::sin(ghost->yaw), 0.0f, std::cos(ghost->yaw));
+            // From 12 m up and off to one side, at where it will be in a tenth of a second.
+            const glm::vec3 aim = ghost->position + fwd * (ghost->speed * 0.12f) + glm::vec3(0.0f, hy, 0.0f);
+            const glm::vec3 from = aim + glm::vec3(3.0f, 12.0f, 0.0f);
+            float t = 0.0f;
+            glm::vec3 n(0.0f);
+            const uint32_t seen = rt.traffic().raycastGhost(from, glm::normalize(aim - from), 30.0f, t, n);
+            check(seen == id, "a ray down onto it meets its body box", double(seen == id));
+            rt.combat().launch(combat::WeaponId::Rocket, from, glm::normalize(aim - from) * 117.0f);
+            bool flying = true;
+            for (int i = 0; i < 60 && flying; ++i) {
+                rt.update(idle, Simulation::kStep);
+                flying = false;
+                for (const combat::Ordnance& o : rt.combat().ordnance())
+                    flying = flying || o.kind == combat::WeaponId::Rocket;
+            }
+            const TrafficAgent* after = rt.traffic().findAgent(id);
+            const Car* car = after ? after->car : nullptr;
+            std::printf("    rocket at ghost %u from 12 m up: %s, %s\n", id, flying ? "still flying" : "went off",
+                        !after ? "the car is gone (wrecked)" : car ? "a physics car now" : "still a ghost");
+            check(!flying, "the rocket goes off on it (not through it)", flying ? 0.0 : 1.0);
+            check(!after || car, "and the car it hit is a real car now (so the blast wrecks it)", (!after || car) ? 1.0 : 0.0);
+        }
+    }
+
     // Storm hook (for the weather thread's tornadoes): wind over a house by EF scale.
     {
         std::printf("Wind:\n");
@@ -1952,13 +2000,15 @@ int main()
             check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
             glm::vec3 lo, hi;
             streetPropCollider(lamp, lo, hi);
-            const glm::vec3 from = knocks.knocked().back().position;
+            // (Measured at the pole's middle: vvslov's 9 m cobra heads swing their foot back as they topple.)
+            const KnockedProp& hit = knocks.knocked().back();
+            const glm::vec3 from = hit.position + hit.rotation * hit.centreOffset;
             for (int i = 0; i < 60; ++i) {
                 physics.step(1.0f / 60.0f);
                 knocks.step(1.0f / 60.0f, {}, lamp.position);
             }
             const KnockedProp& thrown = knocks.knocked().back();
-            const float moved = glm::length(thrown.position - from);
+            const float moved = glm::length(thrown.position + thrown.rotation * thrown.centreOffset - from);
             const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
             std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
             check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);
@@ -2991,7 +3041,7 @@ int main()
                     return r;
                 };
                 const glm::vec3 side = next->current.position + glm::vec3(0.0f, 0.7f, -beside * 0.5f + 0.6f);
-                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f;
+                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f, lampsAt = -1.0f;
                 for (int i = 0; i < 240 * 60; ++i) {
                     hs.update(idle, Simulation::kStep);
                     const float t = float(i + 1) * Simulation::kStep;
@@ -3001,16 +3051,20 @@ int main()
                         charredAt = t;
                     if (caughtAt < 0.0f && hs.services().hasFire(nextId))
                         caughtAt = t;
+                    for (const auto& pop : hs.takeLampPops())
+                        if (pop.first == nextId && lampsAt < 0.0f)
+                            lampsAt = t;
                     if (caughtAt > 0.0f)
                         break;
                 }
                 const float farHeat = hs.fireHeatAt(far->current.position + glm::vec3(0.0f, 0.7f, 0.0f));
                 std::printf("    (cars %u burning, %u beside, %u off)\n", burner->id, nextId, farId);
-                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, caught at %.1f s; far car scorch %.2f\n",
-                            qSide, farHeat, charredAt, caughtAt, scorchOf(farId));
+                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, lamps burst at %.1f s, caught at %.1f s; far car scorch %.2f\n",
+                            qSide, farHeat, charredAt, lampsAt, caughtAt, scorchOf(farId));
                 check(qSide > 20.0f && qSide < 100.0f, "a burning car heats the side of the next car over to 20-100 kW/m2", qSide);
                 check(farHeat < 5.0f, "and one 14 m off under 5", farHeat);
                 check(charredAt > 5.0f && charredAt < 60.0f, "the next car's paint chars on the side facing the fire", charredAt);
+                check(lampsAt > charredAt && lampsAt < 60.0f, "its lamps on the side facing the fire burst within a minute", lampsAt);
                 check(caughtAt > 60.0f && caughtAt < 240.0f, "and after a couple of minutes it catches too", caughtAt);
                 check(scorchOf(farId) <= 0.0f, "the car 14 m off is untouched", scorchOf(farId));
             }

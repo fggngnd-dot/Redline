@@ -1044,8 +1044,8 @@ bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& 
         return true;
     }
     const BoneTransform fore = bones[weaponInfo(id).hold == HoldStyle::Bow ? ForeArmL : ForeArmR].at(blend);
-    pos = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
     const WeaponHold& hold = combat.hold();
+    pos = hold.hands.world(fore, weaponInfo(id).hold == HoldStyle::Bow, m_rig.scale());
     if (player.state() == Player::State::OnFoot && hold.posed) {
         const glm::quat facing = yawRotation(player.yaw());
         rot = basis(facing * hold.forwardModel, facing * hold.upModel);
@@ -1090,7 +1090,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     if (combat.current() == WeaponId::Rocket && combat.reloading() && reloadAt > 0.3f && reloadAt < 0.66f &&
         weaponTransform(sim, blend, gunPos, gunRot)) {
         const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
-        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::vec3 palm = combat.hold().hands.world(fore, true, m_rig.scale());
         const glm::vec3 inHand = palm + gunRot * glm::vec3(0.0f, 0.03f, -0.08f);
         const glm::vec3 bore = gunPos + gunRot * m_models[size_t(WeaponId::Rocket)].muzzle;
         const glm::vec3 out1 = bore + gunRot * glm::vec3(0.0f, 0.0f, 0.24f);
@@ -1322,7 +1322,7 @@ void CombatView::drawBow(const Simulation& sim, float blend, const glm::vec3& gu
     const bool drawn = combat.raised() && !combat.reloading() && sim.player().state() == Player::State::OnFoot;
     if (drawn) {
         const BoneTransform fore = sim.playerBones()[ForeArmR].at(blend);
-        nock = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+        nock = combat.hold().hands.world(fore, false, m_rig.scale());
     }
     // The string: two thin rods meeting at the nock point.
     redline::MeshBuilder mb;

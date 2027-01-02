@@ -125,6 +125,10 @@ public:
     size_t heldBytes() const;
     bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
               const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out);
+    // A wreck's own engine bay (the fixed body under its hood, cut when the full model is read), for DamageView to
+    // draw when the hood has sprung or torn off. Asks for the full model like draw() does (within kLoadPieces);
+    // null until it is loaded, or when the model has no separate hood.
+    const redline::Mesh* bay(int model, const CarModelData& data, float dist);
     // Its wheels and brakes, if it is loaded (null pointers if not).
     Wheels wheels(int model) const;
     // How many cars' full meshes are held just now.
@@ -158,6 +162,7 @@ private:
         ReadyPack waiting; // read, not all on the card yet: a few pieces a frame (kUploadMs), so no hitch
         std::vector<Piece> pieces;
         std::unique_ptr<redline::Mesh> wheel[2], brake[2];
+        std::unique_ptr<redline::Mesh> bay; // cutBay's
         bool ready = false, failed = false;
         double used = 0.0; // the last time it was near (drawn or wanted)
         size_t bytes = 0; // on the card so far

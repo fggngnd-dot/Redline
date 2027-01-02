@@ -10,6 +10,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -89,17 +91,43 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
 {
     m_split.resize(models.size());
     {
-        // The engine bay you see with the hood open or gone: block, rocker covers, radiator, battery.
+        // The engine bay you see with the hood open or gone, for a car whose own bay isn't at hand (OneOffDetail::bay:
+        // not a handed-over car, or further than its full model is held): block, rocker covers, air box, battery,
+        // the bay's floor. Nothing near black: a flat black box read as a hole with no shading (the PC check of
+        // round 3).
         MeshBuilder mb;
-        const glm::vec3 block{0.16f, 0.16f, 0.17f}, alloy{0.55f, 0.56f, 0.58f}, black{0.025f, 0.025f, 0.028f};
+        const glm::vec3 block{0.16f, 0.16f, 0.17f}, alloy{0.55f, 0.56f, 0.58f}, dark{0.07f, 0.07f, 0.075f};
         mb.box({-0.28f, -0.22f, -0.3f}, {0.28f, 0.2f, 0.3f}, block, Material::Metal);
         mb.box({-0.24f, 0.2f, -0.26f}, {-0.04f, 0.28f, 0.26f}, alloy, Material::Metal);
         mb.box({0.04f, 0.2f, -0.26f}, {0.24f, 0.28f, 0.26f}, alloy, Material::Metal);
-        mb.box({-0.55f, -0.2f, 0.48f}, {0.55f, 0.28f, 0.54f}, black, Material::Plain);  // radiator
-        mb.box({0.34f, -0.05f, -0.2f}, {0.6f, 0.17f, 0.08f}, black, Material::Plain);   // battery
-        mb.box({-0.62f, -0.3f, -0.5f}, {0.62f, -0.24f, 0.55f}, black, Material::Plain); // the bay's floor
-        mb.cylinder({-0.4f, 0.0f, 0.0f}, 0.09f, 0.32f, alloy, Material::Metal);          // air box
+        mb.box({0.34f, -0.05f, -0.2f}, {0.6f, 0.15f, 0.08f}, dark, Material::Plain);                     // battery
+        mb.box({0.35f, 0.15f, -0.19f}, {0.59f, 0.17f, 0.07f}, {0.12f, 0.12f, 0.13f}, Material::Plain);  // its lid
+        mb.box({-0.62f, -0.3f, -0.5f}, {0.62f, -0.24f, 0.55f}, dark, Material::Plain);                   // the bay's floor
+        mb.cylinder({-0.4f, 0.0f, 0.0f}, 0.09f, 0.32f, alloy, Material::Metal);                          // air box
         m_engine = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        // The stand-in's radiator, for a body without a cooling stack of its own: a grey frame round a core of fine
+        // rows a few millimetres apart in depth (they catch the light row by row, as a real core's fins do), the
+        // fan's round shroud behind.
+        MeshBuilder mb;
+        const glm::vec3 frame{0.24f, 0.24f, 0.25f}, finA{0.13f, 0.135f, 0.14f}, finB{0.19f, 0.195f, 0.2f};
+        mb.box({-0.55f, -0.2f, 0.5f}, {0.55f, -0.17f, 0.55f}, frame, Material::Metal);
+        mb.box({-0.55f, 0.25f, 0.5f}, {0.55f, 0.28f, 0.55f}, frame, Material::Metal);
+        mb.box({-0.55f, -0.17f, 0.5f}, {-0.51f, 0.25f, 0.55f}, frame, Material::Metal);
+        mb.box({0.51f, -0.17f, 0.5f}, {0.55f, 0.25f, 0.55f}, frame, Material::Metal);
+        constexpr int kRows = 14;
+        for (int k = 0; k < kRows; ++k) {
+            const float y0 = -0.17f + 0.42f * float(k) / float(kRows), y1 = -0.17f + 0.42f * float(k + 1) / float(kRows);
+            const float front = 0.536f + (k % 2 ? 0.004f : 0.0f);
+            mb.box({-0.51f, y0, 0.505f}, {0.51f, y1 - 0.004f, front}, k % 2 ? finA : finB, Material::Metal);
+        }
+        {
+            MeshBuilder fan; // (an upright cylinder, turned to face forward)
+            fan.cylinder({0.0f, 0.0f, 0.0f}, 0.19f, 0.03f, {0.06f, 0.06f, 0.065f}, Material::Plain);
+            mb.append(fan.data(), glm::mat3_cast(glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f))), {0.0f, 0.04f, 0.47f});
+        }
+        m_radiator = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb;
@@ -321,6 +349,58 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
     const size_t triangles = src.indices.size() / 3;
     std::vector<int> pieceOf(triangles, -1);
     std::vector<float> area(triangles, 0.0f);
+    // The body's outer skin at each end, on a 5 cm grid: how far forward (or back) anything reaches at each
+    // height and width, and how far out at each height and length. A bumper takes only its skin and what lies
+    // just behind it: a handed-over car's radiator, condenser and fans sit behind the grille facing forward like
+    // the bumper's face, and went with the bumper when it came off (the black box the engine bay stand-in then
+    // showed through the hole: the PC check of round 3).
+    constexpr float kCell = 0.05f;
+    struct Profile {
+        float lo0, lo1;
+        int n0 = 0, n1 = 0;
+        std::vector<float> reach;
+        float* at(float a, float b)
+        {
+            const int i = int((a - lo0) / kCell), j = int((b - lo1) / kCell);
+            return i < 0 || j < 0 || i >= n0 || j >= n1 ? nullptr : &reach[size_t(i) * size_t(n1) + size_t(j)];
+        }
+    };
+    const redline::Bounds sb = boundsOf(src.vertices);
+    const glm::vec3 blo = sb.min + src.origin, bhi = sb.max + src.origin;
+    auto makeProfile = [&](float lo0, float hi0, float lo1, float hi1) {
+        Profile p;
+        p.lo0 = lo0;
+        p.lo1 = lo1;
+        p.n0 = std::max(1, int((hi0 - lo0) / kCell) + 1);
+        p.n1 = std::max(1, int((hi1 - lo1) / kCell) + 1);
+        p.reach.assign(size_t(p.n0) * size_t(p.n1), -1e9f);
+        return p;
+    };
+    Profile front = makeProfile(blo.x, bhi.x, blo.y, bhi.y), back = front, side = makeProfile(blo.y, bhi.y, blo.z, bhi.z);
+    const bool profiles = !glass && src.vertices.size() > 0 && glm::all(glm::lessThan(blo, bhi));
+    if (profiles)
+        for (const Vertex& v : src.vertices) {
+            const glm::vec3 q = v.position + src.origin;
+            if (float* f = front.at(q.x, q.y))
+                *f = std::max(*f, q.z);
+            if (float* r = back.at(q.x, q.y))
+                *r = std::max(*r, -q.z);
+            if (float* w = side.at(q.y, q.z))
+                *w = std::max(*w, std::abs(q.x));
+        }
+    auto nearSkin = [&](const glm::vec3& q, bool frontEnd) {
+        constexpr float kBehind = 0.09f; // the fascia, its grille and the lamps' backs: not the cooling stack
+        // (Checked over the cell and its neighbours: a grille's bars are thin.)
+        float endReach = -1e9f, sideReach = -1e9f;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy) {
+                if (float* e = (frontEnd ? front : back).at(q.x + float(dx) * kCell, q.y + float(dy) * kCell))
+                    endReach = std::max(endReach, *e);
+                if (float* w = side.at(q.y + float(dx) * kCell, q.z + float(dy) * kCell))
+                    sideReach = std::max(sideReach, *w);
+            }
+        return (frontEnd ? q.z : -q.z) > endReach - kBehind || std::abs(q.x) > sideReach - kBehind;
+    };
     for (size_t t = 0; t < triangles; ++t) {
         const size_t i = t * 3;
         const Vertex& a = src.vertices[src.indices[i]];
@@ -331,6 +411,11 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
         n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
         area[t] = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
         int part = st.partOf(shape, centre, n, glass);
+        if (part >= 0 && profiles) {
+            const PartKind kind = st.parts[size_t(part)].kind;
+            if ((kind == PartKind::BumperFront || kind == PartKind::BumperRear) && !nearSkin(centre, kind == PartKind::BumperFront))
+                part = -1; // (behind the bumper: the body's, the radiator and its kin)
+        }
         if (part >= 0) {
             // A door takes only triangles wholly inside its span: a long sliver of the sill whose
             // middle happens to fall in it would swing out with the door like a blade.
@@ -447,6 +532,46 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
         }
     }
     return pieceOf;
+}
+
+// How much of a model's own engine bay its body mesh has: the points of anything that isn't paint or glass in the
+// space the engine takes up (between the wheel arches, from the engine's back to the radiator, round the engine's
+// height). A handed-over car's bay (block, intake, battery, radiator) is hundreds or thousands of them; a body
+// without one has a few inner-fender points at most.
+static size_t bayPoints(const CarStructure& st, const MeshData& body, bool engineOnly = false)
+{
+    const glm::vec3 f = st.lattice.nodes[st.engineFront].rest, b = st.lattice.nodes[st.engineBack].rest;
+    const float zLo = std::min(f.z, b.z) - 0.15f, zHi = std::max(f.z, b.z) + (engineOnly ? 0.05f : st.radiatorGap + 0.05f);
+    const float yLo = std::min(f.y, b.y) - 0.3f, yHi = std::max(f.y, b.y) + 0.32f;
+    size_t n = 0;
+    for (const Vertex& v : body.vertices) {
+        const glm::vec3 p = v.position + body.origin;
+        const auto m = Material(int(v.material + 0.5f));
+        if (m == Material::Paint || m == Material::CarGlass || m == Material::Lamp)
+            continue;
+        if (std::abs(p.x) < 0.42f && p.y > yLo && p.y < yHi && p.z > zLo && p.z < zHi)
+            ++n;
+    }
+    return n;
+}
+
+bool DamageView::hasOwnCooling(int model)
+{
+    if (model < 0 || size_t(model) >= m_split.size())
+        return false;
+    if (m_ownCooling.size() != m_split.size())
+        m_ownCooling.assign(m_split.size(), -1);
+    int8_t& known = m_ownCooling[size_t(model)];
+    if (known < 0) {
+        // The light body's points in front of the engine, up to the radiator (its cooling stack), against those
+        // round the engine itself: a few hundred is a radiator, condenser and fans of its own.
+        const CarStructure& st = m_crashes.structure(model);
+        const MeshData& body = variantOf(m_models[size_t(model)], 0);
+        if (body.empty())
+            return false; // (its light body isn't read yet: asked again later)
+        known = bayPoints(st, body) > bayPoints(st, body, true) + 300 ? 1 : 0;
+    }
+    return known == 1;
 }
 
 void DamageView::build(int model, int variant, bool parallel)
@@ -1126,7 +1251,17 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     const float dist = glm::length(pos - viewPos);
     if (hoodOpen && dist < 120.0f) {
         const glm::vec3 e = 0.5f * (snap.pos[st.engineFront] + snap.pos[st.engineBack]);
-        out.push_back({m_engine.get(), r, pos + r * e});
+        // The car's own bay when its full model is held (it moves with the engine as the nose is pushed in);
+        // the stand-in otherwise, its radiator only for a body without a cooling stack of its own.
+        const redline::Mesh* own = ownBay ? ownBay(car.model, dist) : nullptr;
+        if (own) {
+            const glm::vec3 rest = 0.5f * (st.lattice.nodes[st.engineFront].rest + st.lattice.nodes[st.engineBack].rest);
+            out.push_back({own, r, pos + r * (e - rest), params});
+        } else {
+            out.push_back({m_engine.get(), r, pos + r * e});
+            if (!hasOwnCooling(car.model))
+                out.push_back({m_radiator.get(), r, pos + r * e});
+        }
     }
     // Steam from a split radiator, then smoke as the engine cooks.
     // A split radiator steams as it drains; a cooking engine smokes like a wrecked one.
