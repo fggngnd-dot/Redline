@@ -1195,6 +1195,7 @@ struct Options {
     bool lookAtAnimal = false;
     bool firstPerson = false;   // --first-person
     bool firstPersonLook = false; float fpLook[2] = {}; // --first-person-look YAW PITCH
+    bool followLook = false; // --camera-look YAW PITCH: the normal camera behind him held at that look (pictures)
     bool skipMenu = false;
     std::string menu;
     int settingsTab = 0;
@@ -2250,6 +2251,10 @@ Options parseOptions(int argc, char** argv)
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--first-person")) {
             o.firstPerson = true;
+        } else if (!std::strcmp(argv[i], "--camera-look") && i + 2 < argc) {
+            o.followLook = true;
+            o.fpLook[0] = std::strtof(argv[++i], nullptr);
+            o.fpLook[1] = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--first-person-look") && i + 2 < argc) {
             o.firstPerson = o.firstPersonLook = true;
             o.fpLook[0] = std::strtof(argv[++i], nullptr);
@@ -10002,9 +10007,22 @@ int run(int argc, char** argv, bool timeTravel)
                     follow.firstPerson = 1.0f;
                 follow.firstPersonFov = settings.firstPersonFov;
                 // Pictures (--first-person-look): the view held at that look, yaw from the way he faces.
-                if (opt.firstPersonLook && follow.firstPerson > 0.0f) {
+                if (opt.followLook || (opt.firstPersonLook && follow.firstPerson > 0.0f)) {
                     follow.yaw = 180.0f - glm::degrees(sim.player().yaw()) + opt.fpLook[0];
                     follow.pitch = opt.fpLook[1];
+                }
+                // His pelvis (always out in the open) and his eyes, for a space too tight to stand back in (a
+                // stairwell he's been thrown into): the camera goes there rather than into his head (ThirdPersonCamera).
+                follow.hasAnchor = !sim.playerCar() && !sim.playerBoat() && !sim.playerBike() && !sim.playerAircraft();
+                follow.anchor = pelvisNow;
+                follow.hasOwnEye = follow.hasAnchor && humanMesh != nullptr && eyeWanted == 0.0f;
+                if (follow.hasOwnEye) {
+                    const redline::physics::BoneTransform head = bones[redline::physics::Head].at(blend);
+                    follow.ownEye = teoEyeAt(head);
+                    const glm::vec3 mid = head.position + head.rotation * glm::vec3(0.0f, 0.08f, 0.0f);
+                    const float reach = sim.physics().sphereCast(mid, follow.ownEye, 0.06f);
+                    if (reach < 1.0f)
+                        follow.ownEye = mid + (follow.ownEye - mid) * std::max(reach - 0.05f, 0.0f);
                 }
                 if (follow.firstPerson > 0.0f) {
                     const redline::physics::BoneTransform head = bones[redline::physics::Head].at(blend);
@@ -10695,7 +10713,7 @@ int run(int argc, char** argv, bool timeTravel)
                     h.forwardModel = d * (facing * h.forwardModel);
                     h.upModel = d * (facing * h.upModel);
                 }
-                gearView.fromHisEyes = follow.firstPerson > 0.5f || seatEyeNow;
+                gearView.fromHisEyes = follow.firstPerson > 0.5f || follow.tightView() > 0.5f || seatEyeNow;
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
@@ -10848,7 +10866,7 @@ int run(int argc, char** argv, bool timeTravel)
                 parts.standIn = playerShadowMesh ? &playerShadowStandIn : nullptr;
                 parts.tattoos = inkMesh ? &ink : nullptr;
                 // First person: his body without its head, for the view from his eyes.
-                const bool headless = (follow.firstPerson > 0.5f || seatEyeNow) && !playerLight && !flying && !shotCam && humanMesh;
+                const bool headless = (follow.firstPerson > 0.5f || follow.tightView() > 0.5f || seatEyeNow) && !playerLight && !flying && !shotCam && humanMesh;
                 if (headless && headlessFor != humanMesh.get()) {
                     headlessMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
                     headPinch = sandbox::headPinch(humanSkin);
@@ -10872,7 +10890,7 @@ int run(int argc, char** argv, bool timeTravel)
                 teoAnchorBefore = anchor;
             }
             drawLap("dl: Teo: job started");
-            if (playerStrandMesh && follow.firstPerson <= 0.5f && !seatEyeNow) { // (first person: his head isn't drawn, nor his hair)
+            if (playerStrandMesh && follow.firstPerson <= 0.5f && follow.tightView() <= 0.5f && !seatEyeNow) { // (first person: his head isn't drawn, nor his hair)
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
                 redline::MeshInstance strandsInst{playerLight && playerLightStrandMesh ? playerLightStrandMesh.get()
                                                                                        : playerStrandMesh.get(),
