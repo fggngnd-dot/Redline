@@ -175,7 +175,8 @@ def section_of(spec, lo, hi, shift, loops, shoes_made, shoes):
 # The light copy (what the game draws past ~9 m from the hull) of the hull and the turret. The handover's LOD1 thinned
 # the 1.73M-triangle fortress to 150k, the hull alone to 74k: over 20 m of flat plates, doors and rivets that left
 # shards, slivers and gaps (vvslov, 01-01: "why are the textures so messed up"). Ours is the full model (already
-# thinned to --budget) thinned again, by the same share on both.
+# thinned to --budget), not thinned again unless it is over --lod1: a second collapse took the tops off every thin strip
+# (the stern step's grating slats went, and with them the floor walked to the door).
 OWN_LOD1 = ("body", "turret")
 
 
@@ -226,7 +227,7 @@ def main():
     ap.add_argument("src")
     ap.add_argument("out")
     ap.add_argument("--budget", type=int, default=850000)
-    ap.add_argument("--lod1", type=int, default=280000, help="the light body's hull and turret, thinned from the full model")
+    ap.add_argument("--lod1", type=int, default=450000, help="the light body's hull and turret, thinned from the full model")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     spec = json.load(open(os.path.join(a.src, KEY + ".json")))
     dst = os.path.join(a.out, KEY)

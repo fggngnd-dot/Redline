@@ -202,6 +202,9 @@ int main()
             const float far = glm::length(to);
             walkTo(sim, car(), up + to / std::max(far, 0.01f) * std::max(0.0f, far - 0.55f), 3.0f);
             run(sim, SimInput{}, 20);
+            const glm::vec3 at = toLocal(car(), sim.player().feet());
+            std::printf("    on the step: %.2f %.2f %.2f (door middle %.2f %.2f %.2f), prompt '%s'\n", double(at.x), double(at.y), double(at.z),
+                        double(mid.x), double(mid.y), double(mid.z), sim.walkInPrompt().c_str());
         }
         // F at the door opens it (an open platform has none: he walks straight on).
         if (!plan.opening) {
