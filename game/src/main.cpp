@@ -13303,12 +13303,15 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
-            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
+            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h). A card under 3 GB
+            // gets two screens of it, not five (the GTX 1050 laptop's burning pile-up: 280 puffs, scene pass 216 ms).
+            const float effectScreens = sandbox::ui::gpuInfo().memoryMB > 0 && sandbox::ui::gpuInfo().memoryMB < 3000
+                                            ? 2.0f : sandbox::fx::kEffectScreens;
             effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
                                                       size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f,
-                                                      sandbox::fx::kEffectScreens,
+                                                      effectScreens,
                                                       -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]));
-            sandbox::fx::steerEffectDetail(effectBudget.coverage); // (fewer puffs and flame cards next frame if over)
+            sandbox::fx::steerEffectDetail(effectBudget.coverage, effectScreens); // (fewer puffs and flame cards next frame if over)
             if (!renderer.screenshotPath.empty()) // (with each --screenshot: what the effects cost in that frame)
                 std::printf("[redline] Effects: %zu see-through, %zu dropped, %.2f screens of cover (%.2f kept), effect detail %.2f\n",
                             effectBudget.puffs, effectBudget.dropped, double(effectBudget.coverage), double(effectBudget.kept),

@@ -228,5 +228,6 @@ also keeps memory lean whatever the preset: geometry heaps are made only when a 
 ahead), one handed-over boat at a time has its full model and none is drawn past 300 m, Teo's hair is only its
 light copy (every tenth strand), and the streets with simple buildings reach 320 m instead of 450. Shadow maps are 1024 px a side there,
 with the far cascades redrawn every 2-8 frames; at the lowest cloud setting the flat cloud layer stands in for the
-volumetric clouds; and about a third of the people and moving cars are out. Minimum itself draws at 50% with no
+volumetric clouds; about a third of the people and moving cars are out; and smoke, fire and spray get two screens of
+cover a frame instead of five. Minimum itself draws at 50% with no
 depth of field. `tests/PresetChecks.cpp` checks the choices.
