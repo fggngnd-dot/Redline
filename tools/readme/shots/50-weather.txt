@@ -37,3 +37,4 @@ clouds-thunderhead | A thunderstorm over Shy Town: a wide tower of stacked heaps
 clouds-low-deck | A sea of low cloud over Shy Town, Sentinel Tower and the tallest towers standing out of it | --fly-at 0 --camera 700 520 1500 20 -4 --date 01-15 --hour 12 --weather fair --low-deck 1
 clouds-low-deck-dusk | Dusk over the low deck: the street lamps underneath glow softly through it | --fly-at 0 --camera 700 520 1500 20 -4 --date 01-15 --hour 17.6 --weather fair --low-deck 1
 clouds-natural-sizes | A fair-weather sky from 1 km up: big fluffy cumulus, mid-size heaps and small puffs in a natural mix, every one rounded underneath | --fly-at 0 --camera 700 1100 1500 200 4 --hour 14 --weather fair
+wet-road-spray | Rain downtown: spray trailing off a car's tyres on the wet street | --hour 12 --weather rainy --rain 0.6 --wet --drive 0 --cruise 70 | at=180

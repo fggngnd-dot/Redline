@@ -1,0 +1,17 @@
+# corvane-m-half: tools/cars/walkin.py (car frame, metres)
+box -1.008 0.490 -3.118 1.008 3.200 3.118
+floor 1.000
+door 3 -0.368 1.005 -3.036 0.325 1.925 -2.983
+ramp -0.021 0.000 -4.465 -0.021 1.037 -2.943 0.693
+duck
+outside -0.021 0 -4.865
+wheel 0.240 1.215 -0.311
+sit front_seat -0.600 1.330 0.370 0
+sit troop0_L 0.730 1.470 -0.958 -90
+sit troop0_R -0.730 1.470 -0.958 90
+sit troop1_L 0.730 1.470 -1.458 -90
+sit troop1_R -0.730 1.470 -1.458 90
+sit troop2_L 0.730 1.470 -1.958 -90
+sit troop2_R -0.730 1.470 -1.958 90
+sit troop3_L 0.730 1.470 -2.458 -90
+sit troop3_R -0.730 1.470 -2.458 90

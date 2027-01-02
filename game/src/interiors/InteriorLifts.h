@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 // The generated buildings' lifts, working (lifts that work): each lift shaft
 // in a plan (offices, hotels, high-rise flats, lofts) gets a car that rides
 // it, its own sliding doors and a pair of landing doors on every floor, run
@@ -88,6 +89,9 @@ public:
     float landingDoor(int i, int stop) const;
 
     static constexpr float kSolidReach = 30.0f;
+    // Portals P3: banks further than this from the player stand still (paused where they
+    // are, nobody near to ride or see them move) and pick up where they left off.
+    static constexpr float kLiveReach = 80.0f;
 
 private:
     struct Landing {
@@ -116,6 +120,7 @@ private:
     std::vector<std::unique_ptr<Lift>> m_lifts;
     std::string m_prompt;
     int m_riding = -1, m_choice = -1;
+    bool m_allLive = std::getenv("REDLINE_ALL_LIFTS_LIVE") != nullptr; // (every bank runs, to compare)
 };
 
 } // namespace sandbox::interiors

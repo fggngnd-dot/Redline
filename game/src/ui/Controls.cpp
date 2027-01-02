@@ -49,6 +49,8 @@ const std::vector<ActionInfo>& actions()
         {"signal_right", "Turn signal right", in::key(Key::C), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 1},
         {"hazards", "Hazard lights", 46 /* . */, in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 2},
         {"duck", "Duck behind the wheel (hold)", in::key(Key::LeftControl), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 3},
+        // Testing only: does nothing until the dev menu's VEHICLES > "Boost for cars" is on.
+        {"boost", "Boost (dev menu: tap for a burst, hold to keep it going)", in::key(Key::LeftAlt), in::kNone, in::kNone, "In vehicles", kVehicleActionBase + 4},
     };
     return list;
 }
