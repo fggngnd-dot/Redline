@@ -1185,7 +1185,7 @@ void Simulation::placeMarina()
     using water::BoatModel;
     const BoatModel lineUp[] = {BoatModel::Muskrat14,    BoatModel::WaveWeasel,     BoatModel::BigShoulders25, BoatModel::Largemouth20,
                                 BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42,  BoatModel::Lightning39,
-                                BoatModel::Stormcrow41,  BoatModel::Warden25};
+                                BoatModel::Stormcrow41,  BoatModel::Warden25,       BoatModel::Kystvagt45};
     const float zc = (pier->min.y + pier->max.y) * 0.5f;
     float x0 = pier->min.x;
     for (float x = pier->min.x - 60.0f; x < pier->max.x; x += 2.0f)
@@ -1267,9 +1267,8 @@ void Simulation::placeMarina()
     tieUpNear("Pike's Landing Fuel Dock", BoatModel::RiverCat31, 3000.0f);
     tieUpNear("Elm Street Beach", BoatModel::SkirlH6, 3000.0f);
     tieUpNear("Deep Lake Divers Dock", BoatModel::Nautilid3, 3000.0f);
-    // The lake work boats (01-02): the coast guard by Navel Pier, the tug and the freighter at the port, the tour boat
+    // The lake work boats (01-02; the police and coast guard boats are in Navel Pier's line above): the tug and the freighter at the port, the tour boat
     // on the river, the car ferry at its own dock on the Dam Fine line.
-    tieUpNear("Navel Pier", BoatModel::Kystvagt45, 1500.0f);
     tieUpNear("Port of Calder", BoatModel::Isbjorn28, 3000.0f);
     tieUpNear("Port of Calder", BoatModel::Laker730, 4000.0f);
     tieUpNear("Kessick Riverwalk", BoatModel::Riverlight98, 3000.0f);
