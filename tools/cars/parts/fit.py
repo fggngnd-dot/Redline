@@ -402,7 +402,7 @@ def fit(slug, src, parts_path, dst):
             # (the car's own red lead takes the new cable's satin rubber red, so the two read as one insulated cable)
             lv = np.unique(T[keep & redt & np.isin(tl, near_pcs)].ravel()); C = C.copy()
             hh = np.sin(P[lv] @ np.array([61.3, 47.9, 83.1])) * .5 + np.sin(P[lv] @ np.array([-23.7, 91.1, 37.3])) * .5
-            C[lv] = np.array([.32, .045, .036]) * (.90 + .10 * hh)[:, None]
+            C[lv] = np.array([.22, .036, .030]) * (.90 + .10 * hh)[:, None]
             if cut_t.any():
                 keep &= ~cut_t; kv = np.unique(T[keep].ravel())
                 shared = np.intersect1d(np.unique(T[cut_t].ravel()), np.unique(T[keep & np.isin(tl, near_pcs)].ravel()))
@@ -443,6 +443,8 @@ def fit(slug, src, parts_path, dst):
             for b in banks:                              # (filler caps off the plug line: 7 cm to the side away from the loom)
                 if b["move"]:
                     vm = np.unique(T[np.isin(tl, b["move"])].ravel()); P = P.copy(); P[vm] -= b["side"] * .07
+                    # its coloured handle read as lit from inside under the bay's light: the same colour, less of it (moulded plastic)
+                    sat = (C[vm].max(1) > .45) & (C[vm].max(1) - C[vm].min(1) > .25); C = C.copy(); C[vm[sat]] *= .62
             # the cam cover's raised lettering, where the new coils stand on it: set between two coils (scaled to the
             # gap, as the makers letter it between the plug wells), or moved across off the row when no gap is wide enough
             HEAD = dict(jp=(.030, .040), us=(.044, .044), de=(.028, .056))[mk["coils"]]

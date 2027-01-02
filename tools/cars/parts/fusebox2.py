@@ -27,7 +27,7 @@ def conduit(bm, pts, r, pitch=.006):
 
 def fusebox2(kind='jp', L=.20, W=.12, H=.085, rgb=(.05, .05, .055), lid_rgb=None, feed_to=None, loom_to=None, label=None):
     lid_rgb = lid_rgb or tuple(min(1, c * 1.4) for c in rgb)
-    body = mat('fb2_body', rgb, 0, .55); lid = mat('fb2_lid', lid_rgb, 0, .45); red = mat('fb2_red', (.38, .05, .04), 0, .62)
+    body = mat('fb2_body', rgb, 0, .55); lid = mat('fb2_lid', lid_rgb, 0, .45); red = mat('fb2_red', (.27, .042, .036), 0, .62)
     blk = mat('fb2_conduit', (.025, .025, .027), 0, .75); tape = mat('fb2_tape', (.04, .04, .04), 0, .35)
     zinc = mat('fb2_zinc', (.72, .73, .70), .9, .35); clear_ = mat('fb2_window', (.55, .58, .60), 0, .15)
     txt = mat('fb2_text', tuple(min(1, c * 2.2 + .08) for c in lid_rgb), 0, .5); fuse = mat('fb2_fuse', (.52, .40, .12), 0, .55)
