@@ -632,7 +632,7 @@ void FrontEnd::buildSettingsTab()
             items.push_back(m);
         }
         items.push_back(custom(choice("NVIDIA Reflex", "Keeps the processor from running ahead of the graphics card, so what you press shows on screen sooner. Boost also keeps the card's clocks up when it isn't busy. Always on while Frame Generation runs.", &s.reflex, {"Off", "On", "On + Boost"})));
-        items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture with temporal AA and sharpening: Native, Quality 77%, Balanced 67%, Performance 50%. Big frame-rate gains at 1440p and 4K. Not used while DLSS runs.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
+        items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture: Native, Quality 77%, Balanced 67%, Performance 50%. On cards without DLSS (GTX 10 series, AMD, Intel) AMD FSR rebuilds it, much sharper and steadier than plain temporal AA; where FSR can't run, temporal AA and sharpening do. Big frame-rate gains, and the Low preset's 77% is how a GTX 1060 keeps 30 fps. Not used while DLSS runs.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
         items.push_back(custom(toggle("Volumetric light", "Sun shafts through the haze between buildings and trees, and halos round street lamps, headlights and signs.", &s.volumetricLight)));
         items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));

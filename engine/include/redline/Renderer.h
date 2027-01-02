@@ -470,6 +470,10 @@ public:
     // 3 Balanced (58%), 4 Performance (50%), 5 Ultra Performance (33%).
     int dlssMode = 0;
     bool dlssSupported = false; // set by the renderer at start: this PC can use DLSS
+    // AMD FSR (Direct3D 12, AMD FidelityFX fetched at configure time): where DLSS isn't running, the
+    // resolution scale (renderScale < 1) is rebuilt by FSR instead of TAA + the sharpening upscaler.
+    bool fsrSupported = false;  // set by the renderer at start
+    std::string fsrStatus;      // set by the renderer: why not, or "ready"
     std::string dlssStatus;     // set by the renderer: why not, or which version is running
     // NVIDIA DLSS Frame Generation (RTX 40/50 cards, Direct3D 12): AI-made
     // frames shown between the rendered ones. frameGeneration = how many

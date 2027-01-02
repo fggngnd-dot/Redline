@@ -144,6 +144,14 @@ if(WIN32 AND REDLINE_D3D12)
         target_include_directories(RedlineEngine PRIVATE ${REDLINE_STREAMLINE_INCLUDE})
         target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_STREAMLINE)
     endif()
+    # FSR: AMD FidelityFX's upscaler for cards without DLSS (see cmake/Fsr.cmake).
+    # Fsr.cpp always builds; without the SDK it says FSR isn't available.
+    include(${CMAKE_SOURCE_DIR}/cmake/Fsr.cmake)
+    target_sources(RedlineEngine PRIVATE src/d3d12/Fsr.cpp src/d3d12/Fsr.h)
+    if(REDLINE_FSR_FOUND)
+        target_include_directories(RedlineEngine PRIVATE ${REDLINE_FSR_INCLUDE})
+        target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_FSR)
+    endif()
 endif()
 
 if(WIN32)

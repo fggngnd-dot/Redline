@@ -218,6 +218,7 @@ jobs:
             @{ name = "on-foot-noon-async"; part = 1; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
             @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
+            @{ name = "night-wet-fsr"; part = 3; args = "--textures 512 --time 3 --wet --render-scale 0.67"; env = @{ REDLINE_FSR_SOFTWARE = "1"; REDLINE_NO_DIRECTSTORAGE = "1" } }, # (textures read on the CPU: twice this scene crashed inside WARP on its own worker thread while DirectStorage filled the texture arrays, before FSR had run once) the GTX 1060 path: AMD FSR rebuilds the 67% picture (DLSS's inputs, post at window size); compare with night-wet (TAA + upscale)
             @{ name = "neon-wall-night-wet"; part = 3; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
             @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
             @{ name = "winter-snowfall-city"; part = 3; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -276,7 +277,7 @@ jobs:
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
             if ($r.bench) { $all += " --bench `"$shots\$($r.name)-bench.txt`" --bench-label $($r.name)" }
-            $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null; $env:REDLINE_FX_POISON = $null
+            $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null; $env:REDLINE_FX_POISON = $null; $env:REDLINE_FSR_SOFTWARE = $null
             if ($r.env) { foreach ($k in $r.env.Keys) { Set-Item "env:$k" $r.env[$k] } }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             # (Where the runner's memory is before the scene: the take-over scenes lost the software GPU at 12-14 GB
@@ -298,9 +299,22 @@ jobs:
               $failed += $r.name
               Write-Host "::error::$($r.name): a mesh was drawn after it had been freed (see its log)"
             }
+            # (The FSR scene must really have run FSR, not fallen back to TAA quietly.)
+            if ($r.env -and $r.env.REDLINE_FSR_SOFTWARE -and -not (Select-String -Path "$shots\$($r.name).log", "$shots\$($r.name).err.log" -Pattern "Upscaler: FSR" -Quiet -ErrorAction SilentlyContinue)) {
+              $failed += $r.name
+              Write-Host "::error::$($r.name): FSR didn't run (see its log: 'FSR:' lines)"
+            }
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
+              # A crash: its report (call stack with function names, the last log lines).
+              Get-ChildItem "crashes\crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+                Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 120 }
+              # ...and the game log's last lines (where it had got to), without the texture-set warnings.
+              if (Test-Path "logs\redline.log") {
+                Write-Host "--- logs\redline.log (last 40 lines)"
+                Get-Content "logs\redline.log" | Where-Object { $_ -notmatch "Too many texture sets" } | Select-Object -Last 40
+              }
               # A graphics-card crash: show its DRED report (last commands the GPU ran, the page it faulted on).
               Get-ChildItem "crashes\gpu-crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                 Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 200 }

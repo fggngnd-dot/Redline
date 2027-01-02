@@ -7,7 +7,7 @@ Two renderers sit behind one interface (`redline::Renderer`, `engine/include/red
 | Where | Windows | Windows (`--opengl`), Linux, macOS, CI shots |
 | Code | `engine/src/d3d12/` (HLSL in `D3D12Shaders.inl`) | `engine/src/gl/` (GLSL in `GLShaders.inl`, own GL loader in `GL.h`) |
 | Shaders | Shader Model 6 via DXC, baked at build time into `bin\cache\d3d12-shaders` | Program binaries cached |
-| Extras | DLSS, Frame Generation, Reflex, DXR ray-traced shading (experimental), async pipeline library | |
+| Extras | DLSS, AMD FSR, Frame Generation, Reflex, DXR ray-traced shading (experimental), async pipeline library | |
 
 `Graphics.h` opens the window with the best renderer that works: Direct3D 12 where it can, else
 OpenGL. `--d3d12`, `--opengl` and `--require-d3d12` force one. Both renderers draw the same world from
@@ -62,6 +62,17 @@ the same data; a feature normally lands in both.
   piece on the CPU or, by default, on the GPU in two passes.
 - **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
+- **AMD FSR** (FidelityFX Super Resolution, 3.1 or newer, whichever AMD's loader picks for the card)
+  is the temporal upscaler where DLSS isn't running: GTX 10 cards (the GTX 1050 minimum), AMD and Intel cards, or an
+  RTX card with DLSS off. It rebuilds the resolution scale's picture (Settings > Graphics > Resolution
+  scale: 77%, 67%, 50%) from DLSS's own inputs (HDR colour, reversed infinite depth, motion vectors,
+  exposure, jitter) and the passes after it run at the window's size as after DLSS, with the same
+  contrast-adaptive sharpening. `cmake/Fsr.cmake` fetches AMD's signed DLLs and five MIT headers from one
+  pinned commit of the FidelityFX SDK, each checked by SHA-256; nothing of it is committed. The DLLs are
+  under AMD's binary licence, copied beside them to `bin/licenses/amd-fidelityfx/license.md`.
+  `-DREDLINE_FSR=OFF` skips it, `REDLINE_NO_FSR=1` never loads it, `REDLINE_FSR_AUTO_EXPOSURE=1` lets FSR
+  measure exposure itself, `REDLINE_FSR_SOFTWARE=1` allows it on WARP (the CI frame `night-wet-fsr`).
+  Without it the resolution scale is temporal AA plus the sharpening upscaler, as before.
 - **Variable rate shading** (Direct3D 12, VRS Tier 2: RTX 20 and newer, RX 6000 and newer, Arc; Settings >
   Graphics > Variable rate shading, on by default; `--no-vrs` for one run): before the scene pass a compute
   shader (`VrsRateCS`) looks at every 16-pixel tile of LAST frame's picture and motion and picks 1x1, 2x1, 1x2

@@ -1,4 +1,5 @@
 #include "D3D12Renderer.h"
+#include "Fsr.h"
 #include "Streamline.h"
 #include "redline/Parallel.h"
 #include "redline/Crash.h"
@@ -1475,6 +1476,7 @@ D3D12Renderer::~D3D12Renderer()
             b = {};
         m_swapChain.Reset();
         m_presentFactory.Reset();
+        fsr::shutdown();
         streamline::shutdown();
     }
     m_retired.clear();
@@ -1595,6 +1597,16 @@ void D3D12Renderer::createDevice()
         if (streamline::loaded())
             log::info(std::string("NVIDIA Reflex: ") + (reflexSupported ? "available" : "not available") +
                       "; DLSS Frame Generation: " + frameGenStatus);
+    }
+    // FSR (AMD FidelityFX): the temporal upscaler where DLSS isn't (the GTX 1060 minimum,
+    // AMD, Intel). Loaded now, used only while the resolution scale is below native.
+    if (!m_softwareAdapter || std::getenv("REDLINE_FSR_SOFTWARE")) { // (=1: on WARP too, for the CI frame)
+        std::string status;
+        fsrSupported = fsr::start(m_device.Get(), status);
+        fsrStatus = status;
+        log::info("FSR: " + status);
+    } else {
+        fsrStatus = "not on a software adapter";
     }
 
     D3D12_COMMAND_QUEUE_DESC q{};
@@ -4056,12 +4068,21 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // DLSS (NVIDIA RTX): its own render size for the mode; it replaces TAA,
     // the resolution scale and the sharpening upscaler.
     uint32_t dlssW = 0, dlssH = 0;
-    const bool dlss = dlssMode > 0 && dlssSupported && !m_dlssFailed && m_dlssMotionPso && displaySize.x > 0 &&
-                      displaySize.y > 0 &&
-                      streamline::renderSize(dlssMode, uint32_t(displaySize.x), uint32_t(displaySize.y), dlssW, dlssH);
+    const bool nvidiaDlss = dlssMode > 0 && dlssSupported && !m_dlssFailed && m_dlssMotionPso && displaySize.x > 0 &&
+                            displaySize.y > 0 &&
+                            streamline::renderSize(dlssMode, uint32_t(displaySize.x), uint32_t(displaySize.y), dlssW, dlssH);
+    // FSR (no DLSS here, or it's off): the resolution scale's size, rebuilt by AMD's temporal
+    // upscaler in DLSS's place. From here on `dlss` means either: a temporal upscaler at the
+    // window's size (the same inputs, the same passes after it).
+    const float fsrScale = std::clamp(renderScale, 0.5f, 1.0f);
+    const bool fsrOn = !nvidiaDlss && fsrSupported && !m_fsrFailed && m_dlssMotionPso && fsrScale < 0.999f &&
+                       displaySize.x > 0 && displaySize.y > 0;
+    const bool dlss = nvidiaDlss || fsrOn;
     bool upscale = false;
-    if (dlss) {
+    if (nvidiaDlss) {
         viewportSize = glm::ivec2(int(dlssW), int(dlssH));
+    } else if (fsrOn) {
+        viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * fsrScale + 0.5f), glm::ivec2(1));
     } else {
         const float scale = std::clamp(renderScale, 0.5f, 1.0f);
         if (scale < 0.999f)
@@ -4081,7 +4102,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     static const char* const kDlssNames[] = {"DLSS off", "DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance",
                                              "DLSS Ultra Performance"};
-    m_stats.upscaler = dlss ? kDlssNames[std::clamp(dlssMode, 0, 5)] : upscale ? "TAA + upscale" : m_taa.active ? "TAA" : antiAliasing ? "FXAA" : "none";
+    if (fsrOn) // (kept: the stats hold a pointer to it)
+        m_fsrName = (fsr::versionName().empty() ? std::string("FSR") : fsr::versionName()) + " " +
+                    std::to_string(int(fsrScale * 100.0f + 0.5f)) + "%";
+    m_stats.upscaler = nvidiaDlss ? kDlssNames[std::clamp(dlssMode, 0, 5)]
+                     : fsrOn      ? m_fsrName.c_str()
+                     : upscale ? "TAA + upscale" : m_taa.active ? "TAA" : antiAliasing ? "FXAA" : "none";
     m_stats.renderWidth = viewportSize.x;
     m_stats.renderHeight = viewportSize.y;
     m_stats.outputWidth = displaySize.x;
@@ -5174,7 +5200,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.reset = !m_taa.historyValid;
     }
     std::string frameGenError;
-    if (frameGenOn && (!dlss || streamline::emulated()) && !streamline::setConstants(in, frameGenError))
+    if (frameGenOn && (!nvidiaDlss || streamline::emulated()) && !streamline::setConstants(in, frameGenError))
         log::warn("Frame Generation camera: " + frameGenError);
     // DLSS: rebuild the full-size picture from this frame and the last ones.
     if (dlss) {
@@ -5182,7 +5208,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
         std::string error;
         bool ran = false;
-        {
+        if (fsrOn) {
+            profile::Scope scope("render: FSR");
+            static auto lastFrame = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            const float ms = std::clamp(std::chrono::duration<float, std::milli>(now - lastFrame).count(), 1.0f, 100.0f);
+            lastFrame = now;
+            ran = fsr::evaluate(in, m_postW, m_postH, ms, 0.0f, error); // (our own sharpening follows, as after DLSS)
+        } else {
             profile::Scope scope("render: DLSS"); // (its first frame sets DLSS up: can take seconds)
             ran = !streamline::emulated() && streamline::evaluate(in, error);
         }
@@ -5192,7 +5225,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootSignature(m_rootSignature.Get());
         cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress() + kPostConstantsOffset);
         cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        if (!ran) {
+        if (!ran && fsrOn) {
+            log::error("FSR failed (" + error + "): using temporal AA instead");
+            fsrStatus = "failed: " + error;
+            m_fsrFailed = true;
+            drawFullscreen(cl, m_stretchPso.Get(), m_composite, T_DLSS_STRETCH);
+        } else if (!ran) {
             if (!streamline::emulated()) {
                 // Back to Redline's own TAA from the next frame on.
                 log::error("DLSS failed (" + error + "): using temporal AA instead");
@@ -5217,7 +5255,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             drawFullscreen(cl, m_particleOverPso.Get(), m_composite, T_PARTICLES, 0, shift);
         }
         transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        stamp("DLSS");
+        stamp(fsrOn ? "FSR" : "DLSS");
     }
 
     // 4b) Temporal AA: blend with last frame's result (moved to where it is now), then use it as the composite.
