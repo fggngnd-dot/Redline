@@ -36,7 +36,8 @@ const std::vector<ActionInfo>& actions()
         {"quicksave", "Quicksave (Shift + it twice: load the quicksave)", in::key(Key::F11), in::kNone, in::kNone, "On foot and driving"},
         {"cinematic_cam", "Cinematic camera while driving (hold)", in::key(Key::N), in::kNone, in::kNone, "On foot and driving"},
         {"sense", "Hunter's eye (hold)", in::key(Key::C), in::kNone, in::pad(in::PadRS), "Weapons"},
-        {"fly", "Fly camera", in::key(Key::V), in::kNone, in::pad(in::PadBack), "Testing"},
+        {"camera_view", "Camera: first person / behind him", in::key(Key::V), in::kNone, in::kNone, "On foot and driving", kCameraViewAction},
+        {"fly", "Fly camera", 92 /* \\ */, in::kNone, in::pad(in::PadBack), "Testing", in::key(Key::V)}, // the game still asks for V (its old key)
         {"prop", "Detonate sticky charges / Drop a prop", in::key(Key::G), in::kNone, in::kNone, "Weapons"},
         {"blast", "Set off a blast", in::key(Key::B), in::kNone, in::kNone, "Testing"},
         {"dummies", "Range dummies", in::key(Key::T), in::kNone, in::kNone, "Testing"},

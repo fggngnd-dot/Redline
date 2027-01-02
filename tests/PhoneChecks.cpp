@@ -442,6 +442,29 @@ void checkKeys()
     ui::loadSettings(old, path);
     check(old.bindings[fwd].keys[1] == in::kNone, "an old settings file: Up arrow leaves walking for the phone");
     check(old.bindings[horn].pad == in::pad(in::PadLS), "and the horn moves to the left stick click");
+    // First person took V (the camera view key); the fly camera moved to backslash, in old settings files too.
+    size_t fly = 0, view = 0;
+    for (size_t i = 0; i < ui::actions().size(); ++i) {
+        if (std::string(ui::actions()[i].id) == "fly")
+            fly = i;
+        if (std::string(ui::actions()[i].id) == "camera_view")
+            view = i;
+    }
+    check(view != 0 && ui::actionCode(ui::actions()[view]) == ui::kCameraViewAction && normal[view].keys[0] == in::key(redline::Key::V),
+          "V switches the camera view (first person)");
+    check(normal[fly].keys[0] == 92 && ui::actionCode(ui::actions()[fly]) == in::key(redline::Key::V),
+          "the fly camera is on the backslash key (the game still asks for it by V's code)");
+    check(ui::clashes(normal, view, normal[view].keys[0]).empty() && ui::clashes(normal, fly, normal[fly].keys[0]).empty(),
+          "nothing else is on V or backslash");
+    check(old.bindings[fly].keys[0] == 92, "an old settings file: the fly camera moves off V");
+    {
+        std::ofstream f(path);
+        f << "bind.camera_view = " << in::key(redline::Key::B) << " -1 -1 hold\n";
+        f << "bind.fly = " << in::key(redline::Key::V) << " -1 -1 hold\n";
+    }
+    ui::GameSettings chosen;
+    ui::loadSettings(chosen, path);
+    check(chosen.bindings[fly].keys[0] == in::key(redline::Key::V), "a newer file that put the fly camera on V keeps it there");
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }

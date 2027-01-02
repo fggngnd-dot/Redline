@@ -352,13 +352,13 @@ void GearView::draw(const GearSystem& gear, const std::array<BoneTransform, Bone
     }
 
     // A mask, pulled down over the face as it goes on.
-    if (gear.maskBlend() > 0.01f) {
+    if (gear.maskBlend() > 0.01f && !fromHisEyes) {
         const float drop = (1.0f - gear.maskBlend()) * 0.09f * scale;
         push(m_props.mask(kit.mask()), maskRot, eyes + headRot * glm::vec3(0.0f, drop, 0.0f));
     }
-    if (kit.worn(GearId::Headphones))
+    if (kit.worn(GearId::Headphones) && !fromHisEyes)
         push(m_props.item(GearId::Headphones), wornRot, eyePoint);
-    if (kit.worn(GearId::NightVision))
+    if (kit.worn(GearId::NightVision) && !fromHisEyes)
         push(m_props.item(GearId::NightVision), wornRot, eyePoint);
     // The tank sits on his back: hung from the chest, not the head.
     const glm::mat3 chestRot = glm::mat3_cast(bones[Chest].rotation);

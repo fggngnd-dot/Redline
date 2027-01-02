@@ -926,9 +926,9 @@ with flat colours or simple shapes, and a warning says what is missing.
 ## Milestone 4: on foot, with physics and ragdolls
 
 You now start the sandbox **on foot**, as a person standing outside a shop
-in Shy Town, with a third-person camera over your shoulder. Press **V** any
-time to switch to the old fly camera (and V again to drop the player on the
-ground below it).
+in Shy Town, with a third-person camera over your shoulder. Press **\\**
+(backslash; it was V before first person took that key) any time to switch to
+the old fly camera (and again to drop the player on the ground below it).
 
 - **Physics engine: [Jolt Physics](https://github.com/jrouwe/JoltPhysics)**
   (written for Horizon Forbidden West; MIT licensed).
@@ -1178,7 +1178,8 @@ are around.
 
 Tips: the shop doorway is right in front of you when the sandbox starts: hold
 W to walk in. Sprint (Shift) into the crate pile. To cross the map fast, press
-V, hold **Shift** and scroll the **mouse wheel** up, then press V again to land.
+\\ (backslash), hold **Shift** and scroll the **mouse wheel** up, then press it again to land.
+Press **V** to see from Teo's own eyes (first person), and V again to go back.
 
 ### If something goes wrong
 

@@ -58,9 +58,23 @@ matches the game.
 
 F12 does nothing in the game on purpose: Windows turns it into a debugger break.
 
+## First person
+
+Press **V** (rebindable: *Camera: first person / behind him*) to see from Teo's own eyes on foot, and V again to
+go back behind him. **Settings → Gameplay → Camera** has the same choice (*Camera view*) and its own
+*First-person field of view* (72 by default). Started with `--first-person` for testing.
+
+- The view sits between his eyes and his body turns with it: he walks, strafes and backs up facing where you look.
+- His head, hair and anything worn on it (masks, headphones, night vision) are left out of that view only, so
+  looking down you see his chest and arms, and his shadow on the ground is the whole of him, head and all.
+- A scope, binoculars and seats with their own eye view (tandem cockpits, jump seats) keep their views.
+  In vehicles, the camera stays the chase view for now; the driver's-seat view comes next.
+- Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces).
+
 ## Fly camera
 
-Press **V** to fly, **V** again to land on the ground (or roof) under the camera.
+Press **\\** (backslash; rebindable) to fly, and again to land on the ground (or roof) under the camera. It was
+on V before first person; an older settings file has it moved for you.
 
 | Key | What it does |
 | --- | --- |
@@ -69,7 +83,7 @@ Press **V** to fly, **V** again to land on the ground (or roof) under the camera
 | Shift (hold) | 5x faster |
 | Mouse wheel | Change flying speed |
 
-To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
+To cross the map fast: \\, hold Shift, scroll the wheel up, then \\ to land.
 
 ## The dev menu
 

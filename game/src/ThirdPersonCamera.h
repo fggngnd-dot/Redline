@@ -40,6 +40,10 @@ public:
     // 0..1: looking from his own eyes (a seat with no room behind him: a tandem cockpit, a jump seat), at `eye`.
     float eyeView = 0.0f;
     glm::vec3 eye{0.0f};
+    // 0..1: first person on foot (the camera view setting), from `eye` exactly: his head isn't drawn in
+    // this view, so nothing of it needs leaving behind. `firstPersonFov`: its own field of view.
+    float firstPerson = 0.0f;
+    float firstPersonFov = 72.0f;
 
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,
@@ -57,6 +61,7 @@ public:
     float yawRadians() const;
     glm::mat4 view() const;
     glm::mat4 projection(float aspect) const;
+    float currentNear() const; // the near plane in use (closer in first person)
     float currentFov() const { return m_fov; } // degrees, vertical
 
 private:

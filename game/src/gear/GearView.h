@@ -53,6 +53,8 @@ public:
 
     // The tool in hand, worn things, and the lights. `bones`: Teo's bones (world), `hold`:
     // what applyGearHold wrote this frame, `facing`/`feet`: his body. `inCar`: worn things only.
+    // First person: what he wears on his head (masks, headphones, night vision) is left out of the view.
+    bool fromHisEyes = false;
     void draw(const GearSystem& gear, const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones,
               const GearHold& hold, const glm::vec3& feet, const glm::quat& facing, float scale, bool inCar, float time,
               std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights);

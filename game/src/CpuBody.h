@@ -34,6 +34,9 @@ struct CpuBodyParts {
     CharacterGrime* grime = nullptr;
     const ShadowStandIn* standIn = nullptr; // his shadow past the nearest cascade (its vertices are the body's)
     TattooMesh* tattoos = nullptr;          // his ink on this body
+    // First person: per vertex of `skin`, 0..1, how much of it is his head (headPinch): with frame.headless
+    // the job also packs a copy with those pulled into the head's joint, the view from his eyes.
+    const std::vector<float>* headPinch = nullptr;
 };
 
 struct CpuBodyFrame {
@@ -46,7 +49,12 @@ struct CpuBodyFrame {
     float flush = 0.0f;      // SkinDetail's blood flow
     bool grime = false;      // step the grime with grimeIn
     GrimeInputs grimeIn;
+    bool headless = false;   // also pack packedHeadless (first person)
 };
+
+// How much of each vertex is his head, for the first-person copy: its weight on the head (and the hair guides past
+// the skeleton), faded in from the jaw up so his neck and collar stay whole below the view.
+std::vector<float> headPinch(const redline::SkinnedMeshData& skin);
 
 class CpuBody {
 public:
@@ -59,6 +67,7 @@ public:
     // After wait(): this frame's body.
     std::vector<redline::Vertex> skinned;   // posed, relative to the frame's anchor
     std::vector<redline::GpuVertex> packed; // the same, packed for the graphics card
+    std::vector<redline::GpuVertex> packedHeadless; // with frame.headless: the same without his head (first person)
     redline::Bounds bounds;
     std::vector<redline::Vertex> standInVertices;
     redline::Bounds tattooBounds;

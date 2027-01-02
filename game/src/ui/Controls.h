@@ -14,6 +14,8 @@ namespace sandbox::ui {
 // Actions with no key of their own (vehicle controls) use codes from here up:
 // keyboard codes no key has (GLFW's highest is 348), so they never pass through raw.
 constexpr int kVehicleActionBase = 400;
+// "camera_view" (first person / behind him) has its own code too: V was the fly camera's key before it.
+constexpr int kCameraViewAction = kVehicleActionBase + 5;
 
 struct ActionInfo {
     const char* id;    // saved in the settings file

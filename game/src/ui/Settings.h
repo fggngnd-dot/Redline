@@ -83,6 +83,8 @@ struct GameSettings {
     bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;
     float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
+    int cameraView = 0;           // on foot: 0 behind him, 1 from his eyes (first person; the camera view key switches it)
+    float firstPersonFov = 72.0f; // first person, vertical degrees
     int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
