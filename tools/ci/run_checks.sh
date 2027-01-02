@@ -9,6 +9,19 @@
 #   JOBS=2 tools/ci/run_checks.sh
 set -u
 
+# Every check runs inside one memory cap (MEMORY_CAP, default 13G of the runner's 16 GB). A check that eats
+# the machine is then killed alone (exit 137, with its log) instead of the whole runner: from 01-02 the Linux job
+# kept dying ~76 min in with "the hosted runner lost communication" and no logs at all (PRs 446, 447, 457, 458,
+# 461). It needs systemd-run and password-less sudo (the GitHub runners have both); without them it runs as before.
+if [ -z "${REDLINE_CHECKS_CAPPED:-}" ] && [ "${MEMORY_CAP:-13G}" != "off" ] && command -v systemd-run > /dev/null \
+    && sudo -n systemd-run --quiet --scope -p MemoryMax=1G --uid="$(id -u)" --gid="$(id -g)" true 2> /dev/null; then
+    cap=${MEMORY_CAP:-13G}
+    echo "Checks under a memory cap of $cap (MEMORY_CAP=off to run without)"
+    exec sudo -n -E systemd-run --quiet --scope -p MemoryMax="$cap" -p MemorySwapMax=0 \
+        --uid="$(id -u)" --gid="$(id -g)" --same-dir \
+        env REDLINE_CHECKS_CAPPED=1 PATH="$PATH" HOME="$HOME" bash "$0" "$@"
+fi
+
 # Checks that measure time or share the machine badly run alone (the same
 # list as the Windows job's $alone).
 alone="RedlineAcousticsChecks RedlineSimBudgetChecks RedlineRoadChecks RedlineClusterChecks RedlineTreeChecks
@@ -60,6 +73,9 @@ failed=""
 for t in $all; do
     code=$(cat "$results/$t.code" 2>/dev/null || echo missing)
     echo "$t: exit $code in $(cat "$results/$t.secs" 2>/dev/null || echo ?) s"
+    if [ "$code" = 137 ] && [ -n "${REDLINE_CHECKS_CAPPED:-}" ]; then
+        echo "::error::$t was killed (exit 137): most likely it went past the ${MEMORY_CAP:-13G} memory cap"
+    fi
     if [ "$code" != 0 ]; then failed="$failed $t"; echo "::error::$t failed (exit $code)"; fi
 done
 rm -rf "$results"
