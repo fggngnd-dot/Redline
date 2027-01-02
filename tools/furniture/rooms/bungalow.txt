@@ -1,0 +1,21 @@
+# Lorrance Ave Bungalow: living room and study (0), dining room (1), bedroom (2)
+stand 0 1.0 1.4 -100
+piece 0 persian_rug_red -2.4 0 90
+piece 0 rec_room_plaid_couch -1.1 0 -90
+piece 0 hooded_egg_chair -2.6 1.65 200
+piece 0 buttoned_storage_ottoman -2.6 0.2 0
+piece 0 partners_executive_desk 2.3 0.1 180
+piece 0 mesh_task_chair 2.3 0.95 180
+piece 0 steel_filing_cabinet 3.95 1.8 180
+piece 0 monstera_plant 0.4 1.9 0
+piece 1 diner_table_red 0 0 0
+piece 1 chrome_diner_chair_red -0.35 0.75 180
+piece 1 chrome_diner_chair_red 0.35 0.75 180
+piece 1 chrome_diner_chair_red -0.35 -0.75 0
+piece 1 chrome_diner_chair_red 0.35 -0.75 0
+piece 2 bed_velvet_wing -1.05 0.35 90
+piece 2 nightstand_farmhouse_cream -1.95 1.7 90
+piece 2 ribbed_ceramic_lamp_jade -1.95 1.7 90
+piece 2 vanity_deco_moon 1.1 2.2 180
+piece 2 stool_velvet_drum 1.1 1.5 180
+piece 2 armoire_cherry_crown -1.5 -2.1 0

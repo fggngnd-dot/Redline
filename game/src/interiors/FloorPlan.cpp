@@ -885,13 +885,54 @@ public:
         const float bw = std::min(1.9f, entry.width() * 0.5f);
         bath.u1 = entry.u0 + bw;
         hall.u0 = bath.u1;
+        // A deep building would leave one bedroom 15 m long: past about 8 m the bedroom stops at about
+        // 6.4 m from the windows (room for a sitting corner by them), and the depth between it and the
+        // entry becomes a walk-in dressing room and a second bathroom off a passage. Lines on the bay grid.
+        Rect passage{}, dressing{}, ensuite{};
+        bool deep = false, second = false;
+        if (bed.depth() > 8.0f) {
+            const float bedD = bv * std::max(1.0f, std::round(6.4f / bv));
+            Rect middle = bed;
+            if (front) { bed.v1 = bed.v0 + bedD; middle.v0 = bed.v1; }
+            else { bed.v0 = bed.v1 - bedD; middle.v1 = bed.v0; }
+            const float side = std::max(bw, 1.9f);
+            deep = middle.depth() >= 1.2f && middle.width() - side >= 1.2f;
+            if (!deep) {
+                bed = r; // (put back as it was)
+                if (front) bed.v1 = entry.v0; else bed.v0 = entry.v1;
+            } else {
+                passage = middle;
+                passage.u0 = middle.u0 + side;
+                dressing = middle;
+                dressing.u1 = passage.u0;
+                // Deep enough for both: the dressing room by the entry, the second bathroom by the bedroom.
+                if (middle.depth() > 4.5f) {
+                    const float dd = bv * std::max(1.0f, std::round(2.6f / bv));
+                    ensuite = dressing;
+                    if (front) { dressing.v0 = dressing.v1 - dd; ensuite.v1 = dressing.v0; }
+                    else { dressing.v1 = dressing.v0 + dd; ensuite.v0 = dressing.v1; }
+                    second = ensuite.depth() >= 1.5f;
+                    if (!second)
+                        dressing = Rect{dressing.u0, middle.v0, dressing.u1, middle.v1};
+                }
+            }
+        }
         const int h = room(f, hall, RoomKind::Hall, u);
         const int b = room(f, bath, RoomKind::Bath, u);
-        const int bd = room(f, bed, RoomKind::HotelRoom, u);
         const int d = connect(corr, h, DoorKind::Unit, 0.5f);
         if (d >= 0) p.units[size_t(u)].door = p.doors[size_t(d)].centre();
         connect(h, b, DoorKind::Interior);
-        connect(h, bd, DoorKind::Cased, 0.5f);
+        const int bd = room(f, bed, RoomKind::HotelRoom, u);
+        if (!deep) {
+            connect(h, bd, DoorKind::Cased, 0.5f);
+            return;
+        }
+        const int pa = room(f, passage, RoomKind::Hall, u);
+        connect(h, pa, DoorKind::Cased, 0.5f);
+        connect(pa, bd, DoorKind::Cased, 0.5f);
+        connect(pa, room(f, dressing, RoomKind::Closet, u), DoorKind::Interior);
+        if (second)
+            connect(pa, room(f, ensuite, RoomKind::Bath, u), DoorKind::Interior);
     }
 
     void lofts()

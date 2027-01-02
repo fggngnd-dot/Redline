@@ -378,12 +378,15 @@ struct Cards {
         const float cs = std::cos(turn), sn = std::sin(turn);
         card(c, (along * cs + up * sn) * (w * 0.5f), (up * cs - along * sn) * (h * 0.5f), n, cell, flip);
     }
+    int flats = 0;
     // Flat on the floor (or under the ceiling): centred (u, v), `w` along u, `d` along v.
     void flat(int floor, glm::vec2 at, float w, float d, int cell, bool ceiling, bool flip = false, bool turn = false)
     {
         const FloorPlan& p = pp.plan;
         const Frame& fr = pp.frame;
-        const float y = ceiling ? p.ceilingY(floor) - 0.008f : p.floorY(floor) + 0.006f;
+        // Each card a hair higher than the last, so two that overlap never fight for the same depth.
+        const float lift = 0.006f + 0.0016f * float(flats++ % 8);
+        const float y = ceiling ? p.ceilingY(floor) - 0.002f - lift : p.floorY(floor) + lift;
         if (turn)
             std::swap(w, d);
         // Clipped to the room (a card past its walls would show in the next room or outside).

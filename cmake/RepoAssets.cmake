@@ -16,12 +16,15 @@
 #   assets/collapses            hero collapses baked by RedlineBakeHeroes (tools/bake/BakeHeroes.cpp)
 #   assets/characters/<name>/   character packs: shape + baked skin maps
 #                               (tools/characters/build_character.py)
+#   assets/furniture-stock      where the generated rooms may use each hand-built piece (tools/furniture/batches/rooms.txt;
+#                               the pieces themselves come in the private packs: cmake/FurniturePacks.cmake)
 #   assets/newspaper           photographs for the Courier: the game's own renders (timetravel/Newspaper.h)
 #   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
 #   assets/walk-in/<slug>.walk  what the inside of a vehicle you walk in offers (tools/cars/walkin.py)
 #                               (tools/cars/build_car.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
+     "${CMAKE_SOURCE_DIR}/assets/furniture-stock/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/props/*.png"
      "${CMAKE_SOURCE_DIR}/assets/textures/sentinel/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"

@@ -1,0 +1,15 @@
+# The ninth batch: the winter holiday set. Sold in the furniture shop and placed by hand; rooms don't pick them.
+# Read by make_batch.py.
+# piece                         like          use            category  looks   made        kilos (- = as the piece says)
+holiday_tree_red                decor         -              decor     -       wood        16
+holiday_tree_blue               decor         -              decor     -       wood        16
+holiday_wreath_red              decor         -              decor     -       wood        1.5
+holiday_wreath_gold             decor         -              decor     -       wood        1.5
+mantel_garland_red              decor         -              decor     -       wood        12
+mantel_garland_plum             decor         -              decor     -       wood        12
+gift_pile_red                   decor         -              decor     -       paper       6
+gift_pile_blue                  decor         -              decor     -       paper       6
+nutcracker_red                  decor         -              decor     -       wood        1
+nutcracker_blue                 decor         -              decor     -       wood        1
+snow_globe_walnut               decor         -              decor     -       glass       1
+snow_globe_cream                decor         -              decor     -       glass       1

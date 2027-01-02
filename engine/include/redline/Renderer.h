@@ -269,6 +269,9 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+    // cosOuter = kRoomLamp: a lamp inside a room (Renderer::indoorVolumes). It lights that room and what stands
+    // in it, and nothing outside; the other lights do the reverse.
+    static constexpr float kRoomLamp = -2.2f;
     // Line lights (neon tubes): non-zero = the light runs from position -
     // lineHalf to position + lineHalf, lit from the nearest point along it
     // (highlights from the point nearest the reflection: streaks on wet
@@ -769,6 +772,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // Fills one layer (a spare one: TextureSetData::spareLayers) with a set from
+    // TextureLibrary::buildOne, between frames, without stopping the graphics
+    // card. Nothing drawn from now on may still use what the layer held before.
+    // False if the layer or the set's size doesn't fit the arrays.
+    virtual bool updateTextureLayer(uint32_t layer, const TextureSetData& one) = 0;
     // Texture streaming (Direct3D 12): the finest mip each texture set's surfaces want now (per layer; e.g.
     // TextureUseMeter::wanted(), prefetched along the camera's speed) and the room left under the video memory
     // budget (MB, < 0 over, 0 unknown). The renderer keeps a set's top mip on the card while it is wanted, fading

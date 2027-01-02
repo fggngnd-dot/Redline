@@ -1,4 +1,5 @@
 #include "interiors/Clutter.h"
+#include "interiors/HandBuilt.h"
 #include "interiors/Business.h"
 
 #include "Random.h"
@@ -156,7 +157,7 @@ bool isHome(buildings::Use u)
 
 // A top things can stand on: a table, a desk, a run of counter.
 struct Surface {
-    enum Kind : uint8_t { Coffee, Dining, Night, Side, Dresser, Desk, Counter, Range, TvTop, Vanity, Washer };
+    enum Kind : uint8_t { Coffee, Dining, Night, Side, Dresser, Desk, Counter, Range, TvTop, Vanity, Washer, Shelf };
     Kind kind;
     int room, floor;
     int on;            // piece index, or -(10 + kit index)
@@ -165,6 +166,7 @@ struct Surface {
     float w, d;        // across its front, front to back
     float y;           // its top above the floor
     float clearance;   // headroom over it (wall cabinets)
+    bool bottles = false; // a wine rack's shelf: bottles, not books
     std::vector<Rect> used;
     glm::vec2 local(float x, float z) const // x across (+ right), z from the middle (+ toward the front)
     {
@@ -245,7 +247,9 @@ private:
         for (size_t i = 0; i < pieces.size(); ++i) {
             const Piece& pc = pieces[i];
             if (pc.fixture == Fixture::None) {
-                const float h = furnitureSize(pc.model).y;
+                const float h = topOf(pc.model, pc.look);
+                if (h <= 0.0f)
+                    continue; // a hand-built piece with no flat top
                 switch (pc.model) {
                 case FurnitureId::CoffeeTable:
                 case FurnitureId::ModernCoffeeTable:
@@ -263,6 +267,24 @@ private:
                 case FurnitureId::Ottoman: addPiece(int(i), Surface::Side, h, 0.08f); break;
                 default: break;
                 }
+                // A hand-built bookcase's or etagere's open shelves (under its top).
+                if (pc.look != FurnitureId::Count)
+                    for (const HandBuiltShelf& sh : handBuiltShelves(pc.look)) {
+                        Surface s;
+                        s.kind = Surface::Shelf;
+                        s.room = pc.room;
+                        s.floor = pc.floor;
+                        s.on = int(i);
+                        s.f = pc.front();
+                        s.c = pc.at + glm::vec2(s.f.y, -s.f.x) * sh.across + s.f * sh.forward;
+                        s.w = sh.width - 0.04f;
+                        s.d = sh.depth - 0.02f;
+                        s.y = sh.height;
+                        s.clearance = sh.headroom;
+                        s.bottles = furnitureInfo(pc.look).file.find("wine") != std::string::npos;
+                        if (s.w > 0.15f && s.d > 0.1f)
+                            surfaces.push_back(s);
+                    }
             } else if (pc.fixture == Fixture::Counter) {
                 addPiece(int(i), Surface::Counter, pc.height, 0.04f);
                 Surface& s = surfaces.back();
@@ -439,7 +461,7 @@ private:
                 const Piece& pc = pieces[size_t(i)];
                 if (!pc.solid() || pieceTucks(pc) || !overlaps(pc.rect(), strip, -0.01f))
                     continue;
-                const float h = pc.fixture == Fixture::None ? furnitureSize(pc.model).y : pc.height;
+                const float h = pc.fixture == Fixture::None ? furnitureSize(pc.shown()).y : pc.height;
                 const bool bed = pc.fixture == Fixture::None && pc.model == FurnitureId::Bed; // over the headboard is fine
                 if (!overFurniture || (h > 1.3f && !bed))
                     ok = false;
@@ -704,6 +726,35 @@ private:
         case RoomKind::Warehouse: storage(); break;
         case RoomKind::ShopFloor: shop(); break;
         default: break;
+        }
+        shelves();
+    }
+
+    // Open shelves: books in rows along them (binders in offices, boxes in workshops), now and then a
+    // stack lying flat, a frame, a plant or a candle in a gap; fuller where someone reads.
+    void shelves()
+    {
+        const Room& room = p.rooms[size_t(ri)];
+        const bool office = room.kind == RoomKind::OpenOffice || room.kind == RoomKind::Office || room.kind == RoomKind::BackOffice ||
+                            room.kind == RoomKind::Meeting;
+        const bool store = room.kind == RoomKind::Workshop || room.kind == RoomKind::Warehouse || room.kind == RoomKind::StockRoom;
+        const float full = office || store ? 0.8f : std::clamp(0.45f + (hh->reader ? 0.4f : 0.0f) + 0.15f * hh->tidy, 0.3f, 0.95f);
+        for (Surface* s : surfacesIn(ri, {Surface::Shelf})) {
+            const int rows = std::max(1, int(s->w / 0.3f));
+            if (s->bottles) { // laid in the rack's bays
+                for (int k = 0; k < rows * 2; ++k)
+                    if (rng.chance(full))
+                        scatter(*s, Prop::WineBottle, Anywhere, 0.1f);
+                continue;
+            }
+            for (int k = 0; k < rows; ++k) {
+                if (!rng.chance(full))
+                    continue;
+                Prop pr = store ? Prop::CardboardBoxes : office ? (rng.chance(0.7f) ? Prop::BindersRow : Prop::BooksRow) : Prop::BooksRow;
+                if (!store && !office && rng.chance(0.12f))
+                    pr = rng.chance(0.5f) ? Prop::BookStack : rng.chance(0.5f) ? Prop::PictureFrame : rng.chance(0.5f) ? Prop::DeskPlant : Prop::Candles;
+                scatter(*s, pr, pr == Prop::BooksRow || pr == Prop::BindersRow ? Back : Anywhere, pr == Prop::BooksRow ? 0.02f : 0.25f);
+            }
         }
     }
 
@@ -1034,9 +1085,11 @@ private:
             if (rng.chance(0.15f))
                 scatter(*s, Prop::Phone, Anywhere, 0.5f);
         }
+        bool deskLamp = false;
         for (Surface* s : surfacesIn(ri, {Surface::Desk, Surface::Dresser, Surface::Side, Surface::TvTop})) {
-            if (rng.chance(0.6f))
-                scatter(*s, Prop::DeskLamp, Back, 0.2f);
+            // Every hotel desk has its lamp.
+            if ((s->kind == Surface::Desk && !deskLamp) || rng.chance(0.3f))
+                deskLamp = scatter(*s, Prop::DeskLamp, Back, 0.2f) || deskLamp;
             if (rng.chance(0.35f))
                 scatter(*s, Prop::Laptop, Anywhere, 0.3f);
             if (rng.chance(0.3f))
@@ -1050,6 +1103,8 @@ private:
                 hang(Prop::ArtWide, side, along(side, bed->at), 1.3f);
         }
         hangAny(art(), 1.3f);
+        // A reading lamp standing in the sitting corner.
+        floorAt(Prop::FloorLamp, corner());
         if (rng.chance(0.3f))
             floorAt(Prop::Sneakers, doorPoint(), 2.0f, true);
     }
@@ -1594,7 +1649,7 @@ std::vector<std::string> checkClutter(const FloorPlan& plan, const std::vector<P
             if (m == Mount::Surface) {
                 if (a.on >= 0) {
                     const Piece& pc = pieces[size_t(a.on)];
-                    const float topK = pc.fixture == Fixture::None ? furnitureSize(pc.model).y
+                    const float topK = pc.fixture == Fixture::None ? topOf(pc.model, pc.look)
                                        : pc.fixture == Fixture::TvStand ? kTvStandTop
                                                                         : pc.height;
                     if (!inside(r, pc.rect(), 0.02f))

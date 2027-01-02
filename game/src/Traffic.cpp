@@ -961,8 +961,11 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             a.squeeze = 8.0f;
             a.stillTime = 0.0f;
             a.blockedTime = 0.0f;
-        } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
-            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
+        } else if (a.car && a.unit && a.blockedTime > 24.0f && dist > 30.0f && !a.hold && !a.workingFree && a.overtake <= 0.0f) {
+            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost. Not at 20 s, when
+            // drive() has it back off and go round a car that won't move (both came due together and this won: a bus
+            // held up 31 m from Teo vanished in plain sight, Linux CI, PR 320, CityServicesChecks "A bus held up behind
+            // a car"), and not while it's doing that; if it's still stuck after, it goes.
             makeGhost(a);
             a.squeeze = 8.0f;
             a.blockedTime = 0.0f;
@@ -1351,6 +1354,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             const glm::vec2 rel = o.position - pos;
             const float along = glm::dot(rel, fwd), lat = glm::dot(rel, right);
             const float ohl = std::max(o.halfLength, o.halfWidth);
+            // A car standing still wholly behind its back bumper isn't in the way: it backs off straight (roomBehind
+            // keeps it clear of that car) and goes round forward, away from it. That car is often the one queued
+            // behind it, waiting on it in turn: counting it, the two waited on each other for good (Windows CI,
+            // PR 320, CityServicesChecks "A bus held up behind a car": car 3209 behind the bus's left flank).
+            if (along + ohl < -a.halfLength && glm::length(o.velocity) < 0.5f)
+                continue;
             if (along > -a.halfLength - ohl - 3.5f && along < a.halfLength + ohl + 0.5f && lat < -0.5f && lat > -(a.halfWidth + o.halfWidth + 1.2f))
                 return false;
         }

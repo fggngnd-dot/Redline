@@ -7,6 +7,7 @@
 //
 // Nothing here draws: PlacesView turns this into meshes and the HUD.
 
+#include "furniture/FurnitureCatalog.h"
 #include "places/PlaceDesign.h"
 #include "services/Services.h"
 
@@ -27,6 +28,7 @@ struct PlaceInput {
     bool interact = false;     // E pressed this frame
     bool interactHeld = false; // E held down
     int browse = 0;            // furniture mode: -1 / +1 through the catalogue (N / M)
+    int colour = 0;            // furniture mode: -1 / +1 through the piece's colours (Shift + N / M)
     int rotate = 0;            // furniture mode: turn the piece (Z / C)
     bool place = false;        // furniture mode: buy and put it down (Enter)
     bool remove = false;       // furniture mode: sell the nearest piece back (Backspace)
@@ -62,6 +64,18 @@ struct PlaceSound {
     bool scan = false;
 };
 
+// A piece of the hand-built catalogue (furniture/) standing in a home. Kept by name, so the catalogue
+// can grow or change its order without disturbing a saved home.
+struct HomePiece {
+    std::string id, variant; // variant empty: as modelled
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f;
+    std::vector<float> open; // per moving part, 0 shut .. 1 open (drawn; not saved)
+    std::vector<bool> opened; // where each is heading
+    float turned = 0.0f, spin = 0.0f;    // a desk chair's top (radians, and a second; not saved)
+    float rock = 0.0f, rocking = 0.0f;   // a rocking chair, back from level (the same)
+};
+
 struct PlaceState {
     PlaceDesign design;
     std::vector<DoorState> doors;
@@ -76,6 +90,7 @@ struct PlaceState {
     bool vaultOpen = false;
     bool owned = false;             // homes
     std::vector<Fitting> furniture; // homes: what's in it
+    std::vector<HomePiece> pieces;  // homes: the same, from the hand-built catalogue
     std::vector<StoredCar> cars;    // homes: kept cars
     std::vector<JPH::BodyID> furnitureBodies;
     bool furnitureDirty = true;
@@ -144,7 +159,27 @@ public:
     float messageAge() const { return m_messageAge; }
     const std::string& status() const { return m_status; } // e.g. "Drilling the time lock: 18 s"
 
+    // The hand-built catalogue (FurnitureStream::pieces(); outlives this). Null: only the old models are sold.
+    void setCatalogue(const std::vector<furniture::Piece>* pieces);
+    const furniture::Piece* cataloguePiece(const std::string& id) const;
+    // For pictures: empties a home and stands these pieces ("id" or "id:variant") round its biggest room.
+    void showPieces(int place, const std::vector<std::string>& ids);
+    // A home laid out by a file: `piece AREA ID[:VARIANT] X Z DEGREES`, metres from the middle of the place's floor
+    // area AREA, and `stand AREA X Z DEGREES`, where the player starts (returned with its angle; else the first area's middle).
+    glm::vec4 showLayout(int place, const std::string& file);
+    // How high things stand at a point of a home's floor: a table's top, or the floor itself.
+    // A chair that turns or rocks, a moment on. `push`: how hard its top is pushed round (radians/s^2).
+    void moveChair(HomePiece& h, const furniture::Piece& piece, bool sat, float push, float dt) const;
+    float topAt(const PlaceState& p, float x, float z, float floor) const;
+    void showSeated(Simulation& sim, int place, int piece); // Teo on the first seat of its piece-th piece
+    void shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const; // the room they stand in
+
+    // Teo on a seat of the catalogue's furniture.
+    bool seated() const { return m_seatPlace >= 0; }
+
     // Furniture mode.
+    // The catalogue piece about to be bought (null: decorItem(), one of the older models).
+    const HomePiece* decorPiece() const { return m_decorPiece >= 0 ? &m_ghostPiece : nullptr; }
     bool decorating() const { return m_decorating; }
     FurnitureId decorItem() const { return m_decorItem; }
     const Fitting& decorGhost() const { return m_ghost; }
@@ -188,6 +223,10 @@ private:
     void updateFurnitureBodies(Simulation& sim, PlaceState& p, float distance);
     void interact(Simulation& sim, PlaceState& p, int index, const PlaceInput& in, const glm::vec3& player, float dt,
                   bool& prompted);
+    void updateSeat(Simulation& sim, const PlaceInput& in, float dt);
+    void leaveSeat(Simulation& sim, bool standUp);
+    void updatePieces(Simulation& sim, int place, PlaceState& p, const PlaceInput& in, const glm::vec3& player, bool canUse, float dt,
+                      bool& prompted);
     void decorate(Simulation& sim, PlaceState& p, const PlaceInput& in, const glm::vec3& player);
     void say(const std::string& text);
     bool guardComplies(Simulation& sim, const PlaceState& p, int guards) const;
@@ -204,6 +243,19 @@ private:
     FurnitureId m_decorItem = FurnitureId::Sofa;
     float m_decorYaw = 0.0f;
     Fitting m_ghost;
+    const std::vector<furniture::Piece>* m_catalogue = nullptr;
+    // Sitting: which home, piece and seat; how far through sitting down (or getting up) he is.
+    int m_seatPlace = -1, m_seatPiece = -1, m_seatNumber = 0;
+    glm::vec3 m_seatAt{0.0f}, m_seatFrom{0.0f}; // the seat; where he stood
+    float m_seatYaw = 0.0f, m_seatFromYaw = 0.0f, m_seatT = 0.0f, m_seatTime = 0.0f;
+    bool m_seatLeaving = false;
+    bool m_seatRising = false;    // about to get up: the chair turns back and comes to rest first
+    float m_seatTurned = 0.0f;    // how the chair stood when he sat down
+    float m_seatLook = 0.0f, m_seatLookFrom = 0.0f; // how far round he has looked since he sat; the view's yaw last frame
+    glm::vec3 m_lastMe{0.0f};
+    int m_decorPiece = -1;  // index into the catalogue; -1: m_decorItem
+    int m_decorColour = -1; // its variant; -1: as modelled
+    HomePiece m_ghostPiece;
     bool m_ghostValid = false;
     int m_lastTeleport = -1;
     uint64_t m_rng = 0x9E3779B97F4A7C15ull;

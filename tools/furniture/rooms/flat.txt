@@ -1,0 +1,22 @@
+# Mill Ave Two-Flat: living room (0), dining room (1), bedroom (2)
+stand 0 -1.2 1.2 60
+piece 0 persian_rug_red 0.3 -0.2 0
+piece 0 chesterfield_sofa 0.4 -2.05 0
+piece 0 brass_glass_coffee_table 0.4 -0.55 0
+piece 0 nailhead_wingback_chair -1.95 -0.5 90
+piece 0 library_bookcase_green -1.75 2.3 180
+piece 0 nightstand_walnut_waterfall 2.1 -2.25 0
+piece 0 ribbed_ceramic_lamp_jade 2.1 -2.25 0
+piece 0 monstera_plant -2.25 -2.15 0
+piece 1 trestle_dining_table_oak -0.2 0.2 90
+piece 1 spindle_dining_chair_walnut -1.0 -0.35 90
+piece 1 spindle_dining_chair_walnut -1.0 0.75 90
+piece 1 spindle_dining_chair_walnut 0.6 -0.35 -90
+piece 1 spindle_dining_chair_walnut 0.6 0.75 -90
+piece 1 reeded_walnut_sideboard 0.0 2.85 180
+piece 1 gallery_frames 0.0 3.2 180
+piece 2 bed_walnut_channel 0.62 0.2 -90
+piece 2 nightstand_walnut_waterfall 1.5 -1.3 -90
+piece 2 balanced_arm_lamp_red 1.5 -1.3 -90
+piece 2 nightstand_walnut_waterfall 1.5 1.7 -90
+piece 2 mirror_cheval_oval -1.1 -1.8 20

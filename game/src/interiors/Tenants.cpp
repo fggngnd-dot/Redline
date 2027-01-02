@@ -1,4 +1,5 @@
 #include "Tenants.h"
+#include "HandBuilt.h"
 
 #include "../Random.h"
 
@@ -77,8 +78,17 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         s.customer = s.unit >= 0 && plan.units[size_t(s.unit)].kind == UnitKind::Shop && k == Spot::Kind::Seat;
         s.piece = pc.at;
         s.pieceSize = pc.size;
-        if (pc.fixture == Fixture::None && pc.model != FurnitureId::Count)
+        if (pc.fixture == Fixture::None && pc.model != FurnitureId::Count && pc.look == FurnitureId::Count)
             s.footrest = furnitureFootrest(pc.model); // a catalogue stool's own ring
+        switch (pc.model) {
+        case FurnitureId::Sofa:
+        case FurnitureId::SofaChesterfield:
+        case FurnitureId::SofaSectional:
+        case FurnitureId::ArmChair:
+        case FurnitureId::ModernArmChair:
+        case FurnitureId::LoungeChair: s.lounge = k == Spot::Kind::Seat; break;
+        default: break;
+        }
         out.push_back(s);
     };
     // Desks, to tell a desk chair from a dining chair.
@@ -98,6 +108,60 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         if (!home && !work)
             continue; // hotel rooms: guests, not residents (later)
         const glm::vec2 f = pc.front(), x = across(f);
+        if (pc.fixture == Fixture::None && pc.look != FurnitureId::Count) {
+            // A hand-built piece: its own seats and mattress height, from its parts file.
+            const FurnitureId like = pc.model;
+            if (like == FurnitureId::Bed) {
+                if (!home)
+                    continue;
+                const float lie = handBuiltLie(pc.look) > 0.1f ? handBuiltLie(pc.look) : 0.52f;
+                // On the mattress, between the head and foot boards; the covers (Occupants::duvets) fit it.
+                float ma = 0.0f, mf = 0.0f;
+                glm::vec2 msize = pc.size;
+                const bool known = handBuiltMattress(pc.look, ma, mf, msize);
+                const glm::vec2 middle = known ? pc.at - x * ma + f * mf : pc.at;
+                // The head (0.68 m above the pelvis) on the pillows, a third of a metre off the headboard; the
+                // toes (0.95 m below) stay under the cover's drape at the foot.
+                const glm::vec2 pelvis = middle - f * std::clamp(1.03f - msize.y * 0.5f, -0.2f, 0.16f);
+                const size_t first = out.size();
+                if (msize.x >= 1.25f) {
+                    add(Spot::Kind::Bed, pc, pelvis - x * (msize.x * 0.24f), f, lie);
+                    add(Spot::Kind::Bed, pc, pelvis + x * (msize.x * 0.24f), f, lie);
+                } else {
+                    add(Spot::Kind::Bed, pc, pelvis, f, lie);
+                }
+                for (size_t k = first; k < out.size(); ++k) {
+                    out[k].piece = middle;
+                    // The covers hang a little over the mattress's sides, over the bed's own quilt.
+                    out[k].pieceSize = known ? glm::vec2(msize.x + 0.16f, msize.y) : msize;
+                }
+                continue;
+            }
+            if (home && handBuiltSeats(pc.look).empty() && handBuiltOpens(pc.look) && pc.size.y > 0.3f) {
+                // A wardrobe or a chest of drawers: stood at it, getting dressed or putting things away
+                // (PieceUse opens its doors and drawers for them now and then).
+                add(Spot::Kind::Stand, pc, pc.at + f * (pc.size.y * 0.5f + 0.45f), -f, -1.0f);
+                continue;
+            }
+            const bool stool = like == FurnitureId::BarStool || like == FurnitureId::MetalStool;
+            if (stool && !work)
+                continue;
+            bool atDesk = false;
+            for (const Piece* d : desks)
+                if (d->room == pc.room && glm::length(d->at - pc.at) < 1.25f)
+                    atDesk = true;
+            for (const HandBuiltSeat& seat : handBuiltSeats(pc.look)) {
+                // (The model's +x is to the left of its front as you face it: -across.)
+                const float c = std::cos(seat.yaw), sn = std::sin(seat.yaw);
+                const glm::vec2 face = f * c - x * sn;
+                // In a sofa or an armchair, sat well back against it (the model's seat point is the cushion's middle).
+                const bool deep = like == FurnitureId::Sofa || like == FurnitureId::SofaChesterfield || like == FurnitureId::SofaSectional ||
+                                  like == FurnitureId::ArmChair || like == FurnitureId::ModernArmChair || like == FurnitureId::LoungeChair;
+                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at - x * seat.across + f * seat.forward - face * (deep ? 0.07f : 0.0f),
+                    face, seat.height);
+            }
+            continue;
+        }
         if (pc.fixture == Fixture::None) {
             switch (pc.model) {
             case FurnitureId::Bed: {

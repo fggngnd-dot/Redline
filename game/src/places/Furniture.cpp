@@ -29,7 +29,7 @@ const std::vector<FurnitureInfo>& table()
             v.push_back({id, name, gltf(model), std::move(nodes), cat, price, size, yaw, hangs});
         };
         // Seats measured off each model (the top of the seat, a cushion as it gives a couple of centimetres
-        // under someone): InteriorChecks holds these to the loaded files. Real seats for comparison: a
+        // under someone): FurnitureChecks holds these to the loaded files. Real seats for comparison: a
         // dining chair 0.43-0.48 m (a 0.74-0.76 m table over it), a sofa 0.38-0.46, a lounge chair 0.35-0.40,
         // a counter stool 0.61-0.69 (a 0.91 m counter), a bar stool 0.74-0.79 (a 1.05 m bar).
         auto seat = [&](float h) { v.back().seat = h; };
@@ -88,9 +88,31 @@ const std::vector<FurnitureInfo>& table()
 std::array<glm::vec3, kFurnitureCount> g_size{};
 std::array<bool, kFurnitureCount> g_loaded{};
 
+struct Added {
+    FurnitureInfo info;
+    FurnitureId like;
+};
+std::vector<Added> g_added;
+
 } // namespace
 
-const FurnitureInfo& furnitureInfo(FurnitureId id) { return table()[size_t(int(id))]; }
+const FurnitureInfo& furnitureInfo(FurnitureId id)
+{
+    return furnitureAdded(id) ? g_added[size_t(int(id) - kFurnitureCount)].info : table()[size_t(int(id))];
+}
+
+FurnitureId addFurniture(FurnitureInfo info, FurnitureId like)
+{
+    info.id = FurnitureId(furnitureCount());
+    g_added.push_back({std::move(info), like});
+    return g_added.back().info.id;
+}
+
+int furnitureCount() { return kFurnitureCount + int(g_added.size()); }
+
+FurnitureId furnitureLike(FurnitureId id) { return furnitureAdded(id) ? g_added[size_t(int(id) - kFurnitureCount)].like : id; }
+
+void clearAddedFurniture() { g_added.clear(); }
 
 const char* furnitureCategoryName(FurnitureCategory c)
 {
@@ -210,6 +232,8 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
 
 glm::vec3 furnitureSize(FurnitureId id)
 {
+    if (furnitureAdded(id))
+        return furnitureInfo(id).size;
     const size_t k = size_t(int(id));
     return g_loaded[k] ? g_size[k] : table()[k].size;
 }
