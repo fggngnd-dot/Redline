@@ -698,6 +698,13 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
             hit.boxAxis[2] = inv * glm::vec3(0, 0, 1);
         }
     }
+    // The ground (or anything else far bigger than the car, under it) is as wide as the car is long: a long
+    // vehicle landing flat lands on all of its floor, not on a 5 m plank that bends it round the plank
+    // (vvslov's 01-02 video: a rail coach rippled end to end after two jump landings).
+    if (!hit.boxed && glm::normalize(-normal).y > 0.7f) {
+        const CarStructure& st = m_structures[size_t(car.model)];
+        half = glm::max(half, glm::vec2(0.5f * (st.zNose - st.zTail) + 1.0f));
+    }
     // Never narrower than the gap between two rings of nodes (the skin between them spreads the load).
     hit.footprint = glm::max(half, glm::vec2(0.26f));
     // Which face of it the car ran into: for a box, the face the car was moving

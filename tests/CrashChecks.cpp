@@ -529,6 +529,37 @@ int main()
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
+    // A long body landing flat off a jump lands on all of its floor (vvslov's 01-02 video: a 15 m rail coach came
+    // down rippled end to end, as the ground pushed on only a 5 m patch and the rest bent round it). A fire
+    // truck's structure, stretched to a coach's 15 m, dropped flat from 30 m (24 m/s).
+    std::printf("\nA 15 m body dropped flat from 30 m lands straight\n");
+    for (size_t m = 0; m < carCatalogue().size(); ++m) {
+        if (carCatalogue()[m].slug != "pierced-arrogant-xt-pumper")
+            continue;
+        std::vector<CarModelData> with = models();
+        CarShape& sh = with[m].shape;
+        const float stretch = 15.3f / std::max(sh.sections.back().z - sh.sections.front().z, 1.0f);
+        for (CarSection& sec : sh.sections)
+            sec.z *= stretch;
+        sh.frontAxleZ *= stretch, sh.rearAxleZ *= stretch, sh.hoodRearZ *= stretch, sh.backlightZ *= stretch;
+        Site site(with);
+        Car* car = site.cars->spawn(int(m), 1, {-60.0f, 30.0f, -150.0f}, 0.0f);
+        site.launch(car, {0.0f, 0.0f, 20.0f});
+        site.steps(car, 240);
+        site.cars->finishCrashes();
+        float lo = 0.0f, hi = 0.0f;
+        if (car->crash) {
+            const CarStructure& st = car->crash->structure();
+            lo = 1e9f, hi = -1e9f;
+            for (int i = 2; i < st.ringCount - 2; ++i) // (the floor's two lengthwise rows, the ends left out)
+                for (size_t n : {size_t(i * 6), size_t(i * 6 + 1)}) {
+                    const float dy = car->crash->view().pos[n].y - st.lattice.nodes[n].rest.y;
+                    lo = std::min(lo, dy), hi = std::max(hi, dy);
+                }
+        }
+        check(car->crash != nullptr, "it crashed", car->crash ? 1.0 : 0.0);
+        check(hi - lo < 0.3f, "its floor bows under 30 cm end to end (m; a 5 m patch: 0.69)", hi - lo);
+    }
     std::printf("\nOther crashes (Hoshida-class sedan unless said):\n");
     // A nudge: barely a mark.
     {

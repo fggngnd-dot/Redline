@@ -527,6 +527,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   world. On a Hoshida Serene that is about a third more shell triangles, and only while it is a wreck.
 - **A thrown wheel is its own corner's**: a wheel torn off a back corner flies as the car's back wheel where its
   rears differ (bigger, wider, another rim), not as a front one (`DamageView::drawDebris`, by corner).
+- **Long bodies land on all of their floor**: when a vehicle comes down on the ground (or anything far bigger
+  than it, under it), the ground pushes on its whole length, not on a 5 m patch round the contact. A bus,
+  coach or rail car landing flat off a jump no longer bends round that patch into waves end to end
+  (`CrashSystem::impact`; a 15 m body dropped flat from 30 m bows 0.14 m, was 0.69).
 - **Smashed lamps go dark**: a headlight whose metal the crash folded or pushed in more than 12 cm
   (`CarCrash::smashedAt`) throws no beam, so a wreck no longer floodlights its own torn-off bumper white.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
