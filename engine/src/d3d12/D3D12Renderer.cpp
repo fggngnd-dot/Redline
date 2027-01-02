@@ -946,7 +946,11 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
             if (std::unique_ptr<GpuMesh> mesh = finish(std::move(prepared)))
                 return mesh;
     const MeshLayout layout = meshLayout(data, usage);
-    const uint64_t vbBytes = layout.vbBytes, total = layout.total;
+    const uint64_t vbBytes = layout.vbBytes;
+    // A dynamic mesh is drawn from its own video-memory vertices (gpuVertices, below): its buffer holds only the
+    // indices. (It held the vertices too, never read: a second copy of every bent car piece on the card.)
+    const uint64_t skip = usage == MeshUsage::Dynamic && vbBytes > 0 && layout.ibBytes > 0 && !layout.skinned && !layout.gpuClusters ? layout.ibOffset : 0;
+    const uint64_t total = layout.total - skip;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -966,7 +970,10 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
-    writeMesh(data, layout, mapped);
+    if (skip)
+        std::memcpy(mapped, data.indices.data(), size_t(layout.ibBytes));
+    else
+        writeMesh(data, layout, mapped);
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -976,7 +983,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
 
     D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
-    meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    meshViews(layout, buffer->GetGPUVirtualAddress() - skip, vbv, ibv, skinView); // (indices at the buffer's start when skipped)
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
@@ -997,8 +1004,9 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
               "Mapping a dynamic vertex buffer");
         mesh->dynamicSlotBytes = slot;
         mesh->vertexBytes = vbBytes;
-        for (uint32_t f = 0; f < kFrames; ++f)
-            packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped + f * slot));
+        packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped));
+        for (uint32_t f = 1; f < kFrames; ++f) // (packed once, copied to the other frames' slots)
+            std::memcpy(mesh->dynamicMapped + f * slot, mesh->dynamicMapped, size_t(vbBytes));
         // Drawn from video memory: copied there from the frame's slot whenever it changes.
         const D3D12_RESOURCE_DESC vDesc = bufferDesc(vbBytes);
         check(m_device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &vDesc,
@@ -1044,7 +1052,7 @@ constexpr uint64_t kMaxCopyListBytes = 192ull << 20;
 
 } // namespace
 
-std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
+std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data, bool newHeaps)
 {
     if (!m_memory || !m_copyQueue || data.indices.empty() || !data.skin.empty())
         return nullptr;
@@ -1053,7 +1061,7 @@ std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
     p->indexCount = uint32_t(data.indices.size());
     if (!m_memory->allocateStaging(p->layout.total, p->staging))
         return nullptr; // (the main thread tries the old way)
-    p->buffer = m_memory->createBuffer(p->layout.total, p->block);
+    p->buffer = m_memory->createBuffer(p->layout.total, p->block, newHeaps);
     if (!p->buffer) {
         m_memory->freeStagingNow(p->staging);
         return nullptr;
@@ -3962,9 +3970,10 @@ void D3D12Renderer::releaseCompleted()
 {
     const uint64_t done = m_fence->GetCompletedValue();
     std::erase_if(m_retired, [done](const Retired& r) { return r.fenceValue <= done; });
-    if (m_memory)
+    if (m_memory) {
         m_memory->collect(done, copyCompleted());
         m_memory->keepSpare();
+    }
 }
 
 void D3D12Renderer::openUploadList()
