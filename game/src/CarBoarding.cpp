@@ -31,6 +31,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <array>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <vector>
@@ -179,6 +181,43 @@ glm::vec3 standPoint(const CarModelData& m, int door)
     return {door == 0 ? x : -x, m.driverDoor.y, m.driverDoor.z};
 }
 
+// The top of the door opening over z (car frame): the roof line there less its skin and the door's frame. 0: not known.
+float doorTopAt(const CarModelData& m, float z)
+{
+    const std::vector<CarSection>& sec = m.shape.sections;
+    for (size_t i = 1; i < sec.size(); ++i)
+        if (z >= sec[i - 1].z && z <= sec[i].z && sec[i].z > sec[i - 1].z) {
+            const float t = (z - sec[i - 1].z) / (sec[i].z - sec[i - 1].z);
+            return glm::mix(sec[i - 1].top, sec[i].top, t) - 0.07f;
+        }
+    return 0.0f;
+}
+
+// Ducking through the door: his head kept under the opening's top (it slid through the roof rail in low cars: from
+// his eyes, the view went through the lining). He folds further at the hips and chest first, then sinks lower over
+// the sill, no lower than `lowest`. REDLINE_OLD_DOOR_DUCK=1: as before.
+void duckUnderRoof(const CarModelData& m, const phys::HumanoidRig& rig, float z, glm::vec3& sill, float lowest, HumanoidPose& duck)
+{
+    static const bool old = std::getenv("REDLINE_OLD_DOOR_DUCK") != nullptr;
+    const float top = doorTopAt(m, z);
+    if (old || top <= 0.0f)
+        return;
+    auto headTopOver = [&](const HumanoidPose& p) {
+        std::array<phys::BoneTransform, phys::BoneCount> w;
+        rig.poseToWorld(p, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), w);
+        return w[phys::Head].position.y + 0.2f - w[phys::Pelvis].position.y; // (the crown about 20 cm over the head's joint)
+    };
+    const glm::quat spine = duck.local[phys::Spine], chest = duck.local[phys::Chest];
+    float over = sill.y + headTopOver(duck) - (top - 0.03f);
+    for (int k = 1; k <= 5 && over > 0.0f; ++k) {
+        duck.local[phys::Spine] = glm::angleAxis(glm::radians(5.0f * float(k)), X) * spine;
+        duck.local[phys::Chest] = glm::angleAxis(glm::radians(2.5f * float(k)), X) * chest;
+        over = sill.y + headTopOver(duck) - (top - 0.03f);
+    }
+    if (over > 0.0f)
+        sill.y = std::max(sill.y - over, lowest);
+}
+
 // The whole way in or out, as beats (car frame). `pelvisUp`: his pelvis over his feet stood up.
 std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, const phys::HumanoidRig& rig, float pelvisUp, float steer, float look)
 {
@@ -187,12 +226,14 @@ std::vector<Beat> beatsFor(const CarBoarding& b, const CarModelData& m, const ph
     const glm::vec3 stand = standPoint(m, b.door);
     const glm::vec3 standPelvis{stand.x, b.standY + pelvisUp, stand.z}; // beside the opening (where he stands when out)
     // The sill: the hips pass over it, low under the roof, a hand's width over the seat.
-    const glm::vec3 sill{glm::mix(seat.x, standPelvis.x, 0.55f), std::max(seat.y + 0.12f, b.standY + pelvisUp * 0.72f), seat.z + 0.05f};
+    glm::vec3 sill{glm::mix(seat.x, standPelvis.x, 0.55f), std::max(seat.y + 0.12f, b.standY + pelvisUp * 0.72f), seat.z + 0.05f};
     const float facingCar = -s.out * 0.35f; // stood at the door: facing forward, turned a little toward the car
     const float turnedOut = s.out * 0.9f;   // sat down sideways, back to the far seat
     const bool high = seat.y - b.standY > pelvisUp * 0.75f; // a cab he has to climb up into
     static const HumanoidPose kStand{};
-    const HumanoidPose handle = atTheHandle(s), duck = duckingIn(s), side = sideSitting(s), pull = pullingShut(s), step = footUp(s);
+    const HumanoidPose handle = atTheHandle(s), side = sideSitting(s), pull = pullingShut(s), step = footUp(s);
+    HumanoidPose duck = duckingIn(s);
+    duckUnderRoof(m, rig, seat.z, sill, seat.y + 0.05f, duck);
     HumanoidPose wheel = Occupants::driving(steer, look);
     Occupants::gripWheel(rig, wheel, m, m.driverSeat, steer); // (as he'll sit once in: no jump at the end)
     std::vector<Beat> beats;

@@ -764,6 +764,7 @@ public:
     // Getting in or out of a car: under way (the wheel isn't his yet, or any more).
     bool boarding() const { return m_board.phase != CarBoarding::Phase::None; }
     bool walkingToCar() const { return m_board.phase == CarBoarding::Phase::Walk; }
+    const CarBoarding& carBoarding() const { return m_board; }
     // Off in tests (Simulation::deterministic) unless a check turns it on: in and out at once.
     bool animatedBoarding = true;
     // At a cab door ("F: climb into the Cattypillar 320"), or empty.
