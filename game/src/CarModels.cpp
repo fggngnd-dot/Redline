@@ -5438,6 +5438,11 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
     if (d.crumple > 0.0f)
         out.crumpleStrength = d.crumple;
+    // An armoured hull (a tank, a tracked carrier, the fortress: skid steered) is welded plate: its fighting compartment
+    // grows stiffer with its weight. (The crash structure's own stiffness stops growing at about 21 t, CarStructure:
+    // a 480 t fortress would otherwise fold 70 cm into its hull at 56 km/h.)
+    if (d.physics.skidSteer)
+        out.cabinStrength *= std::max(1.0f, d.physics.mass / 48000.0f);
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
