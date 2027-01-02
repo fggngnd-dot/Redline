@@ -26,6 +26,7 @@ STILL = {"fixed", "door0", "door1", "hood", "wiper"}
 BASE = {1: 1.0, 2: 0.1, 3: 0.015}
 RATIO = dict(BASE)
 BUDGET = {1: 1e12, 2: 120000, 3: 12000}  # most triangles a level may have (the ratio shrinks to fit)
+FAR_MAX = 11800  # (DrivingChecks: a far body under 12k triangles)
 FLOOR = {1: 400, 2: 120, 3: 24}      # pieces this small or smaller are kept whole
 GLASS_TINT = (0.02, 0.022, 0.025)
 
@@ -181,6 +182,9 @@ def relight(folder):
                 bodies.append(body)
                 glass.append(gl)
         b = cat(bodies)
+        if level == 3 and len(b["T"]) > FAR_MAX:
+            # (the far body must stay under the game's 12k triangles: once more, as a whole, to fit)
+            b = decimate(b, FAR_MAX * 0.95 / len(b["T"]), 0)
         counts[level] = len(b["T"]) + sum(len(m["T"]) for _, m in lps)
         counts["body%d" % level] = len(b["T"])
         if level == 1:
