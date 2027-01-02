@@ -123,7 +123,12 @@ def battery2(kind='agm', L=.278, W=.175, H=.19, case_rgb=(.06, .06, .065), lid_r
         a0 = Vector((x, y, z))
         if s > 0 and pos_lead:   # to the car's own lead: out of the boot, then a natural arch over to where it ends
             out = a0 + Vector((-.025, 0, .004)); mid = (out + end) / 2 + Vector((0, 0, .015 + .12 * (end - out).length))
-            pts = [tuple(a0)] + bend(out, mid, end, 9)
+            if (end.x - a0.x) * s > 0:           # (the lead is back past the boot: the cable loops up over the boot, not through it)
+                up = a0 + Vector((-.03, 0, .028)); top = Vector((x + s * .04, y - .01, post_base + .05))
+                mid = Vector((end.x - s * .01, (top.y + end.y) / 2, max(top.z - .01, end.z + .03)))
+                pts = [tuple(a0)] + bend(out, up + Vector((-.01, 0, .01)), top, 5)[:-1] + bend(top, mid, end, 7)
+            else:
+                pts = [tuple(a0)] + bend(out, mid, end, 9)
         else:
             pts = bend((x, y, z), (x - s * .05, y + .01, z + .012), end, 8)
         tube(bm, pts, .0078, 14)

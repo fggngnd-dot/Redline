@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -82,15 +82,15 @@ def welded(P, T):
 # pale translucent flooded batteries, American ones black top-posts, German ones low AGM boxes with the posts sunk in.
 MAKES = {
     "toyoyo": dict(battery=dict(kind="flooded", brand="ARATA", spec="12V  45Ah  430 CCA", case_rgb=(.74, .74, .70), lid_rgb=(.20, .20, .21), accent=(.10, .30, .65)),
-                   airbox=dict(kind="panel", brand="TOYOYO   2.5  DOHC"), fusebox=dict(kind="jp")),
+                   airbox=dict(kind="panel", brand="TOYOYO   2.5  DOHC"), fusebox=dict(kind="jp"), coils="jp"),
     "hondont": dict(battery=dict(kind="flooded", brand="KOMORI", spec="12V  40Ah  390 CCA", case_rgb=(.80, .80, .78), lid_rgb=(.12, .12, .13), accent=(.75, .10, .08)),
-                    airbox=dict(kind="panel", brand="HONDONT   i-VT", rgb=(.045, .045, .05)), fusebox=dict(kind="jp")),
+                    airbox=dict(kind="panel", brand="HONDONT   i-VT", rgb=(.045, .045, .05)), fusebox=dict(kind="jp"), coils="jp"),
     "dodgy": dict(battery=dict(kind="agm", brand="MAXWELL", spec="12V  80Ah  800 CCA", accent=(.80, .10, .08)),
-                  airbox=dict(kind="panel", brand="DODGY   5.7  V8"), fusebox=dict(kind="us")),
+                  airbox=dict(kind="panel", brand="DODGY   5.7  V8"), fusebox=dict(kind="us"), coils="us"),
     "fraud": dict(battery=dict(kind="flooded", brand="TRUCORE", spec="12V  75Ah  750 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.10, .22, .50), accent=(.92, .92, .90)),
-                  airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT", rgb=(.05, .05, .055)), fusebox=dict(kind="us")),
+                  airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils="us"),
     "bmv": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  90Ah  900A EN", accent=(.75, .75, .78), holddown="foot"),
-                airbox=dict(kind="long", brand="BMV   M-SIX"), fusebox=dict(kind="de")),
+                airbox=dict(kind="long", brand="BMV   M-SIX"), fusebox=dict(kind="de"), coils="de"),
 }
 def make_of(slug):
     return MAKES.get(slug.split("-")[0])
@@ -158,6 +158,105 @@ def auto_spec(P, C, T, tl, bay_lo, bay_hi, tol=.008, make=None):
             if not any(o["part"] == op["part"] and np.linalg.norm(np.subtract(o["at"], op["at"])) < .02 for o in ops):
                 ops.append(op)                              # (some packs carry a second copy of a piece: one part each)
     return ops
+
+def coil_banks(P, C, T, tl, engine):
+    """The car's stand-in coil boxes on the cam covers: rows of three or more like dark cubes (1.5-4.5 cm) evenly
+    spaced over the engine. Returns the pieces to take out and, per bank, the plug points in order plus the way the
+    loom lies off it."""
+    n = tl.max() + 1; lo = np.full((n, 3), 9.); hi = np.full((n, 3), -9.)
+    np.minimum.at(lo, tl, P[T].min(1)); np.maximum.at(hi, tl, P[T].max(1)); s = hi - lo; c = (lo + hi) / 2
+    cnt = np.bincount(tl, minlength=n); col = np.zeros((n, 3)); np.add.at(col, tl, C[T].mean(1)); col /= np.maximum(cnt, 1)[:, None]
+    ex, ey, ez = engine
+    cand = (s.max(1) > .015) & (s.max(1) < .045) & (col.max(1) < .12) & (np.abs(c[:, 0] - ex) < .42) & (np.abs(c[:, 2] - ez) < .5) & (c[:, 1] > ey + .2)
+    groups = {}
+    for k in np.nonzero(cand)[0]: groups.setdefault((tuple(np.round(np.sort(s[k]), 2)), cnt[k]), []).append(k)
+    rows = []
+    for ks in groups.values():
+        ks = [k for i, k in enumerate(ks) if all(np.linalg.norm(c[k] - c[j]) > .012 for j in ks[:i])]   # (doubled copies)
+        for ax, other in ((2, 0), (0, 2)):                                   # rows along the car, or across it
+            by = {}
+            for k in ks: by.setdefault(round(c[k][other] / .02), []).append(k)
+            for r in by.values():
+                if len(r) < 3: continue
+                r = sorted(r, key=lambda k: c[k][ax]); d = np.diff([c[k][ax] for k in r])
+                if d.min() > .065 and d.max() < .135 and d.max() - d.min() < .03 and np.ptp([c[k][1] for k in r]) < .02:
+                    rows.append((ax, other, r))
+    # one row per bank: the tallest stand-ins of a bank are its coils; others within 3 cm go with them
+    banks = []; take = set()
+    for ax, other, r in sorted(rows, key=lambda t: -np.mean([s[k].max() for k in t[2]])):
+        if any(abs(np.mean([c[k][other] for k in r]) - b["line"]) < .05 and b["ax"] == ax for b in banks): continue
+        pts = []
+        for k in r:
+            near = np.nonzero(cand & (np.linalg.norm(c - c[k], axis=1) < .03))[0]
+            # (and the rest of the stand-in: its side plates and lid, dark pieces wholly within 2 cm of its footprint)
+            a0 = lo[near].min(0) - (.012, .008, .012); b0 = hi[near].max(0) + (.012, .03, .012)
+            box = np.nonzero(np.all((lo > a0) & (hi < b0), 1) & (col.max(1) < .2) & (s.max(1) < .066))[0]
+            # (and the frame the stand-in sat in: a low dark surround centred on it, up to 10 cm across)
+            fr = np.nonzero((col.max(1) < .2) & (s.max(1) < .10) & (s[:, 1] < .03) & np.all(np.abs(c[:, [0, 2]] - c[k][[0, 2]]) < .015, 1) & (lo[:, 1] > lo[near, 1].min() - .012))[0]
+            brc = c[(col.max(1) > .45) & (s.max(1) < .12)]       # (not a filler cap's body: it has its bright handle on it)
+            fr = [f for f in fr if not np.any(np.all((brc > lo[f] - .002) & (brc < hi[f] + .012), 1))]
+            take.update(near.tolist()); take.update(box.tolist()); take.update(fr)
+            pts.append(np.r_[c[k][0], lo[near, 1].min(), c[k][2]])
+        banks.append(dict(ax=ax, other=other, line=float(np.mean([c[k][other] for k in r])), pts=np.array(pts)))
+    for b in banks:
+        o = b["other"]; dirv = np.zeros(3)
+        if len(banks) > 1: dirv[o] = -np.sign(b["line"] - (ex if o == 0 else ez)) or 1     # toward the valley
+        else: dirv[o] = np.sign(b["line"] - (ex if o == 0 else ez)) or -1                 # away from the engine's middle
+        b["side"] = dirv
+        # a filler cap standing on a plug spot (bright handle on a dark cap) moves off the plug line, beside it
+        bright = (col.max(1) > .45) & (s.max(1) < .12)
+        b["move"] = []
+        for q in b["pts"]:
+            on = bright & np.all(np.abs(c[:, [0, 2]] - q[[0, 2]]) < .03, 1) & (lo[:, 1] > q[1] - .01)
+            if on.any():
+                cc = c[on].mean(0); grp = np.all(np.abs(c[:, [0, 2]] - cc[[0, 2]]) < .045, 1) & (lo[:, 1] > q[1] - .012) & (s.max(1) < .09)
+                grp &= ~np.isin(np.arange(n), list(take)); b["move"] += np.nonzero(grp)[0].tolist()
+        # the car's own engine loom, if one runs along the bank close by: the coils plug into it
+        ax, line = b["ax"], b["line"]; pa = b["pts"][:, ax]; top = b["pts"][:, 1].max() + .03
+        long_ = (col.max(1) < .12) & (lo[:, ax] < pa.min() + .03) & (hi[:, ax] > pa.max() - .03) & (s[:, o] < .04) & (s[:, o] > .008) & (s[:, 1] > .5 * s[:, o]) & (s[:, 1] < 2.2 * s[:, o]) & (np.abs(c[:, 1] - top) < .045)
+        acr = c[:, o] - line; ok = long_ & (np.abs(acr) > .03) & (np.abs(acr) < .11)
+        if ok.any():
+            k = np.nonzero(ok)[0][np.argmin(np.abs(acr[ok]))]; b["side"] = np.zeros(3); b["side"][o] = np.sign(acr[k])
+            b["loom_off"] = float(abs(acr[k])); b["loom_y"] = float(c[k, 1])
+    return sorted(take), banks
+
+def hose_ends(P, C, T, tl, engine, keep):
+    """Ends of the car's own hoses where they push onto a neck or pipe: dark tube pieces (1.6-6 cm across) whose two
+    far ends (found along the mesh) each sit against another piece. Returns (centre, axis into the hose, radius)."""
+    from scipy.sparse.csgraph import dijkstra
+    key = np.round(P / .001).astype(np.int64); _, w = np.unique(key, axis=0, return_inverse=True); w = w.ravel()
+    Pw = np.zeros((w.max() + 1, 3)); Pw[w] = P; WT = w[T]
+    n = tl.max() + 1; lo = np.full((n, 3), 9.); hi = np.full((n, 3), -9.)
+    np.minimum.at(lo, tl, P[T].min(1)); np.maximum.at(hi, tl, P[T].max(1)); s = hi - lo; c = (lo + hi) / 2
+    cnt = np.bincount(tl, minlength=n); col = np.zeros((n, 3)); np.add.at(col, tl, C[T].mean(1)); col /= np.maximum(cnt, 1)[:, None]
+    ex, ey, ez = engine
+    cand = (col.max(1) < .12) & (s.max(1) > .12) & (s.max(1) < .9) & (cnt > 60) & (np.abs(c[:, 0]) < .8) & (c[:, 1] > ey - .25) & (np.abs(c[:, 2] - ez) < .9)
+    other = np.unique(WT[keep].ravel()); out = []
+    redc = P[T].mean(1)[(C[T].mean(1)[:, 0] > .45) & (C[T].mean(1)[:, 1] < .25)]   # (a part a red cable runs to is electric: a starter, not a hose)
+    cand &= np.array([not (len(redc) and np.any(np.all((redc > lo[k] - .02) & (redc < hi[k] + .02), 1))) for k in range(n)])
+    for k in np.nonzero(cand)[0]:
+        TT = WT[tl == k]; vs = np.unique(TT); idx = {v: i for i, v in enumerate(vs)}; loc = np.vectorize(idx.get)(TT); V = Pw[vs]
+        r_ = np.r_[loc[:, 0], loc[:, 1], loc[:, 2]]; c_ = np.r_[loc[:, 1], loc[:, 2], loc[:, 0]]
+        G = coo_matrix((np.linalg.norm(V[r_] - V[c_], axis=1) + 1e-9, (r_, c_)), shape=(len(V), len(V))).tocsr()
+        d0 = dijkstra(G, directed=False, indices=0); d0[~np.isfinite(d0)] = -1; A = int(np.argmax(d0))
+        dA = dijkstra(G, directed=False, indices=A); dA[~np.isfinite(dA)] = -1; B = int(np.argmax(dA))
+        if dA[B] < .22: continue                           # (a hose, not a short part like the starter)
+        dB = dijkstra(G, directed=False, indices=B)
+        mine = np.isin(other, vs); oth = Pw[other[~mine]]
+        for dd in (dA, dB):
+            e1 = V[(dd >= 0) & (dd < .02)]; e2 = V[(dd >= .02) & (dd < .045)]
+            if len(e1) < 6 or len(e2) < 6: continue
+            ce = e1.mean(0); ax = e2.mean(0) - ce; L = np.linalg.norm(ax)
+            if L < 1e-4: continue
+            ax /= L; X = e2 - e2.mean(0); rr = np.linalg.norm(X - np.outer(X @ ax, ax), axis=1)
+            r = float(np.median(rr))
+            if not (.008 < r < .03) or rr.std() > .35 * r: continue
+            at = ce + ax * .012
+            if abs(at[0]) > .6 or not (ey - .2 < at[1] < ey + .5) or abs(at[2] - ez) > .8: continue   # (in the bay only)
+            near = np.linalg.norm(oth - ce, axis=1) < r + .012
+            if near.sum() < 4: continue                     # an end in the air (or into the hood): no clamp
+            out.append((at, ax, r + .0005))
+    return out
 
 def place(op):
     objs = build(op["part"], op["args"]); new = []; mi = op.get("mirror", False)
@@ -275,6 +374,44 @@ def fit(slug, src, parts_path, dst):
             vt = np.zeros(len(P), bool); vt[kv[hit]] = True; ids, cnt = np.unique(tl[keep][vt[T[keep]].any(1)], return_counts=True)
             r["by_piece"] = {int(i): int(c) for i, c in zip(ids, cnt)}
         report.append(r)
+    mk = make_of(slug); eng = None
+    for ln in open(parts_path):
+        w = ln.split()
+        if len(w) == 5 and w[0].lower() == "point" and w[1] == "engine": eng = tuple(map(float, w[2:]))
+    if mk and mk.get("coils") and eng and not os.environ.get("FIT_NO_COILS"):
+        take, banks = coil_banks(P, C, T, tl, eng)
+        if banks:
+            for b in banks:                              # (filler caps off the plug line: 7 cm to the side away from the loom)
+                if b["move"]:
+                    vm = np.unique(T[np.isin(tl, b["move"])].ravel()); P = P.copy(); P[vm] -= b["side"] * .07
+            gone = keep & np.isin(tl, take); uv = U[np.unique(T[gone].ravel())]; cuv = tuple(np.median(uv, 0)) if len(uv) else (0.0, -1.0)
+            keep &= ~gone; kv = np.unique(T[keep].ravel())
+            clear()
+            for b in banks:
+                lp = to_lib(b["pts"], 0, (0, 0, 0)); sd = to_lib(np.atleast_2d(b["side"]), 0, (0, 0, 0))[0]
+                end = b["pts"][np.argmin(b["pts"][:, 2])] if b["ax"] == 2 else b["pts"][np.argmin(b["pts"][:, 0] * np.sign(b["pts"][:, 0].mean() or 1))]
+                drop = to_lib(end + b["side"] * .09 + (0, -.12, -.04), 0, (0, 0, 0))[0]
+                if b["ax"] == 2 and lp[0, 1] < lp[-1, 1]: lp = lp[::-1]      # (the loom's drop at the firewall end)
+                _cop.cop_row([tuple(q) for q in lp], (sd[0], sd[1]), mk["coils"], drop=tuple(drop), loom_off=b.get("loom_off"))
+            new = []
+            for ob in list(bpy.data.objects):
+                p_, n_, t_, col, metal = arrays(ob)
+                new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=cuv))
+            added += new; hit = clash(new, P[kv])
+            report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off")) for b in banks],
+                               took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
+    if mk and eng and not os.environ.get("FIT_NO_CLAMPS"):
+        ends = hose_ends(P, C, T, tl, eng, keep)
+        if ends:
+            clear(); kind = "spring" if mk.get("coils") == "jp" else "worm"
+            for at, ax, r in ends:
+                _clp.hose_clamp(tuple(to_lib(at, 0, (0, 0, 0))[0]), tuple(to_lib(np.atleast_2d(ax), 0, (0, 0, 0))[0]), r, kind)
+            new = []
+            for ob in list(bpy.data.objects):
+                p_, n_, t_, col, metal = arrays(ob)
+                new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=(0.0, -1.0)))
+            added += new
+            report.append(dict(part="clamps2", kind=kind, n=len(ends), at=[np.round(a, 3).tolist() for a, _, _ in ends], tris=int(sum(len(x["T"]) for x in new))))
     body = Part("body"); body.ch.append((P, N, C, M.astype(np.int32), U, T[keep]))
     for x in added:
         q = x["P"]; body.raw(q, x["N"], x["T"], look(METAL if x["metal"] else PLAIN, x["col"]), np.tile(x["col"], (len(q), 1)), np.tile(x["uv"], (len(q), 1)))
