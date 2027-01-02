@@ -737,12 +737,18 @@ int main()
         float depthBefore = 0.0f;
         const bool openBefore = city.potholeUnder(w, holeAt, depthBefore);
         check(openBefore, "the hole is open (a wheel would drop in)", depthBefore);
-        int maxCones = 0, zones = 0;
+        int maxCones = 0, zones = 0, solidCones = 0;
         bool flagging = false, raking = false;
         const float took = run(sim, 420.0f, [&] {
             const Crew* c = crewOf(city, CrewKind::Pothole);
             if (c) {
                 maxCones = std::max(maxCones, c->conesOut);
+                int bodies = 0;
+                glm::vec3 foot;
+                glm::quat turn;
+                for (int i = 0; i < c->conesOut; ++i)
+                    bodies += sim.crewConePose(c->id, i, 1.0f, foot, turn) && std::abs(foot.y - w.groundHeight({foot.x, foot.z})) < 0.15f;
+                solidCones = std::max(solidCones, bodies);
                 zones += !city.workZones().empty();
                 for (uint32_t id : c->people)
                     if (const Pedestrian* p = sim.pedestrians().find(id)) {
@@ -762,6 +768,7 @@ int main()
                                 double(glm::length(glm::vec2(p->position.x, p->position.z) - holeAt)));
         }
         check(maxCones >= 5, "cones went out round the work", maxCones);
+        check(solidCones >= 5, "each a loose cone standing on the road (a car or a blast sends it flying)", solidCones);
         check(zones > 0, "the lane was closed to traffic while they worked", zones);
         check(flagging, "one worker flagged traffic past", flagging);
         check(raking, "the other raked hot patch into the hole", raking);
@@ -1153,6 +1160,17 @@ int main()
             const Site* s = siteOf(id);
             return !s || s->crewed;
         });
+        // Its fence is solid (it was only drawn: playtest 01-02): a ray in from the side, off the gate's line.
+        if (const Site* s = siteOf(id)) {
+            const glm::vec2 toGate = glm::length(s->gate - s->centre) > 1e-3f ? glm::normalize(s->gate - s->centre) : glm::vec2(0, 1);
+            const glm::vec2 side(-toGate.y, toGate.x);
+            const float reach = std::abs(side.x) * s->halfSize.x + std::abs(side.y) * s->halfSize.y;
+            const glm::vec2 from2 = s->centre + side * (reach + 3.0f);
+            const glm::vec3 from(from2.x, s->baseY + 1.0f, from2.y), to(s->centre.x, s->baseY + 1.0f, s->centre.y);
+            const redline::physics::RayHit hit = sim.physics().castRay(from, to);
+            const float at = hit.hit ? hit.fraction * glm::length(to - from) : -1.0f;
+            check(hit.hit && at > 2.0f && at < 4.5f, "the site's fence stops a ray from the street (m in)", at);
+        }
         sites.speed = 150.0f; // (the stages' own working hours go by fast; the crews don't)
         int maxStage = site ? int(site->stage) : 0;
         bool crewedSeen = false, hammering = false, atSpot = false, kneeling = false, dumpTruck = false, fillTipped = false;

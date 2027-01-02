@@ -1072,7 +1072,12 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                 const glm::vec2 p = c->coneSpots[size_t(i)];
                 if (glm::length(p - eye) > 150.0f)
                     continue;
-                out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
+                glm::vec3 foot;
+                glm::quat turn;
+                if (sim.crewConePose(c->id, i, blend, foot, turn)) // a loose cone now: where it's been knocked
+                    out.push_back({m_cone.get(), glm::mat3_cast(turn), foot});
+                else
+                    out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
             }
             if (c->phase != Crew::Phase::Working || std::fmod(time, 1.0f) > 0.6f)
                 continue;
@@ -1174,7 +1179,13 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             if (c->kind == CrewKind::LineCrew)
                 for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
                     const glm::vec2 p = c->coneSpots[size_t(i)];
-                    if (glm::length(p - eye) < 150.0f)
+                    glm::vec3 foot;
+                    glm::quat turn;
+                    if (glm::length(p - eye) >= 150.0f)
+                        continue;
+                    if (sim.crewConePose(c->id, i, blend, foot, turn))
+                        out.push_back({m_cone.get(), glm::mat3_cast(turn), foot});
+                    else
                         out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
                 }
     }
