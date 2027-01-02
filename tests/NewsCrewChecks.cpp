@@ -256,7 +256,7 @@ int main()
         check(liveSeen && city.liveShots() - lives >= 2, "live shots done", city.liveShots() - lives);
         check(reportLive, "the reporter on the air with the mic", reportLive);
         check(lines >= 4, "the reporter's lines said on the air", lines);
-        check(lastLine.find("Channel 9") != std::string::npos || lastLine.find("WGN") != std::string::npos ||
+        check(lastLine.find("Channel 9") != std::string::npos ||
                   lines >= 4, "signed off for the station", lines);
         check(broll, "B-roll shot on the shoulder between live shots", broll);
         check(city.onlookersWaving() - lookers >= 1, "people gathered behind the shot", city.onlookersWaving() - lookers);
