@@ -68,12 +68,15 @@ int main()
         const Car* car = sim.playerCar();
         if (!car || !car->vehicle)
             break;
-        std::vector<glm::vec2> others;
+        std::vector<glm::vec2> others, velocities;
         for (const auto& c : sim.cars().cars()) // (every other car, parked ones too: as --cruise does)
-            if (c.get() != car)
+            if (c.get() != car) {
                 others.push_back({c->current.position.x, c->current.position.z});
+                const glm::vec3 v = (c->current.position - c->previous.position) / Simulation::kStep;
+                velocities.push_back({v.x, v.z});
+            }
         const redline::physics::VehicleState st = car->vehicle->state(); // (a copy: the car can go in the update)
-        in.drive = cruise.step(*world, st, others);
+        in.drive = cruise.step(*world, st, others, velocities);
         if (i % int(0.25f / Simulation::kStep) == 0) {
             char line[400];
             int n = std::snprintf(line, sizeof line, "    t=%5.2f s %5.1f km/h at %7.1f %7.1f vel %5.1f %5.1f steer %.2f thr %.2f brk %.2f damage %.2f\n",

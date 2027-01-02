@@ -7797,12 +7797,15 @@ int run(int argc, char** argv, bool timeTravel)
             static sandbox::RoadCruise cruise(opt.cruiseKmh);
             // Every other car: traffic, parked ones, wrecks, service vans (12-28 on vvslov's PC: with traffic alone
             // it pulled out into parked cars).
-            std::vector<glm::vec2> others;
+            std::vector<glm::vec2> others, velocities;
             for (const auto& c : sim.cars().cars())
-                if (c.get() != sim.playerCar())
+                if (c.get() != sim.playerCar()) {
                     others.push_back({c->current.position.x, c->current.position.z});
+                    const glm::vec3 v = (c->current.position - c->previous.position) / sandbox::Simulation::kStep;
+                    velocities.push_back({v.x, v.z}); // (over the last step: current and previous are a step apart)
+                }
             const redline::physics::VehicleState& vs = sim.playerCar()->vehicle->state();
-            in.drive = cruise.step(*world.world, vs, others);
+            in.drive = cruise.step(*world.world, vs, others, velocities);
             if (frame % 300 == 0) {
                 char line[200];
                 std::snprintf(line, sizeof line, "Cruise: %.0f km/h at %.0f %.0f, %d junctions passed (%s)", double(vs.forwardSpeed * 3.6f),
