@@ -792,8 +792,16 @@ void OneOffDetail::beginFrame(double now)
     m_now = now;
     // The nearest few of the models seen near last frame.
     std::vector<std::pair<float, int>> near;
-    for (const auto& [model, w] : m_wanted)
+    // (A small card: a car not held yet must have been near for kLeanDwell first. With room for one, traffic
+    // going by took turns: the GTX 1050 read the same 61 MB cabin again every few seconds in a drive.)
+    for (auto it = m_nearSince.begin(); it != m_nearSince.end();)
+        it = m_wanted.count(it->first) ? std::next(it) : m_nearSince.erase(it);
+    for (const auto& [model, w] : m_wanted) {
+        const double since = m_nearSince.try_emplace(model, now).first->second;
+        if (lean && !waitForLoads && !m_cars.count(model) && now - since < kLeanDwell)
+            continue;
         near.push_back({w.dist, model});
+    }
     std::sort(near.begin(), near.end());
     if (near.size() > most())
         near.resize(most());
