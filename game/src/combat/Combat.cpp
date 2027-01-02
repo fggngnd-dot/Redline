@@ -3,6 +3,7 @@
 #include "../CarModels.h"
 #include "../Cars.h"
 #include "../Player.h"
+#include "WeaponMeshes.h"
 
 #include <redline/Log.h>
 
@@ -325,6 +326,8 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     const bool firearm = usesAmmo(m_current) && !isThrown(m_current);
     m_hold.style = w.hold;
     m_hold.muzzle = w.muzzle;
+    m_hold.atEye = m_firstPerson;
+    m_hold.sight = sightLine(m_current);
     // (An empty launcher stays on the shoulder until its reload takes it down: between the shot and the
     // reload it stood on end at his hip for a moment, 12-31 PC check.)
     m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f || (m_current == WeaponId::Rocket && magazine(WeaponId::Rocket) == 0 && spare(WeaponId::Rocket) > 0))
@@ -334,7 +337,7 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     m_hold.swing = m_swing >= 0.0f ? m_swing / std::max(w.swingSeconds, 1e-3f) : -1.0f;
     m_hold.reload = reloadProgress();
     m_hold.kick = std::max(0.0f, m_hold.kick - dt * 9.0f);
-    glm::vec3 toAim = m_aimPoint - chest;
+    glm::vec3 toAim = m_aimPoint - (m_firstPerson ? m_cameraPos : chest); // (first person: along the view, from the eye)
     if (glm::length(toAim) < 2.0f)
         toAim = m_cameraDir;
     toAim = glm::normalize(toAim);

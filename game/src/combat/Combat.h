@@ -158,6 +158,10 @@ public:
     // Where Teo's hands hold things now (his own hand skeleton, the grip they're in): the weapon, his arms'
     // aim, the muzzle and the throw all go by it. Set each frame by whoever poses his hands.
     void setHands(const HandHold& h) { m_hold.hands = h; }
+    // First person (the camera at his eyes): guns come up with their sights to the eye, and the aim is taken
+    // from the eye (the camera) rather than his chest. eyeLocal: the eye in the head bone's space.
+    void setFirstPerson(bool on, const glm::vec3& eyeLocal) { m_firstPerson = on; m_hold.eyeLocal = eyeLocal; }
+    bool firstPerson() const { return m_firstPerson; }
     // Where the shot would land (for the HUD to show it red over a person).
     bool aimOnPerson() const { return m_aimOnPerson; }
 
@@ -256,6 +260,7 @@ private:
     bool m_aimOnPerson = false;
     glm::vec3 m_aimPoint{0.0f};
     glm::vec3 m_cameraPos{0.0f}, m_cameraDir{0.0f, 0.0f, -1.0f};
+    bool m_firstPerson = false;
     std::vector<JPH::BodyID> m_ignore; // the shooter's own bodies
     std::vector<ShotEvent> m_shots;
     std::vector<Arrow> m_arrows;

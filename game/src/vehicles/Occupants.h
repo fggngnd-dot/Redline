@@ -42,6 +42,20 @@ public:
     // Dead in the seat (the car blown up round them): slumped, chin on the chest, arms hanging.
     static redline::physics::HumanoidPose deadInSeat(uint64_t seed);
     static redline::physics::HumanoidPose riding(uint64_t seed, float look);
+    // The driving pose's hands put on the model's own steering wheel (its "steering" piece: the rim round the column
+    // at 10 and 2, turning with it), for a body of `rig` with its hips at `hips` (car frame). No steering piece:
+    // left as it is. (The pose alone never looked at the wheel: on most, the hands sat below the rim or through it.)
+    // Returns how far the worse hand is left short of its grip (m; 0 = both on the rim).
+    static float gripWheel(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const CarModelData& model,
+                          const glm::vec3& hips, float steer);
+    // The same for any wheel: its hub `pivot` and column `axis` (the seat's frame: +Y up, +Z ahead, +X his left), how
+    // far it turns at full lock (`degrees`), the rim's radius where hands hold it. (A boat's helm.)
+    static float gripRim(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const glm::vec3& pivot,
+                         const glm::vec3& axis, float degrees, float radius, const glm::vec3& hips, float steer);
+    // One hand on a tiller's grip at `grip` (the seat's frame), the fist's knuckles along `handle` (the way the grip
+    // runs, toward its end); the other stays as the pose has it. Returns how far the hand is left short (m).
+    static float gripTiller(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const glm::vec3& grip,
+                            const glm::vec3& handle, const glm::vec3& hips, bool leftHand);
 
 private:
     struct Ride {

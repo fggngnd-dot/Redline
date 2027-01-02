@@ -1,6 +1,9 @@
 #include "WeaponMeshes.h"
 
 #include <redline/MeshBuilder.h>
+#include <algorithm>
+#include <array>
+#include <mutex>
 
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -752,6 +755,27 @@ redline::MeshData buildRocketMesh()
         mb.quad(r0 + z1 - side * 0.001f, r1 + z1 - side * 0.001f, r1 + z0 - side * 0.001f, r0 + z0 - side * 0.001f, kGunmetal, Material::Plain);
     }
     return mb.data();
+}
+
+glm::vec3 sightLine(WeaponId id)
+{
+    static std::array<glm::vec3, kWeaponCount> cache{};
+    static std::array<bool, kWeaponCount> made{};
+    static std::mutex lock;
+    const size_t i = size_t(id);
+    if (i >= cache.size())
+        return glm::vec3(0.0f, 0.05f, 0.0f);
+    std::lock_guard<std::mutex> hold(lock);
+    if (!made[i]) {
+        const WeaponModel m = buildWeaponModel(id);
+        float top = -1.0f;
+        for (const redline::Vertex& v : m.mesh.vertices)
+            if (std::abs(v.position.x - m.muzzle.x) < 0.015f && v.position.z > -0.02f && v.position.z < m.muzzle.z * 0.9f)
+                top = std::max(top, v.position.y);
+        cache[i] = glm::vec3(m.muzzle.x, top > -1.0f ? top + 0.004f : m.muzzle.y + 0.03f, 0.0f);
+        made[i] = true;
+    }
+    return cache[i];
 }
 
 WeaponModel buildWeaponModel(WeaponId id)

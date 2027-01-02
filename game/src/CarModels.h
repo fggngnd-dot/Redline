@@ -379,6 +379,9 @@ struct CarModelData {
     std::string nearPack;
     std::vector<PieceHinge> hinges;
     std::vector<PiecePart> parts;      // a handed-over car's pieces (CarDesign::piecePack); empty for the one-offs
+    // The steering wheel rim's radius where hands hold it (m), measured off its own mesh once the cabin loads
+    // (OneOffCars); 0 until then, or with no modelled wheel (Occupants::gripWheel guesses from the car's size).
+    mutable float steeringRim = 0.0f;
     float steerLockDegrees = 34.0f;    // (its steering wheel turns lock to lock with the road wheels)
     redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
     float rearWheelRadius = 0.0f;

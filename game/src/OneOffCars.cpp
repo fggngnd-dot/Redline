@@ -425,6 +425,23 @@ static float tableAt(const std::vector<glm::vec2>& t, float x)
 }
 
 // Where a steam engine's motion is in its turn: its table at the engine's angle (the crankshaft spins with it).
+// The steering wheel's rim, where hands go round it: its mesh's farthest reach from the column, less half the rim's
+// thickness. (Drivers' hands went round a guessed 18.5 cm: inside the big rim of an old car, round nothing.)
+static void noteRim(const CarModelData& data, const redline::MeshData& m, const glm::vec3& pivot, const glm::vec3& axis)
+{
+    if (glm::dot(axis, axis) < 1e-6f || m.vertices.empty())
+        return;
+    const glm::vec3 a = glm::normalize(axis);
+    float far = 0.0f;
+    for (const redline::Vertex& v : m.vertices) {
+        glm::vec3 d = v.position - pivot;
+        d -= a * glm::dot(d, a);
+        far = std::max(far, glm::length(d));
+    }
+    if (far > 0.1f && far < 0.4f)
+        data.steeringRim = std::max(data.steeringRim, far - 0.013f);
+}
+
 static float crankShare(const PiecePart& q, const OneOffPose& pose)
 {
     float turn = std::fmod(pose.engineTurn, 360.0f) / 360.0f;
@@ -877,6 +894,11 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             for (size_t k = 0; k < data.parts.size(); ++k)
                 if (data.parts[k].name == part)
                     p.part = int(k);
+            if (p.part >= 0 && !p.glass) {
+                const PiecePart& q = data.parts[size_t(p.part)];
+                if (q.name == "steering" || q.name == "steering_wheel" || q.driver == PieceDriver::Steer)
+                    noteRim(data, m, q.pivot, q.axis);
+            }
             p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
             e.pieces.push_back(std::move(p));
             continue;
@@ -904,6 +926,8 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             }
         if (!found)
             p.door = -1;
+        if (p.door == 6 && !p.glass)
+            noteRim(data, m, p.pivot, p.axis);
         p.mesh = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
         e.pieces.push_back(std::move(p));
     }

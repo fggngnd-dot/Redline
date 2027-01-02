@@ -64,12 +64,26 @@ Press **V** (rebindable: *Camera: first person / behind him*) to see from Teo's 
 go back behind him. **Settings → Gameplay → Camera** has the same choice (*Camera view*) and its own
 *First-person field of view* (72 by default). Started with `--first-person` for testing.
 
+- It holds on foot, swimming (your eyes at the waterline) and on ladders. Knocked down, getting up or hiding, the
+  camera eases out behind him and comes back to his eyes once he's on his feet; the death and arrest camera is
+  the same one as behind him.
 - The view sits between his eyes and his body turns with it: he walks, strafes and backs up facing where you look.
 - His head, hair and anything worn on it (masks, headphones, night vision) are left out of that view only, so
   looking down you see his chest and arms, and his shadow on the ground is the whole of him, head and all.
+- Aiming a pistol, SMG, rifle, shotgun or launcher brings its sights up to his eye: you look straight down them,
+  both hands on the gun, and the shot goes where the sights point (the aim is taken from his eye, not his chest).
+  The kick pushes the gun back and up into the view.
+  Each fist closes round its grip: the shooting hand's index along the frame, the support hand round it on a
+  pistol or under the handguard on a long gun.
 - A scope, binoculars and seats with their own eye view (tandem cockpits, jump seats) keep their views.
-  In vehicles, the camera stays the chase view for now; the driver's-seat view comes next.
-- Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces).
+- In a car, on a bike or at a boat's helm, first person is the view from his eyes in the seat: the wheel, his
+  hands on it and the dash with its live speedometer and rev counter. The mouse turns his head (up to 135 degrees
+  either way); leave it alone while moving and the look eases back ahead. Aircraft keep their own seat views.
+  His fists close round the rim of that car's own wheel, and round a bike's or a quad's grips (on a bicycle the
+  middle of each rubber grip, or the brake hoods on drop bars). At a boat's helm they close round the wheel's rim;
+  on a tiller boat he turns at the waist to hold the tiller's twist grip.
+- Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces),
+  in a seat too.
 
 ## Fly camera
 

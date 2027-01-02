@@ -25,6 +25,10 @@ struct HandHold {
     // The hand's grip point in its forearm's space; not known, the default hand's closed round a handle.
     glm::vec3 local(bool left, float scale) const;
     glm::vec3 world(const redline::physics::BoneTransform& fore, bool left, float scale) const;
+    // The closed hand's knuckle line in its forearm's space, from the little finger's knuckle to the index's (unit):
+    // the way a handle runs through the fist, thumb side. Not known, the default hand's.
+    std::array<glm::vec3, 2> knuckles{};
+    glm::vec3 knuckleLine(bool left) const;
 };
 // From a person's posed hands and their own hand skeleton. (REDLINE_OLD_WEAPON_GRIP=1: kPalmAlongForearm down
 // the forearm, as before.)
@@ -39,6 +43,11 @@ struct WeaponHold {
     float kick = 0.0f;      // recoil, 1 right after a shot, fading to 0
     float muzzle = 0.2f;    // grip to muzzle (metres), for how far forward a long gun sits
     HandHold hands;         // where each hand's grip point is (set by Combat::setHands)
+    // First person: raised, a gun's sights come up to his eye (eyeLocal: the eye in the head bone's space) so
+    // the view looks along them. `sight`: a point on the sight line, weapon space (sightLine in WeaponMeshes.h).
+    bool atEye = false;
+    glm::vec3 eyeLocal{0.0f, 0.135f, 0.09f};
+    glm::vec3 sight{0.0f, 0.05f, 0.0f};
 
     // Written by applyWeaponHold (model space: the person faces +Z, left is +X):
     // where the weapon's grip is and which way it points.
