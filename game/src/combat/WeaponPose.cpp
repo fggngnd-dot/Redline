@@ -436,6 +436,19 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
         useLeft = true;
     }
 
+    // First person: the sights up to his eye. The gun keeps its angle and its distance out along the aim; it only
+    // moves across it, so the sight line runs through the eye (both hands go with it; the rifle's butt leaves the
+    // shoulder pocket by the few centimetres that takes, as a cheek weld does).
+    if (raised && hold.atEye && (hold.style == HoldStyle::Pistol || longGun)) {
+        const glm::vec3 eye = mp.pos[Head] + mp.rot[Head] * (hold.eyeLocal * s);
+        const glm::vec3 side = safeNormalize(glm::cross(up, axis), left); // the weapon's +X (the holder's left)
+        const glm::vec3 sightAt = grip + side * (hold.sight.x * s) + up * (hold.sight.y * s) + axis * (hold.sight.z * s);
+        glm::vec3 across = eye - sightAt;
+        across -= axis * glm::dot(across, axis);
+        grip += across;
+        leftHand += across;
+    }
+
     // The weapon goes where the hand that holds it got to: a straight arm that can't quite reach (a bow drawn at
     // full stretch, a short person's hands) would leave it hanging in the air in front of the hand.
     static const bool oldGrip = std::getenv("REDLINE_OLD_WEAPON_GRIP") != nullptr;

@@ -39,6 +39,11 @@ struct WeaponHold {
     float kick = 0.0f;      // recoil, 1 right after a shot, fading to 0
     float muzzle = 0.2f;    // grip to muzzle (metres), for how far forward a long gun sits
     HandHold hands;         // where each hand's grip point is (set by Combat::setHands)
+    // First person: raised, a gun's sights come up to his eye (eyeLocal: the eye in the head bone's space) so
+    // the view looks along them. `sight`: a point on the sight line, weapon space (sightLine in WeaponMeshes.h).
+    bool atEye = false;
+    glm::vec3 eyeLocal{0.0f, 0.135f, 0.09f};
+    glm::vec3 sight{0.0f, 0.05f, 0.0f};
 
     // Written by applyWeaponHold (model space: the person faces +Z, left is +X):
     // where the weapon's grip is and which way it points.

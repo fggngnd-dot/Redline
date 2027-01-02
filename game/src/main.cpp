@@ -3373,14 +3373,14 @@ int run(int argc, char** argv, bool timeTravel)
     glm::vec3 teoAnchorBefore{0.0f}; // last frame's anchor (teoBody.skinned is relative to it)
     // First person: where his eyes are, from his head bone: between the eyeballs' centres (FaceSim's gaze, in the
     // bind pose) once the face has run, else a guess above the joint.
-    auto teoEyeAt = [&](const redline::physics::BoneTransform& head) {
+    auto teoEyeLocal = [&]() {
         if (playerGaze.started && humanSkin.inverseBind.size() > size_t(redline::physics::Head)) {
             const glm::vec3 mid = 0.5f * (playerGaze.centre[0] + playerGaze.centre[1]);
-            const glm::vec3 local(humanSkin.inverseBind[size_t(redline::physics::Head)] * glm::vec4(mid, 1.0f));
-            return head.position + head.rotation * local;
+            return glm::vec3(humanSkin.inverseBind[size_t(redline::physics::Head)] * glm::vec4(mid, 1.0f));
         }
-        return head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f);
+        return glm::vec3(0.0f, 0.1f, 0.09f);
     };
+    auto teoEyeAt = [&](const redline::physics::BoneTransform& head) { return head.position + head.rotation * teoEyeLocal(); };
     // ...and his body drawn without its head there (the full body still casts his shadow): CpuBody's headless copy.
     std::unique_ptr<redline::Mesh> headlessMesh;
     std::vector<float> headPinch; // per vertex of humanSkin, 0..1: how far into his head (pulled in to its joint)
@@ -9137,6 +9137,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         in.cameraYaw = follow.yawRadians();
         sim.player().faceCamera = follow.firstPerson > 0.5f; // first person: he turns with the view
+        sim.combat().setFirstPerson(follow.firstPerson > 0.5f, teoEyeLocal()); // ...and his guns come up to his eye
         if (arrival.active) {
             // A teleport loading in (Arrival): ask for the ground and the streets there, a frame at a time, until
             // both are in (or 8 s, a world that can't make it). The game holds meanwhile.

@@ -67,6 +67,9 @@ go back behind him. **Settings → Gameplay → Camera** has the same choice (*C
 - The view sits between his eyes and his body turns with it: he walks, strafes and backs up facing where you look.
 - His head, hair and anything worn on it (masks, headphones, night vision) are left out of that view only, so
   looking down you see his chest and arms, and his shadow on the ground is the whole of him, head and all.
+- Aiming a pistol, SMG, rifle, shotgun or launcher brings its sights up to his eye: you look straight down them,
+  both hands on the gun, and the shot goes where the sights point (the aim is taken from his eye, not his chest).
+  The kick pushes the gun back and up into the view.
 - A scope, binoculars and seats with their own eye view (tandem cockpits, jump seats) keep their views.
   In vehicles, the camera stays the chase view for now; the driver's-seat view comes next.
 - Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces).

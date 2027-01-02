@@ -24,6 +24,9 @@ struct WeaponModel {
 
 // Fists have no model (an empty mesh).
 WeaponModel buildWeaponModel(WeaponId id);
+// A point on the weapon's sight line, weapon space: just over the top of its centre line, the highest point along
+// it between the grip and the muzzle (the rear sight, the carry rail, the launcher's tube). Made once per weapon.
+glm::vec3 sightLine(WeaponId id);
 
 enum class CaseKind { Pistol, Rifle, Shell };
 redline::MeshData buildCasingMesh(CaseKind kind);

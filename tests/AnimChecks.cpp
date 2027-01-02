@@ -7,6 +7,7 @@
 #include "HumanBody.h"
 #include "combat/WeaponPose.h"
 #include "combat/Weapons.h"
+#include "combat/WeaponMeshes.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
 
@@ -437,6 +438,55 @@ int main()
             std::snprintf(what, sizeof what, "pistol, rifle, bat, bow held in the middle of the hand, hands x%.2f (m off)", handSize);
             check(worst < 0.01f, what, worst);
         }
+    }
+
+    // --- First person: the sights come up to the eye ---
+    // Raised with atEye, a pistol's, a rifle's and a launcher's sight lines run through his eye (FaceSim's eye, in the
+    // head's space), still pointing along the aim, with the hand still on the grip; without it they sit where they did.
+    {
+        using sandbox::combat::WeaponId;
+        const DetailRig hands = defaultDetailRig();
+        float worstLine = 0.0f, worstHand = 0.0f, worstTurn = 0.0f, thirdPerson = 0.0f;
+        for (const WeaponId id : {WeaponId::Pistol, WeaponId::Rifle, WeaponId::Shotgun, WeaponId::Rocket}) {
+            for (const float pitch : {-0.4f, 0.0f, 0.35f}) {
+                for (const bool atEye : {false, true}) {
+                    const sandbox::motion::GripPair g = sandbox::motion::gripsForWeapon(int(id));
+                    DetailPose handPose;
+                    handPose.left = gripPose(g.left, Side::Left, hands);
+                    handPose.right = gripPose(g.right, Side::Right, hands);
+                    sandbox::combat::WeaponHold hold;
+                    hold.style = sandbox::combat::weaponInfo(id).hold;
+                    hold.muzzle = sandbox::combat::weaponInfo(id).muzzle;
+                    hold.aiming = true;
+                    hold.aimPitch = pitch;
+                    hold.atEye = atEye;
+                    hold.sight = sandbox::combat::sightLine(id);
+                    hold.hands = sandbox::combat::handHoldFrom(handPose, hands);
+                    HumanoidPose pose;
+                    sandbox::combat::applyWeaponHold(pose, hold, rig);
+                    std::array<BoneTransform, BoneCount> core;
+                    rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), core);
+                    const glm::vec3 eye = core[Head].position + core[Head].rotation * (hold.eyeLocal * rig.scale());
+                    const glm::vec3 up = hold.upModel, axis = hold.forwardModel, side = glm::normalize(glm::cross(up, axis));
+                    const glm::vec3 sight = hold.gripModel + side * hold.sight.x + up * hold.sight.y + axis * hold.sight.z;
+                    glm::vec3 off = eye - sight;
+                    off -= axis * glm::dot(off, axis);
+                    const glm::vec3 aim(0.0f, std::sin(pitch), std::cos(pitch));
+                    const glm::vec3 drawnAt = hold.hands.world(core[ForeArmR], false, rig.scale());
+                    if (atEye) {
+                        worstLine = std::max(worstLine, glm::length(off));
+                        worstHand = std::max(worstHand, glm::length(drawnAt - hold.gripModel));
+                        worstTurn = std::max(worstTurn, glm::length(axis - aim));
+                    } else {
+                        thirdPerson = std::max(thirdPerson, glm::length(off));
+                    }
+                }
+            }
+        }
+        check(worstLine < 0.015f, "first person: pistol, rifle, shotgun, launcher sights line up with his eye (m off the line)", worstLine);
+        check(worstHand < 0.01f, "and his hand is still on the grip (m)", worstHand);
+        check(worstTurn < 0.02f, "and they point along the aim", worstTurn);
+        check(thirdPerson > 0.04f, "behind him they stay at the shoulder, off his eye (m)", thirdPerson);
     }
 
     return g_failures ? 1 : 0;
