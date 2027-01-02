@@ -529,6 +529,20 @@ private:
     uint64_t m_cullArgsBytes = 0, m_cullCounterBytes = 0, m_cullRetestBytes = 0, m_hizBytes = 0;
     uint32_t m_hizW = 0, m_hizH = 0; // the depth size the pyramid was built for
     bool m_hizValid = false;          // holds last frame's depth (pass 1 may trust it)
+    // Variable rate shading (engine list item 6; VRS Tier 2): VrsRateCS (in kCull, on the cull root
+    // signature) writes a rate per tile into m_vrsRates (a buffer, rows m_vrsRowPitch bytes apart),
+    // which is copied into the R8_UINT shading-rate image the scene pass's solid world uses.
+    // Off (m_vrsPso null) on cards without Tier 2 (GTX 10 and older), on WARP unless REDLINE_VRS=1,
+    // or with REDLINE_VRS=0.
+    void createVrs();
+    void createVrsTargets();
+    ComPtr<ID3D12GraphicsCommandList5> m_commandList5;
+    ComPtr<ID3D12PipelineState> m_vrsPso;
+    ComPtr<ID3D12Resource> m_vrsRates, m_vrsImage;
+    D3D12_RESOURCE_STATES m_vrsImageState = D3D12_RESOURCE_STATE_COMMON;
+    uint32_t m_vrsTile = 0, m_vrsTilesX = 0, m_vrsTilesY = 0, m_vrsRowPitch = 0;
+    float m_vrsThreshold = 0.035f, m_vrsFastPx = 24.0f;
+    bool m_vrsHistory = false; // the composite and motion hold a frame at this size (after a resize: not yet)
     ComPtr<ID3D12Resource> m_cullReadback; // kFrames x kCullStatSlots uints, mapped
     const uint32_t* m_cullReadbackPtr = nullptr;
     std::array<bool, kFrames> m_cullReadbackFilled{};

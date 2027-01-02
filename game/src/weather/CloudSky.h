@@ -62,6 +62,8 @@ public:
 
     // One map texel from the weather at a place (also used by tests).
     static uint32_t texelFor(const WeatherHere& w);
+    // Fills rows [firstRow, endRow) of the map being built (on the worker threads too).
+    void buildRows(const WeatherSystem& wx, float halfSize, int firstRow, int endRow);
 
     // Evening (and morning) banks: on some fair days, while the sun is low, heavy banks
     // of towering cumulus build low over the water and the country round the island, a

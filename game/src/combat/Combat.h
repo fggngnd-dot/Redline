@@ -155,6 +155,9 @@ public:
     float sinceHit() const { return m_sinceHit; }      // seconds since a bullet hit a person (hit marker)
     bool lastHitKilled() const { return m_lastHitKilled; }
     const WeaponHold& hold() const { return m_hold; }
+    // Where Teo's hands hold things now (his own hand skeleton, the grip they're in): the weapon, his arms'
+    // aim, the muzzle and the throw all go by it. Set each frame by whoever poses his hands.
+    void setHands(const HandHold& h) { m_hold.hands = h; }
     // Where the shot would land (for the HUD to show it red over a person).
     bool aimOnPerson() const { return m_aimOnPerson; }
 

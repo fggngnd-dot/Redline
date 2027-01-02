@@ -1952,13 +1952,15 @@ int main()
             check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
             glm::vec3 lo, hi;
             streetPropCollider(lamp, lo, hi);
-            const glm::vec3 from = knocks.knocked().back().position;
+            // (Measured at the pole's middle: vvslov's 9 m cobra heads swing their foot back as they topple.)
+            const KnockedProp& hit = knocks.knocked().back();
+            const glm::vec3 from = hit.position + hit.rotation * hit.centreOffset;
             for (int i = 0; i < 60; ++i) {
                 physics.step(1.0f / 60.0f);
                 knocks.step(1.0f / 60.0f, {}, lamp.position);
             }
             const KnockedProp& thrown = knocks.knocked().back();
-            const float moved = glm::length(thrown.position - from);
+            const float moved = glm::length(thrown.position + thrown.rotation * thrown.centreOffset - from);
             const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
             std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
             check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);
@@ -2991,7 +2993,7 @@ int main()
                     return r;
                 };
                 const glm::vec3 side = next->current.position + glm::vec3(0.0f, 0.7f, -beside * 0.5f + 0.6f);
-                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f;
+                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f, lampsAt = -1.0f;
                 for (int i = 0; i < 240 * 60; ++i) {
                     hs.update(idle, Simulation::kStep);
                     const float t = float(i + 1) * Simulation::kStep;
@@ -3001,16 +3003,20 @@ int main()
                         charredAt = t;
                     if (caughtAt < 0.0f && hs.services().hasFire(nextId))
                         caughtAt = t;
+                    for (const auto& pop : hs.takeLampPops())
+                        if (pop.first == nextId && lampsAt < 0.0f)
+                            lampsAt = t;
                     if (caughtAt > 0.0f)
                         break;
                 }
                 const float farHeat = hs.fireHeatAt(far->current.position + glm::vec3(0.0f, 0.7f, 0.0f));
                 std::printf("    (cars %u burning, %u beside, %u off)\n", burner->id, nextId, farId);
-                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, caught at %.1f s; far car scorch %.2f\n",
-                            qSide, farHeat, charredAt, caughtAt, scorchOf(farId));
+                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, lamps burst at %.1f s, caught at %.1f s; far car scorch %.2f\n",
+                            qSide, farHeat, charredAt, lampsAt, caughtAt, scorchOf(farId));
                 check(qSide > 20.0f && qSide < 100.0f, "a burning car heats the side of the next car over to 20-100 kW/m2", qSide);
                 check(farHeat < 5.0f, "and one 14 m off under 5", farHeat);
                 check(charredAt > 5.0f && charredAt < 60.0f, "the next car's paint chars on the side facing the fire", charredAt);
+                check(lampsAt > charredAt && lampsAt < 60.0f, "its lamps on the side facing the fire burst within a minute", lampsAt);
                 check(caughtAt > 60.0f && caughtAt < 240.0f, "and after a couple of minutes it catches too", caughtAt);
                 check(scorchOf(farId) <= 0.0f, "the car 14 m off is untouched", scorchOf(farId));
             }

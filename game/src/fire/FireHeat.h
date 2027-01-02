@@ -55,13 +55,13 @@ public:
     struct CarSoak {
         float dose[kFaces] = {};    // kJ/m² taken above the charring threshold
         float scorch[kFaces] = {};  // m: the charred patch's radius on that face (0: none yet)
-        bool lampsGone[kFaces] = {};
+        bool lampsGone[4] = {};     // by corner (kCornerAt)
         float hot = 0.0f;           // seconds the hottest face has been past the ignition flux
         float lastSeen = 0.0f;      // game time the car was last near a fire
     };
     // Steps one car: q[face] kW/m² on each face for dt seconds. Returns true when the car should catch fire.
     // `changed` is set when a patch grew or lamps popped (the car's dents need rebuilding); `popped` gets a bit
-    // (1 << face) for each face whose lamps burst this step.
+    // (1 << corner) for each corner whose lamps burst this step.
     bool soak(uint32_t carId, const float q[kFaces], float dt, float now, bool& changed, int& popped);
     const CarSoak* find(uint32_t carId) const;
     void forget(uint32_t carId) { m_cars.erase(carId); }
@@ -76,6 +76,10 @@ public:
     // Face centres and the outward direction of each (car frame, in half extents: y up from the ground).
     static const glm::vec3 kFaceAt[kFaces];
     static const glm::vec3 kFaceOut[kFaces];
+    // The lamps sit at the corners (front right, front left, back right, back left): each takes the heat of the end
+    // and of the side it is on, and bursts at ~400 kJ/m² (polycarbonate softens, hot glass meets cold).
+    static constexpr int kCorners = 4;
+    static const glm::vec3 kCornerAt[kCorners];
 
 private:
     std::unordered_map<uint32_t, CarSoak> m_cars;

@@ -567,7 +567,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
 
 // Virtual geometry G2: the GPU cluster culling compute shaders.
 struct CullShaders {
-    ComPtr<ID3DBlob> *early, *late, *clear, *hizFirst, *hizDown;
+    ComPtr<ID3DBlob> *early, *late, *clear, *hizFirst, *hizDown, *vrs;
 };
 
 CullShaders queueCullShaders(ShaderBatch& b, const ShaderSources& src)
@@ -578,6 +578,7 @@ CullShaders queueCullShaders(ShaderBatch& b, const ShaderSources& src)
     c.clear = &b.add(src.cull, "CullClearCS", "cs_5_0");
     c.hizFirst = &b.add(src.cull, "HizFirstCS", "cs_5_0");
     c.hizDown = &b.add(src.cull, "HizDownCS", "cs_5_0");
+    c.vrs = &b.add(src.cull, "VrsRateCS", "cs_5_0"); // (variable rate shading: on the cull root signature)
     return c;
 }
 
@@ -2022,6 +2023,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     createOverlayPipeline();
     createRayTracing(post);
     createGpuCulling();
+    createVrs();
     m_pipelineMs = msSince(pipelineStart);
 }
 
@@ -2914,6 +2916,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     }
     createCloudTargets();
     createSmokeTargets();
+    createVrsTargets();
 
     writeSizeDependentViews();
 }
@@ -3004,6 +3007,9 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_depth = {};
     m_depthCopy = {};
     m_sceneColorCopy = {};
+    m_vrsRates.Reset();
+    m_vrsImage.Reset();
+    m_vrsHistory = false;
     for (Texture& b : m_bloom)
         b = {};
     m_bloomCount = 0;
@@ -4679,10 +4685,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // Draws batches [begin, end) into list `cl` (any thread: only reads the
     // batches); the skinned ones (after the rest) with the skinned pipeline.
     // Shadow cascades pass solidPso: meshes without leaf or hair cards switch to it from the bound (cut-out) pipeline.
+    // vrs: the scene pass with a shading-rate image bound: each draw asks for 2x2 (the image
+    // decides) or, for people and cut-out surfaces, 1x1.
     auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso,
                            ID3D12PipelineState* solidPso = nullptr, ID3D12PipelineState* cutoutPso = nullptr,
+                           ID3D12GraphicsCommandList5* vrs = nullptr,
                            bool byPlant = false) { // byPlant: cutoutPso for D3D12Mesh::plantOnly (the scene pass)
         bool skinning = false, moving = false;
+        int rate = -1; // the draw rate set last (-1: not yet)
+        const D3D12_SHADING_RATE_COMBINER vrsMin[2] = {D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
+                                                       D3D12_SHADING_RATE_COMBINER_MIN};
         ID3D12PipelineState* bound = cutoutPso;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
@@ -4700,6 +4712,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 if (want != bound) {
                     cl->SetPipelineState(want);
                     bound = want;
+                }
+            }
+            if (vrs) {
+                // (dynamic vertices: the CPU-skinned people, Teo among them, and crumpled cars)
+                const int want = (skinning || gm->shadowCutout || gm->dynamicVertices) ? 0 : 1;
+                if (want != rate) {
+                    vrs->RSSetShadingRate(want ? D3D12_SHADING_RATE_2X2 : D3D12_SHADING_RATE_1X1, vrsMin);
+                    rate = want;
                 }
             }
             if (skinning)
@@ -4969,11 +4989,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             stamp("cluster cull");
         }
     }
+    // Rates per draw: the image decides (MIN of the draw's rate and the image's), except people
+    // and cut-out surfaces, which ask for 1x1.
+    const D3D12_SHADING_RATE_COMBINER vrsCombiners[2] = {D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
+                                                         D3D12_SHADING_RATE_COMBINER_MIN};
     // The kept clusters' draws: countBase 0 = pass 1, m_cullJobs.size() = pass 2.
-    auto drawCulledClusters = [&](uint32_t countBase) {
+    auto drawCulledClusters = [&](uint32_t countBase, ID3D12GraphicsCommandList5* vrs) {
         cl->SetPipelineState(m_litPso.Get());
         for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
             const CullJob& j = m_cullJobs[k];
+            if (vrs)
+                vrs->RSSetShadingRate(j.mesh->shadowCutout ? D3D12_SHADING_RATE_1X1 : D3D12_SHADING_RATE_2X2, vrsCombiners);
             cl->IASetVertexBuffers(0, 1, &j.mesh->vbv);
             cl->IASetIndexBuffer(&j.mesh->ibv);
             cl->ExecuteIndirect(m_drawIndexedSignature.Get(), j.mesh->clusterCount, m_cullArgs.Get(),
@@ -4981,11 +5007,61 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                                 uint64_t(kCullStatSlots + countBase + k) * sizeof(uint32_t));
         }
     };
+    // Variable rate shading: this frame's shading-rate image from last frame's picture and motion
+    // (read here, before the scene pass clears the motion and the composite is drawn again).
+    const bool vrsOn = m_vrsPso && m_vrsImage && variableRateShading && !wireframe && m_commandList5 && cl == mainList;
+    bool vrsBound = false;
+    if (vrsOn && m_vrsHistory) {
+        cl->SetComputeRootSignature(m_cullRootSignature.Get());
+        cl->SetComputeRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        transition(cl, m_motion, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        cl->SetComputeRootDescriptorTable(7, tableGpu(T_MOTION_BLUR)); // t0 composite, t1 depth, t2 motion
+        bufferBarrier(m_vrsRates.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); // (buffers decay to common)
+        cl->SetComputeRootUnorderedAccessView(3, m_vrsRates->GetGPUVirtualAddress());
+        uint32_t c[20] = {m_vrsTilesX, m_vrsTilesY, m_vrsTile, m_vrsRowPitch};
+        std::memcpy(&c[4], &m_vrsThreshold, 4);
+        std::memcpy(&c[5], &m_vrsFastPx, 4);
+        c[6] = m_width;
+        c[7] = m_height;
+        cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+        cl->SetPipelineState(m_vrsPso.Get());
+        const uint32_t threads = (m_vrsTilesX + 3) / 4 * m_vrsTilesY;
+        cl->Dispatch((threads + 63) / 64, 1, 1);
+        bufferBarrier(m_vrsRates.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_RESOURCE_BARRIER ib{};
+        ib.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        ib.Transition.pResource = m_vrsImage.Get();
+        ib.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        if (m_vrsImageState != D3D12_RESOURCE_STATE_COPY_DEST) {
+            ib.Transition.StateBefore = m_vrsImageState;
+            ib.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+            cl->ResourceBarrier(1, &ib);
+        }
+        D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+        dst.pResource = m_vrsImage.Get();
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        src.pResource = m_vrsRates.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint.Footprint = {DXGI_FORMAT_R8_UINT, m_vrsTilesX, m_vrsTilesY, 1, m_vrsRowPitch};
+        cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        ib.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+        ib.Transition.StateAfter = D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
+        cl->ResourceBarrier(1, &ib);
+        m_vrsImageState = D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
+        vrsBound = true;
+    }
+    ID3D12GraphicsCommandList5* const vrsList = vrsBound ? m_commandList5.Get() : nullptr;
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_motion, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    if (vrsList) {
+        vrsList->RSSetShadingRate(D3D12_SHADING_RATE_2X2, vrsCombiners);
+        vrsList->RSSetShadingRateImage(m_vrsImage.Get());
+    }
+    m_stats.variableRateShading = vrsBound;
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         // (alpha 1: where no solid surface is drawn, the sky, the composite reads in alpha how much of
@@ -5011,12 +5087,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (plantShader)
             cl->SetPipelineState(m_litPlantPso.Get()); // (drawBatches starts from its cut-out pipeline bound)
         drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get(),
-                    plantShader ? m_litPso.Get() : nullptr, plantShader ? m_litPlantPso.Get() : nullptr, true);
+                    plantShader ? m_litPso.Get() : nullptr, plantShader ? m_litPlantPso.Get() : nullptr, vrsList, true);
         if (plantShader)
             cl->SetPipelineState(m_litPso.Get()); // (what follows expects the usual one bound)
         if (gpuCull) {
             // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
-            drawCulledClusters(0);
+            drawCulledClusters(0, vrsList);
             transition(cl, m_depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -5043,8 +5119,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             dispatchJobs(m_cullLatePso.Get());
             bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
             bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-            drawCulledClusters(uint32_t(m_cullJobs.size()));
+            drawCulledClusters(uint32_t(m_cullJobs.size()), vrsList);
             m_hizValid = true;
+        }
+        // The solid world is done: glass, flames, smoke and everything after at full rate.
+        if (vrsList) {
+            vrsList->RSSetShadingRateImage(nullptr);
+            vrsList->RSSetShadingRate(D3D12_SHADING_RATE_1X1, nullptr);
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         // (the soft depth and scene copies serve the glass and the flames in the particle layer alike)
@@ -5614,6 +5695,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     m_stats.recordMs = m_recordMs;
     m_stats.commandLists = m_lastListCount;
     m_stats.parallelRecording = m_parallelRecording && parallelWorkers() > 0;
+    m_vrsHistory = m_vrsImage != nullptr; // the composite and motion now hold a frame at this size
     m_stats.asyncCompute = m_computeRecorded;
 }
 
@@ -5798,6 +5880,102 @@ void D3D12Renderer::createRayTracing(const std::string& postSource)
     }
 #endif
     log::info("Ray tracing off: " + why);
+}
+
+void D3D12Renderer::createVrs()
+{
+    m_vrsPso.Reset();
+    m_commandList5.Reset();
+    variableRateShadingSupported = false;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS6 o6{};
+    std::string why;
+    const char* env = std::getenv("REDLINE_VRS");
+    const bool forced = env && *env && *env != '0', refused = env && *env == '0';
+    if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &o6, sizeof o6)) ||
+        o6.VariableShadingRateTier < D3D12_VARIABLE_SHADING_RATE_TIER_2 || o6.ShadingRateImageTileSize == 0) {
+        why = "this graphics card has no shading-rate images (VRS Tier 2)";
+    } else if (!m_cullRootSignature) {
+        why = "no compute root signature (GPU culling failed to start)";
+    } else if (FAILED(m_commandList.As(&m_commandList5))) {
+        why = "no ID3D12GraphicsCommandList5 (update Windows)";
+    } else {
+        variableRateShadingSupported = true;
+        if (refused)
+            why = "REDLINE_VRS=0";
+        else if (m_softwareAdapter && !forced)
+            why = "software renderer (REDLINE_VRS=1 turns it on)";
+    }
+    if (const char* t = std::getenv("REDLINE_VRS_THRESHOLD"); t && *t)
+        m_vrsThreshold = std::max(0.0f, std::strtof(t, nullptr));
+    if (const char* f = std::getenv("REDLINE_VRS_FAST_PX"); f && *f)
+        m_vrsFastPx = std::max(1.0f, std::strtof(f, nullptr));
+    if (why.empty()) {
+        try {
+            const ShaderSources sources;
+            ShaderBatch batch;
+            ComPtr<ID3DBlob>& cs = batch.add(sources.cull, "VrsRateCS", "cs_5_0");
+            batch.run();
+            D3D12_COMPUTE_PIPELINE_STATE_DESC d{};
+            d.pRootSignature = m_cullRootSignature.Get();
+            d.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
+            check(m_device->CreateComputePipelineState(&d, IID_PPV_ARGS(&m_vrsPso)), "Shading rate pipeline");
+            m_vrsTile = o6.ShadingRateImageTileSize;
+        } catch (const std::exception& e) {
+            if (g_requireDxc)
+                throw;
+            m_vrsPso.Reset();
+            why = e.what();
+        }
+    }
+    if (!m_vrsPso) {
+        m_commandList5.Reset();
+        log::info("Variable rate shading off: " + why);
+        return;
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "Variable rate shading on: %u-pixel tiles, contrast under %.3f or motion past %.0f px goes coarse",
+                  m_vrsTile, m_vrsThreshold, m_vrsFastPx);
+    log::info(line);
+    if (m_width > 0)
+        createVrsTargets();
+}
+
+void D3D12Renderer::createVrsTargets()
+{
+    m_vrsRates.Reset();
+    m_vrsImage.Reset();
+    m_vrsHistory = false;
+    if (!m_vrsPso || m_vrsTile == 0 || m_width == 0 || m_height == 0)
+        return;
+    m_vrsTilesX = (m_width + m_vrsTile - 1) / m_vrsTile;
+    m_vrsTilesY = (m_height + m_vrsTile - 1) / m_vrsTile;
+    // Rows 256 bytes apart: the layout CopyTextureRegion reads a buffer in (and a multiple of
+    // the 4 tiles one shader thread writes as a uint).
+    m_vrsRowPitch = (m_vrsTilesX + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) / D3D12_TEXTURE_DATA_PITCH_ALIGNMENT *
+                    D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+    const D3D12_HEAP_PROPERTIES def = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_RESOURCE_DESC bd = bufferDesc(uint64_t(m_vrsRowPitch) * m_vrsTilesY);
+    bd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    D3D12_RESOURCE_DESC td{};
+    td.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    td.Width = m_vrsTilesX;
+    td.Height = m_vrsTilesY;
+    td.DepthOrArraySize = 1;
+    td.MipLevels = 1;
+    td.Format = DXGI_FORMAT_R8_UINT;
+    td.SampleDesc.Count = 1;
+    if (FAILED(m_device->CreateCommittedResource(&def, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                 IID_PPV_ARGS(&m_vrsRates))) ||
+        FAILED(m_device->CreateCommittedResource(&def, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                 IID_PPV_ARGS(&m_vrsImage)))) {
+        log::warn("Variable rate shading: couldn't make its shading-rate image; off");
+        m_vrsRates.Reset();
+        m_vrsImage.Reset();
+        return;
+    }
+    m_vrsRates->SetName(L"Redline shading rates (buffer)");
+    m_vrsImage->SetName(L"Redline shading-rate image");
+    m_vrsImageState = D3D12_RESOURCE_STATE_COMMON;
 }
 
 void D3D12Renderer::createGpuCulling()

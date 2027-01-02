@@ -57,6 +57,7 @@ struct GameSettings {
     bool depthOfField = true;     // aiming focuses on the target and softens the background
     bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights
     bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
+    bool variableRateShading = true; // VRS Tier 2 cards (RTX 20+, RX 6000+, Arc): even-toned, fast-moving parts shaded coarser
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
     int localExposure = 2;        // 0 off, 1 subtle, 2 normal, 3 strong: bright skies and dark streets both readable (Unreal-style local exposure)
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen

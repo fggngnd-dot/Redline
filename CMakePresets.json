@@ -17,6 +17,17 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     },
     {
+      "name": "x64-ship",
+      "displayName": "x64 Ship (fastest game: link-time + profile-guided optimisation, slower build, no checks)",
+      "inherits": "windows-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "REDLINE_LTO": "ON",
+        "REDLINE_PGO": "AUTO",
+        "REDLINE_SHARE_ASSETS_FROM": "${sourceDir}/out/build/x64-release/bin/assets"
+      }
+    },
+    {
       "name": "x64-debug",
       "displayName": "x64 Debug (slower, for stepping through code)",
       "inherits": "windows-base",
@@ -33,6 +44,7 @@
   ],
   "buildPresets": [
     { "name": "x64-release", "configurePreset": "x64-release" },
+    { "name": "x64-ship", "configurePreset": "x64-ship" },
     { "name": "x64-debug", "configurePreset": "x64-debug" },
     { "name": "unix-release", "configurePreset": "unix-release" }
   ]

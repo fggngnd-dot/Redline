@@ -40,15 +40,16 @@ glm::vec3 safeNormalize(const glm::vec3& v, const glm::vec3& fallback)
     return l > 1e-5f ? v / l : fallback;
 }
 
-// Two-bone arm IK: puts the palm at `target`, the elbow bending toward `pole`.
-// The upper arm's local Z is turned toward the side the forearm bends to,
-// so the elbow works as the hinge it is (bending about the bones' X axis).
-void solveArm(HumanoidPose& pose, const ModelPose& mp, const HumanoidRig& rig, int upper, int fore,
-              const glm::vec3& target, const glm::vec3& pole)
+// Two-bone arm IK: puts the palm (`palm`: the hand's grip point in the forearm's space) at `target`, the elbow
+// bending toward `pole`. The upper arm's local Z is turned toward the side the forearm bends to,
+// so the elbow works as the hinge it is (bending about the bones' X axis). Gives back where the grip point got to
+// (short of the target when it is out of reach).
+glm::vec3 solveArm(HumanoidPose& pose, const ModelPose& mp, const HumanoidRig& rig, int upper, int fore,
+              const glm::vec3& target, const glm::vec3& pole, const glm::vec3& palm)
 {
     const glm::vec3 shoulder = mp.pos[size_t(upper)];
     const float l1 = rig.boneLength(upper);
-    const float l2 = kPalmAlongForearm * rig.scale();
+    const float l2 = std::max(glm::length(palm), 0.05f);
     glm::vec3 v = target - shoulder;
     float dist = glm::length(v);
     const glm::vec3 dir = safeNormalize(v, glm::vec3(0, -1, 0));
@@ -73,11 +74,22 @@ void solveArm(HumanoidPose& pose, const ModelPose& mp, const HumanoidRig& rig, i
     const glm::vec3 yF = -f;
     const glm::vec3 xF = glm::normalize(xU - yF * glm::dot(xU, yF));
     const glm::vec3 zF = glm::cross(xF, yF);
-    const glm::quat rFore = glm::quat_cast(glm::mat3(xF, yF, zF));
+    glm::quat rFore = glm::quat_cast(glm::mat3(xF, yF, zF));
+    // The grip point isn't quite on the bone's line (the closed hand sits a little to the palm side): turn the
+    // forearm that little bit more so the point itself, not the line, ends on the target.
+    const glm::vec3 pd = palm / l2;
+    const glm::vec3 down(0.0f, -1.0f, 0.0f);
+    const float c = std::clamp(glm::dot(pd, down), -1.0f, 1.0f);
+    if (c < 0.99999f) {
+        const glm::vec3 ax = glm::cross(pd, down);
+        if (glm::length(ax) > 1e-6f)
+            rFore = glm::normalize(rFore * glm::angleAxis(std::acos(c), glm::normalize(ax)));
+    }
 
     const int parent = humanoidBone(upper).parent;
     pose.local[size_t(upper)] = glm::normalize(glm::inverse(mp.rot[size_t(parent)]) * rUpper);
     pose.local[size_t(fore)] = glm::normalize(glm::inverse(rUpper) * rFore);
+    return hand;
 }
 
 float smooth(float x)
@@ -107,6 +119,48 @@ void sampleKeys(const std::array<Key, N>& keys, float s, glm::vec3& grip, glm::v
 }
 
 } // namespace
+
+glm::vec3 HandHold::local(bool left, float scale) const
+{
+    if (known())
+        return palm[left ? 0 : 1];
+    if (std::getenv("REDLINE_OLD_WEAPON_GRIP"))
+        return glm::vec3(0.0f, -kPalmAlongForearm * scale, 0.0f);
+    // Nobody has said (a check, a person with no hands of their own drawn): the default hand round a handle.
+    static const HandHold def = [] {
+        using namespace redline::anim;
+        DetailPose hands;
+        hands.left = gripPose(Grip::Handle, Side::Left);
+        hands.right = gripPose(Grip::Handle, Side::Right);
+        return handHoldFrom(hands, defaultDetailRig());
+    }();
+    return def.palm[left ? 0 : 1] * scale;
+}
+
+glm::vec3 HandHold::world(const BoneTransform& fore, bool left, float scale) const
+{
+    return fore.position + fore.rotation * local(left, scale);
+}
+
+HandHold handHoldFrom(const redline::anim::DetailPose& hands, const redline::anim::DetailRig& rig)
+{
+    using namespace redline::anim;
+    HandHold h;
+    static const bool old = std::getenv("REDLINE_OLD_WEAPON_GRIP") != nullptr;
+    if (old) {
+        // Unknown on purpose: HandHold::local falls back to the old point.
+        return h;
+    }
+    // Each forearm at the origin, unturned: the grip socket is then in the forearm's own space.
+    std::array<BoneTransform, BoneCount> core;
+    for (auto& b : core)
+        b = {glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+    std::array<BoneTransform, DetailCount> detail;
+    detailTransforms(core, hands, rig, detail);
+    h.palm[0] = gripSocket(detail, Side::Left, rig).position;
+    h.palm[1] = gripSocket(detail, Side::Right, rig).position;
+    return h;
+}
 
 void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& rig)
 {
@@ -382,10 +436,20 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
         useLeft = true;
     }
 
-    if (useRight)
-        solveArm(pose, mp, rig, UpperArmR, ForeArmR, ownRightHand ? rightHand : grip, poleR);
-    if (useLeft)
-        solveArm(pose, mp, rig, UpperArmL, ForeArmL, leftHand, poleL);
+    // The weapon goes where the hand that holds it got to: a straight arm that can't quite reach (a bow drawn at
+    // full stretch, a short person's hands) would leave it hanging in the air in front of the hand.
+    static const bool oldGrip = std::getenv("REDLINE_OLD_WEAPON_GRIP") != nullptr;
+    const bool leftHolds = !useRight || ownRightHand;
+    if (useRight) {
+        const glm::vec3 at = solveArm(pose, mp, rig, UpperArmR, ForeArmR, ownRightHand ? rightHand : grip, poleR, hold.hands.local(false, s));
+        if (!leftHolds && !oldGrip)
+            grip = at;
+    }
+    if (useLeft) {
+        const glm::vec3 at = solveArm(pose, mp, rig, UpperArmL, ForeArmL, leftHand, poleL, hold.hands.local(true, s));
+        if (leftHolds && !oldGrip && glm::length(leftHand - grip) < 1e-4f)
+            grip = at;
+    }
 
     hold.gripModel = grip;
     hold.forwardModel = axis;
