@@ -442,6 +442,15 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
     m_combat->setTargets(m_allTargets.get());
+    m_combat->ghostRay = [this](const glm::vec3& from, const glm::vec3& dir, float range, float& distance, glm::vec3& normal) {
+        return trafficEnabled ? m_traffic->raycastGhost(from, dir, range, distance, normal) : 0u;
+    };
+    m_combat->solidGhost = [this](uint32_t ghost) {
+        Car* car = m_traffic->makeSolid(ghost);
+        redline::log::info("Combat: hit a far car with no body yet (traffic " + std::to_string(ghost) + ")" +
+                           (car ? ": a physics car now" : ": stays a ghost (no ground under it yet)"));
+        return car;
+    };
     m_hunting = std::make_unique<hunting::Hunting>();
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
