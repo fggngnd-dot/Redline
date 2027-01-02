@@ -27,6 +27,9 @@ struct ModelLoadOptions {
     std::map<std::string, glm::vec3> tints;
     // Another shading than `material` for some of them, by glTF material name.
     std::map<std::string, Material> materials;
+    // Name each texture set by its image files instead of by model and material, so every model whose
+    // materials point at the same images (a kit's shared sets, ../../_shared/<set>/...) uses one layer.
+    bool shareTexturesByImage = false;
 };
 
 // Loads every mesh of a glTF 2.0 file (.gltf with its .bin and textures, or

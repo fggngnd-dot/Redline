@@ -708,12 +708,30 @@ public:
     // (the game then draws its older smoke cards).
     static constexpr size_t kMaxSmokeVolumes = 16;
     std::vector<SmokeVolume> smokeVolumes;
+    // Cuts smokeVolumes to kMaxSmokeVolumes, steadily from frame to frame (both renderers call it): the ones that
+    // look biggest, but one already drawn keeps its place against a newcomer that looks only a little bigger, and
+    // a newcomer fades in over half a second. (Re-sorted from scratch every frame, with a street of burning cars
+    // and blast clouds well past 16 volumes, the ones near the cut swapped in and out frame by frame: dark smoke
+    // flickering over the screen, playtest 01-01 0:24.)
+    void pickSmokeVolumes(const glm::vec3& cameraPos);
     bool volumetricSmoke = true;
     int smokeQuality = 1;
     static constexpr size_t kMaxBlackouts = 8;
     std::vector<BlackoutArea> blackouts;
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
     void packBlackouts(glm::vec4* areas, float* levels) const;
+
+private:
+    struct KeptSmoke {
+        glm::vec3 centre{0.0f};
+        float seed = 0.0f;
+        float weight = 0.0f;
+    };
+    std::vector<KeptSmoke> m_keptSmoke;
+    void pickSmokeVolumesInner(const glm::vec3& cameraPos, float dt, bool plain);
+    double m_keptSmokeTime = -1.0;
+
+public:
 
     // The light grid the shaders read, as one array of 16-byte rows (uvec4;
     // light rows hold float bits):

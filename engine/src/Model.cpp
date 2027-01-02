@@ -112,6 +112,12 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
         if (mat.name)
             if (const auto s = opt.materials.find(mat.name); s != opt.materials.end())
                 shadingOf[m] = s->second;
+        if (opt.shareTexturesByImage && !d.albedo.empty()) {
+            const auto plain = [](const std::string& f) {
+                return std::filesystem::path(reinterpret_cast<const char8_t*>(f.c_str())).lexically_normal().generic_string();
+            };
+            d.name = "images:" + plain(d.albedo) + "|" + plain(d.normal) + "|" + plain(d.arm);
+        }
         // No textures at all: no layer needed, the vertex colour does it.
         if (!d.albedo.empty() || !d.normal.empty() || !d.arm.empty())
             layerOf[m] = textures.add(d);

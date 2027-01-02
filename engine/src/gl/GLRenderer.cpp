@@ -475,19 +475,9 @@ void GLRenderer::drawSmoke(const Environment& env, const CameraView& camera, con
             return;
         }
     }
-    // The kMaxSmokeVolumes that look biggest (see below).
+    // The kMaxSmokeVolumes that look biggest, held steady from frame to frame (Renderer::pickSmokeVolumes).
+    pickSmokeVolumes(camera.position);
     std::vector<SmokeVolume>& vols = smokeVolumes;
-    if (vols.size() > kMaxSmokeVolumes) {
-        // By how big each looks (its distance in its own radii, from its edge): by plain distance a few
-        // small dust puffs at the camera's feet pushed a blast's whole cloud down the street off the list.
-        auto look = [&](const SmokeVolume& v) {
-            const float r = std::max(v.radius * std::max(v.stretch, 1.0f), 0.05f);
-            return (glm::length(v.centre - camera.position) - r) / r;
-        };
-        std::partial_sort(vols.begin(), vols.begin() + kMaxSmokeVolumes, vols.end(),
-                          [&](const SmokeVolume& a, const SmokeVolume& b) { return look(a) < look(b); });
-        vols.resize(kMaxSmokeVolumes);
-    }
     glm::vec4 A[kMaxSmokeVolumes], B[kMaxSmokeVolumes], C[kMaxSmokeVolumes], D[kMaxSmokeVolumes];
     for (size_t i = 0; i < vols.size(); ++i) {
         A[i] = glm::vec4(vols[i].centre, std::max(vols[i].radius, 0.05f));

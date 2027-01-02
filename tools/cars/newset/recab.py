@@ -193,6 +193,37 @@ SPECS = {
     "fraud-econo-lie-kennel-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
                                        wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
         mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # batch 6: the vans seen in everyday traffic (the mover, the box truck) and the supercars parked at the kerb in
+    # the wealthy districts that weren't in batch 4.
+    # Garland G-650 Mover 26: the packer's medium cab, a removal crew's; the day's inventory sheet on the dash.
+    "garland-g-650-mover-26": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62,
+                                   carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93, gear=("radio", "clipboard"),
+                                   mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Kazehara Hikari 16 box truck: the tilt cab-over, grey cloth, the delivery sheets on a clipboard.
+    "kazehara-hikari-16": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                               cluster=(.85, .95, 1.0), body_part="cab", floor=.91, roof=4.0, gear=("clipboard",),
+                               dash_top_even=True, dash_top_dy=.15, mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Ashcombe Vesper GT8: the British grand tourer. Hide throughout, cream thread, leather across the dash.
+    "ashcombe-vesper-gt8": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .10, .08), wheel=LEATHER, cluster=(1.0, .85, .55),
+                                mat_edge=(.34, .04, .04), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Valdoro Kestrel V10: leather bolsters, suede inserts and wheel, carbon trim.
+    "valdoro-kestrel-v10": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), wheel=SUEDE, cluster=(1.0, .85, .55),
+                                mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Voltra E-One: the electric hypercar. Leather and suede, gloss panels, a cold white glow on the gauges.
+    "voltra-e-one": dict(card_insert=False, seat=(LEATHER, SUEDE), band=GLOSS, thread=(.66, .68, .72), wheel=LEATHER, cluster=(.75, .90, 1.0),
+                         mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Serafino V12: the front-engined grand tourer. Leather, carbon, the maker's gold thread.
+    "serafino-v12": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.80, .62, .10), wheel=LEATHER, cluster=(1.0, .80, .45),
+                         mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Valdoro Cuneo 512 (1985): the wedge. Hide seats with deep pleats, leather wheel, amber gauges.
+    "valdoro-cuneo-512": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .60, .56), wheel=LEATHER, cluster=(1.0, .80, .45),
+                              mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Ashcombe Apex GT3-R: the race car. Suede shells and wheel, carbon everywhere.
+    "ashcombe-apex-gt3-r": dict(seat=(SUEDE, SUEDE), band=CARBON, thread=(.20, .20, .21), wheel=SUEDE, cluster=(1.0, .85, .55),
+                                stitches=False, crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.22, .22, .225), mat_edge=(.12, .12, .125), mat_code=SOFT, keep_floor=True, footwell_wall=False, dash_low=SOFT),
+    # Redfield Stormhawk 66: the 1966 muscle coupe. Vinyl buckets, a thin plastic wheel, amber gauges.
+    "redfield-stormhawk-66": dict(seat=(VINYL, VINYL), band=GLOSS, thread=(.30, .30, .31), wheel=SOFT, cluster=(1.0, .80, .45),
+                                  mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
     # batch 4: supercars (vvslov's own cabins kept; the bay's shared stand-in engine is replaced by rebay.py)
     "falke-one": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.10, .62, .60), crease=44, lo=.05, hi=.62, carpet=.10, wheel=SUEDE,
                       gear=(), mat=(.045, .045, .048), mat_edge=(.03, .26, .26)),
