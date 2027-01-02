@@ -111,7 +111,10 @@ void GlassView::paneMesh(MeshBuilder& mb, const WindowPane& p, PaneState state, 
 void GlassView::spawn(const WindowPane& p, float ground, uint32_t seed)
 {
     const float w = glm::length(p.corner[1] - p.corner[0]), h = glm::length(p.corner[3] - p.corner[0]);
-    const int n = std::clamp(int(w * h * 1.2f), 1, 5);
+    // (12-31: one to five fingernail flakes per pane, even for a shop window three metres wide, so a blown shop
+    // front dropped next to nothing. Plate glass breaks into a few long daggers and a spray of small pieces:
+    // about eight pieces a square metre here, one in five a dagger.)
+    const int n = std::clamp(int(w * h * 8.0f), 4, 40);
     for (int i = 0; i < n && m_shards.size() < kMaxShards; ++i) {
         Shard s;
         const float u = unit(seed), v = unit(seed);
@@ -122,7 +125,13 @@ void GlassView::spawn(const WindowPane& p, float ground, uint32_t seed)
         s.axis = glm::normalize(glm::vec3(unit(seed) - 0.5f, unit(seed) - 0.5f, unit(seed) - 0.5f) + glm::vec3(1e-3f));
         s.spin = 6.0f + 14.0f * unit(seed);
         s.angle = unit(seed) * 6.28f;
-        s.size = 0.03f + 0.09f * unit(seed) * unit(seed);
+        if (unit(seed) < 0.2f) { // a dagger
+            s.size = 0.04f + 0.05f * unit(seed);
+            s.length = 2.2f + 2.0f * unit(seed);
+        } else {
+            s.size = 0.015f + 0.05f * unit(seed) * unit(seed);
+            s.length = 1.0f + 0.6f * unit(seed);
+        }
         s.floor = ground + 0.01f + 0.004f * unit(seed);
         s.life = 30.0f + 30.0f * unit(seed);
         s.shape = step(seed);
@@ -155,9 +164,10 @@ void GlassView::update(float dt)
                     s.spin *= 0.5f;
                 } else {
                     s.resting = true;
-                    // Lies flat.
-                    s.axis = glm::vec3(1.0f, 0.0f, 0.0f);
-                    s.angle = 1.5708f;
+                    // Lies flat, turned any way about the vertical. (The shard is drawn in its own x-z plane: turned a
+                    // quarter round x, as it was, every fallen piece stood on edge like a little grey wall.)
+                    s.axis = glm::vec3(0.0f, 1.0f, 0.0f);
+                    s.angle = s.angle * 2.399f;
                 }
             }
         }
@@ -219,14 +229,30 @@ void GlassView::draw(const GlassSystem& glass, const glm::vec3& viewPos, std::ve
         uint32_t h = s.shape | 1u;
         const glm::vec3 a = r * glm::vec3(-s.size, 0.0f, -s.size * (0.3f + unit(h)));
         const glm::vec3 b = r * glm::vec3(s.size * (0.4f + unit(h)), 0.0f, -s.size * 0.4f);
-        const glm::vec3 c = r * glm::vec3(s.size * (unit(h) - 0.5f), 0.0f, s.size * (0.8f + unit(h)));
-        const glm::vec3 nrm = r * glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 c = r * glm::vec3(s.size * (unit(h) - 0.5f), 0.0f, s.size * (0.8f + unit(h)) * s.length);
+        glm::vec3 nrm = r * glm::vec3(0.0f, 1.0f, 0.0f);
+        // Lying on the ground both faces face up: drawn with the underside's normal, a fallen dagger mirrored the
+        // dark pavement and read as a grey slab instead of glass catching the sky.
+        const bool up = s.resting;
+        if (up && nrm.y < 0.0f)
+            nrm = -nrm;
+        // Shards never lie truly flat (they rest on grit and on each other): tip each one's normal a little its own
+        // way, so only some catch the sky and the rest show the pavement through them, instead of a carpet of
+        // identical pale-blue cut-outs. Their tint varies the same way.
+        glm::vec3 tint = kShardGlass;
+        if (up) {
+            uint32_t t = (s.shape * 2654435761u) | 1u;
+            const float tip = 0.25f + 0.55f * unit(t), turn = unit(t) * 6.2832f;
+            nrm = glm::normalize(glm::vec3(std::cos(turn) * tip, 1.0f, std::sin(turn) * tip));
+            tint *= 0.3f + 0.35f * unit(t);
+        }
         const glm::vec3 p = s.position - viewPos;
         const glm::vec3 tri[6] = {p + a, p + b, p + c, p + a, p + c, p + b}; // both faces
         for (int k = 0; k < 6; ++k) {
             redline::Vertex& x = v[q * 6 + size_t(k)];
             x.position = tri[k];
-            x.normal = k < 3 ? nrm : -nrm;
+            x.normal = (k < 3 || up) ? nrm : -nrm;
+            x.color = tint;
             bounds.include(tri[k]);
         }
         ++q;

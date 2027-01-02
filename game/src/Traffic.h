@@ -39,6 +39,8 @@ struct TrafficObstacle {
     bool serviceDriving = false; // an emergency vehicle on its way somewhere (people step out of its way)
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
+    bool burning = false;        // a car on fire: ordinary drivers stop well back or go wide round it (its heat, and
+                                 // it may go up); emergency vehicles still drive up to it
 };
 
 // A car at `pos` facing `fwd` (half sizes `halfLength`, `halfWidth`) squeezing past a jam: is `seen`

@@ -92,6 +92,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Redline-Vehicles for the far-body loader). New spec
   key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
   the work cabs that cut the card's pale strip into a sawtooth).
+  The sixth batch covers the next most-seen traffic: the two box vans in everyday traffic (G-650 Mover 26, Hikari
+  16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
+  Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
+  grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
 - **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
   block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
   its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
@@ -133,6 +137,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+  A handed-over emergency vehicle's flashing lamps (`lamp_beacon_red` / `_blue` in its file, the `beacon`
+  boxes in its `.parts`) light on the lamps' own faces (`ServiceView::lightBar`), found in its body and its
+  work pieces inside each box: a box is drawn lit only when no faces are found and it is lamp-sized (35 cm).
+  Lighting the whole box made a fire truck's row of side LEDs one glowing slab down its flank.
 - **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
   Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
   keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`
@@ -326,8 +334,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
   only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
   handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
-  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats, machines and rail go to their
-  own threads.
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats and rail go to their own
+  threads; its working machines are below.
 - **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
   vvslov's set of 20, fifteen that drive themselves and five you tow: the 1978 Harlan Nomad Hightop and
   2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
@@ -360,6 +368,89 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
     (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
     control `work:camp`; `--work-all 1` shows every car's work controls set).
   - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
+- **Working machines** (`addAnyKindMachines`, catalogue 380-405, `assets/vehicle-lists/machines.txt`, class Work):
+  the building, farm, forest, airport, fire, snow and military machines and the moon rover from vvslov's any-kind set. Ten are Grizzard building machines.
+  Two run on tracks, the GX33 excavator and the Ox dozer. The
+  other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
+  G14 grader, the AT60 all-terrain crane, the B3 backhoe loader and the Highlegs straddle carrier. They are
+  converted by `tools/cars/newset/anykind.py` and `machine.py`. Each machine's `MACHINES` entry names its levers,
+  the pieces that follow them, its rams (they aim at their partner pin), its tool tips and its steering. On the
+  wheeled ones the tyres are moving pieces (`wheels_hidden 1`), carried by four hidden physics wheels at the first
+  and last axle.
+  - **Wear and dirt** (vvslov 12-28): every machine looks used, not abandoned, with vvslov's colours and markings
+    kept. `tools/cars/newset/wear.py` bakes it into the packs (`wear 1` in the `.parts`). Brown earth and pale dust
+    gather in corners, track links and along the lower edges, and tyres carry mud between the lugs and up the
+    sidewall. Grease sits round the pins, and steps and handles are scuffed. Buckets, blades, forks and track shoes
+    are scraped to mid-grey steel, bright only at the lip and teeth tips. The paint is chipped off over the lower
+    third of the faces that push the earth, such as a dozer blade's front and a bucket's inside and underside. The
+    game keeps the baked paint grime (`CarModelData::bakedGrime`) and gives each machine its own dirt and age
+    (`CarDesign::workDirt`, `workAge`). Looked-after machines stay clean: the ice resurfacer, the 1934 fire engine
+    and the steam traction engine. Snow machines get pale salt dust, and the moon rover gets grey dust.
+  - **Driving**: the tracked machines steer by driving one track faster than the other (`VehicleSettings::tracked`).
+    The wheeled ones are geared to their own governed top speed, which runs from 11 km/h (roller) to 70 km/h
+    (crane). Their brakes are scaled to their weight.
+  - **Levers**: up to six, shown on screen for the first 10 s after you get in: **I / K** lift, **Q / E** swing,
+    **T / G** reach, **Shift+I / K** tilt, **Shift+Q / E** second swing, **Shift+T / G** second reach. Which
+    lever moves what depends on the machine: the excavator's boom, stick, bucket and house, the dozer's blade and
+    ripper, the loader's arm and bucket, the haul truck's bed, the forklift's forks, mast tilt and fork spread, the
+    grader's blade (lift, turn, shift, pitch) and ripper, the crane's boom, swing, telescope and outriggers, the
+    backhoe's loader arm and bucket and its digging boom, stick, bucket and swing, and the straddle carrier's
+    spreader, side shift, 20/40 ft reach and twistlocks. The roller has none: it just drives. The `.parts` lines are `lever N name`, `lever_range N lo hi`
+    and `swing_wraps` (a house that turns all the way round). The lever keys don't clash with the driving keys.
+    The body panel (**I**) and the test collapse (**K**) are off in a machine, and **Z** stays the turn signal.
+  - **Tools stop where they hit**: each `tip piece x y z` corner is swept from where it was to where the lever
+    would take it (`CarSystem::stepWork`). A bucket, blade or fork that would go into the ground, a wall or a parked
+    car stops there instead. A corner that starts in the ground can still lift out. `RedlineMachineChecks` moves
+    every lever both ways, then lowers each tool onto the ground and into a wall.
+  - **Farm and forest** (390-394): the 1951 Hartland 40 row-crop tractor on its narrow front, the 2025 Hartland 900
+    tractor, the Hartland Harvester combine, the Grizzard Timberjaw 8 forest harvester and the 1922 Hartland Traction 8
+    steam traction engine. The tractors' three-point hitch is on I / K (the 900's front hitch on T / G). The combine's
+    header is on I / K, its reel on Shift+I / K, its unloading auger on Q / E and its grain tank covers on T / G. The
+    combine steers by its back wheels. The harvester's crane works like an excavator's: swing, boom and jib, with
+    the head's tilt, its grip and the jib's extension on the Shift keys. The tractors and the steam engine drive
+    their big back wheels and the combine its big front ones, so axles with different tyres don't fight. The steam
+    engine's motion turns with its engine: its crankshaft, flywheel and governor spin, and its crosshead, connecting
+    rod and valve gear follow it round (`PieceDriver::Crank`, a table over one turn made by `machine.py`'s `crank` from
+    the file's quarter-turn poses). Its sound is real steam traction engines (`engines/steam`): one chuffing steadily on
+    the spot at a steam rally and two driving past, two beats a turn as a compound engine exhausts. The horn key
+    blows its chime whistle (`CarDesign::whistle`).
+  - **Airport, fire and the rink** (395-398): the Watchfire Firebreak 6x6 airport crash tender (two water turrets,
+    roof and bumper, each turning and aiming on a lever pair; a six-speed automatic to 115 km/h), the 1934 Watchfire
+    Imperial 1000 open-cab pumper (its windscreen folds flat, its spotlight swings), the Boreas Glaze electric ice
+    resurfacer (conditioner, snow tank and edger brush) and the Kessel Pushline 40 pushback tug (handed over as the
+    Grizzard Skidder T40 and given the airport set's make: its deck lettering and cab badge are redrawn in Kessel's by
+    `tools/cars/newset/rebadge.py`). The tug's cab rises 72 cm on I / K, and the driver's seat rises with it
+    (`seat_on` follows a sliding piece too). T / G lifts and drops its front and back hitch pins. Its `.parts` names
+    `point towbar`, where a tow bar's eye sits in the front hitch jaw under the pin (0, 0.475, 4.13 in the car's
+    frame), for the plane hitch to attach to. All four of its wheels steer: the physics steers the front pair to the
+    lock that gives the same turn. It doesn't push a plane yet, and the turrets don't spray water yet.
+  - **Snow, war and the moon** (399-404): the 1956 Boreas Longnight polar crawler (four tracked pontoons on two
+    axles that steer opposite ways; its searchlight on Q / E), the 2022 Boreas 600 snow groomer on two wide tracks
+    (blade lift, turn, tilt and wings, its tiller and side finishers), the 1948 Boreas Coach snow coach (skis in
+    front, tracks behind; only the tracks drive), the 1942 Corvane M-Half half-track (gun ring, gun and windscreen
+    armour on the levers), the 1943 Corvane Duckling amphibious truck (windscreen and surf shield; it drives into the
+    water and floats, below) and the 2034 Selene moon rover (six wheels, the outer pairs steering opposite
+    ways; its arm works like an excavator's, its gripper and solar wings on the Shift keys). Where the drawn tracks
+    or skis don't say where the physics stands, the `MACHINES` entry gives it (`axles`, or `crawler` for a tracked
+    one with no track path).
+  - **The Duckling in the water**: once water reaches its hull, the boats' own hull model holds it up
+    (`water::hullForces` on a `HullShape` for its 4.7 m steel hull: `vehicles/Amphibian.cpp`). Its propeller drives it
+    at about 9 km/h on the throttle (the brake backs it), and its rudder steers with the wheel. On land the water
+    leaves it alone. `RedlineMachineChecks` floats it in a 1.4 m lake, drives it and turns it. Nothing in the boats'
+    code changed for it.
+  - **The Ermine snowmobile** (405): the 2025 Boreas Ermine 850, ridden astride like a quad and listed with them.
+    Its skis steer and its track drives (`VehicleSettings::snowRunner`). The game tells it how much of what's under
+    each ski and the track is snow or ice (`WheelSurface::snow`, from the weather). On packed snow it does 118 km/h
+    and its skis bite. On bare road the skis skate, so it turns about half as hard on the same lock, the track's slide
+    rails drag, and it's held to 35 km/h (`bareSpeed`). `RedlineDrivingChecks` rides it flat out and through a turn
+    on each.
+  - **Walking inside a machine**: the Longnight (its two bunks, in by the back door), the Selene (its cabin and bunk,
+    in by the side hatch), the snow coach (its benches, stooped under a 1.64 m roof) and the M-Half's open troop bay
+    (its benches, in by the back door) have walk-in plans like the RVs'. `tools/cars/walkin.py` takes a cabin's
+    ceiling from `ROOF` when a roof rack or mast sits over it, and its seats and bunks from `SPOTS` when the
+    cushions read wrongly.
+  - `--seat-view` (with `--drive` and `--fly-at`) puts the camera at the driver's eyes. `REDLINE_HEAVY_WORK=arm_lift=0.5,...`
+    poses a still.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -497,6 +588,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
   while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
   `--crash-demo N close` puts the camera a few metres from the barrier hit.
+- **Engine bays**: when a hit car's hood is no longer shut, the bay under it is the car's own. Within
+  20 m, while its full model is held (`OneOffDetail::bay`), the body triangles under the hood are cut
+  out of it once and drawn moving with the engine as the nose is pushed in. Further off, or for a car
+  without a full model, a shaded stand-in is drawn (engine, battery, air box), with a finned radiator
+  and fan only when the car's own body has no cooling stack. The front bumper piece takes only its outer
+  skin (within 9 cm of the car's outline), so the radiator, condenser and fans stay with the car when it
+  comes off.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
@@ -739,6 +837,28 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
   shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
   real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
+- **Planes-01** (vvslov's set of 19, lettered Kestren Aerospace, plus the
+  Marrable Brothers No. 1 of 1903). Each is flown by the same sizer (`aircraft/Planes.cpp`, `planeFlight`):
+  its real class's wing, weight, power or thrust and top speed on the nearest flown yardstick (the Whinchat for
+  light singles and twins, the Brambling for heavy turboprops, the Zephyrine for light jets, the Cloudbreak for
+  heavy jets). Light planes: Wheatear (a Cessna 310's class), Whimbrel (Navajo), Stonechat (T-6 Texan II),
+  Turnstone (Beech 18, tail wheel), Redstart (a raced Bearcat), Sanderling (H-1 racer), Godwit (Long-EZ
+  canard), Dabchick (ICON A5 amphibian), Treecreeper (Quicksilver ultralight), Hoopoe (X-19, flown with its
+  propellers forward), Whitethroat (Me 163 rocket plane), the No. 1 (flown lying prone in its hip cradle).
+  Jets: Graupel (T-45 trainer, two seats in tandem), Foehn (Vampire, twin tail booms), Hoarfrost (MiG-15
+  class), Afterglow (HondaJet class, its club seat facing aft). Heavies: Overcast (An-124 class, four
+  turbofans with reversers, 12 wheel legs), Permafrost (An-12 class, four turboprops) and Downburst (Tu-160
+  class swing-wing bomber: its outer wings spread slow and sweep back past Mach 0.5). The small ones are
+  boarded with **F** at the door straight into the pilot's seat. The three heavies are walked in: **F** at
+  the door climbs its own ladder or steps onto the floor inside (and **F** by the door inside climbs back
+  down). The Overcast's model had no way up from the hold to its flight deck, so a steel stair was added up
+  the hold's centre line through a stairwell cut in the deck beside the flight deck's doorway, with a guard
+  rail round it; the Permafrost gets steel steps from its crew door up to the flight deck (where its model
+  had a row of rungs), and its hold is walkable back to the ramp; the Downburst's belly hatch opens into a
+  well under the crew pod, and steps in the well lead up into it (the pilots sit past the navigators'
+  console, reached from behind it). These are drawn and walked on like the rest of the model
+  (`convert_aircraft.py` "cut" and "add"). Navigation lamps are sized to the aircraft: a few centimetres
+  at a trainer's wingtip, the full 28 cm globe on an airliner.
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near

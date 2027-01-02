@@ -699,6 +699,11 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
         // smooth (age 1's pitting reads as white specks on big bright metal).
         if (m_models[size_t(model)].heavy)
             car->age = 0;
+        // A working machine: its own wear (a little spread, so two diggers side by side differ).
+        if (d.workDirt >= 0.0f) {
+            car->dirt = std::clamp(d.workDirt * (0.92f + 0.16f * u), 0.0f, 1.0f);
+            car->age = std::max(d.workAge, 0);
+        }
         // The Collection's cars are kept: washed, waxed, not a speck of rust.
         if (d.oneOff) {
             car->age = 0;
@@ -906,8 +911,30 @@ void CarSystem::stepWork(Car& c, float dt)
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;
+    const std::array<float, 8> before = c.work;
     for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k) {
         const std::string& name = md.workNames[k];
+        if (name.rfind("arm_", 0) == 0) {
+            // A machine's working gear on its levers (-1..1, 0 the rest the files give): the boom, the stick and
+            // the bucket about four seconds end to end, an excavator's swing a turn in six (and round and round).
+            static const char* kLevers[6] = {"arm_lift", "arm_swing", "arm_reach", "arm_tilt", "arm_swing2", "arm_reach2"};
+            int lever = 0;
+            while (lever < 5 && name != kLevers[lever])
+                ++lever;
+            const bool wraps = lever == 1 && md.swingWraps;
+            c.work[k] += std::clamp(c.levers[size_t(lever)], -1.0f, 1.0f) * (wraps ? 1.0f / 3.0f : 0.5f) * dt;
+            if (wraps)
+                c.work[k] -= 2.0f * std::floor((c.work[k] + 1.0f) * 0.5f);
+            else
+                c.work[k] = std::clamp(c.work[k], md.leverLow[size_t(lever)], md.leverHigh[size_t(lever)]);
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ','))
+                    c.work[k] = std::clamp(std::strtof(list.c_str() + at + name.size() + 1, nullptr), -1.0f, 1.0f);
+            }
+            continue;
+        }
         float target = c.workTarget[k], rate = 1.0f / 3.0f;
         if (name == "landing") {
             // The legs stand the trailer up whenever it's off the fifth wheel; about six seconds of cranking.
@@ -1051,6 +1078,7 @@ void CarSystem::stepWork(Car& c, float dt)
         if (!c.workStarted)
             c.work[k] = target; // (a new truck: as it is, not winding there)
     }
+    c.levers = {};
     // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
     // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
     if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {
@@ -1079,6 +1107,52 @@ void CarSystem::stepWork(Car& c, float dt)
             c.vehicle->setLoad(mass, (empty * d.emptyComHeight + load * d.loadComHeight) / mass,
                                (empty * d.emptyComForward + load * d.loadComForward) / mass);
             c.loadCarried = fill;
+        }
+    }
+    // A lever stops when the tool would go into the ground, a wall or a car: each of its corners from where it was
+    // to where it's going, against everything but the machine itself (stills set the pose outright).
+    if (md.levers && !md.toolTips.empty() && !fixed && c.work != before) {
+        OneOffPose was, now;
+        for (size_t k = 0; k < was.work.size(); ++k) {
+            was.work[k] = before[k];
+            now.work[k] = c.work[k];
+        }
+        std::vector<glm::mat3> t0, t1;
+        std::vector<glm::vec3> s0, s1;
+        posePieces(md, was, t0, s0);
+        posePieces(md, now, t1, s1);
+        std::vector<JPH::BodyID> self{c.vehicle->body()};
+        for (const auto& [piece, at] : md.toolTips) {
+            if (size_t(piece) >= t0.size() || size_t(piece) >= t1.size())
+                continue;
+            const glm::vec3 from = c.current.position + c.current.rotation * (t0[size_t(piece)] * at + s0[size_t(piece)]);
+            const glm::vec3 to = c.current.position + c.current.rotation * (t1[size_t(piece)] * at + s1[size_t(piece)]);
+            if (glm::dot(to - from, to - from) <= 1e-8f)
+                continue;
+            // A centimetre short of anything (so the car settling never leaves it just inside a face).
+            const glm::vec3 reach = to + glm::normalize(to - from) * 0.01f;
+            RayHit hit = m_physics.castBullet(from, reach, self);
+            // A corner already in something may come out of it: up out of the ground under it (a blade resting a
+            // little into the dirt; past the ground, the rest of the way still counts), or back out of a wall.
+            const size_t own = self.size();
+            for (int tries = 0; hit.hit && hit.fraction <= 1e-4f && tries < 3; ++tries) {
+                const RayHit down = m_physics.castBullet(from + glm::vec3(0.0f, 0.5f, 0.0f), from, self);
+                const bool ground = down.hit && down.fraction > 1e-4f && down.body == hit.body && to.y >= from.y - 1e-4f;
+                if (!ground) {
+                    const RayHit back = m_physics.castBullet(reach, from, self);
+                    if (!(back.hit && back.fraction > 1e-4f && back.body == hit.body))
+                        break; // (still in it, or further in)
+                }
+                self.push_back(hit.body);
+                hit = m_physics.castBullet(from, reach, self);
+            }
+            self.resize(own);
+            if (hit.hit) {
+                for (size_t k = 0; k < md.workNames.size() && k < c.work.size(); ++k)
+                    if (md.workNames[k].rfind("arm_", 0) == 0)
+                        c.work[k] = before[k];
+                break;
+            }
         }
     }
 }
