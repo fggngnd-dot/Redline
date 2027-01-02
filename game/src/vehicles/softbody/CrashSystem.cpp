@@ -655,7 +655,7 @@ CrashSystem::~CrashSystem()
 }
 
 void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& normal, const glm::vec3& velocity,
-                         float closingSpeed, float otherMass, JPH::BodyID other)
+                         float closingSpeed, float otherMass, JPH::BodyID other, const glm::vec3& before)
 {
     const float self = car.vehicle->settings().mass;
     const float share = otherMass > 0.0f ? otherMass / (self + otherMass) : 1.0f;
@@ -668,6 +668,17 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
         car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
     if (m_time - car.crash->lastHitAt < kHitGap && speed < car.crash->lastHitSpeed * 1.5f + 2.0f)
         return; // still settling from the last crash: resting contact, not a new one
+    // The hardest hit of this moment: how the car was going into it (for what tears off, CrashSystem::carried).
+    if (std::isfinite(before.x + before.y + before.z)) {
+        CarCrash& cc = *car.crash;
+        if (m_time - cc.impactAt > 0.3f || speed > cc.impactSpeed) {
+            cc.impactBefore = before;
+            cc.impactToward = glm::normalize(normal);
+            cc.impactAt = m_time;
+            cc.impactSpeed = speed;
+            cc.impactStatic = otherMass <= 0.0f;
+        }
+    }
     const glm::quat inv = glm::inverse(car.current.rotation);
     CarCrash::Hit hit;
     hit.point = inv * (point - car.current.position);
@@ -729,7 +740,8 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
             cc.shardsAt = m_time;
             cc.shardSpeed = along;
             const int count = int(std::clamp((along - 7.0f) * 4.0f, 6.0f, 90.0f));
-            const glm::vec3 carV = toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body()));
+            // (The glass and bits go on as the car was going into it: the car's body has already been stopped.)
+            const glm::vec3 carV = carried(car, toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body())), uint32_t(m_time * 1000.0f));
             spray(car, point, normal * (-0.25f * along), carV, count, hit.point, glm::normalize(normal));
         }
     }
@@ -1252,6 +1264,37 @@ void CrashSystem::applyDrivetrain(Car& car, CarCrash& c)
     v.setEnginePower(c.enginePower());
 }
 
+glm::vec3 CrashSystem::carried(const Car& car, const glm::vec3& now, uint32_t seed) const
+{
+    // The crash solves a step or two after the contact, by when the body has been stopped (or thrown back) by what it
+    // hit. A door, a hood, a wheel that tears off isn't held by it any more: it goes on with most of what the car had,
+    // less what the obstacle took. Into a standing wall or post that's none of the speed straight at it (it glances up
+    // and off to the side instead); into another car, whose front gives and moves on, a share of it.
+    if (!car.crash || m_time - car.crash->impactAt > 1.5f)
+        return now;
+    const CarCrash& c = *car.crash;
+    const glm::vec3 lost = c.impactBefore - now;
+    const glm::vec3 n = c.impactToward;
+    float into = glm::dot(lost, n);
+    const glm::vec3 across = lost - n * into;
+    // Only what it was going in with: a parked car shunted from behind "lost" speed toward the car that hit it, but
+    // nothing of its own flies on that way (its torn bumper goes with it, shoved along).
+    into = std::min(into, std::max(glm::dot(c.impactBefore, n), 0.0f));
+    const float keep = 0.55f + 0.35f * hash01(seed, 21); // (it was slowed a little while it crumpled and tore)
+    glm::vec3 v = now + across * keep;
+    if (into > 0.0f) {
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        glm::vec3 side = glm::cross(n, up);
+        side = glm::dot(side, side) > 1e-4f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
+        const float sway = (hash01(seed, 22) - 0.5f) * 0.5f;
+        if (c.impactStatic)
+            v += (up * (0.2f + 0.2f * hash01(seed, 23)) + side * sway) * into;
+        else
+            v += (n * (0.35f + 0.3f * hash01(seed, 24)) + up * 0.12f + side * sway * 0.6f) * into;
+    }
+    return v;
+}
+
 void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
 {
     const CarStructure& st = c.structure();
@@ -1281,8 +1324,14 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
     JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(toJolt(half), 0.01f);
     d.body = m_physics.addDynamic(box, pos, rot, def.mass, 0.55f, 0.15f);
     JPH::BodyInterface& bi = m_physics.bodies();
-    const glm::vec3 base = toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos))));
+    const glm::vec3 base = carried(car, toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos)))), d.id);
     glm::vec3 fling = car.current.rotation * c.m_partVelocity[size_t(part)];
+    if (c.impactStatic == false && m_time - c.impactAt < 1.5f) {
+        // Against another car the lattice's crush (solved as if what it hit stood still) isn't flight: the two fronts
+        // are moving on together, so the panel's push back into its own car (or forward, the one shunted) mostly goes.
+        const float along = glm::dot(fling, c.impactToward);
+        fling -= c.impactToward * along * 0.8f;
+    }
     if (glm::length(fling) > 25.0f)
         fling *= 25.0f / glm::length(fling);
     bi.SetLinearVelocity(d.body, toJolt(base + fling));
@@ -1314,7 +1363,7 @@ void CrashSystem::spawnWheelDebris(Car& car, int wheel)
             .Get();
     d.body = m_physics.addDynamic(cyl, pos, rot, 22.0f, 0.9f, 0.3f);
     JPH::BodyInterface& bi = m_physics.bodies();
-    const glm::vec3 base = toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos))));
+    const glm::vec3 base = carried(car, toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos)))), d.id);
     const glm::vec3 outward = car.current.rotation * glm::vec3((wheel % 2) == 0 ? 1.0f : -1.0f, 0.3f, 0.0f);
     const glm::vec3 v = base + outward * 2.5f;
     bi.SetLinearVelocity(d.body, toJolt(v));

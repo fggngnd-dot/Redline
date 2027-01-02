@@ -519,6 +519,15 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **What tears off keeps going**: a panel, wheel or shard that comes off in a crash flies on with what the car
+  was doing just before the hit (`softbody::CrashSystem::carried`, from the contact's pre-solve speeds), less what
+  the obstacle took. Into another car it goes on down the road with a share of the speed; into a wall or post it
+  glances up and to the side instead of on through. The lattice's crush motion, solved as if the other car stood
+  still, is mostly dropped from a panel thrown in a car-to-car hit. `RedlineCrashChecks` runs a car into a parked
+  one at 130 km/h (what tears off goes on at more than 45% of its speed) and into a wall at 110 km/h (nothing
+  flies on into it faster than 12 m/s).
+- **LED tails** (lamp kind 7) glow at their running level whenever the ignition is on, like kind 5 up front; the
+  headlights keep them at that level and the brakes light them well above it.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
   reach. That's about 1 m plus 5 cm for every m/s of the hit, up to 3 m, and longer on trucks. Past that,
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h
