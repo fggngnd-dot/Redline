@@ -9984,9 +9984,13 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.eyeView += (eyeWanted - follow.eyeView) * std::min(paused ? 0.0f : dt * 6.0f, 1.0f);
                 if (eyeWanted == 0.0f && follow.eyeView < 0.01f)
                     follow.eyeView = 0.0f;
-                // First person (the camera view setting, V): on his feet, at his eyes. Not through a scope
-                // (that view is its own) nor in a seat (the seat views above).
-                const bool fpWanted = settings.cameraView == 1 && sim.player().state() == sandbox::Player::State::OnFoot &&
+                // First person (the camera view setting, V): on his feet, swimming or on a ladder, at his eyes. Not
+                // through a scope (that view is its own) nor in a seat (the seat views above). Knocked down (a
+                // ragdoll, getting up) or hiding, the camera eases out behind him until he's back on his feet.
+                const sandbox::Player::State fpState = sim.player().state();
+                const bool fpWanted = settings.cameraView == 1 &&
+                                      (fpState == sandbox::Player::State::OnFoot || fpState == sandbox::Player::State::Swimming ||
+                                       fpState == sandbox::Player::State::Climbing) &&
                                       eyeWanted == 0.0f && follow.scope < 0.01f && humanMesh != nullptr;
                 const float fpWas = follow.firstPerson;
                 follow.firstPerson += ((fpWanted ? 1.0f : 0.0f) - follow.firstPerson) * std::min(paused ? 0.0f : dt * 8.0f, 1.0f);

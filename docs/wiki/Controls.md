@@ -64,6 +64,9 @@ Press **V** (rebindable: *Camera: first person / behind him*) to see from Teo's 
 go back behind him. **Settings → Gameplay → Camera** has the same choice (*Camera view*) and its own
 *First-person field of view* (72 by default). Started with `--first-person` for testing.
 
+- It holds on foot, swimming (your eyes at the waterline) and on ladders. Knocked down, getting up or hiding, the
+  camera eases out behind him and comes back to his eyes once he's on his feet; the death and arrest camera is
+  the same one as behind him.
 - The view sits between his eyes and his body turns with it: he walks, strafes and backs up facing where you look.
 - His head, hair and anything worn on it (masks, headphones, night vision) are left out of that view only, so
   looking down you see his chest and arms, and his shadow on the ground is the whole of him, head and all.
