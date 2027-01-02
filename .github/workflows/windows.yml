@@ -310,6 +310,11 @@ jobs:
               # A crash: its report (call stack with function names, the last log lines).
               Get-ChildItem "crashes\crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                 Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 120 }
+              # ...and the game log's last lines (where it had got to), without the texture-set warnings.
+              if (Test-Path "logs\redline.log") {
+                Write-Host "--- logs\redline.log (last 40 lines)"
+                Get-Content "logs\redline.log" | Where-Object { $_ -notmatch "Too many texture sets" } | Select-Object -Last 40
+              }
               # A graphics-card crash: show its DRED report (last commands the GPU ran, the page it faulted on).
               Get-ChildItem "crashes\gpu-crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
                 Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 200 }
