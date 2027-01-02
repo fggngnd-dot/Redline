@@ -1459,6 +1459,7 @@ std::vector<CarDesign> makeCatalogue()
     addAirportSetMachines(list);  // and its ground machines: numbers 325-334
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
+    addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
     addTruckSet(list);            // vvslov's pickups and utility trucks (NewSetCars.h): numbers 240-263, in their placeholders
     addSemiSet(list);             // vvslov's semis (NewSetCars.h): 180-206, in the placeholders held for them
     addMilitarySet(list);         // vvslov's military vehicles, wheeled and tracked (NewSetCars.h): 264-279
@@ -5204,6 +5205,13 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 // A Blender-built or handed-over body (assets/cars/<slug>/): its light pack, where the full one is read from, its
 // pieces, beacons and seats. buildCarModel and buildTrailerModel both use it.
+// A handed-over pack with wear and dirt baked in (`wear 1` in its .parts, tools/cars/newset/wear.py).
+static bool packWorn(const CarDesign& d)
+{
+    NewSetSpec spec;
+    return d.piecePack && readNewSetSpec(d.slug, spec) && spec.worn;
+}
+
 static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
 {
     if (lazy ? lazyOneOffModel(d, out) : loadOneOffModel(d, out)) {
@@ -5220,7 +5228,21 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 if (d.astride)
                     out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
+                out.bakedGrime = spec.worn;
+                for (size_t k = 0; k < out.parts.size(); ++k)
+                    if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
+                        out.seatPiece = int(k);
                 out.workNames = spec.workNames;
+                for (const std::string& w : out.workNames)
+                    out.levers = out.levers || w.rfind("arm_", 0) == 0;
+                out.leverNames = spec.leverNames;
+                out.leverLow = spec.leverLow;
+                out.leverHigh = spec.leverHigh;
+                out.swingWraps = spec.swingWraps;
+                for (const auto& t : spec.tips)
+                    for (size_t k = 0; k < out.parts.size(); ++k)
+                        if (out.parts[k].name == t.first)
+                            out.toolTips.push_back({int(k), t.second});
                 out.frontBrakes = spec.frontBrakes;
                 out.rearBrakes = spec.rearBrakes;
                 out.kneel = spec.kneel;
@@ -5511,7 +5533,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
             sh.sections.push_back({st.z, st.halfWidth, st.bottom, st.belt, st.top, st.cabin, st.roofHalf});
         sh.frontAxleZ = b.frontAxleZ();
         sh.rearAxleZ = b.rearAxleZ();
-        sh.hoodRearZ = b.zOf(dress.tWB() + 0.03f);
+        sh.hoodRearZ = d.hoodRear != 0.0f ? d.hoodRear : b.zOf(dress.tWB() + 0.03f);
         sh.trunkLid = dress.trunkLid();
         sh.tailgate = !sh.trunkLid;
         sh.bed = d.bed;
@@ -5562,6 +5584,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
     }
     out.singleAxle = d.singleAxle;
+    out.wheelsHidden = d.wheelsHidden;
     if (d.livery == Livery::SemiTractor) {
         out.tyre = "semi";
         out.tractor = true;
@@ -5598,7 +5621,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         if (d.tailpipe.y > 0.0f)
             out.exhausts.push_back(d.tailpipe);
     }
-    out.paintedWheels = d.steelWheels || d.physics.tracked; // (a tank's road wheels are painted with its hull)
+    out.paintedWheels = d.steelWheels || d.physics.skidSteer; // (a tank's road wheels are painted with its hull)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.oneOff || d.piecePack) {
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
@@ -5626,7 +5649,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
             tonePaleCabin(lp.mesh, out.shape);
     }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, out.shape, d.wheelRadius);
+        addGrime(*m, out.shape, d.wheelRadius, out.bakedGrime || packWorn(d));
         markLampSides(*m);
     }
     return out;
@@ -5647,7 +5670,7 @@ bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& 
     if (trailerLivery(d.livery))
         return true; // (a trailer's body takes no road grime: buildTrailerModel)
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
-        addGrime(*m, shape, d.wheelRadius);
+        addGrime(*m, shape, d.wheelRadius, packWorn(d));
         markLampSides(*m);
     }
     return true;
@@ -5688,7 +5711,7 @@ void tonePaleCabin(redline::MeshData& m, const CarShape& shape)
     }
 }
 
-void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
+void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius, bool keepBaked)
 {
     // Where road grime collects on the paint (the shader scales it by how dirty the car is):
     // thick along the sills and the bottom of the doors and bumpers, sprayed up behind each
@@ -5707,7 +5730,8 @@ void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
         }
         const float lum = std::max(v.color.r, std::max(v.color.g, v.color.b));
         const float crease = glm::clamp((0.5f - lum) / 0.35f, 0.0f, 1.0f);
-        v.uv.y = glm::clamp(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, 0.0f, 1.0f);
+        const float baked = keepBaked && v.uv.y > 0.0f ? v.uv.y : 0.0f; // a worn machine's own mask (the tools, low down)
+        v.uv.y = glm::clamp(std::max(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, baked), 0.0f, 1.0f);
     }
 }
 

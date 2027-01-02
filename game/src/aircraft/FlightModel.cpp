@@ -630,6 +630,9 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
         const float spin = spec.propPower > 0.0f ? 73.0f + 210.0f * s.n1[size_t(e)] : 22.0f + 300.0f * s.n1[size_t(e)];
         s.fanAngle[size_t(e)] = std::fmod(s.fanAngle[size_t(e)] + dt * spin, 6.2831853f);
     }
+    // A rocket burns its fuel as fast as its throttle asks.
+    if (spec.rocketBurn > 0.0f && s.rocketUsed < spec.rocketBurn)
+        s.rocketUsed = std::min(spec.rocketBurn, s.rocketUsed + dt * s.n1[0]);
     // Flaps: a detent per press; the flaps run at about 1.5 deg/s (flaps 0-30 in 20-odd s, as a 747's do).
     if (in.flaps != 0 && !spec.detents.empty())
         s.flapLever = std::clamp(s.flapLever + in.flaps, 0, int(spec.detents.size()) - 1);
@@ -644,8 +647,20 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
     s.flapDegrees = approach(s.flapDegrees, flapTarget, dt * 1.5f);
     s.slats = approach(s.slats, lever > 0 ? 1.0f : 0.0f, dt / 8.0f);
     // Gear: not up on the ground (the squat switch); doors open, legs travel ~10 s, doors close.
-    if (in.gear && !(s.onGround && s.gearLeverDown) && !spec.fixedGear)
+    if (in.gear && !(s.onGround && s.gearLeverDown) && !spec.fixedGear && !(spec.dropsGear && !s.gearLeverDown))
         s.gearLeverDown = !s.gearLeverDown;
+    if (spec.dropsGear) {
+        // Let go, the trolley falls away at once (no doors, no legs to fold); stopped on the ground a while, the
+        // crew puts it back under.
+        if (!s.gearLeverDown)
+            s.gear = 0.0f;
+        s.refit = !s.gearLeverDown && s.onGround && s.airspeed < 0.3f ? s.refit + dt : 0.0f;
+        if (s.refit > 8.0f) {
+            s.gearLeverDown = true;
+            s.gear = 1.0f;
+            s.refit = 0.0f;
+        }
+    }
     s.overspeedGear = s.airspeed > spec.gearMaxSpeed && s.gear > 0.01f;
     const float want = s.gearLeverDown ? 1.0f : 0.0f;
     if (std::abs(s.gear - want) > 1e-4f) {
@@ -710,6 +725,8 @@ float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, 
         }
         return total;
     }
+    if (spec.rocketBurn > 0.0f) // (its chamber's thrust: no air to breathe, nor any lapse)
+        return s.rocketUsed < spec.rocketBurn ? spec.thrust * s.n1[0] * float(spec.engines) : 0.0f;
     for (int e = 0; e < spec.engines && e < 4; ++e) {
         const float n = s.n1[size_t(e)];
         const float share = spec.idleShare + (1.0f - spec.idleShare) * n * n * (0.6f + 0.4f * n) / 1.0f;
@@ -748,6 +765,22 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
         const float qbar = 0.5f * rho * V * V;
         const float S = spec.wingArea, b = spec.span, c = spec.chord;
         const float cV = c / (2.0f * V), bV = b / (2.0f * V);
+        // The rate damping is worked out a step at a time: on a big, light wing going slowly (the 1903 flyer's
+        // 47 m2 and 338 kg at 10 m/s) one step's damping can more than stop a turn and flip it the other way,
+        // every step after. Each axis's damping is held to what stops its turn in about one step.
+        const float step = dt > 0.0f ? dt : 1.0f / 60.0f;
+        const auto tame = [step](float damping, float inertia) {
+            const float k = damping * step / std::max(inertia, 1.0f);
+            return k > 0.7f ? 0.7f / k : 1.0f;
+        };
+        const float kPitch = tame(-(spec.Cmq + spec.Cmadot) * cV * qbar * S * c, spec.inertia.y);
+        const float kRoll = tame(-spec.Clp * bV * qbar * S * b, spec.inertia.x);
+        const float kYaw = tame(-spec.Cnr * bV * qbar * S * b, spec.inertia.z);
+        // Ground effect: within a span of the ground the wingtip vortices are squashed and the induced drag falls,
+        // by (16h/b)^2 / (1 + (16h/b)^2) (McCormick): about a fifth less a tenth of a span up. (How the 1903 flyer
+        // flew at all: at ten feet.)
+        const float hb = 16.0f * std::max(s.wingAgl, 0.1f) / std::max(b, 1.0f);
+        const float groundEffect = hb * hb / (1.0f + hb * hb);
         const FlightSpec::Detent hl = detentAt(spec, s.flapDegrees);
         const float base = spec.CL0 + hl.dCL;
         const float clMax = hl.CLmax, clMin = -0.9f;
@@ -770,19 +803,19 @@ AeroForces aeroForces(const FlightSpec& spec, FlightState& s, const glm::quat& r
         const float stallDrag = 1.7f * std::sin(alpha) * std::sin(alpha) * smooth(0.0f, 0.3f, std::abs(alpha) - aStall * 0.8f);
         const float machDrag = s.mach > 0.84f ? 1.5f * (s.mach - 0.84f) * (s.mach - 0.84f) * 10.0f : 0.0f;
         float CD = spec.CD0 + hl.dCD + spec.gearCD * s.gear + spec.gearCD * 0.4f * s.gearDoors + spec.spoilerCD * s.spoilers +
-                   spec.inducedK * CL * CL + 0.35f * beta * beta + stallDrag + machDrag;
+                   spec.inducedK * groundEffect * CL * CL + 0.35f * beta * beta + stallDrag + machDrag;
         const float CY = spec.CYbeta * beta - spec.CYdr * s.rudder;
         const float aileron = (s.aileronL - s.aileronR) * 0.5f; // + roll right
-        float Cl = spec.Clbeta * beta + (spec.Clp * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
+        float Cl = spec.Clbeta * beta + (spec.Clp * kRoll * p + spec.Clr * r) * bV + spec.Clda * aileron / spec.aileronMax * 0.35f -
                    spec.Cldr * s.rudder + spec.rollSpoilerCl * (s.spoilerRollR - s.spoilerRollL);
         // A stalled wing loses its roll damping (one wing drops).
         if (s.stalled)
             Cl += 0.02f * std::sin(alpha * 37.0f + beta * 11.0f);
-        float Cm = spec.Cm0 + hl.dCm + spec.Cmalpha * alpha + spec.Cmde * elev + (spec.Cmq * q + spec.Cmadot * alphaDot) * cV +
+        float Cm = spec.Cm0 + hl.dCm + spec.Cmalpha * alpha + spec.Cmde * elev + (spec.Cmq * q + spec.Cmadot * alphaDot) * cV * kPitch +
                    0.04f * s.spoilers;
         if (alpha > aStall)
             Cm -= 0.6f * (alpha - aStall); // a swept wing's stall: the tail is still flying, the nose drops
-        const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
+        const float Cn = spec.Cnbeta * beta + (spec.Cnp * p + spec.Cnr * kYaw * r) * bV - spec.Cnda * aileron / spec.aileronMax * 0.35f +
                          (-spec.Cndr) * s.rudder;
         const float L = qbar * S * CL, D = qbar * S * CD;
         s.lift = L;

@@ -12,6 +12,7 @@
 //   L            lights: auto, on, off (tap), high beams (double-tap), flash (hold)
 //                                     B: lights (tap), high beams (double-tap)
 //   Ctrl (hold)  duck                 B (hold)
+//   Left Alt     boost (testing: only with the dev menu's "Boost for cars" on; tap: a burst, hold: keeps going)
 //   H            horn; in emergency vehicles double-tap: lights and siren,
 //                tap while it's on: next tone       left stick click
 //   (the menu's Radio page: Off)     radio on / off: D-pad left (double-tap)
@@ -32,6 +33,7 @@ namespace sandbox::vehicles {
 struct VehicleKeys {
     std::vector<Command> commands;
     bool duck = false;       // held
+    bool boostHeld = false, boostTapped = false; // the dev boost key (main.cpp: a tap is a burst, held it keeps going)
     bool flashHigh = false;  // held: flashing the high beams
     bool radioToggle = false;
     bool padLeftUsed = false, padRightUsed = false; // the D-pad went to the signals (not the weapons)

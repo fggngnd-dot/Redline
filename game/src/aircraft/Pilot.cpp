@@ -337,7 +337,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         // (Someone up and about: held near level the first while, then gentle turns.)
         const float maxBank = gentle ? (m_gentleTime < 45.0f ? kSteadyBank : kGentleBank) : kMaxBank;
         // Rolled into and out of turns at a passenger's pace (about 4 deg/s), never snapped.
-        const float bankWanted = track ? std::clamp(1.6f * herr, -maxBank, maxBank) : 0.0f;
+        // (Below 25 m/s a bank turns it far quicker: an ultralight banks less for the same error, or it weaves.)
+        const float slow = std::clamp(a.state.airspeed / 25.0f, 0.35f, 1.0f);
+        const float bankWanted = track ? std::clamp(1.6f * slow * slow * herr, -maxBank, maxBank) : 0.0f;
         m_bankCmd += std::clamp(bankWanted - m_bankCmd, -0.07f * dt, 0.07f * dt);
         bankTo(a, m_bankCmd, dt, in);
         // (Gentle: climbs and descents of 600 ft/min, the floor within a degree or two of level.)
@@ -413,16 +415,34 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::TakeoffRoll: {
         in.throttleFull = true;
         const float vr = 1.21f * stallSpeed(spec, flapsNow, a.position.y);
-        if (a.state.airspeed > vr) {
+        // (A wing as lightly loaded as the 1903 flyer's, about 6 kg a square metre (an ultralight like the Treecreeper carries nearly twice that, and climbs), has barely more power than it
+        // needs: off the ground it stays low, nose only just up, gathering speed in ground effect to climb.)
+        const bool lightWing = spec.mass / spec.wingArea < 8.0f;
+        if (lightWing && !a.state.onGround) {
+            const float vs = stallSpeed(spec, flapsNow, a.position.y);
+            pitchTo(a, glm::radians(std::clamp(3.0f + 1.5f * (a.state.airspeed - 1.45f * vs), 1.0f, 9.0f)), 6.0f, in);
+            // It can't climb out of ground effect (nor could the real one: its flights were 12 to 59 s, a few
+            // metres up), so it flies a hop down the runway and lands on its skids: forty seconds in the air, or
+            // half a kilometre of runway left.
+            const float left = glm::dot(xz(m_plan.departure.end) - here, m_plan.departure.dir());
+            if (a.sinceGround > 40.0f || left < 500.0f) {
+                setPhase(PilotPhase::Flare);
+                return;
+            }
+        } else if (a.state.airspeed > vr) {
             // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying. (A taildragger
             // flies itself off from tail-up at 6.)
-            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : lightWing ? 0.12f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
         } else if (spec.tailwheel && a.state.airspeed > 0.45f * vr) {
             pitchTo(a, 0.03f, 10.0f, in); // stick forward: the tail up, the nose down to see over it
         }
         bankTo(a, 0.0f, dt, in);
         if (a.state.onGround)
             steerOnGround(a, m_plan.departure, in);
+        if (spec.dropsGear && !a.state.onGround && a.sinceGround > 1.0f && a.state.gearLeverDown && m_pressWait <= 0.0f) {
+            in.gear = true; // (its trolley let go, as soon as it's flying)
+            m_pressWait = 0.5f;
+        }
         if (!a.state.onGround && agl > 10.0f)
             setPhase(PilotPhase::Climb);
         return;
@@ -442,7 +462,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             in.throttle = 0.0f;
             m_leverTrim = 0.6f; // (the climb thrust it settles on once clear)
         }
-        if (!a.state.onGround && a.velocity.y > 2.0f && agl > 25.0f && a.state.gearLeverDown && m_pressWait <= 0.0f) {
+        // (A trolley it takes off from is let go as soon as it's flying: the 1903 flyer left its own on the rail.)
+        const bool clear = spec.dropsGear ? a.sinceGround > 1.0f : a.velocity.y > 2.0f && agl > 25.0f;
+        if (!a.state.onGround && clear && a.state.gearLeverDown && m_pressWait <= 0.0f) {
             in.gear = true;
             m_pressWait = 0.5f;
         }
@@ -521,7 +543,9 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             return;
         }
         if (!onFinal) {
-            const glm::vec2 ip = aim - d * (20000.0f * k);
+            // (Far enough out for a clean, quick light aircraft to turn onto the centreline and settle by 2 km out:
+            // three and a half minutes at its approach speed.)
+            const glm::vec2 ip = aim - d * std::max(20000.0f * k, 220.0f * approachSpeed(spec));
             flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, std::min(105.0f, spec.cruiseSpeed)), 8.0f);
             return;
         }
@@ -557,9 +581,24 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
     case PilotPhase::Flare: {
         const Runway& rw = m_plan.arrival;
         const glm::vec2 d = rw.dir();
+        if (spec.mass / spec.wingArea < 8.0f) {
+            // The 1903 flyer's hop ends with the power eased back, the nose held just up, and it settles onto its
+            // skids at little more than its flying speed (no flare to speak of: pull up and it stalls).
+            const float vs = stallSpeed(spec, 0, a.position.y);
+            in.throttleIdle = agl < 1.2f;
+            if (!in.throttleIdle)
+                in.throttle = std::clamp((std::clamp(0.7f + 0.3f * (1.35f * vs - a.state.airspeed), 0.4f, 1.0f) - a.state.throttleLever) * 6.0f, -1.0f, 1.0f);
+            pitchTo(a, glm::radians(std::clamp(2.0f + 1.5f * (a.state.airspeed - 1.4f * vs), 0.0f, 6.0f)), 6.0f, in);
+            bankTo(a, 0.0f, dt, in);
+            if (a.state.onGround)
+                setPhase(PilotPhase::Rollout);
+            return;
+        }
         // Levers back, wings level, nose along the runway (the rudder takes out any crab), and the sink
         // checked to a firm touch of a metre a second or so.
-        in.throttleIdle = agl < 9.0f;
+        // (A draggy slow one, an ultralight, keeps a little power on till it's nearly down, or it bleeds off
+        // to the stall in the flare.)
+        in.throttleIdle = agl < 9.0f && a.state.airspeed > 1.12f * stallSpeed(spec, a.state.flapLever, a.position.y);
         if (!in.throttleIdle)
             speedTo(a, approachSpeed(spec) - 2.0f, dt, in);
         const float right = glm::dot(here - xz(rw.start), rightOf(d));

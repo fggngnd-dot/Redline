@@ -17,6 +17,8 @@ struct TrafficLightPlacement {
     glm::vec3 position{0.0f}; // foot of the pole
     float yaw = 0.0f;         // the way the traffic it faces is travelling (radians, 0 = +Z)
     Signal signal = Signal::Red;
+    int lx = 0, lz = 0; // the junction (Streets.h)
+    int corner = 0;     // which of its approaches (0..3)
 };
 
 // Every traffic light within `radius` of a point, with what it shows at `time`.
