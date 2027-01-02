@@ -58,7 +58,7 @@ std::vector<CarModelData>& editableModels()
     static std::vector<CarModelData> all = [] {
         std::vector<CarModelData> m;
         for (const CarDesign& d : carCatalogue())
-            m.push_back(buildCarModel(d));
+            m.push_back(buildCarModel(d, true)); // (as the game does: every model's light copy at once took 13 GB, more than a CI runner has)
         return m;
     }();
     return all;
@@ -511,7 +511,9 @@ int main()
             // (A short 1930s van trailer on its own, its kingpin plate and frame rails right behind the headboard:
             // the headboard gives a few centimetres. It only meets a wall that hard behind a tractor, whose own crash
             // is the one checked above it.)
-            check(crush > (lightTrailer ? 0.025f : 0.06f) && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
+            // (Nor an armoured hull's glacis plate, a tank's or a tracked carrier's: it dents a few centimetres.)
+            const bool armour = car->vehicle->settings().skidSteer;
+            check(crush > (lightTrailer || armour ? 0.025f : 0.06f) && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {
             // GTA-style, not a lab crash test: a deep dent where it hit, the car still reads as itself.
