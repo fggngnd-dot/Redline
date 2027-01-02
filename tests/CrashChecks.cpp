@@ -538,6 +538,11 @@ int main()
         const float crush = car->crash ? noseCrush(*car->crash) : 0.0f;
         check(crush < 0.08f, "14 km/h into a wall: a few cm at most", crush);
         check(!car->crash || partsIn(*car->crash, PartState::Gone) == 0, "14 km/h: nothing falls off", 0);
+        // (Where the game puts a headlight's beam: main.cpp drawCar.)
+        const CarModelData& md = models()[0];
+        const glm::vec3 lamp(md.halfExtents.x * 0.62f, md.center.y * 0.55f, md.halfExtents.z);
+        check(!car->crash || (!car->crash->smashedAt(lamp) && !car->crash->smashedAt(lamp * glm::vec3(-1, 1, 1))),
+              "14 km/h: the headlights still shine", 0);
     }
     // Determinism: the same crash twice gives the same lattice, bit for bit.
     {
@@ -563,6 +568,10 @@ int main()
         check(c.engineHealth < 0.2f, "110 km/h: the engine is wrecked", c.engineHealth);
         check(car->vehicle->enginePower() < 0.45f, "110 km/h: it has lost most of its power", car->vehicle->enginePower());
         check(!ignitions.empty(), "110 km/h: a wrecked engine catches fire", double(ignitions.size()));
+        const CarModelData& md = models()[0];
+        const glm::vec3 lamp(md.halfExtents.x * 0.62f, md.center.y * 0.55f, md.halfExtents.z);
+        check(c.smashedAt(lamp) && c.smashedAt(lamp * glm::vec3(-1, 1, 1)),
+              "110 km/h: both headlights are smashed and dark (vvslov 01-02: a wreck lit its own bumper white)", 0);
         check(partsIn(c, PartState::Loose) + partsIn(c, PartState::Gone) >= 1, "110 km/h: a panel pops or comes off",
               partsIn(c, PartState::Loose) + partsIn(c, PartState::Gone));
         std::printf("  110 km/h drivetrain: gearbox %.2f (top gear %d), shafts %s%s, steering %.2f, cabin intrusion %.0f cm\n",
@@ -1293,7 +1302,8 @@ int main()
                 // (A loose panel that has come off is no longer drawn on the car.)
                 size_t gone = 0;
                 const CarCrash& c = *car->crash;
-                const size_t own = cutTriangleCount(game[m].body); // (its long triangles split: DamageView)
+                // (Its long triangles split, and the inner faces of its panels: DamageView.)
+                const size_t own = cutTriangleCount(game[m].body) + view.backingTriangles(int(m), 0);
                 for (size_t p = 0; p < c.view().parts.size(); ++p)
                     if (c.view().parts[p] == PartState::Gone)
                         gone = 1;

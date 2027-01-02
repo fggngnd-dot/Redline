@@ -77,6 +77,9 @@ public:
     float shardsAt = -1e9f, shardSpeed = 0.0f; // the last spray of glass and bits (CrashSystem::spray)
     // The engine's power fraction for the vehicle (crash, bullets and heat together).
     float enginePower() const;
+    // A lamp at `at` (car frame) smashed by the crash: the metal round it folded or pushed in (DamageView draws its
+    // face dark then: bendPiece), so it throws no more light.
+    bool smashedAt(const glm::vec3& at) const;
 
     // How much work the last job did (for the cost report).
     float lastJobMs = 0.0f;

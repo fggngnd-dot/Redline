@@ -11083,6 +11083,7 @@ int run(int argc, char** argv, bool timeTravel)
         // on it. Standing about 14 m from a stopped car, the camera's sway crossed the wheels' line every few
         // frames and the spokes jumped between the two wheel models (vvslov's 12-29 playtest, 0:57).
         const void* drawKey = nullptr;
+        const sandbox::softbody::CarCrash* drawCrash = nullptr; // the crashed car drawCar draws now (its lamps)
         static std::unordered_map<const void*, uint8_t> detailWas, detailNow;
         detailWas.swap(detailNow);
         detailNow.clear();
@@ -11218,9 +11219,13 @@ int run(int argc, char** argv, bool timeTravel)
                 // reach about twice as far, level and narrower (a real high beam lights ~100 m).
                 const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
                 for (int s = -1; s <= 1; s += 2) {
+                    // A lamp the crash smashed throws no light (vvslov 01-02: a blue car's torn-off front bumper, lying in
+                    // front of it, lit white by the wreck's own headlights).
+                    const glm::vec3 lamp(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f, md.halfExtents.z + 0.05f);
+                    if (drawCrash && drawCrash->smashedAt(lamp - glm::vec3(0.0f, 0.0f, 0.05f)))
+                        continue;
                     redline::LocalLight beam;
-                    beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
-                                                          md.halfExtents.z + 0.05f);
+                    beam.position = pos + rot * lamp;
                     beam.direction = glm::normalize(fwd + side * (float(s) * (highBeams ? 0.02f : 0.05f)) +
                                                     glm::vec3(0.0f, highBeams ? -0.025f : -0.09f, 0.0f));
                     beam.radius = highBeams ? 95.0f : 40.0f;
@@ -11430,6 +11435,7 @@ int run(int argc, char** argv, bool timeTravel)
         // the way a camera's does in a car: see cabinExposure below.) Only cars within a few metres are looked at.
         for (const auto& c : sim.cars().cars()) {
             drawKey = &*c;
+            drawCrash = c->crash.get();
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
             const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
             if (cabinView < 1.0f && glm::length(pos - viewPos) < 8.0f) {
@@ -11592,6 +11598,7 @@ int run(int argc, char** argv, bool timeTravel)
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
             drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
         }
+        drawCrash = nullptr;
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
         // REDLINE_CAR_STATS=1: what the cars cost this frame (logged once a second): how many were drawn and the

@@ -519,6 +519,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+  Each panel also gets an inner face (`DamageView::addBacking`: the same triangles turned round, 4 mm in, dark
+  primer), so a door hanging open or a step bent back is solid from behind too instead of see-through. A panel
+  that tears off loses it again and gets its real thickness (`debrisShape`).
+- **Smashed lamps go dark**: a headlight whose metal the crash folded or pushed in more than 12 cm
+  (`CarCrash::smashedAt`) throws no beam, so a wreck no longer floodlights its own torn-off bumper white.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can
   reach. That's about 1 m plus 5 cm for every m/s of the hit, up to 3 m, and longer on trucks. Past that,
   the structure stays springy for that hit and settles back afterwards. So a car rear-ended at 70 km/h

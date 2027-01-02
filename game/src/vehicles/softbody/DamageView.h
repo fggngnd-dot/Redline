@@ -45,6 +45,9 @@ size_t cutTriangleCount(const redline::MeshData& body);
 
 class DamageView {
 public:
+    // The triangles of the backs given to a model's loose panels (their inner faces, Piece::backIndices): what a
+    // crashed car draws past its own cut body (for the checks). 0 while it isn't cut.
+    size_t backingTriangles(int model, int variant) const;
     DamageView(const std::vector<CarModelData>& models, const CrashSystem& crashes);
     ~DamageView();
 
@@ -87,6 +90,8 @@ private:
         redline::MeshData data;                // vertices in the car frame, as built
         std::vector<SkinWeights> skin;
         bool glass = false;
+        // A panel's back (addBacking): from these on, the skin's inner face, a few mm in. 0 = it has none.
+        size_t backVertices = 0, backIndices = 0;
     };
     struct Split {
         std::vector<Piece> shell;              // [near body, near glass, far body]
@@ -146,6 +151,7 @@ private:
     // the first crash, whichever comes first; the other waits for it).
     void build(int model, int variant, bool parallel = true);
     // Cuts a split's variant from `src` (any thread: it reads only what it's given).
+    static void addBacking(Piece& piece);
     static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
                         bool parallel, bool fine, const DoorCut* doors = nullptr);
     // A handed-over car's real doors, hood and trunk for that variant (DoorCuts.h), if matched to its light copy.
