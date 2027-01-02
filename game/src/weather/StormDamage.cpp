@@ -253,7 +253,7 @@ void StormDamage::fill(BlockCache& b)
         c.kind = DownKind::Pole;
         c.key = p.id;
         c.base = p.base;
-        c.height = kPoleHeight;
+        c.height = poleHeight();
         c.radius = 0.16f;
         c.strength = std::exp(0.08f * bell(p.id));
         c.transformer = p.transformer;
@@ -448,7 +448,7 @@ void StormDamage::fallPole(const PoleSite& site, glm::vec2 dir)
     c.kind = DownKind::Pole;
     c.key = site.id;
     c.base = site.base;
-    c.height = kPoleHeight;
+    c.height = poleHeight();
     c.radius = 0.16f;
     c.strength = 1.0f;
     c.transformer = site.transformer;

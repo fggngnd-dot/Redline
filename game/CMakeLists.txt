@@ -215,6 +215,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/props/StreetKit.cpp
+    src/props/StreetKit.h
     src/CityGlow.cpp
     src/CityGlow.h
     src/StreetProps.h
@@ -339,6 +341,7 @@ add_library(RedlineGame STATIC
     src/aircraft/Pilot.cpp
     src/aircraft/Rotorcraft.cpp
     src/aircraft/Helicopters.cpp
+    src/aircraft/Planes.cpp
     src/aircraft/Airship.cpp
     src/aircraft/Rotorcraft.h
     src/aircraft/Pilot.h
@@ -398,6 +401,8 @@ add_library(RedlineGame STATIC
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
     src/vehicles/CarFences.cpp
+    src/vehicles/Amphibian.cpp
+    src/vehicles/Amphibian.h
     src/vehicles/WalkIn.cpp
     src/vehicles/WalkInPlan.cpp
     src/vehicles/WalkInSim.cpp

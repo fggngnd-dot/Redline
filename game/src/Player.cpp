@@ -340,6 +340,27 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation, const re
     m_controller.park(hips);
 }
 
+void Player::lieProne(const glm::vec3& hips, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    // The standing body turned a quarter over about the left-right axis: its up along the aircraft's nose, its
+    // front to the ground. Head lifted to see ahead; arms reaching forward, elbows bent onto the levers; legs
+    // straight out behind, toes pointed.
+    using namespace redline::physics;
+    HumanoidPose p = lyingPose();
+    p.local[Head] = glm::angleAxis(-0.95f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[UpperArmL] = glm::angleAxis(-0.25f, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(-2.55f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[UpperArmR] = glm::angleAxis(0.25f, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::angleAxis(-2.55f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[ForeArmL] = glm::angleAxis(-0.6f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[ForeArmR] = glm::angleAxis(-0.6f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[FootL] = glm::angleAxis(0.9f, glm::vec3(1.0f, 0.0f, 0.0f));
+    p.local[FootR] = glm::angleAxis(0.9f, glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::quat r = rotation * glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    m_rig.poseToWorld(p, hips - r * m_rig.restJoint(Pelvis), r, m_bones);
+    m_controller.park(hips);
+}
+
 float Player::hipHeight() const { return m_rig.restJoint(Pelvis).y; }
 
 void Player::holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation)

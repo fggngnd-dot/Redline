@@ -769,9 +769,51 @@ void Simulation::putPlayerInWater(float x, float z, float yaw)
     m_player->startSwimming();
 }
 
+// The turn of the piece a machine's cab sits on (an excavator's upper on its swing lever), about its pivot: the
+// identity when the seat is on the body. A cab that slides instead (a pushback tug's, raised to see over a nose)
+// gives its rise in `shift`.
+static glm::quat seatTurn(const CarModelData& md, const Car& car, glm::vec3& pivot, glm::vec3* shift = nullptr)
+{
+    pivot = glm::vec3(0.0f);
+    if (shift)
+        *shift = glm::vec3(0.0f);
+    if (md.seatPiece < 0 || size_t(md.seatPiece) >= md.parts.size())
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const PiecePart& p = md.parts[size_t(md.seatPiece)];
+    if (p.driver != PieceDriver::Work || p.which < 0 || p.which >= 8)
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const float v = std::clamp(car.work[size_t(p.which)], -1.0f, 1.0f);
+    float at = v; // (its table: lever -1..1 to degrees, or to a share of a slide's travel)
+    if (p.table.size() >= 2) {
+        at = p.table.back().y;
+        for (size_t i = 1; i < p.table.size(); ++i)
+            if (v <= p.table[i].x) {
+                const float k = (v - p.table[i - 1].x) / std::max(p.table[i].x - p.table[i - 1].x, 1e-6f);
+                at = p.table[i - 1].y + (p.table[i].y - p.table[i - 1].y) * std::clamp(k, 0.0f, 1.0f);
+                break;
+            }
+    }
+    pivot = p.pivot;
+    if (p.slide != 0.0f) {
+        if (shift)
+            *shift = glm::normalize(p.axis) * (at * p.slide);
+        return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+    return glm::angleAxis(glm::radians(at * p.degrees), glm::normalize(p.axis));
+}
+
 glm::vec3 Simulation::seatPosition(const Car& car) const
 {
-    return car.current.position + car.current.rotation * m_carModels[size_t(car.model)].driverSeat;
+    const CarModelData& md = m_carModels[size_t(car.model)];
+    glm::vec3 pivot, shift;
+    const glm::quat turn = seatTurn(md, car, pivot, &shift);
+    return car.current.position + car.current.rotation * (pivot + turn * (md.driverSeat - pivot) + shift);
+}
+
+glm::quat Simulation::seatRotation(const Car& car) const
+{
+    glm::vec3 pivot;
+    return car.current.rotation * seatTurn(m_carModels[size_t(car.model)], car, pivot);
 }
 
 void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float yaw)
@@ -2487,12 +2529,41 @@ void Simulation::step(const SimInput& rawInput)
         for (vehicles::Command c : input.vehicleCommands)
             vc.command(c);
         vc.setHighBeamFlash(input.flashHighBeams);
+        if (input.carBoost && m_playerCar->vehicle) {
+            // Testing (dev menu "Boost for cars"): a shove along the car's nose, about 1.2 g on top of its own
+            // engine, easing off towards 110 m/s (~400 km/h). Pushed at the centre of mass, so it doesn't lift the nose.
+            const glm::vec3 nose = m_playerCar->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            const float along = glm::dot(m_playerCar->vehicle->state().velocity, nose);
+            const float ease = std::clamp(1.0f - along / 110.0f, 0.0f, 1.0f);
+            const float mass = m_playerCar->vehicle->settings().mass;
+            m_physics->bodies().AddForce(m_playerCar->vehicle->body(), toJolt(nose * (12.0f * mass * ease)));
+            m_physics->bodies().ActivateBody(m_playerCar->vehicle->body());
+        }
     }
     if (input.leaveRunning && !m_playerCar && m_cars->lastCarId)
         for (const auto& c : m_cars->cars())
             if (c->id == m_cars->lastCarId)
                 c->controls.command(vehicles::Command::LeaveRunning);
+    if (m_playerCar)
+        m_playerCar->levers = input.levers;
+    {
+        // A working machine's levers, shown for its first ten seconds at the controls.
+        const CarModelData* md = m_playerCar ? &m_carModels[size_t(m_playerCar->model)] : nullptr;
+        const uint32_t id = md && md->levers ? m_playerCar->id : 0u;
+        if (id != m_machineHintCar) {
+            m_machineHintCar = id;
+            m_machineHintUntil = m_time + 10.0f;
+        }
+        m_machinePrompt.clear();
+        if (id && m_time < m_machineHintUntil) {
+            static const char* keys[6] = {"I/K", "Q/E", "T/G", "Shift+I/K", "Shift+Q/E", "Shift+T/G"};
+            for (size_t k = 0; k < 6; ++k)
+                if (!md->leverNames[k].empty())
+                    m_machinePrompt += (m_machinePrompt.empty() ? "" : "    ") + std::string(keys[k]) + ": " + md->leverNames[k];
+        }
+    }
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, boardingInput(input.drive), kStep); }
+    { RL_SIM_SCOPE("sim: amphibians"); stepAmphibians(boardingInput(input.drive)); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
@@ -4484,6 +4555,39 @@ int Simulation::groundKindAt(glm::vec2 p) const
 
 bool Simulation::pavedAt(glm::vec2 p) const { return groundKindAt(p) != 2; }
 
+void Simulation::stepAmphibians(const redline::physics::DriverInput& drive)
+{
+    // Which models float (looked up once).
+    static const std::vector<const vehicles::AmphibianDesign*> designs = [] {
+        std::vector<const vehicles::AmphibianDesign*> out;
+        for (const CarDesign& d : carCatalogue())
+            out.push_back(vehicles::amphibianFor(d.slug));
+        return out;
+    }();
+    for (const auto& c : m_cars->cars()) {
+        const size_t model = size_t(c->model);
+        if (!c->vehicle || model >= designs.size() || !designs[model])
+            continue;
+        const glm::vec3 at = c->current.position;
+        const glm::vec2 xz{at.x, at.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(xz, &level);
+        const bool sea = !inland && m_sea && m_world->groundHeight(xz) < kWaterLevel && !m_world->dugBelowSea(xz);
+        if (!inland && !sea) {
+            m_amphibians.erase(c->id);
+            continue;
+        }
+        water::FlatWater lake; // (a lake inland lies flat at its own level)
+        lake.level = level;
+        water::WaterSampler& w = inland ? static_cast<water::WaterSampler&>(lake) : static_cast<water::WaterSampler&>(*m_sea);
+        const bool player = c.get() == m_playerCar;
+        const float throttle = player ? drive.throttle - drive.brake : 0.0f; // (the brake pedal backs the propeller)
+        const float steer = player ? drive.steer : 0.0f;
+        vehicles::stepAmphibian(*m_physics, *c->vehicle, carCatalogue()[model].physics.mass, *designs[model],
+                                m_amphibians[c->id], w, throttle, steer, kStep);
+    }
+}
+
 void Simulation::stepRoadGrip()
 {
     if (!m_weather)
@@ -4513,7 +4617,11 @@ void Simulation::stepRoadGrip()
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);
-            c->vehicle->setWheelSurface(i, g.surface);
+            redline::physics::WheelSurface under = g.surface;
+            // (How much of it is snow or ice, for a snowmobile's skis and track: VehicleSettings::snowRunner.)
+            under.snow = std::clamp(g.snow + 0.6f * g.slush + g.ice + (g.onIce || in.kind == weather::Ground::LakeIce ? 1.0f : 0.0f),
+                                    0.0f, 1.0f);
+            c->vehicle->setWheelSurface(i, under);
             WheelRoad& r = c->road[size_t(i)];
             r.wet = g.wet;
             r.snow = g.snow;

@@ -1952,13 +1952,15 @@ int main()
             check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
             glm::vec3 lo, hi;
             streetPropCollider(lamp, lo, hi);
-            const glm::vec3 from = knocks.knocked().back().position;
+            // (Measured at the pole's middle: vvslov's 9 m cobra heads swing their foot back as they topple.)
+            const KnockedProp& hit = knocks.knocked().back();
+            const glm::vec3 from = hit.position + hit.rotation * hit.centreOffset;
             for (int i = 0; i < 60; ++i) {
                 physics.step(1.0f / 60.0f);
                 knocks.step(1.0f / 60.0f, {}, lamp.position);
             }
             const KnockedProp& thrown = knocks.knocked().back();
-            const float moved = glm::length(thrown.position - from);
+            const float moved = glm::length(thrown.position + thrown.rotation * thrown.centreOffset - from);
             const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
             std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
             check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);

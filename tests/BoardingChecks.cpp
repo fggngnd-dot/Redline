@@ -236,6 +236,29 @@ int main()
         check(rolling > 7.0f && !everDown && !sim.playerCar() && sim.player().state() == Player::State::OnFoot,
               "rolling at 30 km/h, F: he brakes to a stop and climbs out on his feet (not thrown down)", everDown ? 0.0 : 1.0);
     }
+    std::printf("The dev boost (dev menu \"Boost for cars\"):\n");
+    {
+        // A second from a standstill on the throttle, with and without the boost held: short, so the car
+        // is off and rolling before it can reach anything in the street.
+        const int model = findModel(sim, [](const CarDesign& d, const CarModelData& m) { return d.style == BodyStyle::Sedan && !m.tractor; });
+        auto run = [&](bool boost) {
+            Simulation fresh(world); // (a street of its own: nothing left over from the scenes above)
+            for (int i = 0; i < 180; ++i)
+                fresh.update({}, Simulation::kStep);
+            fresh.spawnPlayerInCar(model, fresh.player().feet(), fresh.player().yaw());
+            for (int i = 0; i < 30; ++i)
+                fresh.update({}, Simulation::kStep);
+            SimInput go; // (on the throttle: a car standing still holds itself on its brakes)
+            go.drive.throttle = 1.0f;
+            go.carBoost = boost;
+            for (float t = 0.0f; t < 1.0f; t += Simulation::kStep)
+                fresh.update(go, Simulation::kStep);
+            return fresh.playerCar() && fresh.playerCar()->vehicle ? glm::length(fresh.playerCar()->vehicle->state().velocity) : -1.0f;
+        };
+        const float still = run(false), boosted = run(true);
+        std::printf("    (after 1 s: %.2f m/s without, %.1f m/s with the boost held)\n", still, boosted);
+        check(boosted > still + 4.0f, "the boost held shoves the car forward from a standstill", boosted);
+    }
     if (g_failures)
         std::printf("%d boarding check(s) FAILED\n", g_failures);
     else
