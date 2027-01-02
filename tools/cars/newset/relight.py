@@ -26,6 +26,10 @@ STILL = {"fixed", "door0", "door1", "hood", "wiper"}
 BASE = {1: 1.0, 2: 0.1, 3: 0.015}
 RATIO = dict(BASE)
 BUDGET = {1: 1e12, 2: 120000, 3: 12000}  # most triangles a level may have (the ratio shrinks to fit)
+FAR_SMALL = 0.5  # (past ~40 m a moving piece under 50 cm stays still in the far body: keeps packs under
+                 # OneOffCars' 512 meshes; the Ox's track shoes and rollers made 608)
+FAR_GONE = 0.35  # (and a moving piece under 35 cm is left out there)
+FAR_SCALE = [1.0]
 FAR_MAX = 11800  # (DrivingChecks: a far body under 12k triangles)
 FLOOR = {1: 400, 2: 120, 3: 24}      # pieces this small or smaller are kept whole
 GLASS_TINT = (0.02, 0.022, 0.025)
@@ -168,23 +172,28 @@ def relight(folder):
     pieces = {k: cat(v) for k, v in pieces.items()}
     total = sum(len(f["T"]) for f in pieces.values())
     for level in (1, 2, 3):
-        RATIO[level] = min(BASE[level], BUDGET[level] / total)
+        RATIO[level] = min(BASE[level], BUDGET[level] / total) * (FAR_SCALE[0] if level == 3 else 1.0)
     light, counts = [], {}
     for level in (1, 2, 3):
         bodies, glass, lps = [], [], []
         for name, f in sorted(pieces.items()):
             body, gl = level_mesh(f, level, True)
-            if name in moving and name != "body":
+            small = level == 3 and np.ptp(f["P"], 0).max() < FAR_SMALL
+            if name in moving and name != "body" and not small:
                 both = cat([body, gl])
                 if both is not None:
                     lps.append(("lp%d:%s" % (level, name), packed(both)))
             else:
+                if small and name in moving and np.ptp(f["P"], 0).max() < FAR_GONE:
+                    continue  # (a hose link or a lever: past 40 m it is under a pixel)
                 bodies.append(body)
                 glass.append(gl)
         b = cat(bodies)
-        if level == 3 and len(b["T"]) > FAR_MAX:
-            # (the far body must stay under the game's 12k triangles: once more, as a whole, to fit)
-            b = decimate(b, FAR_MAX * 0.95 / len(b["T"]), 0)
+        aim = 0.95
+        while level == 3 and len(b["T"]) > FAR_MAX and aim > 0.3:
+            # (the far body must stay under the game's 12k triangles: again, as a whole, until it fits)
+            b = decimate(b, FAR_MAX * aim / len(b["T"]), 0)
+            aim -= 0.15
         counts[level] = len(b["T"]) + sum(len(m["T"]) for _, m in lps)
         counts["body%d" % level] = len(b["T"])
         if level == 1:
@@ -195,6 +204,9 @@ def relight(folder):
         else:
             light.append(("mid" if level == 2 else "far", packed(b)))
         light += lps
+    if counts["body3"] > FAR_MAX and FAR_SCALE[0] > 0.2:
+        FAR_SCALE[0] *= 0.9 * FAR_MAX / counts["body3"]  # (over the 12k: all of level 3 again, thinner)
+        return relight(folder)
     nd = dict(near)
     for name, src, level in (("wheel_front", "wheel_front", 1), ("wheel_rear", "wheel_rear", 1),
                              ("wheel_front_far", "wheel_front", 2), ("wheel_rear_far", "wheel_rear", 2),
@@ -211,4 +223,5 @@ def relight(folder):
 
 if __name__ == "__main__":
     for d in sys.argv[1:]:
+        FAR_SCALE[0] = 1.0
         relight(d)

@@ -33,6 +33,9 @@ LAMP, GLASS, CHROME = 14, 13, 12
 POD_MODE = False  # (--pods: the machines' LED work lamps, grids of white domes, lit as work lamps with a lens)
 
 
+WORK = 9  # (the game's work light: LampKind 9, lit with the high beams)
+
+
 def arrays(m):
     return points(m), decode_oct(m["oct"]), m["C"].astype(float), m["M"].copy(), m["U"].astype(float), m["T"].astype(np.int64)
 
@@ -201,8 +204,8 @@ def fix_mesh(name, m, dry, log, lamps=None, found_lamps=None):
         relit |= domes(name, C, U, T, lab, Fc, lampf, log)
         for pod in pods(name, P, C, M, U, T, lab, Fc, A, lampf):
             add.append(pod_lens(pod))
-            U[np.unique(T[pod["faces"]].ravel()), 0] = 0.0  # (its domes lit as the work lamp they are)
-            log.append("  %s: LED work lamp at %s looking %s, %d domes: lens, kind 0" % (
+            U[np.unique(T[pod["faces"]].ravel()), 0] = WORK  # (its domes lit as the work lamp they are)
+            log.append("  %s: LED work lamp at %s looking %s, %d domes: lens, kind 9" % (
                 name, np.round(pod["centre"], 2), np.round(pod["o"], 2), len(pod["pts"])))
             if found_lamps is not None:
                 found_lamps.append(dict(piece=name, pod=True, centre=pod["centre"], o=pod["o"], pts=pod["pts"],
@@ -289,7 +292,7 @@ def pod_lens(pod):
     xu, xv = (G - mu) @ u, (G - mu) @ v
     ring = np.array([mu + u * x + v * y for x in (xu.min() - 0.016, xu.max() + 0.016) for y in (xv.min() - 0.016, xv.max() + 0.016)])
     ring = ring + np.outer(np.full(len(ring), (mouth - pod["centre"]) @ n), n)
-    return lens(mouth, n, ring, np.array([1.0, 1.0, 1.0]), 0)
+    return lens(mouth, n, ring, np.array([1.0, 1.0, 1.0]), WORK)
 
 
 def fix_known(name, P, N, C, M, U, T, lab, Fc, Gu, A, lampf, lamps, dry, m, log):
@@ -303,8 +306,8 @@ def fix_known(name, P, N, C, M, U, T, lab, Fc, Gu, A, lampf, lamps, dry, m, log)
             add.append(pod_lens(L))
             span = np.linalg.norm(L["pts"] - L["centre"], axis=1).max() + 0.02
             near = lampf & (np.linalg.norm(Fc - L["centre"], axis=1) < span) & (C[T[:, 0]].min(1) > 0.85) & np.isin(kinds, (5,))
-            U[np.unique(T[near].ravel()), 0] = 0.0
-            log.append("  %s: LED work lamp at %s (from the near pack): lens, kind 0" % (name, np.round(L["centre"], 2)))
+            U[np.unique(T[near].ravel()), 0] = WORK
+            log.append("  %s: LED work lamp at %s (from the near pack): lens, kind 9" % (name, np.round(L["centre"], 2)))
             continue
         d = Fc - L["mouth"]
         along = d @ L["o"]
@@ -327,6 +330,35 @@ def fix_known(name, P, N, C, M, U, T, lab, Fc, Gu, A, lampf, lamps, dry, m, log)
     return len(lamps), bool(add) or relit
 
 
+def work9(name, m, pods_found, log):
+    """Packs swept before the work-light kind: each LED work lamp's domes and lens (white lamp faces, kind 0, on the
+    lamp's face within its reach) from kind 0 to 9, the game's work light (switched with the high beams)."""
+    P, N, C, M, U, T = arrays(m)
+    if len(T) == 0:
+        return False
+    Fc = P[T].mean(1)
+    kinds = np.round(U[T[:, 0], 0]).astype(int)
+    cand = (M[T[:, 0]] == LAMP) & (kinds == 0) & (C[T[:, 0]].min(1) > 0.85)
+    hit = np.zeros(len(T), bool)
+    for L in pods_found:
+        d = Fc - L["centre"]
+        along = d @ L["o"]
+        off = np.linalg.norm(d - np.outer(along, L["o"]), axis=1)
+        span = np.linalg.norm(L["pts"] - L["centre"], axis=1).max() + 0.03
+        h = cand & (off < span) & (along > -0.02) & (along < L["front"] + 0.006)
+        if h.any():
+            hit |= h
+            log.append("  %s: LED work lamp at %s: %d faces to kind 9" % (name, np.round(L["centre"], 2), int(h.sum())))
+    if not hit.any():
+        return False
+    U = U.copy()
+    U[np.unique(T[hit].ravel()), 0] = WORK
+    m2 = mesh(P, N, C, M, U, T)
+    m.clear()
+    m.update(m2)
+    return True
+
+
 def light_targets(name, lamps, light_names):
     """Which near pieces' lamps go in a light-pack mesh: lpN:<piece> holds that piece's, a level's body the rest."""
     if ":" in name:
@@ -344,9 +376,12 @@ def main(argv):
     ap.add_argument("slugs", nargs="+")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--pods", action="store_true", help="also the LED work lamps (the working machines)")
+    ap.add_argument("--work9", action="store_true", help="packs swept already: their LED work lamps to kind 9")
     a = ap.parse_args(argv)
     global POD_MODE
     POD_MODE = a.pods
+    if a.work9:
+        return main_work9(a)
     for slug in a.slugs:
         total = 0
         found = []
@@ -377,6 +412,37 @@ def main(argv):
             if changed and not a.dry:
                 write_pack(path, meshes)
         print("%s: %d lamp units in all" % (slug, total))
+
+
+def main_work9(a):
+    for slug in a.slugs:
+        near = os.path.join(a.packs, slug, slug + ".near.carpack")
+        if not os.path.exists(near):
+            continue
+        meshes = read_pack(near)
+        found = []
+        for name, m in meshes:
+            if name.startswith(("wheel", "brake", "glass")) or len(m["T"]) == 0:
+                continue
+            P, N, C, M, U, T = arrays(m)
+            lab, _, _ = pieces_of(m)
+            Fc = P[T].mean(1)
+            A = np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1) / 2
+            lampf = M[T[:, 0]] == LAMP
+            found += pods(name, P, C, M, U, T, lab, Fc, A, lampf)
+        for suffix in (".near.carpack", ".carpack"):
+            path = os.path.join(a.packs, slug, slug + suffix)
+            ms = meshes if suffix == ".near.carpack" else read_pack(path)
+            log, changed = [], False
+            for name, m in ms:
+                if name.startswith(("wheel", "brake", "glass")):
+                    continue
+                changed |= work9(name, m, found, log)
+            print("%s%s: %d work lamps found, %d meshes changed" % (slug, suffix, len(found), len(log)))
+            for line in log:
+                print(line)
+            if changed and not a.dry:
+                write_pack(path, ms)
 
 
 if __name__ == "__main__":
