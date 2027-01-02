@@ -82,6 +82,12 @@
 - **A grenade held ready.** Aiming a grenade or a charge, Teo holds it up by his ear, a little in front of the
   shoulder; the arm draws back only in the throw itself, 14 cm behind the shoulder (`combat/WeaponPose.cpp`;
   `REDLINE_OLD_THROW_HOLD=1`: held in the wound-up key the whole time, as before).
+- **Weapons in the hand.** A held weapon sits in the middle of the closed hand: the grip point of the person's own
+  hand skeleton (`anim::gripSocket`), in the grip the hand is in now, so it fits the sculpted hands and the old
+  body alike. The arm that aims it, the muzzle, the throw point, the left hand on a rifle's fore grip and the bow
+  string all go by the same point, and a straight arm that can't quite reach leaves the weapon in the hand, not
+  in the air (`combat::HandHold`, `combat/WeaponPose.cpp`; `REDLINE_OLD_WEAPON_GRIP=1`: 36 cm down the forearm
+  whatever the hand, as before, when weapons floated a few centimetres in front of it).
 - **Dead in a blown-up car.** When a car blows up (`CarCrash::exploded`), the people in it die where they sit:
   slumped against the seat, the chin on the chest, the hands fallen off the wheel (`Occupants::deadInSeat`;
   `REDLINE_OLD_SEATED_DEAD=1`: they kept driving).

@@ -63,7 +63,7 @@ the same data; a feature normally lands in both.
 - **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
 - **AMD FSR** (FidelityFX Super Resolution, 3.1 or newer, whichever AMD's loader picks for the card)
-  is the temporal upscaler where DLSS isn't running: the GTX 1060 minimum, AMD and Intel cards, or an
+  is the temporal upscaler where DLSS isn't running: GTX 10 cards (the GTX 1050 minimum), AMD and Intel cards, or an
   RTX card with DLSS off. It rebuilds the resolution scale's picture (Settings > Graphics > Resolution
   scale: 77%, 67%, 50%) from DLSS's own inputs (HDR colour, reversed infinite depth, motion vectors,
   exposure, jitter) and the passes after it run at the window's size as after DLSS, with the same
@@ -73,6 +73,15 @@ the same data; a feature normally lands in both.
   `-DREDLINE_FSR=OFF` skips it, `REDLINE_NO_FSR=1` never loads it, `REDLINE_FSR_AUTO_EXPOSURE=1` lets FSR
   measure exposure itself, `REDLINE_FSR_SOFTWARE=1` allows it on WARP (the CI frame `night-wet-fsr`).
   Without it the resolution scale is temporal AA plus the sharpening upscaler, as before.
+- **Variable rate shading** (Direct3D 12, VRS Tier 2: RTX 20 and newer, RX 6000 and newer, Arc; Settings >
+  Graphics > Variable rate shading, on by default; `--no-vrs` for one run): before the scene pass a compute
+  shader (`VrsRateCS`) looks at every 16-pixel tile of LAST frame's picture and motion and picks 1x1, 2x1, 1x2
+  or 2x2 for it: halved across (down) where neighbouring pixels never differ by more than a threshold in
+  brightness squeezed by the tile's own average, 2x2 where the picture moved 24 px or more. The solid world
+  takes the image's rate; people (GPU and CPU skinned), crumpled cars, leaf and hair cards, eyes and mouths,
+  glass, smoke and everything after the scene pass stay 1x1. GTX 10 cards and WARP draw exactly as before
+  (`REDLINE_VRS=1` forces it on WARP, `=0` off). Tuning: `REDLINE_VRS_THRESHOLD` (0.035; higher = coarser)
+  and `REDLINE_VRS_FAST_PX` (24). The log says `Variable rate shading on: ...` or why it is off.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
   NVIDIA Streamline, when the SDK was downloaded and the card supports it. DLSS's picture then gets
   a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.7), because far detail looks
