@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <iomanip>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <sstream>
@@ -582,6 +583,7 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 continue;
             } else {
                 sc.damage = car->damage; // shot or rammed where it stands: kept that way
+                sc.miles = car->miles;
             }
         }
         ++i;
@@ -593,6 +595,8 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 if (Car* car = cars.spawn(sc.model, sc.paint, sc.position + glm::vec3(0, 0.15f, 0), sc.yaw)) {
                     sc.carId = car->id;
                     car->damage = sc.damage;
+                    if (sc.miles >= 0.0)
+                        car->miles = sc.miles;
                 }
     // A car left standing in an empty bay is now kept.
     if (distance < 60.0f) {
@@ -622,6 +626,7 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 sc.position = at;
                 sc.yaw = std::atan2(fwd.x, fwd.z);
                 sc.damage = c->damage;
+                sc.miles = c->miles;
                 sc.carId = c->id;
                 p.cars.push_back(sc);
                 changed = true;
@@ -809,7 +814,8 @@ void PlaceSystem::writeLines(std::ostream& f) const
               << ft.position.z << " " << ft.yaw << "\n";
         for (const StoredCar& c : p.cars)
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
-              << c.position.y << " " << c.position.z << " " << c.yaw << " " << c.damage << "\n";
+              << c.position.y << " " << c.position.z << " " << c.yaw << " " << c.damage << " " << std::fixed << std::setprecision(1) << c.miles
+              << std::defaultfloat << std::setprecision(6) << "\n";
     }
 }
 
@@ -882,6 +888,8 @@ bool PlaceSystem::readLine(const std::string& line)
         if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw)) {
             if (!(s >> c.damage)) // saves before the damage was kept
                 c.damage = 0.0f;
+            if (!(s >> c.miles)) // saves before the odometer
+                c.miles = -1.0;
             c.damage = std::clamp(c.damage, 0.0f, 1.0f);
             m_places[size_t(i)].cars.push_back(c);
         }

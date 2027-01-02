@@ -467,3 +467,8 @@ target_link_libraries(RedlineDoorChecks PRIVATE RedlineGame)
 # light from their heads, the solid ones keep boxes. Without the files: every prop keeps its older model.
 add_executable(RedlineStreetPropChecks StreetPropChecks.cpp)
 target_link_libraries(RedlineStreetPropChecks PRIVATE RedlineGame)
+
+# Every car's model year and odometer (vvslov 01-02): the figures drums and a display show, starting miles, the
+# Blender dash kit, and the odometer sitting on each local full pack's speedometer face.
+add_executable(RedlineOdometerChecks OdometerChecks.cpp)
+target_link_libraries(RedlineOdometerChecks PRIVATE RedlineGame)

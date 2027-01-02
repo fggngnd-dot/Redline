@@ -175,7 +175,7 @@ ShowroomLayout layoutShowroom()
             const CarDesign& d = cat[m];
             if (int(d.vehicleClass) != c || d.hidden || d.slug == "reserved")
                 continue;
-            items.push_back({false, int(m), std::max(d.length, 1.5f), std::max(d.width, 1.0f), d.make + " " + d.model,
+            items.push_back({false, int(m), std::max(d.length, 1.5f), std::max(d.width, 1.0f), carTitle(d),
                              vehicleClassName(VehicleClass(c))});
             tallest = std::max(tallest, d.roofHeight);
         }
@@ -441,6 +441,7 @@ bool VehicleShowroom::spawnSlot(Simulation& sim, size_t i)
         c->keep = true; // never tidied away by traffic, however far the player drives
         c->dirt = 0.0f;
         c->age = 0; // as new
+        CarSystem::markNew(*c); // (test-drive miles)
         m_ids[i] = c->id;
     }
     return m_ids[i] != 0;

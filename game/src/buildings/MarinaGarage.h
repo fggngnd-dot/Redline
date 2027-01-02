@@ -101,6 +101,7 @@ public:
         glm::vec3 position{0.0f};
         float yaw = 0.0f;
         float damage = 0.0f;
+        double miles = -1.0; // its odometer (-1: an old save, it keeps its own)
         int trailer = -1;   // a semi's trailer, coupled behind it (catalogue index; -1 none)
         uint32_t carId = 0; // standing there now (0: not spawned)
     };

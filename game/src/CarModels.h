@@ -466,6 +466,8 @@ struct CarModelData {
 // shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
 // RedlineSandbox --export-car-designs DIR writes them.
 std::string carSlug(const CarDesign& design);
+// What the game calls it, model year first: "2019 Hoshida Serene" (make and model alone where it has no year).
+std::string carTitle(const CarDesign& design);
 // The catalogue index of a model by its "Make Model" name, or -1.
 int findCarModel(const std::string& makeAndModel);
 std::string carDesignJson(const CarDesign& design);

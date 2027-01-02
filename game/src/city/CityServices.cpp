@@ -1,5 +1,6 @@
 #include "CityServices.h"
 
+#include <iomanip>
 #include <sstream>
 #include <cstdio>
 #include <cstdlib>
@@ -1371,9 +1372,9 @@ void CityServices::stepImpound(const World& w, const CityInput& in, CarSystem& c
         const ImpoundedCar& ic = m_impounded[pick];
         const int fee = era::price(kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed), w.settings().year);
         const CarDesign& d = carCatalogue()[size_t(ic.model)];
-        m_prompt = "E: pay $" + std::to_string(fee) + " and get your " + d.make + " " + d.model + " back";
+        m_prompt = "E: pay $" + std::to_string(fee) + " and get your " + carTitle(d) + " back";
         if (in.cash < fee)
-            m_prompt = "Impound: $" + std::to_string(fee) + " to get your " + d.make + " " + d.model + " back (not enough cash)";
+            m_prompt = "Impound: $" + std::to_string(fee) + " to get your " + carTitle(d) + " back (not enough cash)";
         if (!in.interact || in.cash < fee)
             return;
         // Paid: the car's brought round to the kerb outside the gate.
@@ -1394,12 +1395,14 @@ void CityServices::stepImpound(const World& w, const CityInput& in, CarSystem& c
         m_events.push_back(paid);
         if (Car* car = cars.spawn(ic.model, ic.paint, glm::vec3(at.x, w.settings().kerbHeight * 0.0f + 0.35f, at.y), yaw)) {
             car->damage = ic.damage;
+            if (ic.miles >= 0.0)
+                car->miles = ic.miles;
             cars.lastCarId = car->id;
         }
         CityEvent out;
         out.kind = CityEvent::Kind::Released;
         out.position = glm::vec3(at.x, 0.0f, at.y);
-        out.text = std::string("Your ") + d.make + " " + d.model + " is at the kerb";
+        out.text = std::string("Your ") + carTitle(d) + " is at the kerb";
         m_events.push_back(out);
         m_impounded.erase(m_impounded.begin() + std::ptrdiff_t(pick));
         m_prompt.clear();
@@ -1654,7 +1657,7 @@ void CityServices::impoundRecord(const World& w, CarSystem& cars, const Car& car
             lot = int(i);
         }
     }
-    m_impounded.push_back({car.model, car.paintPick, car.damage, lot, m_day});
+    m_impounded.push_back({car.model, car.paintPick, car.damage, lot, m_day, car.miles});
     CityEvent e;
     e.kind = CityEvent::Kind::Towed;
     e.position = car.current.position;
@@ -1675,7 +1678,8 @@ void CityServices::impoundAfterArrest(const World& w, CarSystem& cars, Car& car)
 void CityServices::saveImpound(std::ostream& out) const
 {
     for (const ImpoundedCar& c : m_impounded)
-        out << "impound " << c.model << " " << c.paint << " " << c.damage << " " << c.lot << " " << c.dayTowed << "\n";
+        out << "impound " << c.model << " " << c.paint << " " << c.damage << " " << c.lot << " " << c.dayTowed << " " << std::fixed << std::setprecision(1) << c.miles << std::defaultfloat
+            << std::setprecision(6) << "\n";
 }
 
 bool CityServices::loadImpoundLine(const std::string& line)
@@ -1684,8 +1688,11 @@ bool CityServices::loadImpoundLine(const std::string& line)
         return false;
     std::istringstream s(line.substr(8));
     ImpoundedCar c;
-    if (s >> c.model >> c.paint >> c.damage >> c.lot >> c.dayTowed && c.model >= 0 && c.lot >= 0)
+    if (s >> c.model >> c.paint >> c.damage >> c.lot >> c.dayTowed && c.model >= 0 && c.lot >= 0) {
+        if (!(s >> c.miles)) // (saves before the odometer)
+            c.miles = -1.0;
         m_impounded.push_back(c);
+    }
     return true;
 }
 

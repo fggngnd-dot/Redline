@@ -592,6 +592,28 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Traffic** (`Traffic.cpp`): cars keep their lanes, stop at red lights, give way to sirens, and are
   only full physics near you; further out they are cheap "ghosts".
 
+## Model years and odometers
+
+- **Every car has a model year**, and its name carries it wherever the game names it ("2019 Hoshida Serene": the
+  HUD, the showroom plaque, the impound lot, the garages). vvslov's packs bring theirs; the older traffic, work
+  and emergency cars have theirs set in `withModelYears` (`CarModels.cpp`), and the period cars take the first
+  year of their run (`madeFrom`).
+- **Every car counts its miles** (`Car::miles`, from the speed its wheels roll at, in `CarSystem::afterPhysics`).
+  A car met on the street starts where its age puts it (`carStartMiles`: about 12,000 a year since its model
+  year, a fleet car 22,000, a working truck 38,000, a kept Collection car or supercar 2,500; past its working
+  life a classic adds 1,500 a year; a time-travel street counts to its own year). A new one bought in the
+  showroom, or dropped in from the dev menu, has 5 to 25 test-drive miles (`CarSystem::markNew`). The miles are
+  saved with the player's car and every kept one: the garages, the big-vehicle garage, the impound lot, and the
+  car you just stepped out of.
+- **The odometer is a modelled gauge** on the speedometer (`vehicles/Odometer.h`), made in Blender
+  (`tools/blender/make_dash_kit.py` builds `assets/models/dash/dash_kit.gltf`): a car built before 2004 shows
+  rolling number drums (five whole miles and a white tenths drum, each carrying the next as it passes 9, round
+  again at 100,000), a newer one a lit seven-segment display (up to 999,999) that lights with the ignition. It
+  sits under the speedometer needle's pivot, proud of the dial's face and behind the needle, sized to the dial.
+  A car without a speedometer needle in its pack shows none. `RedlineOdometerChecks` checks the years, the
+  figures, the starting miles, the kit, a drive (the odometer counts the distance driven) and where it sits on
+  each full pack it finds.
+
 ## Bikes and scooters
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop

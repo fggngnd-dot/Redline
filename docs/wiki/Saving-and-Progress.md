@@ -22,6 +22,7 @@ A save is plain text: a `meta` block (what the list shows), then one `[key versi
 - Blocks the game doesn't know (from a newer build, or a removed system) are kept and written back, so nothing is lost.
 - Version 1 and 2 files (before the registry) still load.
 - `tests/data/saves/golden-*.sav` are files from older builds that every build must still load.
+- A car's odometer miles ride on its own line wherever a car is kept (the player's car, the garages, the big-vehicle garage, the impound lot). They are read only if present, so a save from before them still loads and its cars start on the miles their age gives them.
 
 ## Adding a system to the save
 

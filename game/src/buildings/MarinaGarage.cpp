@@ -832,6 +832,7 @@ bool MarinaGarageKeeper::update(Simulation& sim, std::vector<std::string>& messa
                 continue;
             } else {
                 k.damage = car->damage;
+                k.miles = car->miles;
             }
         }
         ++i;
@@ -843,6 +844,8 @@ bool MarinaGarageKeeper::update(Simulation& sim, std::vector<std::string>& messa
                 if (Car* car = spawnKept(sim, k)) {
                     k.carId = car->id;
                     car->damage = k.damage;
+                    if (k.miles >= 0.0)
+                        car->miles = k.miles;
                 }
     // A vehicle left standing in a bay (not the Collection's or the school bus's own) is now kept.
     if (near < kRange && inMarinaGarage(m_world, me + glm::vec3(0.0f, 0.5f, 0.0f)))
@@ -867,6 +870,7 @@ bool MarinaGarageKeeper::update(Simulation& sim, std::vector<std::string>& messa
             k.position = at;
             k.yaw = std::atan2(fwd.x, fwd.z);
             k.damage = c->damage;
+            k.miles = c->miles;
             k.carId = c->id;
             if (c->hitch && c->hitch->coupled() && c->hitch->tractor == c->id)
                 if (const Car* t = sim.cars().coupledTo(*c))
@@ -874,7 +878,7 @@ bool MarinaGarageKeeper::update(Simulation& sim, std::vector<std::string>& messa
             m_kept.push_back(k);
             changed = true;
             const CarDesign& d = carCatalogue()[size_t(c->model)];
-            messages.push_back(d.make + " " + d.model + " kept in the big-vehicle garage, bay " + std::to_string(bays[size_t(bay)].number) + ".");
+            messages.push_back(carTitle(d) + " kept in the big-vehicle garage, bay " + std::to_string(bays[size_t(bay)].number) + ".");
         }
     return changed;
 }
@@ -884,8 +888,8 @@ void MarinaGarageKeeper::save(std::ostream& out) const
     for (const Kept& k : m_kept) {
         char line[256];
         const std::string trailer = k.trailer >= 0 ? carCatalogue()[size_t(k.trailer)].slug : std::string("-");
-        std::snprintf(line, sizeof line, "biggarage %d %s %u %.3f %.3f %.3f %.4f %.3f %s\n", k.bay, carCatalogue()[size_t(k.model)].slug.c_str(), k.paint,
-                      k.position.x, k.position.y, k.position.z, k.yaw, k.damage, trailer.c_str());
+        std::snprintf(line, sizeof line, "biggarage %d %s %u %.3f %.3f %.3f %.4f %.3f %s %.1f\n", k.bay, carCatalogue()[size_t(k.model)].slug.c_str(),
+                      k.paint, k.position.x, k.position.y, k.position.z, k.yaw, k.damage, trailer.c_str(), k.miles);
         out << line;
     }
 }
@@ -900,6 +904,8 @@ bool MarinaGarageKeeper::loadLine(const std::string& line)
     if (in >> k.bay >> slug >> k.paint >> k.position.x >> k.position.y >> k.position.z >> k.yaw >> k.damage) {
         if (!(in >> trailer))
             trailer = "-";
+        else if (!(in >> k.miles)) // (saves before the odometer)
+            k.miles = -1.0;
         const auto& cat = carCatalogue();
         k.model = -1;
         for (size_t i = 0; i < cat.size(); ++i) {

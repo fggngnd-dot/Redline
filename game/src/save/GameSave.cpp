@@ -15,6 +15,7 @@
 #include <cmath>
 #include <ctime>
 #include <memory>
+#include <iomanip>
 #include <sstream>
 
 #ifndef REDLINE_BUILD_COMMIT
@@ -67,6 +68,7 @@ struct PendingPlayer {
     uint32_t carPaint = 0;
     glm::vec3 carAt{0.0f};
     float carYaw = 0.0f, carDamage = 0.0f;
+    double carMiles = -1.0; // (saves before the odometer: none)
 };
 
 } // namespace
@@ -314,7 +316,7 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
                 const glm::vec3 fwd = keep->current.rotation * glm::vec3(0, 0, 1);
                 f << "car " << keep->model << " " << keep->paintPick << " " << keep->current.position.x << " "
                   << keep->current.position.y << " " << keep->current.position.z << " " << std::atan2(fwd.x, fwd.z) << " "
-                  << keep->damage << "\n";
+                  << keep->damage << " " << std::fixed << std::setprecision(1) << keep->miles << std::defaultfloat << std::setprecision(6) << "\n";
             }
         };
         h.read = [&sim, pending](const std::string& line, int) {
@@ -344,6 +346,8 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
                 PendingPlayer& p = *pending;
                 p.haveCar = bool(s >> p.carModel >> p.carPaint >> p.carAt.x >> p.carAt.y >> p.carAt.z >> p.carYaw >> p.carDamage) &&
                             p.carModel >= 0;
+                if (!(s >> p.carMiles))
+                    p.carMiles = -1.0;
                 return true;
             }
             return false;
@@ -372,6 +376,8 @@ void registerGameSections(SaveRegistry& reg, const GameRefs& refs)
                 if (Car* car = sim.cars().spawn(pending->carModel, pending->carPaint, pending->carAt + glm::vec3(0, 0.3f, 0),
                                                 pending->carYaw)) {
                     car->damage = std::clamp(pending->carDamage, 0.0f, 1.0f);
+                    if (pending->carMiles >= 0.0)
+                        car->miles = pending->carMiles;
                     sim.city().setPlayerCar(car->id);
                 }
             }

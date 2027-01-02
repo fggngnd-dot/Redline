@@ -93,6 +93,13 @@ struct Hitch {
     bool coupled() const { return joint != nullptr; }
 };
 
+// The miles a car has done when the game first meets it: about 12,000 a year since its model year (fleet cars
+// more, heavy trucks far more, a kept Collection car or a supercar a few thousand), spread by `pick` (0..1) so two
+// of a kind differ, the same every time for the same pick; after a working life a classic's 1,500 a year. `today`
+// is the streets' year (kOdometerToday, or a time-travel world's).
+constexpr int kOdometerToday = 2026;
+double carStartMiles(const CarDesign& design, bool heavy, float pick, int wear, int today = kOdometerToday);
+
 struct Car {
     Car() = default;
     ~Car(); // lets go of the trailer (or tractor) first: the coupling holds both bodies
@@ -131,6 +138,9 @@ struct Car {
     void openDoor(int which, float hold) { if (which >= 0 && which < 4) { doorTarget[size_t(which)] = 1.0f; doorHold[size_t(which)] = hold; } }
     bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
     float dirt = 0.0f;          // 0 just washed .. 1 filthy (drawn as road grime on the paint; past ~0.6 a mud wash)
+    // The odometer: miles on the clock (the wheels' own, driven or pushed), kept with the car in a garage, a save,
+    // the impound lot. It starts where carStartMiles puts it, or a few test-drive miles for a new one (markNew).
+    double miles = 0.0;
     int age = 0;                // wear: 0 showroom, 1 a few years (stone chips), 2 tired (faded, pitted chrome),
                                 // 3 a rust bucket (rust at the arches and sills, peeling clear coat). Draw bits 22-23.
     bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
@@ -217,10 +227,14 @@ public:
 
     // Spawns and tidies away parked cars around `centre` (the player).
     void updateParked(const World& world, const glm::vec3& centre);
+    // The year the streets are in (a time-travel world's, else kOdometerToday): cars' starting miles count to it.
+    int odometerToday = kOdometerToday;
     bool parkedCars = true; // false: none of the street's own (the car show, --one-offs)
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
+    // Off the showroom floor or out of the dev menu: 5 to 25 test-drive miles on it.
+    static void markNew(Car& car);
     // A semi: the tractor at `position` facing `yaw`, the trailer coupled behind it, straight.
     // Returns the tractor (its hitch names the trailer).
     Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
@@ -290,6 +304,7 @@ public:
         bool active = false;
         int model = 0;
         uint32_t paint = 0;
+        double miles = -1.0;
         glm::vec3 position{0.0f};
         float yaw = 0.0f;
         float damage = 0.0f;

@@ -10,6 +10,7 @@
 #   assets/models/valuables     gems (tools/gems/convert_gems.py, from vvslov's GemProject) and the
 #                               valuables kit + catalogue (tools/blender/make_valuables_kit.py)
 #   assets/models/gear          Teo's equipment (tools/blender/make_gear_kit.py)
+#   assets/models/dash          the odometers on the speedometer dials (tools/blender/make_dash_kit.py)
 #   assets/models/sentinel      Sentinel Tower's museum letters (tools/blender/make_sentinel_letters.py)
 #   assets/textures/sentinel    the museum's prints: the game's own renders (tools/sentinel/make_museum_prints.py)
 #   assets/animals              sculpted animal bodies (tools/wildlife/build_animal.py)
@@ -36,6 +37,8 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/models/valuables/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/models/gear/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/gear/*.bin"
+     "${CMAKE_SOURCE_DIR}/assets/models/dash/*.gltf"
+     "${CMAKE_SOURCE_DIR}/assets/models/dash/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/models/sentinel/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/sentinel/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/collapses/*.hero"

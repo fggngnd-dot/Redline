@@ -3795,9 +3795,48 @@ const char* vehicleClassName(VehicleClass c)
     return "";
 }
 
+namespace {
+// The model year of the cars whose own file gives none (the first cars and the service fleet): every car has one,
+// on its odometer's age and wherever the game names it (vvslov 01-02). The generation each one is drawn after.
+std::vector<CarDesign> withModelYears(std::vector<CarDesign> list)
+{
+    static const std::pair<const char*, int> years[] = {
+        {"toyoyo-calmly", 2019}, {"hondont-civic-duty", 2018}, {"dodgy-chargeback", 2017}, {"fraud-exploiter", 2021},
+        {"fraud-f-1500", 2016}, {"porch-912-carrion", 2020}, {"bmv-5-serious", 2018}, {"tezla-model-ex", 2022},
+        {"dodgy-chargeback-pursuit", 2017}, {"fraud-econo-lie-ambulance", 2016}, {"pierced-arrogant-xt-pumper", 2014},
+        {"autoscar-xpeditious-packer", 2015}, {"elgone-pelicant-sweeper", 2017}, {"fraud-f-650-rollback", 2018},
+        {"internationale-workstir-patcher", 2013}, {"fraud-f-750-halt-tek-bucket", 2016}, {"fraud-econo-lie-kennel-van", 2015},
+        {"mack-n-cheese-granite-dump", 2012}, {"mcneilus-bueller-bridgemaster-mixer", 2014}, {"mani-tex-mex-40124-boom-truck", 2016},
+        {"chevrolay-excess-3500-removal-van", 2019}, {"oshgosh-next-gen-delay-vehicle", 2024}, {"blue-bored-vision-school-bus", 2015},
+        {"am-general-ly-hum-drum-troop-carrier", 2010}, {"lenco-motive-barecat-armoured-car", 2018}, {"freightlurker-roadhog-590", 2019},
+        {"great-drain-everlast-53-dry-van", 2015}, {"heil-mary-petrolia-9200-tanker", 2012}, {"fontainebleh-revoltin-48-flatbed", 2017},
+        {"internationale-snowstir-7400-plow", 2014}, {"lambo-not-revulto", 2024}, {"mister-melty-soft-serve-step-van", 2006},
+        {"chevrolay-excess-3500-live-truck-wgn-ope-9", 2016}, {"chevrolay-excess-3500-live-truck-eyewitless-7", 2014},
+        {"chevrolay-excess-3500-live-truck-nbsee-5", 2018}, {"chevrolay-excess-3500-sng-truck-faux-32", 2013},
+        {"fraud-f-1500-ridgeback", 2021}};
+    for (CarDesign& d : list) {
+        if (d.year == 0)
+            for (const auto& [slug, year] : years)
+                if (d.slug == slug)
+                    d.year = year;
+        // The period cars (and their patrol, ambulance and wagon): the first year of the run they stand for.
+        if (d.year == 0 && d.madeFrom > 0)
+            d.year = d.madeFrom;
+        if (d.year == 0 && d.slug == "aeon")
+            d.year = 2026; // the time car: a concept shown this year
+    }
+    return list;
+}
+} // namespace
+
+std::string carTitle(const CarDesign& d)
+{
+    return (d.year > 0 ? std::to_string(d.year) + " " : std::string()) + d.make + " " + d.model;
+}
+
 const std::vector<CarDesign>& carCatalogue()
 {
-    static const std::vector<CarDesign> list = makeCatalogue();
+    static const std::vector<CarDesign> list = withModelYears(makeCatalogue());
     return list;
 }
 

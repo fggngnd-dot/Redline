@@ -68,6 +68,7 @@
 #include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
+#include "vehicles/Odometer.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
 #include "vehicles/WalkIn.h"
@@ -3620,6 +3621,9 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // The Collection's cars in full detail, read in as you come near one (OneOffCars.h).
     sandbox::OneOffDetail oneOffDetail;
+    sandbox::vehicles::OdometerView odometers; // (on the speedometer dials: vehicles/Odometer.h)
+    if (!odometers.build(redline::assetPath("models/dash/dash_kit.gltf")))
+        redline::log::warn("Odometers: models/dash/dash_kit.gltf could not be read (no odometers on the dials)");
     oneOffDetail.waitForLoads = !opt.screenshots.empty();
     // Winter look: snow on the cars and the banks the plows throw against parked ones.
     sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
@@ -4940,8 +4944,8 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.spawnRig(isCart ? cart : model, isCart ? model : cart, uint32_t(std::rand()), playerAhead(10.0f), sim.player().yaw() + 1.5708f);
                 } else if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
                     sim.spawnRig(model, semiTrailerModel(devTrailerPick), uint32_t(std::rand()), playerAhead(14.0f), sim.player().yaw() + 1.5708f);
-                else
-                    sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
+                else if (sandbox::Car* c = sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f))
+                    sandbox::CarSystem::markNew(*c); // (off the lot: test-drive miles)
                 frontEnd.dev().notify("Spawned a " + vehicleName(model));
             };
             dev.addToggle("VEHICLES", "Boost for cars",
@@ -7871,7 +7875,7 @@ int run(int argc, char** argv, bool timeTravel)
                 const sandbox::CarDesign& cd = sandbox::carCatalogue()[size_t(vc->model)];
                 vmFrame.cls = sandbox::vehicles::VehicleClass::Car;
                 vmFrame.controls = &vc->controls;
-                vmFrame.vehicleName = cd.make + " " + cd.model;
+                vmFrame.vehicleName = sandbox::carTitle(cd);
                 vmFrame.now.speed = vc->vehicle->state().forwardSpeed;
                 vmFrame.now.reversing = vc->vehicle->state().reversing;
                 vmFrame.now.driverIn = true;
@@ -11563,6 +11567,9 @@ int run(int argc, char** argv, bool timeTravel)
                                                                                  : carMeshes[size_t(c->model)].bodyFar).get(),
                                               instances);
                 heavyPiecesDrawn = bodyDrawn;
+                // The miles on its speedometer, to be read from the seat (or leaning in at the window).
+                if (bodyDrawn && !cmd.parts.empty() && glm::length(pos - viewPos) < 6.0f)
+                    odometers.draw(c->model, cmd, sandbox::carCatalogue()[size_t(c->model)].year, c->miles, pos, glm::mat3_cast(rot), params, instances);
                 if (bodyDrawn) {
                     drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
                     drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);

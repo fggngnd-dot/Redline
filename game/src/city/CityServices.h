@@ -419,6 +419,7 @@ struct ImpoundedCar {
     float damage = 0.0f;
     int lot = 0;      // index into impoundLots()
     int dayTowed = 0; // dayIndex
+    double miles = -1.0; // its odometer
 };
 
 struct ImpoundLot {

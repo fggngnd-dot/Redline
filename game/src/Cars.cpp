@@ -645,6 +645,33 @@ Car* CarSystem::byId(uint32_t id)
     return nullptr;
 }
 
+double carStartMiles(const CarDesign& d, bool heavy, float pick, int wear, int today)
+{
+    // Years on the road: since the model year (a car without one: six), at least a few weeks.
+    const float years = std::max(0.08f, float(today - (d.year > 0 ? d.year : today - 6)) + 0.5f * pick);
+    float perYear = 12000.0f;                       // the US average, about 13,500 new and fewer as a car ages
+    if (d.oneOff || d.scissorDoors)
+        perYear = 2500.0f;                          // kept in a garage, out on a Sunday
+    else if (heavy)
+        perYear = 38000.0f;                         // a working truck
+    else if (d.livery != Livery::None)
+        perYear = 22000.0f;                         // a fleet car, run in shifts
+    // Spread: a commuter's car against a retiree's; the tired and rusty ones have done more.
+    const float spread = 0.45f + 1.1f * pick + 0.15f * float(std::clamp(wear, 0, 3));
+    // After its working life (25 years, a fleet car or a truck 12) one that's still about is a kept classic, out
+    // now and then: 1,500 a year.
+    const float life = perYear > 12000.0f ? 12.0f : 25.0f;
+    const float driven = std::min(years, life) * perYear + std::max(0.0f, years - life) * std::min(perYear, 1500.0f);
+    return double(driven * spread);
+}
+
+void CarSystem::markNew(Car& car)
+{
+    uint32_t h = car.id * 2246822519u ^ car.paintPick * 3266489917u;
+    h ^= h >> 13;
+    car.miles = 5.0 + 20.0 * double(h & 0xffffu) / 65535.0;
+}
+
 Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
 {
     if (model < 0 || model >= int(m_models.size()))
@@ -695,6 +722,10 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
             car->age = 0;
             car->dirt = 0.0f;
         }
+        h ^= h >> 11;
+        h *= 2654435761u;
+        h ^= h >> 15;
+        car->miles = carStartMiles(d, m_models[size_t(model)].heavy, float(h & 0xffffu) / 65535.0f, car->age, odometerToday);
     }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
@@ -739,6 +770,7 @@ void CarSystem::setView(const glm::vec3& position, const glm::vec3& forward) { m
 void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 {
     m_focus = centre;
+    odometerToday = world.settings().year > 0 ? world.settings().year : kOdometerToday;
     // Tidy away cars far from the player.
     for (size_t i = 0; i < m_cars.size();) {
         Car& c = *m_cars[i];
@@ -759,6 +791,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
             const glm::vec3 f = c.current.rotation * glm::vec3(0, 0, 1);
             m_remembered.yaw = std::atan2(f.x, f.z);
             m_remembered.damage = c.damage;
+            m_remembered.miles = c.miles;
             if (c.slot)
                 m_slotCar.erase(c.slot);
             m_cars.erase(m_cars.begin() + std::ptrdiff_t(i));
@@ -835,6 +868,8 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         if (hit.hit) {
             if (Car* c = spawn(m_remembered.model, m_remembered.paint, glm::vec3(at.x, hit.point.y + 0.05f, at.z), m_remembered.yaw)) {
                 c->damage = m_remembered.damage;
+                if (m_remembered.miles >= 0.0)
+                    c->miles = m_remembered.miles;
                 lastCarId = c->id;
             }
             m_remembered.active = false;
@@ -1359,6 +1394,7 @@ void CarSystem::afterPhysics(float dt)
         const VehicleState& s = c->vehicle->state();
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
+        c->miles += double(std::abs(s.forwardSpeed) * dt) / 1609.344; // (the odometer)
         // Road grime builds up with the miles (filthy in a few hundred km of town driving).
         c->dirt = std::min(1.0f, c->dirt + std::abs(s.forwardSpeed) * dt / 400000.0f);
         // The doors: a damped swing toward open or shut (a hand pushing it, the check strap

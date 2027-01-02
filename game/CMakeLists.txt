@@ -78,6 +78,7 @@ add_library(RedlineGame STATIC
     src/CarAudio.cpp
     src/OneOffCars.cpp
     src/vehicles/DoorCuts.cpp
+    src/vehicles/Odometer.cpp
     src/NewSetCars.cpp
     src/CarPacks.cpp
     src/CarPacks.h
