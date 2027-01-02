@@ -11217,14 +11217,21 @@ int run(int argc, char** argv, bool timeTravel)
                 // Headlights: a beam from each lamp, a little down and splayed out. High beams
                 // reach about twice as far, level and narrower (a real high beam lights ~100 m).
                 const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
+                // By the lamps' age: a 1930s lamp (a bulb of some 20-30 W behind a plain reflector) throws perhaps a
+                // third of a modern one's light, and not as far; 1940s-50s sealed beams about half; halogen from the
+                // late 1970s on. (vvslov 01-02: the 1934 Watchfire Imperial's lights lit the field like a stadium.)
+                const int year = size_t(model) < sandbox::carCatalogue().size() ? sandbox::carCatalogue()[size_t(model)].year : 0;
+                const float era = year <= 0 || year >= 1985 ? 1.0f : year < 1940 ? 0.33f : year < 1960 ? 0.5f : 0.75f;
+                const float reach = year <= 0 || year >= 1985 ? 1.0f : year < 1940 ? 0.6f : year < 1960 ? 0.75f : 0.9f;
                 for (int s = -1; s <= 1; s += 2) {
                     redline::LocalLight beam;
                     beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
                                                           md.halfExtents.z + 0.05f);
                     beam.direction = glm::normalize(fwd + side * (float(s) * (highBeams ? 0.02f : 0.05f)) +
                                                     glm::vec3(0.0f, highBeams ? -0.025f : -0.09f, 0.0f));
-                    beam.radius = highBeams ? 95.0f : 40.0f;
-                    beam.color = glm::vec3(1.0f, 0.96f, 0.9f) * (highBeams ? 150.0f : 75.0f);
+                    beam.radius = (highBeams ? 95.0f : 40.0f) * reach;
+                    // (A bulb's light is warmer than halogen's or an LED's.)
+                    beam.color = glm::mix(glm::vec3(1.0f, 0.86f, 0.66f), glm::vec3(1.0f, 0.96f, 0.9f), era) * (highBeams ? 150.0f : 75.0f) * era;
                     beam.cosOuter = highBeams ? 0.86f : 0.78f; // about 31 / 39 degrees
                     beam.cosInner = highBeams ? 0.975f : 0.95f;
                     renderer.localLights.push_back(beam);

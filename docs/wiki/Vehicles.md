@@ -572,6 +572,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   and lie still where they land. Up to 2,400 stay (3,600 while all of them are in view), drawn within 70 m as
   one instanced mesh per kind. Torn-off wheels keep turning and roll off down the road.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
+- **Headlights by era**: a car's beams on the road go by its model year. Before 1940 they give about a third of a
+  modern car's light, reach 60% as far and are warmer; 1940-59 half the light; 1960-84 three quarters; 1985 on (and any
+  car with no year) full.
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls
   (`vehicles/VehicleControls.h`): engine, windows, trunk, hood, roof, locks, sirens, cruise control.

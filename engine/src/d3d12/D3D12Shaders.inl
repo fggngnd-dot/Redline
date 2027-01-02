@@ -1373,7 +1373,10 @@ R"HLSL(        float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(6
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
 #endif
     o.curClip = mul(gViewProjNoJitter, float4(o.rel, 1.0));
-    o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz - instanceRotate(i, i.moved), 1.0));
+    // Turned about its own X since last frame (a wheel, instMotion.w radians): where this point was on it then.
+    float sc = cos(i.instMotion.w), ss = sin(i.instMotion.w);
+    float3 spunBack = float3(i.pos.x, sc * i.pos.y - ss * i.pos.z, ss * i.pos.y + sc * i.pos.z) - i.pos.xyz;
+    o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz - instanceRotate(i, i.moved) + instanceRotate(i, spunBack), 1.0));
     return o;
 }
 

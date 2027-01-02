@@ -116,33 +116,42 @@ void Renderer::setLocalExposureLevel(int level)
 void Renderer::matchMotion(size_t firstInstance)
 {
     constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
-    std::unordered_map<const Mesh*, std::vector<glm::vec3>> now;
+    std::unordered_map<const Mesh*, std::vector<PrevCopy>> now;
     for (size_t d = firstInstance; d < m_draws.size(); ++d)
-        now[m_draws[d].mesh].push_back(m_draws[d].origin);
+        now[m_draws[d].mesh].push_back({m_draws[d].origin, m_draws[d].rotation});
     for (size_t d = firstInstance; d < m_draws.size(); ++d) {
         DrawEntry& e = m_draws[d];
+        e.spin = 0.0f;
         const auto it = m_prevOrigins.find(e.mesh);
         if (it == m_prevOrigins.end())
             continue;
-        const std::vector<glm::vec3>& prev = it->second;
+        const std::vector<PrevCopy>& prev = it->second;
         auto lo = std::lower_bound(prev.begin(), prev.end(), e.origin.x - kReach,
-                                   [](const glm::vec3& p, float x) { return p.x < x; });
+                                   [](const PrevCopy& p, float x) { return p.origin.x < x; });
         float best = kReach * kReach;
-        glm::vec3 bestAt = e.origin;
-        for (; lo != prev.end() && lo->x <= e.origin.x + kReach; ++lo) {
-            const glm::vec3 v = e.origin - *lo;
+        const PrevCopy* bestAt = nullptr;
+        for (; lo != prev.end() && lo->origin.x <= e.origin.x + kReach; ++lo) {
+            const glm::vec3 v = e.origin - lo->origin;
             const float d2 = glm::dot(v, v);
             if (d2 < best) {
                 best = d2;
-                bestAt = *lo;
+                bestAt = &*lo;
             }
         }
-        const glm::vec3 m = e.origin - bestAt;
+        const glm::vec3 m = bestAt ? e.origin - bestAt->origin : glm::vec3(0.0f);
         const bool fine = e.mesh->tracksMotion() || e.previousBones >= 0; // its own points' motion is exact: so must this be
         e.motion = fine || glm::dot(m, m) > 1e-6f ? m : glm::vec3(0.0f);
+        // Turning about its own X axis (a wheel, spun that way by the game: Teo's cars, the traffic): motion vectors
+        // know only how far a copy moved, so a spinning wheel's spokes smeared and stood still under temporal AA and
+        // DLSS (vvslov 01-02: the Watchfire Imperial's spoke glitch). Last frame's turn, as far as it was one about X.
+        if (bestAt && !fine && bestAt->rotation != e.rotation) {
+            const glm::mat3 delta = glm::inverse(e.rotation) * bestAt->rotation; // local now -> local last frame
+            if (delta[0][0] > 0.999f && std::abs(delta[1][0]) < 0.02f && std::abs(delta[2][0]) < 0.02f)
+                e.spin = std::atan2(delta[1][2], delta[1][1]);
+        }
     }
     for (auto& [mesh, list] : now)
-        std::sort(list.begin(), list.end(), [](const glm::vec3& a, const glm::vec3& b) { return a.x < b.x; });
+        std::sort(list.begin(), list.end(), [](const PrevCopy& a, const PrevCopy& b) { return a.origin.x < b.origin.x; });
     m_prevOrigins = std::move(now);
 }
 
@@ -162,7 +171,7 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
     r.extra = glm::vec4(float(std::max(d.bones, 0)), d.fade, float(d.previousBones + 1), 0.0f); // z: 1 + the first of last frame's bones, 0 = none
-    r.motion = glm::vec4(d.motion, 0.0f);
+    r.motion = glm::vec4(d.motion, d.spin);
     return r;
 }
 

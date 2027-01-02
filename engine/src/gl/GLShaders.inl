@@ -1133,7 +1133,10 @@ void main()
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
-    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz - rotation * skinMoved, 1.0);
+    // Turned about its own X since last frame (a wheel, motion.w radians): where this point was on it then.
+    float sc = cos(aInstMotion.w), ss = sin(aInstMotion.w);
+    vec3 spunBack = vec3(position.x, sc * position.y - ss * position.z, ss * position.y + sc * position.z) - position;
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz - rotation * skinMoved + rotation * spunBack, 1.0);
 }
 )GLSL";
 
