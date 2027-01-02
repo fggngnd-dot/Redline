@@ -104,6 +104,9 @@ struct PieceLook {
 // junction (the heritage arm on some of the Loop's), worn by district. Modern Shy Town only; piece -1 keeps the
 // code-built pole. Main thread (remembers each junction's district).
 PieceLook signalAt(const World& world, int lx, int lz, int corner);
+// What of a kit signal stops people, cars, bullets and rockets (its parts.txt boxes, in the piece's frame: turn it
+// by the light's yaw + kSignalYaw, as main draws it). False where the world's signals aren't vvslov's. Any thread.
+bool signalColliders(const World& world, std::vector<redline::Bounds>& out);
 // The pole for a site of PowerLines.h (id, transformer), and how it's turned (its X along the line).
 PieceLook poleAt(uint64_t id, bool transformer);
 // Street name signs: the name on a piece's blades (face_street_a, face_street_b), as numbers of the street name
