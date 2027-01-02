@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2, aircleaner2 as _ac2, boxes2 as _bx2, engines2 as _e2
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2, aircleaner2 as _ac2, boxes2 as _bx2, engines2 as _e2, engines3 as _e3
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -142,6 +142,21 @@ MAKES.update({
 
 # Batch 3 (01-02): the Chevrolay Excess 3500 news trucks (their own bays came out of the converter in shards: they
 # take the removal van's bay on the same chassis first, tools/cars/parts/transplant.py)
+_TRK_CLEAR = ((-.34, .19, -.40), (.34, .56, .40))          # (the shared medium-truck bay, from its engine point)
+MAKES.update({
+    "fraud-f-650": dict(battery=dict(kind="flooded", brand="TRUCORE", spec="12V  100Ah  950 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.03, .045, .085), accent=(.92, .92, .90)),
+                        airbox=dict(kind="panel", brand="FRAUD   MOTOR CRAFT   HD", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils=None,
+                        engine_top=dict(kind="v8_gas_top", rel=True, c=(0, .225, 0), L=.58, clear=_TRK_CLEAR, max_size=.75, keep_exhaust=False, badge="7.3  V8")),
+    "garland-g-550": dict(fluid=(.85, .42, .12), battery=dict(kind="flooded", brand="STEADFAST", spec="12V  100Ah  950 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.16, .16, .17), accent=(.80, .12, .10)),
+                          airbox=dict(kind="panel", brand="GARLAND   6.6  DIESEL", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils=None,
+                          kit_tol=.010,
+                          engine_top=dict(kind="v8_diesel_top", rel=True, c=(0, .225, 0), L=.62, clear=_TRK_CLEAR, max_size=.75, keep_exhaust=False)),
+    "internationale": dict(battery=dict(kind="flooded", brand="HAULWELL", spec="12V  100Ah  1000 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.55, .52, .46), accent=(.70, .10, .08)),
+                           airbox=dict(kind="panel", brand="INTERNATIONALE", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils=None,
+                           engine_top=dict(kind="i6_diesel_top", rel=True, c=(0, .225, 0), L=.66, clear=_TRK_CLEAR, max_size=.75, tb_side=-1)),
+})
+MAKES["fraud-f-750"] = MAKES["fraud-f-650"]
+MAKES["garland-g-650"] = MAKES["garland-g-750"] = MAKES["garland-g-550"]
 MAKES.update({
     "chevrolay": dict(fluid=(.85, .42, .12), battery=dict(kind="flooded", brand="BULWARK", spec="12V  90Ah  850 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.12, .12, .13), accent=(.85, .60, .10)),
                       airbox=dict(kind="panel", brand="CHEVROLAY   6.0  V8", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils="us",
@@ -149,7 +164,8 @@ MAKES.update({
 })
 
 def make_of(slug):
-    return MAKES.get(slug) or MAKES.get(slug.split("-")[0])
+    w = slug.split("-")                                 # the longest name that has an entry: full slug, model, make
+    return next((MAKES[k] for k in ("-".join(w[:n]) for n in range(len(w), 0, -1)) if k in MAKES), None)
 
 # The handed-over cars' engine kit repeats the same stand-in boxes (sorted sizes, m), placed per car.
 KIT = {"battery": (.169, .179, .249), "airbox": (.129, .199, .239), "fusebox": (.079, .119, .219)}
@@ -396,7 +412,7 @@ def fit(slug, src, parts_path, dst):
     spec = SPECS.get(slug)
     if spec is None:
         hz = hood[0][:, 2]
-        spec = auto_spec(P, C, T, tl, np.array([-.85, .15, hz.min() - .05]), np.array([.85, 1.4, hz.max() + .05]), make=make_of(slug))
+        spec = auto_spec(P, C, T, tl, np.array([-.85, .15, hz.min() - .05]), np.array([.85, 1.4, hz.max() + .05]), tol=(make_of(slug) or {}).get("kit_tol", .008), make=make_of(slug))
     for op in spec:
         lo, hi = map(np.asarray, op["take"])
         inside = np.all((P >= lo) & (P <= hi), 1)
@@ -504,6 +520,8 @@ def fit(slug, src, parts_path, dst):
         w = ln.split()
         if len(w) == 5 and w[0].lower() == "point" and w[1] == "engine": eng = tuple(map(float, w[2:]))
     et = (mk or {}).get("engine_top")
+    if et and et.get("rel") and eng is not None:       # placed from the car's own engine point (trucks sharing one bay at other lengths)
+        e_ = np.asarray(eng); et = dict(et, c=tuple(e_ + et["c"]), clear=(tuple(e_ + et["clear"][0]), tuple(e_ + et["clear"][1])))
     if et:
         # the engine's own top (cars that shared one handed-over bay get the engine they really have): the old top
         # layer in the box goes (not the red leads), the new one is built on the same deck
@@ -513,7 +531,7 @@ def fit(slug, src, parts_path, dst):
         red_ = (cl_[:, 0] > .45) & (cl_[:, 1] < .25)
         a_, b_ = np.asarray(et["clear"][0]), np.asarray(et["clear"][1])
         tan_ = (np.abs(cl_ - np.array([.55, .48, .40])).max(1) < .04)
-        sel = np.all((c_ > a_) & (c_ < b_), 1) & ~red_ & (cn_ <= 4000) & (s_.max(1) < .62) & ~(tan_ & bool(et.get("keep_exhaust", True)))
+        sel = np.all((c_ > a_) & (c_ < b_), 1) & ~red_ & (cn_ <= 4000) & (s_.max(1) < et.get("max_size", .62)) & ~(tan_ & bool(et.get("keep_exhaust", True)))
         sel &= np.bincount(tl, weights=keep.astype(float), minlength=n_) == cn_
         if et.get("mirror_exhaust"):                    # exhaust manifold to the other side of the head (z about the head's middle)
             mz = et["c"][2]; ex = np.all((c_ > a_ - (0, .2, .3)) & (c_ < b_ + (0, .0, .0)), 1) & tan_
@@ -541,7 +559,7 @@ def fit(slug, src, parts_path, dst):
         for k2 in ("brand", "badge"):
             if k2 in et: args[k2] = et[k2]
         if et.get("lpg_at"): args["lpg_at"] = tuple(to_lib(np.atleast_2d(et["lpg_at"]), 0, (0, 0, 0))[0])
-        getattr(_e2, et["kind"])(**args)
+        (getattr(_e2, et["kind"], None) or getattr(_e3, et["kind"]))(**args)
         if inv:
             lo, hi = inv_room; base = np.r_[(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]
             tg = [np.asarray(et["c"]) + (-np.sign(base[0]) * .14, -.03, .0), np.asarray(et["c"]) + (-np.sign(base[0]) * .12, -.08, .05)]
@@ -553,7 +571,7 @@ def fit(slug, src, parts_path, dst):
             new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=cuv))
         added += new; hit = clash(new, P[kv])
         if os.environ.get("FIT_DEBUG"):
-            for x in new: print("E2", x["name"], round(hood_gap([x], hood), 3), np.round(x["P"].min(0), 3).tolist(), np.round(x["P"].max(0), 3).tolist())
+            for x in new: print("E2", x["name"], hood_gap([x], hood), np.round(x["P"].min(0), 3).tolist(), np.round(x["P"].max(0), 3).tolist())
         report.append(dict(part="engine_top", kind=et["kind"], took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood), kept_pts_inside=int(hit.sum())))
     if (mk or {}).get("dark_leads"):
         # the car's own red leads, darker: saturated red read as lit under the bay's inside light
@@ -624,7 +642,7 @@ def fit(slug, src, parts_path, dst):
         n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
         np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); c_ = (lo_ + hi_) / 2
         cn_ = np.bincount(tl, minlength=n_); cl_ = np.zeros((n_, 3)); np.add.at(cl_, tl, C[T].mean(1)); cl_ /= np.maximum(cn_, 1)[:, None]
-        hit_ = (np.abs(np.sort(hi_ - lo_, 1) - np.array([.119, .136, .149])).max(1) < .012) & (cl_.min(1) > .78) & (np.abs(c_[:, 0]) < .85) & (c_[:, 1] > .3)
+        hit_ = (np.abs(np.sort(hi_ - lo_, 1) - np.array([.119, .136, .149])).max(1) < .015) & (cl_.min(1) > .78) & (np.abs(c_[:, 0]) < .85) & (c_[:, 1] > .3)
         for k in np.nonzero(hit_)[0]:
             if any(np.linalg.norm(c_[k] - np.asarray(sw["near"])) < .05 for sw in swaps): continue
             swaps.append(dict(part="bottle2", near=tuple(c_[k]), on=True, ports=True,
