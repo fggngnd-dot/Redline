@@ -522,6 +522,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Each panel also gets an inner face (`DamageView::addBacking`: the same triangles turned round, 4 mm in, dark
   primer), so a door hanging open or a step bent back is solid from behind too instead of see-through. A panel
   that tears off loses it again and gets its real thickness (`debrisShape`).
+  The body shell gets one too, under its painted skin only (its trim, underside and cabin are solid already):
+  a fender, roof or quarter panel torn open at a seam or folded over shows dark metal from behind, not the
+  world. On a Hoshida Serene that is about a third more shell triangles, and only while it is a wreck.
+- **A thrown wheel is its own corner's**: a wheel torn off a back corner flies as the car's back wheel where its
+  rears differ (bigger, wider, another rim), not as a front one (`DamageView::drawDebris`, by corner).
 - **Smashed lamps go dark**: a headlight whose metal the crash folded or pushed in more than 12 cm
   (`CarCrash::smashedAt`) throws no beam, so a wreck no longer floodlights its own torn-off bumper white.
 - **Damage only where it's hit**: a crash bends metal from the contact inward, as far as the crush can

@@ -1,4 +1,6 @@
 #pragma once
+
+#include <array>
 // Drawing crashed cars: the body mesh bent to follow its crash lattice
 // (CrashSystem.h), with creases where the metal folded and bare metal where
 // the paint scraped off; hood, trunk, doors and bumpers drawn as their own
@@ -61,7 +63,10 @@ public:
     std::function<const redline::Mesh*(int model, float dist)> ownBay;
     // Pieces in the road and fuel on the ground.
     void drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
-                    const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out);
+                    const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out,
+                    const std::vector<std::array<const redline::Mesh*, 8>>* cornerMeshes = nullptr);
+    // (cornerMeshes, by model then wheel: a thrown wheel's own mesh where its corners differ, a rear thrown as a rear;
+    // a null one falls back on wheelMeshes.)
     // An undamaged car with a door open: the body as built with its doors swung on their
     // hinges (out, or up and forward for scissor doors). Called by drawBody.
     bool drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,

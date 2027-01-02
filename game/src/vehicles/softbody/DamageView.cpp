@@ -1512,7 +1512,8 @@ MeshData debrisShape(MeshData md, const std::vector<SkinWeights>& skin, const st
 
 void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
                             const std::vector<const redline::Mesh*>& wheelMeshes,
-                            std::vector<redline::MeshInstance>& out)
+                            std::vector<redline::MeshInstance>& out,
+                            const std::vector<std::array<const redline::Mesh*, 8>>* cornerMeshes)
 {
     for (auto& kv : m_debris)
         kv.second.seen = false;
@@ -1527,9 +1528,12 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
                                float(d.burnt > 0.5f ? (1 << 22) : int(params.w))); // (light wear only: at its worst the peel and
                                                                                      // rust patches read as camouflage on a lone panel)
         if (d.wheel >= 0) {
-            if (size_t(d.model) < wheelMeshes.size() && wheelMeshes[size_t(d.model)]) {
+            const redline::Mesh* mesh = size_t(d.model) < wheelMeshes.size() ? wheelMeshes[size_t(d.model)] : nullptr;
+            if (cornerMeshes && size_t(d.model) < cornerMeshes->size() && d.wheel < 8 && (*cornerMeshes)[size_t(d.model)][size_t(d.wheel)])
+                mesh = (*cornerMeshes)[size_t(d.model)][size_t(d.wheel)];
+            if (mesh) {
                 const glm::quat flip = (d.wheel % 2) == 0 ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
-                out.push_back({wheelMeshes[size_t(d.model)], glm::mat3_cast(rot * flip), pos});
+                out.push_back({mesh, glm::mat3_cast(rot * flip), pos});
             }
             continue;
         }

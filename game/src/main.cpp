@@ -4200,6 +4200,7 @@ int run(int argc, char** argv, bool timeTravel)
     // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
     // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)
     std::vector<const redline::Mesh*> debrisWheels;
+    std::vector<std::array<const redline::Mesh*, 8>> debrisCorners; // (and by corner, where its back wheels differ)
     // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
@@ -11625,9 +11626,17 @@ int run(int argc, char** argv, bool timeTravel)
         {
             redline::profile::Scope debrisScope("draw list: debris");
             debrisWheels.clear();
-            for (const CarMeshes& cm : carMeshes)
+            debrisCorners.clear();
+            for (const CarMeshes& cm : carMeshes) {
                 debrisWheels.push_back(cm.wheel && cm.wheel->triangleCount() > 0 ? cm.wheel.get() : nullptr);
-            damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
+                // A thrown back wheel is a back wheel (a car whose rears are its own: bigger, wider, another rim).
+                std::array<const redline::Mesh*, 8> c{};
+                if (cm.wheelRear && cm.wheelRear->triangleCount() > 0)
+                    for (size_t w = 2; w < c.size(); ++w)
+                        c[w] = cm.wheelRear.get();
+                debrisCorners.push_back(c);
+            }
+            damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances, &debrisCorners);
         }
         damageView.endFrame();
         // Traffic further out: "ghost" cars moved along their lanes (no physics there).
