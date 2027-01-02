@@ -10107,7 +10107,41 @@ int run(int argc, char** argv, bool timeTravel)
             }
             const redline::physics::BoneTransform head = sim.playerBones()[redline::physics::Head].at(blend);
             const float yr = glm::radians(seatLookYaw), pr = glm::radians(seatLookPitch);
-            const glm::vec3 dir = ride * glm::vec3(-std::sin(yr) * std::cos(pr), std::sin(pr), std::cos(yr) * std::cos(pr));
+            glm::vec3 dir = ride * glm::vec3(-std::sin(yr) * std::cos(pr), std::sin(pr), std::cos(yr) * std::cos(pr));
+            // Getting in or out by a car's door: the look turns with him (where his chest faces), not pinned ahead
+            // along the car, so you see the door, the kerb, the seat as he does: from the way he stood to the
+            // windscreen as he sits down, and from the windscreen round to the street as he climbs out. The view
+            // on foot then carries on from that look. REDLINE_OLD_BOARD_LOOK=1: pinned ahead as before.
+            static const bool oldBoardLook = std::getenv("REDLINE_OLD_BOARD_LOOK") != nullptr;
+            const sandbox::CarBoarding& board = sim.carBoarding();
+            using BoardPhase = sandbox::CarBoarding::Phase;
+            if (!oldBoardLook && sim.playerCar() && (board.phase == BoardPhase::In || board.phase == BoardPhase::Out)) {
+                glm::vec3 chest = sim.playerBones()[redline::physics::Chest].at(blend).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                chest.y = 0.0f;
+                if (glm::length(chest) > 1e-3f) {
+                    chest = glm::normalize(chest) * std::cos(glm::radians(-8.0f)) + glm::vec3(0.0f, std::sin(glm::radians(-8.0f)), 0.0f);
+                    const float len = board.length();
+                    // Climbing out he looks out at the door's opening first (where he's going), then turns with
+                    // his chest as he stands up beside it.
+                    const sandbox::Car* bc = sim.playerCar();
+                    const sandbox::CarModelData& bm = sim.carModels()[size_t(bc->model)];
+                    const glm::vec3 doorLocal{board.door == 0 ? std::abs(bm.driverDoor.x) : -std::abs(bm.driverDoor.x), 1.1f,
+                                              bm.driverDoor.z + 0.6f};
+                    glm::vec3 toDoor = bc->current.position + bc->current.rotation * doorLocal - teoEyeAt(head);
+                    toDoor = glm::length(toDoor) > 0.05f ? glm::normalize(toDoor) : chest;
+                    if (board.phase == BoardPhase::Out)
+                        chest = glm::normalize(glm::mix(toDoor, chest, glm::smoothstep(0.55f * len, 0.9f * len, board.t)));
+                    const float w = board.phase == BoardPhase::In ? 1.0f - glm::smoothstep(0.45f * len, 0.95f * len, board.t)
+                                                                  : glm::smoothstep(0.0f, 0.3f * len, board.t);
+                    const glm::vec3 m = glm::mix(dir, chest, w);
+                    if (glm::length(m) > 1e-3f)
+                        dir = glm::normalize(m);
+                    if (board.phase == BoardPhase::Out) { // (so on his feet the view starts where this one ends)
+                        follow.yaw = glm::degrees(std::atan2(dir.x, -dir.z));
+                        follow.pitch = glm::degrees(std::asin(std::clamp(dir.y, -1.0f, 1.0f)));
+                    }
+                }
+            }
             seatCamera.position = teoEyeAt(head);
             seatCamera.lookAt(seatCamera.position + dir);
             seatCamera.fovY = settings.firstPersonFov;
