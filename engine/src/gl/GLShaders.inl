@@ -1747,8 +1747,8 @@ R"GLSL(    vec3 right = normalize(Tu), down = normalize(Tv);
         light = daylight * 1.4 + lamp * lit * mix(0.6, 1.5, night) * 0.6;
     }
 )GLSL" +
-R"GLSL(}
-    return c * shade * light;
+R"GLSL(    return c * shade * light;
+}
 
 // Soft darkening of the ground under cars (see Renderer::groundOccluders).
 float groundOcclusion(vec3 P, vec3 N)
