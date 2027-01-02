@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2, aircleaner2 as _ac2, boxes2 as _bx2
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2, aircleaner2 as _ac2, boxes2 as _bx2, engines2 as _e2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -120,11 +120,16 @@ MAKES.update({
                     airbox=dict(kind="panel", brand="GARLAND   5.3  V8", rgb=(.05, .05, .055)), fusebox=dict(kind="us"), coils="us"),
     # (the Hoshida bay carries a second dark box beside the air box: an engine computer on a bracket; on the hybrid
     # it is the inverter's control unit)
-    "hoshida-haven-access-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   2.4  VVT"), fusebox=dict(kind="jp"), coils="jp",
-                                     skip=[(.351, .816, 1.938)], swaps=[dict(part="ecu2", near=(.351, .816, 1.938), on=True, args=dict(plate="HOSHIDA  ECM"))]),
-    "hoshida-serene-hybrid-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   1.8  HYBRID"), fusebox=dict(kind="jp"), coils="jp",
+    "hoshida-haven-access-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   2.4  VVT"), fusebox=dict(kind="jp"), coils=None,
+                                     skip=[(.351, .816, 1.938)],
+                                     engine_top=dict(kind="i4_open_top", c=(0, .75, 1.75), clear=((-.29, .66, 1.62), (.29, 1.0, 2.2)), badge="2.4  VVT  LPG", lpg_at=(-.37, .69, 1.92)),
+                                     swaps=[dict(part="ecu2", near=(.351, .816, 1.938), on=True, args=dict(plate="HOSHIDA  ECM"))]),
+    "hoshida-serene-hybrid-cab": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   1.8  HYBRID"), fusebox=dict(kind="jp"), coils=None,
+                                      skip=[(-.465, .61, 2.04)],
+                                      engine_top=dict(kind="hybrid_top", c=(0, .705, 1.75), clear=((-.29, .66, 1.62), (.29, 1.0, 2.2)), mirror_exhaust=True, inverter=dict(near=(-.465, .61, 2.04))),
                                       swaps=[dict(part="ecu2", near=(.332, .757, 1.785), on=True, args=dict(plate="HV  CONTROL"))]),
-    "hoshida-fernway": dict(fluid=_HOSHIDA_FLUID, battery=dict(_HOSHIDA_BAT, spec="12V  55Ah  500 CCA"), airbox=dict(kind="panel", brand="HOSHIDA   3.5  V6"), fusebox=dict(kind="jp"), coils="jp",
+    "hoshida-fernway": dict(fluid=_HOSHIDA_FLUID, battery=dict(_HOSHIDA_BAT, spec="12V  55Ah  500 CCA"), airbox=dict(kind="panel", brand="HOSHIDA   3.5  V6"), fusebox=dict(kind="jp"), coils=None,
+                            engine_top=dict(kind="v6_top", c=(0, .72, 1.75), L=.42, clear=((-.29, .66, 1.62), (.29, 1.0, 2.2))),
                             swaps=[dict(part="ecu2", near=(.351, .785, 1.925), on=True, args=dict(plate="HOSHIDA  ECM"))]),
     "hoshida": dict(fluid=_HOSHIDA_FLUID, battery=_HOSHIDA_BAT, airbox=dict(kind="panel", brand="HOSHIDA   2.4  VVT"), fusebox=dict(kind="jp"), coils="jp"),
     "hoshida-thimble": dict(fluid=_HOSHIDA_FLUID, battery=dict(_HOSHIDA_BAT, spec="12V  32Ah  280 CCA"), airbox=dict(kind="panel", brand="HOSHIDA   1.3  SOHC"), fusebox=dict(kind="jp"), coils=None),
@@ -487,6 +492,57 @@ def fit(slug, src, parts_path, dst):
     for ln in open(parts_path):
         w = ln.split()
         if len(w) == 5 and w[0].lower() == "point" and w[1] == "engine": eng = tuple(map(float, w[2:]))
+    et = (mk or {}).get("engine_top")
+    if et:
+        # the engine's own top (cars that shared one handed-over bay get the engine they really have): the old top
+        # layer in the box goes (not the red leads), the new one is built on the same deck
+        n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
+        np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); c_ = (lo_ + hi_) / 2; s_ = hi_ - lo_
+        cn_ = np.bincount(tl, minlength=n_); cl_ = np.zeros((n_, 3)); np.add.at(cl_, tl, C[T].mean(1)); cl_ /= np.maximum(cn_, 1)[:, None]
+        red_ = (cl_[:, 0] > .45) & (cl_[:, 1] < .25)
+        a_, b_ = np.asarray(et["clear"][0]), np.asarray(et["clear"][1])
+        tan_ = (np.abs(cl_ - np.array([.55, .48, .40])).max(1) < .04)
+        sel = np.all((c_ > a_) & (c_ < b_), 1) & ~red_ & (cn_ <= 4000) & (s_.max(1) < .62) & ~(tan_ & bool(et.get("keep_exhaust", True)))
+        sel &= np.bincount(tl, weights=keep.astype(float), minlength=n_) == cn_
+        if et.get("mirror_exhaust"):                    # exhaust manifold to the other side of the head (z about the head's middle)
+            mz = et["c"][2]; ex = np.all((c_ > a_ - (0, .2, .3)) & (c_ < b_ + (0, .0, .0)), 1) & tan_
+            tm = np.isin(tl, np.nonzero(ex)[0]); vm = np.unique(T[tm].ravel())
+            P = P.copy(); N = N.copy(); T = T.copy()
+            P[vm, 2] = 2 * mz - P[vm, 2]; N[vm, 2] *= -1; T[tm] = T[tm][:, [0, 2, 1]]
+        inv = et.get("inverter")
+        if inv:                                          # the hybrid's inverter where a 12 V battery would sit (the 12 V one is in the trunk)
+            d_ = np.linalg.norm(c_ - np.asarray(inv["near"]), axis=1)
+            d_[~((np.abs(np.sort(s_, 1) - np.array(KIT["battery"])).max(1) < .012) & (cn_ <= 700))] = 9; k = int(np.argmin(d_))
+            on = np.all((lo_[:, [0, 2]] > lo_[k][[0, 2]] - .012) & (hi_[:, [0, 2]] < hi_[k][[0, 2]] + .012), 1) & (lo_[:, 1] > hi_[k][1] - .03) & (hi_[:, 1] < hi_[k][1] + .06)
+            sel[k] = True; sel |= on & ~red_
+            inv_room = (lo_[k], hi_[k])
+        gone = keep & np.isin(tl, np.nonzero(sel)[0]); keep &= ~gone; kv = np.unique(T[keep].ravel())
+        uv = U[np.unique(T[gone].ravel())]; cuv = tuple(np.median(uv, 0)) if len(uv) else (0.0, -1.0)
+        clear()
+        ab = next((r for r in report if r.get("part") == "airbox2"), None)
+        air = None
+        if ab:
+            q = np.array(ab["at"]); air = q + (-np.sign(q[0]) * (ab["args"]["W"] * .5 + .01), ab["args"]["H"] * .55, 0)
+            air = tuple(to_lib(np.atleast_2d(air), 0, (0, 0, 0))[0])
+        cl = tuple(to_lib(np.atleast_2d(et["c"]), 0, (0, 0, 0))[0])
+        args = dict(c=cl, L=et.get("L", .40), air_at=air, tb_side=et.get("tb_side", -1))
+        for k2 in ("brand", "badge"):
+            if k2 in et: args[k2] = et[k2]
+        if et.get("lpg_at"): args["lpg_at"] = tuple(to_lib(np.atleast_2d(et["lpg_at"]), 0, (0, 0, 0))[0])
+        getattr(_e2, et["kind"])(**args)
+        if inv:
+            lo, hi = inv_room; base = np.r_[(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]
+            tg = [np.asarray(et["c"]) + (-np.sign(base[0]) * .14, -.03, .0), np.asarray(et["c"]) + (-np.sign(base[0]) * .12, -.08, .05)]
+            _e2.inverter(at=tuple(to_lib(np.atleast_2d(base), 0, (0, 0, 0))[0]), L=float(hi[2] - lo[2]), W=float(hi[0] - lo[0]), H=float(hi[1] - lo[1]) - .01,
+                         cables_to=[tuple(x) for x in to_lib(np.array(tg), 0, (0, 0, 0))])
+        new = []
+        for ob in list(bpy.data.objects):
+            p_, n_, t_, col, metal = arrays(ob)
+            new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=cuv))
+        added += new; hit = clash(new, P[kv])
+        if os.environ.get("FIT_DEBUG"):
+            for x in new: print("E2", x["name"], round(hood_gap([x], hood), 3), np.round(x["P"].min(0), 3).tolist(), np.round(x["P"].max(0), 3).tolist())
+        report.append(dict(part="engine_top", kind=et["kind"], took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood), kept_pts_inside=int(hit.sum())))
     if mk and mk.get("coils") and eng and not os.environ.get("FIT_NO_COILS"):
         take, banks = coil_banks(P, C, T, tl, eng)
         if banks:
