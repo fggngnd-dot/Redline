@@ -178,6 +178,44 @@ int main()
         check(v > 5.0f, "it drives off", double(v));
         check(worst < 0.06f, "each wheel turns at the car's speed over its radius, forward (within 6%)", double(worst));
     }
+    // 4. Up a kerb (the city's sidewalks stand 18 cm): the front wheels ride up into the arches, the nose pitches up
+    // and the body bobs, then it settles on top; the suspension shows it (the arms and springs follow the wheels).
+    {
+        const float kerb = 0.18f;
+        Ground g(kerb); // (the ledge covers z -200 .. 200)
+        VehicleSettings s;
+        Vehicle car(g.world, s, {0, 0.05f, -206.0f}, glm::quat(1, 0, 0, 0));
+        for (int k = 0; k < 90; ++k) {
+            car.park();
+            g.world.step(kStep);
+            car.afterPhysics();
+        }
+        float restSusp = car.wheels()[0].suspension;
+        float leastSusp = restSusp, pitch = 0.0f;
+        std::vector<float> y;
+        DriverInput in;
+        for (int k = 0; k < 60 * 6; ++k) {
+            in.throttle = car.state().forwardSpeed < 3.5f ? 0.8f : 0.0f; // (a walking-pace climb, 12 km/h)
+            car.drive(in, kStep);
+            g.world.step(kStep);
+            car.afterPhysics();
+            leastSusp = std::min(leastSusp, std::min(car.wheels()[0].suspension, car.wheels()[1].suspension));
+            const glm::vec3 fwd = car.state().rotation * glm::vec3(0, 0, 1);
+            pitch = std::max(pitch, glm::degrees(std::asin(std::clamp(fwd.y, -1.0f, 1.0f))));
+            y.push_back(car.state().position.y);
+        }
+        // (the last second on top: how much the body still moves)
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t k = y.size() - 60; k < y.size(); ++k)
+            lo = std::min(lo, y[k]), hi = std::max(hi, y[k]);
+        std::printf("  up an 18 cm kerb at 12 km/h: front suspension %.2f at rest, %.2f at most squeezed; nose up %.1f deg; on top %.2f m\n",
+                    double(restSusp), double(leastSusp), double(pitch), double(car.wheels()[0].position.y - car.wheels()[0].radius));
+        check(car.wheels()[0].position.z > -199.0f && car.wheels()[2].position.z > -199.0f && car.wheels()[2].position.y > kerb,
+              "it climbs the kerb, all four wheels up on top", double(car.wheels()[2].position.y));
+        check(restSusp - leastSusp > 0.15f, "the front wheels ride up into their arches on the way (a share of their travel)", double(restSusp - leastSusp));
+        check(pitch > 2.0f, "and the nose pitches up over it (degrees)", double(pitch));
+        check(hi - lo < 0.01f, "settled on top a few seconds later (m of body movement in the last second)", double(hi - lo));
+    }
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;
 }

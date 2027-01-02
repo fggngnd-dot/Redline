@@ -513,11 +513,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   on its springs and settles as a real car's does (springs ~1.5 Hz, dampers ~0.4 of critical).
   `REDLINE_WHEEL_HOP=0` turns it off to compare. `RedlineSuspensionChecks`: let go 6 cm above its ride
   height a car swings through it by about a sixth and settles; off a 7 cm step at 90 km/h its front wheels
-  are in the air ~0.05 s (weightless ones not at all); each wheel turns at the car's speed over its radius.
+  are in the air ~0.05 s (weightless ones not at all); each wheel turns at the car's speed over its radius;
+  up an 18 cm city kerb at walking pace the front wheels ride most of their travel into the arches, the
+  nose pitches up ~5 degrees and the car settles on top (arms, springs and dampers drawn follow the wheels).
 - **Turning drivetrain** (`Cars.cpp` `stepWork`): on every car, not only heavy trucks, the `spin:engine`
   pieces (fan, belts) turn at 1.2 x engine speed while it runs, `spin:drive` (the prop shaft) at the driven
   wheels' own speed times the final drive, and `spin:wheel` (half shafts, hubs) with the driven wheels. It is
   the wheels' real spin (`WheelState::spinRate`), so wheelspin and locked brakes show on the shafts.
+  `RedlineCouplingChecks` checks a car's prop shaft turns at road speed through its axle ratio in the game.
 - **Kerb strikes** (`physics/Vehicle.cpp`, `PhysicsWorld::setSoftUnderside`): hitting a kerb fast gives a
   hard jolt or a small hop, never a launch. Before this, an 18 cm kerb at 180 km/h threw cars 4-8 m into
   the air (vvslov's playtest at the Sentinel Tower plaza). Three things caused it, and each is fixed:

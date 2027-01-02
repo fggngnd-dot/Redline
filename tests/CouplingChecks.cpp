@@ -115,6 +115,24 @@ int main()
         for (int i = 0; i < 60 * 3; ++i)
             yard.step(car, in);
         check(car->vehicle->state().forwardSpeed < -1.0f, "with it running, the brake key backs up (m/s)", car->vehicle->state().forwardSpeed);
+        // Every car's drivetrain turns at road speed (Cars.cpp stepWork; before, only heavy trucks'): its prop shaft
+        // at the driven wheels' speed through the axle ratio, its wheels' hubs with them.
+        in = {};
+        in.throttle = 0.5f;
+        for (int i = 0; i < 60 * 3; ++i)
+            yard.step(car, in);
+        in.throttle = 0.0f;
+        double turned = 0.0, rolled = 0.0;
+        for (int i = 0; i < 30; ++i) {
+            const float before = car->driveTurn;
+            yard.step(car, in);
+            turned += double(std::remainder(car->driveTurn - before, 360.0f));
+            rolled += double(glm::degrees(car->vehicle->state().forwardSpeed / md[0].physics.wheelRadius) * md[0].physics.finalDrive * kStep);
+        }
+        std::printf("  at %.0f km/h: prop shaft turned %.0f deg in half a second, the road says %.0f\n",
+                    double(car->vehicle->state().forwardSpeed * 3.6f), turned, rolled);
+        check(!md[0].heavy && rolled > 100.0 && std::abs(turned - rolled) < 0.08 * rolled,
+              "a car's prop shaft turns at road speed through its axle ratio (within 8%)", turned / std::max(rolled, 1.0));
     }
 
     // --- Real pull and top speed: bobtail and at 80,000 lb ---
