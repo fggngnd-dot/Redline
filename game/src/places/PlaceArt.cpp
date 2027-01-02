@@ -355,7 +355,7 @@ std::vector<Item> items()
                      c.fill(0, c.h - 70, c.w, c.h - 26, 0xC1121F);
                      c.fit("BREAKING: IVIES STILL BAD", Tall, 14, float(c.h - 66), float(c.w - 14), float(c.h - 30), 0xFFFFFF);
                      c.fill(0, c.h - 26, c.w, c.h, 0x111111);
-                     c.fit("WGN-OPE 9  ·  LAKE EFFECT SNOW 6-10 IN  ·  THE EL IS LATE AGAIN", Tall, 8, float(c.h - 24),
+                     c.fit("CHANNEL 9 SHY TOWN  ·  LAKE EFFECT SNOW 6-10 IN  ·  THE EL IS LATE AGAIN", Tall, 8, float(c.h - 24),
                            float(c.w - 8), float(c.h - 4), 0xF2C230);
                      c.disc(380.0f, 90.0f, 40.0f, 0xF2C230);
                      c.fit("28°", Bold, 40, 40, 220, 150, 0xFFFFFF);
