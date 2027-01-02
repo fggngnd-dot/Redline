@@ -14,6 +14,7 @@ from mathutils import Vector
 
 import face
 import groom
+from person import WHO, WOMAN
 from head import EYE, warp
 
 S = 0.01                                                    # mm -> scene units (1 = 10 cm)
@@ -86,17 +87,17 @@ def skin():
     n.co = n.new("ShaderNodeTexCoord").outputs["Object"]
     lips, beard, under, blood, eye, scalp, brow, pink = (A(k) for k in ("lips", "beard", "under", "blood", "eye", "scalp", "brow", "pink"))
     big, mid, fine = n.noise(2.2), n.noise(9.0, 4), n.noise(45.0, 3)
-    c = n.mix(n.span(big, 0.3, 0.7), (0.355, 0.178, 0.105), (0.405, 0.215, 0.130))
-    c = n.mix(n.span(mid, 0.35, 0.75, 0, 0.45), c, (0.33, 0.145, 0.082))
+    c = n.mix(n.span(big, 0.3, 0.7), *(((0.440, 0.250, 0.170), (0.490, 0.290, 0.200)) if WOMAN else ((0.355, 0.178, 0.105), (0.405, 0.215, 0.130))))
+    c = n.mix(n.span(mid, 0.35, 0.75, 0, 0.45), c, (0.42, 0.215, 0.140) if WOMAN else (0.33, 0.145, 0.082))
     c = n.mix(n.math("MULTIPLY", blood, n.span(mid, 0.2, 0.8, 0.45, 0.9)), c, (0.42, 0.120, 0.072))
     c = n.mix(n.math("MULTIPLY", under, 0.45), c, (0.22, 0.095, 0.075))
     c = n.mix(n.math("MULTIPLY", eye, 0.22), c, (0.24, 0.10, 0.070))
     c = n.mix(n.math("MULTIPLY", beard, 0.55), c, (0.155, 0.092, 0.070))
     c = n.mix(n.math("MULTIPLY", scalp, 0.85), c, (0.055, 0.034, 0.025))
     c = n.mix(n.math("MULTIPLY", brow, 0.35), c, (0.14, 0.075, 0.050))
-    spots = n.span(n.noise(21.0, 2), 0.655, 0.72)                                        # freckles and sun marks
+    spots = n.span(n.noise(60.0 if WOMAN else 21.0, 2), 0.68 if WOMAN else 0.655, 0.75 if WOMAN else 0.72)                                        # freckles and sun marks
     c = n.mix(n.math("MULTIPLY", spots, 0.35), c, (0.17, 0.070, 0.036))
-    lipc = n.mix(n.span(mid, 0.3, 0.7), (0.255, 0.098, 0.074), (0.315, 0.128, 0.094))
+    lipc = n.mix(n.span(mid, 0.3, 0.7), *(((0.375, 0.125, 0.105), (0.430, 0.165, 0.135)) if WOMAN else ((0.255, 0.098, 0.074), (0.315, 0.128, 0.094))))
     c = n.mix(lips, c, lipc)
     c = n.mix(n.span(fine, 0.3, 0.7, 0, 0.16), c, (0.46, 0.27, 0.17))
     c = n.mix(pink, c, (0.46, 0.155, 0.125))
@@ -145,7 +146,7 @@ def iris_image(n=1024, seed=5):
         fib += (np.sin(a * round(f) + ph[0] + 2.2 * np.sin(3 * r + ph[1]) + np.sin(a * 7 + ph[2])) * 0.5 + 0.5) / 1.35 ** k
     fib = (fib - fib.min()) / np.ptp(fib)
     t = np.clip((r - 0.36) / 0.64, 0, 1)
-    c = np.array([0.060, 0.024, 0.0095])[None, None] * (0.45 + 1.5 * fib[..., None]) * (1 + 1.1 * np.exp(-((r - 0.52) / 0.10) ** 2))[..., None]
+    c = np.array(WHO["iris"] if WHO else [0.062, 0.050, 0.020] if WOMAN else [0.060, 0.024, 0.0095])[None, None] * (0.45 + 1.5 * fib[..., None]) * (1 + 1.1 * np.exp(-((r - 0.52) / 0.10) ** 2))[..., None]
     c *= (1 - 0.82 * np.clip((r - 0.80) / 0.20, 0, 1) ** 1.6)[..., None]
     c *= (1 / (1 + np.exp(-(r - 0.37) / 0.012)))[..., None]                            # pupil
     white = np.array([0.47, 0.425, 0.385]) * (1 - 0.10 * np.clip(r - 1, 0, 1))[..., None]
@@ -229,7 +230,8 @@ def main():
     mesh("head", V, F, dict(g.M, oil=oil)).data.materials.append(skin())
     img = iris_image()
     for s in (1, -1): eyeball(s, img)
-    hairs("scalp", *H["scalp"], 0.93, 0.30); hairs("brow", *H["brow"], 0.93, 0.3); hairs("lash", *H["lash"], 0.98, 0.2); hairs("stubble", *H["stubble"], 0.94, 0.3)
+    hairs("scalp", *H["scalp"], 0.72 if WOMAN else 0.93, 0.30); hairs("brow", *H["brow"], 0.93, 0.3); hairs("lash", *H["lash"], 0.98, 0.2)
+    if "stubble" in H: hairs("stubble", *H["stubble"], 0.94, 0.3)
     s = bpy.context.scene
     s.render.engine = "CYCLES"; s.cycles.samples = samples; s.cycles.use_denoising = True; s.cycles.transparent_max_bounces = 16
     p = bpy.context.preferences.addons["cycles"].preferences

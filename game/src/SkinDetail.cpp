@@ -736,7 +736,10 @@ void bakeSkinDetail()
         std::vector<float> best(verts.size(), 0.0f);
         std::vector<glm::vec3> offset(verts.size(), glm::vec3(0.0f));
         std::vector<uint8_t> moved(verts.size(), 0);
+        const float lines = characterBuild(name).skinLines;
         for (const FaceRig::Unit& u : face.units) {
+            const bool lower = u.name.rfind("mouth-", 0) == 0 || u.name.rfind("nose-", 0) == 0 || u.name.rfind("neck-", 0) == 0;
+            const float shown = lower ? lines : 1.0f;
             for (const auto& [v, d] : u.offsets)
                 if (v < verts.size()) {
                     offset[v] = d;
@@ -755,7 +758,7 @@ void bakeSkinDetail()
                     bv[v].dir = principal(s.tensor, glm::vec3(0.3f, 1.0f, 0.1f));
                     // Only skin squeezed hard folds: a light squeeze bunches up without a line.
                     const float t = std::clamp((c / squeeze - 0.35f) / 0.55f, 0.0f, 1.0f);
-                    bv[v].mag = t * t * (3.0f - 2.0f * t) * (sculpted ? (spacing > 0.01f ? 0.0f : 0.5f) : 1.0f);
+                    bv[v].mag = t * t * (3.0f - 2.0f * t) * (sculpted ? (spacing > 0.01f ? 0.0f : 0.5f) : 1.0f) * shown;
                     bv[v].spacing = spacing;
                 }
             }

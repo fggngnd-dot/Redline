@@ -1,8 +1,15 @@
 #include "CrowdMeshes.h"
+#include "Animation.h"
 #include "Random.h"
 #include "Weather.h"
 #include "HumanBody.h"
+#include "OwnBody.h"
+#include "HumanDetail.h"
+#include "BodyLod.h"
+#include "Cars.h"
+#include "motion/Motion.h"
 
+#include <cstdlib>
 #include <redline/Log.h>
 #include <redline/anim/Skeleton.h>
 
@@ -19,6 +26,69 @@
 namespace sandbox {
 
 using namespace redline::physics;
+
+namespace {
+
+// The middle copy's strand hair: every fourth strand (a strand is a strip of joined ribbon triangles), which the
+// shaders draw four times as wide (MeshInstance flag 524288), so the hair covers as much at a quarter of the triangles.
+// REDLINE_CROWD_ALL_STRANDS=1 keeps them all (for comparisons).
+const bool kAllStrands = std::getenv("REDLINE_CROWD_ALL_STRANDS") != nullptr;
+// Video memory the shared GPU-skinned copies take (40-byte vertices, ~16 bytes of skin weights each, 4-byte indices), for the log.
+size_t gpuBytes(const redline::Mesh* m) { return m ? m->vertexCount() * (40 + 16) + m->triangleCount() * 12 : 0; }
+size_t g_sharedGpuBytes = 0;
+std::unique_ptr<redline::Mesh> sharedGpuMesh(const redline::SkinnedMeshData& data)
+{
+    auto mesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(data));
+    g_sharedGpuBytes += gpuBytes(mesh.get());
+    return mesh;
+}
+// A look's close copies nobody has drawn for this long are let go (made again when someone wears it near by), so walking
+// past every one of the ~40 sculpted people doesn't leave all their full bodies in video memory (about 1.1 GB together).
+// REDLINE_CROWD_COPY_SECONDS=S changes the wait (a negative wait keeps them).
+const float kUnusedCopySeconds = std::getenv("REDLINE_CROWD_COPY_SECONDS") ? float(std::atof(std::getenv("REDLINE_CROWD_COPY_SECONDS"))) : 20.0f;
+void letGo(std::unique_ptr<redline::Mesh>& mesh, float used, float now)
+{
+    if (mesh && kUnusedCopySeconds >= 0.0f && now - used > kUnusedCopySeconds) {
+        g_sharedGpuBytes -= gpuBytes(mesh.get());
+        mesh.reset();
+    }
+}
+
+std::vector<uint32_t> everyFourthStrand(const std::vector<redline::Vertex>& v, const std::vector<uint32_t>& idx)
+{
+    if (kAllStrands)
+        return idx;
+    auto strand = [&](uint32_t i) {
+        return int(v[i].material) == int(redline::Material::Strands) && v[i].layer < -1.5f;
+    };
+    std::vector<uint32_t> parent(v.size());
+    for (uint32_t i = 0; i < parent.size(); ++i)
+        parent[i] = i;
+    auto root = [&](uint32_t i) {
+        while (parent[i] != i)
+            i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    for (size_t t = 0; t + 2 < idx.size(); t += 3)
+        if (strand(idx[t]))
+            for (int k = 1; k < 3; ++k)
+                if (const uint32_t a = root(idx[t]), b = root(idx[t + k]); a != b)
+                    parent[std::max(a, b)] = std::min(a, b);
+    std::vector<uint32_t> out;
+    out.reserve(idx.size());
+    for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+        if (strand(idx[t])) {
+            // Which strand: its lowest vertex, mixed so the kept ones are spread over the head.
+            uint32_t h = root(idx[t]) * 2654435761u;
+            if (((h >> 16) & 3u) != 0u)
+                continue;
+        }
+        out.insert(out.end(), idx.begin() + std::ptrdiff_t(t), idx.begin() + std::ptrdiff_t(t) + 3);
+    }
+    return out;
+}
+
+} // namespace
 
 namespace {
 // What a look is built from, as text: equal keys build the same bodies (a redress keeps those).
@@ -54,8 +124,31 @@ bool CrowdMeshes::buildLook(const HumanoidRig& rig, const PedLook& l, Look& look
     if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair, &look.cloth))
         return false;
     clothed = bakeClothBones(look.cloth, look.full, look.clothBones);
-    look.light = simplifyBody(look.full, rig.height(), 0.045f);
+    // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
+    const bool sculpted = isStreetPack(l.look.pack);
+    if (sculpted) { // (reorders the full body and its cloth rig: its middle copy is its first vertices)
+        BodyLod mid = makeBodyLod(look.full, &look.cloth, nullptr, rig.height(), 0.25f, 0.003f, ("Street person " + l.look.pack).c_str());
+        if (mid.valid()) {
+            look.midIndices = everyFourthStrand(look.full.bindPose.vertices, mid.skin.bindPose.indices);
+            look.midVertices = mid.vertices;
+        }
+    }
+    look.light = simplifyBody(look.full, rig.height(), sculpted ? 0.032f : 0.045f);
+    if (sculpted)
+        redline::log::info("Street person " + l.look.pack + ": " + std::to_string(look.full.bindPose.indices.size() / 3) + " triangles up close, " +
+                           std::to_string((look.light.bindPose.indices.size() + lightHair.bindPose.indices.size()) / 3) + " further away");
+    if (sculpted) { // far off, a coarser copy still (about the older crowd's)
+        look.far = simplifyBody(look.full, rig.height(), 0.08f);
+        const size_t body = look.far.bindPose.indices.size() / 3;
+        appendSkinned(look.far, lightHair);
+        const size_t before = look.far.bindPose.indices.size() / 3;
+        look.far.bindPose.indices = everyFourthStrand(look.far.bindPose.vertices, look.far.bindPose.indices);
+        redline::log::info("Street person " + l.look.pack + " far off: body " + std::to_string(body) + " triangles, hair " +
+                           std::to_string(before - body) + " -> " + std::to_string(look.far.bindPose.indices.size() / 3 - body));
+    }
     appendSkinned(look.light, lightHair);
+    if (sculpted) // (their hair: every fourth strand, drawn four times as wide)
+        look.light.bindPose.indices = everyFourthStrand(look.light.bindPose.vertices, look.light.bindPose.indices);
     return true;
 }
 
@@ -107,6 +200,8 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
             m_keys.clear();
             return false;
         }
+        if (const redline::MeshData* lens = l.look.pack.empty() ? nullptr : ownLenses(l.look.pack))
+            look.lensGpu = std::make_unique<redline::Mesh>(*lens);
         clothed += moving ? 1 : 0;
         full += look.full.bindPose.indices.size() / 3;
         light += look.light.bindPose.indices.size() / 3;
@@ -133,10 +228,15 @@ void CrowdMeshes::stepRedress()
         if (b.ok && b.index < m_looks.size()) {
             Look& old = m_looks[b.index];
             for (auto& [id, slot] : m_slots) // (their own copies were made from the old clothes)
-                if (slot.skin == &old.full || slot.skin == &old.light)
+                if (slot.skin == &old.full || slot.skin == &old.light || slot.skin == &old.far)
                     slot = Slot{};
+            for (const auto* m : {&old.fullGpu, &old.lightGpu, &old.midGpu, &old.farGpu}) // (counted by sharedGpuMesh)
+                g_sharedGpuBytes -= std::min(g_sharedGpuBytes, gpuBytes(m->get()));
+            const PedLook& l = m_pending[b.index];
+            if (const redline::MeshData* lens = l.look.pack.empty() ? nullptr : ownLenses(l.look.pack))
+                b.look.lensGpu = std::make_unique<redline::Mesh>(*lens);
             old = std::move(b.look); // (the shared GPU copies go with the old look: the new one's are made on first use)
-            m_keys[b.index] = lookKey(m_pending[b.index]);
+            m_keys[b.index] = lookKey(l);
             ++m_redressChanged;
         } else if (!b.ok) {
             redline::log::warn("People: a look not redressed: " + b.error);
@@ -189,7 +289,30 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
         const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
         const HumanoidRig& rig = people.rig(pedLooks()[size_t(li)].rig);
         const Look& look = m_looks[size_t(li)];
-        const redline::SkinnedMeshData& skin = look.full;
+        // REDLINE_LINEUP_TIER=mid|light|far: the copy the street draws them as at that range (comparisons).
+        static const std::string tier = std::getenv("REDLINE_LINEUP_TIER") ? std::getenv("REDLINE_LINEUP_TIER") : "";
+        static std::vector<std::unique_ptr<redline::SkinnedMeshData>> mids;
+        const redline::SkinnedMeshData* pick = &look.full;
+        if (tier == "light" || (tier == "far" && look.far.bindPose.indices.empty()))
+            pick = &look.light;
+        else if (tier == "far")
+            pick = &look.far;
+        else if (tier == "mid" && look.midVertices > 0) {
+            mids.resize(m_looks.size());
+            if (!mids[size_t(li)]) {
+                auto m = std::make_unique<redline::SkinnedMeshData>(look.full);
+                m->bindPose.vertices.resize(look.midVertices);
+                if (m->bindPose.skin.size() > look.midVertices)
+                    m->bindPose.skin.resize(look.midVertices);
+                if (m->weights.size() > look.midVertices)
+                    m->weights.resize(look.midVertices);
+                m->bindPose.indices = look.midIndices;
+                m->bindPose.clusters = {};
+                mids[size_t(li)] = std::move(m);
+            }
+            pick = mids[size_t(li)].get();
+        }
+        const redline::SkinnedMeshData& skin = *pick;
         const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);
         const glm::vec3 anchor = feet + turn * rig.restJoint(Pelvis);
         std::vector<glm::mat4> bones(BoneCount);
@@ -212,9 +335,39 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
             hands.right = A::gripPose(grip, A::Side::Right, dr);
             if (i == 0)
                 redline::log::info(std::string("Lineup grips from ") + A::gripName(grip));
-        } else {
+        } else if (std::getenv("REDLINE_LINEUP_REST")) { // the pose the bodies are modelled in
             for (int b = 0; b < BoneCount; ++b)
                 bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+        } else {
+            // Standing about as they do on the street while they wait: each their own captured idle, a few seconds apart.
+            // REDLINE_LINEUP_MOTION=walk|run|sit|fall|cower poses them mid-move instead (close-up checks for clipping).
+            static const std::string motion = std::getenv("REDLINE_LINEUP_MOTION") ? std::getenv("REDLINE_LINEUP_MOTION") : "";
+            LocomotionState idle;
+            idle.time = hairClock + 3.7f * float(i);
+            idle.seed = uint32_t(hashOf(0x1d1e, i));
+            if (motion == "walk" || motion == "run") {
+                idle.speed = motion == "walk" ? 1.4f : 4.6f;
+                idle.phase = std::fmod(strideAdvance(idle.speed * hairClock, idle.speed, idle) + 1.3f * float(i), 6.2831853f);
+            }
+            HumanoidPose pose = motion == "fall" ? bracePose(hairClock) : motion == "cower" ? cowerPose(hairClock) : locomotionPose(idle);
+            if (motion == "sit" || motion == "drive") {
+                // A bench's sitting clips (motion/Activities.cpp), one each; "drive": the seat in a car (Cars.h).
+                static const char* const kSits[] = {"sit_idle", "sit_cross", "sit_chin", "sit_talk"};
+                const redline::anim::MotionClip* c = motion == "sit" ? motion::clip(kSits[i % 4]) : nullptr;
+                pose = HumanoidPose{};
+                if (c)
+                    c->sample(hairClock, pose);
+                else
+                    pose = seatedPose();
+            }
+            // On their own spot, facing the camera (an idle drifts and turns a little: in a row they'd walk into each other).
+            pose.pelvisOffset.x = pose.pelvisOffset.z = 0.0f;
+            const glm::vec3 fwd = pose.local[Pelvis] * glm::vec3(0.0f, 0.0f, 1.0f);
+            pose.local[Pelvis] = glm::angleAxis(-std::atan2(fwd.x, fwd.z), glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[Pelvis];
+            std::array<BoneTransform, BoneCount> world;
+            rig.poseToWorld(pose, feet, turn, world);
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
         }
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
@@ -232,8 +385,12 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
         }
         m_lineup[i]->updateVertices(verts, bounds);
     }
-    for (size_t i = 0; i < m_lineup.size(); ++i)
+    for (size_t i = 0; i < m_lineup.size(); ++i) {
         out.push_back({m_lineup[i].get(), glm::mat3(1.0f), m_lineupAt[i]});
+        const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
+        if (!kAllStrands && !m_looks[size_t(li)].midIndices.empty() && std::getenv("REDLINE_LINEUP_TIER"))
+            out.back().params.w = 524288.0f; // (as CrowdMeshes::draw)
+    }
 }
 
 void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
@@ -296,13 +453,18 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                        {hairWind ? *hairWind : windAt(chest, hairClock), hairWetness}, near);
     };
     m_bones.resize(BoneCount);
+    static Tally* tally = std::getenv("REDLINE_CROWD_LOG") ? new Tally{} : nullptr; // what each tier draws, now and then
     int detailedUsed = 0;
     for (const Item& it : items) {
         const Pedestrian& p = *it.p;
-        const bool detailed = it.dist < nearDistance && detailedUsed < nearBodies;
-        detailedUsed += detailed ? 1 : 0;
         const Look& look = m_looks[size_t(p.look) % m_looks.size()];
-        const redline::SkinnedMeshData& baseSkin = detailed ? look.full : look.light;
+        const bool detailed = it.dist < (look.midIndices.empty() ? nearDistance : sculptedNearDistance) && detailedUsed < nearBodies;
+        detailedUsed += detailed ? 1 : 0;
+        // Short of really close, the middle copy (the sculpted people): their cloth and folds, at a quarter of the triangles.
+        const bool close = !detailed || look.midIndices.empty() ||
+                           pixelsPerMetreAt1m / std::max(glm::length(p.drawBones()[size_t(Head)].position - viewPos), 0.05f) >= kLightPixelsPerMetre * 0.85f;
+        const bool farOff = !detailed && !look.far.bindPose.indices.empty() && it.dist > sculptedFarDistance;
+        const redline::SkinnedMeshData& baseSkin = detailed ? look.full : farOff ? look.far : look.light;
         const bool wounded = gore && p.wounds.hurt();
         const redline::SkinnedMeshData& skin = wounded ? gore->skinFor(p, baseSkin, detailed, look.clothBones.valid() ? &look.clothBones : nullptr) : baseSkin;
         Slot& slot = m_slots[p.id];
@@ -314,12 +476,29 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             const BoneTransform& c = p.drawBones()[size_t(b)];
             return BoneTransform{glm::mix(a.position, c.position, blend), glm::slerp(a.rotation, c.rotation, blend)};
         };
+        if (const Look& worn = m_looks[size_t(p.look) % m_looks.size()]; worn.lensGpu && it.dist < lensDistance) {
+            const glm::vec3 anchor = at(Pelvis).position;
+            const BoneTransform head = at(Head);
+            out.push_back(lensInstance(*worn.lensGpu, glm::translate(glm::mat4(1.0f), head.position - anchor) * glm::mat4_cast(head.rotation), anchor));
+        }
         if (!wounded && bonePalette && gpuSkinning) {
             // GPU skinning: the look's shared mesh, bent by this person's bones.
             Look& shared = m_looks[size_t(p.look) % m_looks.size()];
-            std::unique_ptr<redline::Mesh>& gpuMesh = detailed ? shared.fullGpu : shared.lightGpu;
+            std::unique_ptr<redline::Mesh>& gpuMesh = farOff ? shared.farGpu : !detailed ? shared.lightGpu : close ? shared.fullGpu : shared.midGpu;
+            if (!gpuMesh && &gpuMesh == &shared.midGpu) {
+                redline::SkinnedMeshData mid = skin; // the full body's first vertices, the middle copy's triangles
+                const size_t n = shared.midVertices;
+                mid.bindPose.vertices.resize(n);
+                if (mid.bindPose.skin.size() > n)
+                    mid.bindPose.skin.resize(n);
+                if (mid.weights.size() > n)
+                    mid.weights.resize(n);
+                mid.bindPose.indices = shared.midIndices;
+                mid.bindPose.clusters = {};
+                gpuMesh = sharedGpuMesh(mid);
+            }
             if (!gpuMesh)
-                gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(skin));
+                gpuMesh = sharedGpuMesh(skin);
             const glm::vec3 anchor = at(Pelvis).position;
             for (int b = 0; b < BoneCount; ++b) {
                 const BoneTransform t = at(b);
@@ -328,14 +507,23 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             const float clothDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock; // (before the hair moves the clock on)
             simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
             simulateCloth(slot, look, skin, anchor, it.dist, at(Chest).position, clothDt);
+            if (&gpuMesh != &shared.farGpu)
+                (&gpuMesh == &shared.fullGpu ? shared.fullUsed : &gpuMesh == &shared.midGpu ? shared.midUsed : shared.lightUsed) = hairClock;
             redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
+            if (!kAllStrands && !look.midIndices.empty() && &gpuMesh != &shared.fullGpu)
+                inst.params.w = 524288.0f; // a sculpted person short of really close: their strands each stand for four
             inst.bones = redline::appendBonePalette(skin, m_bones, *bonePalette);
             inst.bounds = redline::poseBounds(m_bones, anchor, 0.45f);
             if (detailed && look.light.inverseBind.size() == skin.inverseBind.size()) {
                 // Far shadow cascades: the light model, bent by the same bones.
                 if (!shared.lightGpu)
-                    shared.lightGpu = std::make_unique<redline::Mesh>(redline::skinnedMeshData(look.light));
+                    shared.lightGpu = sharedGpuMesh(look.light);
                 inst.shadowMesh = shared.lightGpu.get();
+                shared.lightUsed = hairClock;
+            }
+            if (tally) {
+                const int tier = farOff ? 4 : !detailed ? 3 : close ? 1 : 2;
+                (look.midIndices.empty() ? tally->older : tally->sculpted)[tier].add(gpuMesh->triangleCount());
             }
             out.push_back(inst);
             slot.mesh.reset(); // a CPU copy isn't needed while they're unhurt
@@ -377,8 +565,25 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         }
         out.push_back({slot.mesh.get(), glm::mat3(1.0f), anchor});
     }
+    if (tally && tally->frames++ % 120 == 0) {
+        std::string line = "Crowd drawn (people, k triangles) full/mid/light/far:";
+        for (const auto* t : {&tally->sculpted, &tally->older}) {
+            line += t == &tally->sculpted ? " sculpted" : " | older";
+            for (int k = 1; k <= 4; ++k)
+                line += " " + std::to_string((*t)[size_t(k)].people) + "/" + std::to_string((*t)[size_t(k)].triangles / 1000);
+        }
+        line += "; shared GPU copies " + std::to_string(g_sharedGpuBytes >> 20) + " MB";
+        redline::log::info(line);
+    }
+    if (tally)
+        *tally = Tally{tally->frames};
     if (gore)
         gore->endFrame();
+    for (Look& look : m_looks) {
+        letGo(look.fullGpu, look.fullUsed, hairClock);
+        letGo(look.midGpu, look.midUsed, hairClock);
+        letGo(look.lightGpu, look.lightUsed, hairClock);
+    }
     // Forget the people who are gone (or off screen for now).
     for (auto it = m_slots.begin(); it != m_slots.end();)
         it = it->second.seen ? std::next(it) : m_slots.erase(it);

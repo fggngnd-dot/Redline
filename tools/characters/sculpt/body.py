@@ -15,13 +15,14 @@ import time
 import numpy as np
 
 import head
+from person import WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, surface
 
 EYES = 1684.0                          # the head's own zero, above the floor
 U = np.array([0.643, -0.766, 0.0])     # down the arm
 N = np.array([0.766, 0.643, 0.0])      # out of the arm's outer side (the back of the hand)
 Z = np.array([0.0, 0.0, 1.0])          # forward (the thumb side)
-SHOULDER = np.array([184.0, 1441.0, -22.0])
+SHOULDER = np.array([165.0, 1441.0, -24.0] if WOMAN else [184.0, 1441.0, -22.0])
 WRIST = 565.0
 NAILS, JOINTS = [], {}                 # filled by hand() and muscles(): (middle, axes, radii); finger joints by name
 
@@ -36,6 +37,63 @@ TRUNK = np.array([                     # y, front, back, half width, widest at z
     [ 960,  80, -112, 155, -10, 2.2, 2.2],
     [ 890,  74, -116, 158, -10, 2.2, 2.2],
     [ 700,  70, -110, 150, -10, 2.2, 2.2]], float)
+
+if WOMAN:                              # the ribs narrow to a waist above the navel, then widen to the hips
+    TRUNK = np.array([
+        [1560,  62,  -98, 128, -20, 2.2, 2.3],
+        [1400,  70, -103, 128, -20, 2.2, 2.3],
+        [1323,  83, -107, 131, -14, 2.2, 2.3],
+        [1250,  83,  -99, 125, -10, 2.2, 2.3],
+        [1185,  80,  -88, 116,  -6, 2.2, 2.3],
+        [1140,  79,  -84, 113,  -4, 2.2, 2.3],
+        [1096,  83,  -89, 122,  -4, 2.2, 2.3],
+        [1040,  85, -103, 142,  -8, 2.2, 2.3],
+        [ 960,  79, -118, 160, -10, 2.2, 2.2],
+        [ 890,  73, -122, 172, -10, 2.2, 2.2],
+        [ 700,  66, -112, 158, -10, 2.2, 2.2]], float)
+
+
+class Slim:
+    """Passes shapes on to a sculpt, drawn in along the limb they sit on: her arms and legs are Teo's anatomy at her sizes."""
+    def __init__(self, s, by): self.s, self.by = s, by
+    def ball(self, at, radii, **k):
+        p, q = self.by(np.asarray(at, float)); self.s.ball(p, np.broadcast_to(np.asarray(radii, float), 3) * q, **k)
+    def tube(self, pts, **k):
+        out = []
+        for p in pts: at, q = self.by(np.asarray(p[:3], float)); out.append((*at, p[3] * q))
+        self.s.tube(out, **k)
+    def plane(self, *a, **k): self.s.plane(*a, **k)
+
+
+ARM = ([-40, 0, 90, 200, 300, 380, 500, 570], [0.84, 0.85, 0.86, 0.87, 0.89, 0.91, 0.98, 1.00])      # how much thinner than his, down the arm
+LEG = ([0, 70, 200, 330, 420, 505, 600, 760, 900], [0.97, 1.02, 1.05, 1.08, 1.08, 1.06, 1.07, 1.13, 1.14])      # and up the leg: only the thighs are fuller
+
+
+def limb(p):
+    t = (p - SHOULDER) @ U
+    if p[0] > 150 and t > -45 and p[1] > 700:
+        axis = SHOULDER + U * t; k = np.interp(t, *ARM); return axis + (p - axis) * k, k
+    k = np.interp(p[1], *LEG); x = np.interp(p[1], [0, 95, 500, 900], [101, 100, 94, 98]); was = np.interp(p[1], [0, 95, 500, 900], [107, 107, 100, 98])
+    return np.array([x + (p[0] - was) * k, p[1], (p[2] + 8) * k - 8 if p[1] > 95 else p[2] * 0.97]), k      # the knees come in under wider hips
+
+
+def torso_woman(s):
+    """Smooth over the muscle, from the collarbones to the hips."""
+    b, t = s.ball, s.tube
+    t([(0, 1444, -36, 44), (90, 1449, -36, 42), (142, 1441, -29, 37), (174, 1430, -24, 31)], k=36)               # the shoulder girdle
+    b((62, 1366, 52), (62, 46, 30), k=40, turn=(-10, 28, 8))
+    t([(74, 1376, 46, 28), (116, 1392, 28, 26), (158, 1405, 2, 20)], k=36)                                       # chest running out to the arm
+    t([(66, 1398, 56, 20), (70, 1350, 70, 32), (72, 1306, 76, 43)], k=34)                                        # breast: a slope from above, full below
+    b((72, 1297, 80), (55, 48, 42), k=16)
+    t([(14, 1480, 30, 6.5), (55, 1489, 28, 5.5), (102, 1491, 6, 5.5), (146, 1483, -22, 6.5), (172, 1468, -31, 7)], k=20)   # collarbone
+    t([(20, 1640, -60, 11), (24, 1580, -54, 15), (50, 1524, -46, 18), (96, 1494, -40, 18), (140, 1474, -37, 16)], k=36)      # trapezius
+    b((80, 1392, -80), (50, 72, 22), k=40, turn=(8, -20, 10))                                                    # shoulder blade
+    t([(22, 1450, -78, 24), (74, 1436, -76, 23), (122, 1430, -58, 22)], k=36)
+    t([(115, 1370, -48, 24), (107, 1290, -46, 21), (92, 1200, -50, 18), (74, 1110, -62, 13)], k=40)              # lats
+    t([(28, 1420, -80, 20), (29, 1290, -78, 20), (30, 1170, -62, 20), (30, 1080, -62, 19), (26, 990, -84, 15)], k=34)   # beside the spine
+    b((30, 1200, 68), (32, 80, 14), k=34); b((28, 1080, 68), (34, 56, 16), k=34)                                 # belly, one soft plane
+    t([(108, 1078, 2, 20), (122, 1030, -2, 24), (126, 990, 4, 20)], k=44)                                        # over the hip bone
+    b((110, 1030, 34), (11, 20, 12), k=36)
 
 
 def trunk(X, Y, Zz):
@@ -58,7 +116,7 @@ def A(t, f=0.0, o=0.0, r=None):
     return tuple(p) if r is None else (*p, r)
 
 
-def muscles(s):
+def torso(s):
     b, t = s.ball, s.tube
     # ---- chest, shoulders, neck
     t([(0, 1440, -34, 52), (100, 1446, -34, 50), (154, 1435, -26, 44), (188, 1425, -22, 38)], k=34)              # the shoulder girdle
@@ -77,6 +135,12 @@ def muscles(s):
     b((118, 1030, 32), (11, 20, 12), k=30)                                                                 # hip bone
     for i in range(4):
         t([(110 + 4 * i, 1296 - 26 * i, 58 - 6 * i, 7), (128 + i, 1310 - 26 * i, 24 - 4 * i, 8)], k=26)   # ribs' finger muscles
+
+
+def muscles(s):
+    if WOMAN: torso_woman(s); s = Slim(s, limb)
+    else: torso(s)
+    b, t = s.ball, s.tube
     # ---- upper arm
     t([A(0, 0, 0, 40), A(150, -2, 0, 35), A(300, -4, 0, 31)], k=24)
     t([A(-34, -4, 7, 17), A(20, -2, 16, 27), A(85, 0, 15, 24.5), A(150, 2, 11, 9)], k=20)                   # deltoid, outer
@@ -125,10 +189,15 @@ def muscles(s):
     for i, p in enumerate(toes):
         t(p, k=6 if i == 0 else 3.6)
         q = np.array(p[2]); b(q[:3] + [0, 0.62 * q[3], 2], (0.74 * q[3], 2.2, 0.72 * q[3]), k=0.8, turn=(16, 0, 0))   # nail
-        NAILS.append((q[:3] + [0, 0.62 * q[3], 2], np.eye(3), (0.74 * q[3], 2.2, 0.72 * q[3])))
-    b((58, 2, 40), (30, 17, 46), k=18, mode=CARVE)                                                         # arch
+        at = q[:3] + [0, 0.62 * q[3], 2]; at, f = limb(at) if WOMAN else (at, 1.0)
+        NAILS.append((at, np.eye(3), (0.74 * q[3] * f, 2.2, 0.72 * q[3] * f)))
+    b((58, 2, 40), (30, 19 if WOMAN else 17, 46), k=18, mode=CARVE)                                                         # arch
     s.plane((0, 0, 0), (0, -1, 0), k=7)
     # ---- hollows
+    if WOMAN:
+        b = s.s.ball
+        b((0, 1489, 40), (11, 12, 10), k=20, mode=CARVE); b((84, 1518, 0), (32, 11, 14), k=26, mode=CARVE, turn=(0, 20, 0)); b((178, 1302, -10), (16, 38, 24), k=30, mode=CARVE)
+        return
     b((0, 1489, 46), (12, 12, 11), k=20, mode=CARVE)                                                       # notch between the collarbones
     b((92, 1518, 4), (34, 11, 15), k=26, mode=CARVE, turn=(0, 20, 0))                                      # above the collarbone
     b((195, 1300, -8), (18, 40, 26), k=30, mode=CARVE)                                                     # armpit
@@ -139,7 +208,9 @@ def hand(s):
     O = SHOULDER + U * WRIST
     l_ax = U * 0.985 - N * 0.17; l_ax /= np.linalg.norm(l_ax)
     d_ax = np.cross(l_ax, Z); d_ax *= np.sign(d_ax @ N)
-    P = lambda l, a, d, r=None: tuple(O + l_ax * l + Z * a + d_ax * d) + (() if r is None else (r,))      # noqa: E731
+    wide, thick = (0.93, 0.87) if WOMAN else (1.0, 1.0)                                                    # a slimmer hand, just as long
+    P = lambda l, a, d, r=None: tuple(O + l_ax * l + Z * a * wide + d_ax * d * wide) + (() if r is None else (r,))      # noqa: E731
+    if WOMAN: s = Slim(s, lambda p: (p, thick))
     T = np.column_stack([l_ax, d_ax, Z])
     b, t = s.ball, s.tube
     t([P(-30, 0, 0, 20), P(0, 0, 0, 20), P(25, 0, 0, 18)], k=14, flat=(d_ax, 0.82))
@@ -164,7 +235,7 @@ def hand(s):
             else:
                 R = np.column_stack([T @ np.array([way[0], way[2], way[1]]), T @ np.array([up[0], up[2], 0]), Z])
                 b(P(*(e - way * 1.0 + up * r1 * 0.72)), (r1 * 1.12, 2.0, r1 * 0.86), k=0.7, turn=R)        # nail
-                NAILS.append((np.array(P(*(e - way * 1.0 + up * r1 * 0.72))), R, (r1 * 1.12, 2.0, r1 * 0.86)))
+                NAILS.append((np.array(P(*(e - way * 1.0 + up * r1 * 0.72))), R, (r1 * 1.12 * thick, 2.0 * thick, r1 * 0.86 * thick)))
                 JOINTS["f%d-4" % (i + 2)] = np.array(P(*e))
             q = e
     # thumb
@@ -174,7 +245,7 @@ def hand(s):
     t([P(93, 59, -19, 9.3), P(106, 64, -21, 9.2), P(117, 67.5, -23, 7.2)], k=4)
     R = np.column_stack([l_ax * 0.92 + Z * 0.30 - d_ax * 0.2, Z * 0.75 + d_ax * 0.62 - l_ax * 0.1, np.cross(l_ax, Z * 0.75 + d_ax * 0.62)])
     b(P(110, 70.5, -16.5), (8.6, 2.2, 7), k=0.7, turn=R)
-    NAILS.append((np.array(P(110, 70.5, -16.5)), R, (8.6, 2.2, 7)))
+    NAILS.append((np.array(P(110, 70.5, -16.5)), R, (8.6 * thick, 2.2 * thick, 7 * thick)))
     b(P(42, 27, -13), (31, 14, 17), k=12, turn=T)                                                         # ball of the thumb
     t([P(56, 40, -11, 7), P(74, 34, -7, 7)], k=13)                                                        # web
     b(P(46, -25, -11), (34, 12, 13), k=12, turn=T)                                                        # heel of the hand
@@ -185,6 +256,7 @@ def hand(s):
 
 def creases(V, F, P):
     k = Skin(V, F); L = k.line
+    if WOMAN: return creases_woman(k, P)
     L([(0, 1440, 90, 7, 1.0), (0, 1360, 98, 10, 1.9), (0, 1300, 100, 8, 1.6), (0, 1200, 100, 7, 1.8), (0, 1110, 90, 6, 1.4), (0, 1060, 86, 6, 0)], both=False)  # breastbone, midline
     L([(0, 1430, -115, 14, 0.0), (0, 1360, -118, 13, 1.6), (0, 1260, -118, 12, 2.0), (0, 1140, -100, 12, 2.0), (0, 1060, -98, 12, 1.8), (0, 1000, -110, 12, 0.0)], both=False)       # spine
     L([(0, 1000, -118, 9, 0.0), (0, 960, -128, 7, 5), (0, 920, -125, 5, 9), (0, 880, -115, 5, 7)], both=False)
@@ -202,6 +274,40 @@ def creases(V, F, P):
     for a, a0, l1 in ((27, 10, 92), (7, 4, 97), (-13, -4, 91), (-31, -10, 82)):                                                                               # tendons over the hand
         L([(*P(20, a0, 16), 2.2, 0), (*P(l1 * 0.6, a * 0.75, 14), 2.0, -0.9), (*P(l1 - 4, a, 14), 2.4, -0.5)])
     return k.done()
+
+
+def creases_woman(k, P):
+    L = k.line
+    L([(0, 1430, 76, 8, 0.4), (0, 1360, 84, 11, 1.2), (0, 1300, 84, 9, 1.0), (0, 1200, 84, 9, 0.9), (0, 1130, 84, 7, 0.8), (0, 1070, 84, 6, 0)], both=False)
+    L([(0, 1430, -108, 14, 0.0), (0, 1360, -110, 13, 1.4), (0, 1260, -106, 12, 2.0), (0, 1140, -86, 12, 2.6), (0, 1060, -92, 12, 2.0), (0, 1000, -106, 12, 0.0)], both=False)
+    L([(0, 1000, -118, 9, 0.0), (0, 960, -128, 7, 5), (0, 920, -125, 5, 9), (0, 880, -115, 5, 7)], both=False)
+    L([(14, 875, -100, 9, 0), (60, 850, -100, 9, 3.0), (110, 858, -80, 11, 1.5), (145, 885, -50, 12, 0)])
+    L([(126, 1040, 36, 12, 0.0), (92, 990, 60, 13, 0.9), (54, 935, 68, 12, 0.0)])
+    k.dab((0, 1096, 84), 5.5, -7.0, both=False); k.dab((0, 1096, 84), 13, 1.8, both=False)
+    L([(*P(2, -16, -14), 1.4, 0.2), (*P(3, 4, -17), 1.4, 0.9), (*P(2, 20, -14), 1.4, 0.2)])
+    L([(*P(84, 34, -10), 1.6, 0.4), (*P(66, 26, -16), 1.6, 1.1), (*P(40, 8, -18), 1.6, 1.1), (*P(12, 6, -16), 1.6, 0.4)])
+    L([(*P(84, 30, -10), 1.5, 0.7), (*P(74, 8, -16), 1.5, 1.0), (*P(66, -26, -16), 1.5, 0.3)])
+    L([(*P(84, -42, -8), 1.5, 0.7), (*P(80, -16, -16), 1.5, 1.0), (*P(92, 8, -12), 1.5, 0.4)])
+    for a, a0, l1 in ((27, 10, 92), (7, 4, 97), (-13, -4, 91), (-31, -10, 82)):
+        L([(*P(20, a0, 16), 2.2, 0), (*P(l1 * 0.6, a * 0.75, 14), 2.0, -0.4), (*P(l1 - 4, a, 14), 2.4, -0.25)])
+    return k.done()
+
+
+def tape(d, ax, lo, h):
+    """Runs a tape round her and prints real millimetres beside the survey's averages (85 women)."""
+    from scipy.spatial import ConvexHull
+    from person import REAL
+    from scipy.ndimage import map_coordinates
+    def ring(origin, a, b, reach):                                        # the slice through origin spanned by a and b, its hull's length
+        g = np.arange(-reach, reach, 1.0); u, v = np.meshgrid(g, g, indexing="ij"); p = np.asarray(origin) + u[..., None] * a + v[..., None] * b
+        from scipy.ndimage import label
+        q = map_coordinates(d, [(p[..., i] - lo[i]) / h for i in range(3)], order=1, mode="nearest") < 0; m, _ = label(q); q = m == m[len(g) // 2, len(g) // 2]; pts = np.argwhere(q); hull = ConvexHull(pts)
+        return hull.area * REAL, np.ptp(pts[:, 0]) * REAL
+    X_, Z_ = np.array([1.0, 0, 0]), Z
+    rows = [("neck", (0, 1555, -12), X_, Z_, 80, 320), ("chest", (0, 1303, -10), X_, Z_, 160, 888), ("under bust", (0, 1232, -5), X_, Z_, 160, 0), ("waist, narrowest", (0, 1140, 0), X_, Z_, 160, 0), ("waist at navel", (0, 1096, 0), X_, Z_, 170, 786),
+            ("hips", (0, 925, -15), X_, Z_, 200, 971), ("thigh", (96, 840, -5), X_, Z_, 92, 576), ("knee", (94, 505, 5), X_, Z_, 80, 0), ("calf", (96, 380, -10), X_, Z_, 80, 357), ("ankle", (101, 120, -25), X_, Z_, 70, 211),
+            ("upper arm", A(170), N, Z_, 70, 282), ("forearm", A(350), N, Z_, 60, 255), ("wrist", A(545), N, Z_, 45, 155)]
+    for n, o, a, b, reach, want in rows: print("  %-17s %4.0f round, %3.0f wide   survey %s" % (n, *ring(o, a, b, reach), want or "-"))
 
 
 def main(out, h=2.0, head_file=None):
@@ -222,8 +328,8 @@ def main(out, h=2.0, head_file=None):
     fat = step(y, 110, 260) * (1 - step(y, 1490, 1540)) * (1 - 0.55 * np.exp(-((y - 505) / 55) ** 2))
     arm = (np.abs(X)[:, None] > 200)
     fat = np.where(arm & (y > 700), fat * (1 - 0.5 * np.exp(-((along - 300) / 40) ** 2)) * (1 - step(along, 400, 545)), fat)
-    soft = gaussian_filter(d, 7.5 / h) - 2.2
-    d += fat[:, :, None].astype(np.float32) * 0.8 * (soft - d)
+    soft = gaussian_filter(d, (11.0 if WOMAN else 7.5) / h) - (3.6 if WOMAN else 2.2)
+    d += fat[:, :, None].astype(np.float32) * (0.9 if WOMAN else 0.8) * (soft - d)
     V, F = surface(d, lo, h)
     V = creases(relax(V, F, 4), F, P)
     F = F[(V[F, 1] < 1558).any(1)]
@@ -245,6 +351,7 @@ def main(out, h=2.0, head_file=None):
     np.savez(out, **parts)
     for name, y, x1 in (("chest", 1323, 160), ("waist", 1096, 200), ("hip", 932, 200)):
         print(name, "wide %.0f deep %.0f" % girth(y, x1))
+    if WOMAN: tape(d, ax, lo, h)
 
 
 if __name__ == "__main__":

@@ -387,6 +387,8 @@ LookStyle lookStyle(const PedLook& l)
 {
     if (l.older)
         return LookStyle::Older;
+    if (l.style)
+        return l.style == 'o' ? LookStyle::Office : l.style == 's' ? LookStyle::Sporty : LookStyle::Casual;
     const CharacterLook& c = l.look;
     if (c.shorts || (!c.wearsJacket && c.shortSleeves && !c.denim))
         return LookStyle::Sporty;

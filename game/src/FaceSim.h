@@ -43,6 +43,8 @@ struct FaceInputs {
     const MouthShape* line = nullptr; // saying a recorded line: the mouth it makes right now (VoiceFace.h); `talk` is made up without one
     float smile = 0.0f;  // 0 .. 1 a real smile (a selfie): cheeks up, eyes narrowed
     bool out = false;    // knocked out or dead: eyes closed, jaw slack
+    float lids = 0.0f;    // how far the upper lids rest down on this person (CharacterBuild::lids)
+    float content = 0.0f; // the corners of the mouth at rest on this person (CharacterBuild::content)
     bool noBlink = false; // hold the eyes still (screenshots)
 };
 

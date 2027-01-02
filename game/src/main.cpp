@@ -131,6 +131,7 @@
 #include "HumanBody.h"
 #include "BodyLod.h"
 #include "CpuBody.h"
+#include "OwnBody.h"
 #include "Props.h"
 #include "Simulation.h"
 #include "life/Life.h"
@@ -582,6 +583,8 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
+//                              (env REDLINE_LINEUP_MOTION=walk|run|sit|drive|fall|cower: the lineup mid-move, for
+//                              clipping close-ups; REDLINE_LINEUP_REST=1: the pose the bodies are modelled in)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --hidden                   no window on the screen: for automatic pictures and timing
 //   --mute                     no sound
@@ -1075,6 +1078,7 @@ struct Options {
     int feud = -1;     // frame: two residents near Teo fall out (memory/Feuds.h)
     bool feudBlows = false;
     float clock = 0.0f;
+    int pedLook = -1; // --ped-cam follows somebody with this look
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
     std::vector<std::string> say; // --say: lines he says (assets/voice/teo)
@@ -2080,6 +2084,8 @@ Options parseOptions(int argc, char** argv)
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
             o.pedCamHeight = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.pedLook = int(std::strtol(argv[++i], nullptr, 10)); // somebody with this look
         } else {
             matched = false;
         }
@@ -2705,6 +2711,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     renderer.grime = opt.grimeStrength;
     sandbox::setSkinDetailEnabled(opt.skinDetail);
+    sandbox::setStreetTextureSize(opt.textureSize == 2048 ? sandbox::ui::textureSizeFor(settings.textureQuality) : opt.textureSize);
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
@@ -2918,7 +2925,9 @@ int run(int argc, char** argv, bool timeTravel)
 
     loading.stage("The city, the lake and the weather", 0.32f);
     // --- The simulation: physics, the player, props ---
-    sandbox::Simulation sim(world.world);
+    const sandbox::CharacterBuild build = sandbox::characterBuild(opt.playerPack);
+    sandbox::Simulation sim(world.world, build.height, build.mass, build.shoulders);
+    sim.player().stroll = build.ladyWalk ? sandbox::motion::Gait::Lady : sandbox::motion::Gait::Normal;
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props && !world.world->springfield()) // (Shy Town's crates and cones; Springfield starts tidy)
@@ -3263,6 +3272,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Strand hair (HairStrands.h): too many vertices to bend on the CPU, so GPU skinning only.
     redline::SkinnedMeshData playerStrandSkin;
     std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow, playerLightStrandMesh;
+    std::unique_ptr<redline::Mesh> playerLensMesh; // the clear lenses of his glasses, if he wears any
     {
         sandbox::CharacterLook look = sim.playerLook();
         look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
@@ -3297,6 +3307,8 @@ int run(int argc, char** argv, bool timeTravel)
             playerShadowStandIn = sandbox::shadowStandIn(playerLod.valid() ? playerLod.skin.bindPose : humanSkin.bindPose, 1.8f, 0.035f);
             if (!playerShadowStandIn.mesh.indices.empty())
                 playerShadowMesh = std::make_unique<redline::Mesh>(playerShadowStandIn.mesh, redline::MeshUsage::Dynamic);
+            if (const redline::MeshData* lens = sim.playerLook().pack.empty() ? nullptr : sandbox::ownLenses(sim.playerLook().pack))
+                playerLensMesh = std::make_unique<redline::Mesh>(*lens);
             if (!playerStrandSkin.bindPose.indices.empty()) {
                 playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
                 if (playerLod.valid()) {
@@ -7406,6 +7418,8 @@ int run(int argc, char** argv, bool timeTravel)
                 float best = 1e30f;
                 for (const auto& p : sim.pedestrians().people()) {
                     float d = glm::length(p->position - sim.player().feet());
+                    if (opt.pedLook >= 0 && (p->look != opt.pedLook || p->state == S::WaitingToCross))
+                        continue;
                     if (p->state == S::WaitingToCross)
                         d *= 0.5f;
                     if (p->umbrella)
@@ -10504,8 +10518,29 @@ int run(int argc, char** argv, bool timeTravel)
                 playerGrips.step(dt);
             }
             drawLap("dl: Teo: grips");
-            const redline::anim::DetailPose playerHands =
+            redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
+            if (build.looseHands > 0.0f) { // empty hands: a softer curl than the plain relaxed one, closing further as the pace picks up
+                const redline::anim::DetailRig& hands = humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig();
+                const glm::vec3 v = sim.player().velocity();
+                const float hurry = std::clamp((glm::length(glm::vec2(v.x, v.z)) - 1.8f) / 1.4f, 0.0f, 1.0f);
+                for (const redline::anim::Side s : {redline::anim::Side::Left, redline::anim::Side::Right})
+                    if (const redline::anim::GripState& g = playerGrips.hand(s); g.to == redline::anim::Grip::Relaxed) {
+                        redline::anim::HandPose soft = redline::anim::gripPose(redline::anim::Grip::Handle, s, hands);
+                        soft.hand = playerHands.hand(s).hand;
+                        redline::anim::HandPose& hand = playerHands.hand(s);
+                        const redline::anim::HandPose plain = hand;
+                        const float ready = std::min(g.t, 1.0f), calm = ready * (1.0f - hurry);
+                        redline::anim::blendHand(hand, soft, ready * glm::mix(build.looseHands, 0.80f, hurry));
+                        // At ease only the first two joints of the fingers curl; the thumb and the tips hang nearly straight, nails in sight.
+                        for (int j = 0; j < redline::anim::kFingerJoints; ++j)
+                            hand.finger[size_t(j)] = glm::normalize(glm::slerp(hand.finger[size_t(j)], plain.finger[size_t(j)], calm));
+                        for (int n = 1; n < redline::anim::kFingers; ++n) {
+                            glm::quat& last = hand.finger[size_t(n * redline::anim::kFingerJoints + redline::anim::kFingerJoints - 1)];
+                            last = glm::normalize(glm::slerp(last, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.75f * calm));
+                        }
+                    }
+            }
             // The phone in his right hand.
             if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
@@ -10590,6 +10625,8 @@ int run(int argc, char** argv, bool timeTravel)
                     face.out = m == "out" || face.out;
                     face.noBlink = true;
                 }
+                face.lids = build.lids;
+                face.content = build.content;
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 faceOn = true; // moved on the body's job, with the eyes
@@ -10696,6 +10733,8 @@ int run(int argc, char** argv, bool timeTravel)
                 teoDraw = {drawnMesh, inkMesh, anchor, true};
                 teoAnchorBefore = anchor;
             }
+            if (playerLensMesh)
+                instances.push_back(sandbox::lensInstance(*playerLensMesh, boneMatrices[redline::physics::Head], anchor));
             drawLap("dl: Teo: job started");
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
@@ -11610,6 +11649,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.pedestrians().setViewPoint(viewPos);
         {
             redline::profile::Scope crowdScope("draw list: people");
+            crowd.pixelsPerMetreAt1m = view.projection[1][1] * float(std::max(size.y, 1)) * 0.5f;
             crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         }
         if (sim.pedestriansEnabled)

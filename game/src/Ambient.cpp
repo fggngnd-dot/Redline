@@ -342,7 +342,7 @@ Pedestrian& PedestrianSystem::addPerson(const World& w, glm::vec2 at, float yaw,
     p.id = m_nextId++;
     p.seed = seed;
     const auto& looks = pedLooks();
-    p.look = look >= 0 ? std::min(look, int(looks.size()) - 1) : pickLook(populationAt(w, at), seed, kCivilianLooks);
+    p.look = streetOnly(look >= 0 ? std::min(look, int(looks.size()) - 1) : pickLook(populationAt(w, at), seed, kCivilianLooks), seed);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.position = {at.x, groundY(w, at), at.y};
     p.yaw = yaw;
@@ -608,7 +608,7 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
         life::Walker wk;
         if (residents && life->pickWalker(pos, p.seed, active, wk)) {
             p.resident = wk.who.id;
-            p.look = wk.who.look;
+            p.look = streetOnly(wk.who.look, p.seed);
             p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
             p.passerBy = wk.passerBy;
             p.hasDest = wk.hasDest; // where they head when the scene breaks up

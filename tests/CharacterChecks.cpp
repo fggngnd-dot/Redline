@@ -760,6 +760,17 @@ int main()
         check(off > 0.0f && off < 0.002f, "the ink rides a hair above the skin", off);
     }
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
+    // The sculpted street people (crowd.txt) take over some of the looks below; the painted-and-refitted crowd
+    // still dresses them in the past (time travel) and stands in where a pack is missing, so the garment and
+    // cloth checks look at each one's look from before the sculpt.
+    auto procedural = [](const PedLook& pl) {
+        PedLook p = pl;
+        if (!pl.look.pack.empty() && pl.beforeRig >= 0) {
+            p.look = pl.before;
+            p.rig = pl.beforeRig;
+        }
+        return p;
+    };
     // ---- C7: Shy Town's people (tools/characters/build_people.py) ----
     {
         std::printf("-- C7 people --\n");
@@ -768,11 +779,18 @@ int main()
         int dressed = 0, women = 0, older = 0;
         for (int i = 0; i < kCivilianLooks && size_t(i) < looks.size(); ++i) {
             const CharacterLook& l = looks[size_t(i)].look;
+            women += looks[size_t(i)].female ? 1 : 0;
+            older += looks[size_t(i)].older ? 1 : 0;
+            if (!l.pack.empty()) {
+                // A sculpted street person (crowd.txt): their own body, face and clothes, as they were made.
+                const CharacterPack* own = characterPack(l.pack);
+                bodies.insert("pack:" + l.pack);
+                dressed += own && !own->bodyFile.empty() ? 1 : 0;
+                continue;
+            }
             if (!l.body.empty()) bodies.insert(l.body[0].first);
             dressed += (l.wardrobe == "teo" || l.wardrobe == "street") && (l.outfit.size() >= 3 || l.shorts) ? 1 : 0;
             if (l.shorts) std::printf("   in shorts (painted until C8): look %d\n", i);
-            women += looks[size_t(i)].female ? 1 : 0;
-            older += looks[size_t(i)].older ? 1 : 0;
         }
         check(kCivilianLooks >= 40 && bodies.size() >= 40, "40 people, each their own body and face", double(bodies.size()));
         check(women >= 15 && women <= 25 && older >= 4, "women and men, young and older", women * 100.0 + older);
@@ -810,7 +828,7 @@ int main()
         float worst = 0.0f;
         int checkedPeople = 0;
         for (int i = 0; i < kCivilianLooks && checkedPeople < 6; ++i) {
-            const PedLook& pl = looks[size_t(i)];
+            const PedLook pl = procedural(looks[size_t(i)]);
             if (i % 7 != 0 || pl.look.outfit.empty()) continue; // (shorts: painted until C8)
             ++checkedPeople;
             redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);
@@ -841,7 +859,7 @@ int main()
         int baked = 0, tried = 0;
         float worstRest = 0.0f, worstStand = 0.0f, bestSwing = 0.0f, worstSwing = 0.0f;
         for (int i = 0; i < kCivilianLooks && tried < 4; ++i) {
-            const PedLook& pl = looks[size_t(i)];
+            const PedLook pl = procedural(looks[size_t(i)]);
             if (i % 5 != 0 || pl.look.outfit.empty()) continue;
             ++tried;
             redline::physics::HumanoidRig prig(1.60f + 0.07f * float(pl.rig), 72.0f);

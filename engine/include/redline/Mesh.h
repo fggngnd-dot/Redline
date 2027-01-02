@@ -37,7 +37,7 @@ enum class Material : uint32_t {
     Sign = 15,    // a printed or lit shop sign: its texture, glowing at night
     Water = 16,   // the lake, rivers and sea: moving waves that mirror the sky (and, in Direct3D 12, the city)
     Terrain = 17, // natural ground: blends three texture sets. layer = the base (grass);
-                  // uv.x = rock layer + 256 x sand layer; uv.y = how rocky (0..1);
+                  // uv.x = terrainLayerPair(rock, sand); uv.y = how rocky (0..1);
                   // colour.r = how sandy (0..1), colour.g = how lush the grass is (0 dry .. 1 green)
     Leaves = 18,  // leaf cards on trees and bushes: needs a texture layer whose ARM red channel is the
                   // leaf's outline (below 0.5 = a hole, cut out, also in the shadows). Lit from both
@@ -83,6 +83,11 @@ enum class Material : uint32_t {
                   // uv.y = blink code (neon::blinkCode, whole number); layer = -(1 + tube radius x 10).
                   // MeshInstance params.x = how much of the sign is switched on (hours x grid power)
 };
+
+// Terrain's rock and sand layers, packed into uv.x (exact as a float): rock + kTerrainSandStride x sand. The
+// shaders unpack it the same way (GLShaders.inl, D3D12Shaders.inl: layerPair). (1024, not 256: main layers go past 255.)
+constexpr int kTerrainSandStride = 1024;
+inline float terrainLayerPair(int rock, int sand) { return float((rock > 0 ? rock : 0) + kTerrainSandStride * (sand > 0 ? sand : 0)); }
 
 // Fur's length rides in Vertex::layer (see Material::Fur).
 inline float furLayer(float lengthMetres) { return -1.0f - float(int(lengthMetres * 1000.0f + 0.5f)); }

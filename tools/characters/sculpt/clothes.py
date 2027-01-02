@@ -25,6 +25,7 @@ from field import grid, normals, relax, surface
 from gamemesh import arrays, make
 from groom import smooth
 from pack import BONES
+from person import WOMAN
 
 S = 0.01                                                              # scene units: 1 = 10 cm, so the solver's collision distances behave
 
@@ -88,9 +89,11 @@ class Body:
         return gaussian_filter(d, blur / h), ax
 
 
-def shell(body, lo, hi, h, blur, ease):
+def shell(body, lo, hi, h, blur, ease, slit=None):
     d, ax = body.field(lo, hi, h, blur); P = np.stack(np.meshgrid(*ax, indexing="ij"), -1)
-    d = gaussian_filter(d - ease(P).astype(np.float32), 0.6); d[[0, -1]] = 5; d[:, [0, -1]] = 5; d[:, :, [0, -1]] = 5
+    d = gaussian_filter(d - ease(P).astype(np.float32), 0.6)
+    if slit: d = np.maximum(d, np.minimum(9 - np.abs(P[..., 0]), slit - P[..., 1]).astype(np.float32))      # the legs parted below this height, where thighs meet and would be wrapped as one
+    d[[0, -1]] = 5; d[:, [0, -1]] = 5; d[:, :, [0, -1]] = 5
     V, F = surface(d, lo, h)
     return relax(V, F, 12), F
 
@@ -101,6 +104,38 @@ def neckline(P, front, back, half):
     z, x = P[:, 2], np.abs(P[:, 0])
     y = back + (front - back) * smooth(z, half, 66)                     # stays high round the sides of the neck, dips at the throat
     return np.where(x < 125, P[:, 1] - y, -50.0)
+
+
+RISE = 45.0                                                             # her jeans sit at the waist, this much above where his do
+
+
+def lower(y):
+    """Heights on her high-waisted jeans as heights on his, so pockets, fly, band and belt land where they should."""
+    return y - RISE * smooth(y, 780, 940) if WOMAN else y
+
+
+def top(b):
+    """Her fitted top: ribbed knit, long sleeves, a scooped neck."""
+    def ease(P):
+        l, f, o = arm(P); y = P[..., 1]; sl = (l > 40) & (np.abs(P[..., 0]) > 178)
+        return np.where(sl, 4.5 + 2.5 * smooth(l, 380, 520), 4.5 + 2.0 * smooth(1240 - y, 0, 90) - 1.0 * smooth(y, 1470, 1510))
+    V, F = shell(b, (-640, 890, -210), (640, 1600, 200), 7.0, 15, ease)
+    V, F = clip(V, F, V[:, 1] - 962 - 6 * np.cos(np.arctan2(V[:, 0], V[:, 2]) * 2))
+    l, _, _ = arm(V); V, F = clip(V, F, np.where(np.abs(V[:, 0]) > 250, 553 - l, 50))
+    x, t = np.abs(V[:, 0]), smooth(V[:, 2], -34, 34); edge = 1521 * (1 - t) + t * (1424 + 94 * np.clip(x / 92, 0, 1.2) ** 2.4)      # a round scoop, high at the nape
+    V, F = clip(V, F, np.where(x < 125, edge - V[:, 1], 50.0))
+    return tidy(V, F)
+
+
+def slim_jeans(b):
+    """Hers: high at the waist, close on the hip and thigh, straight from the knee."""
+    def ease(P):
+        y = P[..., 1]
+        return 3.0 + 2.5 * smooth(900 - y, 0, 160) + 9 * smooth(620 - y, 0, 200) + 5 * smooth(300 - y, 0, 130)
+    V, F = shell(b, (-280, 30, -215), (280, 1120, 170), 8.0, 10, ease, slit=838)
+    V, F = clip(V, F, 1008 + RISE + 8 * smooth(-V[:, 2], -40, 80) - V[:, 1])
+    V, F = clip(V, F, V[:, 1] - 54 - 0.22 * (V[:, 2] + 20))
+    return tidy(V, F)
 
 
 def tee(b):
@@ -128,6 +163,7 @@ def bomber(b):
     def ease(P):
         l, f, o = arm(P); y = P[..., 1]; sl = (l > 40) & (np.abs(P[..., 0]) > 195)
         body = 9 + 21 * smooth(1400 - y, 0, 240) - 4 * smooth(1010 - y, 0, 50) - 3 * smooth(y, 1500, 1540)
+        if WOMAN: return np.where(sl, 9 + 11 * smooth(l, 60, 280) - 13 * smooth(l, 490, 535), 8 + 13 * smooth(1400 - y, 0, 240) + 9 * smooth(P[..., 2], 20, 70) * smooth(1430 - y, 0, 90) - 3 * smooth(1010 - y, 0, 50) - 2 * smooth(y, 1500, 1540))      # hers is cut closer
         return np.where(sl, 10 + 16 * smooth(l, 60, 280) - 19 * smooth(l, 490, 535), body)
     V, F = shell(b, (-660, 900, -240), (660, 1600, 230), 8.0, 16, ease)
     V, F = clip(V, F, V[:, 1] - 938)
@@ -145,6 +181,13 @@ GARMENTS = dict(                                                         # extra
                hold=lambda P: smooth(P[:, 1], 960, 985)),
     bomber=dict(make=bomber, extra=0.030, bend=4.5, mass=0.32, frames=72, tension=20,
                 hold=lambda P: np.maximum.reduce([smooth(P[:, 1], 1500, 1525), smooth(arm(P)[0], 520, 545) * (np.abs(P[:, 0]) > 300), 0.6 * smooth(-P[:, 1], -985, -950)])))
+
+if WOMAN:
+    GARMENTS = dict(
+        tee=dict(make=top, extra=0.006, bend=1.4, mass=0.22, frames=60, tension=16,
+                 hold=lambda P: np.maximum.reduce([smooth(P[:, 1], 1478, 1505), 0.6 * smooth(P[:, 1], 1412, 1426) * (P[:, 2] > 20) * (np.abs(P[:, 0]) < 90), smooth(arm(P)[0], 505, 535) * (np.abs(P[:, 0]) > 250), 0.6 * smooth(-P[:, 1], -1000, -970)])),
+        jeans=dict(make=slim_jeans, extra=0.008, bend=24.0, mass=0.45, frames=50, tension=30, hold=lambda P: smooth(P[:, 1], 960 + RISE, 985 + RISE)),
+        bomber=dict(GARMENTS["bomber"], extra=0.022))
 
 
 DOWN = 30.0                                                               # degrees the arms come down while the cloth falls: from 40 out to 10
@@ -195,7 +238,7 @@ def drape(name, V, F, W, colliders):
     o = make(name, V * S, F.astype(np.int32)); vg = o.vertex_groups.new(name="hold")
     w = np.clip(g["hold"](V), 0, 1)
     for i in np.where(w > 0.02)[0]: vg.add([int(i)], float(w[i]), "REPLACE")
-    arms = name != "jeans"; last = 30
+    arms = name not in ("jeans", "skirt", "shorts"); last = 30
     if arms: animate(o, V, W, last)
     for k, (cv, cf, cw) in enumerate(colliders):
         c = make("solid%d" % k, cv * S, cf.astype(np.int32))

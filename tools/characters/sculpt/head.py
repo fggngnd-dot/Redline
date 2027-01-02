@@ -13,6 +13,8 @@ import time
 
 import numpy as np
 
+import people
+from person import FACE_B, FACE_C, FACE_D, FACE_E, FACE_G, WHO, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -34,6 +36,21 @@ SLICES = np.array([
     [-115, 90.0, -40, 38.0,  18, 1.80, 2.1],
     [-200, 86.0, -40, 34.0,  18, 1.80, 2.1],
 ], float)
+if WOMAN:                              # an upright, rounded forehead, a face that narrows evenly to a small chin
+    SLICES = np.array([
+        [130,  98.0, -98, 76.0, -14, 2.25, 2.1],
+        [ 62,  98.5, -98, 76.0, -14, 2.25, 2.1],
+        [ 40, 100.0, -98, 75.0, -12, 2.28, 2.1],
+        [ 22,  98.5, -97, 72.5,  -8, 2.32, 2.1],
+        [  5,  94.0, -93, 69.5,   0, 2.32, 2.1],
+        [-15,  94.0, -84, 66.5,   8, 2.12, 2.1],
+        [-35,  95.0, -70, 61.5,  10, 2.04, 2.1],
+        [-55,  95.0, -58, 54.0,  12, 1.98, 2.1],
+        [-75,  93.0, -50, 45.0,  14, 1.92, 2.1],
+        [-95,  91.0, -45, 37.0,  16, 1.80, 2.1],
+        [-115, 87.0, -40, 34.0,  18, 1.80, 2.1],
+        [-200, 82.0, -40, 31.0,  18, 1.80, 2.1],
+    ], float)
 CROWN_Y, CROWN_H = 28.0, 88.0          # the dome starts to close here; vertex at 116
 
 
@@ -63,8 +80,44 @@ def lid(az, el, r):
 UPPER = [(-65, -8), (-53, 0), (-33, 8.0), (-8, 11.0), (15, 11.2), (44, 7.4), (76, -1)]
 LOWER = [(-65, -8), (-53, -12.5), (-28, -18.0), (0, -21), (26, -20.0), (52, -12.5), (76, -1)]
 
+if WOMAN:                              # a little wider open, and the outer corner a touch higher
+    UPPER = [(-65, -8), (-53, 0.6), (-33, 9.8), (-8, 13.4), (15, 13.7), (44, 10.2), (76, 2.5)]
+    LOWER = [(-65, -8), (-53, -12.0), (-28, -16.2), (0, -18.0), (26, -16.4), (52, -9.0), (76, 2.5)]
+
+
+def build_woman():
+    """The same order as Teo's face (build, below), each piece in her own size."""
+    s = Sculpt()
+    b, t = s.ball, s.tube
+    s.plane((0, -111, 90), (0.16, -1.0, -0.40), k=14)
+    t([(54, -14, 0, 8), (49.5, -34, 6, 9), (44, -52, 13, 9.5), (36.5, -70, 25, 9.5), (26, -86, 50, 9), (14.5, -97, 75, 8.5), (0, -100.5, 82, 8.5)], k=20)
+    b((0, -97, 84.5), (13.5, 11, 11.5), k=14)                              # chin: small, round
+    t([(0, -99, 70, 8), (0, -104, 52, 11), (0, -112, 36, 13)], k=20)       # the soft floor under it
+    b((32, -1, 92), (19, 12.5, 13), k=17, mode=CARVE, turn=(0, 20, 0))     # eye socket
+    b((16.5, -1, 97), (5.0, 8, 7.0), k=9, mode=CARVE)
+    t([(6, 14.5, 91.5, 4.4), (18, 17.5, 91.5, 4.8), (32, 19.0, 85.5, 5.0), (45, 14.5, 73.5, 4.6), (52, 4, 63, 4.0)], k=14)      # a light brow, no ridge
+    b((76, 20, 45), (6, 32, 32), k=38, mode=CARVE)                         # temple
+    b((36, -24, 56), (20, 20, 20), k=26)                                   # cheeks, soft from the bone to the jaw
+    b((34, -48, 49), (17, 30, 22), k=34)
+    b((0, -57, 83.0), (26, 18, 13.5), k=15)                                # muzzle
+    # ---- nose: narrow, a straight low bridge, a small tip that turns up a little
+    t([(0, 9, 90.5, 5.2), (0, -3, 95.2, 4.2), (0, -12, 100.4, 3.9), (0, -22, 106.2, 4.0), (0, -28.5, 110.2, 4.3)], k=9)
+    t([(4.0, 4, 88, 4.6), (6.6, -12, 91.5, 5.8), (8, -24, 95.5, 6.2)], k=16)
+    t([(0, -2, 88, 6.0), (0, -13, 93.5, 6.6), (0, -24, 98.5, 6.8), (0, -30, 102, 6.0)], k=8)
+    b((1.3, -29.4, 110.4), (4.0, 4.1, 4.4), k=9)                         # tip
+    t([(5.4, -30.2, 105.6, 2.8), (8.4, -33.0, 101.6, 2.8), (10.2, -35.6, 97.6, 2.7), (9.9, -37.6, 94.6, 2.4)], k=9.0)
+    t([(3.8, -35.4, 107.2, 2.3), (7.6, -38.1, 103.2, 2.1), (9.9, -39.7, 98.6, 2.0), (9.4, -40.7, 95.0, 2.0)], k=6.5)
+    t([(0, -34.2, 109.4, 3.3), (0, -36.2, 105.8, 2.8), (0, -37.9, 101.2, 2.8), (0, -39.8, 96.5, 3.8)], k=6.5)
+    t([(5.8, -41.4, 101.8, 1.4), (6.7, -41.6, 98.6, 1.6)], k=3.4, mode=CARVE)
+    t([(6.5, -39.8, 100.8, 1.8), (6.1, -35, 100.2, 1.9), (5.0, -30.5, 99.6, 1.4)], k=2.6, mode=CARVE)
+    # ---- eyes
+    b(EYE + [0, 0.8, -1.6], (16.4, 13.8, 14.9), k=11)
+    t([(20, 12.5, 88.8, 3.2), (33, 14.0, 87.6, 4.2), (44, 10.0, 80.5, 3.9), (51, 2.0, 71.5, 2.6)], k=9)
+    return s
+
 
 def build():
+    if WOMAN: return build_woman()
     s = Sculpt()
     b, t = s.ball, s.tube
     # A soft join pushes the skin out by a sixth of its k wherever two shapes
@@ -106,7 +159,10 @@ def eyes_and_mouth(s):
     # lips: body of the upper and lower, then the line between them
     up = [(0, -60.9, 98.4, 3.7), (5.5, -60.4, 98.0, 3.7), (12, -61.4, 95.6, 3.4), (18.5, -63.5, 90.2, 2.8), (25, -66.0, 82.0, 1.6)]
     lo = [(0, -69.2, 97.0, 5.0), (7, -69.1, 96.3, 5.0), (13.5, -68.6, 93.4, 4.4), (19, -67.7, 88.4, 3.0), (25, -66.7, 81.8, 1.5)]
-    b((0, -81, 104), (15, 4.0, 5), k=8, mode=CARVE)                       # dip under the lower lip
+    if WOMAN:                                                             # fuller, a clear bow, a soft lower lip
+        up = [(0, -60.4, 97.4, 4.2), (5.5, -59.8, 97.2, 4.3), (12, -61.0, 94.6, 3.9), (18.5, -63.4, 89.0, 2.9), (25, -65.6, 80.6, 1.2)]
+        lo = [(0, -69.9, 96.0, 5.6), (7, -69.8, 95.4, 5.6), (13.5, -69.1, 92.4, 4.9), (19, -67.7, 87.4, 3.1), (25, -66.2, 80.4, 1.1)]
+    b((0, -82 if WOMAN else -81, 104), (15, 4.0, 5), k=8, mode=CARVE)                       # dip under the lower lip
     t(up, k=6.0)
     t(lo, k=6.0)
     # eyelids: open the shell between the two edges
@@ -133,9 +189,72 @@ FACES = {
 }
 
 
-def another(V):
+HER = [  # soft pushes, as in FACES: her upper lip and chin are shorter than the sculpt's, her jaw closes in sooner
+    ((0, -64, 90), (40, 20, 40), (0, 2.2, 0)), ((0, -104, 70), (60, 24, 60), (0, 4.6, 0)), ((50, -66, 18), (24, 30, 36), (-1.5, 1.5, 0)),
+    ((25, -65, 84), (15, 12, 24), (-0.2, 1.9, 0)),                           # the corners of her mouth lift a little
+    ((33, -61, 80), (7.5, 15, 16), (0.2, 0, 2.3)),                             # and the cheek runs smoothly into them, with no dent beside the mouth
+    ((0, -30, 109), (12, 11, 15), (0, -0.4, -1.6)), ((9, -38, 98), (6, 6, 9), (-0.8, 0, 0)), ((0, -98, 86), (17, 13, 18), (0, 0.6, -1.5)),      # a shorter nose, a lighter chin
+    ((38, -88, 45), (20, 18, 30), (-1.6, 1.4, 0)),                           # and a slimmer jaw beside it
+]
+
+
+HER_B = [  # MARA_FACE=B (A is her first face): quieter lips on a flatter mouth, a finer nose tip
+    ((0, -71, 98), (21, 6, 15), (0, 1.7, -2.3)), ((0, -59, 99), (21, 6, 15), (0, 0, -1.0)),          # the lips stand less far out, the lower a little behind the upper
+    ((0, -78.5, 94), (17, 5, 14), (0, 0, 1.2)),                                                        # and the dip under them is shallower
+    ((19, -53, 91), (10, 9, 14), (0, 0, -1.6)),                                                        # no pad beside the philtrum
+    ((25, -57, 88), (8, 9, 14), (0, 0, -0.9)),                                                         # the slope from lip to cheek has no shelf
+    ((9.8, -39.5, 99), (4.6, 4.5, 8), (-0.7, 1.7, 0)), ((0, -37, 106), (4.5, 5, 8), (0, -0.2, 0)),     # the wings' rims arch up and round off: the nose was cut straight across underneath
+    ((9.5, -26.5, 103), (5, 6, 7), (-0.8, 0, -0.2)),                                                 # a dip between the tip and the wing
+]
+
+
+HER_C = [  # MARA_FACE=C, on top of B
+    ((0, -64, 96), (18, 13, 20), (0, 0, -1.7)), ((25, -69, 85), (6, 6, 12), (0, 0, 1.5)),              # the mouth sits back, and the lower lip runs out into the cheek where it broke off
+    ((0, -55.5, 99), (17, 5, 14), (0, 0, -0.6)), ((0, -73, 96), (17, 4, 14), (0, 0.9, -0.5)),        # no roll above the upper lip, a slimmer lower one
+    ((0, -65, 97), (5, 4, 12), (0, 0.7, 0)), ((25, -65, 84), (9, 8, 16), (0, -0.6, 0.0)), ((0, -77, 92), (22, 5, 16), (0, 0, 1.0)),                                                         # level corners, no smirk
+    ((12.5, -22, 100), (4, 6, 6), (-1.7, 0, 0)), ((9.5, -26.5, 103), (5, 6, 7), (0.5, 0, 0.1)), ((0, -27, 114), (8, 6, 9), (0, 0, -0.9)),      # the nose was widest above its wings, which set the tip off like a block
+    ((30, -15, 86), (13, 5.5, 12), (0, 0, 1.4)),                                                       # half the hollow under the eye
+]
+
+
+HER_D = [  # MARA_FACE=D, on top of C: at the mouth her jaw was 100 mm wide, three quarters of her cheekbones; it is 94 now, nearer the seven tenths usual in women
+    ((48, -65, 26), (28, 30, 48), (-3.2, 0.6, 0)), ((24, -92, 76), (13, 14, 20), (-1.6, 0.4, 0)),
+    ((0, -73, 96), (19, 4.5, 14), (0, 1.0, -0.6)), ((0, -56.5, 98), (18, 4, 14), (0, -0.4, -0.2)),        # slimmer lips, mostly the lower
+]
+
+
+HER_E = [  # MARA_FACE=E, on top of D: only the lids. The crease is half as deep, and the hollow under the brow shallower
+    ((24, 6.8, 91), (5.5, 1.7, 8), (0, 0, 0.45)), ((32, 7.9, 91), (5.5, 1.7, 8), (0, 0, 0.6)), ((40, 6.3, 86), (5.5, 1.7, 8), (0, 0, 0.5)), ((32, 10.5, 88), (15, 4, 9), (0, 0, 0.7)),
+]
+
+
+HER_G = [  # MARA_FACE=G: the lips of A again, on the mouth of F (as far back, as level): what B, C and D took off them, and a little more on the upper one
+    ((0, -71, 98), (21, 6, 15), (0, -1.3, 1.5)), ((0, -59, 99), (21, 6, 15), (0, 0, 0.7)),
+    ((0, -73, 96), (18, 4.3, 14), (0, -1.9, 1.3)), ((0, -57.5, 98), (19, 5, 14), (0, 2.7, 2.1)), ((0, -65, 97), (5, 4, 12), (0, -0.6, 0)),
+]
+
+
+def another(V, ball=False):
+    if WHO: return people.eyes(people.pushes(settled(V), WHO["face"], seam()), WHO["face"], ball)      # one of the street's people: their own face over his or hers
+    return settled(V)
+
+
+def seam():
+    """Where the base's lips meet: x, height."""
+    x = np.linspace(0, 27, 28); S = settled(np.column_stack([x, np.interp(x, LIP_X, LIP_Y), 97 - 0.02 * x * x])); return S[:, 0], S[:, 1]
+
+
+def settled(V):
+    """Teo's face, or Mara's."""
     out = V.copy()
-    for at, reach, move in FACES[os.environ.get("TEO_FACE", "A")]:
+    if WOMAN:
+        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C + HER_D * FACE_D + HER_E * FACE_E + HER_G * FACE_G:
+            for s in ((1,) if at[0] == 0 else (1, -1)):
+                q = (V - np.array(at) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1])
+        if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers
+            t = np.clip((V[:, 2] - 97) / 16, 0, 1); out[:, 0] -= V[:, 0] * 0.24 * t * t * (3 - 2 * t) * np.exp(-((V[:, 1] + 31) / 11) ** 2)
+        return out
+    for at, reach, move in FACES["B" if WHO else os.environ.get("TEO_FACE", "A")]:
         for s in ((1,) if at[0] == 0 else (1, -1)):
             q = (V - np.array(at) * [s, 1, 1]) / reach
             m = np.tile(np.array(move, float) * [s, 1, 1], (len(V), 1))
@@ -144,14 +263,17 @@ def another(V):
     return out
 
 
+EYE_GROW = 0.20 if WOMAN else 0.08      # an eye is the same size in everyone, so in a smaller head it takes more room
+
+
 def eye_room(P, s):
     """How much the eye on side s, its lids and lashes are grown here: 0.08 at the eye, fading out before the brow and the nose."""
-    return 0.08 * np.exp(-(((P - EYE * [s, 1, 1]) / [27, 20, 26]) ** 2).sum(-1) ** 2)
+    return EYE_GROW * np.exp(-(((P - EYE * [s, 1, 1]) / [27, 20, 26]) ** 2).sum(-1) ** 2)
 
 
-def warp(V):
+def warp(V, ball=False):
     """What makes him one man and not a mirror: small bends, all under 2 mm."""
-    V = another(np.asarray(V, float))
+    V = another(np.asarray(V, float), ball)
     x, y, z = V.T.copy()
     face = 1 / (1 + np.exp(-(z - 55) / 9))
     low = np.exp(-((y + 36) / 26) ** 2)
@@ -160,7 +282,7 @@ def warp(V):
         out += (V - EYE * [s, 1, 1]) * [1, 1, 0.35] * eye_room(V, s)[:, None]
     out[:, 0] += face * (0.6 * low * np.exp(-(x / 22) ** 2) + 0.9 * np.exp(-((y + 100) / 22) ** 2))         # nose and chin off line
     out[:, 1] += face * (0.5 * np.exp(-((y - 16) / 11) ** 2) * np.tanh(x / 14)                               # one brow higher
-                         - 0.25 * np.exp(-((y + 65) / 9) ** 2) * np.tanh(x / 12)                              # mouth tilts
+                         - 0.25 * (not FACE_C) * np.exp(-((y + 65) / 9) ** 2) * np.tanh(x / 12)                              # mouth tilts
                          + 0.5 * np.exp(-(y / 9) ** 2) * np.tanh(x / 14))
     out[:, 0] += 0.8 * np.exp(-((y + 70) / 30) ** 2) * np.exp(-((x - 58) / 18) ** 2)                         # left jaw a touch wider
     return out
@@ -190,6 +312,12 @@ def ear(s):
 
 def neck(s):
     b, t = s.ball, s.tube
+    if WOMAN:                                                              # slim, smooth, no Adam's apple
+        t([(0, -40, -20, 41), (0, -80, -17, 41), (0, -120, -15, 43.5), (0, -160, -17, 47), (0, -205, -22, 54)], k=20)
+        t([(58, -24, -26, 5.5), (47, -60, -14, 8), (34, -105, 3, 8), (20, -150, 20, 6.5), (10, -182, 31, 5)], k=28)
+        t([(0, -108, 36, 13), (0, -124, 29, 13.5), (0, -145, 25, 13.5), (0, -180, 24, 12)], k=26)
+        t([(17, -20, -62, 10), (20, -44, -60, 11.5), (25, -104, -54, 15), (50, -160, -46, 18), (98, -190, -40, 18)], k=36)
+        return
     t([(0, -40, -20, 44), (0, -80, -16, 46), (0, -120, -12, 50), (0, -160, -14, 54), (0, -205, -20, 60)], k=20)
     t([(60, -24, -26, 6), (50, -60, -13, 9.5), (37, -105, 7, 10), (22, -150, 26, 8.5), (11, -182, 37, 6.5)], k=26)  # sternomastoid
     t([(0, -108, 42, 15), (0, -124, 35, 15), (0, -145, 31, 15), (0, -180, 30, 14)], k=24)                      # windpipe
@@ -206,12 +334,14 @@ def creases(V, F):
     L([(0, -45.5, 106, 3.0, 0.25), (0, -55, 106, 3.2, 0.45)], both=False)                                          # philtrum
     L([(4.0, -45, 105, 2.0, -0.1), (4.8, -54.5, 106, 2.2, -0.35)])
     L([(14.6, -28.0, 100, 1.4, 0.3), (17.0, -33, 97, 1.6, 0.8), (16.6, -38.5, 96, 1.6, 0.9), (13.8, -42, 98, 1.6, 0.35)])   # behind the wing
-    L([(19, -37, 95, 3.4, 0.15), (24, -45, 92, 4.6, 0.30), (29.5, -56, 87, 5.0, 0.22), (32, -66, 82, 5.0, 0.0)])   # smile fold
+    y_ = 0.35 if WOMAN else 1.0                                                                                    # a young woman's folds are only just there
+    L([(19, -37, 95, 3.4, 0.15 * y_), (24, -45, 92, 4.6, 0.30 * y_), (29.5, -56, 87, 5.0, 0.22 * y_), (32, -66, 82, 5.0, 0.0)])   # smile fold
     L([(0, -80, 104, 6.0, 0.4), (12, -79, 101, 6, 0.3), (20, -76, 94, 4, 0.2)])                                # under the lower lip
-    L([(0, -94, 101, 2.4, 0.2), (0, -102, 101, 3.2, 0.25), (0, -108, 98, 2.4, 0.1)], both=False)                  # faint cleft
+    if not WOMAN: L([(0, -94, 101, 2.4, 0.2), (0, -102, 101, 3.2, 0.25), (0, -108, 98, 2.4, 0.1)], both=False)                  # faint cleft
     L([(18.5, 4.0, 87, 1.2, 0.0), (24, 6.8, 91, 1.2, 0.9), (32, 7.9, 91, 1.2, 1.2), (40, 6.3, 86, 1.2, 1.0), (47, 1.9, 78, 1.2, 0.6), (53, -3, 72, 1.6, 0.0)])  # lid crease
-    L([(17, -5, 86, 1.6, 0.3), (22, -12.0, 87, 3.0, 0.45), (30, -16.0, 87, 3.4, 0.25), (38, -17, 83, 3.0, 0.1)])   # tear trough
+    L([(17, -5, 86, 1.6, 0.3), (22, -12.0, 87, 3.0, 0.45 * y_), (30, -16.0, 87, 3.4, 0.25 * y_), (38, -17, 83, 3.0, 0.1 * y_)])   # tear trough
     L([(17.0, -2.0, 86, 1.1, 0.5), (19, -1.6, 86, 1.0, 0.2)])                                                  # inner corner
+    if WOMAN: return k.done()
     # what thirty-odd years leave: faint lines on the brow, beside and under the eyes
     for y, d in ((40, 0.08), (49, 0.10), (59, 0.06)):
         L([(-37, y + 1.5, 100, 1.5, 0.0), (-24, y - 0.6, 104, 1.5, d), (-8, y + 1.2, 106, 1.5, 0.7 * d), (9, y + 0.6, 106, 1.5, d), (25, y - 1.0, 104, 1.5, 0.8 * d), (38, y + 1.2, 100, 1.5, 0.0)], both=False)

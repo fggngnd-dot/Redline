@@ -79,7 +79,7 @@ fail_if wrecked getaway "The getaway car is wrecked."
 checkpoint car
 
 objective "Pick up the crew at Kowalski's Market."
-actor ozzie 5 at shopfront 0
+actor ozzie 14 at shopfront 0
 actor roz 7 at shopfront2 0
 reach market in getaway 25
 pickup ozzie getaway
@@ -149,7 +149,7 @@ end
 wait_talk
 
 # ---- Getting away --------------------------------------------------------
-actor ozzie 5 at bankdoor 0
+actor ozzie 14 at bankdoor 0
 actor roz 7 at bankdoor2 0
 if choice.teller == hostage
   actor teller 9 at bankdoor3 0

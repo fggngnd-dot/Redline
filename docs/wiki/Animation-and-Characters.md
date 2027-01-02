@@ -70,6 +70,27 @@
   His jeans carry worn creases (`creases` in `tools/characters/sculpt/wardrobe.py`): hip whiskers, honeycombs behind
   the knee and folds stacked over the shoe, raised in the cloth and faded along their ridges.
   His jacket hangs in drawn folds too (`slack`, same file); its knitted band runs smooth round him, and the moving folds leave knitted cuffs and bands alone.
+- **The street people**: 40 passers-by sculpted one by one with the same scripts as Teo (`tools/characters/sculpt/`,
+  `people.py` lists them, `build.sh` rebuilds one), each with their own face, build, hair and sewn clothes, sharing body,
+  limb, hand and garment maps from `kit-men/` and `kit-women/`. Their packs (about 1 GB) live in the private
+  Redline-Characters and are fetched when the game is configured (`cmake/CharacterPacks.cmake`); without them the older
+  crowd is drawn. `assets/characters/crowd.txt` says which everyday look each one replaces (with their sex, age and how
+  they dress), and each gets a skeleton of their own size from the `build` line of their `.char` (height, weight,
+  shoulder width). Other `.char` lines: `walk lady` (the captured "graceful lady" walk), `lids` (how far the upper lids
+  rest down), `content` (mouth corners lifted at rest), `loose_hands` (empty fingers curl a little more), `skin_lines 0`
+  (no fold lines round the mouth as they talk), `clear_hem on` (jacket kept outside the shirt and jeans, trouser backs
+  outside the heels: `findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`), and clear glasses lenses drawn as glass
+  (`OwnBody.h`). Up close (within 16 m, the nearest 8) they are drawn as a middle copy made of their own vertices
+  (`makeBodyLod`, surface within 3 mm, eyes whole), within 10 m, and as the full sculpt only once the head is over 400
+  pixels a metre on screen; a light copy to 30 m, a coarser one beyond. Short of the full sculpt their strand hair keeps
+  every fourth strand, drawn four times as wide (instance flag 524288), so it covers the same: altogether the street
+  draws no more triangles than with the older crowd. Their faces, scalps, skin and clothes share texture sets, nine to
+  a set at full texture quality (four below it; `TextureLibrary::addToAtlas`, their coordinates moved into their cell), so
+  they add about 27 sets (about 290 MB at 2048 px) instead of 107; eyes and tiling weaves keep a set each
+  (`REDLINE_NO_PEOPLE_ATLAS=1` turns it off, `REDLINE_PEOPLE_ATLAS_GRID=2|3|4` forces a grid). `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
+  Each look's close-up copies on the GPU are let go once nobody has worn them near by for 20 s, so walking past all
+  40 doesn't leave about 1.1 GB of full bodies in video memory (`REDLINE_CROWD_COPY_SECONDS=S` changes the wait, a
+  negative one keeps them).
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real

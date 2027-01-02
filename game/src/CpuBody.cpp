@@ -32,6 +32,7 @@ void CpuBody::run()
     // His clothes swing, settle and blow about (jacket fronts, hems), and fold where a pose bunches them.
     if (p.clothRig && p.cloth) {
         updateCloth(*p.cloth, *p.clothRig, *p.rigSkin, f.bones, f.anchor, f.dt, f.weather, skinned);
+        keepHem(*p.clothRig, skinned);
         updateFolds(*p.clothRig, skinned);
     }
     // His face: the expression the main thread worked out, then the eyes.

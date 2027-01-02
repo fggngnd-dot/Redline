@@ -1,4 +1,5 @@
 #pragma once
+#include <redline/Textures.h>
 // The fine detail of people, made by the game itself (no extra downloads):
 //
 //  - Skin textures baked onto the MakeHuman body's own UV layout: eyebrows,
@@ -41,6 +42,9 @@ struct HumanTextures {
 // built). Leaves the layers at -1 if assets/human/base.obj is missing.
 // Also registers the character packs found in assets/characters/.
 void registerHumanTextures(redline::TextureLibrary& lib);
+// The size the texture sets will be built at first (before registerHumanTextures): at 2048 px the street people's maps go
+// nine to a layer (each cell still finer than four to a layer at 1024), below that four.
+void setStreetTextureSize(int pixels);
 const HumanTextures& humanTextures();
 
 // A character built offline in Blender (tools/characters/build_character.py):
@@ -94,6 +98,7 @@ struct CharacterPack {
     std::string target;           // path under assets/, for the body's shape
     std::string bodyFile;         // or a mesh of his own (OwnBody.h), path under assets/, and
     std::map<std::string, int> ownLayers; // the texture layer of each of its parts ("skin:face", "cloth:tee", "eye")
+    std::map<std::string, redline::AtlasPlace> ownAtlas; // those in a quarter of an atlas layer (street people)
     float headMinY = 5.0f;        // UV islands whose centre (base mesh, decimetres) is above this are the head;
     glm::vec4 headUV{0, 0, 1, 1}; // the head island's UV box (u0, v0, u1, v1)
     int tiles = 2;
@@ -124,6 +129,38 @@ struct CharacterPack {
 const CharacterPack* characterPack(const std::string& name);
 // The packs the game looks for in assets/characters/.
 const std::vector<const char*>& characterPackNames();
+
+// The people of the street sculpted one by one (tools/characters/sculpt/people.py):
+// assets/characters/crowd.txt says which of pedLooks() each of them is.
+struct StreetPerson {
+    int look = 0; // index into pedLooks()
+    std::string pack;
+    bool female = false, older = false;
+    char style = 'c'; // how they dress, for who lives and works where (Population.h LookStyle): c casual, o office, s sporty
+    // What they look like in words (crowd-looks.txt, tools/characters/street_looks.py), for a skip's photo or a witness:
+    // their hair, and each garment's name ("crew", "coat", "chinos"... or empty) and colour (sRGB).
+    bool described = false;
+    glm::vec3 hair{0.12f, 0.09f, 0.07f};
+    float hairLength = 0.0f; // 0 short .. 1 to the neck
+    std::string top, over, legs;
+    glm::vec3 topColour{0.8f}, overColour{0.1f}, legsColour{0.2f, 0.2f, 0.3f};
+};
+const std::vector<StreetPerson>& streetPeople();
+bool isStreetPack(const std::string& name);
+// How big the person in a pack is ("build" in the .char: height in metres, weight in kg, shoulder width against the
+// reference rig's). Reads the file itself, so it works before the packs are registered.
+struct CharacterBuild {
+    float height = 1.78f, mass = 75.0f, shoulders = 1.0f;
+    bool ladyWalk = false; // "walk lady": strolls with the captured "graceful lady" walk
+    float lids = 0.0f; // "lids 0.16": how far the upper lids rest down, 0 open as sculpted .. 1 shut
+    float content = 0.0f; // "content 0.16": how far the corners of the mouth are up at rest, 0 .. 0.5
+    float looseHands = 0.0f; // "loose_hands 0.4": how much further than the plain relaxed hand the fingers curl when they hold nothing
+    bool clearHem = false; // "clear_hem on": the jacket's hem is kept outside the trousers as the hips move (ClothSim.h, findHem)
+    bool heldHair = false; // cropped, coiled or pinned up: it goes with the head and never swings
+    float skinLines = 1.0f; // "skin_lines 0": how strongly fold lines show round the mouth, nose and neck as the face moves
+    bool skinContact = true; // "contact_shadow off": no screen-space contact shadows on this person's skin up close
+};
+CharacterBuild characterBuild(const std::string& name);
 
 // What the hair grows on, in metres, model space (feet at y = 0, facing +Z).
 struct Scalp {

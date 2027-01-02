@@ -32,7 +32,7 @@ struct BodyLod {
 // it) so its vertices come first. `keepTriangles` is the most it may keep, as a
 // fraction of the body's; it keeps more where the error bound needs it.
 BodyLod makeBodyLod(redline::SkinnedMeshData& body, ClothRig* cloth, FaceRig* face, float heightMetres, float keepTriangles,
-                    float errorMetres);
+                    float errorMetres, const char* who = "Player body");
 
 // The light body is drawn only where his head is under this many pixels a metre on screen (a pixel at
 // least 2.5 mm: the light copy's surface stays within a pixel of the full one).

@@ -97,8 +97,8 @@ cbuffer FrameConstants : register(b0)
     float4 gSmokeB[16];      // albedo (linear), density
     float4 gSmokeC[16];      // heat, stretch, seed, glow from flames under it
     float4 gSmokeD[16];      // x edge (-1 soft .. 1 firm)
-    TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
-    float4 gLayerMinLod[64];         // per layer (4 a row): the finest mip it may read (texture streaming: 0 = all)
+    TextureLayerParams gLayers[512]; // TextureLibrary::kMaxLayers
+    float4 gLayerMinLod[128];        // per layer (4 a row): the finest mip it may read (texture streaming: 0 = all)
 };
 
 // The five sun cascades (shared by the scene's lighting and the post passes' fog shafts).
@@ -144,7 +144,7 @@ Texture2DArray tProbe : register(t9);
 float layerMinLod(float layer)
 {
     uint l = (uint)max(layer + 0.5, 0.0);
-    return l < 256 ? gLayerMinLod[l >> 2][l & 3] : 0.0;
+    return l < 512 ? gLayerMinLod[l >> 2][l & 3] : 0.0; // (TextureLibrary::kMaxLayers)
 }
 float4 SampleL(Texture2DArray t, SamplerState s, float3 tc) { return t.Sample(s, tc, int2(0, 0), layerMinLod(tc.z)); }
 float4 SampleBiasL(Texture2DArray t, SamplerState s, float3 tc, float bias)
@@ -1329,6 +1329,8 @@ LitVSOut LitVS(VSIn i)
         float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
         float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y) * (1.0 - 0.8 * smoothstep(0.65, 1.0, i.uv.y)); // (the last third tapers to a point) // |uv.x|: this strand's width (lashes finer)
+        if ((((uint)(max(i.instParams.w, 0.0) + 0.5)) & 524288u) != 0u)
+            halfW *= 4.0; // a person's middle copy keeps every fourth strand (CrowdMeshes): each covers for four
         // Far off, scalp hairs are drawn finer still, so more of them stay: a few pixel-wide ones made hard dark chunks.
         float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
         float drawn = max(halfW, finest * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
@@ -2172,7 +2174,7 @@ LitOut LitPS(LitVSOut i)
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
+    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 512;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     // A car cabin's trim scan, laid on in the car's own frame from three sides (see the OpenGL lit shader).
     bool carTrim = i.mat == MAT_PLAIN && abs(i.uv.y + 1.0) < 2e-3 && i.uv.x > 0.5 && i.uv.x < 11.5 &&
@@ -2711,7 +2713,7 @@ LitOut LitPS(LitVSOut i)
         float lush = saturate(i.rawColor.g);
         float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
-        int rockL = layerPair % 256, sandL = layerPair / 256;
+        int rockL = layerPair % 1024, sandL = layerPair / 1024; // (kTerrainSandStride)
         float2 guv = P.xz;
         float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);

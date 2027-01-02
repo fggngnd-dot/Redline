@@ -119,6 +119,51 @@ int TextureLibrary::add(const TextureLayerDesc& desc)
     return int(m_layers.size()) - 1;
 }
 
+AtlasPlace TextureLibrary::addToAtlas(const TextureLayerDesc& desc, const std::string& group, int grid)
+{
+    grid = std::clamp(grid, 2, 4);
+    for (const auto& [name, place] : m_atlased)
+        if (name == desc.name)
+            return place;
+    // The group's last layer, if it has room left.
+    int layer = -1;
+    for (int i = int(m_layers.size()) - 1; i >= 0; --i)
+        if (!m_layers[size_t(i)].quarters.empty() && m_layers[size_t(i)].name.rfind(group + " atlas ", 0) == 0) {
+            if (int(m_layers[size_t(i)].quarters.size()) < grid * grid && m_layers[size_t(i)].atlasGrid == grid)
+                layer = i;
+            break;
+        }
+    if (layer < 0) {
+        int count = 0;
+        for (const TextureLayerDesc& d : m_layers)
+            count += d.name.rfind(group + " atlas ", 0) == 0 ? 1 : 0;
+        TextureLayerDesc atlas;
+        atlas.name = group + " atlas " + std::to_string(count + 1);
+        atlas.tileMetres = desc.tileMetres;
+        atlas.normalStrength = desc.normalStrength;
+        atlas.roughness = desc.roughness;
+        atlas.metalness = desc.metalness;
+        atlas.atlasGrid = grid;
+        atlas.quarters.push_back(desc); // (marks it as an atlas; replaced below)
+        layer = add(atlas);
+        if (layer < 0)
+            return {};
+        m_layers[size_t(layer)].quarters.clear();
+    }
+    TextureLayerDesc& atlas = m_layers[size_t(layer)];
+    const int q = int(atlas.quarters.size());
+    atlas.quarters.push_back(desc);
+    atlas.quarters.back().quarters.clear();
+    AtlasPlace place;
+    place.layer = layer;
+    const float cell = 1.0f / float(grid);
+    place.scale = cell - 2.0f * kAtlasBorder;
+    place.offsetX = float(q % grid) * cell + kAtlasBorder;
+    place.offsetY = float(q / grid) * cell + kAtlasBorder;
+    m_atlased.emplace_back(desc.name, place);
+    return place;
+}
+
 int TextureLibrary::find(const std::string& name) const
 {
     for (size_t i = 0; i < m_layers.size(); ++i)
@@ -353,7 +398,53 @@ cache::Key layerKey(const TextureLayerDesc& d, uint32_t size, uint32_t mips)
     pixels(d.normalPixels);
     pixels(d.armPixels);
     h.add(&d.flatColor, sizeof d.flatColor).add(&d.flatRoughness, sizeof d.flatRoughness);
+    if (!d.quarters.empty()) {
+        h.add("atlas, border").add(&TextureLibrary::kAtlasBorder, sizeof(float)).addU64(d.quarters.size()).addU64(uint64_t(d.atlasGrid));
+        for (const TextureLayerDesc& q : d.quarters) {
+            const cache::Key k = layerKey(q, size, mips);
+            h.add(k.hex());
+        }
+    }
     return h.key();
+}
+
+// One set's three images: the game's own pixels, its files, or flat
+// stand-ins (false when a file it names is missing).
+bool loadSet(const TextureLayerDesc& d, Image& albedo, Image& normal, Image& arm)
+{
+    bool ok = true;
+    if (d.albedoPixels && d.pixelsWidth > 0 && d.pixelsHeight > 0 &&
+        d.albedoPixels->size() >= size_t(d.pixelsWidth) * size_t(d.pixelsHeight) * 4) {
+        albedo.w = d.pixelsWidth;
+        albedo.h = d.pixelsHeight;
+        albedo.rgba = *d.albedoPixels;
+    } else if (!loadImage(d.albedo, albedo)) {
+        if (!d.albedo.empty())
+            ok = false;
+        albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
+    }
+    const size_t pixelBytes = size_t(std::max(d.pixelsWidth, 0)) * size_t(std::max(d.pixelsHeight, 0)) * 4;
+    auto fromPixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px, Image& img) {
+        if (!px || pixelBytes == 0 || px->size() < pixelBytes)
+            return false;
+        img.w = d.pixelsWidth;
+        img.h = d.pixelsHeight;
+        img.rgba = *px;
+        return true;
+    };
+    if (fromPixels(d.normalPixels, normal)) {
+    } else if (!loadImage(d.normal, normal)) {
+        if (!d.normal.empty())
+            ok = false;
+        normal = flatImage(8, 128, 128, 255);
+    }
+    if (fromPixels(d.armPixels, arm)) {
+    } else if (!loadImage(d.arm, arm)) {
+        if (!d.arm.empty())
+            ok = false;
+        arm = flatImage(8, 255, uint8_t(d.flatRoughness * 255.0f), 0);
+    }
+    return ok;
 }
 
 } // namespace
@@ -418,36 +509,35 @@ TextureSetData TextureLibrary::build(uint32_t size, const ElsewhereProbe& elsewh
 
             Image albedo, normal, arm;
             bool ok = true;
-            if (d.albedoPixels && d.pixelsWidth > 0 && d.pixelsHeight > 0 &&
-                d.albedoPixels->size() >= size_t(d.pixelsWidth) * size_t(d.pixelsHeight) * 4) {
-                albedo.w = d.pixelsWidth;
-                albedo.h = d.pixelsHeight;
-                albedo.rgba = *d.albedoPixels;
-            } else if (!loadImage(d.albedo, albedo)) {
-                if (!d.albedo.empty())
-                    ok = false;
-                albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
-            }
-            const size_t pixelBytes = size_t(std::max(d.pixelsWidth, 0)) * size_t(std::max(d.pixelsHeight, 0)) * 4;
-            auto fromPixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px, Image& img) {
-                if (!px || pixelBytes == 0 || px->size() < pixelBytes)
-                    return false;
-                img.w = d.pixelsWidth;
-                img.h = d.pixelsHeight;
-                img.rgba = *px;
-                return true;
-            };
-            if (fromPixels(d.normalPixels, normal)) {
-            } else if (!loadImage(d.normal, normal)) {
-                if (!d.normal.empty())
-                    ok = false;
-                normal = flatImage(8, 128, 128, 255);
-            }
-            if (fromPixels(d.armPixels, arm)) {
-            } else if (!loadImage(d.arm, arm)) {
-                if (!d.arm.empty())
-                    ok = false;
-                arm = flatImage(8, 255, uint8_t(d.flatRoughness * 255.0f), 0);
+            if (d.quarters.empty()) {
+                ok = loadSet(d, albedo, normal, arm);
+            } else {
+                // An atlas: each set shrunk into its quarter, its edge pixels
+                // carried out over the border.
+                // (Cells start on whole pixels: the coordinates the game was given round the same way, to within a pixel.)
+                const int grid = std::max(d.atlasGrid, 2), border = std::max(1, int(float(size) * kAtlasBorder));
+                albedo = flatImage(size, 128, 128, 128);
+                normal = flatImage(size, 128, 128, 255);
+                arm = flatImage(size, 255, 128, 0);
+                for (size_t q = 0; q < d.quarters.size() && q < size_t(grid * grid); ++q) {
+                    Image qa, qn, qr;
+                    ok = loadSet(d.quarters[q], qa, qn, qr) && ok;
+                    const int cx = int(q) % grid, cy = int(q) / grid;
+                    const int ox = int(std::lround(float(size) * float(cx) / float(grid))), oy = int(std::lround(float(size) * float(cy) / float(grid)));
+                    const int ex = int(std::lround(float(size) * float(cx + 1) / float(grid))), ey = int(std::lround(float(size) * float(cy + 1) / float(grid)));
+                    const int inner = int(std::lround(float(size) * (1.0f / float(grid) - 2.0f * kAtlasBorder)));
+                    auto paste = [&](const Image& src, bool srgb, Image& dst) {
+                        const Image s = resample(src, uint32_t(inner), srgb);
+                        for (int y = oy; y < ey; ++y)
+                            for (int x = ox; x < ex; ++x) {
+                                const int sx = std::clamp(x - ox - border, 0, inner - 1), sy = std::clamp(y - oy - border, 0, inner - 1);
+                                std::memcpy(&dst.rgba[(size_t(y) * size + size_t(x)) * 4], &s.rgba[(size_t(sy) * size_t(inner) + size_t(sx)) * 4], 4);
+                            }
+                    };
+                    paste(qa, true, albedo);
+                    paste(qn, false, normal);
+                    paste(qr, false, arm);
+                }
             }
             if (!ok) {
                 std::lock_guard lock(logMutex);

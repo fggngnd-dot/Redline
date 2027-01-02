@@ -14,6 +14,7 @@
 #include "ClothSim.h"
 #include "HairSim.h"
 
+#include <array>
 #include <functional>
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
@@ -68,7 +69,13 @@ public:
 
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
+    float sculptedNearDistance = 10.0f; // the sculpted street people: their light copy past this (it keeps their folds)
+    float sculptedFarDistance = 30.0f;  // ...and a coarser one past this
     float drawDistance = 140.0f;
+    float lensDistance = 14.0f;    // the clear lenses of glasses are drawn this close
+    // The near bodies of the sculpted street people are their middle copies unless the head is over
+    // kLightPixelsPerMetre on screen (as Teo's): set each frame to projection[1][1] * screen height / 2.
+    float pixelsPerMetreAt1m = 780.0f;
     float handDistance = 30.0f;    // fingers posed (grips) this close; further out, hands at rest
 
     size_t triangles(bool detailed) const;
@@ -87,10 +94,25 @@ private:
     int m_year = 0;
     struct Look {
         redline::SkinnedMeshData full, light;
+        // The near body short of really close (BodyLod.h): the full body's first midVertices vertices with these
+        // triangles; none for the older looks. Kept as triangles only: its mesh is made on first use.
+        std::vector<uint32_t> midIndices;
+        size_t midVertices = 0;
         HairRig hair; // the guides both bodies' hair is bound to
         ClothRig cloth;         // the loose parts of their garments
         ClothBones clothBones;  // ...as skin bones of both bodies
-        std::unique_ptr<redline::Mesh> fullGpu, lightGpu; // shared GPU-skinned copies (made on first use)
+        redline::SkinnedMeshData far; // the sculpted people past sculptedFarDistance (empty for the older looks)
+        std::unique_ptr<redline::Mesh> fullGpu, lightGpu, midGpu, farGpu; // shared GPU-skinned copies (made on first use)
+        float fullUsed = 0.0f, lightUsed = 0.0f, midUsed = 0.0f; // when each was last drawn (hair clock): unused ones are let go
+        std::unique_ptr<redline::Mesh> lensGpu; // the clear lenses of their glasses (OwnBody.h), or null
+    };
+    struct Tier {
+        size_t people = 0, triangles = 0;
+        void add(size_t t) { ++people; triangles += t; }
+    };
+    struct Tally {
+        uint64_t frames = 0;
+        std::array<Tier, 5> sculpted{}, older{};
     };
     struct Slot {
         bool detailed = false;

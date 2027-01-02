@@ -46,7 +46,7 @@ timer stop
 clear_fail late
 clear_fail wrecked
 scrap getaway
-actor yard 5 at yardspot 270
+actor yard 18 at yardspot 270
 say yard "Nice car. Shame. Into the crusher she goes."
 cash 300
 say ines phone "Is it done? Brody's name is on everything at Unit 9. Be careful, Teo."
