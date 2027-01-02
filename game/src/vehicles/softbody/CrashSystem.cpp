@@ -1198,6 +1198,20 @@ void CrashSystem::rebuildStructures(std::vector<std::unique_ptr<Car>>& cars)
     }
 }
 
+bool CarCrash::smashedAt(const glm::vec3& at) const
+{
+    const auto& nodes = m_structure->lattice.nodes;
+    if (m_view.pos.size() != nodes.size() || m_view.crumple.size() != nodes.size())
+        return false;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (glm::length(nodes[i].rest - at) > 0.45f)
+            continue;
+        if (m_view.crumple[i] > 0.05f || glm::length(m_view.pos[i] - nodes[i].rest) > 0.12f)
+            return true;
+    }
+    return false;
+}
+
 float CarCrash::enginePower() const
 {
     if (seized || engineHealth < 0.06f)

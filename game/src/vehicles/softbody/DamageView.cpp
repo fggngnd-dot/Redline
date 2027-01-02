@@ -684,7 +684,52 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
             WorkerPool::shared().parallelFor(d.vertices.size(), 4096, bindRange);
         else
             bindRange(0, d.vertices.size());
+        if (p > 0 && !glass)
+            addBacking(piece);
     }
+}
+
+// A panel is only its outer skin: shut, its inside is hidden in the body; hanging loose or swung open, it was drawn
+// from one side only, and from behind it vanished (vvslov 01-02: the police car's loose driver's door was see-through,
+// a fire truck's back step half invisible). Its inner face: the same triangles turned round, 4 mm in, the colour of a
+// panel's inside (bare primer and seam sealer, a bumper cover's black plastic), bent by the same nodes.
+void DamageView::addBacking(Piece& piece)
+{
+    MeshData& d = piece.data;
+    const size_t n = d.vertices.size(), tris = d.indices.size() / 3;
+    piece.backVertices = n;
+    piece.backIndices = d.indices.size();
+    if (n == 0 || tris == 0)
+        return;
+    d.vertices.reserve(n * 2);
+    piece.skin.reserve(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        redline::Vertex v = d.vertices[i];
+        v.position -= v.normal * 0.004f;
+        v.normal = -v.normal;
+        v.color = {0.09f, 0.09f, 0.095f};
+        v.material = float(redline::Material::Plain);
+        v.uv = glm::vec2(0.0f);
+        v.layer = -1.0f;
+        d.vertices.push_back(v);
+        piece.skin.push_back(piece.skin[i]);
+    }
+    d.indices.reserve(d.indices.size() * 2);
+    for (size_t t = 0; t < tris; ++t) {
+        const uint32_t a = d.indices[t * 3], b = d.indices[t * 3 + 1], c = d.indices[t * 3 + 2];
+        d.indices.insert(d.indices.end(), {uint32_t(a + n), uint32_t(c + n), uint32_t(b + n)});
+    }
+}
+
+size_t DamageView::backingTriangles(int model, int variant) const
+{
+    if (model < 0 || size_t(model) >= m_split.size())
+        return 0;
+    size_t t = 0;
+    for (const auto& part : m_split[size_t(model)].parts)
+        if (size_t(variant) < part.size() && part[size_t(variant)].backVertices > 0)
+            t += (part[size_t(variant)].data.indices.size() - part[size_t(variant)].backIndices) / 3;
+    return t;
 }
 
 bool DamageView::cutReady(int model, int variant, bool fine, bool recut)
@@ -983,9 +1028,11 @@ double DamageView::pieceArea(int model, int part) const
     const Split& split = m_split[size_t(model)];
     if (!split.built[0] || size_t(part) >= split.parts.size())
         return -1.0;
-    const MeshData& d = split.parts[size_t(part)][0].data;
+    const Piece& piece = split.parts[size_t(part)][0];
+    const MeshData& d = piece.data;
+    const size_t front = piece.backVertices > 0 ? piece.backIndices : d.indices.size(); // (not its inner face too)
     double area = 0.0;
-    for (size_t t = 0; t + 2 < d.indices.size(); t += 3)
+    for (size_t t = 0; t + 2 < front; t += 3)
         area += 0.5 * double(glm::length(glm::cross(d.vertices[d.indices[t + 1]].position - d.vertices[d.indices[t]].position,
                                                      d.vertices[d.indices[t + 2]].position - d.vertices[d.indices[t]].position)));
     return area;
@@ -1473,7 +1520,15 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
             moved.reserve(def.nodes.size());
             for (size_t j = 0; j < def.nodes.size() && j < d.nodes.size(); ++j)
                 moved.emplace_back(def.nodes[j], d.nodes[j] - st.lattice.nodes[def.nodes[j]].rest);
-            dm.job = std::async(std::launch::async, [data = piece.data, skin = piece.skin, moved = std::move(moved), centre = d.centre,
+            // (Its own back, not the inner face addBacking gave it on the car: debrisShape gives it thickness.)
+            MeshData front = piece.data;
+            std::vector<SkinWeights> frontSkin = piece.skin;
+            if (piece.backVertices > 0) {
+                front.vertices.resize(piece.backVertices);
+                front.indices.resize(piece.backIndices);
+                frontSkin.resize(piece.backVertices);
+            }
+            dm.job = std::async(std::launch::async, [data = std::move(front), skin = std::move(frontSkin), moved = std::move(moved), centre = d.centre,
                                                      id = d.id, depth = panelDepth(def.kind)]() mutable {
                 static std::mutex oneAtATime; // (one panel at a time, on one core, beside the cuts': see cutReady)
                 std::lock_guard<std::mutex> turn(oneAtATime);
