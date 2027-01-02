@@ -635,6 +635,9 @@ bool writeRadioDemo(const std::string& path)
 //   --car-fires N              with --car-fire-at: set the nearest N cars on fire (frame cost of a burning row)
 //   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
 //   --car-fire-out             ...and put it out right after: the burnt-out shell
+//   --heat-test N              at frame N: two cars parked side by side 1.2 m apart, 6 m ahead of Teo; the near one alight
+//                              (past its blast), no fire engines (traffic keeps back): the other chars on the side facing it, its
+//                              lamps on that side burst, and it catches ~2 min on
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -1097,6 +1100,7 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    long heatTest = -1;
     long cookOffAt = -1; // --cook-off-at F: at frame F the car nearest the camera goes up (pictures of a car blast)
     int carFires = 1;         // --car-fires N: how many cars --car-fire-at sets alight (the nearest N)
     float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
@@ -2117,6 +2121,8 @@ Options parseOptions(int argc, char** argv)
             o.carFires = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 64);
         } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
             o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--heat-test") && i + 1 < argc) {
+            o.heatTest = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--car-fire-out")) {
             o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
@@ -8318,6 +8324,26 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
                 sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
+            if (frame == opt.heatTest && !sim.playerCar()) {
+                // Fire heat (fire/FireHeat.h): a burning car 6 m ahead of Teo and one parked 1.2 m beyond it, side by side.
+                const glm::vec3 feet = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+                // (Both side on to Teo; the one alight nearer, so the side of the other that faces it faces him too.)
+                const glm::vec3 at = feet + ahead * 6.0f + glm::vec3(0.0f, 0.4f, 0.0f);
+                auto* burner = sim.spawnCar(0, 0x808080u, at, yaw + 1.5708f);
+                const float width = burner ? 2.0f * sim.carModels()[size_t(burner->model)].halfExtents.x : 1.9f;
+                auto* next = burner ? sim.spawnCar(0, 0x808080u, at + ahead * (width + 1.2f), yaw + 1.5708f) : nullptr;
+                if (burner && next) {
+                    sim.services().maxEngines = 0; // (no one comes to put it out)
+                    sim.services().igniteCar(*burner, 0.0f);
+                    sim.services().ageCarFires(110.0f, false);
+                    redline::log::info("Heat test: car " + std::to_string(burner->id) + " alight, car " + std::to_string(next->id) +
+                                       " beside it");
+                } else {
+                    redline::log::info("Heat test: no room to park the two cars");
+                }
+            }
             if (frame == opt.cookOffAt)
                 redline::log::info(sim.cookOffNearestCar(flying ? camera.position : here, 0.05f) ? "A car is going up" : "No car near enough to blow up");
             if (window.wasKeyPressed(redline::Key::Comma)) {

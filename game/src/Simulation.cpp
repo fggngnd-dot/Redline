@@ -2026,6 +2026,7 @@ void Simulation::lookAround(const SimInput& input)
             o.velocity = {v.x, v.z};
             o.halfLength = md.halfExtents.z;
             o.halfWidth = md.halfExtents.x;
+            o.burning = m_services->hasFire(car->id); // (traffic keeps back from it: Traffic.cpp)
             o.carId = car->id;
             o.player = car.get() == m_playerCar;
             if (o.player && p.y - groundUnder(o.position) > 2.0f)
@@ -4072,16 +4073,18 @@ void Simulation::stepFireHeat()
                     d.scorch = soak->scorch[f];
                     c.dents.push_back(d);
                 }
-                if (popped & (1 << f)) {
-                    // The lamps at that end burst: a dent that shatters the lenses there (no depth).
-                    Dent d;
-                    d.point = point;
-                    d.direction = -fire::HeatExposure::kFaceOut[f];
-                    d.shatter = std::min(0.9f, md.halfExtents.x * 0.9f);
-                    c.dents.push_back(d);
-                    if (m_lampPops.size() < 64)
-                        m_lampPops.push_back({car->id, f});
-                }
+            }
+            for (int k = 0; k < fire::HeatExposure::kCorners && soak; ++k) {
+                if (!(popped & (1 << k)))
+                    continue;
+                // The lamps at that corner burst: a dent that shatters the lenses there (no depth).
+                Dent d;
+                d.point = fire::HeatExposure::kCornerAt[k] * md.halfExtents;
+                d.direction = -glm::normalize(fire::HeatExposure::kCornerAt[k] * glm::vec3(1.0f, 0.0f, 1.0f));
+                d.shatter = 0.45f;
+                c.dents.push_back(d);
+                if (m_lampPops.size() < 64)
+                    m_lampPops.push_back({car->id, k});
             }
             ++c.damageVersion;
         }
