@@ -11502,6 +11502,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sandbox::OneOffPose& pose = carPose;
                 pose.doors = c->door;
                 pose.use = c->use.empty() ? nullptr : &c->use; // (a walk-in vehicle: its lockers, drawers and doors inside)
+                pose.sway = c->sway.empty() ? nullptr : &c->sway; // (its hooks, swinging on their ropes)
                 pose.hood = c->controls.hood();
                 pose.trunk = c->controls.trunk();
                 pose.steer = c->wheels[0].steerAngle;
@@ -11541,6 +11542,7 @@ int run(int argc, char** argv, bool timeTravel)
                     pose.engineTurn = c->engineTurn;
                     pose.driveTurn = c->driveTurn;
                     pose.wheelTurn = c->wheelTurn;
+                    pose.wheelRun = c->wheelRun;
                     heavyPose = &carPose;
                 }
                 if (opt.oneOffOpen) {

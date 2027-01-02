@@ -2,7 +2,7 @@
 """Zips handed-over vehicles for Redline-Vehicles, one zip a vehicle, and writes their lines in the pack lists
 (assets/vehicles.txt and assets/vehicle-lists/<set>.txt, all read by cmake/VehiclePacks.cmake).
 
-    python3 tools/vehicles/make_packs.py PACKS_DIR --out ZIP_DIR [--slugs a b ...] [--write-list --set NAME]
+    python3 tools/vehicles/make_packs.py PACKS_DIR --out ZIP_DIR --release packs-YYMMDD [--slugs a b ...] [--write-list --set NAME]
 
 PACKS_DIR holds one folder a vehicle, <slug>/, with the files the game reads from assets/cars/<slug>/
 (<slug>.carpack, <slug>.near.carpack, <slug>.parts: tools/cars/newset/convert.py or heavy.py). Each zip
@@ -13,8 +13,14 @@ rebuilt one gets a new name: upload the new zip next to the old one, never over 
 With --write-list, the lists get the lines: a vehicle already listed takes its new line in place, in whichever
 list has it; a new one goes in assets/vehicle-lists/<--set>.txt, one small file a set, so two pull requests that
 bring in different sets never touch the same lines (assets/vehicles.txt holds the sets from before 12-25 and
-takes no new vehicles). Commit the new zips to packs/ in Redline-Vehicles (and its GAME-PACKS.md) and push
-them before pushing the list; never replace a zip that is already there.
+takes no new vehicles).
+
+Where the zips go: from 2027-01-02 new zips are assets of a dated release of Redline-Vehicles, packs-YYMMDD
+(--release packs-YYMMDD adds `release:packs-YYMMDD` to their lines), not files in its packs/ folder, which keeps
+the zips from before then; the repository was near its size quota. Publish the release (or add the zips to it)
+before pushing the list, and never replace a zip that is already there. Cloud sessions can't create or change
+releases: a PC does it, `gh release create packs-YYMMDD --repo fggngnd-dot/Redline-Vehicles ZIPS...` (or
+`gh release upload packs-YYMMDD ZIPS...` to add), then downloads them back and checks their sha256.
 """
 import argparse
 import hashlib
@@ -27,7 +33,7 @@ ASSETS = os.path.join(HERE, "..", "..", "assets")
 LIST = os.path.join(ASSETS, "vehicles.txt")  # the sets from before 12-25
 LISTS = os.path.join(ASSETS, "vehicle-lists")  # one file a set from then on
 HEADER = """# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
-# <file> <sha256> <bytes>, one vehicle a line. Fetched by cmake/VehiclePacks.cmake into
+# <file> <sha256> <bytes> [release:<tag>], one vehicle a line. Fetched by cmake/VehiclePacks.cmake into
 # bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
 """
 
@@ -94,6 +100,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--slugs", nargs="*")
     ap.add_argument("--write-list", action="store_true")
+    ap.add_argument("--release", help="the dated release of Redline-Vehicles the zips go in (packs-YYMMDD); "
+                    "leave it out only to relist a zip already in packs/")
     ap.add_argument("--set", help="the set's own list for vehicles not listed yet (assets/vehicle-lists/SET.txt)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -101,7 +109,7 @@ def main():
     lines = {}
     for slug in slugs:
         name, sha, size = make_zip(os.path.join(a.packs, slug), slug, a.out)
-        lines[slug] = f"{name} {sha} {size}"
+        lines[slug] = f"{name} {sha} {size}" + (f" release:{a.release}" if a.release else "")
         print(lines[slug])
     if a.write_list:
         write_lists(lines, a.set)

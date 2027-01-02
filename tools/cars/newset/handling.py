@@ -599,6 +599,30 @@ CARS = {
         "street", "rear", 6500, 0.95, 0.15, 1.3, 1.4, 0.42, 75000, 0.55, 0.88, 0.88, 7000, 633, 650, 5500, -4.7, 4.56, 5000, 2000, 0.3, 0.65, 7.6, "4.62 2.92 2.14 1.77 1.52 1.28 1.00 0.85 0.69 0.64", extra_droop=0.0)),
     "Redfield House Car": ("1937 streamlined house car (studied from the Hunt Housecar): 3.6 flathead V8 of 85 hp, three-speed", 0.05, 28, R(
         "street", "rear", 2300, 0.78, 0.15, 1.2, 1.3, 0.32, 22000, 0.5, 0.82, 0.82, 1800, 210, 600, 3800, -3.62, 4.11, 3400, 1500, 0.7, 0.45, 4.8, "2.82 1.60 1.0", extra_droop=0.0)),
+    # vvslov's city set 3 (01-02): figures of the class each one studied (the handoff's research sheets); lock
+    # as the file gives it, bump from check.py --fit.
+    "Hoshida Almanac": ("1998 mid-size saloon (studied from the Accord): 2.3 four, four-speed automatic", 0.067, 30, R(
+        "street", "front", 1360, 0.52, 0.25, 1.45, 1.6, 0.38, 15000, 0.55, 0.95, 0.95, 2200, 206, 750, 6000, -2.4, 4.36, 5600, 2200, 0.35, 0.33, 2.1, "2.72 1.54 1.0 0.69", extra_droop=-0.02)),
+    "Garland Bivouac": ("2012 compact crossover (studied from the Escape): 2.5 four, six-speed automatic", 0.068, 25, R(
+        "street", "front", 1560, 0.6, 0.24, 1.45, 1.6, 0.4, 17000, 0.55, 0.95, 0.95, 2400, 234, 700, 6500, -2.9, 3.51, 6000, 2300, 0.3, 0.37, 2.6, "4.58 2.96 1.91 1.45 1.0 0.75", extra_droop=-0.02)),
+    "Voltaic Detour": ("2022 electric crossover (the Tucson's size): two motors, 235 kW, one speed, battery in the floor", 0.060, 30, R(
+        "street", "all", 1980, 0.55, 0.05, 1.5, 1.65, 0.42, 22000, 0.55, 0.97, 0.97, 2800, 605, 300, 14000, -1.0, 9.0, 15000, 100, 0.0, 0.3, 2.6, "1.0", extra_droop=-0.02)),
+    "Hoshida Foothill": ("2021 compact crossover (studied from the RAV4): 2.5 four, eight-speed automatic", 0.070, 28, R(
+        "street", "front", 1560, 0.6, 0.24, 1.45, 1.6, 0.4, 17000, 0.55, 0.96, 0.96, 2400, 250, 700, 6600, -4.0, 2.8, 6100, 2300, 0.25, 0.33, 2.6, "5.519 3.184 2.05 1.492 1.235 1.0 0.801 0.673", extra_droop=-0.02)),
+    "Garland Jackdaw": ("2018 long small cargo van (studied from the Transit Connect): 2.0 four, eight-speed automatic", 0.055, 29, R(
+        "street", "front", 1620, 0.62, 0.2, 1.45, 1.6, 0.4, 15000, 0.5, 0.94, 0.94, 2400, 200, 700, 6500, -4.0, 3.2, 6000, 2200, 0.3, 0.35, 3.0, "5.519 3.184 2.05 1.492 1.235 1.0 0.801 0.673", extra_droop=-0.02)),
+    "Garland Midland": ("2009 mid-size saloon (studied from the Camry): 2.5 four, six-speed automatic", 0.072, 30, R(
+        "street", "front", 1500, 0.53, 0.26, 1.45, 1.6, 0.38, 16000, 0.55, 0.95, 0.95, 2300, 230, 700, 6200, -3.0, 3.82, 5800, 2200, 0.3, 0.29, 2.2, "3.30 1.90 1.42 1.0 0.71 0.61", extra_droop=-0.02)),
+    "Halden Parley": ("2016 mid-size saloon (studied from the Altima): 2.5 four, CVT", 0.072, 30, R(
+        "street", "front", 1470, 0.53, 0.26, 1.45, 1.6, 0.38, 16000, 0.55, 0.95, 0.95, 2300, 244, 700, 6500, -3.0, 3.6, 6000, 2200, 0.2, 0.29, 2.2, "2.6 1.7 1.2 0.9 0.7 0.55", extra_droop=-0.02)),
+    "Sorano Quaver": ("2018 minivan (studied from the Odyssey): 3.5 V6 across the nose, ten-speed automatic", 0.060, 29, R(
+        "street", "front", 2050, 0.62, 0.22, 1.4, 1.55, 0.4, 17000, 0.55, 0.97, 0.97, 2800, 355, 650, 6500, -3.84, 3.58, 6000, 2200, 0.2, 0.33, 2.9, "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64", extra_droop=-0.06)),
+    "Sorano Refrain": ("2024 mid-size saloon (studied from the Accord): 1.5 turbo four, CVT", 0.062, 29, R(
+        "street", "front", 1580, 0.53, 0.26, 1.45, 1.6, 0.38, 16000, 0.55, 0.96, 0.96, 2400, 260, 700, 6500, -3.0, 3.6, 6000, 2200, 0.2, 0.28, 2.2, "2.6 1.7 1.2 0.9 0.7 0.55", extra_droop=-0.02)),
+    "Halden Roundtrip": ("2009 minivan (studied from the Sienna): 3.5 V6, six-speed automatic", 0.055, 28, R(
+        "street", "front", 1960, 0.62, 0.22, 1.4, 1.55, 0.4, 17000, 0.55, 0.96, 0.96, 2700, 336, 650, 6400, -3.0, 3.08, 5900, 2200, 0.3, 0.31, 2.9, "3.30 1.90 1.42 1.0 0.71 0.61", extra_droop=-0.03)),
+    "Sorano Skipjack": ("2015 subcompact crossover (studied from the HR-V): 1.8 four, CVT", 0.068, 28, R(
+        "street", "front", 1330, 0.58, 0.25, 1.5, 1.65, 0.4, 15000, 0.55, 0.95, 0.95, 2200, 172, 700, 6500, -3.0, 4.0, 6000, 2200, 0.2, 0.34, 2.4, "2.6 1.7 1.2 0.9 0.7 0.55", extra_droop=-0.02)),
 }
 
 

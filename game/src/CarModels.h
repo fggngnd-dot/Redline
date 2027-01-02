@@ -14,6 +14,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/geometric.hpp>
 #include <string>
 #include <memory>
 #include <vector>
@@ -143,8 +144,48 @@ enum class PieceDriver : uint8_t {
     Use,
     // A steam engine's motion (a crosshead, its connecting rod, the valve gear): by its table over one turn of the
     // engine (the table's 0..1), turning (degrees) or sliding (share of its slide).
-    Crank
+    Crank,
+    // A linkage (PiecePart::reach*): turns about its axis as far as it takes to hold one pin a set distance from
+    // another: a ram set to its length with what it works following (a loader's bellcrank), a link that keeps its
+    // length (the bucket it pulls). So a ram never comes out of its barrel: it only runs its own stroke.
+    Reach,
+    // A rope, a strap or a length of hose (PiecePart::line): stretched from one fitting to the other, each on the
+    // piece it's bolted to; a hose bends between them as long as it is (PieceLine).
+    Strap,
+    // A hook or a load on its rope: hangs from its pivot the way the car's sway says (OneOffPose::sway: swung by the
+    // machine's moves, the wind and knocks, CarSystem), plumb below it when there is none.
+    Dangle,
+    // A track shoe, a link of a crawler's track: runs round its loop (PiecePart::tread) with the drive.
+    Tread
 };
+
+// A rope or a hose (PieceDriver::Strap): its two ends, each on its own piece, and for a hose the way it leaves each
+// fitting and its length, so it bows, sags and straightens as the ends move. Its pieces are its segments in order
+// (PiecePart::lineSeg), each modelled straight at rest from its pivot along its axis, `slide` metres long.
+struct PieceLine {
+    int from = -1, to = -1;                        // the pieces the ends are on (-1 the body)
+    glm::vec3 fromAt{0.0f}, toAt{0.0f};            // the ends, car frame at rest
+    glm::vec3 fromOut{0.0f}, toOut{0.0f};          // a hose: the way it leaves each end (unit; 0 = a straight rope)
+    float length = 0.0f;                           // a hose's own length (m); a rope runs straight end to end
+    int segments = 1;
+    bool hose() const { return glm::dot(fromOut, fromOut) > 0.0f; }
+};
+
+// A crawler's track (PieceDriver::Tread): the loop its shoes run round, (height, forward) in the car's frame at
+// rest, and how far they run for each degree the drive turns.
+struct TreadLoop {
+    std::vector<glm::vec2> path; // closed: the last point runs on to the first
+    std::vector<float> at;       // each point's distance round (path.size() + 1, the last the whole loop)
+    float perDegree = 0.0f;      // metres per degree of OneOffPose::wheelTurn (its sprocket's pitch radius in each degree)
+    // Where it is at distance s round (any s, it wraps), and the way it runs there (unit, smoothed over the corners).
+    glm::vec2 point(float s, glm::vec2* along = nullptr) const;
+};
+
+// The bend of a hose from its ends (posed: their points and the ways out, car frame) and its length, as
+// `segments + 1` points from one end to the other: bowed out along the ways out and sagging toward `down`
+// just far enough to take up its length (straight, and stretched, when the ends are farther apart).
+void hoseBend(const glm::vec3& a, const glm::vec3& aOut, const glm::vec3& b, const glm::vec3& bOut, float length,
+              const glm::vec3& down, int segments, std::vector<glm::vec3>& points);
 struct PiecePart {
     std::string name;
     int parent = -1;              // index in the list, -1 = the car itself
@@ -170,6 +211,25 @@ struct PiecePart {
     std::vector<glm::vec4> track;
     // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
     // lock rod turns out before its door swings, a ram's stages follow the body they lift.
+    // A linkage (PieceDriver::Reach): pin reachMine (that part's pivot, riding on this one) is held reachTable(its
+    // job control reachControl, -1..1) metres from pin reachOther (that part's pivot where its parent carries it).
+    // reachControl -1: always the table's first length (a link).
+    int reachMine = -1, reachOther = -1, reachControl = -1;
+    std::vector<glm::vec2> reachTable;
+    // A Work piece that two levers move together (a loader's bucket: its tilt lever, and its arm's, which it
+    // levels against up to where its linkage lets it): degrees by a grid over its own control (gridX) and
+    // gridControl's (gridY), row by row of gridY. Empty: its table.
+    int gridControl = -1;
+    std::vector<float> gridX, gridY, gridV;
+    // A rope's or hose's segment (PieceDriver::Strap): its line, and which segment (from the `from` end).
+    std::shared_ptr<const PieceLine> line;
+    int lineSeg = 0;
+    // A hook (PieceDriver::Dangle): the point its weight hangs at, car frame at rest; `which` its place in
+    // OneOffPose::sway.
+    glm::vec3 hang{0.0f};
+    // A track shoe (PieceDriver::Tread): its loop and where round it the shoe sits at rest (m).
+    std::shared_ptr<const TreadLoop> tread;
+    float treadAt = 0.0f;
 };
 
 struct CarDesign {
@@ -442,6 +502,7 @@ struct CarModelData {
     bool twinWheels = false;             // a twin wheel is one piece with both tyres: drawn once per side, not split
     bool frontBrakes = true, rearBrakes = true; // which physics pairs have a brake/knuckle piece to draw
     std::vector<std::string> workNames;  // the job controls its Work pieces follow (Car::work, same order)
+    int dangles = 0;                     // hooks hanging on ropes (PieceDriver::Dangle): Car::sway holds how each hangs
     float kneel = 0.0f;                  // a bus: how far its front kerb-side corner comes down on its "kneel" control (m)
     // Work pieces cut out of the light bodies (lpN:<piece> in the light pack), posed at every distance:
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.

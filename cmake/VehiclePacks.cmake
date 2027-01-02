@@ -18,9 +18,12 @@
 # REDLINE_PACKS_TOKEN) on Redline's own branches: there a missing pack stops the configure
 # step, so the checks never run quietly on the old cars.
 #
-# assets/vehicles.txt and assets/vehicle-lists/<set>.txt have one pack a line: <file> <sha256> <bytes>, the file named
-# vehicle-<slug>-<first 8 of its sha256>.zip, so a rebuilt vehicle is a new file and older
-# versions of the game still find theirs. tools/vehicles/make_packs.py writes the zips and
+# assets/vehicles.txt and assets/vehicle-lists/<set>.txt have one pack a line: <file> <sha256> <bytes> [release:<tag>],
+# the file named vehicle-<slug>-<first 8 of its sha256>.zip, so a rebuilt vehicle is a new file and older
+# versions of the game still find theirs. Without a fourth word the zip is in Redline-Vehicles' packs/ folder
+# (every pack up to 2027-01-02); with release:<tag> it is an asset of that release of Redline-Vehicles (a
+# dated packs-YYMMDD release: from 2027-01-02 new packs go there, so the repository stops growing). Either
+# way it is checked against its sha256. tools/vehicles/make_packs.py writes the zips and
 # their lines; docs/wiki/Vehicles.md says how a vehicle goes in.
 #
 # Working on the packs themselves: -DREDLINE_VEHICLE_PACKS_DIR=<folder of <slug>/ folders>
@@ -112,12 +115,43 @@ function(redline_vehicle_packs)
         string(REPLACE " " ";" _f "${_line}")
         list(GET _f 0 _name)
         list(GET _f 1 _sha)
+        list(LENGTH _f _words)
+        set(_tag "")
+        if(_words GREATER 3)
+            list(GET _f 3 _where)
+            if(_where MATCHES "^release:(.+)$")
+                set(_tag "${CMAKE_MATCH_1}")
+            endif()
+        endif()
         set(_zip "${_stamps}/${_name}")
+        set(_why "")
+        set(_url "repos/${REDLINE_VEHICLES_REPO}/contents/packs/${_name}?ref=${REDLINE_VEHICLES_REF}")
+        set(_accept "Accept: application/vnd.github.raw")
+        if(_tag)
+            # A release asset: find its id in the release, then fetch its bytes.
+            set(_accept "Accept: application/octet-stream")
+            set(_url "")
+            foreach(_try RANGE 1 3)
+                execute_process(COMMAND "${REDLINE_GH}" api "repos/${REDLINE_VEHICLES_REPO}/releases/tags/${_tag}"
+                                        --jq ".assets[] | select(.name == \"${_name}\") | .id"
+                                OUTPUT_VARIABLE _asset RESULT_VARIABLE _bad ERROR_VARIABLE _why TIMEOUT 120)
+                string(STRIP "${_asset}" _asset)
+                if(_bad EQUAL 0 AND _asset MATCHES "^[0-9]+$")
+                    set(_url "repos/${REDLINE_VEHICLES_REPO}/releases/assets/${_asset}")
+                    break()
+                endif()
+            endforeach()
+            if(NOT _url)
+                set(_why "not found in release ${_tag} ${_why}")
+            endif()
+        endif()
+        set(_got "")
         foreach(_try RANGE 1 3) # one dropped connection should not cost a pack
-            execute_process(COMMAND "${REDLINE_GH}" api -H "Accept: application/vnd.github.raw"
-                                    "repos/${REDLINE_VEHICLES_REPO}/contents/packs/${_name}?ref=${REDLINE_VEHICLES_REF}"
+            if(NOT _url)
+                break()
+            endif()
+            execute_process(COMMAND "${REDLINE_GH}" api -H "${_accept}" "${_url}"
                             OUTPUT_FILE "${_zip}" RESULT_VARIABLE _bad ERROR_VARIABLE _why TIMEOUT 1800)
-            set(_got "")
             if(_bad EQUAL 0 AND EXISTS "${_zip}")
                 file(SHA256 "${_zip}" _got)
             endif()

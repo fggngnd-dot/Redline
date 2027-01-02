@@ -1460,6 +1460,7 @@ std::vector<CarDesign> makeCatalogue()
     addAnyKindVehicles(list);     // vvslov's "any kind" cars and buses: numbers 340-345
     addRvs(list);                 // vvslov's RVs and campers: numbers 360-379
     addAnyKindMachines(list);     // vvslov's "any kind" machines, trucks, snow and military vehicles: 380-409
+    addCity3Vehicles(list);       // vvslov's city set 3: 460-475
     bigEngines(luxury);
     return list;
 }
@@ -5230,6 +5231,7 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     if (!d.seatOn.empty() && out.parts[k].name == d.seatOn)
                         out.seatPiece = int(k);
                 out.workNames = spec.workNames;
+                out.dangles = spec.dangles;
                 for (const std::string& w : out.workNames)
                     out.levers = out.levers || w.rfind("arm_", 0) == 0;
                 out.leverNames = spec.leverNames;

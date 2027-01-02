@@ -158,6 +158,7 @@ struct Car {
     bool dumped = false, workStarted = false; // its body tipped empty; job controls placed once
     float loadCarried = 1.0f; // the share of its body's load the physics has on board (a dump truck's)
     float engineTurn = 0.0f, driveTurn = 0.0f, wheelTurn = 0.0f;
+    double wheelRun = 0.0; // the road wheels' turn in degrees, never wrapped (a crawler's track shoes round their loop by it)
     // Its load leaving it this step (CarDesign::pourKind): m3 a second (0 = not pouring), where it leaves (world),
     // the way it's moving as it goes, and for a mixer the line it runs down (drum mouth, chute hinges, lip).
     float pourRate = 0.0f;
@@ -167,6 +168,10 @@ struct Car {
     // A walk-in vehicle's pieces that open by hand (vehicles/WalkIn.h, its plan's uses): how far each is open
     // (0..1) and where it's going.
     std::vector<float> use, useTarget;
+    // Its hooks on their ropes (CarModelData::dangles): where each one's weight is (world) this step and the one
+    // before (they swing as the machine moves, in the wind, and when something knocks them), and the way each hangs
+    // from its pivot in the car's frame (OneOffPose::sway).
+    std::vector<glm::vec3> swayAt, swayWas, sway;
 };
 
 // What a truck tipped or poured on the road: a heap of stone (a cone at its angle of repose, solid: cars climb it
@@ -235,6 +240,7 @@ public:
     // A heavy truck's or trailer's job pieces, once a step: landing legs down when it stands alone, the fifth
     // wheel rocking with the trailer, the rest easing to their targets.
     void stepWork(Car& car, float dt);
+    void stepSway(Car& car, float dt); // its hooks swinging on their ropes
     // The other half of a rig: the trailer behind a tractor, the tractor in front of a trailer (null: none).
     Car* coupledTo(const Car& car);
     void remove(Car* car);

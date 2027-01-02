@@ -40,6 +40,12 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     }
     if (word == "level")
         return PieceDriver::Level;
+    if (word == "strap")
+        return PieceDriver::Strap;
+    if (word == "dangle")
+        return PieceDriver::Dangle;
+    if (word == "tread")
+        return PieceDriver::Tread;
     if (word == "crank")
         return PieceDriver::Crank;
     if (word.rfind("aim:", 0) == 0)
@@ -200,6 +206,17 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
+    // Linkages, ropes and hoses, hooks and track shoes (machine.py), tied to their pieces once all are read.
+    struct Reach { std::string mine, other, control; std::vector<glm::vec2> table; };
+    std::map<std::string, Reach> reaches;
+    struct Grid { std::string control; std::vector<float> x, y, v; };
+    std::map<std::string, Grid> grids;
+    struct Line { std::string from, to; std::shared_ptr<PieceLine> line; };
+    std::map<std::string, Line> lines;
+    std::map<std::string, glm::vec3> hangs;
+    std::vector<std::string> hangOrder;
+    std::map<std::string, std::shared_ptr<TreadLoop>> loops;
+    std::map<std::string, std::pair<std::string, float>> treads;
     std::string line;
     while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#')
@@ -329,6 +346,75 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
                 for (size_t k = 0; k + 3 < v.size(); k += 4)
                     rows.emplace_back(v[k], v[k + 1], v[k + 2], v[k + 3]);
             }
+        } else if (key == "reach") {
+            // reach PIECE MINE OTHER CONTROL  x0 L0 x1 L1 ...: PIECE turns so pin MINE stands L(control) from pin
+            // OTHER (CONTROL "-": always L0, a link).
+            std::string name;
+            Reach r;
+            in >> name >> r.mine >> r.other >> r.control;
+            glm::vec2 t;
+            while (in >> t.x >> t.y)
+                r.table.push_back(t);
+            reaches[name] = std::move(r);
+        } else if (key == "grid") {
+            // grid PIECE CONTROL2 NX NY  x.. y.. v..: a Work piece's degrees over its own control and CONTROL2's.
+            std::string name;
+            Grid g;
+            size_t nx = 0, ny = 0;
+            in >> name >> g.control >> nx >> ny;
+            g.x.resize(nx);
+            g.y.resize(ny);
+            g.v.resize(nx * ny);
+            for (float& f : g.x)
+                in >> f;
+            for (float& f : g.y)
+                in >> f;
+            for (float& f : g.v)
+                in >> f;
+            if (in || in.eof())
+                grids[name] = std::move(g);
+        } else if (key == "line") {
+            // line NAME FROM fx fy fz TO tx ty tz LENGTH SEGMENTS [ox oy oz ix iy iz]: a rope (straight) or a hose
+            // (its ways out of each fitting given); its segments are pieces NAME_0.. (NAME alone for one).
+            std::string name;
+            Line l;
+            l.line = std::make_shared<PieceLine>();
+            in >> name >> l.from;
+            l.line->fromAt = read3(in);
+            in >> l.to;
+            l.line->toAt = read3(in);
+            in >> l.line->length >> l.line->segments;
+            glm::vec3 o = read3(in), i = read3(in);
+            if (in && glm::length(o) > 1e-6f && glm::length(i) > 1e-6f) {
+                l.line->fromOut = glm::normalize(o);
+                l.line->toOut = glm::normalize(i);
+            }
+            l.line->segments = std::max(l.line->segments, 1);
+            lines[name] = std::move(l);
+        } else if (key == "dangle") {
+            // dangle PIECE hx hy hz: a hook hanging from its pivot, its weight at h (car frame at rest).
+            std::string name;
+            in >> name;
+            hangs[name] = read3(in);
+            hangOrder.push_back(name);
+        } else if (key == "loop") {
+            // loop NAME METRES_PER_DEGREE  y z  y z ...: a crawler's track, round (height, forward).
+            std::string name;
+            auto t = std::make_shared<TreadLoop>();
+            in >> name >> t->perDegree;
+            glm::vec2 q;
+            while (in >> q.x >> q.y)
+                t->path.push_back(q);
+            t->at.assign(1, 0.0f);
+            for (size_t k = 0; k < t->path.size(); ++k)
+                t->at.push_back(t->at.back() + glm::length(t->path[(k + 1) % t->path.size()] - t->path[k]));
+            loops[name] = std::move(t);
+        } else if (key == "tread") {
+            // tread PIECE LOOP AT: a track shoe, AT metres round its loop at rest.
+            std::string name, loop;
+            float at = 0.0f;
+            in >> name >> loop >> at;
+            treads[name] = {loop, at};
         } else if (key == "stretch") {
             // stretch NAME CONTROL cx cy cz dx dy dz  c0 s0 c1 s1 ...: a tarp, a heap of load (from its centre).
             std::string name;
@@ -376,6 +462,64 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (size_t i = 0; i < out.parts.size(); ++i)
         if (out.parts[i].driver == PieceDriver::Aim && (aims[i].empty() || out.parts[i].which == int(i) || out.parts[aims[i].empty() ? i : size_t(out.parts[i].which)].name != aims[i]))
             out.parts[i].driver = PieceDriver::Fixed; // (no partner by that name: it stays put)
+    auto partIndex = [&](const std::string& name) {
+        for (size_t k = 0; k < out.parts.size(); ++k)
+            if (out.parts[k].name == name)
+                return int(k);
+        return -1;
+    };
+    for (const auto& [name, r] : reaches) {
+        const int i = partIndex(name), mine = partIndex(r.mine), other = partIndex(r.other);
+        if (i < 0 || mine < 0 || other < 0)
+            continue;
+        PiecePart& p = out.parts[size_t(i)];
+        p.driver = PieceDriver::Reach;
+        p.reachMine = mine;
+        p.reachOther = other;
+        p.reachTable = r.table;
+        p.reachControl = -1;
+        if (r.control != "-") {
+            int which = 0;
+            driverOf("work:" + r.control, which, out.workNames);
+            p.reachControl = which;
+        }
+    }
+    for (const auto& [name, g] : grids)
+        if (const int i = partIndex(name); i >= 0 && out.parts[size_t(i)].driver == PieceDriver::Work) {
+            int which = 0;
+            driverOf("work:" + g.control, which, out.workNames);
+            out.parts[size_t(i)].gridControl = which;
+            out.parts[size_t(i)].gridX = g.x;
+            out.parts[size_t(i)].gridY = g.y;
+            out.parts[size_t(i)].gridV = g.v;
+        }
+    for (auto& [name, l] : lines) {
+        l.line->from = l.from == "-" ? -1 : partIndex(l.from);
+        l.line->to = l.to == "-" ? -1 : partIndex(l.to);
+        const std::shared_ptr<const PieceLine> shared = l.line;
+        for (int k = 0; k < l.line->segments; ++k) {
+            const int i = partIndex(l.line->segments == 1 ? name : name + "_" + std::to_string(k));
+            if (i < 0)
+                continue;
+            out.parts[size_t(i)].driver = PieceDriver::Strap;
+            out.parts[size_t(i)].line = shared;
+            out.parts[size_t(i)].lineSeg = k;
+        }
+    }
+    for (size_t k = 0; k < hangOrder.size(); ++k)
+        if (const int i = partIndex(hangOrder[k]); i >= 0) {
+            out.parts[size_t(i)].driver = PieceDriver::Dangle;
+            out.parts[size_t(i)].hang = hangs[hangOrder[k]];
+            out.parts[size_t(i)].which = int(k);
+        }
+    out.dangles = int(hangOrder.size());
+    for (const auto& [name, t] : treads)
+        if (const int i = partIndex(name); i >= 0)
+            if (const auto it = loops.find(t.first); it != loops.end() && it->second->path.size() >= 2) {
+                out.parts[size_t(i)].driver = PieceDriver::Tread;
+                out.parts[size_t(i)].tread = it->second;
+                out.parts[size_t(i)].treadAt = t.second;
+            }
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
@@ -1045,6 +1189,89 @@ void addTrueToLifeCars3(std::vector<CarDesign>& list)
         {"Redfield", "Coyle 34 Sedan", "redfield-coyle-34-sedan", 1934, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Classic},
     };
     addBlock(list, entries, 300);
+}
+
+void addCity3Vehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's city set 3 (01-02, release originals-city3-270102): the everyday sedans, crossovers, minivans and
+    // vans of the needed list, catalogue numbers 460-470, then its vans, paratransit shuttle, heavy rescue and
+    // articulated bus on the city service set's running gear, 471-475.
+    static const HandedOver entries[] = {
+        {"Hoshida", "Almanac", "hoshida-almanac", 1998, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Garland", "Bivouac", "garland-bivouac", 2012, BodyStyle::SUV, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::OffRoad},
+        {"Voltaic", "Detour", "voltaic-detour", 2022, BodyStyle::SUV, EngineSound::Electric, 0, DriveLayout::AllWheel, false, true, false, VehicleClass::OffRoad},
+        {"Hoshida", "Foothill", "hoshida-foothill", 2021, BodyStyle::SUV, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::OffRoad},
+        {"Garland", "Jackdaw", "garland-jackdaw", 2018, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, false, false, VehicleClass::Van},
+        {"Garland", "Midland", "garland-midland", 2009, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Halden", "Parley", "halden-parley", 2016, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Sorano", "Quaver", "sorano-quaver", 2018, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Sorano", "Refrain", "sorano-refrain", 2024, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Sedan},
+        {"Halden", "Roundtrip", "halden-roundtrip", 2009, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Sorano", "Skipjack", "sorano-skipjack", 2015, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, false, true, false, VehicleClass::Compact},
+    };
+    addBlock(list, entries, 460);
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return list.front();
+    };
+    struct Service {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        Livery from;         // the old vehicle whose running gear it starts from
+        VehicleClass cls;
+        float torque, redline; // Nm, rpm
+        std::vector<float> gears;
+        float finalDrive, frontal, governed; // -, m2, km/h
+        int cylinders;
+    };
+    static const Service service[] = {
+        // High-roof cargo vans (a 2.0 l four-cylinder turbo diesel, 450 Nm, nine-speed automatic).
+        {"Hollweg", "Werktag", "hollweg-werktag", 2022, Livery::Ambulance, VehicleClass::Van, 450.0f, 4600.0f, {5.50f, 3.38f, 2.13f, 1.56f, 1.27f, 1.0f, 0.84f, 0.67f, 0.60f}, 3.92f, 6.4f, 145.0f, 4},
+        {"Halden", "Stevedore 2500", "halden-stevedore-2500", 2021, Livery::Ambulance, VehicleClass::Van, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.6f, 145.0f, 6},
+        // A high-roof paratransit shuttle with a wheelchair lift on the Haulmate's 3.5 l V6.
+        {"Garland", "Haulmate Paratransit", "garland-haulmate-paratransit", 2021, Livery::Ambulance, VehicleClass::Transit, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.10f, 7.0f, 130.0f, 6},
+        // A walk-in heavy rescue on a custom tilt cab: an 11.9 l six (450 hp, 2,030 Nm), a six-speed Allison.
+        {"Halberd", "Vanguard Heavy Rescue", "halberd-vanguard-heavy-rescue", 2023, Livery::FireEngine, VehicleClass::Emergency, 2030.0f, 2100.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.29f, 8.4f, 113.0f, 6},
+        // A 60 ft articulated low-floor bus: an 8.9 l six (330 hp, 1,490 Nm), a six-speed Allison.
+        {"Prairie Coach", "Metroline 60", "prairie-coach-metroline-60", 2023, Livery::SchoolBus, VehicleClass::Transit, 1490.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 6.20f, 8.6f, 105.0f, 6},
+    };
+    size_t at = 471;
+    for (const Service& e : service) {
+        CarDesign d = base(e.from);
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        // (Not on the bus routes or fire calls yet: the bus bends in the middle and the rescue has no crew job.
+        // Drivable and in the dev menu until those land.)
+        d.livery = Livery::None;
+        d.aerialLadder = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.commercial = e.cls == VehicleClass::Van;
+        d.vehicleClass = e.cls;
+        d.paints = {{0.93f, 0.93f, 0.91f}};
+        d.metallicShare = 0.1f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.cylinders;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = e.governed / 3.6f;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (keeps its number)
+        putAt(list, at++, d);
+    }
 }
 
 void addAirportSetCars(std::vector<CarDesign>& list)

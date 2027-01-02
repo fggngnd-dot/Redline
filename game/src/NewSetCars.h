@@ -43,6 +43,7 @@ struct NewSetSpec {
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
     std::vector<std::string> workNames; // the job controls its Work pieces follow
+    int dangles = 0;                    // its hooks on ropes (PieceDriver::Dangle)
     // Quads, trikes and side-by-sides (tools/cars/newset/small.py): which pairs have a knuckle or upright to draw
     // as their brake (`brakes F R`; a quad's solid rear axle has none, a trike's fork and swingarm carry theirs).
     bool frontBrakes = true, rearBrakes = true;
@@ -77,6 +78,8 @@ void addLuxuryCars(std::vector<CarDesign>& list);
 void addTrueToLifeCars2(std::vector<CarDesign>& list);
 // vvslov's true-to-life cars, group 3, the last 20: catalogue numbers 300-319.
 void addTrueToLifeCars3(std::vector<CarDesign>& list);
+// vvslov's city set 3 (01-02): numbers 460-475.
+void addCity3Vehicles(std::vector<CarDesign>& list);
 // vvslov's airport set: its four everyday cars and the follow-me car at 320-324 (its ground vehicles after).
 void addAirportSetCars(std::vector<CarDesign>& list);
 // Its ground machines: catalogue numbers 325-334.

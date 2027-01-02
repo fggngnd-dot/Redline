@@ -244,6 +244,14 @@ enum class BikeModel : int {
     Longbow,          // Ironwake Longbow, 2023 power cruiser
     Kiir,             // Voltra Kiir, 2019 electric superbike
     TigerBeetle,      // Orlo Tiger Beetle, 2000 turbine superbike
+    // vvslov's city set 3 (BikeRoster.cpp addCity3Bikes, drawn from packs).
+    Suzume50,         // Minato Suzume 50, 2012 50 cc scooter
+    Hashi150,         // Minato Hashi 150, 2018 commuter scooter
+    Sparrow50,        // Stelvar Sparrow 50, 1978 pedal moped
+    Cicala50,         // Montresca Cicala 50, 1999 moped
+    Tiffin,           // Voltra Tiffin, 2024 delivery e-bike
+    Magpie,           // Voltra Magpie, 2024 longtail e-bike
+    Hamper,           // Voltra Hamper, 2025 box e-bike
     Count
 };
 const std::vector<BikeDesign>& bikeCatalogue();
@@ -251,6 +259,8 @@ const std::vector<BikeDesign>& bikeCatalogue();
 void addRoundOneBikes(std::vector<BikeDesign>& c);
 // vvslov's Motorcycles-01 set (12-25), appended after them in BikeModel order.
 void addMotorcyclesOne(std::vector<BikeDesign>& c);
+// vvslov's city set 3's scooters, mopeds and e-bikes (BikeRoster.cpp, drawn from packs).
+void addCity3Bikes(std::vector<BikeDesign>& c);
 // vvslov's bikes replace nine of the older drawn ones (vvslov, 12-25 and 12-26): the old one's number, wherever it's asked
 // for (the dev menu, --bike, a mission or save), gives its replacement when that one's packs are here. Without the
 // packs the old drawn bike stands in, as before. Every other number comes back as it is.

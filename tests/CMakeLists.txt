@@ -64,6 +64,11 @@ target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
 add_executable(RedlineMachineChecks MachineChecks.cpp)
 target_link_libraries(RedlineMachineChecks PRIVATE RedlineGame)
 
+# The machines' moving joints on made-up machines (no packs): linkages that keep their links' lengths, a bucket
+# two levers level together, hoses that stay on their fittings and bend, ropes, hooks that swing, track shoes.
+add_executable(RedlineLinkageChecks LinkageChecks.cpp)
+target_link_libraries(RedlineLinkageChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.
