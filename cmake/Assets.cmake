@@ -9,6 +9,32 @@
 option(REDLINE_DOWNLOAD_ASSETS "Download the free (CC0) textures and models the game uses" ON)
 set(REDLINE_ASSET_DIR "${CMAKE_BINARY_DIR}/bin/assets")
 
+# A second build folder (the x64-ship preset) can use another build's assets instead of
+# downloading its own copy of every texture and vehicle pack (tens of GB): bin/assets becomes a
+# link to that folder (a directory junction on Windows, which needs no administrator rights).
+# Everything configure copies into bin/assets then lands in the shared folder; the files are the
+# same for both builds. Only made when bin/assets doesn't exist yet, so delete bin/assets to undo.
+set(REDLINE_SHARE_ASSETS_FROM "" CACHE PATH "Another build's bin/assets folder to use instead of a copy of our own")
+if(REDLINE_SHARE_ASSETS_FROM AND NOT EXISTS "${REDLINE_ASSET_DIR}")
+    if(IS_DIRECTORY "${REDLINE_SHARE_ASSETS_FROM}")
+        file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+        if(WIN32)
+            file(TO_NATIVE_PATH "${REDLINE_ASSET_DIR}" _link)
+            file(TO_NATIVE_PATH "${REDLINE_SHARE_ASSETS_FROM}" _target)
+            execute_process(COMMAND cmd /c mklink /J "${_link}" "${_target}" RESULT_VARIABLE _rc OUTPUT_QUIET ERROR_VARIABLE _err)
+        else()
+            file(CREATE_LINK "${REDLINE_SHARE_ASSETS_FROM}" "${REDLINE_ASSET_DIR}" RESULT _rc SYMBOLIC)
+        endif()
+        if(_rc EQUAL 0)
+            message(STATUS "Redline: bin/assets shared with ${REDLINE_SHARE_ASSETS_FROM}")
+        else()
+            message(WARNING "Redline: couldn't link bin/assets to ${REDLINE_SHARE_ASSETS_FROM} (${_rc} ${_err}); downloading a copy instead")
+        endif()
+    else()
+        message(STATUS "Redline: ${REDLINE_SHARE_ASSETS_FROM} isn't there (build x64-release once to share its assets); this build downloads its own")
+    endif()
+endif()
+
 if(REDLINE_DOWNLOAD_ASSETS)
     file(STRINGS "${CMAKE_SOURCE_DIR}/assets/assets.txt" _asset_lines REGEX "^[^#]")
     set(_missing "")

@@ -612,6 +612,11 @@ void FrontEnd::buildSettingsTab()
             m.enabled = [] { return gpuInfo().rayTracing; }; // greyed out on cards that can't run it (GTX 1060 and the like)
             items.push_back(m);
         }
+        {
+            MenuItem v = custom(toggle("Variable rate shading", "Shades plain, even-toned surfaces (a flat wall, the road, the sky in glass) and fast-moving parts of the picture once per 2 pixels instead of every pixel, where you can't see the difference: a few frames a second more. People, leaves and fences are always shaded in full. GeForce RTX 20 or newer, Radeon RX 6000 or newer, or Arc, with Direct3D 12; other cards draw as before.", &s.variableRateShading));
+            v.enabled = [] { return gpuInfo().rayTracing; }; // (the same cards: DXR 1.1 ones all have VRS Tier 2; greyed on a GTX 1060)
+            items.push_back(v);
+        }
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(choice("Local exposure", "Like your eye: each part of the picture gets its own exposure, so a bright sky, lit signs and a dark alley stay readable together. Off, Subtle, Normal, Strong.", &s.localExposure, {"Off", "Subtle", "Normal", "Strong"})));
         items.push_back(withReset(slider("Reflection strength", "How strongly windows, water, car paint and wet streets mirror the world and catch lights. 100% is true to life; lower is softer.", &s.reflectionStrength, 0.25f, 1.5f, 0.05f, percent), def.reflectionStrength));
