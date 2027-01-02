@@ -79,7 +79,10 @@ go back behind him. **Settings → Gameplay → Camera** has the same choice (*C
 - In a car, on a bike or at a boat's helm, first person is the view from his eyes in the seat: the wheel, his
   hands on it and the dash with its live speedometer and rev counter. The mouse turns his head (up to 135 degrees
   either way); leave it alone while moving and the look eases back ahead. Aircraft keep their own seat views.
-- Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces).
+  His fists close round the rim of that car's own wheel, and round a bike's or a quad's grips. At a boat's helm his
+  hands aren't on the wheel yet.
+- Pictures: `--first-person-look YAW PITCH` starts in first person held at that look (yaw from the way he faces),
+  in a seat too.
 
 ## Fly camera
 

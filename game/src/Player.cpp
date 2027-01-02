@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <redline/Log.h>
+#include <redline/anim/Skeleton.h>
 
 #include <algorithm>
 #include <cmath>
@@ -442,6 +443,49 @@ void Player::rideBike(const BikeRide& r)
     };
     arm(UpperArmL, ForeArmL, r.handL, 1.0f);
     arm(UpperArmR, ForeArmR, r.handR, -1.0f);
+    // Each fist round its grip: the forearm rolls about the elbow-to-hand line until the closed hand's knuckles run
+    // along the bar (index finger in toward the stem), and the arm is aimed again until the fist's middle, not a point
+    // down the forearm, is on the grip. (First person: the hands lay over the bars, fingers round nothing.)
+    // REDLINE_OLD_HAND_ROLL=1: as before.
+    static const bool oldRoll = std::getenv("REDLINE_OLD_HAND_ROLL") != nullptr;
+    if (!oldRoll) {
+        using namespace redline::anim;
+        static const DetailPose fists = [] {
+            DetailPose d;
+            d.left = gripPose(Grip::Handle, Side::Left);
+            d.right = gripPose(Grip::Handle, Side::Right);
+            return d;
+        }();
+        glm::vec3 target[2] = {r.handL, r.handR};
+        for (int pass = 0; pass < 3; ++pass) {
+            std::array<BoneTransform, DetailCount> detail{};
+            for (int side = 0; side < 2; ++side) {
+                const int fore = side == 0 ? ForeArmL : ForeArmR;
+                detailTransforms(m_bones, fists, defaultDetailRig(), detail);
+                const glm::vec3 hand = gripSocket(detail, side == 0 ? Side::Left : Side::Right).position;
+                const glm::vec3 line = glm::normalize(hand - m_bones[size_t(fore)].position);
+                glm::vec3 want = side == 0 ? r.handR - r.handL : r.handL - r.handR; // toward the other grip
+                glm::vec3 now = detail[size_t(side == 0 ? IndexL1 : IndexR1)].position - detail[size_t(side == 0 ? PinkyL1 : PinkyR1)].position;
+                now -= line * glm::dot(now, line);
+                want -= line * glm::dot(want, line);
+                if (glm::length(now) > 1e-4f && glm::length(want) > 1e-4f) {
+                    now = glm::normalize(now);
+                    want = glm::normalize(want);
+                    const float roll = std::clamp(std::atan2(glm::dot(glm::cross(now, want), line), glm::dot(now, want)), -1.5f, 1.5f);
+                    m_bones[size_t(fore)].rotation = glm::normalize(glm::angleAxis(roll, line) * m_bones[size_t(fore)].rotation);
+                }
+            }
+            if (pass == 2)
+                break;
+            detailTransforms(m_bones, fists, defaultDetailRig(), detail);
+            for (int side = 0; side < 2; ++side) {
+                const glm::vec3 hand = gripSocket(detail, side == 0 ? Side::Left : Side::Right).position;
+                target[side] += (side == 0 ? r.handL : r.handR) - hand;
+            }
+            arm(UpperArmL, ForeArmL, target[0], 1.0f);
+            arm(UpperArmR, ForeArmR, target[1], -1.0f);
+        }
+    }
     // Legs: hip to the ankle over the pedal, knees forward and a touch out; feet flat on the pedals.
     auto leg = [&](int thigh, int shin, int foot, glm::vec3 pedal, float side) {
         const glm::vec3 hip = m_bones[size_t(thigh)].position;
