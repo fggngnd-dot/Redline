@@ -37,6 +37,8 @@ the same data; a feature normally lands in both.
   Car paint, bare metal and car glass take the probe only: the screen-space march found the street and the
   car itself in blocky patches that slid over a curved body. The probe is read as blurred as the surface curves
   from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
+  Car glass is read the same way, never sharper than mip 1.5 and softened by five looks, so a bright
+  patterned shop front doesn't come back as a hard checker over parked cars' windows.
   One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
   with sky light standing in until they're in.
 - **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental). Its reach grows with
@@ -76,7 +78,12 @@ the same data; a feature normally lands in both.
   in front of its tint. The ray-marched smoke volumes are not in that layer: they go into DLSS's input
   with the scene, and the layer is dimmed by what the smoke lets through. Laid after DLSS, their
   half-size picture drew thin dark lines round every edge seen through smoke
-  (`REDLINE_SMOKE_AFTER_DLSS=1` brings that order back, for comparing). Nothing in that layer (or anything the lit shader draws) may be a NaN
+  (`REDLINE_SMOKE_AFTER_DLSS=1` brings that order back, for comparing).
+  At most 16 smoke volumes are drawn (`Renderer::pickSmokeVolumes`): the ones that look biggest, but
+  one already drawn keeps its place against a newcomer that looks only a little bigger, and a newcomer
+  fades in over half a second. (Re-sorted every frame, a street of burning cars drew whole segments of
+  their columns popping in and out.) `REDLINE_SMOKE_PICK=plain` is the old cut, `REDLINE_SMOKE_PICK_LOG=1`
+  logs how many swap each second. Nothing in that layer (or anything the lit shader draws) may be a NaN
   or past half-float range: bloom and local exposure blur one such pixel into black or white
   boxes, so the lit shader and the layer's overlay keep only finite light, and damaged cars never
   build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a

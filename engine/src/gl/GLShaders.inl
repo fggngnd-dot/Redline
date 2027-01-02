@@ -2981,14 +2981,16 @@ void main()
             roughness = mix(roughness, 0.42, sunFade * 0.7);
             mirror *= 1.0 - sunFade * 0.6;
             // Clear coat failing in patches on the roof and bonnet (the oldest cars).
-            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
-            albedo = mix(albedo, albedo * 0.72 + 0.02, peel);
-            roughness = mix(roughness, 0.78, peel);
+            // Clear coat gone chalky in soft, ragged patches (see the D3D12 twin).
+            float peel = smoothstep(0.56, 0.72, valueNoise3(Lp * 2.7) * 0.6 + valueNoise3(Lp * 11.0) * 0.25 + valueNoise3(Lp * 37.0) * 0.15) * up * smoothstep(0.5, 1.0, wear);
+            albedo = mix(albedo, albedo * 0.86 + 0.012, peel);
+            roughness = mix(roughness, 0.62, peel);
             mirror *= 1.0 - peel;
             flake *= 1.0 - peel;
             // Stone chips: specks of grey primer where the road throws grit.
-            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
-            albedo = mix(albedo, vec3(0.32, 0.32, 0.3), chip);
+            // Only where a chip is big enough on screen to read as one (see the D3D12 twin).
+            float chip = step(1.0 - 0.012 * wear * (0.3 + mask), hash13(floor(Lp * 260.0))) * (1.0 - smoothstep(0.25, 0.6, length(fwidth(Lp)) * 260.0));
+            albedo = mix(albedo, vec3(0.24, 0.24, 0.23), chip);
             roughness = mix(roughness, 0.6, chip);
             // Rust: where water sits (low, the arches, the creases), blooming out from the seams,
             // a dark ring of bubbled paint round it and rust-brown runs below.
@@ -3037,8 +3039,10 @@ void main()
             mirror *= 1.0 - 0.8 * craze;
             metal *= 1.0 - 0.6 * craze;
             flake *= 1.0 - 0.6 * craze;
-            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
-            albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            // A thin rim of cracked, lifted paint round the bare steel. (A wide dark band, scorched-looking, read as
+            // grey camouflage blotches over a crumpled white hood with no fire anywhere: PC check 8.)
+            float soot = smoothstep(edge - 0.06, edge - 0.01, sn) - bare;
+            albedo = mix(albedo, albedo * 0.62 + 0.01, soot * 0.7);
             roughness = mix(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
@@ -3886,7 +3890,10 @@ void main()
             // (Faded out before the card's round rim: past it the field alone could still give the card some cover
             // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
             // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
-            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.8, rr);
+            // (And over its outer half, torn by the field: a thick puff on its own, with nothing of its column over
+            // it, had its cover saturate right out to rr 0.8 and read as a solid ball with a hard round outline,
+            // PC smokeceil 01-01.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.45, rr + (lump - 0.5) * 0.5);
             cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.3, 0.0, 1.0);
             float nx = cq.x, ny = -cq.y;
             vec3 Nw = normalize(Rh * nx * 0.45 + vec3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -4054,8 +4061,20 @@ void main()
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
 #ifndef PROBE
-        if (!indoors && uProbeOn != 0)
-            refl = probeLookup(reflect(-V, N), 0.0);
+        if (!indoors && uProbeOn != 0) {
+            vec3 Rg = reflect(-V, N);
+            refl = probeLookup(Rg, 0.0);
+            if (vMaterial == MAT_CARGLASS) {
+                // Blurred by how fast the reflection turns, never sharper than mip 1.5 (see the D3D12 twin).
+                vec3 dRx = dFdx(Rg), dRy = dFdy(Rg);
+                float turn = sqrt(max(dot(dRx, dRx), dot(dRy, dRy)));
+                float glassLod = clamp(log2(max(turn * 81.0, 1.0)) + 1.5, 1.5, 4.5);
+                vec3 gT = normalize(cross(Rg, abs(Rg.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                vec3 gB = cross(Rg, gT);
+                refl = probeLookup(Rg, glassLod) * 0.4 + 0.15 * (probeLookup(normalize(Rg + gT * 0.035), glassLod) + probeLookup(normalize(Rg - gT * 0.035), glassLod) +
+                                                                 probeLookup(normalize(Rg + gB * 0.035), glassLod) + probeLookup(normalize(Rg - gB * 0.035), glassLod));
+            }
+        }
 #endif
         color = mix(color * 0.35, refl, clamp((Fp * 1.2 + 0.2) * uReflect, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
@@ -4065,7 +4084,7 @@ void main()
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
             // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
             // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
-            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.0 + 0.08) * uReflect, 0.0, 1.0)) + color * 0.2;
             paneAlpha = clamp((vUV.x > 2.5 ? 0.58 : 0.36) + (vUV.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
     }

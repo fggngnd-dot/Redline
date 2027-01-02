@@ -1484,27 +1484,21 @@ int main()
         }
         if (walkupShot) {
             const glm::vec3 dir = glm::normalize(at - from);
-            // Fired from 2.5 m away, the rocket hasn't armed (5 m): a dud that bounces off, no blast.
-            const size_t woken = xd.structures().size();
+            // Fired from 2.5 m away: it goes off all the same (no arming distance: vvslov 01-01).
+            const size_t before = xd.structures().size();
             const glm::vec3 close = at - dir * 2.5f;
             ex.combat().launch(combat::WeaponId::Rocket, close, dir * 117.0f);
-            for (int i = 0; i < 60; ++i)
+            for (int i = 0; i < 60 * 3; ++i)
                 ex.update(idle, Simulation::kStep);
             bool dud = false;
             for (const combat::Ordnance& o : ex.combat().ordnance())
                 dud = dud || (o.kind == combat::WeaponId::Rocket && o.dud);
-            std::printf("    rocket from 2.5 m: dud %d, structures %zu -> %zu\n", int(dud), woken, xd.structures().size());
-            check(dud, "a rocket that hits closer than 5 m is a dud (it hasn't armed)", dud ? 1.0 : 0.0);
-            check(xd.structures().size() == woken, "and it doesn't blow up against the wall", double(xd.structures().size()));
-            const size_t before = xd.structures().size();
-            ex.combat().launch(combat::WeaponId::Rocket, from, dir * 117.0f);
-            for (int i = 0; i < 60 * 3; ++i)
-                ex.update(idle, Simulation::kStep);
+            check(!dud, "a rocket fired from 2.5 m still goes off (no dud)", dud ? 0.0 : 1.0);
             float after = 1.0f;
             for (const LiveStructure& s : xd.structures())
                 if (s.structure->spec().id == walkup.l.seed)
                     after = s.structure->standingFraction();
-            std::printf("    rocket into the walk-up: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
+            std::printf("    rocket into the walk-up from 2.5 m: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
             check(xd.structures().size() > before && after < 0.995f, "a rocket blows a hole in a walk-up", after);
             check(after > 0.6f, "one rocket doesn't bring a walk-up down", after);
         }
@@ -1958,13 +1952,15 @@ int main()
             check(knocks.takeCollisionRebuilds().size() == 1, "and its box leaves the chunk's collision", 1.0);
             glm::vec3 lo, hi;
             streetPropCollider(lamp, lo, hi);
-            const glm::vec3 from = knocks.knocked().back().position;
+            // (Measured at the pole's middle: vvslov's 9 m cobra heads swing their foot back as they topple.)
+            const KnockedProp& hit = knocks.knocked().back();
+            const glm::vec3 from = hit.position + hit.rotation * hit.centreOffset;
             for (int i = 0; i < 60; ++i) {
                 physics.step(1.0f / 60.0f);
                 knocks.step(1.0f / 60.0f, {}, lamp.position);
             }
             const KnockedProp& thrown = knocks.knocked().back();
-            const float moved = glm::length(thrown.position - from);
+            const float moved = glm::length(thrown.position + thrown.rotation * thrown.centreOffset - from);
             const float tipped = glm::degrees(std::acos(std::clamp((thrown.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
             std::printf("    the lamp post a second later: %.1f m on, tipped %.0f degrees\n", moved, tipped);
             check(moved > 3.0f && tipped > 20.0f, "it's thrown on ahead of the car and topples", moved);
@@ -2947,6 +2943,83 @@ int main()
                 else
                     break;
             check(chain >= 1, "and the next one catches from it, a fraction of a second later", double(chain));
+        }
+    }
+
+    {
+        std::printf("Fire heat (fire/FireHeat.h):\n");
+        // A car fully alight, a second car parked side by side 1.2 m from it, a third 14 m off.
+        const int nb = w.blocksPerSide();
+        glm::vec2 street{0.0f};
+        bool have = false;
+        for (int r = 0; r < nb / 2 && !have; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && !have; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && !have; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 1 || bz < 1)
+                        continue;
+                    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+                    if (w.roadX(bx, bz) == RoadKind::Street && !w.elX(bx, bz) && w.blockKind(bx, bz) == BlockKind::Urban &&
+                        std::abs(groundAt(w, c + glm::vec2(39.0f, 7.0f))) < 0.05f) {
+                        street = c + glm::vec2(w.roadWidth() + 20.0f, w.roadWidth() * 0.5f - 4.5f);
+                        have = true;
+                    }
+                }
+        if (have) {
+            Simulation hs(world);
+            hs.trafficEnabled = true;
+            hs.pedestriansEnabled = false;
+            hs.dropPlayerAt(street.x - 60.0f, street.y, 0.0f);
+            SimInput idle;
+            for (int i = 0; i < 30; ++i)
+                hs.update(idle, Simulation::kStep);
+            Car* burner = hs.spawnCar(0, 0x808080u, {street.x, groundAt(w, street) + 0.4f, street.y}, 1.5708f);
+            // (Heading +x: the car's side faces z. Its neighbour alongside, a car's width + 1.2 m over.)
+            const float beside = burner ? 2.0f * hs.carModels()[size_t(burner->model)].halfExtents.x + 1.2f : 3.0f;
+            Car* next = hs.spawnCar(0, 0x808080u, {street.x, groundAt(w, street) + 0.4f, street.y + beside}, 1.5708f);
+            Car* far = hs.spawnCar(0, 0x808080u, {street.x + 14.0f, groundAt(w, street) + 0.4f, street.y}, 1.5708f);
+            check(burner && next && far, "three cars parked", burner && next && far ? 1.0 : 0.0);
+            if (burner && next && far) {
+                const uint32_t nextId = next->id, farId = far->id;
+                for (int i = 0; i < 30; ++i)
+                    hs.update(idle, Simulation::kStep);
+                hs.services().igniteCar(*burner, 0.0f);
+                hs.services().ageCarFires(110.0f, false); // fully alight, past the blast (a burning shell)
+                auto scorchOf = [&](uint32_t id) {
+                    float r = 0.0f;
+                    for (const auto& c : hs.cars().cars())
+                        if (c->id == id)
+                            for (const Dent& d : c->dents)
+                                r = std::max(r, d.scorch);
+                    return r;
+                };
+                const glm::vec3 side = next->current.position + glm::vec3(0.0f, 0.7f, -beside * 0.5f + 0.6f);
+                float qSide = 0.0f, charredAt = -1.0f, caughtAt = -1.0f, lampsAt = -1.0f;
+                for (int i = 0; i < 240 * 60; ++i) {
+                    hs.update(idle, Simulation::kStep);
+                    const float t = float(i + 1) * Simulation::kStep;
+                    if (i == 60)
+                        qSide = hs.fireHeatAt(side);
+                    if (charredAt < 0.0f && scorchOf(nextId) > 0.0f)
+                        charredAt = t;
+                    if (caughtAt < 0.0f && hs.services().hasFire(nextId))
+                        caughtAt = t;
+                    for (const auto& pop : hs.takeLampPops())
+                        if (pop.first == nextId && lampsAt < 0.0f)
+                            lampsAt = t;
+                    if (caughtAt > 0.0f)
+                        break;
+                }
+                const float farHeat = hs.fireHeatAt(far->current.position + glm::vec3(0.0f, 0.7f, 0.0f));
+                std::printf("    (cars %u burning, %u beside, %u off)\n", burner->id, nextId, farId);
+                std::printf("    heat on the neighbour's side %.1f kW/m2, 14 m off %.2f; neighbour charred at %.1f s, lamps burst at %.1f s, caught at %.1f s; far car scorch %.2f\n",
+                            qSide, farHeat, charredAt, lampsAt, caughtAt, scorchOf(farId));
+                check(qSide > 20.0f && qSide < 100.0f, "a burning car heats the side of the next car over to 20-100 kW/m2", qSide);
+                check(farHeat < 5.0f, "and one 14 m off under 5", farHeat);
+                check(charredAt > 5.0f && charredAt < 60.0f, "the next car's paint chars on the side facing the fire", charredAt);
+                check(lampsAt > charredAt && lampsAt < 60.0f, "its lamps on the side facing the fire burst within a minute", lampsAt);
+                check(caughtAt > 60.0f && caughtAt < 240.0f, "and after a couple of minutes it catches too", caughtAt);
+                check(scorchOf(farId) <= 0.0f, "the car 14 m off is untouched", scorchOf(farId));
+            }
         }
     }
 

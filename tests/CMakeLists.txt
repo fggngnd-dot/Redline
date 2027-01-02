@@ -59,6 +59,11 @@ target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
 add_executable(RedlineCouplingChecks CouplingChecks.cpp)
 target_link_libraries(RedlineCouplingChecks PRIVATE RedlineGame)
 
+# The working machines as the player works them: every lever moves what it says, and the tool stops at the
+# ground and at a wall instead of going into them.
+add_executable(RedlineMachineChecks MachineChecks.cpp)
+target_link_libraries(RedlineMachineChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.
@@ -456,3 +461,9 @@ target_link_libraries(RedlineWalkInChecks PRIVATE RedlineGame)
 # fender, sill or seats carried with them, a hinge on the panel's edge.
 add_executable(RedlineDoorChecks DoorChecks.cpp)
 target_link_libraries(RedlineDoorChecks PRIVATE RedlineGame)
+
+# vvslov's street props (props/StreetKit, fetched from Redline-Environment-Props by cmake/PropPacks.cmake):
+# every piece reads with three lighter levels and shared textures, the streets get them new and worn, lamps
+# light from their heads, the solid ones keep boxes. Without the files: every prop keeps its older model.
+add_executable(RedlineStreetPropChecks StreetPropChecks.cpp)
+target_link_libraries(RedlineStreetPropChecks PRIVATE RedlineGame)

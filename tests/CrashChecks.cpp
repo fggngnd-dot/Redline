@@ -530,7 +530,11 @@ int main()
         float engineBack = 0.0f;
         if (sandbox::NewSetSpec spec; cat[m].piecePack && sandbox::readNewSetSpec(cat[m].slug, spec) && spec.points.count("engine"))
             engineBack = 0.5f * spec.size.x - spec.points.at("engine").z;
-        const bool stiffFront = heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f) || (engineBack > 1.8f && crush < 0.5f));
+        // A machine whose cab rides on a moving part (an excavator's turning house, a wheel loader's front frame:
+        // CarDesign::seatOn) carries its engine at the back, behind the cab and over the counterweight, so a wall
+        // in front folds the boom, blade and cab and leaves the engine alone, as on the real ones.
+        const bool engineAtBack = heavy && !cat[m].seatOn.empty();
+        const bool stiffFront = engineAtBack || (heavy && (crush < 0.2f || (crush < 0.25f && c.coolantLeak > 0.05f) || (engineBack > 1.8f && crush < 0.5f)));
         check(c.engineHealth < 0.95f || stiffFront, name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > (lightTrailer ? 0.12f : 0.2f), name + ": the car counts as damaged", car->damage);
     }

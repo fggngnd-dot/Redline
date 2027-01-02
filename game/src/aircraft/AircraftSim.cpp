@@ -113,7 +113,9 @@ void Simulation::seatPlayerInAircraft(aircraft::Aircraft& a, const std::string& 
         a.pilot.standDown();
         m_messages.push_back("Pilot: \"Your aircraft.\" You have the controls (Y hands them back).");
     }
-    if (m_pilotAircraft)
+    if (seat == m_aircraft->design(a).proneSeat)
+        m_player->lieProne(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
+    else if (m_pilotAircraft)
         m_player->sitIn(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
     else
         m_player->sitInAsPassenger(m_aircraft->seatHips(a, seat), m_aircraft->seatRotation(a, seat));
@@ -163,6 +165,12 @@ void Simulation::standUpInAircraft()
     // (Pilots: back behind the seats, clear of the centre pedestal between them.)
     const aircraft::AircraftDesign& d = m_aircraft->design(*a);
     const bool pilot = m_seatName == d.captainSeat || m_seatName == d.firstOfficerSeat;
+    // A one-seater in the air (a racer): there's nowhere to go but the controls (Y lets the pilot fly it).
+    if (!m_aircraft->walkable(*a) && (!a->state.onGround || a->speed() > 0.5f) && m_seatName == d.captainSeat &&
+        m_aircraft->passengerSeat(*a) == d.captainSeat) {
+        m_messages.push_back("Just the one seat: you stay at the controls (Y and the pilot flies her).");
+        return;
+    }
     // Out of the captain's seat in the air (or with a flight planned): the crew's pilot takes over.
     if (m_seatName == d.captainSeat && !a->pilot.engaged() && (!a->state.onGround || !a->pilot.plan().route.empty()))
         askPilot(*a);
@@ -206,15 +214,28 @@ void Simulation::climbOutOfAircraft(aircraft::Aircraft& a)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
 }
 
+bool Simulation::atLadderTop(const aircraft::Aircraft& a) const
+{
+    // In a ladder-boarded cabin, standing by the door's sill with it parked and the door open: F climbs down.
+    const aircraft::AircraftDesign& d = m_aircraft->design(a);
+    if (!d.ladder || m_player->state() != Player::State::OnFoot || m_seatAircraft || !a.state.onGround ||
+        a.speed() > 0.5f || a.door < 0.85f)
+        return false;
+    const glm::vec3 me = a.toLocal(m_player->feet());
+    return glm::length(glm::vec2(me.x - d.doorSill.x, me.z - d.doorSill.z)) < 1.4f && std::abs(me.y - d.doorSill.y) < 1.3f;
+}
+
 aircraft::Aircraft* Simulation::aircraftToBoard()
 {
-    // On foot by a small aircraft's door (open, parked): it has no cabin to walk into, so F climbs aboard.
+    // On foot by a small aircraft's door (open, parked): it has no cabin to walk into, so F climbs aboard. (Or one
+    // you walk in, boarded up its own ladder: F climbs up into it.)
     if (m_player->state() != Player::State::OnFoot || m_seatAircraft)
         return nullptr;
     const glm::vec3 me = m_player->feet();
     for (const auto& ap : m_aircraft->aircraft()) {
         aircraft::Aircraft& a = *ap;
-        if (m_aircraft->walkable(a) || !a.state.onGround || a.speed() > 0.5f || a.door < 0.85f || a.wrecked)
+        if ((m_aircraft->walkable(a) && !m_aircraft->design(a).ladder) || !a.state.onGround || a.speed() > 0.5f ||
+            a.door < 0.85f || a.wrecked)
             continue;
         const glm::vec3 spot = a.toWorld(m_aircraft->design(a).doorOutside);
         if (glm::length(glm::vec2(me.x - spot.x, me.z - spot.z)) < 1.8f && std::abs(me.y - spot.y) < 2.0f)
@@ -314,19 +335,28 @@ bool Simulation::aircraftGetInOrOut()
     if (m_player->state() != Player::State::OnFoot)
         return false;
     if (aircraft::Aircraft* b = aircraftToBoard()) {
+        if (m_aircraft->walkable(*b)) { // up its ladder onto the floor inside the door, facing in
+            const aircraft::AircraftDesign& d = m_aircraft->design(*b);
+            standPlayerInAircraft(*b, d.doorSill + glm::vec3(0.0f, 0.3f, 0.0f), d.doorSill.x > 0.0f ? -1.5708f : 1.5708f);
+            return true;
+        }
         seatPlayerInAircraft(*b, m_aircraft->design(*b).captainSeat);
         return true;
     }
     aircraft::Aircraft* a = m_aircraft->find(m_cabinAircraft);
     if (!a)
         return false;
+    if (atLadderTop(*a)) {
+        climbOutOfAircraft(*a);
+        return true;
+    }
     // A seat within reach.
     const aircraft::AirPackInfo* info = m_aircraft->info(*a);
     if (!info)
         return false;
     const glm::vec3 me = a->toLocal(m_player->feet());
     std::string best;
-    float bestD = 1.1f;
+    float bestD = m_aircraft->design(*a).seatReach;
     for (const auto& [name, p] : info->points) {
         if (name.rfind("seat_", 0) != 0)
             continue;
@@ -479,6 +509,8 @@ void Simulation::stepAircraftAfter()
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
         if (m_player->state() != Player::State::InCar)
             m_seatAircraft = m_pilotAircraft = 0;
+        else if (m_seatName == m_aircraft->design(*a).proneSeat)
+            m_player->lieProne(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
         else if (m_pilotAircraft)
             m_player->sitIn(m_aircraft->seatHips(*a, m_seatName), m_aircraft->seatRotation(*a, m_seatName));
         else
@@ -520,8 +552,10 @@ void Simulation::stepAircraftAfter()
         if (info)
             for (const auto& [name, p] : info->points)
                 if (name.rfind("seat_", 0) == 0 && std::abs(me.y - (p.y - 1.6f)) < 0.9f &&
-                    glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < 1.1f)
+                    glm::length(glm::vec2(me.x - p.x, me.z - p.z)) < m_aircraft->design(*c).seatReach)
                     m_aircraftPrompt = "F: " + seatWords(name);
+        if (m_aircraftPrompt.empty() && atLadderTop(*c))
+            m_aircraftPrompt = "F: climb down";
         if (m_aircraftPrompt.empty() && !c->state.onGround && !c->pilot.flying() && !c->piloted)
             m_aircraftPrompt = "Y: ask the pilot to fly you round Kaskaw";
     }
