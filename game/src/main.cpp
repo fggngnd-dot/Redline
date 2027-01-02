@@ -3499,23 +3499,26 @@ int run(int argc, char** argv, bool timeTravel)
                 cm.bodyMid = part(m.bodyMid);
         }
         redline::MeshKind kind(lazy ? "cars (packs): wheels, lights" : "cars (kept): wheels, lights");
-        cm.wheel = part(m.wheel);
+        // (A card under 3 GB: the light wheel close up too. The detailed one (~35k triangles) only shows inside
+        // 14 m, and the sports room's 89 cars held 185 MB of wheels on the GTX 1050's 1.6 GB.)
+        const bool lightWheels = sandbox::OneOffDetail::lean;
         cm.wheelFar = part(m.wheelFar);
+        cm.wheel = lightWheels ? cm.wheelFar : part(m.wheel);
         cm.wheelShadow = sharedPart(m.wheelFar, 1, [&] { return wheelShadowOf(m.wheelFar); });
         cm.caliper = part(m.caliper);
         if (!m.wheelRear.empty()) {
-            cm.wheelRear = part(m.wheelRear);
             cm.wheelRearFar = part(m.wheelRearFar);
+            cm.wheelRear = lightWheels ? cm.wheelRearFar : part(m.wheelRear);
             cm.wheelRearShadow = sharedPart(m.wheelRearFar, 1, [&] { return wheelShadowOf(m.wheelRearFar); });
             cm.caliperRear = part(m.caliperRear);
         }
         if (!m.wheelRim.indices.empty()) {
-            cm.wheelRim = part(m.wheelRim);
             cm.wheelRimFar = part(m.wheelRimFar);
+            cm.wheelRim = lightWheels ? cm.wheelRimFar : part(m.wheelRim);
         }
         if (!m.tyreFlat.indices.empty()) {
-            cm.tyreFlat = part(m.tyreFlat);
             cm.tyreFlatFar = part(m.tyreFlatFar);
+            cm.tyreFlat = lightWheels ? cm.tyreFlatFar : part(m.tyreFlat);
         }
         for (const auto& lp : m.lightPieces)
             if (lp.part >= 0 && !lp.mesh.indices.empty())
@@ -11083,7 +11086,7 @@ int run(int argc, char** argv, bool timeTravel)
             // (A card under 3 GB reads a near body in only 10-15 m before it shows, not 60: the sports room held
             // 2.3 GB. A Blender-built body's near model only shows inside kCarMidDistance: its mid model draws past it.)
             const float nearReach = !sandbox::OneOffDetail::lean ? kCarNearReach
-                                    : cm.bodyMid ? kCarMidDistance + 10.0f : kCarDetailDistance + 15.0f;
+                                    : cm.bodyMid ? kCarMidDistance + 4.0f : kCarDetailDistance + 15.0f;
             if (dist < nearReach) {
                 // Its near model: on the card before the car is close enough to show it (or this frame, in a
                 // screenshot run: the same picture whatever the machine's speed).
