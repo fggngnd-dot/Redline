@@ -6193,7 +6193,7 @@ void Simulation::stepIce(const SimInput& input)
         if (onIce < 2)
             continue;
         const glm::vec3 at = c->current.position;
-        const float mass = c->vehicle->settings().mass * float(onIce) / 4.0f;
+        const float mass = c->vehicle->settings().mass * float(onIce) / float(c->vehicle->wheelCount());
         const weather::LakeIce::Load load = m_ice->bear(1000u + c->id, {at.x, at.z}, mass, 1.6f, kStep);
         if (load.breaks) {
             broke = true;

@@ -822,7 +822,7 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         float wet = 0.0f;  // audio A3: standing water hisses under the tyres
         float snowy = 0.0f; // winter S8: packed snow and ice crunch and rumble under the tyres
         float spin = 0.0f;  // a wheel spinning on it
-        for (size_t i = 0; i < car->wheels.size(); ++i) {
+        for (size_t i = 0; i < std::min(car->wheels.size(), car->road.size()); ++i) { // (the four corners: their road)
             const auto& w = car->wheels[i];
             if (!w.onGround)
                 continue;

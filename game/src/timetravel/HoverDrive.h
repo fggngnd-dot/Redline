@@ -58,7 +58,7 @@ public:
     void step(redline::physics::PhysicsWorld& physics, const World& world, const Car* car, const HoverInput& input, float dt);
 
     // The wheels as they're drawn: folded by fold().
-    std::array<redline::physics::WheelState, 4> foldWheels(const std::array<redline::physics::WheelState, 4>& wheels,
+    redline::physics::WheelStates foldWheels(const redline::physics::WheelStates& wheels,
                                                            const glm::quat& body) const;
 
 private:

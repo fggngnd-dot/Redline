@@ -158,7 +158,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   checked by `check_heavy.py`): the Overland 590 tractor and its three Tollgate trailers (Longbox 53 van,
   Vessel 9000 tanker, Plank 48 flatbed), the Ironhead Quarry Dump, Stonebridge Mixer 10, Liftway 40 Boom
   Truck, Ardent Defense Troop Carrier and Bastion Rampart, about 720,000 triangles each up close. Twin
-  tyres, tandems and lift axles are drawn as they are; the physics carries a tandem as one axle pair.
+  tyres, tandems and lift axles are drawn as they are, and the physics carries every one of them (below).
+- **Every tyre is a real tyre** (`physics/Vehicle.h`, `VehicleSettings::rearAxles`, `frontDuals`, `rearDuals`).
+  A tandem is two physics axles (`rearAxles = 2`, up to 3), each with its own springs, anti-roll bar and drive
+  share, so a semi tractor stands on six wheels and its trailer's tandem on four: with twin tyres on the drive
+  and trailer axles that's eighteen tyres, and each one can be shot on its own (`shootTyre(wheel, inner)`; the
+  outer one of a pair takes a shot from the side). Both tyres of a pair have to be down before the wheel sinks:
+  on one, the partner carries the wheel. A tandem's axles share out the load through a rocking beam
+  (`Vehicle::equaliseTandem`): a wheel's mount rises a little when it carries more than its side's share, so
+  one axle can't stand on the road while the next hangs in the air.
+  Each tyre is rated for a load (`VehicleSettings::tyreRatedLoad`, else what a tyre its size carries: about 615 kg
+  for a 205/55 R16, 3,200 for a 295/75 R22.5). Pushed past 1.2 times that for a while at speed (a shot-out
+  partner, a top-heavy truck leaning hard on its outside wheels), it heats up and bursts. An everyday car on full
+  lock from 90 km/h never does. `RedlineTyreChecks` checks the eighteen-wheeler, the tandems' load share, a shot
+  inner tyre and driving off on seventeen. `REDLINE_FOUR_WHEELS=1` puts every vehicle back on four single tyres,
+  to compare.
   Each truck's working parts move on its **job controls** (`Car::work`, stepped in `CarSystem::stepWork`;
   a crew or a mission sets one by name in `Car::jobs`):
   - **Hooking up a trailer**: back the tractor straight under a standing trailer (within about 20 degrees

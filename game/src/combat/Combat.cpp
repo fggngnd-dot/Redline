@@ -424,15 +424,25 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
     for (const auto& c : m_cars.cars()) {
         const glm::vec3 oc = from - c->current.position;
         const float along = -glm::dot(oc, dir);
-        if (along < 0.0f || along > bestDist + 4.0f || glm::length(oc + dir * along) > 4.0f)
+        // (Within reach of its wheels: a long trailer's axles are 6 m or more from its middle.)
+        const float reach = std::max(4.0f, 0.5f * c->vehicle->settings().wheelbase + 0.5f * c->vehicle->settings().rearAxleSpread * float(c->vehicle->settings().rearAxles) + 3.0f);
+        if (along < 0.0f || along > bestDist + reach || glm::length(oc + dir * along) > reach)
             continue;
         {
             const VehicleSettings& vs = c->vehicle->settings();
             const glm::vec3 axle = c->current.rotation * glm::vec3(1, 0, 0);
-            for (int i = 0; i < 4; ++i) {
-                const glm::vec3 centre = c->wheels[size_t(i)].position;
+            // Every tyre it stands on: each wheel of a tandem or tridem, and each of a dual pair (the two side by
+            // side, a third of a metre apart, as drawn).
+            for (int i = 0; i < c->vehicle->wheelCount(); ++i) {
+                const bool dual = c->vehicle->dualWheel(i);
+                const float radius = i >= 2 && vs.rearWheelRadius > 0.0f ? vs.rearWheelRadius : vs.wheelRadius;
+                for (int k = 0; k < (dual ? 2 : 1); ++k) {
+                const bool left = (i % 2) == 0;
+                // (Outer: further from the middle of the car.)
+                const glm::vec3 out = axle * (left ? 1.0f : -1.0f);
+                const glm::vec3 centre = c->wheels[size_t(i)].position + (dual ? out * (k == 0 ? 0.165f : -0.165f) : glm::vec3(0.0f));
                 const glm::vec3 o = from - centre;
-                const float b = glm::dot(o, dir), cc = glm::dot(o, o) - vs.wheelRadius * vs.wheelRadius;
+                const float b = glm::dot(o, dir), cc = glm::dot(o, o) - radius * radius;
                 const float h = b * b - cc;
                 if (h < 0.0f)
                     continue;
@@ -440,7 +450,7 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
                 if (t < 0.0f || t >= bestDist)
                     continue;
                 const glm::vec3 p = from + dir * t;
-                if (std::abs(glm::dot(p - centre, axle)) > vs.wheelWidth * 0.5f + 0.04f)
+                if (std::abs(glm::dot(p - centre, axle)) > (dual ? 0.15f : vs.wheelWidth * 0.5f + 0.04f))
                     continue;
                 best = Hit{};
                 best.hit = true;
@@ -449,6 +459,8 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
                 best.normal = glm::normalize(p - centre);
                 best.body = c->vehicle->body();
                 best.tyre = i;
+                best.innerTyre = k == 1;
+                }
             }
         }
     }
@@ -516,10 +528,10 @@ void Combat::applyHit(const Hit& landed, const glm::vec3& dir, const WeaponInfo&
         ev.carNormal = inv * hit.normal;
         if (hit.tyre >= 0 && !melee) {
             ev.surface = Surface::Tyre;
-            if (car.vehicle->tyre(hit.tyre).condition == redline::physics::TyreCondition::Inflated &&
+            if (car.vehicle->tyre(hit.tyre, hit.innerTyre).condition == redline::physics::TyreCondition::Inflated &&
                 !car.vehicle->bulletproofTyres())
-                redline::log::info("Tyre shot out");
-            car.vehicle->shootTyre(hit.tyre);
+                redline::log::info(hit.innerTyre ? "Inner tyre shot out" : "Tyre shot out");
+            car.vehicle->shootTyre(hit.tyre, hit.innerTyre);
         } else {
             // Glass or paint? Look for a window near the hit on the car's model.
             ev.surface = Surface::CarBody;

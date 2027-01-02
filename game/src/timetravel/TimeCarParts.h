@@ -66,7 +66,7 @@ public:
         glm::vec3 position{0.0f};
         glm::quat rotation{1, 0, 0, 0};
         glm::vec4 paint{1.0f}; // MeshInstance::params
-        std::array<redline::physics::WheelState, 4> wheels{};
+        redline::physics::WheelStates wheels{};
         float fold = 0.0f, hatch = 0.0f, hood = 0.0f, distance = 0.0f;
         std::array<float, 2> doors{}; // left, right: 0 shut .. 1 up
         const TimeCircuits* circuits = nullptr;

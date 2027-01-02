@@ -228,7 +228,7 @@ int main()
             for (int i = 0; i < 60 * 8; ++i)
                 step(0.0f, 0.0f);
             if (level < 0.0f) {
-                check(st.displaced == 0.0f && c->vehicle->state().wheelsOnGround == 4, name + ": on dry land the water leaves it on its wheels", st.displaced);
+                check(st.displaced == 0.0f && c->vehicle->state().wheelsOnGround == c->vehicle->wheelCount(), name + ": on dry land the water leaves it on its wheels", st.displaced);
                 continue;
             }
             const float rideY = c->current.position.y;

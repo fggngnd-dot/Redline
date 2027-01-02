@@ -792,7 +792,7 @@ void CrashSystem::blast(Car& car, const glm::vec3& centre, float radius, float s
         c.exploded = true;
         c.engineHealth = 0.0f;
         car.vehicle->setEnginePower(0.0f);
-        for (int w = 0; w < 4; ++w)
+        for (int w = 0; w < car.vehicle->wheelCount(); ++w)
             car.vehicle->puncture(w);
         // Every window and lamp goes: a shower of it, mostly up and out.
         const glm::vec3 carV = toGlm(m_physics.bodies().GetLinearVelocity(car.vehicle->body()));
