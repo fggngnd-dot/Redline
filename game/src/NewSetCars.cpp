@@ -119,6 +119,10 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
         // quarter of a tank's turn rate.)
         if (d.physics.mass > 100000.0f)
             d.physics.pivotDegreesPerSecond = 8.0f;
+        // Its hydraulic dampers sit on the first and last road-wheel stations, the ones the four physics wheels
+        // stand for, and hold them near critical: a bump lifts that station and the track settles it at once,
+        // without the long bounce of a truck's leaves.
+        d.physics.damping = std::max(d.physics.damping, 0.85f);
     }
     d.tandemSpread = s.tandem;
     d.kingpinInset = s.kingpin;

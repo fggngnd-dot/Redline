@@ -1691,7 +1691,9 @@ int main()
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).
                 if (std::string(ob.key) == "hump")
                     check(worstStop > 0.01f, at + ": the springs keep some travel (least left, share)", worstStop);
-                else if (!s.tracked && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
+                // (A tank's track, laid over a sharp parking bump, bridges it across its road wheels: its four physics
+                // wheels stand for the first and last stations and feel it whole, so they ride up to their stops.)
+                else if (!s.tracked && !s.skidSteer && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
                     check(stopSteps <= 4, at + ": on the bump stops for a moment at most (steps)", stopSteps);
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }
