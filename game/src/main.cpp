@@ -463,6 +463,7 @@ bool writeRadioDemo(const std::string& path)
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
+//   --no-vrs                   no variable rate shading (Direct3D 12, VRS Tier 2 cards), to compare
 //   --shadows N                the Shadows setting for this run only (0 off .. 4), not saved
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -946,6 +947,7 @@ struct Options {
     int localExposure = -1;            // --local-exposure N (0 off .. 3 strong; -1 = the setting)
     bool showLocalExposure = false;    // --show-local-exposure: heat map of what local exposure lifts (blue) and pulls down (red)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
+    bool noVrs = false;                // --no-vrs: no variable rate shading this run (to compare)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
@@ -1454,6 +1456,8 @@ Options parseOptions(int argc, char** argv)
             o.noHud = true; // a clean picture
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
+        } else if (!std::strcmp(argv[i], "--no-vrs")) {
+            o.noVrs = true;
         } else if (!std::strcmp(argv[i], "--police-lights") && i + 1 < argc) {
             o.policeLights = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
@@ -4366,6 +4370,7 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.shadowRadius = shadowRadiusFor(shadowSetting);
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
+        renderer.variableRateShading = settings.variableRateShading && !opt.noVrs;
         renderer.reflectionsEnabled = settings.reflections;
         renderer.setLocalExposureLevel(opt.localExposure >= 0 ? opt.localExposure : settings.localExposure);
         renderer.showLocalExposure = opt.showLocalExposure;
@@ -5964,6 +5969,7 @@ int run(int argc, char** argv, bool timeTravel)
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
             dev.addToggle("DEBUG", "Ray-traced AO", "", [&] { return renderer.rayTracing; }, [&](bool v) { renderer.rayTracing = v; });
+            dev.addToggle("DEBUG", "Variable rate shading", "", [&] { return renderer.variableRateShading; }, [&](bool v) { renderer.variableRateShading = v; });
             dev.addToggle("DEBUG", "PBR range check",
                           "Paints surfaces by base colour: red too dark for any real surface, yellow only for tyres/coal/black paint, "
                           "blue brighter than snow, magenta a metal too dark; the rest in grey.",

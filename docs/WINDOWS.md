@@ -81,6 +81,7 @@ File Explorer and double-click one of these:
 | `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and RideLine gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section, a stutter line and the worst 10 hitches with their causes; `benchmark.txt.json` for scripts; every run also adds a line to `bin\logs\bench-history.csv`, so you can see how each update changed the speed on your PC): paste it into the chat |
+| `18-benchmark-ship.bat` | The same benchmark on the **x64 Ship** build (link-time + profile-guided optimisation; see the wiki's Getting Started page, tools\pgo\train.ps1): run both and paste both reports |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
 of flags is at the top of `game/src/main.cpp`.

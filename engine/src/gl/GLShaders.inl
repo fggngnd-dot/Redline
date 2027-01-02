@@ -4,7 +4,8 @@
 namespace redline::shaders {
 
 // Pieces shared by the sky and the lit-surface shaders.
-constexpr const char* kCommon = R"GLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kCommon = std::string(R"GLSL(
 uniform vec3 uSunDir;      // toward the sun
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
@@ -231,7 +232,8 @@ vec3 skyColor(vec3 dir)
         float toward = dot(hz, uTwilight.xz);
         float low = exp(-up * 14.0) * (1.0 - down);
         sky += vec3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
-        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+)GLSL") +
+R"GLSL(        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
         sky += vec3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
     }
     return sky;
@@ -498,7 +500,8 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     const int kSteps = 36;
     float stepLen = (t1 - t0) / float(kSteps);
     float jitter = hash12(pixel);
-    float cosA = dot(dir, uSunDir);
+)GLSL" +
+R"GLSL(    float cosA = dot(dir, uSunDir);
     float phase = mix(phaseHG(cosA, 0.65), phaseHG(cosA, -0.2), 0.35);
     vec3 sun = uSunColor * uSunIntensity * smoothstep(-0.08, 0.12, uSunDir.y);
     vec3 ambient = mix(uSkyHorizon, uSkyZenith, 0.45);
@@ -731,7 +734,8 @@ vec3 paneDrops(vec2 q, float amount, float running, float steep, float time, flo
             }
             float above = yl - y;
             if (above > 0.0 && above < 0.5 * period && abs(q.x - xc) < cell * 0.32) {
-                wiped = 1.0;
+)GLSL" +
+R"GLSL(                wiped = 1.0;
                 r.z = max(r.z, 0.5); // the track stays wet, smooth
             }
         }
@@ -1133,7 +1137,8 @@ void main()
 }
 )GLSL";
 
-constexpr const char* kLitFragment = R"GLSL(
+// (joined from pieces: Visual Studio 2022 refuses one literal over 16 KB, tools/ci/check_literals.py)
+inline const std::string kLitFragment = std::string(R"GLSL(
 in float vClipW;
 in vec3 vWorldPos;
 in vec3 vLocalPos;
@@ -1376,7 +1381,8 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
 }
 
 // An eyeball's colour at e (across, up; in eyeball radii, seen from the
-// front): pupil, a fibrous iris with a lighter ring round the pupil and a
+)GLSL") +
+R"GLSL(// front): pupil, a fibrous iris with a lighter ring round the pupil and a
 // dark limbal ring at its edge, then the white, pinker toward the corners.
 // occ: how much light the lids and the socket let reach it.
 vec3 eyeAlbedo(vec2 e, vec3 irisColor, out float occ)
@@ -1588,7 +1594,8 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
     float det = duv1.x * duv2.y - duv1.y * duv2.x;
     vec3 Tu = (dp1 * duv2.y - dp2 * duv1.y) / det;
     vec3 Tv = (dp2 * duv1.x - dp1 * duv2.x) / det;
-    vec3 right = normalize(Tu), down = normalize(Tv);
+)GLSL" +
+R"GLSL(    vec3 right = normalize(Tu), down = normalize(Tv);
     vec3 d = -V;
     float depth = 3.5 + 2.5 * fract(seed * 7.13);
     if (kind == 1.0) depth = 6.0 + 4.0 * fract(seed * 7.13);      // open-plan floors run deep
@@ -1822,7 +1829,8 @@ float wallGrime(vec3 P, float across, float amount)
     // Thresholded, so most of a wall stays clean and the dirt gathers in places
     // (a uniform darkening would just be undone by auto exposure).
     float stain = smoothstep(0.42, 0.85, big.g);
-    float streak = smoothstep(0.18, 0.6, str.r) * (0.35 + 0.65 * smoothstep(0.25, 0.6, big.g));
+)GLSL" +
+R"GLSL(    float streak = smoothstep(0.18, 0.6, str.r) * (0.35 + 0.65 * smoothstep(0.25, 0.6, big.g));
     float g = amount * (0.55 * stain + 0.9 * streak) + splash * 0.9 + smoothstep(0.4, 1.0, fine.b) * 0.3;
     return clamp(g * 2.2 * uGrime.y, 0.0, 0.9);
 }
@@ -2034,7 +2042,8 @@ void main()
             Nt += wa * perturbNormal(N, P, tuv, tn);
             arm += wa * textureGrad(uArmMaps, tc, gx, gy).rgb;
         }
-        albedo *= clamp(1.0 + (1.6 + 0.8 * nearK) * (detail / meanL - 1.0), 0.35, 1.8); // the scans are evenly lit: their grain a little stronger
+)GLSL" +
+R"GLSL(        albedo *= clamp(1.0 + (1.6 + 0.8 * nearK) * (detail / meanL - 1.0), 0.35, 1.8); // the scans are evenly lit: their grain a little stronger
         N = normalize(Nt);
         if (abs(vUV.x - 3.0) > 0.5 && abs(vUV.x - 6.0) > 0.5) {
             // Fine creases where the hide has been sat in and bent: thin ridged lines a few centimetres long running
@@ -2210,7 +2219,8 @@ void main()
             // brows): an anti-aliased alpha test (Golus 2017). Coverage is
             // boosted as the texture shrinks (else thin strands vanish in the
             // mips), then sharpened to a one-pixel edge, and only that edge is
-            // dithered (temporal AA blends it). The old wide dither band broke
+)GLSL" +
+R"GLSL(            // dithered (temporal AA blends it). The old wide dither band broke
             // thin lashes and brow hairs into speckles up close.
             if (strands) {
                 vec2 ts = vec2(textureSize(uArmMaps, 0).xy);
@@ -2403,7 +2413,8 @@ void main()
             discard;
         // Three sets of moving ripples, calmer in the distance (where they would shimmer).
         float d = length(uCameraPos - P);
-        float fade = 1.0 / (1.0 + d * 0.006);
+)GLSL" +
+R"GLSL(        float fade = 1.0 / (1.0 + d * 0.006);
         vec2 q = P.xz;
         vec2 g = waveGrad(q * 0.045 + vec2(uTime * 0.021, uTime * 0.013)) * 0.9
                + waveGrad(q * 0.16 + vec2(-uTime * 0.05, uTime * 0.034)) * 0.45
@@ -2586,7 +2597,8 @@ void main()
         // hard freezes (straw and buff, a little faded green in the low damp
         // spots) and green up again in April (uSeason.x: 0 dormant .. 1 lush).
         {
-            float green = clamp(uSeason.x + (valueNoise(P.xz * 0.05) - 0.5) * 0.3 * (1.0 - uSeason.x) * uSeason.x * 4.0, 0.0, 1.0);
+)GLSL" +
+R"GLSL(            float green = clamp(uSeason.x + (valueNoise(P.xz * 0.05) - 0.5) * 0.3 * (1.0 - uSeason.x) * uSeason.x * 4.0, 0.0, 1.0);
             vec3 straw = mix(vec3(0.21, 0.17, 0.10), vec3(0.15, 0.14, 0.08), lush * 0.6 + valueNoise(P.xz * 0.3) * 0.4) *
                          clamp(gLum / 0.2, 0.5, 1.6);
             gA = mix(straw, gA, smoothstep(0.0, 1.0, green));
@@ -2766,7 +2778,8 @@ void main()
         if (uSummer.x > 0.3) {
             float seam = 1.0 - smoothstep(0.0, 0.035, abs(valueNoise(P.xz * 0.5 + vec2(13.1, 4.7)) - 0.5));
             float tar = seam * smoothstep(0.3, 0.9, uSummer.x) * smoothstep(0.45, 0.7, valueNoise(P.xz * 0.13 + vec2(2.2, 9.1)));
-            albedo = mix(albedo, vec3(0.025, 0.025, 0.027), tar * 0.8);
+)GLSL" +
+R"GLSL(            albedo = mix(albedo, vec3(0.025, 0.025, 0.027), tar * 0.8);
             roughness = mix(roughness, 0.25, tar);
         }
     } else if (vMaterial == MAT_RAIN) {
@@ -2969,7 +2982,8 @@ void main()
         float dirtLevel = float((carBits >> 13) & 7) / 7.0;
         float wear = float((carBits >> 22) & 3) / 3.0;
         vec3 Lp = vLocalPos;
-        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
+)GLSL" +
+R"GLSL(        // uv.y 2..3: crash damage (DamageView), how much paint has cracked and scraped off there.
         float scrape = vUV.y > 1.5 ? clamp(vUV.y - 2.0, 0.0, 1.0) : 0.0;
         float mask = vUV.y > 1.5 ? 0.3 : clamp(vUV.y, 0.0, 1.0);
         float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
@@ -3160,7 +3174,8 @@ void main()
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
         // (Not on a person: Teo's draw flag 32768 is bit 15 of these too, and his dark olive jacket took
-        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
+)GLSL" +
+R"GLSL(        // the caked mud as big pale and dark blotches. Only characters carry their own wetness.)
         if (vMaterial == MAT_PLAIN && cg > 0.0 && !ownWet && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
@@ -3326,7 +3341,8 @@ void main()
         } else if (leaves || vMaterial == MAT_FOLIAGE) {
             // Bushes hold some on top; a lawn (a flat, level foliage sheet) is buried like the ground.
             float lawn = smoothstep(0.97, 0.995, abs(faceN.y)) * (leaves ? 0.0 : 1.0);
-            cover *= mix(0.55 * smoothstep(0.6, 0.9, N.y), 1.0, lawn);
+)GLSL" +
+R"GLSL(            cover *= mix(0.55 * smoothstep(0.6, 0.9, N.y), 1.0, lawn);
         }
         if (road && !street) cover *= 0.85;
         // Fresh snow glitters: single ice crystals catch the light as you move.
@@ -3502,7 +3518,8 @@ void main()
     }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
-    vec3 f0 = mix(vec3(f0s), albedo, metal);
+)GLSL" +
+R"GLSL(    vec3 f0 = mix(vec3(f0s), albedo, metal);
     vec3 diffuseColor = albedo * (1.0 - metal);
 
     // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
@@ -3671,7 +3688,8 @@ void main()
         // body throw more in, which one sky hemisphere over the surface misses: in full sun the black
         // trim, the footwells and the bay's near side went to flat black. Their sky and bounce light
         // is lifted up to 3x (a black footwell in full sun then reads like the street in shade), in
-        // daylight only: the lift fades out with the sun (the moon is ~0.1), so a cabin at night
+)GLSL" +
+R"GLSL(        // daylight only: the lift fades out with the sun (the moon is ~0.1), so a cabin at night
         // stays dark. Same in Direct3D 12.
         if ((vLayer < 0 || carTrim) && (vMaterial == MAT_PLAIN || vMaterial == MAT_PAINT) &&
             (abs(vUV.y + 1.0) < 2e-3 || abs(vUV.y + 2.0) < 2e-3))
@@ -3827,7 +3845,8 @@ void main()
         // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
         glow = pow(max(glow, 0.0), vec3(1.0, 1.3, 2.1));
         if (haze && vDrawParams.y < 0.0) {
-            // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)). It has no outline
+)GLSL" +
+R"GLSL(            // A puff of the smoke column (fx/SmokeColumn: params.y = -(1 + its turn)). It has no outline
             // of its own: a soft round falloff, its lumps and torn edges cut from one field of rising
             // turbulence in world space (across the view and up), so the puffs overlapping in a column
             // share it and merge into one torn mass instead of reading as separate balls. Lit from the
@@ -3957,7 +3976,8 @@ void main()
             vec3 skyPart = indoors ? roomLight * 0.5 * shares.g : uSkyZenith * uAmbientIntensity * 0.6 * shares.g;
             // Rolling lumps on top of the simulation's own light: each lump's sunward top catches the
             // light and its underside goes darker (the reference car fires: black smoke reads as
-            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
+)GLSL" +
+R"GLSL(            // brown-grey, lumpy and lit on its tops, not a flat black shape). They rise with the clock.
             vec2 bq = vec2(fuv.x * 4.6, P.y * 0.6 + clock * 0.03);
             bq = vec2(bq.x * 0.866 - bq.y * 0.5, bq.x * 0.5 + bq.y * 0.866); // (off the noise's grid: thresholded on it, the lumps came out square)
             // (Octaves finer than a couple of pixels are dropped for their mean: far off they aliased into
@@ -4122,7 +4142,8 @@ void main()
         color = (N * 0.5 + 0.5) * 0.8 / max(uExposure, 1e-4);
     if (uDebugView == 6 && !pane) {
         vec3 mc = vMaterial == MAT_PAINT ? vec3(0.1, 0.3, 0.9) : vMaterial == MAT_METAL ? vec3(0.95, 0.8, 0.1) :
-                  vMaterial == MAT_LAMP ? vec3(0.9, 0.1, 0.1) : vMaterial == MAT_CARGLASS ? vec3(0.1, 0.9, 0.9) :
+)GLSL" +
+R"GLSL(                  vMaterial == MAT_LAMP ? vec3(0.9, 0.1, 0.1) : vMaterial == MAT_CARGLASS ? vec3(0.1, 0.9, 0.9) :
                   vMaterial == MAT_PLAIN ? vec3(0.6) : vec3(0.9, 0.2, 0.9);
         color = mc * (0.25 + 0.75 * sqrt(clamp(dot(albedo, vec3(0.3333)), 0.0, 1.0))) / max(uExposure, 1e-4);
     }

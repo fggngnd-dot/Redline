@@ -390,6 +390,7 @@ struct RenderStats {
     uint32_t commandLists = 0;
     bool parallelRecording = false;
     bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
+    bool variableRateShading = false; // this frame's solid world used the shading-rate image
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
@@ -502,6 +503,14 @@ public:
     // Pretend the card has at most this much video memory (MB; 0 = the real budget): --gpu-profile 1060
     // runs a big card as a 6 GB one, so the memory budget shrinks things as it would on that card.
     float budgetCapMB = 0.0f;
+    // Variable rate shading (Direct3D 12, VRS Tier 2: GeForce RTX 20 and newer, Radeon RX 6000
+    // and newer, Arc): the world's solid surfaces are shaded once per 2x1, 1x2 or 2x2 pixels
+    // where that can't be seen, judged per 16-pixel tile from the last frame: even-toned patches
+    // (a plain wall, road, sky-lit glass) and parts of the picture moving fast. People, eyes and
+    // mouths, see-through and cut-out surfaces (leaves, fences) are always shaded in full. Cards
+    // without it (GTX 10) draw exactly as before.
+    bool variableRateShading = true;
+    bool variableRateShadingSupported = false; // set by the renderer at start
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
