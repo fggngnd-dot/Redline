@@ -1169,7 +1169,7 @@ uniform sampler2DArray uArmMaps;
 uniform sampler2D uSoftDepth; // the solid scene's surface (w = distance), copied for the see-through pass
 uniform sampler2D uSoftColor; // ...and its colour (the heat shimmer over a fire bends it)
 uniform int uTexturesLoaded;
-uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
+uniform vec4 uLayers[512];     // (TextureLibrary::kMaxLayers) x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
 uniform vec4 uIndoorMin[16];
 uniform vec4 uIndoorMax[16];
@@ -2003,7 +2003,7 @@ void main()
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && vMaterial == MAT_SKIN && vSkinDetail.x > -5.0 && vLayer + 1 < 256;
+    bool skinDetail = textured && vMaterial == MAT_SKIN && vSkinDetail.x > -5.0 && vLayer + 1 < 512;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     // A car cabin's trim (one-off car packs: plain, uv.y -1 inside, uv.x the trim code 1-7; the game gives codes
     // 1-6 a scan's layer, game/src/Surfaces.h CarTrim). Its uv carries codes, not coordinates: the scan is laid on
@@ -2560,7 +2560,7 @@ R"GLSL(        float fade = 1.0 / (1.0 + d * 0.006);
         float lush = clamp(vRawColor.g, 0.0, 1.0);
         float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
-        int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
+        int rockL = layerPair - (layerPair / 1024) * 1024, sandL = layerPair / 1024; // (kTerrainSandStride)
         vec2 guv = P.xz;
         vec2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         vec3 gA = vec3(0.16, 0.24, 0.08), rA = vec3(0.30, 0.29, 0.27), sA = vec3(0.62, 0.55, 0.42);
@@ -4224,7 +4224,7 @@ constexpr const char* kDepthFragment = R"GLSL(
 in vec2 vUV;
 flat in int vCutout;
 uniform sampler2DArray uArmMaps;
-uniform vec4 uLayers[256];
+uniform vec4 uLayers[512];
 uniform int uTexturesLoaded;
 void main()
 {
