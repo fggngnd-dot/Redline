@@ -1,4 +1,7 @@
 #pragma once
+#include <string>
+#include <chrono>
+#include <future>
 // Drawing the people on the streets: every look in pedLooks() gets the
 // realistic MakeHuman body (HumanBody.h) with its own shape and clothes,
 // plus a lighter copy for people further away. Each person on screen gets
@@ -27,7 +30,11 @@ class CrowdMeshes {
 public:
     // Builds every look's bodies (a second or two). False if the body files are missing.
     // `tier`: the weather they dress for (winter S6); load again when it changes.
+    // Dressed already, it only sets the new clothes going: the looks that change are built one at a time on a worker
+    // thread and swapped in from draw (stepRedress), so the frame never waits on them.
     bool load(const PedestrianSystem& people, DressTier tier = DressTier::Mild);
+    bool redressing() const { return !m_pending.empty(); }
+    ~CrowdMeshes();
     bool loaded() const { return !m_looks.empty(); }
     DressTier tier() const { return m_tier; }
     int year() const { return m_year; } // the dressYear() they were built for
@@ -98,6 +105,24 @@ private:
         ClothState cloth;
     };
     std::vector<Look> m_looks;
+    std::vector<std::string> m_keys; // what each look was built from (lookKey)
+    // A redress under way (load when dressed already): the looks for the new weather, the next to look at, the one
+    // being built.
+    struct Built {
+        size_t index = 0;
+        bool ok = false;
+        std::string error;
+        Look look;
+    };
+    std::vector<PedLook> m_pending;
+    size_t m_pendingAt = 0;
+    std::future<Built> m_building;
+    const PedestrianSystem* m_people = nullptr;
+    int m_redressChanged = 0;
+    double m_redressWorstMs = 0.0;
+    std::chrono::steady_clock::time_point m_redressStart{};
+    static bool buildLook(const redline::physics::HumanoidRig& rig, const PedLook& l, Look& look, bool& clothed, std::string& error);
+    void stepRedress();
     std::unordered_map<uint32_t, Slot> m_slots;
     std::vector<std::unique_ptr<redline::Mesh>> m_lineup;
     std::vector<glm::vec3> m_lineupAt;

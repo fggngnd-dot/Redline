@@ -1,6 +1,7 @@
 #include "aircraft/Aircraft.h"
 #include "aircraft/Airship.h"
 #include "aircraft/Helicopters.h"
+#include "aircraft/Planes.h"
 #include "aircraft/Rotorcraft.h"
 #include "Island.h"
 
@@ -387,6 +388,7 @@ std::vector<AircraftDesign> makeCatalogue()
         c.push_back(std::move(d));
     }
     addHelicopters(c);
+    addPlanesOne(c);
     return c;
 }
 
@@ -587,6 +589,8 @@ constexpr SeatFacing kSeatFacing[] = {
     {"orlo-june-bug", "seat_troop_left", -0.5f * kHalfTurn},   {"kestren-wryneck", "seat_observer", kHalfTurn},
     {"orlo-bumblebee", "seat_bench_left", -0.5f * kHalfTurn},  {"orlo-carpenter-bee", "seat_bench_left", -0.5f * kHalfTurn},
     {"orlo-titan-beetle", "seat_troop", -0.5f * kHalfTurn},
+    {"kestren-whimbrel", "seat_club_rear", 0.0f}, // (the club seating's rear pair face forward)
+    {"kestren-afterglow", "seat_club_front", kHalfTurn}, // (its club seat faces aft, across from the rear one)
 };
 
 // How far below each seat's eye point its cushion is (m), measured off the models by casting rays straight down
@@ -628,6 +632,24 @@ constexpr SeatCushion kSeatCushion[] = {
     {"orlo-bumblebee", "seat_pilot", 0.71f},  {"orlo-bumblebee", "seat_rear", 0.49f},
     {"orlo-titan-beetle", "seat_copilot", 0.71f},  {"orlo-titan-beetle", "seat_engineer", 0.72f},
     {"orlo-titan-beetle", "seat_pilot", 0.71f},  {"orlo-titan-beetle", "seat_troop", 0.88f},
+    {"kestren-wheatear", "seat_pilot", 0.70f},  {"kestren-wheatear", "seat_copilot", 0.70f},
+    {"kestren-wheatear", "seat_rear", 0.55f},  {"kestren-whimbrel", "seat_club_front", 0.74f},
+    {"kestren-whimbrel", "seat_club_rear", 0.74f},  {"kestren-turnstone", "seat_pilot", 0.82f},
+    {"kestren-turnstone", "seat_copilot", 0.82f},  {"kestren-turnstone", "seat_cabin", 0.75f},
+    {"kestren-redstart", "seat_pilot", 0.71f},  {"kestren-sanderling", "seat_pilot", 0.74f},
+    {"kestren-godwit", "seat_pilot", 0.53f},  {"kestren-godwit", "seat_passenger", 0.58f},
+    {"kestren-dabchick", "seat_pilot", 0.62f},  {"kestren-dabchick", "seat_passenger", 0.62f},
+    {"kestren-hoopoe", "seat_pilot", 0.75f},  {"kestren-hoopoe", "seat_copilot", 0.75f},
+    {"kestren-hoopoe", "seat_cabin", 0.79f},  {"kestren-whitethroat", "seat_pilot", 0.82f},
+    {"marrable-no1", "seat_pilot", 0.42f}, // (lying in the hip cradle: the eye that far above the wing's cloth)
+    {"kestren-graupel", "seat_pilot", 0.76f},  {"kestren-graupel", "seat_rear_seat", 0.76f},
+    {"kestren-foehn", "seat_pilot", 0.75f},
+    {"kestren-hoarfrost", "seat_pilot", 0.74f},
+    {"kestren-afterglow", "seat_pilot", 0.76f},  {"kestren-afterglow", "seat_copilot", 0.76f},
+    {"kestren-afterglow", "seat_club_front", 0.78f},  {"kestren-afterglow", "seat_club_rear", 0.8f},
+    {"kestren-overcast", "seat_captain", 0.85f},
+    {"kestren-permafrost", "seat_pilot", 0.75f}, // (the rays found its armrest at 0.55)
+    {"kestren-downburst", "seat_captain", 0.76f}, // (its ejection seat's side rails stop the rays at 0.49)
 };
 
 } // namespace
@@ -890,7 +912,7 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         const AircraftDesign::Leg& leg = d.legs[k];
         Aircraft::LegState& ls = a.legs[k];
         ls.touching = false;
-        if (a.state.gear < 0.98f) { // folding or up: nothing to stand on
+        if (a.state.gear < 0.98f && !leg.stays) { // folding or up: nothing to stand on
             ls.compression = 0.0f;
             ls.wheelSpeed *= std::exp(-dt * 0.8f);
             ls.wheelAngle += ls.wheelSpeed * dt;
@@ -993,6 +1015,12 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         a.touchdownSink = worstSink;
     a.state.onGround = any;
     a.sinceGround = any ? 0.0f : a.sinceGround + dt;
+    // (On its wheels, with them fitted, and still: where it's standing now.)
+    if (any && a.state.gear > 0.98f && glm::length(a.velocity) < 0.2f) {
+        a.stoodAt = a.position;
+        a.stoodRotation = a.rotation;
+        a.stood = true;
+    }
 }
 
 void AircraftSystem::beforePhysics(float dt, float time)
@@ -1047,6 +1075,7 @@ void AircraftSystem::beforePhysics(float dt, float time)
             continue;
         }
         const glm::vec3 wind = windAt ? windAt(a.position) : glm::vec3(0.0f);
+        a.state.wingAgl = groundHeight ? a.position.y - groundHeight(a.position.x, a.position.z) : 100.0f;
         if (f.rotor.present) {
             const glm::vec3 hub = a.toWorld(f.rotor.hub);
             a.state.hubAgl = groundHeight ? hub.y - groundHeight(hub.x, hub.z) : hub.y;

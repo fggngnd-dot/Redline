@@ -22,11 +22,17 @@ namespace sandbox {
 // The poles and wires along the roads on the low-X and low-Z sides of block
 // (bx, bz). far: poles only, simpler. forCollision: poles only (no wires to
 // snag on).
-void powerLinesForBlock(redline::MeshBuilder& mb, const World& world, int bx, int bz, bool far, bool forCollision);
+// kitPoles: the poles themselves are drawn as vvslov's models instead (props/StreetKit: main draws them near
+// the camera), so only their wires are built here, hung from the models' own hang points.
+void powerLinesForBlock(redline::MeshBuilder& mb, const World& world, int bx, int bz, bool far, bool forCollision,
+                        bool kitPoles = false);
 
 // The spacing between poles (metres), and their height.
 constexpr float kPoleSpacing = 39.0f;
-constexpr float kPoleHeight = 10.6f;
+constexpr float kPoleHeight = 10.6f; // the older, code-built pole
+// How tall the poles are now: vvslov's wooden pole (props/StreetKit) where it's been fetched, else kPoleHeight.
+// Every pole is that height, whether drawn as the model or (further off, and for collision) as the simple one.
+float poleHeight();
 
 // Where the poles of block (bx, bz)'s road strips stand (as powerLinesForBlock
 // builds them): for the utility's line crews (city/LineCrews.cpp).
