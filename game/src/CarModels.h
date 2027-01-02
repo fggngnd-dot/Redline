@@ -168,6 +168,16 @@ struct PiecePart {
     // follows what it lifts): rows in equal steps of its control from shut to open, each a move (x, y, z metres,
     // car frame) and a turn about +x through the pivot (degrees). The city service set's files give them.
     std::vector<glm::vec4> track;
+    // A side window's glass run (OneOffDetail: windowRun), measured from the glass and its door when the car's
+    // full-detail pack comes in: a door glass leans in at the top and its door's skin bows out below the belt, so
+    // dropping it straight down (the .parts axis) brought it out behind the door into the cabin. It runs down the
+    // door's own channel instead: rows in equal steps of the window's travel, each where the glass's bottom edge
+    // point (runFrom, car frame at rest) has got to (x, y) and the turn about the car's length that keeps the pane
+    // along the channel (z, radians). (Mutable: a cache of the pack's shapes, filled once on the main thread when
+    // the pack's pieces are on the card; until then and without it, the axis as before.)
+    mutable std::vector<glm::vec3> run;
+    mutable glm::vec2 runFrom{0.0f};
+    mutable bool runMeasured = false;
     // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
     // lock rod turns out before its door swings, a ram's stages follow the body they lift.
 };
