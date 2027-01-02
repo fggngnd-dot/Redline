@@ -30,7 +30,7 @@ def lathe(bm, c, a, u, v, prof, seg=48, closed_prof=False):
         r0, r1 = rings[i], rings[(i + 1) % seg]
         for k in range(n):
             k1 = (k + 1) % len(prof)
-            bm.faces.new((r0[k], r0[k1], r1[k1], r1[k]))
+            bm.faces.new((r0[k], r1[k], r1[k1], r0[k1]))           # (this winding faces out for the profiles here)
 
 def grooves(r, t0, t1, pitch=.00356, depth=.0024):
     """A poly-V groove run on a rim from t0 to t1 (a zig-zag in radius)."""

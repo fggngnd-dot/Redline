@@ -13,6 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(globals().get("__file__", "/t
 from common import *
 from mathutils import Vector
 
+def _sheet2(bm, vs):
+    """A thin fin sheet seen from both sides (the game draws front faces only): a second skin, wound the other way."""
+    back = [(bm.verts.new(p.co), bm.verts.new(q.co)) for p, q in vs]
+    for j in range(len(vs) - 1):
+        bm.faces.new((vs[j][0], vs[j + 1][0], vs[j + 1][1], vs[j][1]))
+        bm.faces.new((back[j][1], back[j + 1][1], back[j + 1][0], back[j][0]))
+
 def radiator2(at=(0, 0, 0), w=.58, h=.48, d=.045, kind='downflow', necks=(), paint=(.035, .035, .037)):
     a = Vector(at)
     if kind == 'downflow':
@@ -43,7 +50,7 @@ def radiator2(at=(0, 0, 0), w=.58, h=.48, d=.045, kind='downflow', necks=(), pai
                 for j in range(k + 1):
                     z = -core_h / 2 + j * core_h / k; xx = x0 + (.0042 if j % 2 else -.0042)
                     vs.append((bm.verts.new(a + Vector((xx, -ct / 2, z))), bm.verts.new(a + Vector((xx, ct / 2, z)))))
-                for j in range(k): bm.faces.new((vs[j][0], vs[j + 1][0], vs[j + 1][1], vs[j][1]))
+                _sheet2(bm, vs)
         else:
             n = int(core_h / pitch)
             for i in range(n - 1):
@@ -51,7 +58,7 @@ def radiator2(at=(0, 0, 0), w=.58, h=.48, d=.045, kind='downflow', necks=(), pai
                 for j in range(k + 1):
                     x = -core_w / 2 + j * core_w / k; zz = z0 + (.0042 if j % 2 else -.0042)
                     vs.append((bm.verts.new(a + Vector((x, -ct / 2, zz))), bm.verts.new(a + Vector((x, ct / 2, zz)))))
-                for j in range(k): bm.faces.new((vs[j][0], vs[j + 1][0], vs[j + 1][1], vs[j][1]))
+                _sheet2(bm, vs)
     def tanks(bm):
         if kind == 'downflow':
             for s in (-1, 1):

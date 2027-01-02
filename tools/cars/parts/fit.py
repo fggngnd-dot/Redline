@@ -14,7 +14,7 @@ import numpy as np, bpy
 import pack
 from kit import Part, look, PLAIN, METAL
 from common import clear
-import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2
+import battery as _bat, airbox as _abx, underhood as _uh, ignition as _ign, battery2 as _bat2, airbox2 as _abx2, fusebox2 as _fb2, coils2 as _cop, clamps2 as _clp, pulleys2 as _pul, radiator2 as _rad2, aircleaner2 as _ac2, boxes2 as _bx2
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -38,6 +38,8 @@ def build(part, args):
     elif part == "airbox2": _abx2.airbox2(**args)
     elif part == "fusebox2": _fb2.fusebox2(**args)
     elif part == "radiator2": _rad2.radiator2(**args)
+    elif part == "aircleaner2": _ac2.aircleaner2(**args)
+    elif part in ("ecu2", "bottle2", "valvebody2"): getattr(_bx2, part)(**args)
     elif part == "battery": _bat.battery(**args)
     elif part == "airbox": _abx.airbox(**args)
     elif part == "fusebox": _uh.fusebox(**args)
@@ -97,11 +99,16 @@ MAKES = {
 # by kind and rough centre (car space), "radiator" a flat slab standing in for the radiator.
 MAKES.update({
     "checkered": dict(battery=dict(kind="flooded", brand="HARTWELL", spec="12V  60Ah  540 CCA", case_rgb=(.05, .05, .055), lid_rgb=(.07, .07, .075), accent=(.85, .72, .15)),
-                      fusebox=dict(kind="us"), coils=None, force=[("battery", (-.43, .735, 1.767))], radiator=dict(near=(0, .639, 1.992), kind="downflow")),
+                      fusebox=dict(kind="us"), coils=None, force=[("battery", (-.43, .735, 1.767))], radiator=dict(near=(0, .639, 1.992), kind="downflow"),
+                      swaps=[dict(part="aircleaner2", near=(.188, .898, 1.419), args=dict(r=.102, H=.068, snorkel_dir=(0, 1)), floor=.868)]),
     "tezla": dict(battery=dict(kind="agm", brand="VOLTAIC", spec="12V  LOW VOLTAGE  45Ah", accent=(.75, .75, .78)),
-                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .662, 1.32))]),
+                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .662, 1.32))],
+                  swaps=[dict(part="valvebody2", near=(-.02, .642, 1.32), args=dict(rgb=(.50, .51, .53)), ports=True),
+                         dict(part="bottle2", near=(.215, .675, 1.34), on=True, args=dict(rgb=(.90, .89, .85), fluid=(.12, .42, .55), level=.6), ports=True)]),
     "porch": dict(battery=dict(kind="euro", brand="VOLTHAUS", spec="12V  44Ah  210A DIN", accent=(.75, .75, .78), holddown="foot"),
-                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .647, 1.147))]),
+                  fusebox=dict(kind="de"), coils=None, force=[("battery", (-.285, .647, 1.147))],
+                  swaps=[dict(part="bottle2", near=(-.205, .64, -1.998), on=True, args=dict(rgb=(.90, .89, .85), fluid=(.30, .55, .22), level=.55), ports=True),
+                         dict(part="ecu2", near=(-.06, .469, -1.743), on=True, args=dict(plate="ZUNDMODUL"))]),
 })
 
 def make_of(slug):
@@ -513,6 +520,46 @@ def fit(slug, src, parts_path, dst):
             added += new; hit = clash(new, P[kv])
             report.append(dict(part="coils2", banks=[dict(n=len(b["pts"]), line=round(b["line"], 3), ax=b["ax"], mid=np.round(b["pts"].mean(0), 3).tolist(), own_loom=b.get("loom_off"), letters=b.get("letters")) for b in banks],
                                took=int(gone.sum()), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
+    for sw in (mk or {}).get("swaps", []):
+        # a box named by hand (the car's own stand-in for a part): out, with what lies on it if asked; the part in its room
+        n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)
+        np.minimum.at(lo_, tl, P[T].min(1)); np.maximum.at(hi_, tl, P[T].max(1)); s_ = hi_ - lo_; c_ = (lo_ + hi_) / 2
+        cn_ = np.bincount(tl, minlength=n_); alive = np.bincount(tl, weights=keep.astype(float), minlength=n_) == cn_
+        d_ = np.linalg.norm(c_ - np.asarray(sw["near"]), axis=1); d_[~(alive & (cn_ <= 3000) & (s_.max(1) < .45))] = 9
+        k = int(np.argmin(d_))
+        if d_[k] > .03: report.append(dict(part=sw["part"], missing=sw["near"])); continue
+        a0, b0 = lo_[k].copy(), hi_[k].copy(); ids = [k]
+        if sw.get("on"):
+            on = alive & np.all((lo_[:, [0, 2]] > a0[[0, 2]] - .012) & (hi_[:, [0, 2]] < b0[[0, 2]] + .012), 1) & (lo_[:, 1] > b0[1] - .03) & (hi_[:, 1] < b0[1] + .06) & (s_.max(1) < .2)
+            ids += [i for i in np.nonzero(on)[0] if i != k]
+        gone_ = np.isin(tl, ids); keep &= ~gone_
+        top = max(hi_[i][1] for i in ids); ctr = (a0 + b0) / 2
+        base = np.r_[ctr[0], sw.get("floor", a0[1]), ctr[2]]
+        args = dict(sw.get("args", {}))
+        if sw["part"] != "aircleaner2":
+            args.update(L=float(s_[k][0]), W=float(s_[k][2]), H=float(s_[k][1]))
+        else:
+            args["neck_drop"] = float(base[1] - a0[1])
+        if sw.get("ports"):
+            kv_ = np.unique(T[keep].ravel()); Q = P[kv_]
+            near_ = np.all((Q > a0 - .02) & (Q < b0 + .02), 1)
+            ports = []
+            if near_.any():
+                vt = np.full(len(P), -1); vt[T.ravel()] = np.repeat(tl, 3); pid = vt[kv_][near_]
+                for j in np.unique(pid):
+                    if cn_[j] < 40 or s_[j].max() < .06 or s_[j].max() > .9: continue
+                    V = Q[near_][pid == j]; dd = np.maximum(0, np.maximum(a0 - V, V - b0)); e = V[np.argmin(np.abs(dd).sum(1))]
+                    ring = P[np.unique(T[tl == j].ravel())]; ring = ring[np.linalg.norm(ring - e, axis=1) < .025]
+                    r = float(np.clip(np.linalg.norm(ring - ring.mean(0), axis=1).max() * .8, .006, .016))
+                    ports.append((ring.mean(0), r))
+            args["ports"] = [(tuple(to_lib(q, 0, (0, 0, 0))[0]), r) for q, r in ports[:4]]
+        clear(); build(sw["part"], dict(args, at=tuple(to_lib(base, 0, (0, 0, 0))[0])))
+        new = []
+        for ob in list(bpy.data.objects):
+            p_, n_2, t_, col, metal = arrays(ob)
+            new.append(dict(P=to_car(p_, 0, (0, 0, 0)), N=to_car(n_2, 0, (0, 0, 0)), T=t_, col=col, metal=metal, name=ob.name, uv=(0.0, -1.0)))
+        added += new
+        report.append(dict(part=sw["part"], at=np.round(base, 3).tolist(), took=len(ids), ports=len(args.get("ports", [])), tris=int(sum(len(x["T"]) for x in new)), hood_gap=hood_gap(new, hood)))
     if mk and mk.get("radiator") and not os.environ.get("FIT_NO_RADIATOR"):
         # a flat dark slab standing in for the radiator: out with its side strips; a real one in its place, necks to the hoses
         n_ = tl.max() + 1; lo_ = np.full((n_, 3), 9.); hi_ = np.full((n_, 3), -9.)

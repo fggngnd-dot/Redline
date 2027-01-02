@@ -26,9 +26,9 @@ def band(bm, c, a, u, v, r, w, t, seg=28, gap=0.0):
         rings.append([bm.verts.new(c + d * rr + a * ww) for rr, ww in ((r, -w / 2), (r + t, -w / 2), (r + t, w / 2), (r, w / 2))])
     for i in range(n):
         for k in range(4):
-            bm.faces.new((rings[i][k], rings[i][(k + 1) % 4], rings[i + 1][(k + 1) % 4], rings[i + 1][k]))
+            bm.faces.new((rings[i][k], rings[i + 1][k], rings[i + 1][(k + 1) % 4], rings[i][(k + 1) % 4]))   # (faces out)
     if gap > 0:
-        bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+        bm.faces.new(rings[0]); bm.faces.new(rings[-1][::-1])
     else:
         pass
 
@@ -49,7 +49,7 @@ def hose_clamp(at, axis, r, kind='worm', up=(0, 0, 1), rgb=(.70, .71, .72)):
         def h(bm):
             hc = c + u * (r + .0045)
             res = bmesh.ops.create_cube(bm, size=1)['verts']
-            for vv in res: vv.co = hc + a * vv.co.x * .010 + v * vv.co.y * .013 + u * vv.co.z * .0065
+            for vv in res: vv.co = hc + a * vv.co.x * .010 - v * vv.co.y * .013 + u * vv.co.z * .0065   # (a, -v, u): right-handed, faces out
         def s(bm):
             sc = c + u * (r + .0052)
             cyl(bm, sc - v * .010, sc + v * .008, .0026, 10)              # the screw along the band
