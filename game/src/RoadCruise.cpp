@@ -81,7 +81,7 @@ Heading RoadCruise::nextHeading(const World& w, int lx, int lz, Heading h)
 }
 
 redline::physics::DriverInput RoadCruise::step(const World& w, const redline::physics::VehicleState& car,
-                                               const std::vector<glm::vec2>& others)
+                                               const std::vector<glm::vec2>& others, const std::vector<glm::vec2>& velocities)
 {
     redline::physics::DriverInput in;
     const glm::vec2 pos = flat(car.position);
@@ -234,7 +234,15 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
     }
     const bool edging = m_edgeFor > 0;
     const float reach = edging ? 10.0f : std::max(25.0f, speed * speed / (2.0f * 5.0f) + 15.0f);
-    for (const glm::vec2& o : others) {
+    // A car on the way is followed the way a careful driver follows (Gipps' safe speed): never faster than lets it
+    // stop behind that car even if that car brakes as hard as a car can (8 m/s^2) the moment after this look, braking
+    // itself at 4.5 m/s^2 after a 0.3 s reaction; and no closer than 1.5 s behind it at its speed. The distance is
+    // measured to the car along the path (not in 2 m steps), its speed along the path from `velocities`. (01-02:
+    // following a car that braked hard it only began braking 17 m back at 10 m/s, and hit it at 18 km/h: the old
+    // rule took every car as standing and, tracked loosely, braked late.)
+    float reqDecel = 0.0f; // the braking the nearest car on the way calls for now (m/s^2)
+    for (size_t k = 0; k < others.size(); ++k) {
+        const glm::vec2& o = others[k];
         if (glm::dot(o - pos, o - pos) > (reach + 5.0f) * (reach + 5.0f))
             continue;
         for (float s = 3.0f; s <= reach; s += 2.0f) {
@@ -244,7 +252,23 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
             const float uIn = std::fmod(u, pitch);
             const float wide = edging ? 1.6f : (uIn < w.roadWidth() + 2.0f || uIn > pitch - 2.0f) ? 4.5f : 2.2f;
             if (glm::dot(o - p, o - p) < wide * wide) {
-                want_v = std::min(want_v, edging ? std::max(0.0f, s - 6.5f) : std::sqrt(2.0f * 5.0f * std::max(0.0f, s - 7.0f)));
+                if (edging) {
+                    want_v = std::min(want_v, std::max(0.0f, s - 6.5f));
+                    break;
+                }
+                glm::vec2 t = pathPoint(w, u + 1.0f, m_side) - pathPoint(w, u - 1.0f, m_side);
+                t = glm::length(t) > 1e-4f ? glm::normalize(t) : fwd;
+                const float gap = std::max(0.0f, s + glm::dot(o - p, t) - 7.0f); // (7 m centre to centre: nose to tail)
+                const float lead = k < velocities.size() ? std::clamp(glm::dot(velocities[k], t), 0.0f, 40.0f) : 0.0f; // (a car just set down: no jump)
+                const float b = 4.5f, tau = 0.3f, hard = 8.0f;
+                const float v = std::max(speed, 0.0f);
+                const float safe = -b * tau + std::sqrt(std::max(0.0f, b * b * tau * tau + b * (2.0f * gap - v * tau + lead * lead / hard)));
+                const float timeGap = lead + (gap - 1.5f * lead) / 1.5f; // closes on a 1.5 s gap, no faster
+                want_v = std::min(want_v, std::max(0.0f, std::min(safe, std::max(timeGap, lead * 0.5f))));
+                // Closing on it: the braking that stops the closing before the gap runs out.
+                const float closing = v - lead;
+                if (closing > 0.0f)
+                    reqDecel = std::max(reqDecel, closing * closing / (2.0f * std::max(gap, 0.5f)));
                 break;
             }
         }
@@ -267,6 +291,12 @@ redline::physics::DriverInput RoadCruise::step(const World& w, const redline::ph
     const float err = want_v - speed;
     in.throttle = err > 0.0f ? std::clamp(err * 0.35f, 0.0f, 1.0f) : 0.0f;
     in.brake = err < -1.0f ? std::clamp(-err * 0.25f, 0.0f, 1.0f) : 0.0f;
+    // Braking a car ahead calls for goes straight to the pedal (full brake is about 8 m/s^2), not only through the
+    // speed error, which lags behind a car that stops short.
+    if (reqDecel > 1.0f && speed > 0.5f) {
+        in.throttle = 0.0f;
+        in.brake = std::max(in.brake, std::clamp(reqDecel / 8.0f + 0.1f, 0.0f, 1.0f));
+    }
     return in;
 }
 
