@@ -2981,14 +2981,16 @@ void main()
             roughness = mix(roughness, 0.42, sunFade * 0.7);
             mirror *= 1.0 - sunFade * 0.6;
             // Clear coat failing in patches on the roof and bonnet (the oldest cars).
-            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
-            albedo = mix(albedo, albedo * 0.72 + 0.02, peel);
-            roughness = mix(roughness, 0.78, peel);
+            // Clear coat gone chalky in soft, ragged patches (see the D3D12 twin).
+            float peel = smoothstep(0.56, 0.72, valueNoise3(Lp * 2.7) * 0.6 + valueNoise3(Lp * 11.0) * 0.25 + valueNoise3(Lp * 37.0) * 0.15) * up * smoothstep(0.5, 1.0, wear);
+            albedo = mix(albedo, albedo * 0.86 + 0.012, peel);
+            roughness = mix(roughness, 0.62, peel);
             mirror *= 1.0 - peel;
             flake *= 1.0 - peel;
             // Stone chips: specks of grey primer where the road throws grit.
-            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
-            albedo = mix(albedo, vec3(0.32, 0.32, 0.3), chip);
+            // Only where a chip is big enough on screen to read as one (see the D3D12 twin).
+            float chip = step(1.0 - 0.012 * wear * (0.3 + mask), hash13(floor(Lp * 260.0))) * (1.0 - smoothstep(0.25, 0.6, length(fwidth(Lp)) * 260.0));
+            albedo = mix(albedo, vec3(0.24, 0.24, 0.23), chip);
             roughness = mix(roughness, 0.6, chip);
             // Rust: where water sits (low, the arches, the creases), blooming out from the seams,
             // a dark ring of bubbled paint round it and rust-brown runs below.
@@ -3037,8 +3039,10 @@ void main()
             mirror *= 1.0 - 0.8 * craze;
             metal *= 1.0 - 0.6 * craze;
             flake *= 1.0 - 0.6 * craze;
-            float soot = smoothstep(edge - 0.2, edge - 0.02, sn) - bare;
-            albedo = mix(albedo, albedo * 0.3 + 0.015, soot * 0.85);
+            // A thin rim of cracked, lifted paint round the bare steel. (A wide dark band, scorched-looking, read as
+            // grey camouflage blotches over a crumpled white hood with no fire anywhere: PC check 8.)
+            float soot = smoothstep(edge - 0.06, edge - 0.01, sn) - bare;
+            albedo = mix(albedo, albedo * 0.62 + 0.01, soot * 0.7);
             roughness = mix(roughness, 0.72, soot);
             mirror *= 1.0 - soot * 0.85;
             flake *= 1.0 - soot;
@@ -3682,6 +3686,13 @@ void main()
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         if (strandRibbon) ao3 *= strandShade;
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        // Bare metal inside a car (uv.y -1: the engine bay's cam covers, runners, brackets; cabin fittings) has almost no
+        // diffuse colour, so the cabin lift above never reached it and the bay sat darker than the body round it. In
+        // daylight it gets a moderate share of the same neutral bounce as a broad sheen in its own metal colour.
+        if (vMaterial == MAT_METAL && abs(vUV.y + 1.0) < 2e-3)
+            ambient += f0 * f0 * dot(hemi, vec3(0.2126, 0.7152, 0.0722)) * 0.5 * (0.25 + 0.75 * max(N.y, 0.0)) *
+                       smoothstep(0.3, 1.5, uSunIntensity) * uAmbientIntensity * ao3; // (about a third of the cabin lift, in the metal's own
+                       // grey and mostly on its upward faces: an even lift turned trumpets and runners into flat white plastic)
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (its R lobe lit from above, and
             // a little from the horizon), so even dark hair in shade shows its strands.
@@ -3822,18 +3833,21 @@ void main()
             // share it and merge into one torn mass instead of reading as separate balls. Lit from the
             // sun's side by the same field (its tops, where it rises towards the light) and only a little
             // by the puff's own roundness; its underside orange over the flames (z).
-            // Its own fade into what stands behind it, over a puff's depth rather than 0.7 m, and against
-            // the farthest of five points round the pixel: faded per pixel, a puff drifting up a wall
-            // traced every window recess and frame through dense smoke as sharp dark lines.
+            // Its own fade into what stands behind it, over a puff's depth (3 m) rather than 0.7 m, averaged
+            // over the pixel and a ring of eight points 8 px round it. Per pixel, a puff drifting by a wall
+            // traced every window recess and blown-out edge as a sharp dark line (worst after DLSS: 12-31 PC
+            // check); against the farthest of four taps 12 px out it switched in big steps a tap's width
+            // from every edge (hard pale stairs round a blast's rubble). Nine even shares blur it in small steps.
             {
                 ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
-                float far = behind;
-                for (int t = 0; t < 4; ++t) {
-                    ivec2 o = ivec2(t < 2 ? (t == 0 ? 12 : -12) : 0, t >= 2 ? (t == 2 ? 12 : -12) : 0);
-                    float b2 = texelFetch(uSoftDepth, clamp(sp + o, ivec2(0), sz), 0).w;
-                    far = (b2 <= 0.0 || far <= 0.0) ? 0.0 : max(far, b2);
+                float sum = behind > 0.0 ? clamp((behind - here) / 3.0, 0.0, 1.0) : 1.0;
+                for (int t = 0; t < 8; ++t) {
+                    const ivec2 ring[8] = ivec2[8](ivec2(8, 0), ivec2(6, 6), ivec2(0, 8), ivec2(-6, 6), ivec2(-8, 0), ivec2(-6, -6),
+                                                   ivec2(0, -8), ivec2(6, -6));
+                    float b2 = texelFetch(uSoftDepth, clamp(sp + ring[t], ivec2(0), sz), 0).w;
+                    sum += b2 > 0.0 ? clamp((b2 - here) / 3.0, 0.0, 1.0) : 1.0;
                 }
-                soft = (far > 0.0 ? clamp((far - here) / 3.0, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+                soft = sum / 9.0 * smoothstep(0.3, 1.2, here);
             }
             float turn = -vDrawParams.y - 1.0;
             // A blast's fireball (fx/ExplosionFx: z = 4 + its heat, 0 cold soot .. 1 orange-yellow ..
@@ -3873,7 +3887,13 @@ void main()
             float fall = clamp(1.0 - rr * rr, 0.0, 1.0);
             fall *= fall; // (a smooth bell: no slope at its rim, so no edge to see)
             float dens = fall * 2.0 + (lump - 0.5) * (fireball ? 3.0 : 2.4) - (fireball ? 0.3 : 0.2); // (torn: the field eats into it)
-            float shape = smoothstep(0.0, 0.95, dens);
+            // (Faded out before the card's round rim: past it the field alone could still give the card some cover
+            // where its lumps run high, right out to the straight edges of its quad, which showed through a cloud
+            // of puffs as a hard rectangle and a seam across it, PC one-puff test 12-28.)
+            // (And over its outer half, torn by the field: a thick puff on its own, with nothing of its column over
+            // it, had its cover saturate right out to rr 0.8 and read as a solid ball with a hard round outline,
+            // PC smokeceil 01-01.)
+            float shape = smoothstep(0.0, 0.95, dens) * smoothstep(1.0, 0.45, rr + (lump - 0.5) * 0.5);
             cover = clamp(min(max(vDrawParams.x, 0.0), 1.3) * soft * shape * 1.3, 0.0, 1.0);
             float nx = cq.x, ny = -cq.y;
             vec3 Nw = normalize(Rh * nx * 0.45 + vec3(0.0, ny * 0.45 + (topLit - 0.5) * 1.6, 0.0) + Vh);
@@ -3904,6 +3924,9 @@ void main()
                 color = mix(color * (1.0 - 0.8 * clamp(fireHeat * 2.0, 0.0, 1.0)) + sootGlow, fire * (0.55 + 1.6 * smoothstep(0.6, 1.2, T)), burn); // (fresh soot darker than the cloud it becomes)
                 cover = max(cover, clamp(shape * 1.7, 0.0, 1.0) * soft); // (fire is never see-through)
             }
+            // Debug view 2 on a puff (see D3D12Shaders.inl): its lighting terms, not flat.
+            if (uDebugView == 2)
+                color = (indoors ? vec3(0.0, 0.5, 0.0) : vec3(lit, lump, upFace)) * 0.25 / max(uExposure, 1e-4);
         } else if (haze) {
             // The smoke column (tools/fire 'plume'): colour = how much of the sun (r), the sky (g)
             // and the fire below (b) reaches the smoke seen there, worked out through the
@@ -4008,9 +4031,27 @@ void main()
             // as one curling plume rather than a string of beads.
             // The eddies are 3D (they were 2D, across and up: seen from above, as tyre smoke
             // is from a chase camera, each puff was a plain round disc: vvslov's 12-26 playtest).
-            vec3 q3 = P * 5.5 + vec3(uTime * 0.6, -uTime * 1.0, uTime * 0.4);
+            // (Finer and faster, 18 cm eddies racing up through it at 5 a second, the frames' temporal blending smeared
+            // them into hard vertical streaks: radiator steam on vvslov's PC looked like stretched square sprites.)
+            vec3 q3 = P * 3.2 + vec3(uTime * 0.22, -uTime * 0.4, uTime * 0.16);
             float eddy = valueNoise3(q3) * 0.6 + valueNoise3(q3 * 2.3 + 4.1) * 0.4;
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.85, nv) * smoothstep(0.38, 0.8, eddy * (0.5 + 0.65 * nv)) * 1.8;
+        }
+        if (vMaterial != MAT_RAIN) {
+            // Soft where it meets what stands behind it, averaged over the pixel and a ring of eight points 6 px
+            // round it (with no fade at all a wisp or dust puff cut a hard line wherever it passed into a wall,
+            // and drew a blown-out window's edges as thin dark lines through the smoke: 12-31 PC check).
+            float here = length(uCameraPos - P);
+            ivec2 sp = ivec2(gl_FragCoord.xy), sz = textureSize(uSoftDepth, 0) - 1;
+            float b0 = texelFetch(uSoftDepth, sp, 0).w;
+            float sum = b0 > 0.0 ? clamp((b0 - here) / 0.6, 0.0, 1.0) : 1.0;
+            for (int t = 0; t < 8; ++t) {
+                const ivec2 ring[8] = ivec2[8](ivec2(6, 0), ivec2(4, 4), ivec2(0, 6), ivec2(-4, 4), ivec2(-6, 0), ivec2(-4, -4),
+                                               ivec2(0, -6), ivec2(4, -4));
+                float b2 = texelFetch(uSoftDepth, clamp(sp + ring[t], ivec2(0), sz), 0).w;
+                sum += b2 > 0.0 ? clamp((b2 - here) / 0.6, 0.0, 1.0) : 1.0;
+            }
+            paneAlpha *= sum / 9.0;
         }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
@@ -4020,8 +4061,20 @@ void main()
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
 #ifndef PROBE
-        if (!indoors && uProbeOn != 0)
-            refl = probeLookup(reflect(-V, N), 0.0);
+        if (!indoors && uProbeOn != 0) {
+            vec3 Rg = reflect(-V, N);
+            refl = probeLookup(Rg, 0.0);
+            if (vMaterial == MAT_CARGLASS) {
+                // Blurred by how fast the reflection turns, never sharper than mip 1.5 (see the D3D12 twin).
+                vec3 dRx = dFdx(Rg), dRy = dFdy(Rg);
+                float turn = sqrt(max(dot(dRx, dRx), dot(dRy, dRy)));
+                float glassLod = clamp(log2(max(turn * 81.0, 1.0)) + 1.5, 1.5, 4.5);
+                vec3 gT = normalize(cross(Rg, abs(Rg.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                vec3 gB = cross(Rg, gT);
+                refl = probeLookup(Rg, glassLod) * 0.4 + 0.15 * (probeLookup(normalize(Rg + gT * 0.035), glassLod) + probeLookup(normalize(Rg - gT * 0.035), glassLod) +
+                                                                 probeLookup(normalize(Rg + gB * 0.035), glassLod) + probeLookup(normalize(Rg - gB * 0.035), glassLod));
+            }
+        }
 #endif
         color = mix(color * 0.35, refl, clamp((Fp * 1.2 + 0.2) * uReflect, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
@@ -4031,7 +4084,7 @@ void main()
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
             // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
             // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
-            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.0 + 0.08) * uReflect, 0.0, 1.0)) + color * 0.2;
             paneAlpha = clamp((vUV.x > 2.5 ? 0.58 : 0.36) + (vUV.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
     }
@@ -4235,6 +4288,7 @@ uniform sampler2D uSurface; // xyz normal, w distance (0 = sky)
 uniform mat4 uViewProj;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
+uniform float uTime;
 out vec4 fragColor;
 
 vec3 rayDir(vec2 uv)
@@ -4252,7 +4306,10 @@ void main()
     vec3 dir = rayDir(vUv);
     vec3 P = uCameraPos + dir * dist;
     vec3 V = -dir;
-    float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5);
+    // Within a few metres (sat in a car, a room's corner up close) half a metre is a whole cabin: every dash,
+    // door and visor shaded every other one, through so few far-apart steps that a light cabin came out
+    // covered in soft dark speckle (the Arc, 12-27). Up close the reach shrinks to creases-and-gaps size.
+    float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5) * mix(0.3, 1.0, smoothstep(0.6, 4.0, dist));
     // Ground-truth ambient occlusion (GTAO): in a few slices through the
     // view direction, find the highest horizon on each side and integrate
     // the cosine-weighted sky that the normal can still see between them.
@@ -4262,7 +4319,9 @@ void main()
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
     if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
     radiusPx = min(radiusPx, 160.0);
-    float noise = hash12(gl_FragCoord.xy);
+    // Interleaved gradient noise, shifted every frame (as the bounce light's rays): neighbours take well spread
+    // slices and TAA settles them smooth. A fixed white-noise pattern stayed put as grain the blur couldn't hide.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 37.31) * 0.618034);
     float spin = noise * 3.14159265;
     const int kSlices = 2, kSteps = 6;
     float visibility = 0.0;
@@ -4361,6 +4420,9 @@ uniform float uBounce; // screen-space bounce light strength (0 = off)
 // The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
 uniform sampler2D uCloudLight;
 uniform sampler2D uCloudDepth;
+uniform sampler2D uSmokeLight; // smoke volumes (GLSmokeShaders.inl), half size: rgb light, a what shows through
+uniform sampler2D uSmokeDepth; // x where the smoke starts along the ray, y where it is mostly opaque (m)
+uniform float uSmokePass;      // 1 = the smoke pass ran this frame
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -4529,8 +4591,11 @@ void main()
             vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
             vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
             vec3 P = uCameraPos + dir * sd.w;
-            c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
-            if (dot(sd.xyz, sd.xyz) > 1e-6) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
+            // Only on the share of the surface that still shows: smoke, fire and glass drawn over it multiplied
+            // the colour's alpha down (its edges came through a dense cloud as dark lines otherwise).
+            float open = clamp(texture(uScene, vUv).a, 0.0, 1.0);
+            c = mix(c, applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w), open);
+            if (dot(sd.xyz, sd.xyz) > 1e-6 && open > 0.01) c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw) * open;
         }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {
@@ -4578,6 +4643,36 @@ void main()
             c *= T;
         }
         c += cl.rgb * f;
+    }
+    if (uSmokePass > 0.5) {
+        // Smoke volumes over everything, except what stands in front of where the smoke starts (as the
+        // clouds above): a surface inside the smoke gets the share of it that lies in front of it.
+        // (a 3 x 3 tent over the half-size light hides the march's per-pixel jitter; each tap counts less the
+        // shorter its own march stopped than this pixel's depth, while still mostly see-through: else at a
+        // blown-out window's edge the room's pixels took the wall's thin smoke, thin dark stepped lines round
+        // the opening, 12-31 PC check. Same as D3D12SmokeShaders.inl's smokeOver.)
+        vec2 sh = 1.0 / vec2(textureSize(uSmokeLight, 0));
+        float dist = texture(uSurface, vUv).w;
+        float margin = max(0.08 * dist, 0.5);
+        vec4 sum = vec4(0.0), plain = vec4(0.0);
+        float wsum = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec2 tuv = vUv + vec2(x, y) * sh;
+                float tent = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) / 16.0;
+                vec4 l = texture(uSmokeLight, tuv);
+                float reach = texture(uSmokeDepth, tuv).y;
+                float w = tent;
+                if (dist > 0.0 && dist > reach + margin)
+                    w *= mix(1.0, exp(-(dist - reach - margin) / margin), clamp(l.a * 2.0 - 0.6, 0.0, 1.0));
+                sum += l * w;
+                wsum += w;
+                plain += l * tent;
+            }
+        vec4 sl = wsum > 0.02 ? sum / wsum : plain;
+        vec2 fs = texture(uSmokeDepth, vUv).xy;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fs.x) / max(fs.y - fs.x, 0.3), 0.0, 1.0);
+        c = c * mix(1.0, sl.a, f) + sl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

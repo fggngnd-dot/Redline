@@ -102,6 +102,9 @@ struct Ordnance {
     uint32_t stuckCar = 0;   // ...to a car (its id), riding along with it
     glm::vec3 carLocal{0.0f}, carLocalNormal{0.0f, 1.0f, 0.0f};
     float motor = 0.0f;      // rockets: seconds the motor has burned
+    glm::vec3 from{0.0f};    // where it was launched
+    glm::vec3 heading{0.0f, 0.0f, 1.0f}; // the way it last flew (a rocket lying still points this way)
+    bool dud = false;        // (no longer set: rockets always go off; kept for old saves and the dud clean-up)
 };
 
 // Small sounds ordnance makes before it goes off (GunAudio).

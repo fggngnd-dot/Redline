@@ -46,7 +46,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   lit dials. Trim needs no UVs: a pack marks each cabin vertex with a trim code in `uv.x` (`uv.y` -1 = inside) and
   the lit shaders lay it on in the car's own frame: 1-6 are real scans (leather, worn leather, suede, carpet,
   vinyl, cloth; credited in `assets/CREDITS.md`), 7 moulded plastic, 8 soft-touch, 9 brushed metal, 10 mesh,
-  11 carbon fibre (the last five drawn by the shader). The fraction of the code is how worn by hands it is (a
+  11 carbon fibre (the last five drawn by the shader). A handed-over pack made before the converter set the inside
+  mark gets it as it loads (`markCarInside` in `game/src/OneOffCars.cpp`, the same rule as `convert.py`'s
+  `mark_inside`: above the sill, inside the body's outline, away from the wheel arches), so road mud stays off its
+  seats, dash and door cards. A pack that carries marks already keeps them, and the rule still runs on what it
+  left unmarked (a detail-raised cabin marks only what it trims: without the rule, chrome dash lettering and a
+  truck's fuel tank took road grime as if outside). The fraction of the code is how worn by hands it is (a
   steering rim). In a car or at its open door the exposure opens up, as a camera's does looking into a cabin
   (`REDLINE_NO_CABIN_EXPOSURE=1` to compare). Up close a car may take 1.9M triangles and 80 MB on the GPU
   (`RedlineDrivingChecks`); `check_seats.py` checks the seats and the cabin from inside.
@@ -81,6 +86,45 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   low dash top, which had a stair-stepped darker patch), `footwell_wall` (off for a floor that runs flat to the
   windscreen), `dash_low` and `toe_board` (the under-dash and toe board carpeted or grained instead of moulded,
   which took the shader's kick scuffs in jagged pale patches).
+  The fifth batch covers the city's work trucks: the Xpeditious rear packer, Overhand 28 front loader,
+  Sidewinder 28 recycling truck, Workstir patcher, Snowstir 7400 plow, G-650 rollback, Skyline 107 ladder truck,
+  Econo-Lie kennel van and G-750 bucket truck (built on today's light packs; versions on the far-body zips wait in
+  Redline-Vehicles for the far-body loader). New spec
+  key: `card_insert` (off: one finish over the whole door card, with no lighter "insert" picked out by colour; on
+  the work cabs that cut the card's pale strip into a sawtooth).
+  The sixth batch covers the next most-seen traffic: the two box vans in everyday traffic (G-650 Mover 26, Hikari
+  16) and the seven supercars parked at the kerb in the wealthy districts that weren't raised yet (Vesper GT8,
+  Kestrel V10, E-One, Serafino V12, Cuneo 512, Apex GT3 R, Stormhawk 66). The Apex GT3 R race car keeps its bare
+  grey floor (`keep_floor`) with ribbed rubber mats; the E-One's white door cards take `card_insert` off.
+- **Supercars' own engine bays** (batch 4): about twenty of vvslov's supercars shared one stand-in engine (a dark
+  block, two red coil-overs across it). `tools/cars/newset/rebay.py SLUG IN OUT --parts P` finds the stand-in by
+  its coils, takes it out and builds the car's own engine in its place (flat-six and flat-twelve air-cooled, V6 to
+  W16, an electric drive unit; the Halcyon Turbine keeps vvslov's own turbines) with the bay kit around it (`tools/cars/oneoffs/midbay.py`: turbos or collectors,
+  intercoolers, coolant header, harness, transaxle). Modern V engines get open throttle trumpets on a carbon tray
+  (naturally aspirated V10s and V12s) or a carbon cover with the maker's badge, polished runners, coil packs and a
+  strut brace in the maker's own finish (`brace_look`: Falke titanium, Lancet carbon, Serafino polished alloy,
+  Valdoro gold, Vargr black flat bar, Minato gunmetal, Halcyon brushed alloy, Sovrano chrome flat bar); where vvslov painted the stand-in's cam covers (the Umbra's orange, the
+  Stormhawks' blue) the new ones are painted the same, and his red pushrod coil-overs stay where he put them.
+  His own bay pieces around the stand-in (tube frames, boxes, light strips) come back wherever the new engine
+  leaves room. Every piece must clear the body and stay under the shut lid (the lid and any engine glass count),
+  and nothing reaches back to the tail. `tools/cars/newset/seatdrop.py` fits the seats to the seated driver: it lowers a low car's front
+  seats (frame to the floor, cushion pressed thinner, hips down in the `.parts`), lays the backs back about the
+  cushion seam as far as the bulkhead allows (`--recline`), and brings the wheel back level on a longer column
+  shroud (`--reach`, up to 18 cm, the `.parts` steering pivot with it); the backrest angle it ends at is written
+  as `seat_back SEAT DEG` in the `.parts`. Where a head still meets the roof, `--sink` presses a shallow seat
+  well into the floor pan and the underbody together (never below the car's lowest point; `--cushion-keep` lets a cushion press thinner than half), and `--liner-up`
+  lifts the roof lining over the front seats toward the roof skin; no roof is raised. Headrest pads and
+  harness slots lay back with their seat. Bare metal inside a car (`uv.y` -1) gets a small share of the cabin's
+  daylight lift as a sheen in its own grey, mostly on its upward faces.
+  A car no driver fits in is redesigned, never given a bubble or an add-on (vvslov, 12-31). The first is the
+  Falke K12 (`tools/cars/newset/k12_rework.py`): its wheel rim sat on the driver's thighs, so the seated pose
+  lifted him into the roof. The greenhouse is raised 20 cm in one smooth warp (the roof at 1.13 m, just over
+  the 1.10 m rear wing, so the top of his hair clears it sitting upright or in the seated pose; the nose,
+  doors, door mirrors and wing as they were), the roll cage's roof bars rise
+  with it and spread out to the side glass, the sun visors fold up against the new lining, and the wheel with
+  its column and shroud moves 8 cm up and 5 cm forward. So the front doesn't look squashed under the taller
+  roof, the front wings and nose then rise 7 cm in one smooth stretch (`k12_nose.py`; the top of the front arch
+  stays, so it still hugs the tyre). The middle and far bodies carry the same roof and nose.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
   Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
@@ -93,6 +137,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+  A handed-over emergency vehicle's flashing lamps (`lamp_beacon_red` / `_blue` in its file, the `beacon`
+  boxes in its `.parts`) light on the lamps' own faces (`ServiceView::lightBar`), found in its body and its
+  work pieces inside each box: a box is drawn lit only when no faces are found and it is lamp-sized (35 cm).
+  Lighting the whole box made a fire truck's row of side LEDs one glowing slab down its flank.
 - **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
   Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
   keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`
@@ -203,6 +251,159 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Ronin GTR-6 mk2 after the Final, the La Reina SS after the 57 and 64, the Zephyr VT before the VT-R). The
   handoff's plain "Rampart" GTO is the **Corliss Rampart 400** here, because the military Rampart truck has the
   name. Each set's packs are listed in `assets/vehicle-lists/true-to-life-2.txt` and `true-to-life-3.txt`.
+- **Airport set, its cars** (`addAirportSetCars`, catalogue 320-324): the 1996 Garland Homeward and 2023 Hoshida
+  Fernway minivans (sliding back doors), the 1995 Hoshida Thimble and 2022 Pembrey Tuppence hatchbacks in everyday
+  traffic, and the Garland Trailmaster Pathlight, the airport's yellow-and-black follow-me car with its FOLLOW ME
+  roof sign, which never joins town traffic. Its four planes are the aircraft thread's. Packs in
+  `assets/vehicle-lists/airport-set.txt`.
+- **Airport set, its ground machines** (`addAirportSetMachines`, catalogue 325-334, class "Airport ground
+  machines" in the dev menu's VEHICLES tab, never in town traffic): the Kessel Towline 25 baggage tug, Beltline 75
+  belt loader and Uplift 15 container loader; the Garland G-550 Gangway stair truck and G-550 Bluewater lavatory
+  truck; the G-750 Galley Lift catering truck, Tarmac Refueler and Frostbreaker de-icer; the Prairie Coach
+  Concourse 40 apron bus; and the Kazehara Hikari Helpmate medical lift. Each is held to its real airside speed
+  (16 km/h for the container loader up to 60 for the apron bus, 105 for the road-going trucks). The tug's
+  baggage carts are towed vehicles of their own (below).
+- **Kessel Groundswell 90 power cart** (catalogue 335, Airport class): the towed ground power unit. It is a full
+  trailer on a drawbar (`VehicleSettings::dolly`, `CarDesign::drawbar`): it stands on its own two axles, the drawbar's
+  eye drops over the pin at the tug's tail, and its front axle turns on a turntable like a castor, pointed the way
+  the axle is being pulled (`Vehicle::tow`). Spawning or driving either one (the dev menu's VEHICLES tab, "Put me in
+  it, on the road", or `--drive`) brings the tug with the cart behind it. `RedlineDrivingChecks` ("The airport's tug
+  and power cart") pulls it straight and round full lock: it follows in line, its front wheels turn, it stays
+  upright and the drawbar stays on the pin.
+- **Kessel Towline Baggage Cart** (catalogue 336, Airport class): cut from the tug's file as a towed vehicle, the
+  same drawbar trailer as the power cart, with a pin at its own tail (`CarDesign::rearPinZ`, `train 3`). The tug
+  comes with three of them, each cart's drawbar on the pin of the cart ahead (`Car::towing`, `CarSystem::spawnRig`
+  chains them); spawning or driving the cart brings the tug and the whole train. The coupling's collision table
+  holds a train: each link frees only its own pair. `RedlineCouplingChecks` ("A baggage train") pulls it straight
+  and round full lock: the carts run in line, every wheel stays down and every drawbar stays on its pin.
+  `RedlineDrivingChecks` judges a machine governed under 70 km/h at its own speed: it reaches most of that
+  speed, stops from it as briskly as a car does from 100, turns a steady 0.3 g and is swung round from 15 km/h.
+  The tug's and belt loader's back axles are bolted to the frame, as on the real machines, so their wheels hang
+  only a few centimetres (a `droop` line in the `.parts`, read by the game and `check_heavy.py`).
+- **"Any kind" set, its cars and buses** (`addAnyKindVehicles`, catalogue 340-345, `assets/vehicle-lists/any-kind.txt`):
+  the 1957 Pip 200 bubble car (a 200 cc scooter single, the whole front its door), the Scuderia Volante 67 (a 1967
+  three-litre grand prix car) and Volante Corse Volante 26 (a 2026 one), the Volante Corse Salt Spear land-speed
+  streamliner (geared for about 750 km/h, 6 degrees of lock), the 1954 Alder Road Duchess open-platform double-decker
+  and the 1937 Grassland Silverliner highway coach. None of them in town traffic: dev menu, showroom and driving
+  only. The two racers have no windscreen (`openCockpit`); the Duchess is held to its real 55 km/h. The Pip's
+  handling row gives it a scooter's flywheel and 10 inch wheels (`engine_inertia`, `wheel_mass` in
+  `assets/handling/handling.txt`): a car's would have eaten its 13 Nm. The set's boats and rail go to their own
+  threads; its working machines are below.
+- **RVs and campers** (`addRvs`, catalogue 360-379, `assets/vehicle-lists/rvs.txt`, class "RVs & campers"):
+  vvslov's set of 20, fifteen that drive themselves and five you tow: the 1978 Harlan Nomad Hightop and
+  2025 Hollweg Fernweh 4x4 camper vans, the 1963 Lindau Wander and 2022 Wander E pop-top vans, the 2016 Minato Hako
+  kei camper, the 1986 Harlan Bandera pickup camper, the 1974 Halloran Brightwater 74 class A and 2024 Cresthaven
+  31 class C motorhomes, and the 1937 Redfield House Car on four wheels; the 1975 Redfield Pathway 26 (front-wheel
+  drive, tandem rear wheels), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 and 2020
+  Nocturne diesel coaches (tag axle), the 1996 Halloran Second Bell school-bus conversion and the 2023 Nordlund
+  Fjell Polar 6x6 expedition truck on more. The nine small ones are converted from its game copy (at most 850k
+  triangles) by `tools/cars/newset/anykind.py` and `convert.py`, the six big ones by `anykind.py`, `service.py` (a third
+  axle from the file's `rear2` wheels; steering rods that are part of the body folded away from the tyres) and
+  `heavy.py`, with engines, gearboxes and governors like the real ones; handling from its research sheet and the real
+  vehicle it studied, with the steering lock its real turning circle allows. The vans' sliding doors run out
+  and back along one track with their carriage (`path` in the `.parts`), the back doors open with the boot. Judged
+  by `RedlineDrivingChecks` as vans and trucks. You can walk about inside them (see "Walking about inside an RV or
+  coach" below).
+- **Towed trailers** (catalogue 375-379, same list and class): the 1961 Larkmoor Skylight 26 aluminium caravan, the
+  1947 Larkmoor Dewdrop teardrop (single axle), the 2023 Halloran Payload 28 toy hauler and the 1984 Halloran
+  Pop-Top 10 folding camper, all on a ball hitch, and the 2025 Halloran Summit Ridge 40 fifth wheel, whose pin box
+  rides on a plate in the pickup's bed (`CarDesign::hitch`: 1 ball, 2 bed plate). They come hitched behind a
+  Garland G-1500 pickup (`towPartner`, `towPoint`: the ball 16 cm behind its bumper, the bed plate just ahead of
+  its back axle), from the dev menu, "Put me in it", `--drive` and a lone car show. Converted by `anykind.py` with
+  each one's coupler written in (`TRAILER`; a single axle's wheels are drawn once, `singleAxle`), with about 12% of
+  the weight on a ball and 20% on a bed plate, brakes on the trailer's own wheels, and a jack under the tongue it
+  stands on when unhitched.
+  - **Unhitching**: stand by the coupler with the rig still and press **F** ("F: unhitch it"): it stands on its
+    jack. **Hitching**: back the pickup straight onto it (within about 20 degrees and half a metre), as with a
+    semi; a pair you've just unhitched doesn't hitch again until it has been driven apart.
+  - **The Pop-Top folds**: packed for the road its roof sits on the box; unhitched, **F at its front** winds it up
+    for camp (the roof lifts on its four posts, the bunks slide out with their tents) and F again packs it down
+    (the door shuts first). Its door stays shut while it's packed (`camp` in its walk-in plan, its pieces' job
+    control `work:camp`; `--work-all 1` shows every car's work controls set).
+  - `RedlineCouplingChecks` hitches each one, pulls away to 80 km/h, stops, turns on full lock and backs onto it.
+- **Working machines** (`addAnyKindMachines`, catalogue 380-405, `assets/vehicle-lists/machines.txt`, class Work):
+  the building, farm, forest, airport, fire, snow and military machines and the moon rover from vvslov's any-kind set. Ten are Grizzard building machines.
+  Two run on tracks, the GX33 excavator and the Ox dozer. The
+  other eight run on wheels: the L90 wheel loader, the Colossus haul truck, the R12 roller, the F50 forklift, the
+  G14 grader, the AT60 all-terrain crane, the B3 backhoe loader and the Highlegs straddle carrier. They are
+  converted by `tools/cars/newset/anykind.py` and `machine.py`. Each machine's `MACHINES` entry names its levers,
+  the pieces that follow them, its rams (they aim at their partner pin), its tool tips and its steering. On the
+  wheeled ones the tyres are moving pieces (`wheels_hidden 1`), carried by four hidden physics wheels at the first
+  and last axle.
+  - **Wear and dirt** (vvslov 12-28): every machine looks used, not abandoned, with vvslov's colours and markings
+    kept. `tools/cars/newset/wear.py` bakes it into the packs (`wear 1` in the `.parts`). Brown earth and pale dust
+    gather in corners, track links and along the lower edges, and tyres carry mud between the lugs and up the
+    sidewall. Grease sits round the pins, and steps and handles are scuffed. Buckets, blades, forks and track shoes
+    are scraped to mid-grey steel, bright only at the lip and teeth tips. The paint is chipped off over the lower
+    third of the faces that push the earth, such as a dozer blade's front and a bucket's inside and underside. The
+    game keeps the baked paint grime (`CarModelData::bakedGrime`) and gives each machine its own dirt and age
+    (`CarDesign::workDirt`, `workAge`). Looked-after machines stay clean: the ice resurfacer, the 1934 fire engine
+    and the steam traction engine. Snow machines get pale salt dust, and the moon rover gets grey dust.
+  - **Driving**: the tracked machines steer by driving one track faster than the other (`VehicleSettings::tracked`).
+    The wheeled ones are geared to their own governed top speed, which runs from 11 km/h (roller) to 70 km/h
+    (crane). Their brakes are scaled to their weight.
+  - **Levers**: up to six, shown on screen for the first 10 s after you get in: **I / K** lift, **Q / E** swing,
+    **T / G** reach, **Shift+I / K** tilt, **Shift+Q / E** second swing, **Shift+T / G** second reach. Which
+    lever moves what depends on the machine: the excavator's boom, stick, bucket and house, the dozer's blade and
+    ripper, the loader's arm and bucket, the haul truck's bed, the forklift's forks, mast tilt and fork spread, the
+    grader's blade (lift, turn, shift, pitch) and ripper, the crane's boom, swing, telescope and outriggers, the
+    backhoe's loader arm and bucket and its digging boom, stick, bucket and swing, and the straddle carrier's
+    spreader, side shift, 20/40 ft reach and twistlocks. The roller has none: it just drives. The `.parts` lines are `lever N name`, `lever_range N lo hi`
+    and `swing_wraps` (a house that turns all the way round). The lever keys don't clash with the driving keys.
+    The body panel (**I**) and the test collapse (**K**) are off in a machine, and **Z** stays the turn signal.
+  - **Tools stop where they hit**: each `tip piece x y z` corner is swept from where it was to where the lever
+    would take it (`CarSystem::stepWork`). A bucket, blade or fork that would go into the ground, a wall or a parked
+    car stops there instead. A corner that starts in the ground can still lift out. `RedlineMachineChecks` moves
+    every lever both ways, then lowers each tool onto the ground and into a wall.
+  - **Farm and forest** (390-394): the 1951 Hartland 40 row-crop tractor on its narrow front, the 2025 Hartland 900
+    tractor, the Hartland Harvester combine, the Grizzard Timberjaw 8 forest harvester and the 1922 Hartland Traction 8
+    steam traction engine. The tractors' three-point hitch is on I / K (the 900's front hitch on T / G). The combine's
+    header is on I / K, its reel on Shift+I / K, its unloading auger on Q / E and its grain tank covers on T / G. The
+    combine steers by its back wheels. The harvester's crane works like an excavator's: swing, boom and jib, with
+    the head's tilt, its grip and the jib's extension on the Shift keys. The tractors and the steam engine drive
+    their big back wheels and the combine its big front ones, so axles with different tyres don't fight. The steam
+    engine's motion turns with its engine: its crankshaft, flywheel and governor spin, and its crosshead, connecting
+    rod and valve gear follow it round (`PieceDriver::Crank`, a table over one turn made by `machine.py`'s `crank` from
+    the file's quarter-turn poses). Its sound is real steam traction engines (`engines/steam`): one chuffing steadily on
+    the spot at a steam rally and two driving past, two beats a turn as a compound engine exhausts. The horn key
+    blows its chime whistle (`CarDesign::whistle`).
+  - **Airport, fire and the rink** (395-398): the Watchfire Firebreak 6x6 airport crash tender (two water turrets,
+    roof and bumper, each turning and aiming on a lever pair; a six-speed automatic to 115 km/h), the 1934 Watchfire
+    Imperial 1000 open-cab pumper (its windscreen folds flat, its spotlight swings), the Boreas Glaze electric ice
+    resurfacer (conditioner, snow tank and edger brush) and the Kessel Pushline 40 pushback tug (handed over as the
+    Grizzard Skidder T40 and given the airport set's make: its deck lettering and cab badge are redrawn in Kessel's by
+    `tools/cars/newset/rebadge.py`). The tug's cab rises 72 cm on I / K, and the driver's seat rises with it
+    (`seat_on` follows a sliding piece too). T / G lifts and drops its front and back hitch pins. Its `.parts` names
+    `point towbar`, where a tow bar's eye sits in the front hitch jaw under the pin (0, 0.475, 4.13 in the car's
+    frame), for the plane hitch to attach to. All four of its wheels steer: the physics steers the front pair to the
+    lock that gives the same turn. It doesn't push a plane yet, and the turrets don't spray water yet.
+  - **Snow, war and the moon** (399-404): the 1956 Boreas Longnight polar crawler (four tracked pontoons on two
+    axles that steer opposite ways; its searchlight on Q / E), the 2022 Boreas 600 snow groomer on two wide tracks
+    (blade lift, turn, tilt and wings, its tiller and side finishers), the 1948 Boreas Coach snow coach (skis in
+    front, tracks behind; only the tracks drive), the 1942 Corvane M-Half half-track (gun ring, gun and windscreen
+    armour on the levers), the 1943 Corvane Duckling amphibious truck (windscreen and surf shield; it drives into the
+    water and floats, below) and the 2034 Selene moon rover (six wheels, the outer pairs steering opposite
+    ways; its arm works like an excavator's, its gripper and solar wings on the Shift keys). Where the drawn tracks
+    or skis don't say where the physics stands, the `MACHINES` entry gives it (`axles`, or `crawler` for a tracked
+    one with no track path).
+  - **The Duckling in the water**: once water reaches its hull, the boats' own hull model holds it up
+    (`water::hullForces` on a `HullShape` for its 4.7 m steel hull: `vehicles/Amphibian.cpp`). Its propeller drives it
+    at about 9 km/h on the throttle (the brake backs it), and its rudder steers with the wheel. On land the water
+    leaves it alone. `RedlineMachineChecks` floats it in a 1.4 m lake, drives it and turns it. Nothing in the boats'
+    code changed for it.
+  - **The Ermine snowmobile** (405): the 2025 Boreas Ermine 850, ridden astride like a quad and listed with them.
+    Its skis steer and its track drives (`VehicleSettings::snowRunner`). The game tells it how much of what's under
+    each ski and the track is snow or ice (`WheelSurface::snow`, from the weather). On packed snow it does 118 km/h
+    and its skis bite. On bare road the skis skate, so it turns about half as hard on the same lock, the track's slide
+    rails drag, and it's held to 35 km/h (`bareSpeed`). `RedlineDrivingChecks` rides it flat out and through a turn
+    on each.
+  - **Walking inside a machine**: the Longnight (its two bunks, in by the back door), the Selene (its cabin and bunk,
+    in by the side hatch), the snow coach (its benches, stooped under a 1.64 m roof) and the M-Half's open troop bay
+    (its benches, in by the back door) have walk-in plans like the RVs'. `tools/cars/walkin.py` takes a cabin's
+    ceiling from `ROOF` when a roof rack or mast sits over it, and its seats and bunks from `SPOTS` when the
+    cushions read wrongly.
+  - `--seat-view` (with `--drive` and `--fly-at`) puts the camera at the driver's eyes. `REDLINE_HEAVY_WORK=arm_lift=0.5,...`
+    poses a still.
 - **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
@@ -212,6 +413,20 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   heavy trucks' are (`CarDesign::lazyLight`). Until then such a model carries no meshes at all, not even a
   stand-in body, and neither does a catalogue number held for a later block (slug `reserved`). Code that needs
   one's meshes now calls `carpacks::loadNow`.
+- **Distance versions and glass**: a handed-over car draws its full body under 14 m, its middle body with the
+  clear glass out to 60 m (`kCarMidReach` in `main.cpp`), and its far body past that, whose windows are tinted car
+  glass that reflects the sky. Packs made before 12-26 carried a solid black copy of the windows in the middle body
+  and black paint in the far one; the game drops and retints those as it reads the pack (`clearSolidGlass` in
+  `OneOffCars.cpp`), and the converters (`opaque(..., "drop")` for the middle body) no longer write them.
+- **Doors, hood and trunk**: up close a car's real panels swing on its pack's hinges. Past that, and on a dented
+  or crashed car, they're cut from its lighter body: `vehicles/DoorCuts` matches each triangle of the light,
+  glass and far bodies to the real door, hood or trunk it belongs to in the full pack (handed-over cars by their
+  `.parts`, Collection cars by their named pieces and hinges). `softbody/DamageView` swings exactly those triangles
+  on the same hinges, so a door no longer carries bits of fender, sill or seat, and it doesn't jump at 9 m. With a
+  door open, the full car shows out to 20 m. A wreck's doors still on their hinges open too, and a torn-off door
+  is the real door. `RedlineDoorChecks` fails a panel that gets no triangles, reaches more than 3 cm past its own
+  piece, or turns on a hinge more than 15 cm off it. It also lists the models it can't check (the old drawn police
+  cars and ambulance, and the time car, which use the generic door boxes). Car show: `--doors-open F`, `--show-shot`.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
@@ -321,10 +536,18 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the end that actually moved. `RedlineCrashChecks` hits a front corner and checks that nothing 2.5 m
   or more from it changes, in shape or in shading (across each triangle, as the shaders blend it). A
   panel that flies off has a back and closed edges, and comes away buckled and scraped, scorched if
-  the car cooked off. A car's own cook-off throws its doors, lids and bumpers but only bulges the
+  the car cooked off. A handed-over car throws its own door (window opening and all), hood and trunk lid,
+  cut where its real panels are (DoorCuts); a model without separate panels throws a cut-out slab. A car's own cook-off throws its doors, lids and bumpers but only bulges the
   shell, which sits there heat-browned, ash-grey and rusting. Radiator steam stays pale and thin
   while there's coolant to boil off; dark smoke comes only once the engine cooks dry.
   `--crash-demo N close` puts the camera a few metres from the barrier hit.
+- **Engine bays**: when a hit car's hood is no longer shut, the bay under it is the car's own. Within
+  20 m, while its full model is held (`OneOffDetail::bay`), the body triangles under the hood are cut
+  out of it once and drawn moving with the engine as the nose is pushed in. Further off, or for a car
+  without a full model, a shaded stand-in is drawn (engine, battery, air box), with a finned radiator
+  and fan only when the car's own body has no cooling stack. The front bumper piece takes only its outer
+  skin (within 9 cm of the car's outline), so the radiator, condenser and fans stay with the car when it
+  comes off.
 - **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
   and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
   the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
@@ -339,7 +562,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the glass, and the tyres sag and burn down to the rims. After about a minute and a half the whole car has
   gone up (`Dent::gutted`): the shell turns to ash, rust and soot and the glass is gone. The flames are flipbooks baked from real fire
   simulations (`tools/fire/`): upright cards facing the camera, bending together with the wind, soft where
-  they meet the car and the road, with heat shimmer above and a soot column on top. Sandbox flags:
+  they meet the car and the road, with heat shimmer above and a soot column on top. Its flickering orange light on the street is at full strength only at night: by day the sun drowns most of it (about an eighth is left). Sandbox flags:
   `--car-fire-at N`, `--car-fire-age S` (jump to S seconds alight), `--car-fire-out` (the burnt-out shell), `--car-fires N` (the nearest N cars at once).
 - **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
   wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
@@ -567,6 +790,28 @@ already converted: `convert_aircraft.py --polish assets/vehicles/<slug>`.
   it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
   shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
   real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
+- **Planes-01** (vvslov's set of 19, lettered Kestren Aerospace, plus the
+  Marrable Brothers No. 1 of 1903). Each is flown by the same sizer (`aircraft/Planes.cpp`, `planeFlight`):
+  its real class's wing, weight, power or thrust and top speed on the nearest flown yardstick (the Whinchat for
+  light singles and twins, the Brambling for heavy turboprops, the Zephyrine for light jets, the Cloudbreak for
+  heavy jets). Light planes: Wheatear (a Cessna 310's class), Whimbrel (Navajo), Stonechat (T-6 Texan II),
+  Turnstone (Beech 18, tail wheel), Redstart (a raced Bearcat), Sanderling (H-1 racer), Godwit (Long-EZ
+  canard), Dabchick (ICON A5 amphibian), Treecreeper (Quicksilver ultralight), Hoopoe (X-19, flown with its
+  propellers forward), Whitethroat (Me 163 rocket plane), the No. 1 (flown lying prone in its hip cradle).
+  Jets: Graupel (T-45 trainer, two seats in tandem), Foehn (Vampire, twin tail booms), Hoarfrost (MiG-15
+  class), Afterglow (HondaJet class, its club seat facing aft). Heavies: Overcast (An-124 class, four
+  turbofans with reversers, 12 wheel legs), Permafrost (An-12 class, four turboprops) and Downburst (Tu-160
+  class swing-wing bomber: its outer wings spread slow and sweep back past Mach 0.5). The small ones are
+  boarded with **F** at the door straight into the pilot's seat. The three heavies are walked in: **F** at
+  the door climbs its own ladder or steps onto the floor inside (and **F** by the door inside climbs back
+  down). The Overcast's model had no way up from the hold to its flight deck, so a steel stair was added up
+  the hold's centre line through a stairwell cut in the deck beside the flight deck's doorway, with a guard
+  rail round it; the Permafrost gets steel steps from its crew door up to the flight deck (where its model
+  had a row of rungs), and its hold is walkable back to the ramp; the Downburst's belly hatch opens into a
+  well under the crew pod, and steps in the well lead up into it (the pilots sit past the navigators'
+  console, reached from behind it). These are drawn and walked on like the rest of the model
+  (`convert_aircraft.py` "cut" and "add"). Navigation lamps are sized to the aircraft: a few centimetres
+  at a trainer's wingtip, the full 28 cm globe on an airliner.
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
@@ -632,6 +877,54 @@ F again on the way, or F faster than that, is a jump out. A scooter or bike that
 pace puts his foot down and he steps off instead of being thrown. `RedlineBoardingChecks` times all
 of it in a car, a pickup and a semi tractor, from standing and from rolling at 30 km/h.
 
+## Walking about inside an RV or coach
+
+The RVs and campers, the two coaches (the Grassland Silverliner and the Alder Road Duchess) have an inside you can
+use (`game/src/vehicles/WalkIn.*`, `WalkInPlan.cpp`, `WalkInSim.cpp`; it copies the aircraft cabins' pattern, which
+stay in `aircraft/`). Each has a plan in `assets/walk-in/<slug>.walk`, worked out from its packs by
+`tools/cars/walkin.py PACKS SLUGS --sheet`: the box it can be stood in, its floor, its side door (two-leaf doors
+too), the step or ramp up to it, the driver's seat, the seats, the beds and the lockers, fridges and drawers.
+
+- **F at the door** opens or shuts it; walk in up its step. Near a seat, a bed, a locker or the wheel, F sits you
+  down, lays you down, opens or shuts it, or takes the wheel; F again gets you up, inside. At the wheel of one you
+  can stand up in, F gets you up behind the seat instead of out of the cab. Sitting on a bench or a row of seats,
+  **Left / Right** shifts you to the seat beside you (a coach's window seat past the aisle one).
+- **Y at the wheel**: a driver takes over (`TrafficSystem::adopt`: it joins the nearest road the way it faces and
+  drives on like traffic, never turned into a ghost) and you get up into the back. While they drive, **Y** stops
+  or drives on, and **F at the wheel** takes it back. You walk about, sit and lie down while it moves: the cabin
+  carries you with it.
+- The cabin is a walkers-only shape (`PeopleOnly`) made on a worker from the vehicle's light body, glass and fixed
+  fittings once you're near (about 0.1 s), with the door opening, the way in and anything over the doorway cut
+  out. It's carried with the vehicle every step, so nothing falls through, and the camera stays inside its walls.
+- **Lower than Teo is tall** (the House Car's 1.67 m, the Duchess's top deck at 1.72 m): he stoops. His walking
+  capsule shrinks to the roof over him and just ahead of him (`Player::setHeadroom`,
+  `CharacterController::setHeight`, down to 1.35 m) and grows back only where there's room. A plan's `headroom`
+  turns it on.
+- **The camera inside** stands well over his right shoulder, so he's beside the aisle rather than in it. Where
+  there's no room to stand back 1.6 m (a double-decker's aisle, a van), or anything (a luggage rack, a pole) would
+  come within 40 cm of it, it moves to his eyes, and back out as
+  soon as there's room (`ThirdPersonCamera`, `closeIn` + `walls`). Its near clip comes in to 4 cm so poles and
+  seat backs right by the eye aren't cut away.
+- **The Duchess** (an open-platform double-decker) has no door: you walk onto its open back platform (`opening`),
+  along its lower deck, and **F at the foot of its stairs** carries you up the tight spiral to the top deck (`deck`,
+  `stairs`; the turn is 28 cm wide, too tight for a walker's capsule); F at the top brings you down. Its driver
+  sits in a cab of his own (`nowheel`).
+- **Too low to walk in** (the Wander, the Wander E and the Hako, about 1.3 m inside, and the Dewdrop teardrop,
+  whose floor is its bed): F at the door puts you on the seat nearest it, Left / Right moves you along, and F again
+  climbs out.
+- **The towed trailers**: walk in while it's hitched or standing on its jack, and ride along inside while the
+  pickup tows it. A caravan's doorway lower than Teo (the Skylight's 1.58 m) has him stoop through it (`doorway`).
+  Whoever walks about inside a hitched trailer is kept clear of both the trailer's and the pickup's own collision
+  shapes (the coupling's collision group keeps a place for riders, `physics/Coupling.cpp`), so stepping in never
+  shoves it. The Pop-Top is walked only set up for camp.
+- Not yet: cooking, the shower, the planes moving over to this code (after the aircraft thread's planes-01).
+
+`RedlineWalkInChecks` takes every vehicle with a plan through all of it on the showroom's flat floor (in through
+the door, up onto the floor, dropped every metre along it, each seat and bed, a locker, the wheel, driven off and
+turned with you inside, back out onto the ground; a double-decker's stairs up and down, each deck, stooping under a
+low roof; a towed trailer stands hitched to its pickup, is unhitched with F and, the Pop-Top, set up for camp, then
+hitched again and towed off), then the Meridienne on a downtown street with a driver at the wheel.
+
 ## The vehicle showroom
 
 A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
@@ -682,7 +975,7 @@ the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` re
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
 2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
    Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
-   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special, Airport, Camper). The dev menu's VEHICLES tab lists
    every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
    that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
    An entry copied from another keeps the other's class, so set it again.

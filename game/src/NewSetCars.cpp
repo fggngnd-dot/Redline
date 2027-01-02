@@ -40,6 +40,8 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
     }
     if (word == "level")
         return PieceDriver::Level;
+    if (word == "crank")
+        return PieceDriver::Crank;
     if (word.rfind("aim:", 0) == 0)
         return PieceDriver::Aim; // (its partner is looked up by name once every piece is read)
     if (word.rfind("work:", 0) == 0) {
@@ -166,6 +168,8 @@ void applyHeavy(CarDesign& d, const NewSetSpec& s)
         d.couplingHeight = at.y;
         d.frontOverhang = 0.5f * s.size.x - at.z; // (how far back the kingpin is from the nose: buildTrailerModel)
     }
+    d.hitch = s.hitch;
+    d.singleAxle = s.singleAxle;
     d.wheelbase = s.frontAxleZ - s.rearAxleZ;
     d.physics.axleCenter = 0.5f * (s.frontAxleZ + s.rearAxleZ);
     // Its load: a van or flatbed full (80,000 lb gross with the tractor), a tanker as part full as its slosh.
@@ -219,6 +223,8 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.lock;
         else if (key == "travel")
             in >> out.travel;
+        else if (key == "droop")
+            in >> out.droop;
         else if (key == "mass")
             in >> out.mass;
         else if (key == "drive")
@@ -233,6 +239,42 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         }
         else if (key == "rear_steer")
             out.rearSteer = true;
+        else if (key == "tracked")
+            out.tracked = true;
+        else if (key == "wear") {
+            int on = 0;
+            in >> on;
+            out.worn = on != 0;
+        }
+        else if (key == "wheels_hidden")
+            out.wheelsHidden = true;
+        else if (key == "top_speed")
+            in >> out.topSpeed;
+        else if (key == "seat_on")
+            in >> out.seatOn;
+        else if (key == "tip") {
+            std::pair<std::string, glm::vec3> t;
+            in >> t.first >> t.second.x >> t.second.y >> t.second.z;
+            if (in)
+                out.tips.push_back(t);
+        } else if (key == "lever_range") {
+            int n = -1;
+            float lo = -1.0f, hi = 1.0f;
+            in >> n >> lo >> hi;
+            if (n >= 0 && n < 6) {
+                out.leverLow[size_t(n)] = lo;
+                out.leverHigh[size_t(n)] = hi;
+            }
+        } else if (key == "swing_wraps") {
+            out.swingWraps = true;
+        } else if (key == "lever") {
+            int n = -1;
+            std::string name;
+            in >> n;
+            std::getline(in >> std::ws, name);
+            if (n >= 0 && n < 6)
+                out.leverNames[size_t(n)] = name;
+        }
         else if (key == "kneel")
             in >> out.kneel;
         else if (key == "work") {
@@ -244,6 +286,10 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         }
         else if (key == "towed")
             out.towed = true;
+        else if (key == "hitch")
+            in >> out.hitch;
+        else if (key == "single_axle")
+            out.singleAxle = true;
         else if (key == "load")
             in >> out.load;
         else if (key == "tandem")
@@ -668,12 +714,20 @@ bool applyNewSetCar(CarDesign& d)
     }
     d.physics.maxSteerDegrees = s.lock;
     d.physics.rearSteer = s.rearSteer;
+    if (s.tracked)
+        d.physics.tracked = true;
+    d.wheelsHidden = s.tracked || s.wheelsHidden;
+    d.seatOn = s.seatOn;
+    if (s.topSpeed > 0.0f)
+        d.physics.governedSpeed = s.topSpeed / 3.6f;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.
         const float hz = std::max(d.physics.frontSpringHz, d.physics.rearSpringHz); // (the stiffer axle: the softer one rises less)
         const float sag = 9.81f / ((6.2831853f * hz) * (6.2831853f * hz));
         d.physics.suspensionTravel = s.travel + sag;
+        if (s.droop > 0.0f) // (the wheel hangs the spring's sag below rest, plus the extra: here less)
+            d.physics.extraDroop = s.droop - sag;
     }
     const auto drv = s.seats.find("seat_driver");
     if (drv != s.seats.end())
@@ -991,6 +1045,620 @@ void addTrueToLifeCars3(std::vector<CarDesign>& list)
         {"Redfield", "Coyle 34 Sedan", "redfield-coyle-34-sedan", 1934, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Classic},
     };
     addBlock(list, entries, 300);
+}
+
+void addAirportSetCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's airport set (12-25): its four everyday cars and the follow-me car, catalogue numbers 320-324 (the
+    // airport's ground vehicles follow from 325).
+    static const HandedOver entries[] = {
+        {"Garland", "Homeward", "garland-homeward", 1996, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Hoshida", "Fernway", "hoshida-fernway", 2023, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::FrontWheel, false, true, false, VehicleClass::Van},
+        {"Hoshida", "Thimble", "hoshida-thimble", 1995, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Compact},
+        {"Pembrey", "Tuppence", "pembrey-tuppence", 2022, BodyStyle::Hatchback, EngineSound::Inline4, 3, DriveLayout::FrontWheel, false, true, false, VehicleClass::Compact},
+        {"Garland", "Trailmaster Pathlight", "garland-pathlight", 2020, BodyStyle::SUV, EngineSound::V6, 6, DriveLayout::RearWheel, false, true, false, VehicleClass::CityService},
+    };
+    addBlock(list, entries, 320);
+    // The follow-me car works the airport's aprons: never in town traffic, and only ever in its yellow and black.
+    CarDesign& pathlight = list[324];
+    pathlight.share = 0.0f;
+    if (pathlight.paints.size() > 1)
+        pathlight.paints.resize(1);
+}
+
+void addAirportSetMachines(std::vector<CarDesign>& list)
+{
+    // vvslov's airport set, its ground machines (12-25), catalogue numbers 325-334: none of them in town traffic
+    // (they work the aprons), each in its handed-over livery only. Their working equipment (lifts, conveyors, stairs,
+    // booms, reels, stabilizers) follows the work switch (the trunk switch: service.py). The towed power cart
+    // (Kessel Groundswell 90, 335) rides behind the tug.
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return CarDesign{};
+    };
+    const CarDesign van = base(Livery::Ambulance), truck = base(Livery::Garbage), coach = base(Livery::SchoolBus);
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        int kind;          // 0 a small machine (a van's running gear), 1 a truck's, 2 a bus's
+        float torque;      // Nm at the crank
+        float redline;     // rpm
+        std::vector<float> gears;
+        float finalDrive;
+        float frontal;     // m2
+        float governed;    // km/h, 0 = by its gearing
+        int cylinders;
+        VehicleClass vehicleClass;
+    };
+    static const Entry entries[] = {
+        // Baggage tractor (studied from a 25 kN tug: a 2.5 l four-cylinder diesel, 30 km/h) with its three carts.
+        {"Kessel", "Towline 25", "kessel-towline-25", 2022, 0, 300.0f, 3000.0f, {3.0f, 1.6f, 1.0f}, 8.0f, 2.6f, 30.0f, 4, VehicleClass::Airport},
+        // Belt loader: a small diesel and a hydrostatic drive, 24 km/h.
+        {"Kessel", "Beltline 75", "kessel-beltline-75", 2022, 0, 220.0f, 3000.0f, {3.0f, 1.6f, 1.0f}, 8.0f, 2.8f, 24.0f, 4, VehicleClass::Airport},
+        // Container loader: 16.5 t on a 4.5 l diesel, 16 km/h.
+        {"Kessel", "Uplift 15", "kessel-uplift-15", 2022, 1, 550.0f, 2600.0f, {3.5f, 1.8f, 1.0f}, 9.0f, 9.5f, 16.0f, 4, VehicleClass::Airport},
+        // The Garland G-550 (a 6.7 l V8 turbo diesel, about 1,260 Nm, ten-speed automatic) as the stairs truck.
+        {"Garland", "G-550 Gangway", "garland-g-550-gangway", 2023, 1, 1260.0f, 3200.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.88f, 8.8f, 105.0f, 8, VehicleClass::Airport},
+        // The Garland G-750 (6.7 l V8 turbo diesel, about 1,000 Nm, six-speed Allison) under the catering box,
+        // the 5,000 gallon tank and the de-icing rig.
+        {"Garland", "G-750 Galley Lift", "garland-g-750-galley-lift", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 9.5f, 105.0f, 8, VehicleClass::Airport},
+        {"Garland", "G-750 Tarmac Refueler", "garland-g-750-tarmac-refueler", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 8.6f, 105.0f, 8, VehicleClass::Airport},
+        {"Garland", "G-750 Frostbreaker", "garland-g-750-frostbreaker", 2023, 1, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 8.6f, 105.0f, 8, VehicleClass::Airport},
+        // Apron bus on the Metroline 40's frame and engine: 60 km/h airside.
+        {"Prairie Coach", "Concourse 40", "prairie-coach-concourse-40", 2023, 2, 1220.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.67f, 8.4f, 60.0f, 6, VehicleClass::Airport},
+        {"Garland", "G-550 Bluewater", "garland-g-550-bluewater", 2023, 1, 1260.0f, 3200.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 4.88f, 7.5f, 105.0f, 8, VehicleClass::Airport},
+        // Wheelchair lift truck on the Hikari cab-over: a 5.2 l four-cylinder diesel, 568 Nm.
+        {"Kazehara", "Hikari Helpmate", "kazehara-hikari-helpmate", 2023, 1, 568.0f, 3200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 5.13f, 8.5f, 105.0f, 4, VehicleClass::Airport},
+    };
+    size_t at = 325;
+    for (const Entry& e : entries) {
+        CarDesign d = e.kind == 2 ? coach : e.kind == 1 ? truck : van;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.cylinders;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        if (d.slug == std::string("kessel-uplift-15"))
+            d.physics.drive = redline::physics::DriveLayout::FrontWheel; // (its drive axle is under the platform end)
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = e.governed > 0.0f ? e.governed / 3.6f : 0.0f;
+        d.vehicleClass = e.vehicleClass;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        // The tug pulls the power cart by the pin at its tail (CarSystem::spawnRig with the cart).
+        NewSetSpec spec;
+        if (d.slug == std::string("kessel-towline-25") && readNewSetSpec(d.slug, spec) && spec.points.count("tow_rear")) {
+            d.drawbar = true;
+            d.fifthWheelZ = spec.points.at("tow_rear").z;
+            d.couplingHeight = spec.points.at("tow_rear").y;
+        }
+        putAt(list, at++, d);
+    }
+    // Catalogue 335: the towed power cart (Kessel Groundswell 90, a 90 kVA diesel set on a four-wheel cart). No seat
+    // and no drive: it stands on its own four wheels, and a tug pulls it by its drawbar, the front axle turning on the
+    // turntable after the drawbar (VehicleSettings::dolly; CarSystem::spawnRig(tug, cart)).
+    {
+        CarDesign d = van;
+        d.make = "Kessel";
+        d.model = "Groundswell 90";
+        d.slug = "kessel-groundswell-90";
+        d.year = 2020;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.vehicleClass = VehicleClass::Airport;
+        d.lazyLight = true;
+        d.drawbar = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec) && spec.points.count("tow_front")) {
+            d.fifthWheelZ = spec.points.at("tow_front").z;
+            d.couplingHeight = spec.points.at("tow_front").y;
+        }
+        d.physics.trailer = true;
+        d.physics.dolly = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 45.0f;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, 335, d);
+    }
+    // Catalogue 336: the tug's covered baggage cart (cut off the Towline 25's own files with its train), one of a train
+    // of three: each one's drawbar on the pin at the tail of the one ahead, its front axle turning after the drawbar
+    // like the power cart's (CarSystem::spawnRig brings the tug and three).
+    {
+        CarDesign d = van;
+        d.make = "Kessel";
+        d.model = "Towline Baggage Cart";
+        d.slug = "kessel-towline-baggage-cart";
+        d.year = 2020;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.vehicleClass = VehicleClass::Airport;
+        d.lazyLight = true;
+        d.drawbar = true;
+        d.train = 3;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec) && spec.points.count("tow_front") && spec.points.count("tow_rear")) {
+            d.fifthWheelZ = spec.points.at("tow_front").z;
+            d.couplingHeight = spec.points.at("tow_front").y;
+            d.rearPinZ = spec.points.at("tow_rear").z;
+            d.rearPinHeight = spec.points.at("tow_rear").y;
+        }
+        d.physics.trailer = true;
+        d.physics.dolly = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 45.0f;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, 336, d);
+    }
+}
+
+void addAnyKindVehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's "any kind" set (12-25), its cars: the Pip 200 bubble car, two Volante Corse open-wheel racers (1967 and
+    // 2026) and the Salt Spear land-speed streamliner, catalogue numbers 340-343. None of them in town traffic: the
+    // racers and the streamliner are for the track and the dev menu, the Pip one of a kind. Handling: handling.txt.
+    static const HandedOver entries[] = {
+        {"Pip", "200", "pip-200", 1957, BodyStyle::Hatchback, EngineSound::Inline4, 1, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Scuderia", "Volante 67", "scuderia-volante-67", 1967, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Volante Corse", "Volante 26", "volante-corse-volante-26", 2026, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Volante Corse", "Salt Spear", "volante-corse-salt-spear", 2024, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Special},
+    };
+    addBlock(list, entries, 340);
+    for (size_t i = 340; i < 344 && i < list.size(); ++i) {
+        CarDesign& d = list[i];
+        d.share = 0.0f;
+        if (d.paints.size() > 1)
+            d.paints.resize(1); // (each in the colours vvslov gave it)
+        if (d.slug == std::string("scuderia-volante-67") || d.slug == std::string("volante-corse-volante-26"))
+            d.openCockpit = true; // no windscreen: the driver sits in the open
+    }
+
+    // Its two buses, 344-345: the 1954 Alder Road Duchess open-platform double-decker (a 9.6 l diesel six, about
+    // 115 bhp, four-speed preselector) and the 1937 Grassland Silverliner highway coach (a 707 cubic inch petrol six
+    // across the tail, four speeds, dual rear wheels). Not on the city's routes: period pieces, driven by the player.
+    CarDesign coach;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::SchoolBus) {
+            coach = d;
+            break;
+        }
+    struct Bus {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque, redline;
+        std::vector<float> gears;
+        float finalDrive, frontal, governed;
+        EngineSound sound;
+    };
+    const Bus buses[] = {
+        {"Alder Road", "Duchess", "alder-road-duchess", 1954, 520.0f, 1900.0f, {5.0f, 2.9f, 1.7f, 1.0f}, 5.2f, 7.6f, 55.0f, EngineSound::Diesel},
+        {"Grassland", "Silverliner", "grassland-silverliner", 1937, 700.0f, 2400.0f, {6.0f, 3.4f, 1.8f, 1.0f}, 4.9f, 7.4f, 95.0f, EngineSound::Inline6},
+    };
+    size_t at = 344;
+    for (const Bus& b : buses) {
+        CarDesign d = coach;
+        d.make = b.make;
+        d.model = b.model;
+        d.slug = b.slug;
+        d.year = b.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = b.sound;
+        d.cylinders = 6;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = b.torque;
+        d.physics.redlineRpm = b.redline;
+        d.physics.shiftUpRpm = b.redline * 0.88f;
+        d.physics.gearRatios = b.gears;
+        d.physics.finalDrive = b.finalDrive;
+        d.physics.frontalArea = b.frontal;
+        d.physics.governedSpeed = b.governed / 3.6f;
+        d.vehicleClass = VehicleClass::Transit;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+}
+
+void addAnyKindMachines(std::vector<CarDesign>& list)
+{
+    // vvslov's "any kind" set, its working machines (tools/cars/newset/machine.py), catalogue 380 on: none of them in
+    // town traffic, each in the colours vvslov gave it, in "Construction & work". The crawlers' tracks are their
+    // bodies' own (no wheels drawn); the wheeled ones' wheels are pieces of their own (on a loader's front frame, a
+    // crane's knuckles). Their top speed is the .parts' top_speed. Their working gear on the levers: I / K, Q / E,
+    // T / G, and with Shift (CarModelData::leverNames says which does what).
+    CarDesign truck;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::Garbage) {
+            truck = d;
+            break;
+        }
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque;  // Nm at the crank
+        float redline; // rpm (a machine's diesel: rated speed)
+        int cylinders;
+        float comHeight; // m: its centre of mass above the ground
+        // Which wheels drive: all, or only the big pair when the two axles' tyres differ (a tractor's back wheels, a
+        // combine's front ones) so the axles don't fight. Geared by the driven pair's tyres.
+        redline::physics::DriveLayout drive = redline::physics::DriveLayout::AllWheel;
+        EngineSound sound = EngineSound::Diesel;
+    };
+    static const Entry entries[] = {
+        // A 33 t crawler excavator: a 7 l six, about 200 kW at 2,000 rpm.
+        {"Grizzard", "GX33", "grizzard-gx33", 2024, 1150.0f, 2000.0f, 6, 1.25f},
+        // A 20 t crawler dozer: a 9 l six, about 150 kW.
+        {"Grizzard", "Ox", "grizzard-ox", 2022, 1000.0f, 2000.0f, 6, 1.10f},
+        // A 25 t wheel loader, articulated: a 9 l six, about 200 kW.
+        {"Grizzard", "L90", "grizzard-l90", 2023, 1300.0f, 2100.0f, 6, 1.30f},
+        // A 165 t mining haul truck (empty): a 32 l V12, about 1,700 kW.
+        {"Grizzard", "Colossus", "grizzard-colossus", 2024, 9000.0f, 1900.0f, 12, 2.60f},
+        // A 12 t soil compactor: a 4.5 l four, about 110 kW.
+        {"Grizzard", "R12", "grizzard-r12", 2023, 600.0f, 2200.0f, 4, 1.00f},
+        // A 5 t counterbalance forklift (8 t with its counterweight): a 3.6 l four.
+        {"Grizzard", "F50", "grizzard-f50", 2024, 400.0f, 2400.0f, 4, 0.70f},
+        // A 19 t motor grader: a 9 l six, about 190 kW.
+        {"Grizzard", "G14", "grizzard-g14", 2024, 1100.0f, 2000.0f, 6, 1.20f},
+        // A 60 t all-terrain crane (36 t on the road): an 8 l six, about 300 kW.
+        {"Grizzard", "AT60", "grizzard-at60", 2024, 2300.0f, 1900.0f, 6, 1.50f},
+        // An 8 t backhoe loader: a 4.4 l four, about 75 kW.
+        {"Grizzard", "B3", "grizzard-b3", 2023, 500.0f, 2200.0f, 4, 0.90f},
+        // A port straddle carrier, 62 t: a 13 l six, about 330 kW; its weight low in its legs' frame.
+        {"Grizzard", "Highlegs", "grizzard-highlegs", 2024, 1500.0f, 2100.0f, 6, 3.20f},
+        // Farm and forest (390-394). A 1951 row-crop tractor: a 4.2 l petrol four, 27 kW at 1,450 rpm; back wheels
+        // only, tall on its narrow front.
+        {"Hartland", "40", "hartland-40", 1951, 190.0f, 1450.0f, 4, 0.85f, redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
+        // A 2025 large tractor: a 9 l six, about 300 kW (its front axle's lead taken as the back's: back drive).
+        {"Hartland", "900", "hartland-900", 2025, 1650.0f, 2100.0f, 6, 1.20f, redline::physics::DriveLayout::RearWheel},
+        // A 2024 combine harvester: a 13 l six, about 400 kW; the big front pair drives.
+        {"Hartland", "Harvester", "hartland-harvester", 2024, 2200.0f, 2100.0f, 6, 1.90f, redline::physics::DriveLayout::FrontWheel},
+        // A 2024 forest harvester on six wheels: a 7 l six, about 210 kW; all of them drive.
+        {"Grizzard", "Timberjaw 8", "grizzard-timberjaw-8", 2024, 1250.0f, 2000.0f, 6, 1.35f},
+        // A 1922 steam traction engine: two-cylinder compound, about 30 kW on the drawbar at 200 rpm, geared down to
+        // the back wheels; its weight high in the boiler.
+        // Real steam traction engines chuffing (engines/steam), and a chime whistle for its horn.
+        {"Hartland", "Traction 8", "hartland-traction-8", 1922, 1400.0f, 260.0f, 2, 1.40f, redline::physics::DriveLayout::RearWheel, EngineSound::Steam},
+        // Airport, fire and the rink (395-398). A 2023 6x6 airport crash tender: a 16 l V8, about 520 kW.
+        {"Watchfire", "Firebreak 6x6", "watchfire-firebreak-6x6", 2023, 3300.0f, 2100.0f, 8, 1.45f},
+        // A 1934 open-cab pumper: a 12-cylinder of about 180 kW; its weight high in its tank and hose bed.
+        {"Watchfire", "Imperial 1000", "watchfire-imperial-1000", 1934, 700.0f, 3000.0f, 12, 0.95f,
+         redline::physics::DriveLayout::RearWheel, EngineSound::V12},
+        // A 2022 electric ice resurfacer: a 30 kW motor driving all four wheels.
+        {"Boreas", "Glaze", "boreas-glaze", 2022, 240.0f, 3000.0f, 0, 0.75f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Electric},
+        // A 2021 pushback tug: a 7 l six, about 200 kW, its 38 t of ballast low between the axles.
+        {"Kessel", "Pushline 40", "kessel-pushline-40", 2021, 1250.0f, 2100.0f, 6, 0.90f},
+        // Snow, war and the moon (399-404). A 1956 four-track polar crawler with bunks inside: a 7 l six, about
+        // 120 kW; its weight high in its cabin.
+        {"Boreas", "Longnight", "boreas-longnight", 1956, 900.0f, 2100.0f, 6, 1.45f},
+        // A 2022 snow groomer on two wide tracks: a 13 l six, about 370 kW.
+        {"Boreas", "600", "boreas-600", 2022, 1900.0f, 1900.0f, 6, 1.10f},
+        // A 1948 snow coach: a 4 l petrol six of about 70 kW; skis in front, so only its tracks behind drive.
+        {"Boreas", "Coach", "boreas-coach", 1948, 270.0f, 3400.0f, 6, 0.85f, redline::physics::DriveLayout::RearWheel,
+         EngineSound::Inline6},
+        // A 1942 armoured half-track: a 6.3 l petrol six of about 110 kW, the front wheels and the tracks driving.
+        {"Corvane", "M-Half", "corvane-m-half", 1942, 440.0f, 3000.0f, 6, 1.15f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Inline6},
+        // A 1943 amphibious light truck (on land: afloat comes with the boats): a 2.2 l petrol four, 45 kW.
+        {"Corvane", "Duckling", "corvane-duckling", 1943, 150.0f, 3600.0f, 4, 0.75f,
+         redline::physics::DriveLayout::AllWheel, EngineSound::Inline4},
+        // A 2034 pressurised moon rover on six wheels (driven on four here): hub motors, about 60 kW in all.
+        {"Selene", "Rover", "selene-rover", 2034, 600.0f, 3000.0f, 0, 1.40f, redline::physics::DriveLayout::AllWheel,
+         EngineSound::Electric},
+        // A 2025 crossover snowmobile (405), ridden astride: an 850 cc two-stroke twin, about 120 kW at 7,900 rpm,
+        // through a belt drive to its track.
+        {"Boreas", "Ermine 850", "boreas-ermine-850", 2025, 125.0f, 8000.0f, 2, 0.55f,
+         redline::physics::DriveLayout::RearWheel, EngineSound::Inline4},
+    };
+    size_t at = 380;
+    for (const Entry& e : entries) {
+        CarDesign d = truck;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = e.sound;
+        d.whistle = e.sound == EngineSound::Steam;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.idleRpm = std::min(750.0f, e.redline * 0.4f);
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = {6.0f};
+        d.physics.finalDrive = 10.0f;
+        d.vehicleClass = VehicleClass::Work;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        // One gear (a machine's powershift, as the game drives it): its drive geared to reach its top speed a little
+        // under its engine's rated speed. (A crawler's is its tracks'.)
+        // (Its tyres' size comes from the pack when the model is built: read it here.)
+        NewSetSpec spec;
+        if (!d.physics.tracked && d.physics.governedSpeed > 0.0f && readNewSetSpec(d.slug, spec) && spec.tyreRadius > 0.1f) {
+            const float driven = e.drive == redline::physics::DriveLayout::RearWheel && spec.rearTyreRadius > 0.1f
+                                     ? spec.rearTyreRadius : spec.tyreRadius;
+            // (One built for the road, an airport crash tender at 115 km/h: a six-speed automatic instead.)
+            if (d.physics.governedSpeed * 3.6f >= 90.0f)
+                d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
+            d.physics.finalDrive = e.redline / 60.0f * 6.2831853f * driven /
+                                   (d.physics.governedSpeed * 1.15f * d.physics.gearRatios.back());
+            // Its brakes: wet discs in the axles, about 0.7 g on a dry site whatever it weighs.
+            d.physics.brakeTorque = d.physics.mass * 9.81f * 0.7f * driven / 4.0f;
+            d.physics.handbrakeTorque = std::max(d.physics.handbrakeTorque, d.physics.brakeTorque);
+        }
+        // Its weight over the middle of its tracks (an excavator's counterweight balances its arm), low down.
+        d.physics.centerOfMassForward = 0.0f;
+        d.physics.centerOfMassHeight = e.comHeight;
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.72f, 0.10f}};
+        // Used, not abandoned (vvslov 12-28): the pack carries its dust, worn steel and grease (wear.py); the paint's
+        // road grime and sun are the game's, kept under the mud wash (dirt 4 of 7 and over films the whole machine). Site machines muddy, farm and forest a little less, the kept ones (the ice
+        // resurfacer, the 1934 engine, the crash tender) clean, and the moon rover's dust is the pack's own grey.
+        {
+            static const std::map<std::string, std::pair<float, int>> kept = {
+                {"grizzard-gx33", {0.43f, 1}}, {"grizzard-ox", {0.43f, 1}}, {"grizzard-l90", {0.43f, 1}},
+                {"grizzard-colossus", {0.43f, 1}}, {"grizzard-r12", {0.29f, 1}}, {"grizzard-f50", {0.29f, 1}},
+                {"grizzard-g14", {0.43f, 1}}, {"grizzard-at60", {0.29f, 1}}, {"grizzard-b3", {0.43f, 1}},
+                {"grizzard-highlegs", {0.29f, 1}}, {"hartland-40", {0.43f, 1}}, {"hartland-900", {0.43f, 1}},
+                {"hartland-harvester", {0.43f, 1}}, {"hartland-traction-8", {0.29f, 0}}, {"grizzard-timberjaw-8", {0.43f, 1}},
+                {"watchfire-firebreak-6x6", {0.14f, 0}}, {"watchfire-imperial-1000", {0.0f, 0}}, {"boreas-glaze", {0.0f, 0}},
+                {"kessel-pushline-40", {0.29f, 1}}, {"boreas-longnight", {0.29f, 1}}, {"boreas-600", {0.29f, 1}},
+                {"boreas-coach", {0.29f, 1}}, {"boreas-ermine-850", {0.29f, 1}}, {"corvane-m-half", {0.43f, 1}},
+                {"corvane-duckling", {0.43f, 1}}, {"selene-rover", {0.0f, 0}}};
+            if (const auto w = kept.find(e.slug); w != kept.end()) {
+                d.workDirt = w->second.first;
+                d.workAge = w->second.second;
+            }
+        }
+        if (std::string(e.slug) == "hartland-40")
+            // The little row-crop tractor: engine and hood from the dash (in front of the steering column) to the
+            // grille, its driver out back over the rear axle. With the body's own windscreen line its crumple
+            // zone was the last 30 cm, and a wall at 56 km/h only broke its front axle.
+            d.hoodRear = -0.35f;
+        if (std::string(e.slug) == "boreas-ermine-850") {
+            // The snowmobile: ridden astride like a quad, among them; its skis and track want snow
+            // (VehicleSettings::snowRunner): on bare ground it steers poorly and is held to 35 km/h.
+            d.astride = true;
+            d.openCockpit = true;
+            d.vehicleClass = VehicleClass::Quad;
+            d.physics.snowRunner = true;
+            d.physics.bareSpeed = 35.0f / 3.6f;
+            d.physics.centerOfMassForward = 0.10f; // (the engine's over the skis)
+            d.physics.lateralLimitG = 0.7f;         // (a rider on it tips it near a quad's 0.7 g)
+            d.physics.frontalArea = 0.95f;          // (rider and windscreen, not the truck it was copied from)
+            d.physics.dragCoefficient = 0.75f;
+            d.physics.brakeTorque *= 1.4f;          // (a disc on the track's drive shaft, sized for a rider aboard)
+        }
+        putAt(list, at++, d);
+    }
+}
+
+void addRvs(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // vvslov's RVs and campers (rvs-models-*.zip, 12-26): first the nine that drive themselves on four wheels
+    // (catalogue 360-368), then the six bigger ones with a third axle (369-374, below); 375-379 for the trailers. None of them in town traffic yet, each in the colours vvslov gave it. Handling:
+    // handling.txt (tools/cars/newset/handling.py, from each one's research sheet and the vehicle it studied).
+    static const HandedOver entries[] = {
+        {"Harlan", "Nomad Hightop", "harlan-nomad-hightop", 1978, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Hollweg", "Fernweh 4x4", "hollweg-fernweh-4x4", 2025, BodyStyle::SUV, EngineSound::Diesel, 6, DriveLayout::AllWheel, false, true, false, VehicleClass::Camper},
+        {"Lindau", "Wander", "lindau-wander", 1963, BodyStyle::SUV, EngineSound::Flat6, 4, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Lindau", "Wander E", "lindau-wander-e", 2022, BodyStyle::SUV, EngineSound::Electric, 0, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Minato", "Hako Camper", "minato-hako-camper", 2016, BodyStyle::SUV, EngineSound::Inline4, 3, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Harlan", "Bandera Camper", "harlan-bandera-camper", 1986, BodyStyle::Pickup, EngineSound::V8, 8, DriveLayout::RearWheel, false, false, false, VehicleClass::Camper},
+        {"Halloran", "Brightwater 74", "halloran-brightwater-74", 1974, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Halloran", "Cresthaven 31", "halloran-cresthaven-31", 2024, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+        {"Redfield", "House Car", "redfield-house-car", 1937, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Camper},
+    };
+    addBlock(list, entries, 360);
+    for (size_t i = 360; i < 369 && i < list.size(); ++i) {
+        CarDesign& d = list[i];
+        d.share = 0.0f;
+        if (d.paints.size() > 1)
+            d.paints.resize(1); // (each in the colours vvslov gave it)
+    }
+
+    // The big ones, 369-374 (tools/cars/newset/service.py, as the buses): the 1975 Redfield Pathway 26 (front drive,
+    // a free-rolling back tandem), the 2025 Halloran Brightwater 34 class A, the 2026 Ostrander Meridienne 45 diesel
+    // pusher and the 2020 Ostrander Nocturne star coach (both on a tag axle), the 1996 Halloran Second Bell school bus
+    // conversion (the 250 hp option of its 7.6 l diesel six and a five-speed automatic with the overdrive, as converters
+    // fit for the highway) and the 2023 Nordlund
+    // Fjell Polar 6x6. Started from the school bus's heavy handling, each given its
+    // real one's engine and gearbox (research sheets, rvs/research).
+    CarDesign coach;
+    for (const CarDesign& d : list)
+        if (d.livery == Livery::SchoolBus) {
+            coach = d;
+            break;
+        }
+    struct Big {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        float torque, redline;
+        std::vector<float> gears;
+        float finalDrive, frontal, governed; // (governed 0: the heavy packs' 110 km/h, applyNewSetCar)
+        EngineSound sound;
+        int cylinders;
+        DriveLayout drive;
+    };
+    const Big bigs[] = {
+        {"Redfield", "Pathway 26", "redfield-pathway-26", 1975, 447.0f, 4400.0f, {2.48f, 1.48f, 1.0f}, 3.07f, 6.5f, 0.0f, EngineSound::V8, 8, DriveLayout::FrontWheel},
+        {"Halloran", "Brightwater 34", "halloran-brightwater-34", 2025, 635.0f, 5500.0f, {3.97f, 2.32f, 1.52f, 1.15f, 0.86f, 0.67f}, 5.38f, 8.6f, 120.0f, EngineSound::V8, 8, DriveLayout::RearWheel},
+        {"Ostrander", "Meridienne 45", "ostrander-meridienne-45", 2026, 2644.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 4.10f, 9.5f, 120.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Ostrander", "Nocturne", "ostrander-nocturne", 2020, 2373.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 4.10f, 9.5f, 120.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Halloran", "Second Bell", "halloran-second-bell", 1996, 895.0f, 2600.0f, {3.45f, 2.01f, 1.42f, 1.0f, 0.75f}, 4.33f, 7.5f, 110.0f, EngineSound::Diesel, 6, DriveLayout::RearWheel},
+        {"Nordlund", "Fjell Polar 6x6", "nordlund-fjell-polar-6x6", 2023, 2100.0f, 2400.0f, {7.0f, 4.4f, 2.8f, 1.8f, 1.25f, 1.0f, 0.8f}, 4.77f, 9.0f, 110.0f, EngineSound::Diesel, 6, DriveLayout::AllWheel},
+    };
+    size_t at = 369;
+    for (const Big& b : bigs) {
+        CarDesign d = coach;
+        d.make = b.make;
+        d.model = b.model;
+        d.slug = b.slug;
+        d.year = b.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = b.sound;
+        d.cylinders = b.cylinders;
+        d.physics.drive = b.drive;
+        d.physics.engineTorque = b.torque;
+        d.physics.redlineRpm = b.redline;
+        d.physics.shiftUpRpm = b.redline * 0.88f;
+        d.physics.gearRatios = b.gears;
+        d.physics.finalDrive = b.finalDrive;
+        d.physics.frontalArea = b.frontal;
+        d.physics.governedSpeed = b.governed / 3.6f;
+        d.vehicleClass = VehicleClass::Camper;
+        d.lazyLight = true;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        // Air brakes sized for its own weight (the 18-tonne 6x6 on the school bus's would take 80 m from 100 km/h).
+        if (coach.physics.mass > 0.0f)
+            d.physics.brakeTorque *= std::max(1.0f, d.physics.mass / coach.physics.mass);
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
+
+    // The towed ones, 375-379 (service.py and heavy.py, `towed`): the 1961 Larkmoor Skylight 26 travel trailer, the
+    // 1947 Larkmoor Dewdrop teardrop, the 2025 Halloran Summit Ridge 40 fifth wheel, the 2023 Halloran Payload 28 toy
+    // hauler and the 1984 Halloran Pop-Top 10 folding camper. No engine, no driver: a pickup tows each one, on its
+    // ball or (the Summit Ridge) the fifth wheel in its bed (CarDesign::hitch, towPartner; CarSystem::spawnRig). Their
+    // brakes go on with the pickup's pedal, as an electric brake controller works them.
+    struct Towed {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+    };
+    const Towed towed[] = {
+        {"Larkmoor", "Skylight 26", "larkmoor-skylight-26", 1961},
+        {"Larkmoor", "Dewdrop", "larkmoor-dewdrop", 1947},
+        {"Halloran", "Summit Ridge 40", "halloran-summit-ridge-40", 2025},
+        {"Halloran", "Payload 28", "halloran-payload-28", 2023},
+        {"Halloran", "Pop-Top 10", "halloran-pop-top-10", 1984},
+    };
+    at = 375;
+    for (const Towed& t : towed) {
+        CarDesign d = coach;
+        d.make = t.make;
+        d.model = t.model;
+        d.slug = t.slug;
+        d.year = t.year;
+        d.livery = Livery::None;
+        d.commercial = false;
+        d.transitBus = false;
+        d.share = 0.0f;
+        d.paints.clear();
+        d.metallicShare = 0.0f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = 0;
+        d.vehicleClass = VehicleClass::Camper;
+        d.lazyLight = true;
+        d.physics.trailer = true;
+        d.physics.engineTorque = 1.0f;
+        d.physics.governedSpeed = 0.0f;
+        d.physics.maxSteerDegrees = 0.0f;
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        d.physics.trailer = true;
+        // Its axles where the pack has them (applyHeavy measured a semi trailer's overhang to its kingpin), and its
+        // weight on the hitch as a caravan's is loaded: 10-15% of it on a ball (12 here), 15-25% on a fifth wheel (20).
+        NewSetSpec spec;
+        if (readNewSetSpec(d.slug, spec)) {
+            const float axle = 0.5f * (spec.frontAxleZ + spec.rearAxleZ);
+            d.frontOverhang = 0.5f * spec.size.x - spec.frontAxleZ;
+            const float onHitch = d.hitch == 2 ? 0.2f : 0.12f;
+            d.physics.centerOfMassForward = onHitch * (d.fifthWheelZ - axle);
+            d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * (1.0f - onHitch) * 0.25f;
+            // A box on wheels: its weight sits about 0.37 of its height up (floor, cupboards, tanks low, the roof light).
+            d.physics.centerOfMassHeight = 0.37f * spec.size.z;
+            // Unhitched, it stands on its tongue jack (a fifth wheel on its front legs), wound down to the road so its
+            // coupler waits at the height it's built at (Vehicle::lowerLandingGear; a box of its own, as a semi's).
+            auto piece = [&](const char* n) {
+                return std::find_if(spec.parts.begin(), spec.parts.end(), [&](const PiecePart& p) { return p.name == n; });
+            };
+            if (const auto jack = piece("tongue_jack"); jack != spec.parts.end()) {
+                const float y = std::max(jack->pivot.y, 0.2f);
+                d.physics.extraBoxes.push_back({{0.0f, y, jack->pivot.z}, {0.07f, 0.04f, 0.07f}});
+                d.physics.landingGearReach = y - 0.04f + 0.02f;
+            } else if (const auto leg = piece("leg_front_L"); leg != spec.parts.end()) {
+                const float y = 0.9f;
+                d.physics.extraBoxes.push_back({{0.0f, y, leg->pivot.z}, {std::abs(leg->pivot.x) + 0.08f, 0.04f, 0.08f}});
+                d.physics.landingGearReach = y - 0.04f + 0.02f;
+            }
+        }
+        // Drum brakes on each wheel, sized for the trailer's own weight (the school bus's for its 11 t).
+        if (coach.physics.mass > 0.0f)
+            d.physics.brakeTorque = coach.physics.brakeTorque * std::clamp(d.physics.mass / coach.physics.mass, 0.08f, 1.0f);
+        if (d.paints.empty())
+            d.paints = {{0.93f, 0.93f, 0.91f}};
+        putAt(list, at++, d);
+    }
 }
 
 void addLuxuryCars(std::vector<CarDesign>& list)

@@ -29,6 +29,7 @@ add_library(RedlineEngine STATIC
     include/redline/VideoMemoryBudget.h
     include/redline/RangeAllocator.h
     src/Clouds.cpp
+    src/SmokeVolumes.cpp
     src/Clusters.cpp
     src/Neon.cpp
     src/FlyCamera.cpp
@@ -51,6 +52,7 @@ add_library(RedlineEngine STATIC
     src/Skinning.cpp
     src/platform/Speech.cpp
     src/Textures.cpp
+    src/TextureUse.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
     src/StreamRequests.cpp

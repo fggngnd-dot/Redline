@@ -37,9 +37,13 @@ the same data; a feature normally lands in both.
   Car paint, bare metal and car glass take the probe only: the screen-space march found the street and the
   car itself in blocky patches that slid over a curved body. The probe is read as blurred as the surface curves
   from pixel to pixel (a hull, a normal map's ripples), so polished metal shows a smooth sky, not blotches.
+  Car glass is read the same way, never sharper than mip 1.5 and softened by five looks, so a bright
+  patterned shop front doesn't come back as a hard checker over parked cars' windows.
   One face of the probe is redrawn a frame; after a cut or a teleport all six are redrawn, two a frame,
   with sky light standing in until they're in.
-- **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
+- **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental). Its reach grows with
+  distance and shrinks to crease size within a few metres of the camera, so a car's cabin from the driver's
+  seat is shaded in its gaps and seams, not covered in soft dark speckle.
 - **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
   effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
   double vision, tint: `ScreenEffects`).
@@ -71,7 +75,15 @@ the same data; a feature normally lands in both.
   picture). Smoke, flames, rain and snow write no motion of their own, so under DLSS they are drawn
   into a layer of their own at the render size and laid over DLSS's picture
   (`REDLINE_DLSS_PARTICLE_LAYER=0` keeps them in DLSS's input). Seen through glass, they then sit
-  in front of its tint. Nothing in that layer (or anything the lit shader draws) may be a NaN
+  in front of its tint. The ray-marched smoke volumes are not in that layer: they go into DLSS's input
+  with the scene, and the layer is dimmed by what the smoke lets through. Laid after DLSS, their
+  half-size picture drew thin dark lines round every edge seen through smoke
+  (`REDLINE_SMOKE_AFTER_DLSS=1` brings that order back, for comparing).
+  At most 16 smoke volumes are drawn (`Renderer::pickSmokeVolumes`): the ones that look biggest, but
+  one already drawn keeps its place against a newcomer that looks only a little bigger, and a newcomer
+  fades in over half a second. (Re-sorted every frame, a street of burning cars drew whole segments of
+  their columns popping in and out.) `REDLINE_SMOKE_PICK=plain` is the old cut, `REDLINE_SMOKE_PICK_LOG=1`
+  logs how many swap each second. Nothing in that layer (or anything the lit shader draws) may be a NaN
   or past half-float range: bloom and local exposure blur one such pixel into black or white
   boxes, so the lit shader and the layer's overlay keep only finite light, and damaged cars never
   build a NaN corner or normal. The Windows CI frame `dlss-fx-poison` (`REDLINE_FX_POISON=1`: a
@@ -100,10 +112,29 @@ the same data; a feature normally lands in both.
   spreads and drifts off for about 20 s. Burning pieces thrown by a
   blast trail thin ember streaks. When the frame's see-through effects run over the effect budget,
   `fx::effectDetail` thins smoke puffs, the optional flame cards round a fire and fireball puffs
-  (far ones first) instead of the budget leaving things out at random. Every screenshot logs what
+  (far ones first) instead of the budget leaving things out at random. See-through effects multiply
+  the colour target's alpha down to what still shows of the solid scene behind them, and the
+  resolve's contact shadows, bounce light and (Direct3D 12) screen-space reflections only shade that
+  share (so window frames, ledges and a tower's mirrored glass behind dense smoke don't show through
+  it). Under DLSS the smoke's own layer leaves the ambient target alone, so the ambient occlusion
+  doesn't cut dark shapes of the buildings behind it into the street. Where the sky is behind smoke, the colour target's alpha (cleared to 1) is the sky's share, and the Direct3D 12 composite lays the smoke over the sky and its clouds instead of drawing the sky alone; the sun-shaft haze behind a puff is hidden by it too. A puff's noise field can't give it cover past its round rim (it used to reach out to the straight edges of its card). `--debug-view 2` shows a smoke puff's lighting terms: red how much it faces the sun, green the lumps of its noise field, blue how much it faces up (all green indoors). Every screenshot logs what
   the see-through effects cost against the effect budget and the detail level. The heat shimmer card is drawn before the other see-through effects, since it
   shows a copy of the scene from before them. Effects closer than the near fade are measured to the
   card's box, not its bounding sphere. `--car-fires N` sets N cars burning at once.
+- **Smoke volumes**: a blast's fireball, its grey-brown cloud (it hangs over the street for up to two
+  minutes by the blast's size, rising slowly, drifting on the game's wind, flattening and thinning to a
+  pale haze; in a pile-up older clouds go to one broad volume each) and dust skirt, the dust thrown off
+  breaking buildings and outdoor fire columns are not cards: the game hands them to the renderer as
+  soft balls (`Renderer::smokeVolumes`, `fx::setSmokeVolumeSink`), and a half-size pass
+  (`GLSmokeShaders.inl`, `D3D12SmokeShaders.inl`, kept the same) ray-marches the 16 that look biggest (distance in their own radii, so a
+  few dust puffs at the camera's feet don't push a blast's whole cloud off the list) through
+  the volumetric clouds' own 3D noise, so each one's outline and inside are torn billows that roll
+  upward and merge with their neighbours. They are lit by the sun through the smoke itself, by the
+  sky from above and by their own heat (a fireball burns orange and yellow in its dense folds), and
+  the composite lays them over the picture with nearer surfaces in front, as for the clouds (under DLSS they go on after DLSS, over the smoke and flame cards' own layer, so a card behind a cloud stays hidden in it). The
+  march takes 16, 24 or 32 steps with Settings → Graphics → *Clouds*; `--no-smoke-volumes` or Dev
+  menu → STRESS TESTS → *Smoke volumes* goes back to the puff cards. A card that cannot run the pass
+  goes back to the cards by itself.
 - **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
   grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 

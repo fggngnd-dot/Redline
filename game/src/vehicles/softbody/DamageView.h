@@ -11,11 +11,13 @@
 // the worker threads; swinging panels just move their piece.
 
 #include "CrashSystem.h"
+#include "../DoorCuts.h"
 
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <future>
@@ -51,6 +53,9 @@ public:
     // false (and draws nothing) if the car hasn't crashed: draw it as usual.
     bool drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                   const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // A car's own engine bay for a wreck whose hood has sprung or torn off (main: OneOffDetail::bay), null when it
+    // isn't at hand: the generic stand-in is drawn then.
+    std::function<const redline::Mesh*(int model, float dist)> ownBay;
     // Pieces in the road and fuel on the ground.
     void drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
                     const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out);
@@ -71,6 +76,8 @@ public:
     size_t lastBendVertices() const { return m_lastBendVertices; }
     // For checks: a crashed car's near body shell (not its panels), as built and as last bent, vertex for vertex,
     // both in the car's frame. False if it hasn't been bent yet.
+    // For checks: the area (m2) of a part's piece of the model's light body as cut now, or -1 if not cut.
+    double pieceArea(int model, int part) const;
     bool shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>& built, std::vector<redline::Vertex>& bent,
                            std::vector<uint32_t>& indices) const;
 
@@ -91,7 +98,8 @@ private:
         // The near body's long triangles split (splitLongEdges): only for a model that has crashed, cut again in
         // the background at its first hit, so the hundreds of models cut at start-up don't carry the extra skin.
         bool fine = false;
-        int stamp[3] = {0, 0, 0}; // bumped whenever a variant's pieces are replaced (what a car's bent copy follows)
+        int doorGen[3] = {0, 0, 0}; // the DoorCut::generation each variant was cut with (0: CarStructure's panels)
+        int stamp[3] = {0, 0, 0};   // a new number each time a variant is cut (what was bent or uploaded from it follows)
     };
     struct Bent {
         std::unique_ptr<redline::Mesh> mesh;
@@ -139,14 +147,19 @@ private:
     void build(int model, int variant, bool parallel = true);
     // Cuts a split's variant from `src` (any thread: it reads only what it's given).
     static void cutInto(Split& split, const CarStructure& st, const CarShape& shape, const redline::MeshData& src, int variant,
-                        bool parallel, bool fine);
+                        bool parallel, bool fine, const DoorCut* doors = nullptr);
+    // A handed-over car's real doors, hood and trunk for that variant (DoorCuts.h), if matched to its light copy.
+    std::shared_ptr<const DoorCut> doorsFor(int model, int variant) const;
+    std::atomic<int> m_stamps{0};
     // On the main thread: true once the model's pieces for that variant can be drawn. A model read on demand is
-    // cut in the background (false until then, unless an older cut still stands).
-    bool cutReady(int model, int variant, bool fine = false);
+    // cut in the background (false until then, unless an older cut still stands). fine: the near body split
+    // fine (a crashed car); recut: take a newer door match too (else the older cut stands).
+    bool cutReady(int model, int variant, bool fine = false, bool recut = false);
     struct Cut {
         std::future<Split> result;
         int version = -1;
         bool fine = false;
+        int doorGen = 0;
     };
     std::unordered_map<size_t, Cut> m_cuts; // model * 3 + variant
     void bend(const Car& car, CarMeshes& cm, int variant);
@@ -170,7 +183,9 @@ private:
     };
     std::vector<RestMeshes> m_rest;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
-    std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
+    std::unique_ptr<redline::Mesh> m_engine, m_radiator, m_steam, m_smoke, m_puddle;
+    std::vector<int8_t> m_ownCooling; // per model: -1 not known yet, 1 its light body has a radiator of its own
+    bool hasOwnCooling(int model);
     std::unique_ptr<redline::Mesh> m_shardMesh[size_t(ShardKind::Count)]; // glass and bits on the road (one unit-sized mesh a kind)
     float m_lastBendMs = 0.0f;
     std::atomic<size_t> m_lastBendRedone{0};

@@ -158,6 +158,72 @@ SPECS = {
     # the wood console and the tan-and-black wheel as vvslov made them.
     "fraud-f-1500-ridgeback": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.80, .48, .16), crease=44, lo=.05, hi=.62,
                                    carpet=.11, wheel=LEATHER, cluster=(.85, .95, 1.0), headliner=(.66, .63, .56)),
+    # batch 5: the city's work trucks. The medium-duty conventional cab (rear packer, patcher, plow, rollback, bucket
+    # truck) is one shared cabin: hard-wearing grey cloth inserts in vinyl bolsters, rubber mats over the carpet, and
+    # each truck's own working kit on the dash.
+    # Autoscar Xpeditious rear packer (the garbage truck): the route sheet on a clipboard, the crew radio.
+    "autoscar-xpeditious-packer": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Internationale Workstir patcher (the pothole truck): the job sheet and the radio.
+    "internationale-workstir-patcher": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Internationale Snowstir 7400 plow: the salt route sheet and the yard radio.
+    "internationale-snowstir-7400-plow": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Garland G-650 rollback (the tow truck): the tow sheet on a clipboard, the dispatch radio.
+    "fraud-f-650-rollback": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Garland G-750 bucket truck (the line crew's): the work order and the crew radio.
+    "fraud-f-750-halt-tek-bucket": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, gear=("radio", "clipboard")),
+    # Hollis Overhand 28 front loader and Sidewinder 28 recycling truck: the low-entry refuse cab-over, wipe-clean
+    # vinyl for a crew in and out all day, the route tablet's radio.
+    "hollis-overhand-28": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                               cluster=(.85, .95, 1.0), body_part="cab", floor=1.04, roof=4.0, gear=("radio",), dash_top_even=True, dash_top_dy=.15,
+                               mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    "hollis-sidewinder-28": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.26, .26, .27), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                                 cluster=(.85, .95, 1.0), body_part="cab", floor=1.04, roof=4.0, gear=("radio",), dash_top_even=True, dash_top_dy=.15,
+                                 mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Halberd Skyline 107 ladder truck: the pumper's fire cab (its tilt cab its own piece), black vinyl crew seats
+    # with the red stitch, the fire radio.
+    "halberd-skyline-107": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.60, .10, .08), lo=.05, hi=.62, carpet=.22,
+                                wheel=SOFT, cluster=(1.0, .80, .45), gear=(), body_part="cab", floor=1.06, dash_top_even=True, dash_top_dy=.15, dash_low=SOFT, roof=4.0, headliner_code=False,
+                                mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Fraud Econo-Lie kennel van (animal control, the ambulance's van): wipe-clean vinyl, the call sheet and radio.
+    "fraud-econo-lie-kennel-van": dict(seat=(VINYL, VINYL), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.26,
+                                       wheel=SOFT, cluster=(.85, .95, 1.0), gear=("radio", "clipboard"), floor=.50, dash_fill=True,
+        mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT, keep_floor=True, step_well=True, column_cover=True),
+    # batch 6: the vans seen in everyday traffic (the mover, the box truck) and the supercars parked at the kerb in
+    # the wealthy districts that weren't in batch 4.
+    # Garland G-650 Mover 26: the packer's medium cab, a removal crew's; the day's inventory sheet on the dash.
+    "garland-g-650-mover-26": dict(card_insert=False, keep_floor=True, seat=(VINYL, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62,
+                                   carpet=.22, wheel=SOFT, cluster=(1.0, .80, .45), floor=.93, gear=("radio", "clipboard"),
+                                   mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Kazehara Hikari 16 box truck: the tilt cab-over, grey cloth, the delivery sheets on a clipboard.
+    "kazehara-hikari-16": dict(seat=(CLOTH, CLOTH), band=SOFT, thread=(.30, .30, .31), lo=.05, hi=.62, carpet=.22, wheel=SOFT,
+                               cluster=(.85, .95, 1.0), body_part="cab", floor=.91, roof=4.0, gear=("clipboard",),
+                               dash_top_even=True, dash_top_dy=.15, mat=(.20, .20, .205), mat_edge=(.40, .40, .405), mat_code=SOFT),
+    # Ashcombe Vesper GT8: the British grand tourer. Hide throughout, cream thread, leather across the dash.
+    "ashcombe-vesper-gt8": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .10, .08), wheel=LEATHER, cluster=(1.0, .85, .55),
+                                mat_edge=(.34, .04, .04), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Valdoro Kestrel V10: leather bolsters, suede inserts and wheel, carbon trim.
+    "valdoro-kestrel-v10": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), wheel=SUEDE, cluster=(1.0, .85, .55),
+                                mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Voltra E-One: the electric hypercar. Leather and suede, gloss panels, a cold white glow on the gauges.
+    "voltra-e-one": dict(card_insert=False, seat=(LEATHER, SUEDE), band=GLOSS, thread=(.66, .68, .72), wheel=LEATHER, cluster=(.75, .90, 1.0),
+                         mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Serafino V12: the front-engined grand tourer. Leather, carbon, the maker's gold thread.
+    "serafino-v12": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.80, .62, .10), wheel=LEATHER, cluster=(1.0, .80, .45),
+                         mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Valdoro Cuneo 512 (1985): the wedge. Hide seats with deep pleats, leather wheel, amber gauges.
+    "valdoro-cuneo-512": dict(seat=(LEATHER, LEATHER), band=LEATHER, thread=(.62, .60, .56), wheel=LEATHER, cluster=(1.0, .80, .45),
+                              mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
+    # Ashcombe Apex GT3-R: the race car. Suede shells and wheel, carbon everywhere.
+    "ashcombe-apex-gt3-r": dict(seat=(SUEDE, SUEDE), band=CARBON, thread=(.20, .20, .21), wheel=SUEDE, cluster=(1.0, .85, .55),
+                                stitches=False, crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.22, .22, .225), mat_edge=(.12, .12, .125), mat_code=SOFT, keep_floor=True, footwell_wall=False, dash_low=SOFT),
+    # Redfield Stormhawk 66: the 1966 muscle coupe. Vinyl buckets, a thin plastic wheel, amber gauges.
+    "redfield-stormhawk-66": dict(seat=(VINYL, VINYL), band=GLOSS, thread=(.30, .30, .31), wheel=SOFT, cluster=(1.0, .80, .45),
+                                  mat_edge=(.14, .14, .145), crease=44, lo=.05, hi=.62, carpet=.12, gear=(), mat=(.06, .06, .065), dash_low=SOFT, toe_board=True),
     # batch 4: supercars (vvslov's own cabins kept; the bay's shared stand-in engine is replaced by rebay.py)
     "falke-one": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.10, .62, .60), crease=44, lo=.05, hi=.62, carpet=.10, wheel=SUEDE,
                       gear=(), mat=(.045, .045, .048), mat_edge=(.03, .26, .26)),
@@ -170,13 +236,38 @@ SPECS = {
     "vargr-v8": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.85, .45, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
                      gear=(), mat=(.06, .06, .065), mat_edge=(.40, .18, .02), dash_low=SOFT, toe_board=True),
     "serafino-lama": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.80, .62, .10), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
-                          gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                          gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_metal=True, console_even=True),
     "valdoro-umbra-v12": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.45, .68, .12), crease=44, lo=.05, hi=.62, carpet=.12, wheel=SUEDE,
-                              gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                              gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True),
     "redfield-stormhawk-gtx": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
-                                   gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                                   gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True, door_tops=SOFT),
     "redfield-stormhawk-05": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
-                                  gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
+                                  gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True, console_even=True, door_tops=SOFT),
+    # group 4: vvslov's colours kept; neutral mats until each car's own accent is picked from its sheet
+    "lancet-lt": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "valdoro-kestrel-terra": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "serafino-aperta": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "vargr-longtail": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.55, .30, .75), dash_low=SOFT, toe_board=True),
+    "serafino-67-p": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "minato-hayate-n6": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.75, .10, .08), dash_low=SOFT, toe_board=True),
+    "halcyon-grace": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.72, .40, .16), dash_low=SOFT, toe_board=True, console_metal=True),
+    "sovrano-w16": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .10, .08), dash_low=SOFT, toe_board=True, console_metal=True),
+    "lancet-s1": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.22, .66, .22), dash_low=SOFT, toe_board=True),
+    "minato-hayate-r4": dict(seat=(LEATHER, LEATHER), band=SOFT, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                   gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True),
+    "halcyon-turbine": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.62, .60, .56), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
+                            gear=(), mat=(.06, .06, .065), mat_edge=(.80, .42, .10), dash_low=SOFT, toe_board=True, console_metal=True),
+    "falke-k12": dict(seat=(LEATHER, SUEDE), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.20, wheel=LEATHER,
+                      gear=(), mat=(.09, .09, .10), mat_edge=(.24, .24, .25), dash_low=SOFT, toe_board=True),
     "halcyon-seraph": dict(seat=(LEATHER, LEATHER), band=CARBON, thread=(.70, .66, .58), crease=44, lo=.05, hi=.62, carpet=.12, wheel=LEATHER,
                            gear=(), mat=(.06, .06, .065), mat_edge=(.14, .14, .145), dash_low=SOFT, toe_board=True),
 }
@@ -337,7 +428,8 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         code[painted_roof] = HEADLINER
     chrome_console = (M[T[:, 0]] == 12) & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zr + .15) & \
         (cen[:, 2] < cab.z1) & (cen[:, 1] > cab.floor) & (cen[:, 1] < cab.hipy + .40)
-    code[chrome_console] = SATIN
+    if not spec.get("console_metal"):     # (the Lama's console stays the bright metal vvslov made it)
+        code[chrome_console] = SATIN
     if painted_roof.any() and "headliner" not in spec:
         hc = C[T[head, 0]].mean(0) if head.sum() > 20 else np.array([.16, .16, .155])
         spec["headliner"] = tuple(np.clip(hc, .10, .45))     # the model's own headliner tone, a little lifted from black
@@ -355,6 +447,20 @@ def classify_body(P, N, C, M, U, T, cab, spec):
         # one colour across the dash top: the van's own has a darker patch in the middle with a stair-stepped edge
         # (vertex colours on coarse triangles) that read as a jagged seam once the hole beyond it was closed
         spec["_even"] = dash & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + spec.get("dash_top_dy", .30))
+    if spec.get("console_even"):
+        # the console's sides one finish from the floor up: the toe-board carpet and the dash's lower code both reached
+        # onto its sloped front, in big dark triangles and sawteeth along the model's coarse faces
+        cs = ins & ~seat & ~floor & ~head & (np.abs(cen[:, 0]) < .17) & (cen[:, 2] > cab.zr) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .6)
+        # (and its sloped front where it rises off the floor: the toe board's carpet reached up it in big dark
+        # triangles beside the GTX's stick)
+        cs |= ins & ~seat & ~head & (np.abs(cen[:, 0]) < .16) & (cen[:, 2] > cab.zf) & (cen[:, 2] < cab.z1) & \
+            (cen[:, 1] > cab.floor + .06) & (cen[:, 1] < cab.hipy + .30) & (fn[:, 1] < .9)
+        code[cs] = MOULDED
+    if spec.get("door_tops"):
+        # the door tops and sills face up and took the shader's dust as moulded plastic: pale grey patches where the
+        # model is dark; the make's soft-touch finish there instead
+        code[other & (fn[:, 1] > .45) & (np.abs(cen[:, 0]) > cab.halfw - .22)] = spec["door_tops"]
     console = other & (np.abs(cen[:, 0]) < .14) & (cen[:, 2] > cab.zr) & (fn[:, 1] > .6) & (cen[:, 1] < cab.hipy + .30)
     code[console] = SOFT                                                          # the armrest, the console's top
     # the coloured bands (the Serene's wood, the Pace's red across the dash and down the console): the make's finish
@@ -385,8 +491,17 @@ def classify_door(P, N, C, M, U, T, cab, spec, side):
     code[card & ~tinted & (cen[:, 1] > belt - .10)] = SOFT
     if card.any():
         mid = np.median(sl[card])
-        code[card & ~tinted & (cen[:, 1] > cab.hipy + .02) & (cen[:, 1] < belt - .10) & (sl > mid + .06)] = spec["seat"][1]
+        if not spec.get("card_insert", True):
+            # (and one finish over the whole card: the soft top's line across that strip cut it in teeth too)
+            code[card & ~tinted] = SOFT
+        if spec.get("card_insert", True):
+            # (not on the work cabs: their card's pale strip is one shaded piece, and picking its lighter triangles
+            # as the cloth insert cut it in a sawtooth along the coarse faces)
+            code[card & ~tinted & (cen[:, 1] > cab.hipy + .02) & (cen[:, 1] < belt - .10) & (sl > mid + .06)] = spec["seat"][1]
         code[card & (fn[:, 1] > .55) & (cen[:, 1] > cab.hipy) & (cen[:, 1] < belt - .05)] = SOFT   # the armrest
+    if spec.get("door_tops"):
+        # the door's top rail under the glass faces up, not in, so it wasn't part of the card: same finish as the card's top
+        code[plain & ~tinted & (fn[:, 1] > .45) & (cen[:, 1] > cab.hipy + .15) & (cen[:, 1] < belt + .20) & (xo < np.abs(P[:, 0]).max() - .02)] = spec["door_tops"]
     return code
 
 

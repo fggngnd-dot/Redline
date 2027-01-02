@@ -207,28 +207,87 @@ ServiceView::ServiceView()
 
 ServiceView::~ServiceView() = default;
 
+namespace {
+constexpr float kLampBlock = 0.35f; // m: a box bigger than this round a beacon is a row of lamps, not one
+
+// A handed-over car's beacon lamps inside `b`, copied out a few millimetres in front of themselves and lit:
+// the body's plain faces of the beacon's colour (convert.py makes lamp_beacon_* plain, in their own colour,
+// dimmed). How many triangles it lit.
+size_t beaconFaces(const redline::MeshData& body, const CarModelData::Beacon& b, MeshBuilder& mb, const glm::vec3& colour)
+{
+    constexpr size_t kMost = 6000; // triangles per box: a lamp row, not the body
+    const glm::vec3 lo = b.lo - glm::vec3(0.01f), hi = b.hi + glm::vec3(0.01f);
+    auto inside = [&](const glm::vec3& p) { return glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi)); };
+    auto lampColoured = [&](const glm::vec3& c) {
+        return b.red ? c.r > 0.02f && c.r > 2.5f * c.g && c.r > 2.5f * c.b : c.b > 0.02f && c.b > 1.6f * c.r && c.b > 1.1f * c.g;
+    };
+    size_t lit = 0;
+    for (size_t i = 0; i + 2 < body.indices.size() && lit < kMost; i += 3) {
+        const Vertex* v[3] = {&body.vertices[body.indices[i]], &body.vertices[body.indices[i + 1]], &body.vertices[body.indices[i + 2]]};
+        bool take = true;
+        for (const Vertex* x : v)
+            if (Material(int(x->material + 0.5f)) != Material::Plain || !inside(x->position + body.origin) || !lampColoured(x->color)) {
+                take = false;
+                break;
+            }
+        if (!take)
+            continue;
+        const auto base = uint32_t(mb.vertexCount());
+        for (const Vertex* x : v)
+            mb.vertex(Vertex{x->position + body.origin + x->normal * 0.003f, x->normal, colour, float(Material::Emissive), {0.0f, 0.0f}, -1.0f});
+        mb.addTriangle(base, base + 1, base + 2);
+        ++lit;
+    }
+    return lit;
+}
+} // namespace
+
 const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int model)
 {
-    auto it = m_bars.find(model);
-    if (it != m_bars.end())
-        return it->second;
     const CarModelData& md = sim.carModels()[size_t(model)];
+    auto it = m_bars.find(model);
+    if (it != m_bars.end()) {
+        if (it->second.fromBody || it->second.packVersion == md.packVersion || md.body.vertices.empty())
+            return it->second;
+        m_bars.erase(it); // (its body has been read since: lit from its own lamps now)
+    }
     const Livery livery = serviceOf(carCatalogue()[size_t(model)]);
     const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f}, amber{1.0f, 0.48f, 0.02f};
     // The city's trucks (city/): amber beacons both sides.
     const glm::vec3 left = cityLivery(livery) ? amber : red;
     const glm::vec3 right = cityLivery(livery) ? amber : livery == Livery::Police ? blue : red;
+    bool fromBody = true;
     auto lens = [&](bool left, const glm::vec3& colour, bool on) {
         MeshBuilder mb;
         if (!md.beacons.empty()) {
-            // A handed-over car's own beacons: a glowing block on each lamp of this side's colour while it
-            // flashes; switched off, the car's own red and blue lamps show (a sliver hidden inside them).
-            for (const auto& b : md.beacons)
-                if (b.red == left) {
-                    const glm::vec3 c = 0.5f * (b.lo + b.hi);
-                    const glm::vec3 e = on ? 0.5f * (b.hi - b.lo) + 0.006f : glm::vec3(0.002f);
-                    mb.box(c - e, c + e, on ? colour : colour * 0.35f, on ? Material::Emissive : Material::Plain);
+            // A handed-over car's own beacons, lit while they flash; switched off, the car's own red and blue
+            // lamps show (a sliver hidden inside them). Lit on the lamps' own faces: the pack gives one box round
+            // all of a side's lamps (convert.py beacons_of), and a fire truck's row of LEDs down its flank made one
+            // box the size of the whole side, a glowing slab over the body (vvslov's 12-29 playtest, 35:03).
+            for (const auto& b : md.beacons) {
+                if (b.red != left)
+                    continue;
+                const glm::vec3 c = 0.5f * (b.lo + b.hi);
+                if (!on) {
+                    mb.box(c - glm::vec3(0.002f), c + glm::vec3(0.002f), colour * 0.35f, Material::Plain);
+                    continue;
                 }
+                // (A fire truck's cab lamps are on its tilting cab, one of its work pieces: searched as it stands.)
+                size_t lit = beaconFaces(md.body, b, mb, colour);
+                for (const auto& lp : md.lightPieces)
+                    if (lp.level == 1)
+                        lit += beaconFaces(lp.mesh, b, mb, colour);
+                if (lit > 0)
+                    continue;
+                if (md.body.vertices.empty())
+                    fromBody = false;
+                // No lamp faces found (or the body isn't read yet): a block, but only one the size of a lamp.
+                const glm::vec3 size = b.hi - b.lo;
+                if (std::max({size.x, size.y, size.z}) <= kLampBlock) {
+                    const glm::vec3 e = 0.5f * size + 0.006f;
+                    mb.box(c - e, c + e, colour, Material::Emissive);
+                }
+            }
             return upload(mb.data());
         }
         const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
@@ -271,6 +330,8 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     bar.leftOff = lens(true, left, false);
     bar.rightOn = lens(false, right, true);
     bar.rightOff = lens(false, right, false);
+    bar.fromBody = fromBody;
+    bar.packVersion = md.packVersion;
     return m_bars.emplace(model, std::move(bar)).first->second;
 }
 
@@ -491,6 +552,10 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             glow.radius = 7.0f + 5.0f * burn;
             const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
             glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (22.0f + 48.0f * burn) * flick; // (was 60-180: at night it floodlit the street and its haze hid the smoke)
+            // In daylight the sun drowns most of it, as it does in real life (and as the light bars' wash):
+            // at full strength by day the burning car lit everything round it orange-gold, brighter than the
+            // sun (PC crash demo 12-28). Local lights are on the night scale (Photometry.h), the sun isn't.
+            glow.color *= 0.12f + 0.88f * std::clamp(darkness, 0.0f, 1.0f);
             glow.halo = 0.2f; // it sits in its own smoke: a full glow in the haze painted orange over the black column
             lights->push_back(glow);
             ++fireLights;

@@ -1,0 +1,23 @@
+# The handed-over vehicles in private storage (fggngnd-dot/Redline-Vehicles, folder packs/):
+# <file> <sha256> <bytes>, one vehicle a line; this file: the set rvs. Fetched by cmake/VehiclePacks.cmake into
+# bin/assets/vehicles/<slug>/; written by tools/vehicles/make_packs.py. Only this list is public.
+vehicle-halloran-brightwater-74-9a261900.zip 9a2619001301e64754de0d6c207e8bf99924788cd1ac49a75facd318f9f27ab7 5335653
+vehicle-halloran-cresthaven-31-59902bce.zip 59902bce957ea3506db3b57be88b7fb9ab13f486bd0e0d97e8105ce902b5adf0 6032424
+vehicle-harlan-bandera-camper-d55e4f3f.zip d55e4f3f4c9c9b24c1d4bd3caed80de125f1c2fcbe5e03df2923e46052ba6ec2 5232042
+vehicle-harlan-nomad-hightop-def8e001.zip def8e001c8ea12d71a712418ae529761c35a7490234bbab8ea54af9fd6f6db7d 7228571
+vehicle-hollweg-fernweh-4x4-43aaa329.zip 43aaa3299afea589410ff7848e392497790a5d21ea4b78561a7e0c9add381323 6125970
+vehicle-lindau-wander-1f3be922.zip 1f3be922e2da765971144050a41cd9036ea26f27fec3d484878a112875777002 4310860
+vehicle-lindau-wander-e-09c7e504.zip 09c7e504f7f734c7b58d3bd70c066c6a3a80ba4e4a7670fb506ebff9831b60af 4882350
+vehicle-minato-hako-camper-d016aa58.zip d016aa583d0f7d49925aa43b5e951a287c47fb75e1a70b4e654c5a5245ebdc3c 4637200
+vehicle-redfield-house-car-acb459f9.zip acb459f90e3aac35002489eeed56c2212cffa91a789e5de52e6189c7d47e834a 5177820
+vehicle-halloran-brightwater-34-848917ff.zip 848917ffe286b3afd73fbaeb794b9f638160769fdf938b7b23efa149c5fd9f3e 5231350
+vehicle-halloran-second-bell-a3d07160.zip a3d071602d735ab0a9a7caa7820348656ad192a25c1479c8d5554695d438a79d 5208525
+vehicle-nordlund-fjell-polar-6x6-2d365d6e.zip 2d365d6ef28a58ee91a7aa3ba2766140fedfc0819e04f888bf5bf3725c78642e 5356948
+vehicle-ostrander-meridienne-45-ba69a6d1.zip ba69a6d1bb354a07956adee676964ea4cebc15a2622f01315c55e86a5c0cfbbb 5614767
+vehicle-ostrander-nocturne-01fd3880.zip 01fd3880e2380be0ef113a353143938d662392530c6ae1006487bd389f275d4a 5714641
+vehicle-redfield-pathway-26-b291167b.zip b291167bf991d8fe38896edf18b57138b8372b830c02d608a628325a4d6ee27c 5052055
+vehicle-halloran-payload-28-0d28cc59.zip 0d28cc59248a4fc674874b3dfacff1df08eda6e09d0ebb1622cbc17bf3365e97 4331824
+vehicle-halloran-pop-top-10-ceb2c080.zip ceb2c080551229687e74f09731cbeef12d1f26ba24ab30e004d4acea706d776c 3884880
+vehicle-halloran-summit-ridge-40-c0dfd8de.zip c0dfd8de3a70db8f90bbe5ed92924f1e97a157e388cca33e6b9fd42c9c44b4d8 4302744
+vehicle-larkmoor-dewdrop-661d2917.zip 661d29175ba8937fe0af2d6ca6e494df8840c228b0b649c3a7c1d376b7d9c3b7 2597322
+vehicle-larkmoor-skylight-26-52e74bd1.zip 52e74bd19fce291852c711816d9b40e1c32a2c8a291ee6b1624b4688f98428d3 4475416

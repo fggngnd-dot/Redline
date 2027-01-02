@@ -34,18 +34,49 @@ void GameSettings::setToggle(const char* id, bool on)
 void GameSettings::applyPreset(int p)
 {
     preset = p;
+    // Low is the GTX 1060 6 GB at 1080p (the minimum: 30+ fps, under ~5.5 GB of video memory), Medium the
+    // cards between, High and Ultra the RTX 5060 the game was tuned on (Ultra = the look as it was before
+    // the presets learned the other options).
     switch (p) {
-    case 0: textureQuality = 0; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = false; antiAliasing = true; break;
-    case 1: textureQuality = 1; clouds = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true; break;
-    case 2: textureQuality = 2; shadows = 3; clouds = 1; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
-    case 3: textureQuality = 2; shadows = 4; clouds = 2; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
+    case 0:
+        textureQuality = 1; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = true; antiAliasing = true;
+        volumetricLight = false; lensEffects = false; localExposure = 1; renderScale = 1; vehicleMemoryMB = 512; rayTracing = false; frameGeneration = 0;
+        break;
+    case 1:
+        textureQuality = 1; clouds = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true;
+        volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 768; rayTracing = false;
+        break;
+    case 2:
+        textureQuality = 2; shadows = 3; clouds = 1; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true;
+        volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 1024;
+        break;
+    case 3:
+        textureQuality = 2; shadows = 4; clouds = 2; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true;
+        volumetricLight = true; lensEffects = true; localExposure = 2; renderScale = 0; vehicleMemoryMB = 1024;
+        break;
     default: break;
     }
+}
+
+GpuInfo& gpuInfo()
+{
+    static GpuInfo info;
+    return info;
+}
+
+int presetForGpu(const GpuInfo& gpu)
+{
+    if (gpu.memoryMB <= 0)
+        return 2;
+    if (gpu.memoryMB < 7000)
+        return gpu.dlss ? 1 : 0;
+    return gpu.dlss ? 3 : 1;
 }
 
 int textureSizeFor(int q) { return q <= 0 ? 512 : q == 1 ? 1024 : 2048; }
 float shadowDistanceFor(int s) { return s <= 1 ? 300.0f : s == 2 ? 600.0f : s == 3 ? 900.0f : 1400.0f; }
 float worldDetailDistanceFor(int d) { return d <= 0 ? 100.0f : d == 1 ? 130.0f : d == 2 ? 160.0f : 220.0f; }
+float interiorsReachFor(int d) { return d <= 0 ? 60.0f : d == 1 ? 100.0f : 150.0f; }
 float renderScaleFor(int r) { return r <= 0 ? 1.0f : r == 1 ? 0.77f : r == 2 ? 0.67f : 0.5f; }
 float shadowRadiusFor(int s) { return s <= 1 ? 120.0f : s == 2 ? 200.0f : s == 3 ? 260.0f : 340.0f; }
 

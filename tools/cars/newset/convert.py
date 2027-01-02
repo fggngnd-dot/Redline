@@ -43,7 +43,7 @@ LIT_LENSES = {"lens_red": 1.0, "lens_amber": 3.0}
 # lens. At the shared tail brightness the Umbra's and Lama's lit tails read as dull red paint at night.
 LED_TAILS = {"sovrano", "lancetr", "seraph", "umbra", "stormgtx", "h8", "vargr", "vargrlt", "lama", "aperta", "etwo",
              "falkeone", "terra", "turbine", "storm05"}
-SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost")
+SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost", "glass_ws")  # (glass_ws: the "any kind" set's canopies)
 DISPLAY = re.compile(r"^(needle|ui_.*|screen|hg_screen)$")
 
 
@@ -260,7 +260,9 @@ RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # Sliding doors stepped further out than the file's track (metres, sideways): the Access Cab's rear doors are about
 # 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
 # file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
-SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
+# The airport set's minivans (12-26): on the files' 11.5 and 12.5 cm steps their sliding doors ran back along the
+# quarter panels 1-4 mm off them; 18 and 20 cm clear them.
+SLIDE_OUT = {"accesscab": {"door_rear": 0.2}, "homeward": {"door_rear": 0.18}, "fernway": {"door_rear": 0.2}}
 # Handed-over sizes that are off from the model (m): the Fleetway's sheet gave 1.6 wide, its body is 1.87 over the
 # fenders; the Coyle 32's gave 3.48 long, its body is 3.63 nose to tail (and 1.87 over its rear tyres).
 SIZE_FIX = {"fleetway": (None, 1.868), "coyle32": (3.635, 1.87)}
@@ -303,6 +305,37 @@ RECOLOUR = {"reina": {"leather2": (0.16, 0.012, 0.014)}}
 # wing floats above the boot); 24 mm, about the handover pictures' look. (piece, axis, centre, half-width found,
 # box (lo, hi) the plates sit in, new half-width)
 THICKEN = {"pixel": [("trunk", 0, c, 0.0045, ((c - 0.01, 0.83, -1.48), (c + 0.01, 0.985, -1.32)), 0.012) for c in (-0.3, 0.3)]}
+
+# A cover laid over a cushion that pokes through it in spots (the Pop-Top 10's bunks: the white mattress top shows
+# through the orange blanket in patches, coordinator 12-27): (node, the material under, the one over it). Over the
+# cushion's top (inside its edges' roll) the cover is lifted to lie just on it.
+SINK = {"rvpop": [("bed_front", "mattress", "cover"), ("bed_rear", "mattress", "cover")]}
+
+
+def sink(nodes, pairs, g):
+    """nodes with a cover lifted clear of the cushion under it: see SINK."""
+    out = []
+    for n, w, prims in nodes:
+        base = n.split("_LOD")[0]
+        for node, under, over in pairs:
+            if base != node:
+                continue
+            cushion = [P for P, N, T, m in prims if m >= 0 and g.material(m)["name"] == under]
+            if not cushion:
+                continue
+            C = np.concatenate(cushion)
+            top = float(C[:, 1].max())
+            lo, hi = C.min(0) + 0.04, C.max(0) - 0.04
+            new = []
+            for P, N, T, m in prims:
+                if m >= 0 and g.material(m)["name"] == over:
+                    P = P.copy()
+                    on = (P[:, 0] > lo[0]) & (P[:, 0] < hi[0]) & (P[:, 2] > lo[2]) & (P[:, 2] < hi[2])
+                    P[on, 1] = np.maximum(P[on, 1], top + 0.006)
+                new.append((P, N, T, m))
+            prims = new
+        out.append((n, w, prims))
+    return out
 
 
 def groups_of(spec):
@@ -549,6 +582,8 @@ def collect(g, groups, strip="", only=None):
     nodes = faced(g, only)
     if key in THICKEN:
         nodes = thicken(nodes, THICKEN[key], groups, g, index, strip)
+    if key in SINK:
+        nodes = sink(nodes, SINK[key], g)
     for name, w, prims in nodes:
         if DROP and dropped(g, index[name], strip):
             continue
@@ -633,16 +668,21 @@ def thinned_far(a, limit=FAR_LIMIT):
     return (P2, N2, C[first], M[first], U[first], T2)
 
 
-def opaque(mesh):
-    """Glass made solid and dark (far bodies: it casts the car's shadow)."""
+def opaque(mesh, glass="tint"):
+    """A distance body's glass. glass="drop": left out (the middle body is drawn with the clear glass of the near
+    one, so a solid copy on top of it fought it into black and blue speckles). glass="tint": kept as car glass in a
+    dark tint (far bodies have no cabin to see into, and it casts the car's shadow); it was flat black paint."""
     o = Mesh()
     for k in range(len(mesh.P)):
         M = mesh.M[k].copy()
         C = mesh.C[k].copy()
-        C[M == GLASS] = (0.02, 0.022, 0.025)
-        M[M == GLASS] = PLAIN
+        T = mesh.T[k] - sum(len(p) for p in mesh.P[:k])
+        if glass == "drop":
+            T = T[~np.all(M[T] == GLASS, axis=1)]
+        else:
+            C[M == GLASS] = (0.02, 0.022, 0.025)
         o.P.append(mesh.P[k]); o.N.append(mesh.N[k]); o.C.append(C); o.M.append(M); o.U.append(mesh.U[k])
-        o.T.append(mesh.T[k] - sum(len(p) for p in mesh.P[:k]) + o.n)
+        o.T.append(T + o.n)
         o.n += len(mesh.P[k])
     return o
 
@@ -662,6 +702,13 @@ def driver_of(name, spec):
     doors = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3"}
     if name in doors:
         return doors[name]
+    # A second piece on the same door (the RVs: a sliding door's carriage, the bus-style pair of side doors) or boot
+    # (a van's two back doors).
+    m = re.match(r"^(door_(?:front|rear)_[LR])_(?:carriage|\d)$", name)
+    if m:
+        return doors[m.group(1)]
+    if re.match(r"^trunk_\d$", name):
+        return "trunk"
     if name in ("window_L", "window_R"):
         return "window" + ("0" if name.endswith("L") else "1")
     if name == "hood":
@@ -815,6 +862,28 @@ TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "
 # from the tyre's outer face points move out (1.5 cm when not given).
 # The Halyard Aft's front arch wraps in low ahead of the tyre, 3 cm in from its outer face.
 HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045), "t3halaft": (0.06, 0.006, 0.04)}
+# Cars whose belly pan has a slot for each front tyre drawn tight round it at rest (car key: drop m, margin): the
+# slot's ends are moved fore and aft until the tyre hanging that far clears them. The Salt Spear's enclosed front
+# wheels drop through slots in its floor.
+SLOT_CLEAR = {"aksaltspear": (0.04, 0.006)}
+
+
+def clear_slots(body, drop, margin):
+    """Moves the body points across a tyre's width that it would meet hanging up to drop below rest forward or back
+    along the car, out to the tyre's circle plus margin (the ends of a slot in the floor)."""
+    moved = 0
+    for x, y, z, R, hw in ARCHES:
+        for P in body.P:
+            for d in np.linspace(0.0, drop, 9):
+                q = P - np.array([x, y - d, z])
+                r = R + margin
+                hit = (np.abs(q[:, 0]) < hw + margin) & (np.abs(q[:, 1]) < r) & (np.hypot(q[:, 1], q[:, 2]) < r)
+                if hit.any():
+                    out = np.sqrt(np.maximum(r * r - q[hit, 1] ** 2, 0.0))
+                    P[hit, 2] = z + np.where(q[hit, 2] >= 0.0, out, -out)
+                    moved += int(hit.sum())
+    if moved:
+        print("  moved %d floor points clear of the hanging tyres" % moved)
 
 
 def clear_hanging(body, drop, margin, band=0.015):
@@ -851,9 +920,21 @@ STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "
                                                 "t2muster")})
 STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
 STEER_CLEAR["t3regatta"] = (0.006, 0.07)  # a soft 2-tonne 1971 coupe: 5 cm of bump left it on its stops over a lot bump
+# The airport set's minivans and old hatch (12-26): tyres 6-9 mm into the arch liner at full lock (the Fernway's handoff
+# notes it: "within millimetres of the plastic under the hood").
+STEER_CLEAR.update({k: (0.006, None) for k in ("homeward", "fernway", "thimble")})
 # Group 3 (12-26): the cars whose tyre brushed its arch somewhere in its travel (the Rampart 400 at 22 degrees of lock).
 STEER_CLEAR.update({k: (0.006, None) for k in ("t3croft90", "t3tableland", "t3lareinass", "t3ramp67", "t3kurier", "t3hopper",
                                                 "t3coyle34", "t3halaft")})
+# The "any kind" set's bubble car (12-27): its 10 inch tyres sit 1-2 cm under the arch lips; 5 cm of bump wanted.
+STEER_CLEAR["akbubble"] = (0.006, 0.05)
+# The Salt Spear's front spats hug the tyre: steered its 6 degrees at rest, it met their inner faces.
+STEER_CLEAR["aksaltspear"] = (0.006, 0.04)
+# vvslov's RVs (12-27): built with their whole steering, the tie rods are part of the body and stand still while the
+# knuckles steer: at full lock the tyre's inner edge runs 2-6 cm into the rod's end (and the Wander's beam). Their
+# points move clear, as the arch liners' do.
+STEER_CLEAR.update({k: (0.006, None) for k in ("rvnomad", "rvfern", "rvwander", "rvwandere", "rvhako", "rvband", "rvbw74",
+                                                "rvcre31", "rvhouse")})
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 
@@ -1013,6 +1094,8 @@ def convert(src, out_root, slug=None):
     lock = float(r.get("steer_lock") or 34.0)
     if key in HANG_CLEAR:
         clear_hanging(near[""][0], *HANG_CLEAR[key])
+    if key in SLOT_CLEAR:
+        clear_slots(near[""][0], *SLOT_CLEAR[key])
     if key in LID_CLEAR:
         clear_lids(near, r["moving"])
     if key in STEER_CLEAR:
@@ -1039,8 +1122,9 @@ def convert(src, out_root, slug=None):
             meshes.append(("glass_" + nm, glass.arrays()))
     meshes.append(("wheel_front", near["wheel_FL"][0].shifted(centre["FL"]).arrays()))
     meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
-    meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
-    meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    for name, c in (("brake_front", "FL"), ("brake_rear", "RL")):
+        if "knuckle_" + c in near:  # (a car whose back hubs are part of its axle or body has no back knuckle)
+            meshes.append((name, near["knuckle_" + c][0].shifted(centre[c]).arrays()))
     meshes = mark_inside(meshes)
     write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
     near_tris = sum(a[5].shape[0] for _, a in meshes)
@@ -1053,7 +1137,7 @@ def convert(src, out_root, slug=None):
         lod[level] = parts
     body1 = join(arch, *[s for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
     glass1 = join(*[gl for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
-    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]), "drop")
     far = opaque(join(*[m for p, (s, gl) in lod[3].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
     light.append(("body", body1.arrays()))
     if glass1.P:

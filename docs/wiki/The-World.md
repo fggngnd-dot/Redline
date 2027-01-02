@@ -24,6 +24,20 @@ a lane, a door, a mountain.
   winter ice.
 - **Kaskaw Point Nuclear Generating Station** on the Saltmarsh shore, whose cooling towers can fall and
   whose sealed Unit 0 can melt down (`game/src/nuclear/`).
+- **The Neverglades**: a swamp along the whole south coast (sawgrass, sloughs, tree islands, cypress
+  domes, mangroves) and the Thousand-ish Islands off its south-west lobe (`Island::glades`).
+- **Kaskaw International Airport (KIA)**: the state's hub, on Miami International's scale, on a fill
+  pad at the glades' north edge grown out over the head of Loose Change Bay (`kAirportBoxes` in
+  `game/src/Island.h`, `game/src/airport/`). Four runways, 09C/27C (4 km), 09L/27R (3.25 km),
+  09R/27L (2.25 km) and 10/28 (2.62 km); taxiways A to F; 132 gates in Terminals 1, 2 (International)
+  and 3 and the South Terminal; a cargo city, four maintenance hangars (doors 128 by 26 m), three
+  fire stations, a fuel farm and four landside gates. `World::airport()` gives runways, gates,
+  hangars and the taxi graph to the aircraft.
+  Off each end of every runway the approach is kept clear out to 3 km: a fan from 150 m each side of
+  the centre line, widening 15 %, under a surface rising 1 in 50 (`airportApproachSurface` in
+  `Island.h`). The ground is eased down beneath it into low saddles, never cut, and no tree grows
+  through it: under the approach the ground is mown grass, and the woods either side thin out and
+  step down to scrub along an uneven edge (`approachClearing` in `wild/WildCountry.cpp`).
 - **Roads**: expressways, tollways and highways that follow the land as it lies, with ramps and
   interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
   **Shift+F5** jumps to the next one.
@@ -45,6 +59,24 @@ colours, bridges, river walls and a lakeshore.
 - **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
   with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **Street furniture** (`game/src/props/StreetKit.*`): vvslov's own Blender street props, from the private
+  Redline-Environment-Props (fetched by `cmake/PropPacks.cmake` with your GitHub sign-in; the list is
+  `assets/props/street-pieces.txt`, `tools/props/make_manifest.py` turns it into `street-props.tsv`). Cobra-head
+  lamps with their light out over the road (long arms downtown, the old twin-pipe sodium arm in the
+  industrial districts, cast-iron acorn posts round the parks), the city hydrant, litter bins, benches,
+  meters, bike racks, newsracks, City Post boxes, payphones, dumpsters, bag piles, manhole covers and the
+  telephone and transformer boxes. Each stands new or worn by its district (the Loop kept, the industrial
+  side tired), in three levels of detail, with its own collision boxes. Also the street's bigger pieces:
+  mast-arm traffic signals on the corner poles (the heritage arm on some Loop junctions), each lens drawn lit
+  or dark with the light cycle, walk and don't-walk on the pole; stop signs at the quiet all-way corners, most on
+  a post with the corner's two street names; the cross street's name hanging from each signal arm; and the
+  wooden power poles (a transformer on some), with `PowerLines.cpp` hanging its wires from the model's own
+  hang points. The names are printed on one sheet, `assets/props/street-names.png`, by
+  `tools/props/print_street_names.py` with the props project's sign lettering (run it again when a street in
+  `services/Places.cpp` is renamed). The pieces share their texture sets (41 for all of them in both states,
+  plus the name sheet), so they need the 512-place texture arrays; without the files or with 256 places every
+  prop, signal and pole keeps its older model. `RedlineStreetPropChecks` checks them
+  (`REDLINE_STREETKIT_NEAR="X Z"` lists the ones near a spot).
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
 - **Generated interiors** (`game/src/interiors/`): every interior-tier building gets a real floor plan
@@ -52,7 +84,43 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). When no window or open door in view shows the outside, the street's cars and people
+  aren't posed or drawn and only the building and a 25 m margin cast sun shadows (same picture; in a
+  two-flat's upstairs hall the shadow maps drew 1,165 draws and 3.1M triangles instead of 5,443 and
+  11.6M). Deep inside (no window or street door in this room or the next, none within 5 m, nothing
+  of the outside on screen) for 3 s, the outside streams down: the world's detailed level reaches only
+  40 m and the rest drops to the mid level, the detailed meshes moving to the video memory cache the
+  budget can take back (a two-flat's back room: 238 MB of world meshes down to 192, same picture). It
+  lifts at once a room before a way out, so the street is back before it shows.
+  `REDLINE_NO_INDOOR_STREAMING=1` keeps it off, `REDLINE_INDOOR_LOG=1` logs the rooms and reach,
+  `REDLINE_INDOOR_SETTLE=S` changes the 3 s.
+  From the street (portals P3), a near building's furniture, fittings, props and people are drawn
+  only in the rooms its windows, glazed street doors and open doors on screen show, and a few rooms
+  on through them (in front of a shop: 215 fewer pieces sent to the renderer and 6% fewer shadow
+  draws, same picture; `REDLINE_NO_PORTALS_OUTSIDE=1` off). Lifts more than 80 m from the player
+  stand still and carry on where they were (`REDLINE_ALL_LIFTS_LIVE=1` runs them all). The
+  interiors layer (shop fittings, building insides) reaches 60 m at Low world detail and 100 m at
+  Medium (150 m at High and Ultra).
+  `REDLINE_NO_PORTALS=1` turns portals off, `REDLINE_PORTAL_ALL_CASTERS=1` only the shadow cut.
+- **Portal files** (hand-built interiors with no generated floor plan: a Blender model, a landmark's
+  insides): a small text file beside the model, in the model's own space (metres, +Y up), read by
+  `interiors/PortalFile.h` into the same graph the generated buildings use:
+
+  ```
+  # redline portals 1
+  cell lobby   -6 0 -4   6 4.2 4      # a room: an axis-aligned box, min x y z then max x y z
+  cell lobby    6 0 -1   9 4.2 1      # more boxes with the same name: the room is their union
+  cell stair   -8 0 -4  -6 12 -1
+  court yard   10 0 -4  18 20 4       # open to the sky: seeing into it counts as seeing outside
+  portal lobby outside  -1 0 -4  1 0 -4  1 2.4 -4  -1 2.4 -4  door front   # 4 corners round the opening
+  portal lobby outside   3 1 4   5 1 4   5 2.6 4   3 2.6 4   window
+  portal lobby stair    -6 0 -3 -6 0 -2 -6 2.1 -2 -6 2.1 -3
+  ```
+
+  A portal joins two cells, or a cell and `outside`. `door NAME` ties it to a door leaf, so it
+  blocks the view while that door is shut; leave glazed doors without a name. Make openings a few
+  centimetres bigger than the hole: a portal that is too big only shows more, one that is too small
+  hides what's behind it. Errors name the line. Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Seats fit the people on them**: every seat's height is measured off its model (`furnitureSeat`,
   held to the model files by InteriorChecks). Sitting, the legs follow how real people sit: shins near
   upright, feet a touch forward, the thigh taking up the rest, so knees come out at 85-130 degrees on
@@ -80,9 +148,9 @@ colours, bridges, river walls and a lakeshore.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
   rob tiers and a GPS route over the real streets (`game/src/map/`).
   The full map draws every building's footprint; **V** tilts it into 3D and the buildings rise at
-  their real heights. Land Teo hasn't visited stays under a fog of war (saved with the game; Settings >
-  Gameplay: Map fog, Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
-  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`, `map/MapFog.cpp`).
+  their real heights. The whole state shows from the start, with no fog of war (Settings >
+  Gameplay: Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
+  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`).
 
 ## Springfield, Missouri
 

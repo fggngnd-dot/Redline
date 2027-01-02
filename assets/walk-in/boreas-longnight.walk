@@ -1,0 +1,11 @@
+# boreas-longnight: tools/cars/walkin.py (car frame, metres)
+box -1.279 0.740 -3.317 1.279 2.850 3.317
+floor 1.150
+headroom 1.700
+door 3 -0.602 1.133 -3.324 0.236 2.595 -3.034
+ramp -0.183 0.000 -4.684 -0.183 1.155 -2.994 0.838
+duck
+outside -0.183 0 -5.084
+wheel 0.208 1.150 -0.117
+bed lower_bunk 0.850 1.770 -2.100 180
+bed upper_bunk 0.670 2.310 -2.100 180

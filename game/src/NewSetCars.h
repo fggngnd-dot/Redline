@@ -17,6 +17,7 @@ struct NewSetSpec {
     float tyreRadius = 0.0f, tyreWidth = 0.0f, rimRadius = 0.0f;
     float rearTyreRadius = 0.0f, rearTyreWidth = 0.0f, rearRimRadius = 0.0f;
     float lock = 34.0f, travel = 0.0f, mass = 0.0f;
+    float droop = 0.0f; // how far a wheel hangs below rest, when the file says (a rigid axle: a few cm)
     std::string drive;
     glm::vec3 paint{-1.0f}; // the colour it was handed over in (sRGB); -1 = none given
     std::map<std::string, glm::vec3> wheels, seats, points;
@@ -24,7 +25,20 @@ struct NewSetSpec {
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
     bool rearSteer = false;            // steered by the back wheels (a street sweeper)
+    bool worn = false;                 // `wear 1`: wear and dirt baked in (tools/cars/newset/wear.py): keep its paint's grime mask
+    bool tracked = false;              // a crawler: on tracks (VehicleSettings::tracked), its wheels not drawn
+    bool wheelsHidden = false;         // `wheels_hidden`: its own wheels are pieces (a loader's on its front frame)
+    float topSpeed = 0.0f;             // km/h, a machine's own (its tracks' governed speed); 0 = not given
+    std::string seatOn;                // the piece the driver's seat turns with (an excavator's upper), "" = the body
+    std::vector<std::pair<std::string, glm::vec3>> tips; // `tip piece x y z`: a tool's corners that meet the world first
+    // A machine's levers (lift, swing, reach, tilt, swing2, reach2): `lever N name`, `lever_range N lo hi`, `swing_wraps`.
+    std::array<float, 6> leverLow{-1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    std::array<float, 6> leverHigh{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<std::string, 6> leverNames;
+    bool swingWraps = false;
     float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
+    int hitch = 0;                     // a caravan's coupler: 1 a ball, 2 a fifth wheel in a pickup's bed (CarDesign::hitch)
+    bool singleAxle = false;           // one real axle (CarDesign::singleAxle)
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
@@ -63,6 +77,19 @@ void addLuxuryCars(std::vector<CarDesign>& list);
 void addTrueToLifeCars2(std::vector<CarDesign>& list);
 // vvslov's true-to-life cars, group 3, the last 20: catalogue numbers 300-319.
 void addTrueToLifeCars3(std::vector<CarDesign>& list);
+// vvslov's airport set: its four everyday cars and the follow-me car at 320-324 (its ground vehicles after).
+void addAirportSetCars(std::vector<CarDesign>& list);
+// Its ground machines: catalogue numbers 325-334.
+void addAirportSetMachines(std::vector<CarDesign>& list);
+// vvslov's "any kind" set, its cars and buses: catalogue numbers 340-345 (the set's boats, machines and rail go to
+// their own threads).
+void addAnyKindVehicles(std::vector<CarDesign>& list);
+// vvslov's RVs and campers (tools/cars/newset/anykind.py, then convert.py, or service.py and heavy.py for the six
+// with a third axle): catalogue numbers 360-379, the fifteen that drive themselves in (360-374).
+void addRvs(std::vector<CarDesign>& list);
+// vvslov's "any kind" working machines and the rest of that set's trucks (12-27): catalogue 380-409. The crawlers go
+// on tracks (VehicleSettings::tracked); their working gear is on the player's levers (CarModelData::levers).
+void addAnyKindMachines(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

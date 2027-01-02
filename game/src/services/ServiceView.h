@@ -92,6 +92,8 @@ public:
 private:
     struct LightBar {
         std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff; // a beacon has only leftOn, its glowing glass, and rightOn, its turning beams
+        int packVersion = 0;      // the model's pack when they were made: lit from its own lamps once its body is read
+        bool fromBody = true;     // (false: made before the body was read, made again when it is)
     };
     const LightBar& lightBar(const Simulation& sim, int model);
 

@@ -207,9 +207,13 @@ int main()
             // (A handed-over car's width is measured over its widest point, mirrors or not: a lifted truck's flares, a
             // hypercar's mirrors on stalks inside its body line. So its body reaches that width, to the centimetre.)
             // (A quad's widest point is often its tyres, a couple of centimetres past the fenders: the body may stop short.)
-            const float shy = d.powersport ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
-            check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
-                  double(b.max.x));
+            // (Nor does an open-wheel racer's: its tyres stand out in the air past the tub and the wings' end plates.)
+            const float shy = d.powersport || d.openCockpit ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
+            // (Over its wider side: a motorhome's awning rail and step stand out on the door side only, the Cresthaven's
+            // 6 cm past its left mirror.)
+            const float halfWide = std::max(b.max.x, -b.min.x);
+            check(halfWide < d.width * 0.5f + 0.3f && halfWide > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
+                  double(halfWide));
             // (A car of the past carries its aerial: a whip on the fender, a service car's radio whip up to a metre over
             // the roof.)
             const float aerial = d.duty != sandbox::Livery::None ? 1.0f : d.madeFrom > 0 ? 0.3f : 0.0f;
@@ -271,20 +275,62 @@ int main()
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }
+    {
+        // The inside mark on a pack made before convert.py set it (markCarInside): a seat and a dark dash inside the
+        // body get uv.y -1, the tyre's arch and the sill keep their road dirt, and a pack marked already is left alone.
+        const auto vert = [](glm::vec3 p, glm::vec3 n, float material) {
+            redline::Vertex v{};
+            v.position = p;
+            v.normal = n;
+            v.material = material;
+            return v;
+        };
+        redline::MeshData body;
+        for (int k = 0; k <= 44; ++k) // the outline: 1.8 m wide, 4.4 m long
+            for (float x : {-0.9f, 0.9f}) {
+                const float z = -2.2f + 0.1f * float(k);
+                body.vertices.push_back(vert({x, 0.5f, z}, {x > 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f}, 11.0f));
+            }
+        const size_t first = body.vertices.size();
+        body.vertices.push_back(vert({0.35f, 0.45f, 0.0f}, {0, 1, 0}, 0.0f));   // a seat cushion
+        body.vertices.push_back(vert({0.0f, 0.85f, 0.9f}, {0, 0, -1}, 0.0f));   // the dash
+        body.vertices.push_back(vert({0.75f, 0.45f, 1.3f}, {1, 0, 0}, 0.0f));   // the front arch's liner
+        body.vertices.push_back(vert({0.30f, 0.15f, 0.0f}, {0, -1, 0}, 0.0f));  // under the floor
+        std::vector<std::pair<std::string, redline::MeshData>> meshes{{"body", body}};
+        sandbox::CarInsideRule rule;
+        rule.on = true;
+        rule.frontAxleZ = 1.3f;
+        rule.rearAxleZ = -1.3f;
+        rule.frontRadius = rule.rearRadius = 0.33f;
+        rule.frontHalfTrack = rule.rearHalfTrack = 0.78f;
+        const size_t n = sandbox::markCarInside(meshes, rule);
+        const auto& v = meshes[0].second.vertices;
+        const auto inside = [&](size_t k) { return std::abs(v[k].uv.y + 1.0f) < 1e-3f; };
+        check(inside(first) && inside(first + 1) && !inside(first + 2) && !inside(first + 3), "an unmarked pack gets the inside mark on load: seat and dash, not arch or floor", double(n));
+        const size_t again = sandbox::markCarInside(meshes, rule);
+        check(again == 0, "a pack that carries the inside mark is left as it is", double(again));
+    }
     std::printf("%-26s %8s %8s %8s %9s %8s %8s\n", "car", "0-100 s", "top km/h", "100-0 m", "corner g", "drift deg", "ride cm");
     for (size_t mi = 0; mi < models.size(); ++mi) {
         const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
         const sandbox::CarModelData& model = models[mi];
-        const VehicleSettings& s = model.physics;
+        // (A snowmobile is judged here on bare ground, where it's held to its bare-ground speed: below, on snow.)
+        VehicleSettings bare = model.physics;
+        if (bare.snowRunner)
+            bare.governedSpeed = bare.bareSpeed;
+        const VehicleSettings& s = bare;
         const std::string name = d.make + " " + d.model;
         if (d.slug == "reserved" || (only && name.find(only) == std::string::npos))
             continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
-        if (sandbox::trailerLivery(d.livery))
-            continue; // no engine: trailers are driven behind a tractor below (Semis)
+        if (sandbox::trailerLivery(d.livery) || s.trailer)
+            continue; // no engine: trailers are driven behind a tractor below (Semis; the airport's power cart behind its tug)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
         // (A box truck, a mover, a parcel van or a refuse loader is a truck whatever its paint: vvslov's heavy trucks
         // and vans are heavyPack. A Collection one-off over 3.5 t, the motorhome or the step van, is judged as one too.)
-        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f);
+        // (An RV or camper van is judged as a van too: a 3-tonne high-top on a V8 takes ~15 s to 100 and tops out
+        // near 145, as the real ones.)
+        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack || (d.oneOff && s.mass > 3500.0f) ||
+                           d.vehicleClass == sandbox::VehicleClass::Camper;
         // A Collection minicar (the bubble car, the first small hatch, the kei truck): under 900 kg on a small
         // engine. Real ones: a 1957 bubble car tops out near 90 km/h, a kei truck takes 20-25 s to 100.
         const bool minicar = d.oneOff && s.mass < 900.0f && s.engineTorque < 110.0f;
@@ -296,6 +342,18 @@ int main()
         const bool vintage = dayOf > 0 && dayOf < 1975 && !(d.exotic && dayOf > 1960);
         // A working 4x4 or small pickup of before 2000 on a small engine (the Croft 90 follows a 111 hp Defender
         // 90 Tdi: 0-100 in about 16 s and 135 km/h flat out; the Tanuki Hopper a 67 hp BRAT): judged by its day too.
+        // An airport ground machine held to an airside speed (a baggage tug's 30 km/h, a belt loader's 24, a
+        // container loader's 16, an apron bus's 60): judged at its own speed, never on a road's. So is an old bus held to
+        // its own (the 1954 Duchess double-decker's 55 km/h).
+        const bool airside = (d.vehicleClass == sandbox::VehicleClass::Airport || (d.vehicleClass == sandbox::VehicleClass::Transit && vintage)) &&
+                             s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 70.0f ||
+                             // (and a wheeled working machine, a loader, a grader, a crane, at the speed it's built for)
+                             d.wheelsHidden && !s.tracked && s.governedSpeed > 0.0f && s.governedSpeed * 3.6f < 90.0f;
+        // A land-speed streamliner (the Salt Spear, about 750 km/h on the salt, 6 degrees of lock): no handbrake turns.
+        const bool landSpeed = d.vehicleClass == sandbox::VehicleClass::Special && s.maxSteerDegrees > 0.0f && s.maxSteerDegrees < 10.0f;
+        // A crawler (an excavator, a dozer: VehicleSettings::tracked): on its tracks at a walking pace (a 33 t
+        // excavator 5.5 km/h, a dozer 10), steered by its tracks and turned on the spot: judged at its own speed.
+        const bool crawler = s.tracked;
         const bool slowUtility = dayOf > 0 && dayOf < 2000 && s.engineTorque < 300.0f &&
                                  (d.vehicleClass == sandbox::VehicleClass::OffRoad || d.vehicleClass == sandbox::VehicleClass::Pickup);
 
@@ -346,7 +404,11 @@ int main()
             }
             if (s.governedSpeed > 0.0f)
                 check(top < s.governedSpeed * 3.6f + 2.0f, name + ": holds its road-speed governor (km/h)", top);
-            if (d.powersport) {
+            if (crawler) {
+                check(top > s.governedSpeed * 3.6f * 0.85f, name + ": gets up to its tracks' speed (km/h)", top);
+            } else if (airside) {
+                check(top > s.governedSpeed * 3.6f * 0.85f, name + ": gets up to its airside speed (km/h)", top);
+            } else if (d.powersport) {
                 // Quads, the trike and the side-by-side, against their real classes: a sport quad does 0-80 in ~4-6 s
                 // and tops out at 110-125 km/h, a utility quad ~95, a touring trike ~180, a sport side-by-side ~130.
                 check(zeroTo80 > 2.5f && zeroTo80 < 12.0f, name + ": 0-80 km/h in its class's time (a quad, trike or side-by-side)", zeroTo80);
@@ -354,6 +416,10 @@ int main()
             } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
+            } else if (truck && vintage) {
+                // A coach or truck of the 1930s-50s (the 1937 Silverliner: about 95 km/h flat out on its petrol six).
+                check(zeroTo80 > 12.0f && zeroTo80 < 60.0f, name + ": 0-80 km/h in a believable time (an old coach or truck)", zeroTo80);
+                check(top > 80.0f && top < 140.0f, name + ": believable top speed (an old coach or truck)", top);
             } else if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
@@ -372,7 +438,9 @@ int main()
                 check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
                 // Hypercars are real: a V12 supercar tops out around 350 km/h, the fastest near 440.
                 // (The 1988 electric prototype is held to about 130, like the real ones.)
-                check(top > (d.oneOff && d.sound == sandbox::EngineSound::Electric ? 120.0f : 150.0f) && top < 440.0f, name + ": believable top speed", top);
+                // (A land-speed streamliner, geared for the salt flats, goes on to 800.)
+                check(top > (d.oneOff && d.sound == sandbox::EngineSound::Electric ? 120.0f : 150.0f) && top < (landSpeed ? 800.0f : 440.0f),
+                      name + ": believable top speed", top);
             }
         }
         // Brakes from 100 km/h.
@@ -399,22 +467,89 @@ int main()
             // A laden truck: FMVSS 121 allows a loaded single-unit truck 310 ft from 60 mph (about 100 m from 100 km/h).
             if (d.powersport && fromKmh < 99.0f) // (one that can't reach 100: from its top, scaled up as v squared)
                 stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
+            if (airside) // (from its airside top, scaled up the same way)
+                stopping *= (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+            if (crawler) { // (off the levers its tracks stop it within a metre or two from its top: hydrostatic drive;
+                // a quicker one, a snow groomer at 23 km/h, about as hard as a machine's brakes, 0.7 g)
+                const float v = fromKmh / 3.6f;
+                check(fromKmh > 0.85f * s.governedSpeed * 3.6f && stopping < std::max(2.0f, v * v / (2.0f * 0.7f * 9.81f)),
+                      name + ": stops on its tracks off the levers (m)", stopping);
+            }
+            else if (s.snowRunner) {
+                // (A snowmobile on bare road: its skis skate and only its track brakes well, from its 35 km/h within
+                // about four lengths. On snow, below.)
+                const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+                check(stopping / scale < 16.0f, name + ": on bare road it stops from its top within 16 m", stopping / scale);
+            } else if (airside && s.governedSpeed * 3.6f < 16.0f) {
+                // (A machine slower than a jog, a steam traction engine, a roller: scaled up from its top forty-fold or
+                // more, the brakes' first fraction of a second decides it. As a crawler: within a couple of metres.)
+                const float scale = (100.0f / std::max(fromKmh, 10.0f)) * (100.0f / std::max(fromKmh, 10.0f));
+                check(stopping / scale < 2.5f, name + ": stops within a couple of metres from its top (m)", stopping / scale);
+            } else
             check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
-        {
+        if (crawler) {
+            // A crawler turns on its tracks: on the spot (one track forward, one back) a half turn in well under
+            // half a minute, the way the lever is pushed (D: to the right), flat on its tracks; and steered on the move.
+            Run r(s);
+            r.park(60);
+            DriverInput in;
+            in.steer = 1.0f;
+            float yaw = 0.0f, drift = 0.0f;
+            glm::vec3 fwd0 = r.car->state().rotation * glm::vec3(0, 0, 1);
+            // (where its tracks' middle stands: it turns about that, not the overall length's middle)
+            auto middle = [&]() { return r.car->state().position + r.car->state().rotation * glm::vec3(0.0f, 0.0f, s.axleCenter); };
+            const glm::vec3 from = middle();
+            int least = 4;
+            for (int i = 0; i < 60 * 10; ++i) {
+                r.step(in);
+                const glm::vec3 f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                yaw += std::atan2(glm::cross(fwd0, f).y, glm::dot(fwd0, f));
+                fwd0 = f;
+                least = std::min(least, r.car->state().wheelsOnGround);
+            }
+            drift = glm::length(middle() - from);
+            std::printf("    %s on the spot: turned %.0f deg in 10 s, moved %.2f m\n", name.c_str(), double(glm::degrees(yaw)), double(drift));
+            check(glm::degrees(yaw) < -90.0f, name + ": turns on the spot on its tracks, to the right on D (degrees in 10 s)", glm::degrees(yaw));
+            check(drift < 1.5f && least >= 3, name + ": turning on the spot stays where it is, on its tracks (m)", drift);
+            in = {};
+            in.throttle = 1.0f;
+            for (int i = 0; i < 60 * 6; ++i)
+                r.step(in);
+            in.steer = -1.0f;
+            yaw = 0.0f;
+            for (int i = 0; i < 60 * 6; ++i) {
+                r.step(in);
+                const glm::vec3 f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                yaw += std::atan2(glm::cross(fwd0, f).y, glm::dot(fwd0, f));
+                fwd0 = f;
+            }
+            std::printf("    %s steered on the move: %.0f deg in 6 s at %.1f km/h\n", name.c_str(), double(glm::degrees(yaw)), double(r.kmh()));
+            check(glm::degrees(yaw) > 30.0f && r.kmh() > 1.0f, name + ": steers on the move, to the left on A (degrees in 6 s)", glm::degrees(yaw));
+        } else {
             Run r(s);
             r.park(30);
             DriverInput in;
             in.throttle = 1.0f;
             // (A quad or trike corners slower and steers less: at 60 km/h on 70% lock any real ATV rolls.)
-            const float cornerKmh = d.powersport ? 40.0f : 60.0f;
+            // (An airside machine at the speed it's held to, on the lock for a steady 0.3 g, and holds at least
+            // 0.12 of it (a belt loader on part throttle sheds speed in the turn): a tug's 1.1 m track
+            // and 25 degrees of lock at its 30 km/h ask 2 g of it, which would roll a real one too.)
+            // (A bubble car on a narrow back axle, the Pip 200's 0.52 m: a steady half-g turn at 50 km/h, as a quad's,
+            // since its own rollover limit is about 0.6 g: tighter, a real one tips onto its door.)
+            const bool narrowBack = s.rearTrack < 0.7f && !d.powersport;
+            const float cornerKmh = airside ? 0.9f * s.governedSpeed * 3.6f : d.powersport ? 40.0f : narrowBack ? 50.0f : 60.0f;
             for (int i = 0; i < 60 * 60 && r.kmh() < cornerKmh; ++i)
                 r.step(in);
             in.throttle = 0.35f;
             in.steer = 0.7f;
-            if (d.powersport) {
+            if (airside) {
+                const float v = cornerKmh / 3.6f;
+                in.steer = glm::degrees(std::atan(s.wheelbase / (v * v / (0.3f * 9.81f)))) / std::max(s.maxSteerDegrees, 5.0f);
+            }
+            if (d.powersport || narrowBack) {
                 // A steady half-g turn, as a rider takes a bend (a quad's own limit is ~0.8 g, where it starts to roll
                 // without the rider hanging off the inside): the lock for a radius of v^2 / 0.5 g.
                 const float v = cornerKmh / 3.6f;
@@ -451,7 +586,10 @@ int main()
             // A road tyre tops out around 1.3 g; downforce presses it harder with speed, so a winged car may
             // corner harder by its aero load's share of its weight at this speed.
             const float aero = s.mass > 0.0f ? 0.5f * 1.225f * s.downforceArea * speed * speed / (s.mass * 9.81f) : 0.0f;
-            check(cornerG > (truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero), name + ": cornering grip (g)", cornerG);
+            // (At a walking pace even full lock can't make 0.12 g: then half of what its lock and wheelbase could give.)
+            const float lockG = speed * speed * std::sin(glm::radians(s.maxSteerDegrees)) / std::max(s.wheelbase, 1.0f) / 9.81f;
+            check(cornerG > (airside ? std::min(0.12f, 0.5f * lockG) : truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f * (1.0f + aero),
+                  name + (airside ? ": turns at its airside speed (g)" : ": cornering grip (g)"), cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
         float drift = 0.0f;
@@ -464,7 +602,8 @@ int main()
             // trips over its narrow front at that: a sliding locked axle pushes ~0.9 g at the rear tyres, past the
             // ~0.6 g its stability triangle holds. Real ones are slid at a walking pace or not at all: 20 km/h.)
             const bool deltaTrike = models[mi].singleFront;
-            for (int i = 0; i < 60 * 60 && r.kmh() < (deltaTrike ? 20.0f : d.powersport ? 40.0f : 60.0f); ++i)
+            // (An airside machine: from 15 km/h, the most a ramp driver swings one round a stand.)
+            for (int i = 0; i < 60 * 60 && r.kmh() < (deltaTrike || airside ? (airside ? 15.0f : 20.0f) : d.powersport ? 40.0f : 60.0f); ++i)
                 r.step(in);
             const glm::quat start = r.car->state().rotation;
             in = {};
@@ -474,7 +613,7 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            if (!truck && !(vintage && d.oneOff) && !deltaTrike)
+            if (!truck && !(vintage && d.oneOff) && !deltaTrike && !airside && !landSpeed)
                 check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
@@ -483,11 +622,14 @@ int main()
         // Keyboard driving: the keys are all-or-nothing, so a player corners with full throttle and
         // full lock. Peak sideslip (degrees between where the car points and where it goes). Stability
         // control has to keep these small; REDLINE_SLIDE=1 prints the whole table.
+        float slideGrowth = 0.0f; // how much the slide grew in its last half second
         auto slideAt = [&](float grip, float kmh, float throttle, float seconds, int pattern) {
+                float betaSecondLast = 0.0f;
                 Run r(s);
                 r.park(30);
                 WheelSurface surf;
                 surf.grip = grip;
+                surf.snow = grip < 0.5f ? 1.0f : 0.0f; // (packed snow is snow, for a snowmobile's skis and track)
                 for (int w = 0; w < 4; ++w)
                     r.car->setWheelSurface(w, surf);
                 DriverInput in;
@@ -506,22 +648,88 @@ int main()
                         if (r.kmh() < 5.0f)
                             break;
                     }
+                    // (Steered by its back wheels, a combine or a forklift crabs: its middle runs at an angle to its nose
+                    // in any turn. Its front axle, which doesn't steer, is the one that should go where it points.)
+                    const glm::vec3 frontAt = glm::vec3(0, 0, s.axleCenter + 0.5f * s.wheelbase);
+                    const glm::vec3 axleWas = r.car->state().position + r.car->state().rotation * frontAt;
                     r.step(in);
-                    const glm::vec3 v = r.car->state().velocity, f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                    const glm::vec3 axleNow = r.car->state().position + r.car->state().rotation * frontAt;
+                    const glm::vec3 v = s.rearSteer ? (axleNow - axleWas) / kStep : r.car->state().velocity,
+                                    f = r.car->state().rotation * glm::vec3(0, 0, 1);
                     const glm::vec2 fv{v.x, v.z}, ff{f.x, f.z};
                     if (glm::length(fv) > 8.5f) // (slower, a tight turn's angle is geometry, not a slide)
                         beta = std::max(beta, glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(fv), glm::normalize(ff)), -1.0f, 1.0f))));
+                    if (i == int(seconds * 60.0f) - 31)
+                        betaSecondLast = beta;
                 }
+                slideGrowth = beta - betaSecondLast;
                 return beta;
             };
         {
-            const float snowFloored = slideAt(0.3f, 40.0f, 1.0f, 3.0f, 0), wetLane = slideAt(0.72f, 110.0f, 0.3f, 4.0f, 1),
+            const float snowFloored = slideAt(0.3f, 40.0f, 1.0f, 3.0f, 0), snowGrowth = slideGrowth, wetLane = slideAt(0.72f, 110.0f, 0.3f, 4.0f, 1),
                         snowLane = slideAt(0.3f, 70.0f, 0.3f, 4.0f, 1);
-            check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
+            // (Steered by its back wheels at full lock, a combine ploughs on snow: both axles slide wide, its front at a
+            // steady angle to its nose that stops growing. A spin keeps growing.)
+            if (s.rearSteer)
+                check(snowFloored < 25.0f && snowGrowth < 1.5f, name + ": floored round a bend on packed snow, ploughs but doesn't spin (deg)", snowFloored);
+            else
+                check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
             check(wetLane < 12.0f, name + ": lane change at 110 on a wet road stays in line (deg)", wetLane);
             check(snowLane < 14.0f, name + ": lane change at 70 on packed snow stays in line (deg)", snowLane);
             // A quad, the trike and the side-by-side tip long before dry tyres let go: a keyboard flick at highway
             // speed (or its top speed, if it can't reach it) must neither roll them nor swap their ends.
+            if (s.snowRunner) {
+                // A snowmobile: on packed snow it's quick and steers on its skis; on bare road it's held to a crawl and
+                // its skis skate. Flat out on each, then the same lock at 30 km/h on each.
+                float snowStop = 0.0f, fromTop = 0.0f;
+                auto ride = [&](float grip, float snow, float& top, float& g) {
+                    Run r(model.physics);
+                    r.park(30);
+                    WheelSurface surf;
+                    surf.grip = grip;
+                    surf.snow = snow;
+                    for (int w = 0; w < 4; ++w)
+                        r.car->setWheelSurface(w, surf);
+                    DriverInput in;
+                    in.throttle = 1.0f;
+                    for (int i = 0; i < 60 * 25; ++i)
+                        r.step(in);
+                    top = r.kmh();
+                    in = {};
+                    in.brake = 1.0f;
+                    const glm::vec3 from = r.car->state().position;
+                    for (int i = 0; i < 60 * 10 && r.kmh() > 30.0f; ++i)
+                        r.step(in);
+                    if (snow > 0.5f) {
+                        snowStop = glm::length(r.car->state().position - from);
+                        fromTop = top;
+                    }
+                    in = {};
+                    in.throttle = 0.3f;
+                    for (int i = 0; i < 60 * 3 && r.kmh() > 30.0f; ++i)
+                        r.step(in);
+                    in.throttle = 0.25f;
+                    in.steer = 0.8f;
+                    for (int i = 0; i < 60 * 2; ++i)
+                        r.step(in);
+                    const glm::vec3 v0 = r.car->state().velocity;
+                    for (int i = 0; i < 60; ++i)
+                        r.step(in);
+                    const glm::vec3 v1 = r.car->state().velocity;
+                    g = glm::length(v1) * std::acos(std::clamp(glm::dot(glm::normalize(v0), glm::normalize(v1)), -1.0f, 1.0f)) / 9.81f;
+                };
+                float snowTop = 0.0f, snowG = 0.0f, bareTop = 0.0f, bareG = 0.0f;
+                ride(0.3f, 1.0f, snowTop, snowG);
+                ride(1.0f, 0.0f, bareTop, bareG);
+                std::printf("    %s: snow top %.0f km/h, turn %.2f g; bare road top %.0f km/h, turn %.2f g\n", name.c_str(),
+                            double(snowTop), double(snowG), double(bareTop), double(bareG));
+                check(snowTop > 90.0f, name + ": on packed snow it gets going (km/h in 25 s)", snowTop);
+                check(bareTop < 40.0f && bareTop < 0.4f * snowTop, name + ": on bare road it's held to a crawl (km/h)", bareTop);
+                check(bareG < 0.75f * snowG, name + ": on bare road its skis skate: it turns less on the same lock (g)", bareG);
+                // (Braked from its top on packed snow down to 30 km/h: its track's paddles bite, at least 0.3 g.)
+                const float vTop = fromTop / 3.6f, v30 = 30.0f / 3.6f;
+                check(snowStop < (vTop * vTop - v30 * v30) / (2.0f * 0.3f * 9.81f), name + ": brakes on packed snow (m from its top to 30)", snowStop);
+            }
             if (d.powersport) {
                 const float dryLane = slideAt(1.0f, 110.0f, 0.3f, 4.0f, 1);
                 check(dryLane < 12.0f, name + ": lane change at 110 on a dry road stays in line, on its wheels (deg)", dryLane);
@@ -910,6 +1118,65 @@ int main()
 
 
     // --- Semis (V2): a tractor and its trailer on the fifth wheel ---
+    std::printf("\nThe airport's tug and power cart\n");
+    {
+        // The baggage tug pulls the power cart by its drawbar; the cart's front axle turns on its turntable after the
+        // drawbar, so on full lock it follows the tug round without dragging its tyres sideways.
+        int tug = -1, cart = -1;
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            if (sandbox::carCatalogue()[mi].slug == "kessel-towline-25")
+                tug = int(mi);
+            if (sandbox::carCatalogue()[mi].slug == "kessel-groundswell-90")
+                cart = int(mi);
+        }
+        if (tug >= 0 && cart >= 0 && models[size_t(cart)].modelled && models[size_t(tug)].modelled) {
+            const sandbox::CarModelData& tm = models[size_t(tug)];
+            const sandbox::CarModelData& cm = models[size_t(cart)];
+            check(tm.drawbar && cm.drawbar && cm.physics.trailer && cm.physics.dolly && cm.seats.size() <= 2,
+                  "the tug pulls at its pin, the cart rides on its drawbar with its own turning front axle", 1);
+            Rig r(tm, cm, false);
+            r.park(60);
+            auto hold = [&](float kmh, float steer) {
+                DriverInput in;
+                in.steer = steer;
+                in.throttle = r.kmh() < kmh ? 1.0f : (r.kmh() < kmh + 2.0f ? 0.2f : 0.0f);
+                in.brake = r.kmh() > kmh + 4.0f ? 0.3f : 0.0f;
+                r.step(in);
+            };
+            float gap = 0.0f;
+            for (int i = 0; i < 60 * 10; ++i) {
+                hold(12.0f, 0.0f);
+                gap = std::max(gap, r.hitchGap());
+            }
+            const float straightArt = std::abs(glm::degrees(r.hitch->articulation()));
+            check(r.kmh() > 9.0f, "the tug gets the cart rolling (km/h)", r.kmh());
+            check(straightArt < 3.0f && std::abs(r.trailer->steerAngleSmoothed()) < 0.1f, "straight on, the cart runs in line (degrees)", straightArt);
+            float art = 0.0f, steer = 0.0f, roll = 0.0f, lag = 0.0f;
+            for (int i = 0; i < 60 * 14; ++i) {
+                hold(8.0f, 1.0f);
+                gap = std::max(gap, r.hitchGap());
+                art = std::max(art, std::abs(glm::degrees(r.hitch->articulation())));
+                steer = std::max(steer, std::abs(r.trailer->steerAngleSmoothed()));
+                const glm::vec3 up = r.trailer->state().rotation * glm::vec3(0, 1, 0);
+                roll = std::max(roll, glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f))));
+                if (i > 60 * 6)
+                    lag = std::max(lag, std::abs(glm::length(r.trailer->state().velocity) - glm::length(r.tractor->state().velocity)) * 3.6f);
+                if (std::getenv("REDLINE_TRACE") && i % 30 == 0)
+                    std::printf("    cart t=%d %.1f km/h art %.1f steer %.2f roll %.1f gap %.3f\n", i, double(r.kmh()),
+                                double(glm::degrees(r.hitch->articulation())), double(r.trailer->steerAngleSmoothed()), double(roll), double(r.hitchGap()));
+            }
+            // (The cart is one body with its drawbar: the angle at the pin is the drawbar's and the turntable's together,
+            // about 75 degrees behind a tug on full lock, its front wheels on their own 45.)
+            check(art > 10.0f && art < 85.0f, "on full lock the cart swings in behind the tug (degrees at the pin)", art);
+            check(steer > 0.2f, "its front axle turns after the drawbar (share of its lock)", steer);
+            check(roll < 5.0f, "and it stays upright (degrees)", roll);
+            check(gap < 0.08f, "the drawbar holds at the pin (worst gap, m; its eye rides 5 cm under the pin)", gap);
+            check(r.kmh() > 5.0f && lag < 6.0f, "and it rolls round with the tug, not dragged (worst speed gap, km/h)", lag);
+        } else {
+            check(false, "the tug and the power cart are in the catalogue and modelled", 0);
+        }
+    }
+
     std::printf("\nSemis\n");
     {
         // As the game has them (their own tyres fitted, the handling file applied).
@@ -1218,8 +1485,8 @@ int main()
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
             const std::string name = d.make + " " + d.model;
-            // (A trailer has no engine of its own: the Semis section tows them.)
-            if (!d.piecePack || sandbox::trailerLivery(d.livery) || (only && name.find(only) == std::string::npos))
+            // (A trailer has no engine of its own: the Semis section tows them, the tug its power cart.)
+            if (!d.piecePack || sandbox::trailerLivery(d.livery) || d.physics.trailer || (only && name.find(only) == std::string::npos))
                 continue;
             const VehicleSettings& s = models[mi].physics;
             for (const Obstacle& ob : obstacles) {
@@ -1251,12 +1518,16 @@ int main()
                 int stopSteps = 0;      // steps with a wheel on its bump stop
                 float worstPitch = 0.0f;
                 const float end = start + ob.profile.back().x + s.wheelbase + 3.0f;
-                for (int i = 0; i < 60 * 30 && r.car->state().position.z < end; ++i) {
+                // (A crawler goes over it at its own walking pace, flat out on its tracks.)
+                const float want = s.tracked || d.wheelsHidden ? std::min(ob.kmh, s.governedSpeed * 3.6f) : ob.kmh;
+                for (int i = 0; i < 60 * (s.tracked || d.wheelsHidden ? 90 : 30) && r.car->state().position.z < end; ++i) {
                     DriverInput in;
                     const float v = r.kmh();
-                    if (v < ob.kmh - 1.0f)
-                        in.throttle = std::clamp((ob.kmh - v) / 10.0f, 0.15f, 0.6f);
-                    else if (v > ob.kmh + 2.0f)
+                    if (s.tracked || d.wheelsHidden)
+                        in.throttle = 1.0f;
+                    else if (v < want - 1.0f)
+                        in.throttle = std::clamp((want - v) / 10.0f, 0.15f, 0.6f);
+                    else if (v > want + 2.0f)
                         in.brake = 0.2f;
                     r.step(in);
                     const VehicleState& st = r.car->state();
@@ -1303,13 +1574,15 @@ int main()
                 const int skip = hang < 0.045f ? std::max(15, int(std::ceil(1.5f * 2.0f * fall / kStep))) : 6;
                 char most[16];
                 std::snprintf(most, sizeof most, "%.2f", double(skip * kStep));
-                check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + most + " s at most)", liftSteps);
+                // (A machine on tracks or on unsprung tyres, a dozer, a loader, pitches over it whole: its ends lift.)
+                if (!s.tracked && !d.wheelsHidden)
+                    check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + most + " s at most)", liftSteps);
                 check(touches == 0, at + ": the body never touches", touches);
                 // A city speed hump is built to be driven at 30 without hitting anything. A sharp parking bump
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).
                 if (std::string(ob.key) == "hump")
                     check(worstStop > 0.01f, at + ": the springs keep some travel (least left, share)", worstStop);
-                else
+                else if (!s.tracked && !d.wheelsHidden) // (a crawler, a loader: no springs to speak of, it rides over on its frame)
                     check(stopSteps <= 4, at + ": on the bump stops for a moment at most (steps)", stopSteps);
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }

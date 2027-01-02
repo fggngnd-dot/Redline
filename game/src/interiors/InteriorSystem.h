@@ -210,8 +210,13 @@ public:
     // The camera's in one of the buildings (culling applies).
     bool viewInside() const { return m_viewBuilding >= 0; }
     const PortalView& view() const { return m_view; }
+    // The building the camera is in (see()), its planned volume; nullptr when not in a room.
+    const redline::Bounds* viewBuildingBox() const;
     // Something at `p` the camera can't possibly see: in a room of the camera's
-    // building that no portal shows, or outside it when no window or open door does.
+    // building that no portal shows, or outside it when no window or open door does;
+    // or, with the camera outside, in a room of a near building that none of its
+    // windows or open doors on screen shows (portals P3). REDLINE_NO_PORTALS_OUTSIDE=1
+    // turns that last part off.
     bool hiddenFromView(const glm::vec3& p) const;
     // The walls, floors and ceilings round the rooms seen, for the occlusion buffer.
     void viewOccluders(const glm::vec3& eye, size_t maxBoxes, std::vector<redline::OccluderBox>& out) const;
@@ -227,6 +232,10 @@ private:
     };
     int m_viewBuilding = -1; // the building the camera is in (index into m_near), -1: none
     PortalView m_view;
+    // Portals P3: with the camera outside, per near building (index as m_near) the rooms its
+    // windows and open doors on screen show; an empty `seen`: not worked out (nothing hidden).
+    std::vector<PortalView> m_outViews;
+    static constexpr float kOutsideViewReach = 40.0f; // buildings this close (the contents are drawn within 32 m)
     const World& m_world;
     std::vector<Building> m_near;
     std::vector<glm::vec3> m_sleepers;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
@@ -192,7 +193,9 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
         break;
     }
     case HoldStyle::Launcher: {
-        if (raised) {
+        // (Reloading starts from the shoulder: right after a shot the tube stays up a moment, then comes
+        // down for the next rocket, below. Not dropped to the hip the frame it fires, 12-31 PC check.)
+        if (raised || reloading) { // (the reload starts from the shoulder even once aiming has let go)
             // The tube on top of the right shoulder, cheek against the guard,
             // right hand on the trigger grip below it, left on the fore grip.
             const glm::vec3 top = shoulderR + glm::vec3(-0.02f, 0.0f, 0.0f) * s;
@@ -217,19 +220,32 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     case HoldStyle::Throw: {
         // Overhand: wound up behind the shoulder, over the top, released out
         // in front at about head height, then the follow-through down across.
-        static const std::array<Key, 5> kThrow = {{
+        // Held ready, it's up by the ear, a little in front of the shoulder; the arm only goes back, and not far (14 cm
+        // behind the shoulder), in the throw itself. (New Year playtest: held ready in the cocked-back key, the arm was
+        // wrenched far behind him the whole time he aimed. REDLINE_OLD_THROW_HOLD=1: as before.)
+        static const bool oldHold = std::getenv("REDLINE_OLD_THROW_HOLD") != nullptr;
+        static const std::array<Key, 5> kThrowOld = {{
             {0.00f, {0.03f, -0.22f, 0.06f}, {0.0f, 0.3f, 1.0f}},
             {0.30f, {0.06f, 0.14f, -0.22f}, {0.0f, 0.9f, -0.4f}}, // cocked back
             {0.52f, {-0.03f, 0.18f, 0.34f}, {0.0f, 0.4f, 1.0f}},  // let go
             {0.75f, {-0.16f, -0.22f, 0.42f}, {-0.3f, -0.5f, 1.0f}}, // follow through
             {1.00f, {0.03f, -0.45f, 0.12f}, {0.0f, -0.2f, 1.0f}},
         }};
+        const Key ready{0.0f, {0.04f, 0.10f, 0.07f}, {0.0f, 0.55f, 1.0f}};
+        static const std::array<Key, 5> kThrowNew = {{
+            {0.00f, ready.grip, ready.axis},
+            {0.30f, {0.05f, 0.15f, -0.14f}, {0.0f, 0.9f, -0.3f}}, // drawn back
+            {0.52f, {-0.03f, 0.18f, 0.34f}, {0.0f, 0.4f, 1.0f}},  // let go
+            {0.75f, {-0.16f, -0.22f, 0.42f}, {-0.3f, -0.5f, 1.0f}}, // follow through
+            {1.00f, {0.03f, -0.45f, 0.12f}, {0.0f, -0.2f, 1.0f}},
+        }};
+        const std::array<Key, 5>& kThrow = oldHold ? kThrowOld : kThrowNew;
         glm::vec3 rel;
         if (swinging) {
             sampleKeys(kThrow, hold.swing, rel, axis);
         } else if (raised) {
-            rel = kThrow[1].grip; // holding it cocked, ready
-            axis = glm::normalize(kThrow[1].axis);
+            rel = oldHold ? kThrow[1].grip : ready.grip; // holding it ready
+            axis = glm::normalize(oldHold ? kThrow[1].axis : ready.axis);
         } else {
             rel = {0.03f, -0.5f, 0.1f}; // down by the hip
             axis = glm::normalize(glm::vec3(0.0f, -0.3f, 1.0f));
@@ -319,9 +335,36 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     }
     }
 
-    // Reloading: the gun comes down in front of the chest and the left hand
-    // fetches a fresh magazine from the belt.
-    if (reloading && hold.style != HoldStyle::Empty && !bow) {
+    // Reloading a launcher: the tube comes off the shoulder and is held across the chest, muzzle up and
+    // forward; the left hand reaches over the shoulder to the rocket bag on the back, brings a rocket round
+    // and pushes it into the muzzle, then goes back to the fore grip; the tube goes back up. (It took the
+    // rifle's magazine change before: the tube stood on end over his shoulder, 12-31 PC check.)
+    if (reloading && launcher) {
+        const float r = hold.reload;
+        const float tiltIn = smooth((r - 0.06f) / 0.16f) * (1.0f - smooth((r - 0.86f) / 0.14f));
+        const glm::vec3 lowGrip = mid + glm::vec3(-0.1f, -0.24f, 0.26f) * s;      // the rear grip at the waist
+        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.05f, 0.0f, 1.0f)); // muzzle forward, level (20 degrees up hung the
+                                                                                  // tube's back end to his knee)
+        grip = glm::mix(grip, lowGrip, tiltIn);
+        axis = safeNormalize(glm::mix(axis, lowAxis, tiltIn), axis);
+        up = safeNormalize(up - axis * glm::dot(up, axis), glm::vec3(0, 1, 0));
+        // The left hand under the tube (it hung below it: the palm sits under what it holds).
+        const glm::vec3 fore = grip + axis * (0.27f * s) - up * (0.015f * s);
+        // The rocket pouch at the small of his back on the left: down and back, an easy reach (over the shoulder,
+        // the arm folded up and the rocket came out by his face: 12-31 PC check).
+        const glm::vec3 pouch = shoulderL + glm::vec3(-0.02f, -0.46f, -0.16f) * s;
+        const glm::vec3 muzzle = grip + axis * (0.36f * s) + up * (0.03f * s); // under the bore at the muzzle
+        const glm::vec3 lined = muzzle + axis * (0.24f * s);                    // a rocket's length out, lined up
+        if (r < 0.18f) leftHand = fore;
+        else if (r < 0.3f) leftHand = glm::mix(fore, pouch, smooth((r - 0.18f) / 0.12f));
+        else if (r < 0.36f) leftHand = pouch;
+        else if (r < 0.56f) leftHand = glm::mix(pouch, lined, smooth((r - 0.36f) / 0.2f));
+        else if (r < 0.66f) leftHand = glm::mix(lined, muzzle, smooth((r - 0.56f) / 0.1f)); // pushed home
+        else leftHand = glm::mix(muzzle, fore, smooth((r - 0.66f) / 0.16f));
+        useLeft = true;
+    } else if (reloading && hold.style != HoldStyle::Empty && !bow) {
+        // Reloading: the gun comes down in front of the chest and the left hand
+        // fetches a fresh magazine from the belt.
         const float r = hold.reload;
         const float tiltIn = smooth(r / 0.15f) * (1.0f - smooth((r - 0.85f) / 0.15f));
         const glm::vec3 lowGrip = mid + glm::vec3(-0.04f, -0.12f, 0.3f) * s;

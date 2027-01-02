@@ -1,5 +1,7 @@
 #include "redline/Profiler.h"
 #include "DamageView.h"
+#include "../DoorCuts.h"
+#include "../../OneOffCars.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -8,6 +10,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -87,17 +91,43 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
 {
     m_split.resize(models.size());
     {
-        // The engine bay you see with the hood open or gone: block, rocker covers, radiator, battery.
+        // The engine bay you see with the hood open or gone, for a car whose own bay isn't at hand (OneOffDetail::bay:
+        // not a handed-over car, or further than its full model is held): block, rocker covers, air box, battery,
+        // the bay's floor. Nothing near black: a flat black box read as a hole with no shading (the PC check of
+        // round 3).
         MeshBuilder mb;
-        const glm::vec3 block{0.16f, 0.16f, 0.17f}, alloy{0.55f, 0.56f, 0.58f}, black{0.025f, 0.025f, 0.028f};
+        const glm::vec3 block{0.16f, 0.16f, 0.17f}, alloy{0.55f, 0.56f, 0.58f}, dark{0.07f, 0.07f, 0.075f};
         mb.box({-0.28f, -0.22f, -0.3f}, {0.28f, 0.2f, 0.3f}, block, Material::Metal);
         mb.box({-0.24f, 0.2f, -0.26f}, {-0.04f, 0.28f, 0.26f}, alloy, Material::Metal);
         mb.box({0.04f, 0.2f, -0.26f}, {0.24f, 0.28f, 0.26f}, alloy, Material::Metal);
-        mb.box({-0.55f, -0.2f, 0.48f}, {0.55f, 0.28f, 0.54f}, black, Material::Plain);  // radiator
-        mb.box({0.34f, -0.05f, -0.2f}, {0.6f, 0.17f, 0.08f}, black, Material::Plain);   // battery
-        mb.box({-0.62f, -0.3f, -0.5f}, {0.62f, -0.24f, 0.55f}, black, Material::Plain); // the bay's floor
-        mb.cylinder({-0.4f, 0.0f, 0.0f}, 0.09f, 0.32f, alloy, Material::Metal);          // air box
+        mb.box({0.34f, -0.05f, -0.2f}, {0.6f, 0.15f, 0.08f}, dark, Material::Plain);                     // battery
+        mb.box({0.35f, 0.15f, -0.19f}, {0.59f, 0.17f, 0.07f}, {0.12f, 0.12f, 0.13f}, Material::Plain);  // its lid
+        mb.box({-0.62f, -0.3f, -0.5f}, {0.62f, -0.24f, 0.55f}, dark, Material::Plain);                   // the bay's floor
+        mb.cylinder({-0.4f, 0.0f, 0.0f}, 0.09f, 0.32f, alloy, Material::Metal);                          // air box
         m_engine = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        // The stand-in's radiator, for a body without a cooling stack of its own: a grey frame round a core of fine
+        // rows a few millimetres apart in depth (they catch the light row by row, as a real core's fins do), the
+        // fan's round shroud behind.
+        MeshBuilder mb;
+        const glm::vec3 frame{0.24f, 0.24f, 0.25f}, finA{0.13f, 0.135f, 0.14f}, finB{0.19f, 0.195f, 0.2f};
+        mb.box({-0.55f, -0.2f, 0.5f}, {0.55f, -0.17f, 0.55f}, frame, Material::Metal);
+        mb.box({-0.55f, 0.25f, 0.5f}, {0.55f, 0.28f, 0.55f}, frame, Material::Metal);
+        mb.box({-0.55f, -0.17f, 0.5f}, {-0.51f, 0.25f, 0.55f}, frame, Material::Metal);
+        mb.box({0.51f, -0.17f, 0.5f}, {0.55f, 0.25f, 0.55f}, frame, Material::Metal);
+        constexpr int kRows = 14;
+        for (int k = 0; k < kRows; ++k) {
+            const float y0 = -0.17f + 0.42f * float(k) / float(kRows), y1 = -0.17f + 0.42f * float(k + 1) / float(kRows);
+            const float front = 0.536f + (k % 2 ? 0.004f : 0.0f);
+            mb.box({-0.51f, y0, 0.505f}, {0.51f, y1 - 0.004f, front}, k % 2 ? finA : finB, Material::Metal);
+        }
+        {
+            MeshBuilder fan; // (an upright cylinder, turned to face forward)
+            fan.cylinder({0.0f, 0.0f, 0.0f}, 0.19f, 0.03f, {0.06f, 0.06f, 0.065f}, Material::Plain);
+            mb.append(fan.data(), glm::mat3_cast(glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f))), {0.0f, 0.04f, 0.47f});
+        }
+        m_radiator = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb;
@@ -319,6 +349,58 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
     const size_t triangles = src.indices.size() / 3;
     std::vector<int> pieceOf(triangles, -1);
     std::vector<float> area(triangles, 0.0f);
+    // The body's outer skin at each end, on a 5 cm grid: how far forward (or back) anything reaches at each
+    // height and width, and how far out at each height and length. A bumper takes only its skin and what lies
+    // just behind it: a handed-over car's radiator, condenser and fans sit behind the grille facing forward like
+    // the bumper's face, and went with the bumper when it came off (the black box the engine bay stand-in then
+    // showed through the hole: the PC check of round 3).
+    constexpr float kCell = 0.05f;
+    struct Profile {
+        float lo0, lo1;
+        int n0 = 0, n1 = 0;
+        std::vector<float> reach;
+        float* at(float a, float b)
+        {
+            const int i = int((a - lo0) / kCell), j = int((b - lo1) / kCell);
+            return i < 0 || j < 0 || i >= n0 || j >= n1 ? nullptr : &reach[size_t(i) * size_t(n1) + size_t(j)];
+        }
+    };
+    const redline::Bounds sb = boundsOf(src.vertices);
+    const glm::vec3 blo = sb.min + src.origin, bhi = sb.max + src.origin;
+    auto makeProfile = [&](float lo0, float hi0, float lo1, float hi1) {
+        Profile p;
+        p.lo0 = lo0;
+        p.lo1 = lo1;
+        p.n0 = std::max(1, int((hi0 - lo0) / kCell) + 1);
+        p.n1 = std::max(1, int((hi1 - lo1) / kCell) + 1);
+        p.reach.assign(size_t(p.n0) * size_t(p.n1), -1e9f);
+        return p;
+    };
+    Profile front = makeProfile(blo.x, bhi.x, blo.y, bhi.y), back = front, side = makeProfile(blo.y, bhi.y, blo.z, bhi.z);
+    const bool profiles = !glass && src.vertices.size() > 0 && glm::all(glm::lessThan(blo, bhi));
+    if (profiles)
+        for (const Vertex& v : src.vertices) {
+            const glm::vec3 q = v.position + src.origin;
+            if (float* f = front.at(q.x, q.y))
+                *f = std::max(*f, q.z);
+            if (float* r = back.at(q.x, q.y))
+                *r = std::max(*r, -q.z);
+            if (float* w = side.at(q.y, q.z))
+                *w = std::max(*w, std::abs(q.x));
+        }
+    auto nearSkin = [&](const glm::vec3& q, bool frontEnd) {
+        constexpr float kBehind = 0.09f; // the fascia, its grille and the lamps' backs: not the cooling stack
+        // (Checked over the cell and its neighbours: a grille's bars are thin.)
+        float endReach = -1e9f, sideReach = -1e9f;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy) {
+                if (float* e = (frontEnd ? front : back).at(q.x + float(dx) * kCell, q.y + float(dy) * kCell))
+                    endReach = std::max(endReach, *e);
+                if (float* w = side.at(q.y + float(dx) * kCell, q.z + float(dy) * kCell))
+                    sideReach = std::max(sideReach, *w);
+            }
+        return (frontEnd ? q.z : -q.z) > endReach - kBehind || std::abs(q.x) > sideReach - kBehind;
+    };
     for (size_t t = 0; t < triangles; ++t) {
         const size_t i = t * 3;
         const Vertex& a = src.vertices[src.indices[i]];
@@ -329,6 +411,11 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
         n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
         area[t] = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
         int part = st.partOf(shape, centre, n, glass);
+        if (part >= 0 && profiles) {
+            const PartKind kind = st.parts[size_t(part)].kind;
+            if ((kind == PartKind::BumperFront || kind == PartKind::BumperRear) && !nearSkin(centre, kind == PartKind::BumperFront))
+                part = -1; // (behind the bumper: the body's, the radiator and its kin)
+        }
         if (part >= 0) {
             // A door takes only triangles wholly inside its span: a long sliver of the sill whose
             // middle happens to fall in it would swing out with the door like a blade.
@@ -447,6 +534,46 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
     return pieceOf;
 }
 
+// How much of a model's own engine bay its body mesh has: the points of anything that isn't paint or glass in the
+// space the engine takes up (between the wheel arches, from the engine's back to the radiator, round the engine's
+// height). A handed-over car's bay (block, intake, battery, radiator) is hundreds or thousands of them; a body
+// without one has a few inner-fender points at most.
+static size_t bayPoints(const CarStructure& st, const MeshData& body, bool engineOnly = false)
+{
+    const glm::vec3 f = st.lattice.nodes[st.engineFront].rest, b = st.lattice.nodes[st.engineBack].rest;
+    const float zLo = std::min(f.z, b.z) - 0.15f, zHi = std::max(f.z, b.z) + (engineOnly ? 0.05f : st.radiatorGap + 0.05f);
+    const float yLo = std::min(f.y, b.y) - 0.3f, yHi = std::max(f.y, b.y) + 0.32f;
+    size_t n = 0;
+    for (const Vertex& v : body.vertices) {
+        const glm::vec3 p = v.position + body.origin;
+        const auto m = Material(int(v.material + 0.5f));
+        if (m == Material::Paint || m == Material::CarGlass || m == Material::Lamp)
+            continue;
+        if (std::abs(p.x) < 0.42f && p.y > yLo && p.y < yHi && p.z > zLo && p.z < zHi)
+            ++n;
+    }
+    return n;
+}
+
+bool DamageView::hasOwnCooling(int model)
+{
+    if (model < 0 || size_t(model) >= m_split.size())
+        return false;
+    if (m_ownCooling.size() != m_split.size())
+        m_ownCooling.assign(m_split.size(), -1);
+    int8_t& known = m_ownCooling[size_t(model)];
+    if (known < 0) {
+        // The light body's points in front of the engine, up to the radiator (its cooling stack), against those
+        // round the engine itself: a few hundred is a radiator, condenser and fans of its own.
+        const CarStructure& st = m_crashes.structure(model);
+        const MeshData& body = variantOf(m_models[size_t(model)], 0);
+        if (body.empty())
+            return false; // (its light body isn't read yet: asked again later)
+        known = bayPoints(st, body) > bayPoints(st, body, true) + 300 ? 1 : 0;
+    }
+    return known == 1;
+}
+
 void DamageView::build(int model, int variant, bool parallel)
 {
     std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
@@ -454,7 +581,9 @@ void DamageView::build(int model, int variant, bool parallel)
     const CarModelData& md = m_models[size_t(model)];
     // Cut again when the model's light copy has changed since (a supercar's read in, CarPacks.h), unless it has
     // only been let go: the pieces cut from it still stand for the car.
-    if (split.built[variant] && (split.version[variant] == md.packVersion || variantOf(md, variant).empty()))
+    const std::shared_ptr<const DoorCut> doors = doorsFor(model, variant);
+    const int gen = doors ? doors->generation : 0;
+    if (split.built[variant] && ((split.version[variant] == md.packVersion && split.doorGen[variant] == gen) || variantOf(md, variant).empty()))
         return;
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
@@ -463,10 +592,11 @@ void DamageView::build(int model, int variant, bool parallel)
     // only at the first hit, a crashed car showed its coarse cut for the second or so the fine one took in the
     // background, and in that second the side went wavy and dark like liquid chrome (the PC check of round 3:
     // 0.5 s after the hit, a white car dark grey all over). About half a megabyte a model.
-    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel, variant == 0);
+    cutInto(split, m_crashes.structure(model), md.shape, variantOf(md, variant), variant, parallel, variant == 0, doors.get());
     split.built[variant] = true; // (only once it's all cut)
     split.version[variant] = md.packVersion;
-    ++split.stamp[variant];
+    split.doorGen[variant] = gen;
+    split.stamp[variant] = ++m_stamps;
     if (variant == 0)
         split.fine = true;
 }
@@ -480,8 +610,17 @@ size_t cutTriangleCount(const MeshData& body)
     return d.indices.size() / 3;
 }
 
+std::shared_ptr<const DoorCut> DamageView::doorsFor(int model, int variant) const
+{
+    const CarModelData& md = m_models[size_t(model)];
+    std::shared_ptr<const DoorCut> cut = doorCutWanted(md) ? doorCut(model) : nullptr;
+    if (cut && (cut->packVersion != md.packVersion || cut->panel[size_t(variant)].size() * 3 != variantOf(md, variant).indices.size()))
+        cut.reset(); // (matched against another light copy: the generic panels until it is matched again)
+    return cut;
+}
+
 void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& shape, const MeshData& src, int variant, bool parallel,
-                         bool fine)
+                         bool fine, const DoorCut* doors)
 {
     const bool glass = variant == 1;
     if (split.shell.size() < 3)
@@ -493,7 +632,25 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
     const size_t pieces = st.parts.size() + 1;
     std::vector<std::vector<uint32_t>> tris(pieces);
     {
-        const std::vector<int> pieceOf = pieceOfTriangles(st, shape, src, glass);
+        std::vector<int> pieceOf = pieceOfTriangles(st, shape, src, glass);
+        if (doors) {
+            // A handed-over car: its doors, hood and trunk take exactly the triangles of its real ones (DoorCuts.h),
+            // nothing of the fender, sill or seats around them.
+            int partOfKind[8];
+            std::fill(std::begin(partOfKind), std::end(partOfKind), -1);
+            for (size_t p = 0; p < st.parts.size(); ++p)
+                if (size_t(st.parts[p].kind) < 8)
+                    partOfKind[size_t(st.parts[p].kind)] = int(p);
+            const std::vector<int8_t>& panel = doors->panel[size_t(variant)];
+            for (size_t t = 0; t < pieceOf.size() && t < panel.size(); ++t) {
+                const int was = pieceOf[t];
+                const bool wasPanel = was >= 0 && st.parts[size_t(was)].kind <= PartKind::DoorRearRight;
+                if (panel[t] >= 0 && doors->part[size_t(panel[t])] >= 0)
+                    pieceOf[t] = partOfKind[size_t(panel[t])];
+                else if (wasPanel && doors->part[size_t(st.parts[size_t(was)].kind)] >= 0)
+                    pieceOf[t] = -1;
+            }
+        }
         for (size_t t = 0; t < pieceOf.size(); ++t)
             tris[size_t(pieceOf[t] + 1)].push_back(uint32_t(t * 3));
     }
@@ -530,18 +687,24 @@ void DamageView::cutInto(Split& split, const CarStructure& st, const CarShape& s
     }
 }
 
-bool DamageView::cutReady(int model, int variant, bool fine)
+bool DamageView::cutReady(int model, int variant, bool fine, bool recut)
 {
     Split& split = m_split[size_t(model)];
     const CarModelData& md = m_models[size_t(model)];
     const MeshData& src = variantOf(md, variant);
     fine = fine && variant == 0;
-    bool older = false; // an older cut of it stands meanwhile (its pack has changed since, or it isn't split fine yet)
+    // A handed-over car's real panels matched since it was cut (DoorCuts.h): cut again in the background, the
+    // older cut standing meanwhile (recut true: the car's own draws; a wreck is bent over from the new pieces).
+    const std::shared_ptr<const DoorCut> doors = doorsFor(model, variant);
+    const int gen = doors ? doors->generation : 0;
+    bool older = false; // an older cut of it stands meanwhile (its pack or doors changed since, or it isn't split fine yet)
     {
         std::unique_lock<std::mutex> lock(m_splitLocks[size_t(model)], std::try_to_lock);
         if (!lock.owns_lock())
             return false; // the start-up thread is cutting this one right now: drawn as it was a moment longer
-        if (split.built[variant] && (split.version[variant] == md.packVersion || src.empty()) && (!fine || split.fine || src.empty()))
+        const bool packOk = split.built[variant] && (split.version[variant] == md.packVersion || src.empty());
+        const bool doorsOk = split.doorGen[variant] == gen || src.empty();
+        if (packOk && (!fine || split.fine || src.empty()) && (doorsOk || !recut))
             return true;
         older = split.built[variant]; // (the coarse cut, or the last pack's, is drawn meanwhile)
     }
@@ -556,7 +719,8 @@ bool DamageView::cutReady(int model, int variant, bool fine)
             return older;
         const bool jobFine = job.fine;
         Split fresh = job.result.get();
-        if (split.built[variant] && split.version[variant] == job.version && (split.fine || !jobFine || variant != 0))
+        if (split.built[variant] && split.version[variant] == job.version && split.doorGen[variant] == job.doorGen &&
+            (split.fine || !jobFine || variant != 0))
             return true; // (the start-up thread got there first; a fine cut is asked for again next time)
         if (split.shell.size() < 3)
             split.shell.resize(3);
@@ -567,7 +731,8 @@ bool DamageView::cutReady(int model, int variant, bool fine)
             split.parts[p][size_t(variant)] = std::move(fresh.parts[p][size_t(variant)]);
         split.built[variant] = true;
         split.version[variant] = job.version;
-        ++split.stamp[variant];
+        split.doorGen[variant] = job.doorGen;
+        split.stamp[variant] = ++m_stamps;
         if (variant == 0)
             split.fine = jobFine;
         return true; // (if the pack changed again meanwhile, the next call cuts again)
@@ -575,14 +740,15 @@ bool DamageView::cutReady(int model, int variant, bool fine)
     if (!job.result.valid() && !src.empty()) {
         job.version = md.packVersion;
         job.fine = variant == 0; // (always: see build)
+        job.doorGen = gen;
         const CarStructure* st = &m_crashes.structure(model);
-        job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant, f = job.fine]() {
+        job.result = std::async(std::launch::async, [st, shape = md.shape, mesh = src, variant, f = job.fine, doors]() {
             // One cut at a time: a blast among eight cars asks for eight at once, and eight threads cutting on a
             // four-core machine starved the frame (the blast-among-eight check: 80 ms frames while they ran).
             static std::mutex oneAtATime;
             std::lock_guard<std::mutex> turn(oneAtATime);
             Split out;
-            cutInto(out, *st, shape, mesh, variant, false, f); // (the worker pool belongs to the main thread)
+            cutInto(out, *st, shape, mesh, variant, false, f, doors.get()); // (the worker pool belongs to the main thread)
             return out;
         });
     }
@@ -596,7 +762,8 @@ void DamageView::finishCuts()
         for (auto& [key, job] : m_cuts)
             if (job.result.valid()) {
                 job.result.wait();
-                pending |= !cutReady(int(key / 3), int(key % 3));
+                // (Taken whatever it was cut for: fine, or a door recut that was asked for.)
+                pending |= !cutReady(int(key / 3), int(key % 3), job.fine, true);
             }
         if (!pending)
             return;
@@ -809,6 +976,21 @@ void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
     m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+double DamageView::pieceArea(int model, int part) const
+{
+    if (model < 0 || size_t(model) >= m_split.size())
+        return -1.0;
+    const Split& split = m_split[size_t(model)];
+    if (!split.built[0] || size_t(part) >= split.parts.size())
+        return -1.0;
+    const MeshData& d = split.parts[size_t(part)][0].data;
+    double area = 0.0;
+    for (size_t t = 0; t + 2 < d.indices.size(); t += 3)
+        area += 0.5 * double(glm::length(glm::cross(d.vertices[d.indices[t + 1]].position - d.vertices[d.indices[t]].position,
+                                                     d.vertices[d.indices[t + 2]].position - d.vertices[d.indices[t]].position)));
+    return area;
+}
+
 bool DamageView::shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>& built, std::vector<redline::Vertex>& bent,
                                    std::vector<uint32_t>& indices) const
 {
@@ -825,6 +1007,54 @@ bool DamageView::shellBuiltAndBent(const Car& car, std::vector<redline::Vertex>&
     return true;
 }
 
+namespace {
+
+// How far one panel of the car is swung open (car.door, the hood and trunk controls), in the car's frame:
+// v' = pr * v + pp. On its real hinge where its real panel was cut out (DoorCuts.h): a handed-over car's from
+// posePieces (partTurn, partShift), a Collection one-off's from its hinge; else on CarStructure's door edge.
+void panelSwing(const Car& car, const CarStructure& st, const PartDef& def, bool scissor, const DoorCut* doors,
+                const std::vector<glm::mat3>& partTurn, const std::vector<glm::vec3>& partShift, glm::mat3& pr, glm::vec3& pp)
+{
+    const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
+    const int own = doors && size_t(def.kind) < 6 ? doors->part[size_t(def.kind)] : -1;
+    if (own >= 0 && doors->collection) {
+        // A Collection one-off's panel, on its hinge as OneOffDetail::draw swings it up close.
+        const PieceHinge& h = doors->hinge[size_t(def.kind)];
+        const float open = std::clamp(k >= 0 && k < 4 ? car.door[size_t(k)] : def.kind == PartKind::Hood ? car.controls.hood() : car.controls.trunk(), 0.0f, 1.0f);
+        const float angle = glm::radians(h.degrees) * open;
+        if (std::abs(angle) > 1e-4f) {
+            pr = glm::mat3_cast(glm::angleAxis(angle, h.axis));
+            pp = h.pivot - pr * h.pivot;
+        }
+        if (k >= 0 && k < 4 && glm::dot(h.slide, h.slide) > 0.0f) // (sliding: out off its seal, then back)
+            pp = h.slide * glm::vec3(std::min(1.0f, open * 3.0f), 1.0f, std::max(0.0f, (open - 0.2f) / 0.8f));
+    } else if (own >= 0 && size_t(own) < partTurn.size()) {
+        pr = partTurn[size_t(own)];
+        pp = partShift[size_t(own)];
+    } else if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
+        // The hinge line: the door's front edge, low node to high (CarStructure doors).
+        const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
+        const float open = car.door[size_t(k)];
+        const float side = float(def.side);
+        glm::quat q;
+        if (scissor) {
+            // Up and forward about an axis across the car at the A-pillar, leaning out a little
+            // at the top so the door clears the roof rail.
+            const float a = open * glm::radians(78.0f);
+            q = glm::angleAxis(a, glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + glm::vec3(0.0f, 0.0f, 0.12f * side))) *
+                glm::angleAxis(-side * open * glm::radians(6.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        } else {
+            // Out on two hinges (a front door ~65 degrees, a back door a little less).
+            const float a = open * glm::radians(k < 2 ? 66.0f : 60.0f);
+            q = glm::angleAxis(-side * a, glm::normalize(hi - lo));
+        }
+        pr = glm::mat3_cast(q);
+        pp = lo - pr * lo;
+    }
+}
+
+} // namespace
+
 bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
                                std::vector<redline::MeshInstance>& out)
 {
@@ -836,21 +1066,26 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
     RestMeshes& rest = m_rest[size_t(car.model)];
     if (rest.parts.size() != st.parts.size())
         rest.parts.resize(st.parts.size());
-    const int body = near ? 0 : 2;
-    for (int v : {body, near ? 1 : -1}) {
+    // Always from the light body and its glass: the far body is too coarse to cut into panels (its long
+    // triangles span the shut lines, and the car showed torn up past 32 m with a door open). Only a car with a
+    // door, hood or trunk open is drawn this way, so the extra triangles are few.
+    (void)near;
+    near = true;
+    const int body = 0;
+    for (int v : {0, 1}) {
         if (v < 0)
             continue;
-        if (!cutReady(car.model, v)) {
+        if (!cutReady(car.model, v, false, true)) {
             if (v == body)
                 return false; // (its pieces are still being cut: drawn whole, doors shut, this frame)
             continue;
         }
         const Split& split = m_split[size_t(car.model)];
-        if (rest.version[v] != split.version[v]) {
+        if (rest.version[v] != split.stamp[v]) {
             rest.shell[v].reset(); // cut again from the model's new mesh (a supercar's, read in since)
             for (auto& p : rest.parts)
                 p[size_t(v)].reset();
-            rest.version[v] = split.version[v];
+            rest.version[v] = split.stamp[v];
         }
         auto upload = [](const Piece& piece, std::unique_ptr<redline::Mesh>& mesh) {
             if (!mesh && !piece.data.indices.empty())
@@ -866,32 +1101,25 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
         out.push_back({rest.shell[body].get(), r, pos, params});
     if (near && rest.shell[1])
         out.push_back({rest.shell[1].get(), r, pos, glassParams});
-    const bool scissor = m_models[size_t(car.model)].scissorDoors;
+    const CarModelData& md = m_models[size_t(car.model)];
+    const bool scissor = md.scissorDoors;
+    requestDoorCut(car.model, md); // (a handed-over car not yet matched: its real panels from the next cut on)
+    // A handed-over car whose real panels were cut out: they swing on the pack's own hinges, as up close.
+    const std::shared_ptr<const DoorCut> doors = m_split[size_t(car.model)].doorGen[body] ? doorsFor(car.model, body) : nullptr;
+    std::vector<glm::mat3> partTurn;
+    std::vector<glm::vec3> partShift;
+    if (doors && !doors->collection) {
+        OneOffPose pose;
+        pose.doors = car.door;
+        pose.hood = car.controls.hood();
+        pose.trunk = car.controls.trunk();
+        posePieces(md, pose, partTurn, partShift);
+    }
     for (size_t p = 0; p < st.parts.size(); ++p) {
         const PartDef& def = st.parts[p];
         glm::mat3 pr(1.0f);
         glm::vec3 pp(0.0f);
-        const int k = int(def.kind) - int(PartKind::DoorFrontLeft);
-        if (k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f && def.nodes.size() >= 4) {
-            // The hinge line: the door's front edge, low node to high (CarStructure doors).
-            const glm::vec3 lo = st.lattice.nodes[def.nodes[0]].rest, hi = st.lattice.nodes[def.nodes[3]].rest;
-            const float open = car.door[size_t(k)];
-            const float side = float(def.side);
-            glm::quat q;
-            if (scissor) {
-                // Up and forward about an axis across the car at the A-pillar, leaning out a little
-                // at the top so the door clears the roof rail.
-                const float a = open * glm::radians(78.0f);
-                q = glm::angleAxis(a, glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + glm::vec3(0.0f, 0.0f, 0.12f * side))) *
-                    glm::angleAxis(-side * open * glm::radians(6.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-            } else {
-                // Out on two hinges (a front door ~65 degrees, a back door a little less).
-                const float a = open * glm::radians(k < 2 ? 66.0f : 60.0f);
-                q = glm::angleAxis(-side * a, glm::normalize(hi - lo));
-            }
-            pr = glm::mat3_cast(q);
-            pp = lo - pr * lo;
-        }
+        panelSwing(car, st, def, scissor, doors.get(), partTurn, partShift, pr, pp);
         const glm::mat3 wr = r * pr;
         const glm::vec3 wp = pos + r * pp;
         if (rest.parts[p][size_t(body)])
@@ -900,6 +1128,10 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
             out.push_back({rest.parts[p][1].get(), wr, wp, glassParams});
     }
     return true;
+}
+
+namespace {
+constexpr float kWreckLightReach = 60.0f;
 }
 
 bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
@@ -916,15 +1148,23 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         cm.parts.resize(st.parts.size());
         cm.shattered.assign(st.parts.size(), false);
     }
+    // Bent from the light body and its glass out to 60 m, as an undamaged car shows its middle body and clear
+    // glass that far (main.cpp kCarMidReach): the far body is too coarse to cut into panels, so a wreck drawn
+    // from it past 32 m showed long torn triangles across its shut lines.
+    near = near || glm::length(pos - viewPos) < kWreckLightReach;
     const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
     // Due a re-bend this frame (all its variants together, so the glass keeps up with the body)?
     const bool room = m_bendSpentMs < kBendBudgetMs; // (body and glass together: never one without the other)
     const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && room;
     bool bent = false;
+    // A handed-over car crashed before anyone came near it: its real doors, hood and trunk are matched now
+    // (DoorCuts.h), and its pieces cut again from them once they are; the wreck is bent over from those, so a
+    // dented car keeps its real doors and a door torn off is the real door.
+    requestDoorCut(car.model, m_models[size_t(car.model)]);
     for (int v : variants) {
         if (v < 0)
             continue;
-        if (!cutReady(car.model, v, true)) { // (true, with the coarse cut, while the fine one is made)
+        if (!cutReady(car.model, v, true, true)) { // (fine: the coarse cut stands while the fine one is made)
             if (v == variants[0])
                 return false; // its pieces are still being cut: the car is drawn as it was a moment longer
             continue;
@@ -975,6 +1215,17 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         out.push_back({cm.shell[body].mesh.get(), r, pos, params});
     if (near && cm.shell[1].mesh)
         out.push_back({cm.shell[1].mesh.get(), r, pos, glassParams});
+    // A wreck's doors still on their hinges open when someone opens them (Teo getting in or out of a dented car),
+    // on the same hinges as the car's undamaged doors, from wherever the crash left the door.
+    const CarModelData& md = m_models[size_t(car.model)];
+    const std::shared_ptr<const DoorCut> doors = car.anyDoorOpen() && m_split[size_t(car.model)].doorGen[body] ? doorsFor(car.model, body) : nullptr;
+    std::vector<glm::mat3> partTurn;
+    std::vector<glm::vec3> partShift;
+    if (doors && !doors->collection) {
+        OneOffPose pose;
+        pose.doors = car.door;
+        posePieces(md, pose, partTurn, partShift);
+    }
     bool hoodOpen = false;
     for (size_t p = 0; p < st.parts.size(); ++p) {
         const PartState state = snap.parts[p];
@@ -982,8 +1233,16 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             hoodOpen = true;
         if (state == PartState::Gone)
             continue;
-        const glm::mat3 pr = r * snap.partRot[p];
-        const glm::vec3 pp = pos + r * snap.partPos[p];
+        glm::mat3 pr = r * snap.partRot[p];
+        glm::vec3 pp = pos + r * snap.partPos[p];
+        const int k = int(st.parts[p].kind) - int(PartKind::DoorFrontLeft);
+        if (state == PartState::Shut && k >= 0 && k < 4 && car.door[size_t(k)] > 0.0f) {
+            glm::mat3 hr(1.0f);
+            glm::vec3 hp(0.0f);
+            panelSwing(car, st, st.parts[p], md.scissorDoors, doors.get(), partTurn, partShift, hr, hp);
+            pp += pr * hp; // (the swing first, in the panel's own crash frame, then the crash's placing)
+            pr = pr * hr;
+        }
         if (cm.parts[p][size_t(body)].mesh)
             out.push_back({cm.parts[p][size_t(body)].mesh.get(), pr, pp, params});
         if (near && !cm.shattered[p] && cm.parts[p][1].mesh)
@@ -992,7 +1251,17 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
     const float dist = glm::length(pos - viewPos);
     if (hoodOpen && dist < 120.0f) {
         const glm::vec3 e = 0.5f * (snap.pos[st.engineFront] + snap.pos[st.engineBack]);
-        out.push_back({m_engine.get(), r, pos + r * e});
+        // The car's own bay when its full model is held (it moves with the engine as the nose is pushed in);
+        // the stand-in otherwise, its radiator only for a body without a cooling stack of its own.
+        const redline::Mesh* own = ownBay ? ownBay(car.model, dist) : nullptr;
+        if (own) {
+            const glm::vec3 rest = 0.5f * (st.lattice.nodes[st.engineFront].rest + st.lattice.nodes[st.engineBack].rest);
+            out.push_back({own, r, pos + r * (e - rest), params});
+        } else {
+            out.push_back({m_engine.get(), r, pos + r * e});
+            if (!hasOwnCooling(car.model))
+                out.push_back({m_radiator.get(), r, pos + r * e});
+        }
     }
     // Steam from a split radiator, then smoke as the engine cooks.
     // A split radiator steams as it drains; a cooking engine smokes like a wrecked one.
@@ -1194,7 +1463,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
             // shaped on a thread of its own (a bumper with its grille, a quarter of a million corners, took ~60 ms).
             if (m_debrisSpentMs >= kDebrisBudgetMs)
                 continue;
-            if (!cutReady(d.model, 0))
+            if (!cutReady(d.model, 0, false, true))
                 continue; // (drawn once its model's pieces are cut, a frame or two)
             const auto start = std::chrono::steady_clock::now();
             const Piece& piece = m_split[size_t(d.model)].parts[size_t(d.part)][0];
