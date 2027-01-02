@@ -1423,7 +1423,11 @@ def ox(r):
     r.note("engine doors: %d points of their feet raised to the fender line" % n)
     # 0:30 (critique 2): the blade lift rams' hoses (along the frame from under the cab to each ram's lower port)
     # stayed put as the rams swung with the blade: hoses from the frame to the ram.
-    hose(r, "body", ((-0.8, 1.3, 1.5), (0.8, 1.8, 2.3)), "lift_hose", ends=("-", "lift_barrel"))
+    # (only the lift rams' own hoses, each on its own side: the two that wind across the middle in front of the
+    # radiator feed the blade's tilt ram and stay where they are)
+    hose(r, "body", ((-0.8, 1.3, 1.5), (0.8, 1.8, 2.3)), "lift_hose", ends=("-", "lift_barrel"),
+         pick=[(sx * x, y, z) for sx in (1, -1) for x, y, z in ((0.455, 1.32, 0.365), (0.42, 1.32, 0.365),
+                                                                  (0.4037, 1.2693, 2.1191), (0.4073, 1.4431, 2.1383))])
 
 
 def at60(r):
