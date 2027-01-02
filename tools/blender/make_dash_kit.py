@@ -34,11 +34,11 @@ PREVIEW = argv[argv.index("--preview") + 1] if "--preview" in argv else None
 BAKE = "--nobake" not in argv
 
 MM = 0.001
-DRUM_R = 4.6 * MM        # drum radius
-DRUM_W = 3.3 * MM        # drum width
+DRUM_R = 5.0 * MM        # drum radius
+DRUM_W = 3.6 * MM        # drum width
 DRUM_GAP = 0.45 * MM     # between drums (the bezel's dividers show there)
 DRUMS = 6                # five whole miles and the tenths
-FIG_H = 2.55 * MM        # figure height on a drum
+FIG_H = 3.1 * MM         # figure height on a drum
 LCD_CELL = 2.35 * MM     # one figure's width on the display
 LCD_H = 3.6 * MM         # its height
 LCD_DIGITS = 6
@@ -74,7 +74,7 @@ def palette():
     return {
         "bezel": mat("plastic_bezel_black", (0.03, 0.03, 0.035), 0.68),
         "drum": mat("plastic_drum_black", (0.025, 0.025, 0.028), 0.75),
-        "figure": mat("paint_figure_white", (0.9, 0.89, 0.84), 0.5),
+        "figure": mat("paint_figure_white", (0.95, 0.94, 0.9), 0.45),
         "tenthdrum": mat("plastic_drum_white", (0.88, 0.87, 0.82), 0.5),
         "tenthfig": mat("paint_figure_black", (0.03, 0.03, 0.03), 0.55),
         "lip": mat("metal_lip_chrome", (0.8, 0.8, 0.82), 0.2, 1.0),
@@ -235,7 +235,7 @@ def join(objs, name):
 def drum_bezel():
     """The slot the drums show through: a black moulded bezel, a chrome lip round the slot, dividers, a dark back."""
     win_w = DRUMS * DRUM_W + (DRUMS - 1) * DRUM_GAP
-    win_h = 3.3 * MM
+    win_h = 3.9 * MM
     bm = bmesh.new()
     # A plate that hides the drums but for the slot: bars above and below as deep as the drums are tall.
     out_w, out_h, side, z0, depth = win_w + 4.2 * MM, 2 * DRUM_R + 2.4 * MM, 2.1 * MM, DRUM_R - 0.1 * MM, 1.3 * MM

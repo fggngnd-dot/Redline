@@ -607,7 +607,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   car you just stepped out of.
 - **The odometer is a modelled gauge** on the speedometer (`vehicles/Odometer.h`), made in Blender
   (`tools/blender/make_dash_kit.py` builds `assets/models/dash/dash_kit.gltf`): a car built before 2004 shows
-  rolling number drums (five whole miles and a white tenths drum, each carrying the next as it passes 9, round
+  rolling number drums (five whole miles and a white tenths drum, lit softly by the cluster, each carrying the next as it passes 9, round
   again at 100,000), a newer one a lit seven-segment display (up to 999,999) that lights with the ignition. It
   sits under the speedometer needle's pivot, proud of the dial's face and behind the needle, sized to the dial.
   A car without a speedometer needle in its pack shows none. `RedlineOdometerChecks` checks the years, the

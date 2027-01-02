@@ -11,9 +11,9 @@ namespace {
 
 // The kit's own measures (tools/blender/make_dash_kit.py), metres in its frame.
 constexpr float kMM = 0.001f;
-constexpr float kDrumW = 3.3f * kMM, kDrumGap = 0.45f * kMM;
+constexpr float kDrumW = 3.6f * kMM, kDrumGap = 0.45f * kMM;
 constexpr int kDrums = 6;
-constexpr float kDrumFront = 4.6f * kMM - 0.1f * kMM + 1.3f * kMM; // the bezel's face, in front of the window's middle
+constexpr float kDrumFront = 5.0f * kMM - 0.1f * kMM + 1.3f * kMM; // the bezel's face, in front of the window's middle
 constexpr float kCell = 2.35f * kMM, kDisplayH = 3.6f * kMM;
 constexpr int kFigures = 6;
 constexpr float kDisplayFront = 0.6f * kMM;
@@ -26,6 +26,7 @@ constexpr float kDrumsAhead = 3.1f * kMM, kDisplayAhead = 1.9f * kMM;
 // Drums are chunkier than a display's figures (about 4 mm figures against 3): each kind's size on the dial, and
 // the drums' depth pressed to half so they fit in that gap (from the front they look the same).
 constexpr float kDrumsSize = 1.45f, kDisplaySize = 1.2f, kDrumsDepth = 0.5f;
+constexpr float kDrumGlow = 0.22f; // the lit white's colour as Material::Emissive (x4 by day, x12 at night)
 constexpr float kDrumShow = 1.2f * kMM + 0.25f * kMM; // bezel face to the back of a figure's curve, in the kit
 
 } // namespace
@@ -132,6 +133,15 @@ bool OdometerView::build(const std::string& path)
                 v.material = float(redline::Material::Lamp);
                 v.uv = glm::vec2(4.0f, 0.0f);
             }
+        // A drum's white (the whole miles' figures, the tenths drum itself) sits deep in its slot under the dial's
+        // hood, where the kit's baked shade and the cabin's light leave it grey: the cluster's lamps light it, as
+        // they light the dial, so it glows softly (Material::Emissive, a little by day, more at night).
+        if (name == "odo_drum" || name == "odo_drum_tenths")
+            for (redline::Vertex& v : md.vertices)
+                if (v.color.r + v.color.g + v.color.b > 0.6f) {
+                    v.material = float(redline::Material::Emissive);
+                    v.color = glm::vec3(0.95f, 0.94f, 0.9f) * kDrumGlow;
+                }
         m_meshes[name] = std::make_unique<redline::Mesh>(md);
     }
     m_loaded = mesh("odo_drum") && mesh("odo_seg_h") && mesh("odo_lcd_panel");
