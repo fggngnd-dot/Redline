@@ -55,6 +55,12 @@ struct VehicleSettings {
     float wheelWidth = 0.22f;
     float rearWheelRadius = 0.0f, rearWheelWidth = 0.0f; // staggered rear wheels; 0 = the same as the front
     float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
+    // The wheels have weight of their own under the springs (the wheel and tyre, hub, brake and half the arm:
+    // ~2.2 x wheelMass). Pushed back down only by its spring against its damper, a wheel can't drop faster than
+    // that lets it, so off the top of a bump or a crest at speed it leaves the road for a moment and comes back down
+    // onto it, and over a run of bumps it skips and the body bounces, as a real car's does. Off: it follows the
+    // road down at once (it weighed nothing). REDLINE_WHEEL_HOP=0 turns it off everywhere (to compare).
+    bool wheelHop = true;
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
     // Droop past the spring's free length (m): a linear spring with no preload goes slack one sag below the
@@ -226,6 +232,7 @@ struct WheelState {
     glm::vec3 contactPoint{0.0f};
     bool detached = false;     // torn off in a crash: don't draw it on the car
     float radius = 0.0f;       // rolling radius now (smaller as the tyre goes down)
+    float spinRate = 0.0f;     // rad/s around the axle (+ rolling forward): a shaft geared to it turns with it
     TyreState tyre;
 };
 
@@ -423,6 +430,11 @@ private:
     float m_lift = 0.0f;   // the lift's share, 0 (down) .. 1 (up)
     std::array<float, 4> m_baseMaxLength{}; // each wheel's longest suspension with the lift down
     std::array<float, 4> m_freeLength{};    // each wheel's spring free length, as a suspension length (lift down)
+    // The wheels' own weight (VehicleSettings::wheelHop): each one's suspension length and how fast it is
+    // dropping, and how much of its travel it can't reach this step (taken off its longest length).
+    std::array<float, 4> m_hopLength{}, m_hopSpeed{}, m_hopCut{};
+    bool m_hopReady = false;
+    void stepWheelHop();
     void applyAntiRollBars();
 public:
     float airRidePreload() const { return m_rearPreload; }

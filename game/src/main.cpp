@@ -11454,6 +11454,10 @@ int run(int argc, char** argv, bool timeTravel)
                         const float restY = w < 2 || cmd.rearWheelRadius <= 0.0f ? cmd.physics.wheelRadius : cmd.rearWheelRadius;
                         pose.travel[size_t(w)] = (inv * (wp - pos)).y - restY;
                     }
+                    // Its turning drivetrain (Cars.cpp stepWork): fan and belts, prop shaft, half shafts.
+                    pose.engineTurn = c->engineTurn;
+                    pose.driveTurn = c->driveTurn;
+                    pose.wheelTurn = c->wheelTurn;
                 }
                 if (cmd.heavy) {
                     // A heavy truck's job controls (Cars.cpp stepWork) and its turning shafts.

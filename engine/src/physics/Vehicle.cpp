@@ -11,6 +11,7 @@
 #include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <glm/common.hpp>
@@ -1132,6 +1133,7 @@ void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
     JPH::BodyInterface& bi = m_world.bodies();
     bi.SetPositionAndRotation(m_body, toJolt(position), toJolt(rotation), JPH::EActivation::Activate);
     bi.SetLinearAndAngularVelocity(m_body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    m_hopReady = false; // (put down: its wheels start at rest where they land)
     afterPhysics();
 }
 
@@ -1261,7 +1263,7 @@ void Vehicle::levelAirRide(float dt)
         return;
     m_rearPreload = preload;
     for (int i = 2; i < 4; ++i)
-        m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_rearPreload;
+        m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_rearPreload + m_hopCut[size_t(i)];
     // The bags must lift the body as they fill. A sleeping body doesn't see a new spring until
     // something wakes it, and then all the air pumped in meanwhile kicked it off the ground at
     // once (a parked rig leapt into the air the moment it pulled away).
@@ -1292,6 +1294,7 @@ void Vehicle::moveLift(float dt)
         const float up = (i < 2 ? m_settings.liftFront : m_settings.liftRear) * m_lift;
         m_wheelSettings[size_t(i)]->mSuspensionMaxLength = m_baseMaxLength[size_t(i)] + up;
         m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_freeLength[size_t(i)] - m_baseMaxLength[size_t(i)];
+        m_hopCut[size_t(i)] = 0.0f; // (its whole travel again: the next step cuts it afresh)
     }
     m_world.bodies().ActivateBody(m_body);
 }
@@ -1737,9 +1740,10 @@ void Vehicle::afterPhysics()
         ws.tyre = m_tyres[size_t(i)];
         ws.radius = w->GetSettings()->mRadius;
         ws.spinAngle = w->GetRotationAngle();
+        ws.spinRate = w->GetAngularVelocity();
         const JPH::WheelSettings* st = w->GetSettings();
         ws.suspension = (w->GetSuspensionLength() - st->mSuspensionMinLength) /
-                        std::max(st->mSuspensionMaxLength - st->mSuspensionMinLength, 1e-3f);
+                        std::max(st->mSuspensionMaxLength + m_hopCut[size_t(i)] - st->mSuspensionMinLength, 1e-3f);
         ws.onGround = w->HasContact();
         ws.longitudinalSlip = ws.onGround ? wv->mLongitudinalSlip : 0.0f;
         ws.lateralSlip = ws.onGround ? wv->mLateralSlip : 0.0f;
@@ -1748,6 +1752,67 @@ void Vehicle::afterPhysics()
             ++m_state.wheelsOnGround;
         }
     }
+    stepWheelHop();
+}
+
+// The wheels' own weight (VehicleSettings::wheelHop). Jolt's wheels weigh nothing: whatever the road does, each is
+// on it again the next step. Here each wheel is a mass on its spring and damper: after every step, how far it could
+// drop by the next one (pushed by the spring, held back by the damper, with gravity) is as far as it may reach, by
+// taking the rest off its longest length for that step (and putting as much on the preload, so the spring pushes the
+// same). A road that falls away faster than that leaves the wheel in the air until it catches up.
+void Vehicle::stepWheelHop()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("REDLINE_WHEEL_HOP");
+        return e && e[0] == '0';
+    }();
+    const bool use = m_settings.wheelHop && !off && !m_settings.tracked && m_constraint;
+    const float dt = std::clamp(m_lastDt, 1.0f / 480.0f, 1.0f / 15.0f);
+    const float gravity = 9.81f * (m_state.rotation * glm::vec3(0, 1, 0)).y; // (along the way a wheel drops)
+    for (int i = 0; i < 4; ++i) {
+        JPH::WheelSettings* st = m_wheelSettings[size_t(i)];
+        if (!st)
+            continue;
+        const float longest = st->mSuspensionMaxLength + m_hopCut[size_t(i)];
+        const float preload = st->mSuspensionPreloadLength - m_hopCut[size_t(i)];
+        const JPH::Wheel* w = m_constraint->GetWheel(JPH::uint(i));
+        const float length = w->GetSuspensionLength();
+        auto set = [&](float cut) {
+            if (cut == m_hopCut[size_t(i)])
+                return;
+            m_hopCut[size_t(i)] = cut;
+            st->mSuspensionMaxLength = longest - cut;
+            st->mSuspensionPreloadLength = preload + cut;
+        };
+        if (!use || !m_hopReady || m_detached[size_t(i)]) {
+            m_hopLength[size_t(i)] = length, m_hopSpeed[size_t(i)] = 0.0f;
+            set(0.0f);
+            continue;
+        }
+        float& at = m_hopLength[size_t(i)];
+        float& speed = m_hopSpeed[size_t(i)]; // + dropping (the suspension getting longer)
+        if (w->HasContact())
+            speed = (length - at) / dt; // on the road: as fast as the road took it
+        else if (length >= longest - 1e-4f)
+            speed = 0.0f; // hanging on its stop
+        at = length;
+        // Its spring (free at longest + preload) and damper, rated as the body's own (setSpring): for the share of
+        // the weight over this wheel.
+        const bool front = i < 2;
+        const float load = (front ? m_settings.frontWheelLoad : m_settings.rearWheelLoad) > 0.0f
+                               ? (front ? m_settings.frontWheelLoad : m_settings.rearWheelLoad)
+                               : m_settings.mass * 0.25f;
+        const float omega = 2.0f * kPi * (front ? m_settings.frontSpringHz : m_settings.rearSpringHz);
+        const float push = load * omega * omega * (longest + preload - at) - 2.0f * m_settings.damping * load * omega * speed;
+        const float unsprung = std::max(m_settings.wheelMass * 2.2f, 8.0f);
+        const float next = speed + (push / unsprung + gravity) * dt;
+        if (!w->HasContact())
+            speed = next;
+        // As far as it can get by the next step (never less than where it is: a wheel on the road stays on it).
+        const float reach = std::clamp(at + std::max(next, 0.0f) * dt, st->mSuspensionMinLength + 1e-3f, longest);
+        set(longest - reach < 1e-4f ? 0.0f : longest - reach);
+    }
+    m_hopReady = true;
 }
 
 } // namespace redline::physics

@@ -900,16 +900,27 @@ static int workIndex(const CarModelData& md, const char* name)
 void CarSystem::stepWork(Car& c, float dt)
 {
     const CarModelData& md = m_models[size_t(c.model)];
-    if (!md.heavy || !c.vehicle)
+    if (!c.vehicle)
         return;
     const auto& vs = c.vehicle->state();
-    // The fan on the crank's pulley (about 1.2 times engine speed); the shafts at the wheels' speed through the
-    // axle ratio. Wrapped, so they never run out of float.
+    // Every car's turning drivetrain (the pieces that spin: spin:engine, spin:drive, spin:wheel), as real ones do:
+    // the fan on the crank's pulley at about 1.2 times engine speed while it runs; the prop shaft at the driven
+    // wheels' own speed (spinning up or locked, not the car's) times the axle ratio, which is what joins them; the
+    // half shafts and hubs with the driven wheels. Wrapped, so they never run out of float.
     if (c.controls.engineRunning())
         c.engineTurn = std::fmod(c.engineTurn + vs.rpm / 60.0f * 360.0f * 1.2f * dt, 360.0f);
-    const float wheelRad = vs.forwardSpeed / std::max(md.physics.wheelRadius, 0.2f);
-    c.driveTurn = std::fmod(c.driveTurn + glm::degrees(wheelRad) * md.physics.finalDrive * dt + 360.0f, 360.0f);
-    c.wheelTurn = std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt + 360.0f, 360.0f);
+    float driven = 0.0f;
+    int n = 0;
+    const auto layout = md.physics.drive;
+    for (int w = 0; w < 4; ++w)
+        if (const auto& ws = c.vehicle->wheels()[size_t(w)]; !ws.detached &&
+            (layout == redline::physics::DriveLayout::AllWheel || (w < 2) == (layout == redline::physics::DriveLayout::FrontWheel)))
+            driven += ws.spinRate, ++n;
+    const float wheelRad = n ? driven / float(n) : vs.forwardSpeed / std::max(md.physics.wheelRadius, 0.2f);
+    c.driveTurn = std::fmod(std::fmod(c.driveTurn + glm::degrees(wheelRad) * md.physics.finalDrive * dt, 360.0f) + 360.0f, 360.0f);
+    c.wheelTurn = std::fmod(std::fmod(c.wheelTurn + glm::degrees(wheelRad) * dt, 360.0f) + 360.0f, 360.0f);
+    if (!md.heavy)
+        return;
     // Stills and checks: REDLINE_HEAVY_WORK="loading=1,trunk=1" sets those controls' targets on every heavy car.
     static const char* env = std::getenv("REDLINE_HEAVY_WORK");
     const char* fixed = !heavyWorkOverride().empty() ? heavyWorkOverride().c_str() : env;

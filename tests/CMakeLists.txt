@@ -9,6 +9,11 @@ target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 target_include_directories(RedlineDrivingChecks PRIVATE ${CMAKE_SOURCE_DIR}/game/src) # (vehicles/WalkInPlan.cpp)
 target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
+# Suspension and drivetrain: the body bounces on its springs and settles, wheels with weight leave the road off a
+# step at speed, and the wheels turn at the car's speed (what the prop shafts and half shafts turn with).
+add_executable(RedlineSuspensionChecks SuspensionChecks.cpp)
+target_link_libraries(RedlineSuspensionChecks PRIVATE Redline::Engine)
+
 # Traffic and pedestrians on the real island: cars keep to their lanes and stop
 # at red lights, people walk and cross, panic spreads, witnesses call the police.
 add_executable(RedlineTrafficChecks TrafficChecks.cpp)
