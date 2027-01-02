@@ -37,6 +37,7 @@ def battery(L=.26, W=.173, H=.225, case_rgb=(.05, .05, .055), label_rgb=(.75, .1
             x, y = s * L * .38 + s * .036, W * .28
             pts = [(x, y, H + .013), (x + s * .03, y, H + .02), (x + s * .06, y + .02, H + .01), (x + s * .08, y + .06, H - .04)]
             for a, b in zip(pts, pts[1:]): cyl(bm, a, b, .0075, 12)
+            for q in pts[1:-1]: sphere(bm, q, .0075)   # (round joints at the bends)
     def holddown(bm):
         box(bm, (0, W * .05, H + .012), (.03, W + .04, .006))                      # strap across the lid
         for s in (-1, 1):

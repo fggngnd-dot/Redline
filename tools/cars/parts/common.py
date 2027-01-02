@@ -21,6 +21,9 @@ def cyl(bm, a, b, r, seg=16):
     res = bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r, radius2=r, depth=d.length)
     rot = d.normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
     bmesh.ops.transform(bm, matrix=Matrix.Translation((a + b) / 2) @ rot, verts=res['verts'])
+def sphere(bm, c, r):
+    res = bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=r)
+    bmesh.ops.translate(bm, vec=Vector(c), verts=res['verts'])
 def part(name, build, m):
     bm = bmesh.new(); build(bm); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     me.shade_smooth()
