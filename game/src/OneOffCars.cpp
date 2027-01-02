@@ -631,6 +631,119 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
 
 // --- The full-detail cars, streamed ---
 
+// A car's own engine bay, cut out of its full body: every triangle of the fixed body that lies under the shut hood
+// (a 5 cm map of the hood's underside height), down to about a metre below it. A wreck whose hood has sprung open
+// or torn off shows this instead of the generic stand-in (DamageView: the coordinator's 12-28 note, after the PC
+// check found the stand-in's flat black radiator box). Empty when the pack has no separate hood.
+static MeshData cutBay(const std::vector<std::pair<std::string, MeshData>>& pack)
+{
+    const MeshData* hood = nullptr;
+    const MeshData* body = nullptr;
+    for (const auto& [name, m] : pack) {
+        if (name == "hood" && !m.empty())
+            hood = &m;
+        else if (name == "body")
+            body = &m;
+    }
+    MeshData out;
+    if (!hood || !body || body->indices.empty())
+        return out;
+    constexpr float kCell = 0.05f;
+    glm::vec2 lo(1e9f), hi(-1e9f);
+    float hoodLow = 1e9f;
+    for (const Vertex& v : hood->vertices) {
+        const glm::vec3 q = v.position + hood->origin;
+        lo = glm::min(lo, glm::vec2(q.x, q.z));
+        hi = glm::max(hi, glm::vec2(q.x, q.z));
+        hoodLow = std::min(hoodLow, q.y);
+    }
+    const int nx = int((hi.x - lo.x) / kCell) + 1, nz = int((hi.y - lo.y) / kCell) + 1;
+    if (nx <= 0 || nz <= 0 || nx > 400 || nz > 400)
+        return out;
+    std::vector<float> under(size_t(nx) * size_t(nz), 1e9f);
+    for (const Vertex& v : hood->vertices) {
+        const glm::vec3 q = v.position + hood->origin;
+        const int i = std::clamp(int((q.x - lo.x) / kCell), 0, nx - 1), j = std::clamp(int((q.z - lo.y) / kCell), 0, nz - 1);
+        under[size_t(i) * size_t(nz) + size_t(j)] = std::min(under[size_t(i) * size_t(nz) + size_t(j)], q.y);
+    }
+    auto hoodAbove = [&](float x, float z) {
+        // (The nearest cells too: a hood's mesh is sparse where it is flat.)
+        const int i0 = int((x - lo.x) / kCell), j0 = int((z - lo.y) / kCell);
+        float y = 1e9f;
+        for (int di = -2; di <= 2; ++di)
+            for (int dj = -2; dj <= 2; ++dj) {
+                const int i = i0 + di, j = j0 + dj;
+                if (i >= 0 && j >= 0 && i < nx && j < nz)
+                    y = std::min(y, under[size_t(i) * size_t(nz) + size_t(j)]);
+            }
+        return y;
+    };
+    std::vector<int32_t> remap(body->vertices.size(), -1);
+    out.origin = body->origin;
+    for (size_t t = 0; t + 2 < body->indices.size(); t += 3) {
+        const Vertex& a = body->vertices[body->indices[t]];
+        const Vertex& b = body->vertices[body->indices[t + 1]];
+        const Vertex& c = body->vertices[body->indices[t + 2]];
+        // Only the machinery: no painted sheet (the shell, the inner fenders and the bay's own painted walls are
+        // drawn by the bent body already; cut out rigid they poked through it as a nest of jagged shards round
+        // the engine once a cook-off had bulged the shell: car damage PC checks 8 and 9), no glass, and no big
+        // panel-sized triangles whatever their material.
+        const int mat = int(a.material + 0.5f);
+        if (mat == int(redline::Material::Paint) || mat == int(redline::Material::CarGlass))
+            continue;
+        const float edge = std::max({glm::length(b.position - a.position), glm::length(c.position - b.position), glm::length(a.position - c.position)});
+        if (edge > 0.35f)
+            continue;
+        const glm::vec3 m = (a.position + b.position + c.position) / 3.0f + body->origin;
+        const float inset = 0.05f; // not the fender tops and shut lines round the hood's edge
+        bool inside = true;
+        for (const Vertex* v : {&a, &b, &c}) { // every corner, not just the middle: no triangle half out of the bay
+            const glm::vec3 q = v->position + body->origin;
+            inside = inside && q.x > lo.x + inset && q.x < hi.x - inset && q.z > lo.y + inset && q.z < hi.y - inset;
+        }
+        if (!inside)
+            continue;
+        const float top = hoodAbove(m.x, m.z);
+        if (top > 1e8f || m.y > top - 0.012f || m.y < hoodLow - 0.7f)
+            continue;
+        for (size_t k = 0; k < 3; ++k) {
+            const uint32_t o = body->indices[t + k];
+            if (remap[o] < 0) {
+                remap[o] = int32_t(out.vertices.size());
+                out.vertices.push_back(body->vertices[o]);
+            }
+            out.indices.push_back(uint32_t(remap[o]));
+        }
+    }
+    return out;
+}
+
+static std::vector<std::pair<std::string, MeshData>> readOneOffPackWithBay(const std::string& path, const CarInsideRule& inside,
+                                                                           const DoorCutSource* cut)
+{
+    auto pack = readOneOffPack(path, inside);
+    if (cut) // (on the pack as read, before the grime is laid on)
+        makeDoorCut(*cut, pack);
+    MeshData bay = cutBay(pack);
+    if (!bay.indices.empty())
+        pack.emplace_back("__bay", std::move(bay));
+    return pack;
+}
+
+const redline::Mesh* OneOffDetail::bay(int model, const CarModelData& data, float dist)
+{
+    if (!data.oneOff || data.nearPack.empty() || dist > kLoadPieces)
+        return nullptr;
+    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
+    if (!first)
+        want->second.dist = std::min(want->second.dist, dist);
+    const auto it = m_cars.find(model);
+    if (it == m_cars.end() || !it->second.ready)
+        return nullptr;
+    it->second.used = m_now;
+    return it->second.bay.get();
+}
+
 OneOffDetail::~OneOffDetail()
 {
     stopLoader(); // (reads not started yet are dropped: their futures say so)
@@ -711,9 +824,7 @@ OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, co
 {
     // (On a loading thread: the grime and lamp sides, and the packing into upload memory, were the main thread's.)
     ReadyPack out;
-    auto pack = readOneOffPack(path, inside);
-    if (cut) // (on the pack as read, before the grime is laid on)
-        makeDoorCut(*cut, pack);
+    auto pack = readOneOffPackWithBay(path, inside, cut); // (its engine bay cut out as "__bay": DamageView draws it on a wreck)
     for (auto& [name, m] : pack) {
         Ready r;
         r.name = std::move(name);
@@ -723,9 +834,9 @@ OneOffDetail::ReadyPack OneOffDetail::readAndPrepare(const std::string& path, co
             addGrime(r.mesh, shape, wheelRadius, baked); // (baked: a worn machine's own dirt kept, packWorn)
             markLampSides(r.mesh);
         }
-        if (walkIn && !startsWith(r.name, "glass"))
+        if (walkIn && !startsWith(r.name, "glass") && r.name != "__bay")
             tonePaleCabin(r.mesh, shape);
-        if (!r.mesh.indices.empty())
+        if (!r.mesh.indices.empty() && r.name != "__bay") // (the bay is made into a mesh as it is: upload())
             r.prepared = redline::prepareMeshUpload(r.mesh);
         out.push_back(std::move(r));
     }
@@ -750,6 +861,10 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         const std::string& name = r.name;
         redline::MeshData& m = r.mesh;
         e.bytes += m.vertices.size() * sizeof(redline::Vertex) + m.indices.size() * sizeof(uint32_t);
+        if (name == "__bay") { // (cutBay: drawn only for a wreck, by DamageView)
+            e.bay = std::make_unique<redline::Mesh>(m);
+            continue;
+        }
         if (name == "wheel_front" || name == "wheel_rear" || name == "brake_front" || name == "brake_rear") {
             (startsWith(name, "wheel") ? e.wheel : e.brake)[name.back() == 'r' ? 1 : 0] = std::make_unique<redline::Mesh>(m, std::move(r.prepared));
             continue;

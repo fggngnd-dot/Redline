@@ -13,6 +13,14 @@ Studio builds it, and on Linux.
 | **README shots** (`readme-shots.yml`) | Daily, on shot-list changes, or by hand | Draws every shot in `tools/readme/shots/*.txt` from `main` and rewrites the README gallery |
 | **Wiki** (`wiki.yml`) | Pushes to `main`, every six hours, or by hand | Builds this wiki from `docs/wiki/` and the code, and pushes it |
 
+## Visual Studio 2022 string limit
+
+Visual Studio 2022 (MSVC 19.4x) refuses a string literal piece over 16,380 bytes, or adjacent pieces
+joining to over 65,535 (C2026); the CI runner's newer compiler doesn't, so the Linux job runs
+`python3 tools/ci/check_literals.py` first. Long shader sources (`kCommon`, `kScene`, `kLitFragment`...)
+are `inline const std::string`s joined from ~12 KB pieces; after editing one, if the check fails,
+`python3 tools/ci/check_literals.py --fix` cuts it again at line ends (the text stays the same).
+
 ## Headless checks
 
 Each `tests/*Checks.cpp` is its own program (`Redline<Name>Checks`) that builds a piece of the game
@@ -24,8 +32,10 @@ cmake --build out/build/x64-release --target RedlineMapChecks
 out\build\x64-release\bin\RedlineMapChecks.exe
 ```
 
-CI runs them four at a time, longest first; the ones that time themselves (CPU budgets, streaming,
-parallel jobs) run alone so a busy runner can't fail them. On Linux, `tools/ci/run_checks.sh` does
+On Windows, CI splits them between two jobs side by side (`checks-1` and `checks-2`: the long ones,
+then the rest by name, dealt out in turn, so MissionChecks and AircraftChecks land in different halves;
+the crash-report test runs in `checks-2`). Each runs them four at a time, longest first; the ones that time
+themselves (CPU budgets, streaming, parallel jobs) run alone so a busy runner can't fail them. On Linux, `tools/ci/run_checks.sh` does
 this (run it from the build's `bin` folder; `JOBS=N` sets how many at once). Put a check that measures
 time or fails under load in the "alone" list of both `run_checks.sh` and the Windows job.
 

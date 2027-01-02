@@ -11,7 +11,7 @@ using redline::Key;
 
 namespace {
 Key action(int n) { return Key(ui::kVehicleActionBase + n); }
-constexpr int kSignalLeft = 0, kSignalRight = 1, kHazards = 2, kDuck = 3;
+constexpr int kSignalLeft = 0, kSignalRight = 1, kHazards = 2, kDuck = 3, kBoost = 4;
 } // namespace
 
 void VehicleInput::reset() { *this = VehicleInput{}; }
@@ -135,6 +135,8 @@ VehicleKeys VehicleInput::read(redline::Window& window, const VehicleControls& c
     out.flashHigh = lHeld;
     // Ctrl (the duck action) on the keyboard; B held on the pad.
     out.duck = (window.isKeyDown(action(kDuck)) && !window.rawDown(in::pad(in::PadB))) || bHeld;
+    out.boostHeld = window.isKeyDown(action(kBoost));
+    out.boostTapped = window.wasKeyPressed(action(kBoost));
 
     // Emergency vehicles: the horn key also works the siren.
     if (controls.has(kSiren)) {

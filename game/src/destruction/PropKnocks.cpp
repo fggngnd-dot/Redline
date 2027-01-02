@@ -1,6 +1,7 @@
 #include "destruction/PropKnocks.h"
 
 #include "World.h"
+#include "props/StreetKit.h"
 
 #include <redline/Log.h>
 
@@ -50,12 +51,27 @@ LooseSpec looseSpec(StreetPropKind k)
     }
 }
 
-const JPH::Shape* looseShape(StreetPropKind k)
+// The same for one prop: vvslov's model's own size where it stands there (a 9 m cobra-head pole, not the
+// older 3.8 m post), the kind's weight.
+LooseSpec looseSpec(const StreetProp& p)
+{
+    LooseSpec l = looseSpec(p.kind);
+    glm::vec3 half;
+    float height;
+    if (streetkit::looseBox(p, half, height)) {
+        l.half = half;
+        l.height = height;
+    }
+    return l;
+}
+
+const JPH::Shape* looseShape(const StreetProp& p)
 {
     static std::array<JPH::RefConst<JPH::Shape>, size_t(StreetPropKind::Count)> shapes;
-    JPH::RefConst<JPH::Shape>& s = shapes[size_t(k)];
+    static std::vector<JPH::RefConst<JPH::Shape>> pieceShapes = std::vector<JPH::RefConst<JPH::Shape>>(size_t(streetkit::pieceCount()));
+    JPH::RefConst<JPH::Shape>& s = streetkit::available(p.piece) ? pieceShapes[size_t(p.piece)] : shapes[size_t(p.kind)];
     if (!s) {
-        const LooseSpec l = looseSpec(k);
+        const LooseSpec l = looseSpec(p);
         const float r = std::min({0.03f, l.half.x * 0.5f, l.half.z * 0.5f});
         s = new JPH::BoxShape(JPH::Vec3(l.half.x, l.height * 0.5f, l.half.z), r);
     }
@@ -137,7 +153,7 @@ void PropKnocks::step(float dt, const std::vector<PropKnocker>& knockers, const 
                     const float needs = breakSpeed(p.kind);
                     if (needs <= 0.0f || speed < needs || streetPropKnocked(p))
                         continue;
-                    const LooseSpec l = looseSpec(p.kind);
+                    const LooseSpec l = looseSpec(p);
                     const glm::vec3 local = inv * (p.position - k.position);
                     const float r = std::max(l.half.x, l.half.z) * 0.8f;
                     if (std::abs(local.x) > k.halfExtents.x + r || std::abs(local.z - k.centreZ) > k.halfExtents.z + r)
@@ -191,10 +207,10 @@ void PropKnocks::knock(const StreetProp& p, const PropKnocker& k)
     kp.prop = p;
     kp.position = p.position;
     kp.rotation = glm::angleAxis(p.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-    const LooseSpec l = looseSpec(p.kind);
+    const LooseSpec l = looseSpec(p);
     kp.centreOffset = {0.0f, l.height * 0.5f + 0.01f, 0.0f};
     const glm::vec3 centre = kp.position + kp.rotation * kp.centreOffset;
-    kp.body = m_physics.addDynamic(looseShape(p.kind), centre, kp.rotation, l.mass, 0.5f, 0.15f);
+    kp.body = m_physics.addDynamic(looseShape(p), centre, kp.rotation, l.mass, 0.5f, 0.15f);
     // Thrown ahead of the car a little faster than it's going (it's light and
     // the bumper's still pushing), tipped over away from the hit, spinning.
     const float speed = glm::length(k.velocity);

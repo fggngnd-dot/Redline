@@ -115,6 +115,8 @@ public:
     redline::OverlayCanvas& canvas() { return m_canvas; }
 
 private:
+    // A screen segment (or point, a == b) grown by `pad` pixels lies wholly outside the frame.
+    bool offScreen(glm::vec2 a, glm::vec2 b, float pad) const;
     // Cuts a world segment where it passes behind the tilted view's eye (false: all behind).
     bool clipNear(glm::vec2& a, glm::vec2& b) const;
     redline::OverlayCanvas& m_canvas;
