@@ -1,4 +1,5 @@
 #pragma once
+
 // Soft-body crash damage for every physics car (Cars.h).
 //
 // The rigid body and Jolt's vehicle constraint still drive the car, so it
@@ -35,6 +36,7 @@
 
 #include <array>
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -75,7 +77,11 @@ public:
     float lastHitAt = -1e9f;
     float lastHitSpeed = 0.0f;
     float shardsAt = -1e9f, shardSpeed = 0.0f; // the last spray of glass and bits (CrashSystem::spray)
-    // The engine's power fraction for the vehicle (crash, bullets and heat together).
+    // The hardest hit of the last moment (world): how the car was moving just before it, which way what it hit lay,
+    // and whether that stood still (a wall, a post). What tears off in the crash carries on with that.
+    glm::vec3 impactBefore{0.0f}, impactToward{0.0f};
+    float impactAt = -1e9f, impactSpeed = 0.0f;
+    bool impactStatic = false;    // The engine's power fraction for the vehicle (crash, bullets and heat together).
     float enginePower() const;
 
     // How much work the last job did (for the cost report).
@@ -201,8 +207,9 @@ public:
 
     // A hit reported by the physics (one side of it: `car`, with `normal` pointing from the car toward what it
     // hit and `velocity` the car's velocity relative to it, just before).
+    // `before`: the car's own velocity just before the hit (what its loose parts carry on with); NaN = not known.
     void impact(Car& car, const glm::vec3& point, const glm::vec3& normal, const glm::vec3& velocity, float closingSpeed,
-                float otherMass, JPH::BodyID other);
+                float otherMass, JPH::BodyID other, const glm::vec3& before = glm::vec3(std::numeric_limits<float>::quiet_NaN()));
     // A bullet into the bodywork (car frame): engine and tank damage, fuel leaks.
     void bullet(Car& car, const glm::vec3& localPoint);
     // An explosion nearby (world): dents and blows panels off; at the car's own centre it's the car going up.
@@ -273,6 +280,9 @@ public:
 private:
     void apply(Car& car, CarCrash& crash);
     void applyDrivetrain(Car& car, CarCrash& crash);
+    // What a piece torn off in the last crash flies off with: the car's speed now, plus what it had before the hit
+    // that the thing it hit didn't take off it (a part carries on past a stopped car, up and over a wall).
+    glm::vec3 carried(const Car& car, const glm::vec3& now, uint32_t seed) const;
     void spawnPartDebris(Car& car, CarCrash& crash, int part);
     void spawnWheelDebris(Car& car, int wheel);
 

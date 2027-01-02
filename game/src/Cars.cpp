@@ -1398,9 +1398,9 @@ void CarSystem::afterPhysics(float dt)
             addDent(*b, hit.point, hit.normal, hit.speed);
         // The big picture: the soft-body crash (crumple zones, parts, wheels, engine).
         if (a)
-            m_crash->impact(*a, hit.point, hit.normal, hit.relativeVelocity, hit.speed, hit.massB, hit.b);
+            m_crash->impact(*a, hit.point, hit.normal, hit.relativeVelocity, hit.speed, hit.massB, hit.b, hit.velocityA);
         if (b)
-            m_crash->impact(*b, hit.point, -hit.normal, -hit.relativeVelocity, hit.speed, hit.massA, hit.a);
+            m_crash->impact(*b, hit.point, -hit.normal, -hit.relativeVelocity, hit.speed, hit.massA, hit.a, hit.velocityB);
         CrashEvent e;
         e.position = hit.point;
         e.speed = hit.speed;

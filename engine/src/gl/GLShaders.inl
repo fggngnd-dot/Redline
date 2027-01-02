@@ -3140,11 +3140,13 @@ R"GLSL(        // uv.y 2..3: crash damage (DamageView), how much paint has crack
             // an LED strip that thin is far brighter per area than a bulb behind a big lens, so it still
             // reads as lit from down the street. (Running, it burned out to white at
             // 10, its bloom over the body: 4.5 still reads lit, and the brakes stand well above it.)
+            // Like a modern LED tail it glows at that running level whenever the ignition is on (flag 4096), as kind 5
+            // does up front, not only with the headlights (the Ventaire Cyclas sat dark with its engine running).
             albedo = vec3(0.78, 0.035, 0.03);
             mirror = 0.25;
             float brake = (bits & 2) != 0 && !sigOn ? 14.0 : 0.0;
             float signal = sigOn ? (sigLit ? 14.0 : 0.0) : 0.0;
-            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 4.5 : 0.0));
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 4097) != 0 ? 4.5 : 0.0));
         } else if (vUV.x >= 4.75 && vUV.x < 5.75) {
             // A headlamp that is also the daytime running light (kind 5: an LED outline, a modern
             // headlamp's rings): lit in its own colour whenever the ignition is on (flag 4096), brighter

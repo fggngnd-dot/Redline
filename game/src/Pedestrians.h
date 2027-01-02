@@ -422,6 +422,10 @@ public:
     // Someone sitting in a car's seat (drawn there; vehicles/Occupants places them each step).
     Pedestrian* spawnSeated(int look, uint32_t car, int seat, const glm::vec3& hips, const glm::quat& rotation,
                             const redline::physics::HumanoidPose& pose);
+    // A crash that stops their car dead throws them out (vehicles/Occupants): out of the seat at `hips`, in `pose`,
+    // a ragdoll going on with `velocity` (what the car was doing), hurt by `severity` (0..1).
+    void throwFromSeat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation,
+                       const redline::physics::HumanoidPose& pose, const glm::vec3& velocity, float severity);
     // Puts a seated person's body in the seat: hips at `hips`, facing the car's way, in `pose`.
     void seat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const redline::physics::HumanoidPose& pose);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,

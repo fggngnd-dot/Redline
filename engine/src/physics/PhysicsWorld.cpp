@@ -171,6 +171,8 @@ public:
         hit.normal = toGlm(m.mWorldSpaceNormal);
         hit.speed = closing;
         hit.relativeVelocity = toGlm(rel);
+        hit.velocityA = toGlm(a.GetLinearVelocity());
+        hit.velocityB = toGlm(b.GetLinearVelocity());
         hit.massA = a.IsStatic() ? 0.0f : massA;
         hit.massB = b.IsStatic() ? 0.0f : massB;
         std::lock_guard<std::mutex> lock(m_mutex);

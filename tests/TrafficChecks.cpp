@@ -464,6 +464,54 @@ int main()
         }
     }
 
+    // A traffic car stopped dead from 108 km/h: nobody in it is belted, so they go on with what the car was doing
+    // (vvslov 01-02: "everything flys forward, like teo flying out of the car").
+    std::printf("A traffic car stopped dead from 108 km/h:\n");
+    {
+        Car* hit = nullptr;
+        uint32_t driverId = 0;
+        for (const auto& a : sim.traffic().agents()) {
+            if (!a->car || !a->car->vehicle)
+                continue;
+            for (const auto& p : sim.pedestrians().people())
+                if (p->seatedIn == a->car->id && p->seat == 0)
+                    driverId = p->id;
+            if (driverId) {
+                hit = a->car;
+                break;
+            }
+        }
+        check(hit != nullptr, "a traffic car with someone at the wheel", hit ? 1 : 0);
+        if (hit) {
+            auto& bi = sim.physics().bodies();
+            const glm::vec3 fwd = hit->current.rotation * glm::vec3(0, 0, 1);
+            bi.SetLinearVelocity(hit->vehicle->body(), JPH::Vec3(fwd.x * 30.0f, 0.0f, fwd.z * 30.0f));
+            sim.update(idle, Simulation::kStep);
+            bi.SetLinearVelocity(hit->vehicle->body(), JPH::Vec3::sZero());
+            sim.update(idle, Simulation::kStep);
+            const Pedestrian* d = nullptr;
+            for (const auto& p : sim.pedestrians().people())
+                if (p->id == driverId)
+                    d = p.get();
+            check(d && d->seatedIn == 0 && d->state == Pedestrian::State::Ragdoll, "the driver is thrown out of the seat", d ? int(d->state) : -1);
+            glm::vec3 from(0.0f);
+            if (d) {
+                from = d->bones[Pelvis].position;
+                for (int i = 0; i < 12; ++i)
+                    sim.update(idle, Simulation::kStep);
+                d = nullptr;
+                for (const auto& p : sim.pedestrians().people())
+                    if (p->id == driverId)
+                        d = p.get();
+            }
+            if (d) {
+                const float on = glm::dot(d->bones[Pelvis].position - from, fwd);
+                std::printf("    driver went on %.1f m in 0.2 s\n", double(on));
+                check(on > 2.5f, "... and goes on forward with the car's speed (m in 0.2 s)", on);
+            }
+        }
+    }
+
     std::printf("Physics step: %.3f ms on average over %d steps (the streets' traffic)\n",
                 redline::physics::PhysicsWorld::stepSeconds() * 1000.0 / std::max(1, redline::physics::PhysicsWorld::stepsTaken()),
                 redline::physics::PhysicsWorld::stepsTaken());

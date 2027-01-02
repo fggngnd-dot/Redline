@@ -252,6 +252,68 @@ void setDebug(bool on)
 #endif
 }
 
+// Crash momentum: what tears off carries the car's speed.
+static void momentumChecks()
+{
+    const auto& cat = carCatalogue();
+    // Momentum (vvslov 01-02: "parts fly forward"): 130 km/h into the back of a parked car, what tears off goes on
+    // down the road with most of the speed the car had, not dropping dead where the car stopped.
+    {
+        Site site;
+        Car* parked = site.cars->spawn(0, 2, {-240.0f, 0.05f, 200.0f}, 1.5707963f);
+        Car* car = site.cars->spawn(0, 1, {-262.0f, 0.05f, 200.0f}, 1.5707963f);
+        site.steps(car, 20);
+        const float kmh = 130.0f;
+        site.launch(car, {kmh / 3.6f, 0, 0});
+        std::vector<uint32_t> seen;
+        float fastest = -1e9f, slowest = 1e9f;
+        int thrown = 0;
+        for (int i = 0; i < 90; ++i) {
+            site.step(car);
+            site.cars->finishCrashes();
+            for (const softbody::Debris& d : site.cars->crashes().debris()) {
+                if (d.carId != car->id || std::find(seen.begin(), seen.end(), d.id) != seen.end())
+                    continue;
+                seen.push_back(d.id);
+                const float along = toGlm(site.world.bodies().GetLinearVelocity(d.body)).x;
+                fastest = std::max(fastest, along);
+                slowest = std::min(slowest, along);
+                ++thrown;
+            }
+        }
+        (void)parked;
+        std::printf("  130 km/h into a parked car: %d pieces off, thrown on at %.1f-%.1f m/s (car was doing %.1f)\n", thrown,
+                    double(thrown ? slowest : 0.0f), double(thrown ? fastest : 0.0f), double(kmh / 3.6f));
+        check(thrown > 0, "130 km/h into a parked car: pieces tear off", thrown);
+        check(thrown == 0 || fastest > 0.45f * kmh / 3.6f, "... and fly on down the road with the car's speed (m/s)", fastest);
+    }
+    // And into a wall at 110 km/h: nothing torn off goes on into the wall; it glances up and off instead.
+    {
+        Site site;
+        const float half = cat[0].length * 0.5f;
+        Car* car = site.cars->spawn(0, 1, {-14.0f - half, 0.05f, 0.0f}, 1.5707963f);
+        site.steps(car, 20);
+        site.launch(car, {110.0f / 3.6f, 0, 0});
+        std::vector<uint32_t> seen;
+        float into = -1e9f, up = -1e9f;
+        for (int i = 0; i < 90; ++i) {
+            site.step(car);
+            site.cars->finishCrashes();
+            for (const softbody::Debris& d : site.cars->crashes().debris()) {
+                if (d.carId != car->id || std::find(seen.begin(), seen.end(), d.id) != seen.end())
+                    continue;
+                seen.push_back(d.id);
+                const glm::vec3 v = toGlm(site.world.bodies().GetLinearVelocity(d.body));
+                into = std::max(into, v.x);
+                up = std::max(up, v.y);
+            }
+        }
+        std::printf("  110 km/h into the wall: %zu pieces off, fastest toward the wall %.1f m/s, up %.1f m/s\n", seen.size(),
+                    double(seen.empty() ? 0.0f : into), double(seen.empty() ? 0.0f : up));
+        check(seen.empty() || into < 12.0f, "110 km/h into a wall: nothing torn off flies on into the wall (m/s)", into);
+    }
+}
+
 int main()
 {
     const char* only = std::getenv("REDLINE_CAR");
@@ -637,6 +699,7 @@ int main()
         std::printf("  dropped on its roof from 1.6 m: roof down %.0f cm\n", double(roof * 100));
         check(roof > 0.04f && roof < 0.5f, "roof landing: the roof is crushed, not flattened", roof);
     }
+    momentumChecks();
     // Clipping a front wheel at 70 km/h: the wheel is knocked out of line or torn off, and the car pulls.
     {
         Site site;
