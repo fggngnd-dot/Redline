@@ -29,6 +29,7 @@ add_library(RedlineEngine STATIC
     include/redline/VideoMemoryBudget.h
     include/redline/RangeAllocator.h
     src/Clouds.cpp
+    src/SmokeVolumes.cpp
     src/Clusters.cpp
     src/Neon.cpp
     src/FlyCamera.cpp

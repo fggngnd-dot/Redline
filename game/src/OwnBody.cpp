@@ -19,6 +19,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace sandbox {
@@ -335,9 +336,14 @@ void groomScalp(HairSet& h)
 
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
 {
+    // (Guarded: the crowd redresses on a worker thread, CrowdMeshes::load.)
     static std::map<std::string, std::shared_ptr<const BodyFile>> cache;
-    if (auto it = cache.find(path); it != cache.end())
-        return it->second;
+    static std::mutex guard;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        if (auto it = cache.find(path); it != cache.end())
+            return it->second;
+    }
     std::ifstream f(redline::assetPath(path), std::ios::binary);
     auto body = std::make_shared<BodyFile>();
     char magic[4] = {};
@@ -449,7 +455,10 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
             settleScalp(h);
             groomScalp(h);
         }
-    cache[path] = body;
+    {
+        std::lock_guard<std::mutex> g(guard);
+        cache[path] = body;
+    }
     return body;
 }
 

@@ -1,0 +1,19 @@
+# boreas-coach: tools/cars/walkin.py (car frame, metres)
+box -1.075 0.010 -2.609 1.075 1.900 2.609
+floor 0.260
+headroom 1.640
+door 1 -0.983 0.694 1.068 -0.697 1.791 1.772
+ramp -2.035 0.000 1.420 -0.943 0.736 1.420 0.704
+duck
+outside -2.435 0 1.420
+wheel 0.168 0.665 0.524
+sit front_seat -0.420 0.980 1.120 0
+sit side0_L 0.620 0.830 0.374 -90
+sit side0_R -0.620 0.830 0.374 90
+sit side1_L 0.620 0.830 0.044 -90
+sit side1_R -0.620 0.830 0.044 90
+sit side2_L 0.620 0.830 -0.286 -90
+sit side2_R -0.620 0.830 -0.286 90
+sit rear0 0.560 0.830 -0.756 0
+sit rear1 0.000 0.830 -0.756 0
+sit rear2 -0.560 0.830 -0.756 0

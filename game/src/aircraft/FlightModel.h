@@ -68,6 +68,12 @@ struct FlightSpec {
     // off with speed as the propeller's efficiency and the engine's power allow (W at full power, sea level).
     float propPower = 0.0f, propEfficiency = 0.8f;
     bool fixedGear = false;      // the wheels stay down (the G key does nothing)
+    // Wheels dropped in the air for good (a rocket plane's take-off trolley, the 1903 flyer's launch trolley): G
+    // in the air lets them go, and it lands on its skids; stopped on the ground a while, the crew fits them again.
+    bool dropsGear = false;
+    // A rocket motor (when rocketBurn > 0): `thrust` at full throttle whatever the speed or height, off at idle,
+    // for rocketBurn seconds' worth of fuel at full (less throttle, longer); then it glides.
+    float rocketBurn = 0.0f;
     float surfaceRate = 0.7f;    // how fast the control surfaces move (rad/s: hydraulics; a hand on a stick is quicker)
     bool tailwheel = false;      // a taildragger: it sits nose up on a steerable tail wheel
     float restPitch = 0.0f;      // its attitude parked on its wheels (radians, + nose up)
@@ -166,6 +172,8 @@ struct FlightState {
     float spoilers = 0.0f;       // 0..1 (speed brake or ground spoilers)
     float spoilerRollL = 0.0f, spoilerRollR = 0.0f; // flight spoilers helping a roll (0..1)
     float gear = 1.0f;           // 0 up and locked .. 1 down and locked
+    float refit = 0.0f;          // s stopped on the ground with its dropped wheels gone (FlightSpec::dropsGear)
+    float rocketUsed = 0.0f;     // s of full-throttle fuel burned (FlightSpec::rocketBurn)
     float gearDoors = 0.0f;      // 0 shut .. 1 open
     float nosewheel = 0.0f;      // radians, + right
     float brakes = 0.0f;
@@ -183,6 +191,7 @@ struct FlightState {
     // tail rotor's turn (radians), and the disc's tilt (forward and to the right, radians) for the view.
     float collective = 0.0f, rotorSpeed = 0.0f, rotorAngle = 0.0f, tailRotorAngle = 0.0f;
     float discForward = 0.0f, discRight = 0.0f, thrust = 0.0f;
+    float wingAgl = 100.0f;      // the wing's height over the ground (ground effect), set by the aircraft each step
     float hubAgl = 100.0f;       // the hub's height over the ground (ground effect), set by the aircraft each step
 };
 
