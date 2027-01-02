@@ -1111,6 +1111,7 @@ struct BikeSystem::Rig {
     JPH::RefConst<JPH::Shape> ridden, riderless;
     float shiftCooldown = 0.0f;
     float turn = 0.0f;      // smoothed yaw rate (rad/s), what the rider balances against
+    float carve = 0.0f;     // the turn the bars ask of a motorbike at speed (rad/s), eased in
     float frontEase = 1.0f; // how much of the front lever the rider dares use (eases off as the rear lifts)
     float driveEase = 1.0f; // how much of a scooter's throttle the rider dares use (eases off as the front lifts)
     bool motorOn = false;   // a scooter's motor engaged (it stays engaged below the kick-start speed once running)
@@ -1995,7 +1996,7 @@ void BikeSystem::beforePhysics(float dt)
         // --- Holding a line (motorbikes): the trail of a raked fork steers the front into any slide of the
         // back end and the rider's hands follow it, so the bike yaws at the rate its bars ask for
         // (v tan(steer) / wheelbase) and not faster; without it a hard stop on a light rear end swaps ends.
-        const float straight = std::clamp(1.0f - std::abs(steerIn) / 0.08f, 0.0f, 1.0f); // bars (near enough) straight
+        const float straight = std::clamp(1.0f - std::abs(c.steer) / 0.08f, 0.0f, 1.0f); // bars (near enough) straight (the rider's hands, not the capped fork)
         if (hasEngine(d) && b.ridden && rw->HasContact() && fw->HasContact() && std::abs(v) > 1.0f && straight > 0.0f) {
             const float steerNow = rig.constraint->GetWheel(0)->GetSteerAngle();
             const float wantYaw = -v * std::tan(steerNow) / d.wheelbase;
@@ -2003,6 +2004,44 @@ void BikeSystem::beforePhysics(float dt)
             const float inertia = total * (d.wheelbase * d.wheelbase + 0.25f) / 12.0f;
             const float k = 25.0f; // 1/s
             bi.AddTorque(b.body, toJolt(rot * glm::vec3(0, 1, 0) * (straight * k * inertia * (wantYaw - yawRate))), JPH::EActivation::Activate);
+        }
+
+        // --- Carving at speed (motorbikes): above ~30 km/h a rider doesn't turn the bars into a bend, they push on
+        // them to tip the bike over and the leaned-over tyres (camber thrust) carry it round, up to about the lean
+        // they're happy with: full bars at 100 km/h is a ~90 m bend on a sportbike, not the few degrees of fork a
+        // car-style steer would give (which, with no camber thrust in the tyre model, left bikes barely turning).
+        // So: the bend the bars ask for sets a sideways pull at the tyres (capped at what the rubber holds) and the
+        // heading follows the path; the balance below then leans the bike for the turn it is really making.
+        if (hasEngine(d) && b.ridden && rw->HasContact() && fw->HasContact() && dt > 0.0f) {
+            const float vv = std::max(v, 0.0f);
+            const float fade = std::clamp((vv - 6.0f) / 6.0f, 0.0f, 1.0f); // (slow, the fork steers it as it is)
+            const float comfy = deg(d.maxLeanDegrees) * (isScooter(d) ? 0.55f : 0.85f);
+            const float aMost = kG * std::tan(comfy);
+            const float input = std::clamp(c.steer, -1.0f, 1.0f);
+            const float kinematic = vv * std::tan(deg(d.maxSteerDegrees)) / std::max(d.wheelbase, 0.5f);
+            const float asked = input * std::min(aMost / std::max(vv, 1.0f), kinematic);
+            rig.carve += (asked - rig.carve) * std::min(1.0f, dt * 3.0f); // (about a third of a second to tip in)
+            if (fade > 0.0f) {
+                const glm::vec3 up(0, 1, 0);
+                glm::vec3 vel = b.velocity;
+                vel.y = 0.0f;
+                // The pull that turns the path at the asked rate, less what the tread is already giving (its own
+                // slip turn, read from the yaw it makes), within the tyres' grip.
+                const float have = glm::dot(b.angularVelocity, up);
+                const float need = std::abs(rig.carve) < 1e-3f ? 0.0f : (rig.carve + 1.5f * (rig.carve - have)) * fade;
+                glm::vec3 pull = glm::cross(up * need, vel) * total;
+                const float most = total * kG * 0.95f;
+                if (glm::length(pull) > most)
+                    pull *= most / glm::length(pull);
+                // (At the centre of mass: on a real bike it acts at the patch, but the lean the balance holds already
+                // stands for the roll that would make, and pushed low here it would just flip the bike.)
+                bi.AddForce(b.body, toJolt(pull), JPH::EActivation::Activate);
+                // The heading follows the bend.
+                const float inertia = total * (d.wheelbase * d.wheelbase + 0.25f) / 12.0f;
+                bi.AddTorque(b.body, toJolt(up * (std::abs(rig.carve) < 1e-3f ? 0.0f : fade * 80.0f * inertia * (rig.carve - have))), JPH::EActivation::Activate);
+            }
+        } else {
+            rig.carve = 0.0f;
         }
 
         // --- Balance: the rider holds the lean the turn needs. ---

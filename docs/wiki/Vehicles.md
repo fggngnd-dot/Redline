@@ -610,6 +610,15 @@ Arashi E, Tora 400 by the Merlo RC, Enduro 300 by the Sabaku 650; the police RT 
 have no match and stay drawn): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
 the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
+**Cornering at speed.** Above about 30 km/h a motorbike turns the way a real one does: the rider tips it
+over and the leaned tyres carry it round, rather than turning the fork. Full bars ask for the tightest bend
+the rider is happy leaning into (about 85% of the bike's lean limit). `bikes::BikeSystem` turns that into a
+sideways pull at the tyres, capped at what the rubber holds, and the heading follows the path; the balance then
+leans the bike for the turn it is really making. Full bars at 100 km/h is a bend of about 110 m on a
+sportbike. Before this, bikes at speed barely turned: the fork steer was capped to a fraction of a degree,
+and the tyre model has no camber thrust to make up for it. `RedlineBikeChecks` measures the bend at 100 and
+150 km/h.
+
 ## Quads, the trike and the side-by-side
 
 The Ironwake Triad trike, the Tarrock Bandit 350 and Bandit 700R sport quads, the Tarrock Packhorse 570
