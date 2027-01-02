@@ -4202,11 +4202,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                         (m_cascadeFrame % kEvery[c]) == kPhase[c];
             if (!draw) {
                 // Moved by more than 1% of its width, or resized (field of view, shadow distance): redraw now.
+                // (A small card, leanShadows: cascades 1-4 wait until they have moved 5% of their width: walking, every cascade
+                // moved its 1% each frame and was redrawn every frame whatever kEvery said. The map drawn with the
+                // old matrix stays right for the still world; only moving things' shadows lag by a few frames.)
+                const float moved = leanShadows && c > 0 ? 0.1f : 0.02f;
                 const glm::mat4& was = m_cascadeDrawnWith[c];
                 const glm::mat4& now = fit.lightViewProj[c];
                 draw = std::abs(now[0][0] - was[0][0]) > 1e-5f * std::abs(was[0][0]) ||
-                       std::abs(now[3][0] - was[3][0]) > 0.02f || std::abs(now[3][1] - was[3][1]) > 0.02f ||
-                       std::abs(now[3][2] - was[3][2]) > 0.02f;
+                       std::abs(now[3][0] - was[3][0]) > moved || std::abs(now[3][1] - was[3][1]) > moved ||
+                       std::abs(now[3][2] - was[3][2]) > moved;
             }
             drawCascade[c] = draw;
             if (draw)

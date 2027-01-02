@@ -11080,7 +11080,8 @@ int run(int argc, char** argv, bool timeTravel)
                 return; // a supercar whose light copy is still being read (CarPacks.h)
             if (mdl.lazyPack)
                 vehicleMemory.use(carPackGroup, uint64_t(model));
-            if (dist < kCarNearReach) {
+            // (A card under 3 GB reads a near body in only 15 m before it shows, not 60: the sports room held 2.3 GB.)
+            if (dist < (sandbox::OneOffDetail::lean ? kCarDetailDistance + 15.0f : kCarNearReach)) {
                 // Its near model: on the card before the car is close enough to show it (or this frame, in a
                 // screenshot run: the same picture whatever the machine's speed).
                 vehicleMemory.use(carNearGroup, uint64_t(model));
